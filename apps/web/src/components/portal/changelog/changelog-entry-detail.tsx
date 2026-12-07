@@ -9,6 +9,11 @@ import { ChevronUpIcon } from '@heroicons/react/24/outline'
 import type { ChangelogId, PostId } from '@quackback/ids'
 import type { JSONContent } from '@tiptap/react'
 import type { TiptapContent } from '@/lib/shared/db-types'
+import {
+  ChangelogFallbackNotice,
+  changelogLanguageName,
+  changelogContentLang,
+} from '@/components/shared/changelog-language'
 
 interface LinkedPost {
   id: PostId
@@ -36,6 +41,10 @@ interface ChangelogEntryDetailProps {
   featuredImageUrl: string | null
   linkedPosts: LinkedPost[]
   categories?: CategoryBadge[]
+  /** The language the title and body are written in. */
+  locale?: string
+  /** No version in the reader's language: the entry's own text shows, with a notice. */
+  fellBack?: boolean
 }
 
 /** The entry's date, e.g. "October 1, 2026", in the reader's zone once hydrated. */
@@ -49,6 +58,8 @@ export function ChangelogEntryDetail({
   featuredImageUrl,
   linkedPosts,
   categories = [],
+  locale,
+  fellBack = false,
 }: ChangelogEntryDetailProps) {
   return (
     <article>
@@ -91,27 +102,39 @@ export function ChangelogEntryDetail({
             </div>
           )}
 
-          {/* Title */}
-          <h1 className="text-3xl font-bold leading-tight">{title}</h1>
-
-          {/* Featured hero image */}
-          {featuredImageUrl && (
-            <img
-              src={featuredImageUrl}
-              alt={title}
-              className="mt-6 w-full rounded-xl border border-border/40 object-cover aspect-[2/1]"
-            />
+          {fellBack && locale && (
+            <ChangelogFallbackNotice className="mb-4">
+              <FormattedMessage
+                id="portal.changelog.entry.fallback"
+                defaultMessage="This entry is not translated yet, so it shows in its original language: {language}."
+                values={{ language: changelogLanguageName(locale) }}
+              />
+            </ChangelogFallbackNotice>
           )}
 
-          {/* Rich content body */}
-          <div className="mt-6">
-            {contentJson && isRichTextContent(contentJson) ? (
-              <EmbedHydration>
-                <RichTextContent content={contentJson as JSONContent} />
-              </EmbedHydration>
-            ) : (
-              <p className="whitespace-pre-wrap">{content}</p>
+          <div {...changelogContentLang(locale)}>
+            {/* Title */}
+            <h1 className="text-3xl font-bold leading-tight">{title}</h1>
+
+            {/* Featured hero image */}
+            {featuredImageUrl && (
+              <img
+                src={featuredImageUrl}
+                alt={title}
+                className="mt-6 w-full rounded-xl border border-border/40 object-cover aspect-[2/1]"
+              />
             )}
+
+            {/* Rich content body */}
+            <div className="written mt-6">
+              {contentJson && isRichTextContent(contentJson) ? (
+                <EmbedHydration>
+                  <RichTextContent content={contentJson as JSONContent} />
+                </EmbedHydration>
+              ) : (
+                <p className="whitespace-pre-wrap">{content}</p>
+              )}
+            </div>
           </div>
 
           {/* Linked posts */}

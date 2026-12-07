@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { FormattedMessage } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { widgetGetPublicChangelogFn } from '@/lib/server/functions/widget/changelog'
 import { generateOneTimeToken, getWidgetAuthHeaders } from '@/lib/client/widget-auth'
@@ -16,6 +16,11 @@ import { sendToHost } from '@/lib/client/widget-bridge'
 import { WidgetArticleSkeleton } from './widget-skeletons'
 import { ChangelogMetaRow } from './widget-changelog-meta'
 import { useWidgetAuth } from './widget-auth-provider'
+import {
+  ChangelogFallbackNotice,
+  changelogLanguageName,
+  changelogContentLang,
+} from '@/components/shared/changelog-language'
 
 interface WidgetChangelogDetailProps {
   entryId: string
@@ -24,16 +29,17 @@ interface WidgetChangelogDetailProps {
 export function WidgetChangelogDetail({ entryId }: WidgetChangelogDetailProps) {
   const { isIdentified, canPortalHandoff, sessionVersion } = useWidgetAuth()
   const sectionLinks = useSectionLinks()
+  const { locale } = useIntl()
   const { data: entry, isLoading } = useQuery({
-    queryKey: widgetQueryKeys.changelogDetail.byId(entryId, sessionVersion),
+    queryKey: widgetQueryKeys.changelogDetail.byId(entryId, sessionVersion, locale),
     queryFn: () =>
       widgetGetPublicChangelogFn({
-        data: { id: entryId as ChangelogId },
+        data: { id: entryId as ChangelogId, locale },
         headers: getWidgetAuthHeaders(),
       }),
     placeholderData: (prev, prevQuery) =>
       widgetQueryKeyEquals(
-        widgetQueryKeys.changelogDetail.byId(entryId, sessionVersion),
+        widgetQueryKeys.changelogDetail.byId(entryId, sessionVersion, locale),
         prevQuery?.queryKey
       )
         ? prev
@@ -77,9 +83,20 @@ export function WidgetChangelogDetail({ entryId }: WidgetChangelogDetailProps) {
           {/* Same meta strip as the list card, so the push doesn't reshuffle
               date and chips around the title. */}
           <ChangelogMetaRow publishedAt={entry.publishedAt} categories={entry.categories} long />
-          <WidgetPortalTitle title={entry.title} onClick={handleViewOnPortal} />
+          {entry.fellBack && (
+            <ChangelogFallbackNotice className="my-2 px-3 py-2 text-xs">
+              <FormattedMessage
+                id="widget.changelogDetail.fallback"
+                defaultMessage="This entry is not translated yet, so it shows in its original language: {language}."
+                values={{ language: changelogLanguageName(entry.locale) }}
+              />
+            </ChangelogFallbackNotice>
+          )}
+          <div {...changelogContentLang(entry.locale)}>
+            <WidgetPortalTitle title={entry.title} onClick={handleViewOnPortal} />
+          </div>
 
-          <div className="mt-3">
+          <div className="written mt-3" {...changelogContentLang(entry.locale)}>
             {entry.contentJson && isRichTextContent(entry.contentJson) ? (
               <EmbedHydration>
                 <RichTextContent

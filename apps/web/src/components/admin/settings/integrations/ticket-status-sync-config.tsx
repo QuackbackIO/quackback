@@ -1,5 +1,6 @@
 'use client'
 
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
@@ -14,6 +15,7 @@ import {
 import { ticketQueries } from '@/lib/client/queries/inbox'
 import { useUpdateTicketStatusMappings } from '@/lib/client/mutations'
 import type { ExternalStatus } from './status-sync-config'
+import { errorText } from '@/lib/client/error-text'
 
 interface TicketStatusSyncConfigProps {
   integrationId: string
@@ -37,6 +39,7 @@ export function TicketStatusSyncConfig({
   enabled,
   externalStatuses,
 }: TicketStatusSyncConfigProps) {
+  const intl = useIntl()
   const statusSyncEnabled = (config.statusSyncEnabled as boolean) ?? false
   const existingMappings = (config.ticketStatusMappings ?? {}) as Record<string, string | null>
 
@@ -60,10 +63,17 @@ export function TicketStatusSyncConfig({
   return (
     <div className="space-y-3">
       <div>
-        <Label className="text-base font-medium">Ticket status mapping</Label>
+        <Label className="text-base font-medium">
+          <FormattedMessage
+            id="admin.settings.integrations.ticketStatusSyncConfig.ticketStatusMapping"
+            defaultMessage="Ticket status mapping"
+          />
+        </Label>
         <p className="text-xs text-muted-foreground">
-          Map issue states to ticket statuses for tickets linked to issues. Unmapped states are
-          ignored.
+          <FormattedMessage
+            id="admin.settings.integrations.ticketStatusSyncConfig.mapIssueStatesTo"
+            defaultMessage="Map issue states to ticket statuses for tickets linked to issues. Unmapped states are ignored."
+          />
         </p>
       </div>
 
@@ -84,7 +94,12 @@ export function TicketStatusSyncConfig({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={IGNORE_VALUE}>
-                  <span className="text-muted-foreground">Ignore</span>
+                  <span className="text-muted-foreground">
+                    <FormattedMessage
+                      id="admin.settings.integrations.ticketStatusSyncConfig.ignore"
+                      defaultMessage="Ignore"
+                    />
+                  </span>
                 </SelectItem>
                 {ticketStatuses.map((status) => (
                   <SelectItem key={status.id} value={status.id}>
@@ -100,13 +115,24 @@ export function TicketStatusSyncConfig({
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
-          <span>Saving…</span>
+          <span>
+            <FormattedMessage
+              id="admin.settings.integrations.ticketStatusSyncConfig.saving"
+              defaultMessage="Saving…"
+            />
+          </span>
         </div>
       )}
 
       {updateMappings.isError && (
         <div className="text-sm text-destructive">
-          {updateMappings.error?.message || 'Failed to save changes'}
+          {errorText(
+            updateMappings.error,
+            intl.formatMessage({
+              id: 'admin.settings.integrations.ticketStatusSync.saveFailed',
+              defaultMessage: 'Failed to save changes',
+            })
+          )}
         </div>
       )}
     </div>

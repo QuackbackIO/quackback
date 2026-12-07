@@ -33,6 +33,9 @@ export interface SendVisitorMessageInput {
    *  error when invalid, stale, or a second reply to an already-answered
    *  block. */
   blockReply?: BlockReplyInput
+  /** The visitor's interface language (Messenger or portal), stored on a
+   *  conversation this message creates when it is a supported locale. */
+  visitorLocale?: string
 }
 
 export interface SendVisitorMessageResult {

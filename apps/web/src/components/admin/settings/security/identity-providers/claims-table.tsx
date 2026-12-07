@@ -10,6 +10,7 @@
  * each field takes from it under the current draft, so a claim is chosen by
  * what the provider actually sent.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { PencilIcon, TrashIcon } from '@heroicons/react/24/solid'
 import { ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/button'
@@ -51,6 +52,7 @@ export function ClaimsTable({
    *  "Last test sign-in" column; omitted when there is no test. */
   testValues?: ProfileFieldValues | null
 }) {
+  const intl = useIntl()
   const hasPeople = additionalRows.some((row) => row.kind === 'people')
   const showTest = testValues != null
 
@@ -60,20 +62,42 @@ export function ClaimsTable({
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-border/50 text-left text-muted-foreground">
-              <th scope="col" className="py-2 pr-3 font-medium whitespace-nowrap">
-                Field
+            <tr className="border-b border-border/50 text-start text-muted-foreground">
+              <th scope="col" className="py-2 pe-3 font-medium whitespace-nowrap">
+                <FormattedMessage
+                  id="admin.settings.workspace.claimsTable.field"
+                  defaultMessage="Field"
+                />
               </th>
-              <th scope="col" className="min-w-0 py-2 pr-3 font-medium">
-                {providerLabel ? `${providerLabel} claim` : 'Provider claim'}
+              <th scope="col" className="min-w-0 py-2 pe-3 font-medium">
+                {providerLabel
+                  ? intl.formatMessage(
+                      {
+                        id: 'admin.settings.workspace.claimsTable.providerClaim',
+                        defaultMessage: '{provider} claim',
+                      },
+                      { provider: providerLabel }
+                    )
+                  : intl.formatMessage({
+                      id: 'admin.settings.workspace.claimsTable.providerClaimGeneric',
+                      defaultMessage: 'Provider claim',
+                    })}
               </th>
               {showTest && (
-                <th scope="col" className="py-2 pr-3 font-medium whitespace-nowrap">
-                  Last test sign-in
+                <th scope="col" className="py-2 pe-3 font-medium whitespace-nowrap">
+                  <FormattedMessage
+                    id="admin.settings.workspace.claimsTable.lastTestSignIn"
+                    defaultMessage="Last test sign-in"
+                  />
                 </th>
               )}
               <th scope="col" className="w-px py-2 font-medium">
-                <span className="sr-only">Actions</span>
+                <span className="sr-only">
+                  <FormattedMessage
+                    id="admin.settings.workspace.claimsTable.actions"
+                    defaultMessage="Actions"
+                  />
+                </span>
               </th>
             </tr>
           </thead>
@@ -118,10 +142,18 @@ export function ClaimsTable({
                 onPeopleFlagsChange({ ...peopleFlags, overrideExisting: v === true })
               }
               disabled={disabled}
-              aria-label="Overwrite attribute values that are already set"
+              aria-label={intl.formatMessage({
+                id: 'admin.settings.workspace.claimsTable.overwriteAttributeValuesThat',
+                defaultMessage: 'Overwrite attribute values that are already set',
+              })}
               className="mt-0.5"
             />
-            <span>Overwrite attribute values that are already set</span>
+            <span>
+              <FormattedMessage
+                id="admin.settings.workspace.claimsTable.overwriteAttributeValuesThat2"
+                defaultMessage="Overwrite attribute values that are already set"
+              />
+            </span>
           </div>
           <div className="flex items-start gap-2 text-sm">
             <Checkbox
@@ -130,10 +162,18 @@ export function ClaimsTable({
                 onPeopleFlagsChange({ ...peopleFlags, syncOnSignIn: v === true })
               }
               disabled={disabled}
-              aria-label="Clear an attribute when its claim is missing"
+              aria-label={intl.formatMessage({
+                id: 'admin.settings.workspace.claimsTable.clearAnAttributeWhen',
+                defaultMessage: 'Clear an attribute when its claim is missing',
+              })}
               className="mt-0.5"
             />
-            <span>Clear an attribute when its claim is missing</span>
+            <span>
+              <FormattedMessage
+                id="admin.settings.workspace.claimsTable.clearAnAttributeWhen2"
+                defaultMessage="Clear an attribute when its claim is missing"
+              />
+            </span>
           </div>
         </div>
       )}
@@ -150,7 +190,11 @@ function ClaimPath({ children }: { children: React.ReactNode }) {
 }
 
 function CustomBadge() {
-  return <Badge variant="outline">Custom</Badge>
+  return (
+    <Badge variant="outline">
+      <FormattedMessage id="admin.settings.workspace.claimsTable.custom" defaultMessage="Custom" />
+    </Badge>
+  )
 }
 
 function IconButton({
@@ -188,7 +232,7 @@ function IconButton({
 
 /** An empty cell in the test column, for rows that are not profile fields. */
 function NoTestValue({ show }: { show: boolean }) {
-  return show ? <td className="py-2.5 pr-3" /> : null
+  return show ? <td className="py-2.5 pe-3" /> : null
 }
 
 /**
@@ -202,7 +246,8 @@ function TestValue({
   field: ClaimsProfileRow['field']
   values: ProfileFieldValues
 }) {
-  const emptyText = PROFILE_FIELD_SPECS[field].emptyTestText
+  const intl = useIntl()
+  const emptyText = intl.formatMessage(PROFILE_FIELD_SPECS[field].emptyTestText)
   if (field === 'image') {
     return <PictureWithUrl url={values.image} missingText={emptyText} className="size-8" />
   }
@@ -226,27 +271,38 @@ function ProfileRow({
   disabled?: boolean
   onEdit: () => void
 }) {
+  const intl = useIntl()
   return (
     <tr className="border-b border-border/50 last:border-0 align-top">
-      <td className="py-2.5 pr-3">
+      <td className="py-2.5 pe-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">{row.label}</span>
           {!row.isDefault && <CustomBadge />}
         </div>
         <p className="mt-0.5 text-xs whitespace-nowrap text-muted-foreground">{row.hint}</p>
       </td>
-      <td className="py-2.5 pr-3">
+      <td className="py-2.5 pe-3">
         <ClaimPath>{row.path}</ClaimPath>
       </td>
       {testValues && (
         // max-w-0 with w-full gives this column the remaining width, so long
         // values truncate instead of widening the table.
-        <td className="w-full max-w-0 py-2.5 pr-3">
+        <td className="w-full max-w-0 py-2.5 pe-3">
           <TestValue field={row.field} values={testValues} />
         </td>
       )}
       <td className="py-2.5">
-        <IconButton label={`Edit ${row.label} mapping`} onClick={onEdit} disabled={disabled}>
+        <IconButton
+          label={intl.formatMessage(
+            {
+              id: 'admin.settings.workspace.claimsTable.editMapping',
+              defaultMessage: 'Edit {field} mapping',
+            },
+            { field: row.label }
+          )}
+          onClick={onEdit}
+          disabled={disabled}
+        >
           <PencilIcon className="h-3.5 w-3.5" />
         </IconButton>
       </td>
@@ -267,35 +323,58 @@ function PeopleRowView({
   onEdit: () => void
   onRemove: () => void
 }) {
+  const intl = useIntl()
   return (
     <tr className="border-b border-border/50 last:border-0 align-top">
-      <td className="py-2.5 pr-3">
+      <td className="py-2.5 pe-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">{row.label}</span>
           {row.typeLabel && <span className="text-muted-foreground">{row.typeLabel}</span>}
           {row.orphaned && (
             <Badge variant="outline" className="border-warning/40 text-warning">
-              Attribute no longer exists
+              <FormattedMessage
+                id="admin.settings.workspace.claimsTable.attributeNoLongerExists"
+                defaultMessage="Attribute no longer exists"
+              />
             </Badge>
           )}
           {row.duplicate && (
             <Badge variant="outline" className="border-warning/40 text-warning">
-              Duplicate
+              <FormattedMessage
+                id="admin.settings.workspace.claimsTable.duplicate"
+                defaultMessage="Duplicate"
+              />
             </Badge>
           )}
         </div>
       </td>
-      <td className="py-2.5 pr-3">
+      <td className="py-2.5 pe-3">
         <ClaimPath>{row.claimPath}</ClaimPath>
       </td>
       <NoTestValue show={showTest} />
       <td className="py-2.5">
         <div className="flex items-center justify-end gap-1">
-          <IconButton label={`Edit ${row.label} mapping`} onClick={onEdit} disabled={disabled}>
+          <IconButton
+            label={intl.formatMessage(
+              {
+                id: 'admin.settings.workspace.claimsTable.editMapping',
+                defaultMessage: 'Edit {field} mapping',
+              },
+              { field: row.label }
+            )}
+            onClick={onEdit}
+            disabled={disabled}
+          >
             <PencilIcon className="h-3.5 w-3.5" />
           </IconButton>
           <IconButton
-            label={`Remove ${row.label} mapping`}
+            label={intl.formatMessage(
+              {
+                id: 'admin.settings.workspace.claimsTable.removeMapping',
+                defaultMessage: 'Remove {field} mapping',
+              },
+              { field: row.label }
+            )}
             onClick={onRemove}
             disabled={disabled}
             destructive
@@ -311,11 +390,16 @@ function PeopleRowView({
 function UnsupportedRowView({ row, showTest }: { row: ClaimsUnsupportedRow; showTest: boolean }) {
   return (
     <tr className="border-b border-border/50 last:border-0 align-top">
-      <td className="py-2.5 pr-3">
+      <td className="py-2.5 pe-3">
         <div className="font-medium">{row.label}</div>
         <p className="mt-0.5 text-muted-foreground">{row.detail}</p>
       </td>
-      <td className="py-2.5 pr-3 text-muted-foreground">Not editable here</td>
+      <td className="py-2.5 pe-3 text-muted-foreground">
+        <FormattedMessage
+          id="admin.settings.workspace.claimsTable.notEditableHere"
+          defaultMessage="Not editable here"
+        />
+      </td>
       <NoTestValue show={showTest} />
       <td className="py-2.5" />
     </tr>
@@ -338,6 +422,7 @@ export function IdentitySourcesEditor({
   onChange: (next: IdentitySource[]) => void
   disabled?: boolean
 }) {
+  const intl = useIntl()
   const enabled = new Set(sources)
   const ordered: IdentitySource[] = []
   for (const source of sources) {
@@ -373,11 +458,17 @@ export function IdentitySourcesEditor({
   return (
     <div className="space-y-3" data-testid="identity-sources-editor">
       <div>
-        <div className="text-sm font-medium">Identity sources</div>
+        <div className="text-sm font-medium">
+          <FormattedMessage
+            id="admin.settings.workspace.claimsTable.identitySources"
+            defaultMessage="Identity sources"
+          />
+        </div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Standard OpenID Connect reads the ID token, then UserInfo. Change this only for a provider
-          that puts identity somewhere else. Changing it can change which account a person matches
-          and needs a new connection test.
+          <FormattedMessage
+            id="admin.settings.workspace.claimsTable.standardOpenidConnectReads"
+            defaultMessage="Standard OpenID Connect reads the ID token, then UserInfo. Change this only for a provider that puts identity somewhere else. Changing it can change which account a person matches and needs a new connection test."
+          />
         </p>
       </div>
       <ol className="space-y-2">
@@ -390,13 +481,19 @@ export function IdentitySourcesEditor({
                 checked={checked}
                 onCheckedChange={(v) => toggle(source, v === true)}
                 disabled={disabled || (checked && sources.length === 1)}
-                aria-label={SOURCE_LABELS[source]}
+                aria-label={intl.formatMessage(SOURCE_LABELS[source])}
               />
               <span className="flex-1">
                 {index >= 0 ? `${index + 1}. ` : ''}
-                {SOURCE_LABELS[source]}
+                {intl.formatMessage(SOURCE_LABELS[source])}
                 {source === 'accessTokenJwt' && (
-                  <span className="text-muted-foreground"> (may be issued for another API)</span>
+                  <span className="text-muted-foreground">
+                    {' '}
+                    <FormattedMessage
+                      id="admin.settings.workspace.claimsTable.mayBeIssuedFor"
+                      defaultMessage="(may be issued for another API)"
+                    />
+                  </span>
                 )}
               </span>
               {checked && (
@@ -406,7 +503,13 @@ export function IdentitySourcesEditor({
                     variant="ghost"
                     size="sm"
                     className="h-7 px-2"
-                    aria-label={`Move ${SOURCE_LABELS[source]} up`}
+                    aria-label={intl.formatMessage(
+                      {
+                        id: 'admin.settings.workspace.claimsTable.moveUp',
+                        defaultMessage: 'Move {source} up',
+                      },
+                      { source: intl.formatMessage(SOURCE_LABELS[source]) }
+                    )}
                     disabled={disabled || index <= 0}
                     onClick={() => move(index, -1)}
                   >
@@ -417,7 +520,13 @@ export function IdentitySourcesEditor({
                     variant="ghost"
                     size="sm"
                     className="h-7 px-2"
-                    aria-label={`Move ${SOURCE_LABELS[source]} down`}
+                    aria-label={intl.formatMessage(
+                      {
+                        id: 'admin.settings.workspace.claimsTable.moveDown',
+                        defaultMessage: 'Move {source} down',
+                      },
+                      { source: intl.formatMessage(SOURCE_LABELS[source]) }
+                    )}
                     disabled={disabled || index < 0 || index >= sources.length - 1}
                     onClick={() => move(index, 1)}
                   >
@@ -437,7 +546,10 @@ export function IdentitySourcesEditor({
           disabled={disabled}
           onClick={() => onChange([...DEFAULT_IDENTITY_SOURCES])}
         >
-          Use standard sources
+          <FormattedMessage
+            id="admin.settings.workspace.claimsTable.useStandardSources"
+            defaultMessage="Use standard sources"
+          />
         </Button>
       )}
     </div>

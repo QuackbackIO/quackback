@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { EmailCard } from '../email-card'
 import { DEFAULT_CHANGELOG_SETTINGS, type ChangelogSettings } from '@/lib/shared/changelog-settings'
 
@@ -37,7 +38,9 @@ afterEach(() => {
 })
 
 function renderCard(patch: Partial<ChangelogSettings>, onChange = vi.fn()) {
-  render(<EmailCard settings={{ ...DEFAULT_CHANGELOG_SETTINGS, ...patch }} onChange={onChange} />)
+  renderInEnglish(
+    <EmailCard settings={{ ...DEFAULT_CHANGELOG_SETTINGS, ...patch }} onChange={onChange} />
+  )
   return onChange
 }
 

@@ -123,7 +123,7 @@ export function OtpCodeStep({
       <Button type="submit" disabled={loading || code.length !== 6} className="w-full">
         {loading ? (
           <>
-            <ArrowPathIcon className="mr-2 h-4 w-4 animate-spin" />
+            <ArrowPathIcon className="me-2 h-4 w-4 animate-spin" />
             <FormattedMessage id="portal.auth.otp.verifying" defaultMessage="Verifying…" />
           </>
         ) : (

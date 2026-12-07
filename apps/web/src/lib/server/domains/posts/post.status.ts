@@ -130,13 +130,25 @@ export async function changeStatus(
   const previousStatusName = prevStatus?.name ?? 'Open'
 
   if (options.comment) {
-    return changeStatusWithComment(postId, statusId, options.comment, notifySubscribers, {
-      boardSlug: board.slug,
-      changed: existingPost.statusId !== statusId,
-      previousStatus: previousStatusName,
-      previousCategory: prevStatus?.category ?? null,
-      newStatus,
-    })
+    const result = await changeStatusWithComment(
+      postId,
+      statusId,
+      options.comment,
+      notifySubscribers,
+      {
+        boardSlug: board.slug,
+        changed: existingPost.statusId !== statusId,
+        previousStatus: previousStatusName,
+        previousCategory: prevStatus?.category ?? null,
+        newStatus,
+      }
+    )
+    if (existingPost.statusId !== statusId) {
+      void import('@/lib/server/domains/onboarding/try-it').then((m) =>
+        m.markTriedForTestPost(postId)
+      )
+    }
+    return result
   }
 
   const eventActor = buildEventActor(actor)
@@ -230,6 +242,9 @@ export async function changeStatus(
   const heldNotice: HeldStatusNoticeInfo | null = outcome.opened
     ? { ...outcome.opened, followers: await heldNoticeFollowers(postId, actor.principalId) }
     : null
+
+  // A test idea given a status finishes the launch plan's feedback try-out.
+  void import('@/lib/server/domains/onboarding/try-it').then((m) => m.markTriedForTestPost(postId))
 
   createActivity({
     postId,

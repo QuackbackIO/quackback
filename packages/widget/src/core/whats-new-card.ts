@@ -1,3 +1,5 @@
+import { cardPalette, type CardScheme } from './card-palette'
+
 /**
  * The "What's new" card above the closed launcher: the newest changelog entry
  * the visitor has not seen, sent by the frame as `quackback:whats-new`. The
@@ -84,6 +86,8 @@ export interface WhatsNewCardHandle {
   render(data: WhatsNew | null): void
   setSide(side: 'left' | 'right'): void
   setAccent(colors: { backgroundColor: string; foregroundColor: string }): void
+  /** Light or dark, as the launcher's colours. */
+  setScheme(scheme: CardScheme): void
   /** Re-read the reduced-motion setting. */
   applyMotion(): void
   remove(): void
@@ -170,6 +174,7 @@ export function createWhatsNewCard(opts: WhatsNewCardOptions): WhatsNewCardHandl
   })
 
   const excerpt = document.createElement('div')
+  excerpt.setAttribute('data-whats-new-excerpt', '')
   Object.assign(excerpt.style, {
     color: '#4b5563',
     display: '-webkit-box',
@@ -204,6 +209,17 @@ export function createWhatsNewCard(opts: WhatsNewCardOptions): WhatsNewCardHandl
 
   card.append(top, title, excerpt, foot)
   opts.mount.appendChild(card)
+
+  function setScheme(scheme: CardScheme): void {
+    const p = cardPalette(scheme)
+    card.style.backgroundColor = p.surface
+    card.style.color = p.ink
+    card.style.boxShadow = p.shadow
+    excerpt.style.color = p.text
+    dismiss.style.color = p.muted
+    action.style.color = p.ink
+    date.style.color = p.muted
+  }
 
   // The card is one target; the action button is its keyboard entry point.
   card.addEventListener('click', () => {
@@ -296,6 +312,7 @@ export function createWhatsNewCard(opts: WhatsNewCardOptions): WhatsNewCardHandl
       place()
     },
     applyMotion,
+    setScheme,
     setAccent({ backgroundColor, foregroundColor }) {
       pill.style.backgroundColor = backgroundColor
       pill.style.color = foregroundColor

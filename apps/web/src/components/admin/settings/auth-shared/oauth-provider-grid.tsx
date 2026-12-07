@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useMemo, useState } from 'react'
 import { Cog6ToothIcon, LockClosedIcon, MagnifyingGlassIcon } from '@heroicons/react/24/solid'
 import { Input } from '@/components/ui/input'
@@ -35,6 +36,7 @@ export function OAuthProviderGrid({
   onToggle,
   onConfigure,
 }: OAuthProviderGridProps) {
+  const intl = useIntl()
   const [search, setSearch] = useState('')
 
   // Sort providers: configured first, then alphabetical; filter by search.
@@ -53,13 +55,16 @@ export function OAuthProviderGrid({
 
   return (
     <div>
-      <div className="relative mb-3 ml-auto w-48">
-        <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+      <div className="relative mb-3 ms-auto w-48">
+        <MagnifyingGlassIcon className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
-          placeholder="Filter providers…"
+          placeholder={intl.formatMessage({
+            id: 'admin.settings.workspace.oauthProviderGrid.filterProviders',
+            defaultMessage: 'Filter providers…',
+          })}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="h-8 pl-8 text-sm"
+          className="h-8 ps-8 text-sm"
         />
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -89,9 +94,15 @@ export function OAuthProviderGrid({
               <button
                 key={provider.id}
                 type="button"
-                aria-label={`Configure ${provider.name}`}
+                aria-label={intl.formatMessage(
+                  {
+                    id: 'admin.settings.workspace.oauthProviderGrid.configure',
+                    defaultMessage: 'Configure {provider}',
+                  },
+                  { provider: provider.name }
+                )}
                 onClick={() => onConfigure(provider)}
-                className="group flex items-center gap-3 rounded-lg border border-border/50 bg-card p-3 text-left transition-colors hover:bg-muted/40"
+                className="group flex items-center gap-3 rounded-lg border border-border/50 bg-card p-3 text-start transition-colors hover:bg-muted/40"
               >
                 {icon}
                 <p className="min-w-0 flex-1 truncate text-sm font-medium">{provider.name}</p>
@@ -117,7 +128,12 @@ export function OAuthProviderGrid({
                           <LockClosedIcon className="h-3.5 w-3.5 text-muted-foreground" />
                         </TooltipTrigger>
                         <TooltipContent>
-                          <p>At least one sign-in method must stay enabled.</p>
+                          <p>
+                            <FormattedMessage
+                              id="admin.settings.workspace.oauthProviderGrid.atLeastOneSign"
+                              defaultMessage="At least one sign-in method must stay enabled."
+                            />
+                          </p>
                         </TooltipContent>
                       </Tooltip>
                     </TooltipProvider>
@@ -128,7 +144,10 @@ export function OAuthProviderGrid({
                   onClick={() => onConfigure(provider)}
                   className={`${INLINE_LINK} text-xs disabled:cursor-not-allowed`}
                 >
-                  Update credentials
+                  <FormattedMessage
+                    id="admin.settings.workspace.oauthProviderGrid.updateCredentials"
+                    defaultMessage="Update credentials"
+                  />
                 </button>
               </div>
               <Switch
@@ -144,7 +163,11 @@ export function OAuthProviderGrid({
       </div>
       {filteredProviders.length === 0 && search.trim() && (
         <p className="text-sm text-muted-foreground text-center py-8">
-          No providers matching &ldquo;{search}&rdquo;
+          <FormattedMessage
+            id="admin.settings.workspace.oauthProviderGrid.noMatches"
+            defaultMessage={'No providers matching “{search}”'}
+            values={{ search }}
+          />
         </p>
       )}
     </div>

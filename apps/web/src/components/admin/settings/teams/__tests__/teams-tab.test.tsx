@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { TeamsTab } from '../teams-tab'
@@ -32,7 +33,7 @@ function team(over: Record<string, unknown>) {
 function renderTab(teams: unknown[]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(['settings', 'teams'], teams)
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <TeamsTab />
     </QueryClientProvider>

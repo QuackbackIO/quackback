@@ -99,7 +99,7 @@ Examples:
     name: 'get_conversation',
     title: 'Get conversation',
     permissions: [PERMISSIONS.CONVERSATION_VIEW],
-    description: `Get a conversation and its most recent messages. Set includeInternal to also return agent-only internal notes and assignment notices, which customers never see. visitorLanguage gives the language the visitor chose (chosen) and the one they were last detected in (detected); either may be null.
+    description: `Get a conversation and its most recent messages. Set includeInternal to also return agent-only internal notes and assignment notices, which customers never see. visitorLanguage gives the visitor's language and its source (chosen, detected or identity_provider), with the chosen and detected values behind it; set_person_language sets it for them.
 
 Example: get_conversation({ conversationId: "conversation_01abc...", includeInternal: true })`,
     schema: {

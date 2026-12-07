@@ -7,6 +7,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PostId, PostStatusId } from '@quackback/ids'
+import { EnglishIntl } from '@/test/english-intl'
 
 const pauses = vi.hoisted(() => ({
   calls: [] as Array<{ id: string; token: string; paused: boolean }>,
@@ -43,7 +44,7 @@ beforeEach(() => {
 })
 
 async function opened() {
-  const hook = renderHook(() => useHeldNoticeAddComment())
+  const hook = renderHook(() => useHeldNoticeAddComment(), { wrapper: EnglishIntl })
   await act(() => hook.result.current.open(POST, TO, 'tok'))
   return hook
 }
