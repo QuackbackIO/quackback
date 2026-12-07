@@ -31,8 +31,17 @@
  * exclude the session lock older builds take.
  *
  * **Session** (`requireSessionMode: true`, the default, and what the fleet
- * uses). `pg_advisory_lock` on the run's own connection. It is only correct on
- * a direct endpoint, which is why the pooled endpoint is refused first.
+ * uses). A session advisory lock on the run's own connection. It is only
+ * correct on a direct endpoint, which is why the pooled endpoint is refused
+ * first.
+ *
+ * Both modes **poll** for the lock (`pg_try_advisory_lock`, 100 ms rising to
+ * 1 s) instead of blocking on it. A statement blocked on an advisory lock keeps
+ * its snapshot for as long as it waits, and the run that holds the lock waits
+ * for every older snapshot in `CREATE INDEX CONCURRENTLY`. Measured on two runs
+ * started together on an empty database: in session mode Postgres detects the
+ * cycle and fails one run with "deadlock detected"; with the lock on a second
+ * connection it cannot see the cycle and both hang.
  *
  * **Transaction** (`requireSessionMode: false`, the self-hosted boot, which
  * runs against whatever `DATABASE_URL` names). Through a transaction-mode
@@ -365,7 +374,18 @@ export async function upgradeDatabase(
       return await withTransactionMutex(connStr, (assertHeld) => steps(sql, assertHeld))
     }
 
-    await sql.unsafe(`SELECT pg_advisory_lock(${LOCK_ARGS})`)
+    // Polled for the same reason as the other mode: a statement blocked in
+    // `pg_advisory_lock` keeps its snapshot, and the run that has the lock
+    // waits for that snapshot in `CREATE INDEX CONCURRENTLY`. Here both waits
+    // are on one backend each, so Postgres does see the cycle, and ends it by
+    // failing one of the runs with "deadlock detected".
+    for (let wait = MUTEX_POLL_MIN_MS; ; wait = Math.min(wait * 2, MUTEX_POLL_MAX_MS)) {
+      const [row] = await sql.unsafe<{ got: boolean }[]>(
+        `SELECT pg_try_advisory_lock(${LOCK_ARGS}) AS got`
+      )
+      if (row?.got) break
+      await new Promise((resolve) => setTimeout(resolve, wait))
+    }
     try {
       return await steps(sql, async () => {})
     } finally {

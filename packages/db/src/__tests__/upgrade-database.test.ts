@@ -26,6 +26,9 @@ const ADMIN_URL =
   process.env.DRIFT_CHECK_DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/postgres'
 const DB = `qb_upgrade_runner_${randomUUID().replace(/-/g, '').slice(0, 10)}`
 const dsn = ADMIN_URL.replace(/\/[^/]+$/, `/${DB}`)
+/** A second empty database, for the session-mode run the fleet uses. */
+const SESSION_DB = `${DB}_s`
+const sessionDsn = ADMIN_URL.replace(/\/[^/]+$/, `/${SESSION_DB}`)
 const PACKAGE_DIR = path.resolve(__dirname, '../..')
 
 let admin: postgres.Sql
@@ -34,6 +37,7 @@ let sql: postgres.Sql
 beforeAll(async () => {
   admin = postgres(ADMIN_URL, { max: 1, onnotice: () => {} })
   await admin.unsafe(`CREATE DATABASE ${DB}`)
+  await admin.unsafe(`CREATE DATABASE ${SESSION_DB}`)
   sql = postgres(dsn, { max: 2, onnotice: () => {} })
 }, 120_000)
 
@@ -41,6 +45,7 @@ afterAll(async () => {
   await sql?.end({ timeout: 5 }).catch(() => {})
   // Dropping a database waits for a checkpoint, which a loaded server can take minutes over.
   await admin?.unsafe(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`).catch(() => {})
+  await admin?.unsafe(`DROP DATABASE IF EXISTS ${SESSION_DB} WITH (FORCE)`).catch(() => {})
   await admin?.end({ timeout: 5 }).catch(() => {})
 }, 240_000)
 
@@ -253,4 +258,22 @@ describe('upgradeDatabase without a session-mode requirement', () => {
     expect(result.output).toContain(hole.tag)
     expect(result.output).toContain('Migrations completed successfully')
   }, 120_000)
+})
+
+describe('upgradeDatabase with session mode required', () => {
+  it('applies the lineage once when two runs start together on an empty database', async () => {
+    // What two pooled replicas checking out the same new workspace do: both
+    // reach the fleet's `migrateDirect`, with no lease between them. The run
+    // that waits must not block inside the lock call, because a blocked
+    // statement keeps its snapshot and the other run's concurrent index build
+    // waits for that snapshot. Neither would ever finish.
+    const pending: number[] = []
+    const run = () =>
+      upgradeDatabase(sessionDsn, { onPending: ({ tags }) => pending.push(tags.length) })
+    const [a, b] = await Promise.all([run(), run()])
+
+    expect(pending.sort((x, y) => x - y)).toEqual([0, BUNDLED_MIGRATIONS.length])
+    expect(a.postconditions?.ok).toBe(true)
+    expect(b.postconditions?.ok).toBe(true)
+  }, 150_000)
 })

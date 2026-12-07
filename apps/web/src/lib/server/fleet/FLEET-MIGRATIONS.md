@@ -904,8 +904,17 @@ were measured:
   an attempt per transaction the same two boots complete: one applies the
   lineage and the other finds nothing pending.
 
-The fleet's blocking session lock has the first shape and is left alone here:
-the reconciler's lease already keeps a second migrator off the same workspace.
+The fleet's session lock is polled for the same first reason. There the cycle
+is on one backend each, so Postgres detects it and fails one run with "deadlock
+detected": measured with two session-mode runs started together on an empty
+database, which is what two replicas checking out the same new workspace do,
+with no reconciler lease between them. With polling both complete.
+
+One case remains open. A build older than this one still blocks in
+`pg_advisory_lock`. If such a boot waits while a newer run builds an index, the
+older boot is the one holding a snapshot, and the newer run meets the same
+deadlock. It can only happen during the roll onto this build, on a database
+where an index is missing or invalid.
 
 The cost: the boot that holds the mutex needs **two** connections for its
 length, so a pooler in front of a self-hosted database must be able to give it
@@ -913,9 +922,9 @@ two server connections. Boots that are waiting hold none between attempts. If
 the second connection has not arrived after 30 seconds the boot prints what it
 is waiting for.
 
-The fleet keeps the session lock. It requires the direct endpoint, where a
-session lock is correct, and one connection per workspace is what its sizing
-assumes (§7).
+The fleet keeps the session lock, now polled for. It requires the direct
+endpoint, where a session lock is correct, and one connection per workspace is
+what its sizing assumes (§7).
 
 ### Known hazard: the Helm pre-upgrade hook, and the seam left for it
 
