@@ -51,7 +51,7 @@ beforeAll(async () => {
   sql = postgres(dsn, { max: 1, onnotice: () => {} })
   // Only the upgrade-state tables, so that "nothing else was touched" is a
   // statement about the catalogue: no ledger, no extension, no seeded row.
-  const migration = readFileSync(path.join(PACKAGE_DIR, 'drizzle/0361_upgrade_state.sql'), 'utf8')
+  const migration = readFileSync(path.join(PACKAGE_DIR, 'drizzle/0362_upgrade_state.sql'), 'utf8')
   for (const statement of migration.split('--> statement-breakpoint')) await sql.unsafe(statement)
   await raiseMinAppVersion(sql, FLOOR)
 }, 120_000)

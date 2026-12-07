@@ -108,7 +108,7 @@ than failing it for good (`apps/web/src/lib/server/fleet/schema-floor.ts`).
 
 ## Who is serving a database, and the app floor
 
-Migration `0361_upgrade_state` adds three small tables, and `src/upgrade-state.ts`
+Migration `0362_upgrade_state` adds three small tables, and `src/upgrade-state.ts`
 holds every statement that touches them. They are the groundwork for removing
 schema safely in a later release; in this release nothing is removed and nothing
 writes a floor.
@@ -146,7 +146,7 @@ before the upgrade:
 
 Only a definite answer refuses. A build exits or refuses when the database says
 its floor is above the build. A read that failed, or a database that has not run
-`0361` yet (a server started with `SKIP_MIGRATIONS=true` before its migration
+`0362` yet (a server started with `SKIP_MIGRATIONS=true` before its migration
 job), is logged and tried again. The one closed direction: once a floor exists,
 a build that cannot state its own version is refused.
 
