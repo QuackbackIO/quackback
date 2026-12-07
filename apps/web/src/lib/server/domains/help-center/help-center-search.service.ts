@@ -119,19 +119,27 @@ export function websearchTsQueryByLocale(locale: SQL | AnyColumn, search: string
 /**
  * A plain text filter (no score) over main-language articles, each in its
  * own language: its search vector, or a substring for a language without
- * spaces between words.
+ * spaces between words. An id subquery, so it also works where a query
+ * aliases the table (the relational `findMany`): the vector read names the
+ * table itself.
  */
 export function articleTextFilter(search: string): SQL {
-  return textFilterByRowLocale({
-    locale: helpCenterArticles.locale,
-    title: helpCenterArticles.title,
-    content: helpCenterArticles.content,
-    vectorMatch: searchVectorMatches(
-      helpCenterArticles,
-      websearchTsQueryByLocale(helpCenterArticles.locale, search)
-    ),
-    patterns: substringPatterns(search),
-  })
+  const matching = db
+    .select({ id: helpCenterArticles.id })
+    .from(helpCenterArticles)
+    .where(
+      textFilterByRowLocale({
+        locale: helpCenterArticles.locale,
+        title: helpCenterArticles.title,
+        content: helpCenterArticles.content,
+        vectorMatch: searchVectorMatches(
+          helpCenterArticles,
+          websearchTsQueryByLocale(helpCenterArticles.locale, search)
+        ),
+        patterns: substringPatterns(search),
+      })
+    )
+  return sql`${helpCenterArticles.id} IN ${matching}`
 }
 
 /**
