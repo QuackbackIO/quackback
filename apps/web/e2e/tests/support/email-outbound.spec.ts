@@ -141,7 +141,7 @@ test.describe('agent replies by email', () => {
       const text = mailText(mail)
       expect(text).toContain(`${ADMIN_NAME} replied to your conversation with ${WORKSPACE}.`)
       expect(text).toContain(
-        'You received this email because you have an open conversation with this team.'
+        "You're receiving this because you have an open conversation with this team."
       )
       const cta = linksIn(mail).find((href) => href.includes(conversationTypeId(row.id)))
       expect(cta).toBe(`${supportEnv().baseUrl}/support/${conversationTypeId(row.id)}`)
@@ -578,7 +578,7 @@ test.describe('agent replies by email', () => {
       expect(mail.Subject).toBe(`Re: Checking in about your order ${marker}`)
       const text = mailText(mail)
       expect(text).toContain(`${ADMIN_NAME} from ${WORKSPACE} sent you a message.`)
-      expect(text).toContain(`You received this email because ${WORKSPACE} sent you a message.`)
+      expect(text).toContain(`You're receiving this because ${WORKSPACE} sent you a message.`)
       const row = await latestConversationOf(customer.principalUuid)
       expect(row.channel).toBe('messenger')
     }
@@ -1106,9 +1106,7 @@ test.describe('account mail', () => {
       })
       expect(mail.Subject).toBe(`You've been invited to ${WORKSPACE}`)
       const text = mailText(mail)
-      expect(text).toContain(
-        `You've been invited to access the ${WORKSPACE} portal. Click below to accept and sign in.`
-      )
+      expect(text).toContain(`Accept the invitation to sign in to the ${WORKSPACE} portal.`)
       expect(text).toContain(`Come and try the beta ${marker}`)
       expect(text).toContain('Accept invitation')
       expect(text).toContain("If you weren't expecting this invitation, you can ignore this email.")

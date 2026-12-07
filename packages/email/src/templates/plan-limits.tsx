@@ -146,11 +146,11 @@ export const PLAN_LIMITS_MESSAGES = defineEmailMessages({
   comparePlans: { id: 'email.planLimits.comparePlans', defaultMessage: 'Compare plans' },
   footer: {
     id: 'email.planLimits.footer',
-    defaultMessage: "You're getting this because you manage billing.",
+    defaultMessage: "You're receiving this because you manage billing.",
   },
   footerNamed: {
     id: 'email.planLimits.footerNamed',
-    defaultMessage: "You're getting this because you manage billing for {workspace}.",
+    defaultMessage: "You're receiving this because you manage billing for {workspace}.",
   },
 })
 
@@ -325,7 +325,7 @@ export function PlanLimitsEmail(props: PlanLimitsEmailProps) {
         {kind === 'enforced' ? t(M.nothingDeletedBack) : t(M.nothingDeleted)}
       </Text>
       {limitsUrl ? (
-        <Section style={{ margin: '24px 0' }}>
+        <Section style={{ textAlign: 'center', margin: '24px 0' }}>
           <BrandButton href={limitsUrl}>{t(M.reviewIssues)}</BrandButton>
         </Section>
       ) : null}
