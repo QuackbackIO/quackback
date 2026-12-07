@@ -31,6 +31,8 @@ export default defineConfig({
       // Isolated git worktrees live here; they are separate checkouts with
       // their own deps and must not be run by the parent repo's suite.
       '**/.claude/**',
+      // Mutation-test sandboxes: copies of the tree a mutation run works in.
+      '**/.stryker-tmp/**',
       '**/*-integration.test.ts',
       // Widget package has its own vitest.config.ts with happy-dom — run via
       // `bun run --cwd packages/widget test`. Don't double-run from the root.
