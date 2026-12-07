@@ -5,21 +5,30 @@ const { Route } = await import('../$locale')
 
 type BeforeLoadFn = (ctx: {
   params: { locale: string }
-  location: { pathname: string; searchStr: string }
+  location: { pathname: string; href: string; searchStr: string }
   context: { settings: { helpCenterConfig: unknown } }
 }) => void
 
 const beforeLoad = Route.options.beforeLoad as unknown as BeforeLoadFn
 
-/** A help center whose main language moved from English to German, with French added. */
+/** A help center whose main language moved from English to German, with French and Brazilian Portuguese added. */
 const settings = {
-  helpCenterConfig: { locales: { default: 'de', additional: ['fr'], chrome: {} } },
+  helpCenterConfig: { locales: { default: 'de', additional: ['fr', 'pt-br'], chrome: {} } },
 }
 
-function run(pathname: string, searchStr = ''): unknown {
+/**
+ * Run the check on a request for `href` as it arrives, still percent-encoded.
+ * The router hands routes the encoded `href` and a decoded `pathname`.
+ */
+function run(href: string, searchStr = ''): unknown {
+  const pathname = decodeURI(href)
   const locale = pathname.split('/')[2]
   try {
-    beforeLoad({ params: { locale }, location: { pathname, searchStr }, context: { settings } })
+    beforeLoad({
+      params: { locale },
+      location: { pathname, href: `${href}${searchStr}`, searchStr },
+      context: { settings },
+    })
   } catch (thrown) {
     return thrown
   }
@@ -31,6 +40,11 @@ function redirectHref(thrown: unknown): { href: unknown; statusCode: unknown } {
   const { href, statusCode } = (thrown as { options: { href?: string; statusCode?: number } })
     .options
   return { href, statusCode }
+}
+
+function redirectResponse(thrown: unknown): Response {
+  expect(isRedirect(thrown)).toBe(true)
+  return thrown as Response
 }
 
 describe('/hc/{locale} language check', () => {
@@ -53,6 +67,35 @@ describe('/hc/{locale} language check', () => {
   it("sends the old language's homepage to the main homepage", () => {
     expect(redirectHref(run('/hc/en'))).toEqual({ href: '/hc', statusCode: 301 })
     expect(redirectHref(run('/hc/en/'))).toEqual({ href: '/hc', statusCode: 301 })
+  })
+
+  it('keeps the rest of the address encoded, as it arrived', () => {
+    expect(redirectHref(run('/hc/en/articles/1-%E4%BD%BF%E3%81%84%E6%96%B9')).href).toBe(
+      '/hc/de/articles/1-%E4%BD%BF%E3%81%84%E6%96%B9'
+    )
+    expect(redirectHref(run('/hc/en/articles/1-r%C3%BCckgabe')).href).toBe(
+      '/hc/de/articles/1-r%C3%BCckgabe'
+    )
+    expect(redirectHref(run('/hc/en/articles/1-a%20b')).href).toBe('/hc/de/articles/1-a%20b')
+    expect(redirectHref(run('/hc/en/articles/1-100%25')).href).toBe('/hc/de/articles/1-100%25')
+  })
+
+  it('can be sent as a Location header whatever the address holds', () => {
+    const response = redirectResponse(run('/hc/en/articles/1-%E4%BD%A0', '?q=%E4%BD%A0'))
+    expect(response.headers.get('Location')).toBe('/hc/de/articles/1-%E4%BD%A0?q=%E4%BD%A0')
+  })
+
+  it('opens another regional form of the language when the help center offers one', () => {
+    expect(redirectHref(run('/hc/pt-pt/articles/1-conta')).href).toBe('/hc/pt-br/articles/1-conta')
+    expect(redirectHref(run('/hc/pt-pt')).href).toBe('/hc/pt-br')
+  })
+
+  it('lets browsers and shared caches keep the redirect only briefly', () => {
+    const cacheControl = redirectResponse(run('/hc/en/articles/1-billing')).headers.get(
+      'Cache-Control'
+    )
+    expect(cacheControl).toMatch(/max-age=\d+/)
+    expect(cacheControl).not.toMatch(/immutable/)
   })
 
   it('still 404s a segment that is not a language', () => {

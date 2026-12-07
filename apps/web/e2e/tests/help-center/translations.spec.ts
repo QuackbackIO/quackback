@@ -34,7 +34,7 @@ const FRENCH = {
 /** What a signed-out visitor gets (a cookie skips the shared cache). */
 async function visit(page: Page, path: string) {
   const res = await page.request.get(path, { maxRedirects: 0, headers: { cookie: 'e2e=1' } })
-  return { status: res.status(), text: await res.text() }
+  return { status: res.status(), location: res.headers()['location'], text: await res.text() }
 }
 
 async function translationRow(article: HcArticle, locale: string) {
@@ -71,7 +71,8 @@ test.describe('help center languages', { tag: '@isolated' }, () => {
     { tag: '@core' },
     async ({ asPerson, page }) => {
       await withSettings({ help_center_config: { 'locales.additional': [] } }, async () => {
-        expect((await visit(page, '/hc/de')).status).toBe(404)
+        // Not offered yet: the address opens the main language's home.
+        expect(await visit(page, '/hc/de')).toMatchObject({ status: 301, location: '/hc' })
         const admin = await asPerson('admin')
         await admin.goto('/admin/settings/help-center?tab=domains-languages')
         const add = admin.getByRole('combobox').filter({ hasText: 'Add a language…' })
@@ -95,7 +96,7 @@ test.describe('help center languages', { tag: '@isolated' }, () => {
   )
 
   test(
-    'HC-A-49 removing a language takes its pages offline but keeps its translations',
+    'HC-A-49 removing a language sends its pages to the main language but keeps its translations',
     { tag: '@core' },
     async ({ asPerson, marker, page, playwright }) => {
       const hc = await hcApi(playwright)
@@ -120,8 +121,8 @@ test.describe('help center languages', { tag: '@isolated' }, () => {
         await remove.click()
         await expect(remove).toBeHidden()
 
-        expect((await visit(page, fr)).status).toBe(404)
-        expect((await visit(page, '/hc/fr')).status).toBe(404)
+        expect(await visit(page, fr)).toMatchObject({ status: 301, location: articlePath(article) })
+        expect(await visit(page, '/hc/fr')).toMatchObject({ status: 301, location: '/hc' })
         expect((await translationRow(article, 'fr'))?.title).toBe(`Langue ${marker}`)
       })
     }
