@@ -42,6 +42,35 @@ describe('catalogue payloads (WO-5)', () => {
     expect(() => def.payload.parse({ ...good, senderType: 'robot' })).toThrow()
   })
 
+  it('keeps the attachments a post or a comment carries, and takes payloads from before they existed', () => {
+    const attachments = [
+      {
+        fileId: 'file_x',
+        name: 'a.txt',
+        contentType: 'text/plain',
+        size: 3,
+        family: 'text',
+        url: '/api/files/comment/post_comment_x/file_x',
+      },
+    ]
+    const post = { id: 'post_x', title: 'T', boardId: 'board_x', boardSlug: 'b' }
+    for (const type of ['comment.created', 'comment.updated'] as const) {
+      const def = getEventDefinition(type)!
+      const parsed = def.payload.parse({ comment: { id: 'c', content: 'hi', attachments }, post })
+      expect(parsed, type).toMatchObject({ comment: { attachments } })
+      expect(() => def.payload.parse({ comment: { id: 'c', content: 'hi' }, post })).not.toThrow()
+    }
+    const created = getEventDefinition('post.created')!
+    const data = { ...post, content: 'c', voteCount: 1 }
+    expect(created.payload.parse({ post: { ...data, attachments } })).toMatchObject({
+      post: { attachments },
+    })
+    expect(() => created.payload.parse({ post: data })).not.toThrow()
+    expect(() =>
+      created.payload.parse({ post: { ...data, attachments: [{ name: 'no id' }] } })
+    ).toThrow()
+  })
+
   it('tolerates extra fields on a real event (loose top-level object)', () => {
     const def = getEventDefinition('conversation.created')!
     const withExtra = {

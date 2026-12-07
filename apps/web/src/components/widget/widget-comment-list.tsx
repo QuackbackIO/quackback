@@ -13,7 +13,12 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { TimeAgo } from '@/components/ui/time-ago'
 import { REACTION_EMOJIS } from '@/lib/shared/db-types'
 import { ReactionChip } from '@/components/shared/reaction-chip'
-import { widgetAddReactionFn, widgetRemoveReactionFn } from '@/lib/server/functions/widget/comments'
+import {
+  widgetAddReactionFn,
+  widgetGetCommentAttachmentLinksFn,
+  widgetRemoveReactionFn,
+} from '@/lib/server/functions/widget/comments'
+import { PostAttachments } from '@/components/shared/files/post-attachments'
 import { getWidgetAuthHeaders } from '@/lib/client/widget-auth'
 import { widgetQueryKeys } from '@/lib/client/hooks/use-widget-vote'
 import { useWidgetAuth } from './widget-auth-provider'
@@ -295,6 +300,18 @@ function WidgetCommentItem({
           content={comment.content}
           contentJson={comment.contentJson ?? null}
           className="written text-xs text-foreground/90 mt-1 ms-7 leading-relaxed"
+        />
+        <PostAttachments
+          attachments={comment.attachments}
+          loadLinks={() =>
+            widgetGetCommentAttachmentLinksFn({
+              data: { commentId: comment.id },
+              headers: getWidgetAuthHeaders(),
+            })
+          }
+          drawFromLinks
+          compact
+          className="mt-1.5 ms-7"
         />
 
         {/* Actions row: collapse, reactions, emoji picker, reply */}

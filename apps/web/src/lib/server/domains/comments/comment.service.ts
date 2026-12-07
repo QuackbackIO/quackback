@@ -10,6 +10,7 @@ import {
   postStatuses,
   type PostComment,
   type ModerationState,
+  type Transaction,
 } from '@/lib/server/db'
 import {
   type PostCommentId,
@@ -47,6 +48,8 @@ import { logger } from '@/lib/server/logger'
 import { adjustCanonicalCommentCount } from '@/lib/server/domains/posts/post.merge-ids'
 import { isTestCustomer, notTestPrincipal } from '@/lib/server/test-data'
 import { assertBoardOpen } from '@/lib/server/domains/plan-limits/plan-limits.board-guard'
+import { attachFilesToComment, prepareAttachments } from '@/lib/server/domains/files/files.attach'
+import type { AttachmentSender } from '@/lib/server/domains/files/files.service'
 
 const log = logger.child({ component: 'comments' })
 
@@ -72,6 +75,12 @@ export async function createComment(
      * whenever a teammate's comment moves the status.
      */
     statusChange?: { notifySubscribers: boolean }
+    /**
+     * Who is attaching `input.attachments`: the caller, not the author a
+     * teammate may be writing for. Defaults to the author attaching only
+     * their own uploads.
+     */
+    attachmentSender?: AttachmentSender
   }
 ): Promise<CreateCommentResult> {
   log.info({ post_id: input.postId, parent_id: input.parentId ?? null }, 'create comment')
@@ -225,133 +234,156 @@ export async function createComment(
     asStatusComment && !options?.skipDispatch && initialModerationState === 'published'
   const taken: { held: HeldStatusNotice | null } = { held: null }
 
-  if (shouldChangeStatus) {
-    // Fetch new status and current post status in parallel
-    const [newStatus, prevStatus] = await Promise.all([
-      db.query.postStatuses.findFirst({
-        where: eq(postStatuses.id, input.statusId as PostStatusId),
-      }),
-      post.statusId
-        ? db.query.postStatuses.findFirst({ where: eq(postStatuses.id, post.statusId) })
-        : null,
-    ])
+  // Files are checked and copied last of all, once nothing else can refuse the
+  // comment, and before the transaction: a copy is a storage call.
+  const preparedAttachments = input.attachments?.length
+    ? await prepareAttachments(
+        input.attachments,
+        options?.attachmentSender ?? { principalId: author.principalId, canAttachAnyFile: false },
+        null
+      )
+    : null
+  const withAttachments = async (tx: Transaction, inserted: PostComment): Promise<PostComment> =>
+    preparedAttachments
+      ? {
+          ...inserted,
+          attachments: await attachFilesToComment(tx, preparedAttachments, inserted.id),
+        }
+      : inserted
 
-    if (!newStatus) {
-      throw new NotFoundError('STATUS_NOT_FOUND', `Status with ID ${input.statusId} not found`)
-    }
+  try {
+    if (shouldChangeStatus) {
+      // Fetch new status and current post status in parallel
+      const [newStatus, prevStatus] = await Promise.all([
+        db.query.postStatuses.findFirst({
+          where: eq(postStatuses.id, input.statusId as PostStatusId),
+        }),
+        post.statusId
+          ? db.query.postStatuses.findFirst({ where: eq(postStatuses.id, post.statusId) })
+          : null,
+      ])
 
-    previousStatusName = prevStatus?.name ?? 'Open'
-    newStatusName = newStatus.name
-
-    // Atomic transaction: insert comment + update post status + conditionally increment comment count
-    const result = await db.transaction(async (tx) => {
-      // The post lock comes first, before the insert and counter update, so
-      // it never waits behind a vote while holding them.
-      if (takesHold) await lockPostForHold(tx, post.id)
-      const [insertedComment] = await tx
-        .insert(postComments)
-        .values({
-          postId: input.postId,
-          content: storedContent,
-          contentJson,
-          parentId: input.parentId || null,
-          principalId: author.principalId,
-          isTeamMember: authorIsTeamMember,
-          isPrivate,
-          moderationState: initialModerationState,
-          statusChangeFromId: prevStatus?.id ?? null,
-          statusChangeToId: newStatus.id,
-          ...(input.createdAt && { createdAt: input.createdAt }),
-        })
-        .returning()
-
-      const [updatedPost] = await tx
-        .update(posts)
-        .set({
-          statusId: input.statusId as PostStatusId,
-          // Private and pending comments don't count toward the public
-          // commentCount. Pending comments are held back from public reads
-          // (see post.public.detail.ts) — `approveCommentFn` re-increments
-          // the count when the comment becomes visible. Rejected (soft-
-          // deleted) pending comments stay uncounted since they never
-          // incremented in the first place.
-          ...(isPrivate || initialModerationState === 'pending'
-            ? {}
-            : {
-                commentCount: sql`CASE WHEN ${countedComment} THEN ${posts.commentCount} + 1 ELSE ${posts.commentCount} END`,
-              }),
-        })
-        .where(eq(posts.id, input.postId))
-        .returning({ countsComment: countedComment })
-
-      if (updatedPost?.countsComment && !isPrivate && initialModerationState !== 'pending') {
-        await adjustCanonicalCommentCount(input.postId, 1, tx)
+      if (!newStatus) {
+        throw new NotFoundError('STATUS_NOT_FOUND', `Status with ID ${input.statusId} not found`)
       }
 
-      if (takesHold) taken.held = await takeHeldStatusNotice(post.id, tx)
-      return insertedComment
-    })
+      previousStatusName = prevStatus?.name ?? 'Open'
+      newStatusName = newStatus.name
 
-    comment = result
+      // Atomic transaction: insert comment + update post status + conditionally increment comment count
+      const result = await db.transaction(async (tx) => {
+        // The post lock comes first, before the insert and counter update, so
+        // it never waits behind a vote while holding them.
+        if (takesHold) await lockPostForHold(tx, post.id)
+        const [insertedComment] = await tx
+          .insert(postComments)
+          .values({
+            postId: input.postId,
+            content: storedContent,
+            contentJson,
+            parentId: input.parentId || null,
+            principalId: author.principalId,
+            isTeamMember: authorIsTeamMember,
+            isPrivate,
+            moderationState: initialModerationState,
+            statusChangeFromId: prevStatus?.id ?? null,
+            statusChangeToId: newStatus.id,
+            ...(input.createdAt && { createdAt: input.createdAt }),
+          })
+          .returning()
 
-    // Mirror the status transition into the post_activity log, exactly as the
-    // direct status-change paths (post.status.ts, post.service.ts) do. Without
-    // this the audit timeline silently omits status changes made through a
-    // comment, and analytics has to union the comments table to find them.
-    // Fire-and-forget, like the other paths; the status was already committed.
-    createActivity({
-      postId: input.postId,
-      principalId: author.principalId,
-      type: 'status.changed',
-      metadata: {
-        fromName: previousStatusName,
-        fromColor: prevStatus?.color ?? null,
-        toName: newStatus.name,
-        // Stable identifier (names are editable) so analytics can match the
-        // target status by slug even after a rename.
-        toSlug: newStatus.slug,
-        toColor: newStatus.color ?? null,
-      },
-    })
-  } else {
-    // Atomic transaction: insert comment + conditionally increment comment count
-    const result = await db.transaction(async (tx) => {
-      // The post lock comes first, before the insert and counter update, so
-      // it never waits behind a vote while holding them.
-      if (takesHold) await lockPostForHold(tx, post.id)
-      const [insertedComment] = await tx
-        .insert(postComments)
-        .values({
-          postId: input.postId,
-          content: storedContent,
-          contentJson,
-          parentId: input.parentId || null,
-          principalId: author.principalId,
-          isTeamMember: authorIsTeamMember,
-          isPrivate,
-          moderationState: initialModerationState,
-          ...(input.createdAt && { createdAt: input.createdAt }),
-        })
-        .returning()
-
-      // Private and pending comments don't count toward the public
-      // commentCount. Pending comments are held back from public reads
-      // (see post.public.detail.ts) — `approveCommentFn` re-increments
-      // the count when the comment becomes visible.
-      if (!isPrivate && initialModerationState !== 'pending') {
-        const counted = await tx
+        const [updatedPost] = await tx
           .update(posts)
-          .set({ commentCount: sql`${posts.commentCount} + 1` })
-          .where(and(eq(posts.id, input.postId), countedComment))
-          .returning({ id: posts.id })
-        if (counted.length > 0) await adjustCanonicalCommentCount(input.postId, 1, tx)
-      }
+          .set({
+            statusId: input.statusId as PostStatusId,
+            // Private and pending comments don't count toward the public
+            // commentCount. Pending comments are held back from public reads
+            // (see post.public.detail.ts) — `approveCommentFn` re-increments
+            // the count when the comment becomes visible. Rejected (soft-
+            // deleted) pending comments stay uncounted since they never
+            // incremented in the first place.
+            ...(isPrivate || initialModerationState === 'pending'
+              ? {}
+              : {
+                  commentCount: sql`CASE WHEN ${countedComment} THEN ${posts.commentCount} + 1 ELSE ${posts.commentCount} END`,
+                }),
+          })
+          .where(eq(posts.id, input.postId))
+          .returning({ countsComment: countedComment })
 
-      if (takesHold) taken.held = await takeHeldStatusNotice(post.id, tx)
-      return insertedComment
-    })
+        if (updatedPost?.countsComment && !isPrivate && initialModerationState !== 'pending') {
+          await adjustCanonicalCommentCount(input.postId, 1, tx)
+        }
 
-    comment = result
+        if (takesHold) taken.held = await takeHeldStatusNotice(post.id, tx)
+        return withAttachments(tx, insertedComment)
+      })
+
+      comment = result
+
+      // Mirror the status transition into the post_activity log, exactly as the
+      // direct status-change paths (post.status.ts, post.service.ts) do. Without
+      // this the audit timeline silently omits status changes made through a
+      // comment, and analytics has to union the comments table to find them.
+      // Fire-and-forget, like the other paths; the status was already committed.
+      createActivity({
+        postId: input.postId,
+        principalId: author.principalId,
+        type: 'status.changed',
+        metadata: {
+          fromName: previousStatusName,
+          fromColor: prevStatus?.color ?? null,
+          toName: newStatus.name,
+          // Stable identifier (names are editable) so analytics can match the
+          // target status by slug even after a rename.
+          toSlug: newStatus.slug,
+          toColor: newStatus.color ?? null,
+        },
+      })
+    } else {
+      // Atomic transaction: insert comment + conditionally increment comment count
+      const result = await db.transaction(async (tx) => {
+        // The post lock comes first, before the insert and counter update, so
+        // it never waits behind a vote while holding them.
+        if (takesHold) await lockPostForHold(tx, post.id)
+        const [insertedComment] = await tx
+          .insert(postComments)
+          .values({
+            postId: input.postId,
+            content: storedContent,
+            contentJson,
+            parentId: input.parentId || null,
+            principalId: author.principalId,
+            isTeamMember: authorIsTeamMember,
+            isPrivate,
+            moderationState: initialModerationState,
+            ...(input.createdAt && { createdAt: input.createdAt }),
+          })
+          .returning()
+
+        // Private and pending comments don't count toward the public
+        // commentCount. Pending comments are held back from public reads
+        // (see post.public.detail.ts) — `approveCommentFn` re-increments
+        // the count when the comment becomes visible.
+        if (!isPrivate && initialModerationState !== 'pending') {
+          const counted = await tx
+            .update(posts)
+            .set({ commentCount: sql`${posts.commentCount} + 1` })
+            .where(and(eq(posts.id, input.postId), countedComment))
+            .returning({ id: posts.id })
+          if (counted.length > 0) await adjustCanonicalCommentCount(input.postId, 1, tx)
+        }
+
+        if (takesHold) taken.held = await takeHeldStatusNotice(post.id, tx)
+        return withAttachments(tx, insertedComment)
+      })
+
+      comment = result
+    }
+  } catch (err) {
+    // The copies made for this comment belong to nothing now.
+    await preparedAttachments?.discard()
+    throw err
   }
 
   if (initialModerationState === 'pending') {
@@ -408,7 +440,13 @@ export async function createComment(
     const statusNoticeSent = held ? announceHeld : !!changedStatus
     await dispatchCommentCreatedEvent(
       author,
-      { id: comment.id, content: comment.content, isPrivate, contentJson },
+      {
+        id: comment.id,
+        content: comment.content,
+        isPrivate,
+        contentJson,
+        attachments: comment.attachments,
+      },
       postRef,
       actor.principalId ?? author.principalId,
       // With a status change, the status email and bell carry this comment

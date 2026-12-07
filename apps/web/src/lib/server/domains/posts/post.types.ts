@@ -284,6 +284,8 @@ export interface PublicComment {
   avatarUrl: string | null
   statusChange?: CommentStatusChange | null
   moderationState?: 'published' | 'pending' | string | null
+  /** The comment's files, each read through its stable link. Empty when it has none. */
+  attachments: ClientAttachment[]
   replies: PublicComment[]
   reactions: CommentReactionCount[]
 }

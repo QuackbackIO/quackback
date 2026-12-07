@@ -138,6 +138,22 @@ export interface EventActor {
 // ============================================================================
 
 /**
+ * A file a post or a comment carries, as an event names it: what the REST API
+ * returns for the same file. `url` is the stable link, relative to the
+ * workspace address like every other link an event carries to a stored file.
+ * It names no stored object and carries no token: each request for it is
+ * checked against the reader's right to see the post or comment.
+ */
+export interface EventAttachment {
+  fileId: string
+  name: string
+  contentType: string
+  size: number
+  family: string
+  url: string
+}
+
+/**
  * Post data included in post.created events.
  */
 export interface EventPostData {
@@ -149,6 +165,8 @@ export interface EventPostData {
   authorEmail?: string
   authorName?: string
   voteCount: number
+  /** The post's files, empty if none. Absent on events from before posts carried files. */
+  attachments?: EventAttachment[]
 }
 
 /**
@@ -170,6 +188,8 @@ export interface EventCommentData {
   authorEmail?: string
   authorName?: string
   isPrivate?: boolean
+  /** The comment's files, empty if none. Absent on events from before comments carried files. */
+  attachments?: EventAttachment[]
 }
 
 export interface PostCreatedPayload {
@@ -245,6 +265,7 @@ export interface EventCommentMentionedData extends EventPostMentionedData {
 
 export interface PostUpdatedPayload {
   post: EventPostRef
+  /** Any of 'title', 'content', 'tags', 'owner', 'attachments'. */
   changedFields: string[]
 }
 

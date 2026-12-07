@@ -27,6 +27,23 @@ const moderationDecision = z.looseObject({
   submittedAt: z.string().optional(),
 })
 export const postRef = z.object({ id, title: z.string(), boardId: id, boardSlug: z.string() })
+/**
+ * The files a post or a comment carries (EventAttachment). `url` is the
+ * stable link, never a storage link. Absent on events stored before posts and
+ * comments carried files.
+ */
+const ownerAttachments = z
+  .array(
+    z.object({
+      fileId: id,
+      name: z.string(),
+      contentType: z.string(),
+      size: z.number(),
+      family: z.string(),
+      url: z.string(),
+    })
+  )
+  .optional()
 export const postData = z.object({
   id,
   title: z.string(),
@@ -36,6 +53,7 @@ export const postData = z.object({
   authorEmail: nullableStr,
   authorName: nullableStr,
   voteCount: z.number(),
+  attachments: ownerAttachments,
 })
 export const commentData = z.object({
   id,
@@ -43,6 +61,7 @@ export const commentData = z.object({
   authorEmail: nullableStr,
   authorName: nullableStr,
   isPrivate: z.boolean().optional(),
+  attachments: ownerAttachments,
 })
 export const conversationRef = z.object({
   id,

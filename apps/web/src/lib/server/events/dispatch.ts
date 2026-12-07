@@ -18,6 +18,7 @@ import type {
 import type {
   ConversationUnresponsivePayload,
   EventActor,
+  EventAttachment,
   EventConversationData,
   EventConversationRef,
   EventData,
@@ -80,6 +81,7 @@ export interface PostCreatedInput {
   authorEmail?: string
   authorName?: string
   voteCount: number
+  attachments?: EventAttachment[]
 }
 
 export interface PostStatusChangedInput {
@@ -95,6 +97,7 @@ export interface CommentCreatedInput {
   authorEmail?: string
   authorName?: string
   isPrivate?: boolean
+  attachments?: EventAttachment[]
 }
 
 export interface CommentPostInput {
@@ -355,13 +358,7 @@ export async function dispatchPostUnmerged(
   })
 }
 
-export interface CommentUpdatedInput {
-  id: PostCommentId
-  content: string
-  authorEmail?: string
-  authorName?: string
-  isPrivate?: boolean
-}
+export type CommentUpdatedInput = CommentCreatedInput
 
 export async function dispatchCommentUpdated(
   actor: EventActor,

@@ -422,6 +422,7 @@ export async function createPost(
           boardId: post.boardId,
           contentJson: post.contentJson,
           voteCount: post.voteCount,
+          attachments: post.attachments,
         },
         board: { slug: board.slug, name: board.name },
         author,
@@ -806,6 +807,8 @@ export async function updatePost(
     input.ownerPrincipalId !== existingPost.ownerPrincipalId
   )
     changedFields.push('owner')
+  // The set was sent, so it was rewritten; re-sending the same set says so too.
+  if (preparedAttachments) changedFields.push('attachments')
 
   if (changedFields.length > 0) {
     dispatchPostUpdated(

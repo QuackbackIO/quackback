@@ -5,7 +5,7 @@ import {
   errorResponse,
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
-import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
+import { FILE_UPLOAD_PERMISSIONS } from '@/lib/shared/files/upload-permissions'
 import type { FileRejection } from '@/lib/server/domains/files/files.service'
 
 /** A rejection reason from files.upload.ts, mapped to its v1 error code. */
@@ -14,19 +14,6 @@ const REJECTION_CODE: Record<FileRejection, string> = {
   too_large: 'PAYLOAD_TOO_LARGE',
   blocked: 'UNSUPPORTED_MEDIA_TYPE',
 }
-
-/**
- * Everything an uploaded file can be attached to has its own permission, and
- * uploading is only ever a step toward attaching: any one of them is enough.
- */
-const FILE_UPLOAD_PERMISSIONS: readonly PermissionKey[] = [
-  PERMISSIONS.CONVERSATION_REPLY,
-  PERMISSIONS.TICKET_CREATE,
-  PERMISSIONS.POST_CREATE,
-  PERMISSIONS.POST_EDIT,
-  PERMISSIONS.COMMENT_MODERATE,
-  PERMISSIONS.COMMENT_EDIT,
-]
 
 export const Route = createFileRoute('/api/v1/files/')({
   server: {

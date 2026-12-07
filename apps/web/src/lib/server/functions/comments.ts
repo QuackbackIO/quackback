@@ -11,6 +11,7 @@ import { createActivity } from '@/lib/server/domains/activity/activity.service'
 import { logger } from '@/lib/server/logger'
 
 import { createComment } from '@/lib/server/domains/comments/comment.service'
+import { commentForClient } from '@/lib/server/domains/comments/comment.query'
 import { assertNotBlocked } from '@/lib/server/domains/principals/blocking'
 import { policyActorFromAuth } from './auth-helpers'
 import { addReaction, removeReaction } from '@/lib/server/domains/comments/comment.reactions'
@@ -120,7 +121,7 @@ export const runCreateComment = createServerOnlyFn(async function runCreateComme
   // Events are dispatched by the service layer
 
   log.info({ comment_id: result.comment.id }, 'comment created')
-  return result
+  return { ...result, comment: commentForClient(result.comment) }
 })
 
 export const createCommentFn = createServerFn({ method: 'POST' })
@@ -279,7 +280,7 @@ export const userEditCommentFn = createServerFn({ method: 'POST' })
         import('@/lib/shared/db-types').TiptapContent | undefined,
     })
     log.info({ comment_id: data.commentId }, 'comment edited')
-    return result
+    return commentForClient(result)
   })
 
 export const userDeleteCommentFn = createServerFn({ method: 'POST' })

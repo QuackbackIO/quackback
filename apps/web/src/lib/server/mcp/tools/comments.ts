@@ -17,6 +17,8 @@ import type { McpAuthContext } from '../types'
 import {
   registerTool,
   mcpMemberActor,
+  mcpAttachmentSender,
+  attachedFiles,
   jsonResult,
   WRITE,
   DESTRUCTIVE,
@@ -39,6 +41,11 @@ const addCommentSchema = {
     .boolean()
     .optional()
     .describe('If true, comment is an internal note visible only to team members'),
+  fileIds: z
+    .array(z.string())
+    .max(10)
+    .optional()
+    .describe('File ids from upload_file to attach to the comment (max 10)'),
 }
 
 const updateCommentSchema = {
@@ -47,6 +54,13 @@ const updateCommentSchema = {
     .string()
     .max(5000)
     .describe(`New comment content (max 5,000 characters). ${CONTENT_FIELD_DESCRIBE}`),
+  fileIds: z
+    .array(z.string())
+    .max(10)
+    .optional()
+    .describe(
+      'The whole set of files the comment carries (max 10). Omit to leave them unchanged; [] removes them all'
+    ),
 }
 
 const deleteCommentSchema = {
@@ -70,11 +84,13 @@ type AddCommentArgs = {
   content: string
   parentId?: string
   isPrivate?: boolean
+  fileIds?: string[]
 }
 
 type UpdateCommentArgs = {
   commentId: string
   content: string
+  fileIds?: string[]
 }
 
 type DeleteCommentArgs = { commentId: string }
@@ -100,7 +116,10 @@ ${CONTENT_FORMAT_BLOCK}
 Examples:
 - Top-level comment: add_comment({ postId: "post_01abc...", content: "Thanks for the feedback!" })
 - Threaded reply: add_comment({ postId: "post_01abc...", content: "Good point.", parentId: "post_comment_01xyz..." })
-- Internal note: add_comment({ postId: "post_01abc...", content: "Discussed in standup, prioritizing for Q3.", isPrivate: true })`,
+- Internal note: add_comment({ postId: "post_01abc...", content: "Discussed in standup, prioritizing for Q3.", isPrivate: true })
+- With files: add_comment({ postId: "post_01abc...", content: "Logs attached.", fileIds: ["file_01abc..."] })
+
+Attach files already uploaded with upload_file by passing their ids in fileIds (max 10).`,
     schema: addCommentSchema,
     annotations: WRITE,
     scope: 'write:feedback',
@@ -114,6 +133,7 @@ Examples:
           content: args.content,
           parentId: args.parentId as PostCommentId | undefined,
           isPrivate: args.isPrivate,
+          attachments: args.fileIds?.map((fileId) => ({ fileId })),
         },
         {
           principalId: auth.principalId,
@@ -123,13 +143,15 @@ Examples:
           displayName: auth.name,
           role: auth.role,
         },
-        await mcpMemberActor(auth)
+        await mcpMemberActor(auth),
+        { attachmentSender: mcpAttachmentSender(auth) }
       )
 
       return jsonResult({
         id: result.comment.id,
         postId: result.comment.postId,
         content: result.comment.content,
+        attachments: attachedFiles({ commentId: result.comment.id }, result.comment.attachments),
         parentId: result.comment.parentId,
         isPrivate: result.comment.isPrivate,
         isTeamMember: result.comment.isTeamMember,
@@ -146,7 +168,10 @@ Examples:
 ${CONTENT_FORMAT_BLOCK}
 
 Examples:
-- Edit: update_comment({ commentId: "post_comment_01abc...", content: "Updated feedback response." })`,
+- Edit: update_comment({ commentId: "post_comment_01abc...", content: "Updated feedback response." })
+- Replace its files: update_comment({ commentId: "post_comment_01abc...", content: "Updated feedback response.", fileIds: ["file_01abc..."] })
+
+fileIds is the whole set of files the comment carries: omit it to leave them unchanged, pass [] to remove them all.`,
     schema: updateCommentSchema,
     annotations: WRITE,
     scope: 'write:feedback',
@@ -157,16 +182,26 @@ Examples:
       // it via MCP, matching the portal path (functions/comments.ts).
       const { assertCommentViewable } = await import('@/lib/server/domains/posts/post.access')
       await assertCommentViewable(args.commentId as PostCommentId, await mcpMemberActor(auth))
-      const result = await userEditComment(args.commentId as PostCommentId, args.content, {
-        principalId: auth.principalId,
-        role: auth.role,
-        permissions: auth.permissions && [...auth.permissions],
-      })
+      const result = await userEditComment(
+        args.commentId as PostCommentId,
+        args.content,
+        {
+          principalId: auth.principalId,
+          role: auth.role,
+          permissions: auth.permissions && [...auth.permissions],
+        },
+        {
+          // The whole set: an empty list clears the files.
+          attachments: args.fileIds?.map((fileId) => ({ fileId })),
+          attachmentSender: mcpAttachmentSender(auth),
+        }
+      )
 
       return jsonResult({
         id: result.id,
         postId: result.postId,
         content: result.content,
+        attachments: attachedFiles({ commentId: result.id }, result.attachments),
       })
     },
   })

@@ -15,6 +15,8 @@ import type { Role } from '@/lib/shared/roles'
 import type { PostId, PostCommentId, PrincipalId } from '@quackback/ids'
 import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { readJsonBody } from '@/lib/server/domains/api/request'
+import { ownerAttachmentsForApi } from '@/lib/server/domains/files/files.links'
+import { writeAttachmentsSchema } from '../-write-validation'
 
 // Input validation schema
 const createCommentSchema = z.object({
@@ -24,6 +26,7 @@ const createCommentSchema = z.object({
   isPrivate: z.boolean().optional(),
   createdAt: apiDateTime().optional(),
   authorPrincipalId: z.string().optional(),
+  attachments: writeAttachmentsSchema.optional(),
 })
 
 export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
@@ -58,6 +61,10 @@ export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
             isRemovedByTeam:
               !!c.deletedAt && !!c.deletedByPrincipalId && c.deletedByPrincipalId !== c.principalId,
             reactions: c.reactions,
+            attachments: ownerAttachmentsForApi(
+              { commentId: c.id as PostCommentId },
+              c.attachments
+            ),
             replies: c.replies.map(serializeComment),
           })
 
@@ -173,6 +180,7 @@ export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
               parentId,
               isPrivate: parsed.data.isPrivate,
               createdAt,
+              attachments: parsed.data.attachments,
             },
             {
               principalId: targetPrincipalId,
@@ -183,7 +191,12 @@ export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
               role: principalRecord.role as Role,
             },
             callerActor,
-            { skipDispatch: auth.importMode }
+            {
+              skipDispatch: auth.importMode,
+              // The key attaches, whoever the comment is written for. A team
+              // key may attach any staged file, as a teammate's reply may.
+              attachmentSender: { principalId: auth.principalId, canAttachAnyFile: true },
+            }
           )
 
           return createdResponse({
@@ -195,6 +208,10 @@ export const Route = createFileRoute('/api/v1/posts/$postId/comments')({
             principalId: result.comment.principalId,
             isTeamMember: result.comment.isTeamMember,
             isPrivate: result.comment.isPrivate,
+            attachments: ownerAttachmentsForApi(
+              { commentId: result.comment.id },
+              result.comment.attachments
+            ),
             createdAt: result.comment.createdAt.toISOString(),
           })
         } catch (error) {

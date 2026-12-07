@@ -29,6 +29,8 @@ export interface PublicCommentView {
   avatarUrl: string | null
   statusChange?: CommentStatusChange | null
   moderationState?: 'published' | 'pending' | string | null
+  /** The comment's files, each read through its stable link. */
+  attachments?: ConversationAttachment[]
   replies: PublicCommentView[]
   reactions: CommentReactionCount[]
 }
