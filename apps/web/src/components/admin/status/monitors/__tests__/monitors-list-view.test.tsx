@@ -43,6 +43,7 @@ vi.mock('@/lib/client/mutations/status', () => {
 })
 
 import { MonitorsListView } from '../monitors-list-view'
+import { COMPONENT_STATUS_COLORS } from '../../status-admin-colors'
 
 function c(id: string, name: string, over: Record<string, unknown> = {}) {
   return {
@@ -191,6 +192,18 @@ describe('<MonitorsListView>', () => {
     const staging = container.querySelector('[data-monitor-row="Staging"]') as HTMLElement
     expect(within(staging).getByRole('button', { name: 'Resume' })).toBeTruthy()
     expect(staging.textContent).toContain('Hidden')
+  })
+
+  it("colours a manual monitor's status dot with its real status colour", () => {
+    components.ungrouped[0] = c('d', 'Support desk', {
+      checkType: 'manual',
+      status: 'major_outage',
+    })
+    const { container } = renderList()
+    const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
+    const dot = desk.querySelector('button span.rounded-full') as HTMLElement
+    expect(desk.textContent).toContain('Major outage')
+    expect(dot.getAttribute('style')).toContain(COMPONENT_STATUS_COLORS.major_outage)
   })
 
   it('unfolds nothing while searching, and shows only matches', () => {
