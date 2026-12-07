@@ -223,7 +223,7 @@ function ResetPasswordContent({ token, urlError }: { token: string; urlError: st
         >
           {loading ? (
             <>
-              <ArrowPathIcon className="mr-2 h-4 w-4 animate-spin" />
+              <ArrowPathIcon className="me-2 h-4 w-4 animate-spin" />
               <FormattedMessage
                 id="portal.auth.resetPassword.resetting"
                 defaultMessage="Resetting password..."

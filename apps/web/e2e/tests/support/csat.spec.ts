@@ -9,7 +9,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
-import type { APIRequestContext } from '@playwright/test'
+import type { APIRequestContext, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { clientIp } from '../../support/api-client'
 import { pollFor, supportDb } from '../../support/db'
@@ -23,6 +23,7 @@ import {
   ensureSupportTickets,
   eventsFor,
   fnOk,
+  fullMailTo,
   messagesOf,
   mintCsatToken,
   restAs,
@@ -42,7 +43,15 @@ import {
   type StartedConversation,
 } from '../../support/sla-csat'
 
-const TEAM_NOTE = (n: number) => `The customer rated this conversation ${n} out of 5`
+/** Pick a rating on the /csat page and send it. */
+async function sendRating(page: Page, rating: number) {
+  await page.getByRole('radio', { name: WORDS[rating - 1], exact: true }).check({ force: true })
+  await page.getByRole('button', { name: /^(Send|Update) rating$/ }).click()
+}
+
+const WORDS = ['Very bad', 'Bad', 'Okay', 'Good', 'Great']
+const TEAM_NOTE = (n: number) =>
+  `The customer rated this conversation ${WORDS[n - 1]} (${n} out of 5)`
 
 /** A workflow step that asks for a rating in the thread. */
 function requestCsatStep(id = 'csat') {
@@ -169,10 +178,10 @@ test.describe('the end-of-thread prompt', () => {
       await close(admin, conversationId)
 
       // The prompt appears live in the visitor's thread once it is closed.
-      const fourStars = widget.getByRole('button', { name: 'Rate 4 of 5' })
-      await expect(fourStars).toBeVisible({ timeout: 15_000 })
+      const good = widget.getByRole('button', { name: 'Good', exact: true })
+      await expect(good).toBeVisible({ timeout: 15_000 })
       await expect(widget.getByText('How was your conversation?')).toBeVisible()
-      await fourStars.click()
+      await good.click()
       await expect(widget.getByText('Thanks! Anything we could improve?')).toBeVisible()
       await expect(widget.getByRole('button', { name: 'Send feedback' })).toBeVisible()
 
@@ -182,17 +191,12 @@ test.describe('the end-of-thread prompt', () => {
       await pollFor('the team note', async () => (await teamNotes(conversationUuid))[0] ?? null)
       await expectOneEvent('conversation.csat_submitted', conversationId)
 
-      // The teammate sees the note and the stars on the conversation.
+      // The teammate sees the note and the rating on the conversation.
       const page = await asPerson('admin')
       await page.goto(`/admin/inbox?i=${conversationId}`)
       await expect(page.getByText(TEAM_NOTE(4))).toBeVisible({ timeout: 20_000 })
-      // The detail panel's CSAT row: four lit stars and one muted.
-      const stars = page
-        .locator('span.text-warning')
-        .filter({ has: page.locator('span.text-muted-foreground\\/40') })
-        .first()
-      await expect(stars).toHaveText('★★★★★')
-      await expect(stars.locator('span')).toHaveText('★')
+      // The thread header names the rating the way the customer picked it.
+      await expect(page.locator('[title="Good, 4 of 5"]').first()).toBeVisible()
       await visitorContext.close()
       await admin.dispose()
     }
@@ -212,7 +216,7 @@ test.describe('the end-of-thread prompt', () => {
       const context = await browser.newContext({ storageState: customer.statePath })
       const portal = await context.newPage()
       await portal.goto(`/support/${conversation.id}`)
-      await portal.getByRole('button', { name: 'Rate 5 of 5' }).click()
+      await portal.getByRole('button', { name: 'Great', exact: true }).click()
       await portal
         .getByRole('textbox', { name: 'Add a comment (optional)' })
         .fill(`  Great ${marker}  `)
@@ -324,7 +328,7 @@ test.describe('the end-of-thread prompt', () => {
       const portal = await context.newPage()
       await portal.goto(`/support/${conversation.id}`)
       await expect(portal.getByText(`Answer ${marker}`)).toBeVisible({ timeout: 20_000 })
-      await portal.getByRole('button', { name: 'Rate 3 of 5' }).click()
+      await portal.getByRole('button', { name: 'Okay', exact: true }).click()
       await waitForRating(conversation.uuid)
       const [note] = await pollFor('the team note', async () => {
         const notes = await teamNotes(conversation.uuid)
@@ -385,10 +389,12 @@ test.describe('the rating block', () => {
         const context = await browser.newContext({ storageState: customer.statePath })
         const portal = await context.newPage()
         await portal.goto(`/support/${conversation.id}`)
-        await expect(portal.getByRole('button', { name: '4 of 5' })).toBeVisible({
+        await expect(portal.getByRole('button', { name: 'Good', exact: true })).toBeVisible({
           timeout: 20_000,
         })
-        await expect(portal.getByRole('button', { name: 'Rate 4 of 5' })).toHaveCount(0)
+        // One row of faces (the block's), and none of the prompt's words.
+        await expect(portal.getByRole('button', { name: 'Good', exact: true })).toHaveCount(1)
+        await expect(portal.getByText('How was your conversation?')).toHaveCount(0)
         await context.close()
       })
       await Promise.all([admin.dispose(), customerApi.dispose()])
@@ -410,7 +416,7 @@ test.describe('the rating block', () => {
         const context = await browser.newContext({ storageState: customer.statePath })
         const portal = await context.newPage()
         await portal.goto(`/support/${conversation.id}`)
-        await portal.getByRole('button', { name: '2 of 5' }).click()
+        await portal.getByRole('button', { name: 'Bad', exact: true }).click()
 
         const rated = await waitForRating(conversation.uuid)
         expect(rated.csat_rating).toBe(2)
@@ -456,7 +462,7 @@ test.describe('the rating block', () => {
       const context = await browser.newContext({ storageState: customer.statePath })
       const portal = await context.newPage()
       await portal.goto(`/support/${conversation.id}`)
-      await portal.getByRole('button', { name: '4 of 5' }).click()
+      await portal.getByRole('button', { name: 'Good', exact: true }).click()
 
       // Refused: said so, nothing stored, and no thanks.
       const notClosed = portal.getByText('You can rate once this conversation is closed.')
@@ -476,7 +482,7 @@ test.describe('the rating block', () => {
       })
       await close(admin, conversation.id)
       await expect(notClosed).toHaveCount(0, { timeout: 15_000 })
-      await portal.getByRole('button', { name: '5 of 5' }).click()
+      await portal.getByRole('button', { name: 'Great', exact: true }).click()
       await expect(portal.getByText('Anything we could improve?')).toBeVisible({
         timeout: 15_000,
       })
@@ -516,7 +522,7 @@ test.describe('the rating block', () => {
         const context = await browser.newContext({ storageState: customer.statePath })
         const portal = await context.newPage()
         await portal.goto(`/support/${conversationId}`)
-        await portal.getByRole('button', { name: '5 of 5' }).click()
+        await portal.getByRole('button', { name: 'Great', exact: true }).click()
         await waitForRating(conversationUuid)
         // The reopen reaction runs on the queue: give it time, then both stay closed.
         await new Promise((r) => setTimeout(r, 4000))
@@ -631,7 +637,7 @@ function csatUrl(conversationId: string, principalId: string, ttlMs?: number) {
 
 test.describe('ratings by email', () => {
   test(
-    'CSAT-11 on an email conversation the ask is also sent by email with rating links',
+    'CSAT-11 on an email conversation the ask is sent by email with rating links, once',
     { tag: '@core' },
     async ({ playwright, request, marker }) => {
       test.setTimeout(90_000)
@@ -643,12 +649,17 @@ test.describe('ratings by email', () => {
       })
       await withLiveWorkflow(admin, askOnClose(customer, marker), async () => {
         await close(admin, conversation.id)
-        await waitForCsatBlock(conversation.uuid)
-        const row = await waitForEmailLog(customer.email, { email_type: 'CsatRequestEmail' })
-        expect(row.conversation_id).toBe(conversation.uuid)
-        const mail = await waitForMailWhere(customer.email, 'the rating request', (m) =>
-          m.HTML.includes('Click a face above to rate your experience.')
+        // One ask per close: the closing message's links, or the workflow's
+        // rating email if it asked first (EML-CSAT-13). Either way, by email.
+        const asks = async () =>
+          (await fullMailTo(customer.email)).filter((m) =>
+            linksIn(m).some((l) => l.includes('/csat?token='))
+          )
+        const mail = await waitForMailWhere(customer.email, 'the rating ask', (m) =>
+          linksIn(m).some((l) => l.includes('/csat?token='))
         )
+        await new Promise((r) => setTimeout(r, 2_000))
+        expect(await asks()).toHaveLength(1)
         expect(mail.Subject).toBe(`Re: Email help ${marker}`)
         expect(mail.HTML).toContain('How did we do?')
         const faces = linksIn(mail).filter((l) => l.includes('/csat?token='))
@@ -715,7 +726,7 @@ test.describe('ratings by email', () => {
   )
 
   test(
-    'CSAT-13 the /csat page records the rating on a tap, then a comment, without signing in',
+    'CSAT-13 the /csat page records the rating on a press, then a comment, without signing in',
     { tag: '@core' },
     async ({ browser, playwright, marker }) => {
       const { customer, customerApi, conversation, admin } = await answeredPortalConversation(
@@ -725,17 +736,15 @@ test.describe('ratings by email', () => {
       await close(admin, conversation.id)
       const page = await (await browser.newContext()).newPage()
       await page.goto(csatUrl(conversation.id, customer.principalId))
-      await expect(page.getByText('How did we do?')).toBeVisible()
-      await expect(page.getByText('Tap a face to confirm your rating.')).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'How did we do?' })).toBeVisible()
       // Opening the link records nothing (mail scanners open every link).
       await new Promise((r) => setTimeout(r, 1000))
       expect((await csatOf(conversation.uuid)).csat_rating).toBeNull()
 
-      await page.getByRole('button', { name: 'Rate 4 of 5' }).click()
-      await expect(page.getByText('Thanks for the feedback')).toBeVisible()
-      await expect(page.getByText('Your rating has been recorded.')).toBeVisible()
+      await sendRating(page, 4)
+      await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
       expect((await waitForRating(conversation.uuid)).csat_rating).toBe(4)
-      await page.getByPlaceholder("Anything you'd like to add? (optional)").fill(`Nice ${marker}`)
+      await page.getByLabel('Anything to add? (optional)').fill(`Nice ${marker}`)
       await page.getByRole('button', { name: 'Send comment' }).click()
       await expect(page.getByText('Thanks, your comment has been added.')).toBeVisible()
       expect((await csatOf(conversation.uuid)).csat_comment).toBe(`Nice ${marker}`)
@@ -751,7 +760,7 @@ test.describe('ratings by email', () => {
   )
 
   test(
-    'CSAT-13 an emailed rating link (with its rating) opens the page with that face preselected',
+    'CSAT-13 an emailed rating link (with its rating) opens the page with that rating selected',
     { tag: '@core' },
     async ({ page, playwright, marker }) => {
       const { customer, customerApi, conversation, admin } = await answeredPortalConversation(
@@ -761,9 +770,9 @@ test.describe('ratings by email', () => {
       await close(admin, conversation.id)
       const response = await page.goto(`${csatUrl(conversation.id, customer.principalId)}&rating=4`)
       expect(response?.status()).toBe(200)
-      await expect(page.getByText('Tap a face to confirm your rating.')).toBeVisible()
-      await page.getByRole('button', { name: 'Rate 4 of 5' }).click()
-      await expect(page.getByText('Thanks for the feedback')).toBeVisible()
+      await expect(page.getByRole('radio', { name: 'Good', exact: true })).toBeChecked()
+      await page.getByRole('button', { name: 'Send rating' }).click()
+      await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
       expect((await waitForRating(conversation.uuid)).csat_rating).toBe(4)
       await Promise.all([admin.dispose(), customerApi.dispose()])
     }
@@ -778,21 +787,17 @@ test.describe('ratings by email', () => {
         marker
       )
       await page.goto('/csat')
-      await expect(page.getByText('Missing Link')).toBeVisible()
-      await expect(
-        page.getByText(
-          'This link is missing some information. Please use the link from your email.'
-        )
-      ).toBeVisible()
+      await expect(page.getByText('This link is incomplete')).toBeVisible()
+      await expect(page.getByText('Open the rating link from your email again.')).toBeVisible()
 
       const good = mintCsatToken(conversation.id, customer.principalId)
       const tampered = `${good.slice(0, -2)}xx`
       const expired = mintCsatToken(conversation.id, customer.principalId, -60_000)
       for (const token of [tampered, expired]) {
         await page.goto(`/csat?token=${encodeURIComponent(token)}`)
-        await expect(page.getByText('Link Expired')).toBeVisible()
+        await expect(page.getByText('This link has expired')).toBeVisible()
         await expect(
-          page.getByText('This rating link has expired or is no longer valid.')
+          page.getByText('If there is anything else, reply to the email and we will pick it up.')
         ).toBeVisible()
         const direct = await callFn<{ success: boolean; error?: string }>(
           customerApi,
@@ -801,16 +806,17 @@ test.describe('ratings by email', () => {
         )
         expect(direct.data).toEqual({ success: false, error: 'invalid' })
       }
-      // The good token on the same page works (the test above cannot pass on a broken page).
+      // The good token on the same page works (the test above cannot pass on a broken page):
+      // the conversation is still open, and the page says so.
       await page.goto(`/csat?token=${encodeURIComponent(good)}`)
-      await expect(page.getByText('Tap a face to confirm your rating.')).toBeVisible()
+      await expect(page.getByText('This conversation is open again')).toBeVisible()
       expect((await csatOf(conversation.uuid)).csat_rating).toBeNull()
       await Promise.all([admin.dispose(), customerApi.dispose()])
     }
   )
 
   test(
-    'CSAT-15 a second email rating with a different face shows thanks and keeps the first',
+    'CSAT-15 a second email rating with a different face changes the rating, announced once',
     { tag: '@nightly' },
     async ({ page, playwright, marker }) => {
       const { customer, customerApi, conversation, admin } = await answeredPortalConversation(
@@ -820,13 +826,13 @@ test.describe('ratings by email', () => {
       await close(admin, conversation.id)
       const url = csatUrl(conversation.id, customer.principalId)
       await page.goto(url)
-      await page.getByRole('button', { name: 'Rate 2 of 5' }).click()
-      await expect(page.getByText('Thanks for the feedback')).toBeVisible()
+      await sendRating(page, 2)
+      await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
       await waitForRating(conversation.uuid)
-      await page.goto(url)
-      await page.getByRole('button', { name: 'Rate 5 of 5' }).click()
-      await expect(page.getByText('Thanks for the feedback')).toBeVisible()
-      expect((await csatOf(conversation.uuid)).csat_rating).toBe(2)
+      await page.goto(`${url}&rating=5`)
+      await sendRating(page, 5)
+      await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
+      await expect.poll(async () => (await csatOf(conversation.uuid)).csat_rating).toBe(5)
       await expectOneEvent('conversation.csat_submitted', conversation.id)
       await Promise.all([admin.dispose(), customerApi.dispose()])
     }
@@ -842,12 +848,11 @@ test.describe('ratings by email', () => {
       )
       await close(admin, conversation.id)
       await page.goto(csatUrl(conversation.id, customer.principalId))
-      const face = page.getByRole('button', { name: 'Rate 1 of 5' })
-      await expect(face).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'How did we do?' })).toBeVisible()
       await supportDb()`DELETE FROM conversations WHERE id = ${conversation.uuid}`
-      await face.click()
+      await sendRating(page, 1)
       await expect(page.getByText('Something went wrong. Please try again.')).toBeVisible()
-      await expect(page.getByText('Thanks for the feedback')).toHaveCount(0)
+      await expect(page.getByText('Thanks for your rating')).toHaveCount(0)
       await Promise.all([admin.dispose(), customerApi.dispose()])
     }
   )

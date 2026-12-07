@@ -1,5 +1,6 @@
 'use client'
 
+import { useIntl } from 'react-intl'
 import { Suspense, useState } from 'react'
 import { useSuspenseQuery, useQuery } from '@tanstack/react-query'
 import { ModalHeader } from '@/components/shared/modal-header'
@@ -18,7 +19,6 @@ import {
 } from '@/components/public/post-detail/comments-section'
 import { PinnedCommentSection } from '@/components/public/post-detail/official-response-section'
 import {
-  useChangePostStatusId,
   useUpdatePostTags,
   usePinComment,
   useUnpinComment,
@@ -28,6 +28,10 @@ import { type PostId, type PostStatusId, type PostTagId } from '@quackback/ids'
 import type { PostDetails, CurrentUser } from '@/lib/shared/types'
 import type { PublicPostDetailView } from '@/lib/client/queries/portal-detail'
 import { toPortalComments } from '@/components/admin/feedback/detail/post-utils'
+import {
+  ChangeStatusDialog,
+  preloadChangeStatusDialog,
+} from '@/components/admin/feedback/change-status-dialog'
 
 interface RoadmapModalProps {
   postId: string | undefined
@@ -63,6 +67,7 @@ function toPortalPostView(post: PostDetails): PublicPostDetailView {
 }
 
 function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalContentProps) {
+  const intl = useIntl()
   // Queries
   const postQuery = useSuspenseQuery(adminQueries.postDetail(postId))
   const { data: tags = [] } = useQuery(adminQueries.tags())
@@ -74,22 +79,23 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
 
   // UI state
   const [isUpdating, setIsUpdating] = useState(false)
+  const [statusChange, setStatusChange] = useState<{
+    open: boolean
+    statusId: PostStatusId | null
+  }>({ open: false, statusId: null })
 
   // Mutations
-  const updateStatus = useChangePostStatusId()
   const updateTags = useUpdatePostTags()
   const updateEta = useSetPostEta()
   const pinComment = usePinComment({ postId: post.id as PostId })
   const unpinComment = useUnpinComment({ postId: post.id as PostId })
 
   // Handlers
+  // A status pick opens the Change status dialog; the dialog makes the change.
+  // Picking the status the post already has changes nothing.
   const handleStatusChange = async (statusId: PostStatusId) => {
-    setIsUpdating(true)
-    try {
-      await updateStatus.mutateAsync({ postId: post.id as PostId, statusId })
-    } finally {
-      setIsUpdating(false)
-    }
+    if (statusId === post.statusId) return
+    setStatusChange({ open: true, statusId })
   }
 
   const handleTagsChange = async (tagIds: PostTagId[]) => {
@@ -109,7 +115,10 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
     <div className="flex flex-col h-full bg-background">
       {/* Header */}
       <ModalHeader
-        section="Roadmap"
+        section={intl.formatMessage({
+          id: 'admin.roadmap.modal.section',
+          defaultMessage: 'Roadmap',
+        })}
         title={post.title}
         onClose={onClose}
         viewUrl={`/b/${post.board.slug}/posts/${post.id}`}
@@ -120,7 +129,7 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
         {/* Post content layout */}
         <div className="flex">
           {/* Vote sidebar */}
-          <div className="flex flex-col items-center justify-start py-6 px-4 border-r !border-r-[rgba(0,0,0,0.05)] dark:!border-r-[rgba(255,255,255,0.06)] bg-muted/10">
+          <div className="flex flex-col items-center justify-start py-6 px-4 border-e !border-e-[rgba(0,0,0,0.05)] dark:!border-e-[rgba(255,255,255,0.06)] bg-muted/10">
             <VoteButton postId={postId} voteCount={post.voteCount} />
           </div>
 
@@ -148,6 +157,7 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
               allStatuses={statuses}
               allTags={tags}
               onStatusChange={handleStatusChange}
+              onStatusPickerOpen={preloadChangeStatusDialog}
               onEtaChange={(eta) => updateEta.mutateAsync({ postId, eta }).then(() => undefined)}
               onTagsChange={handleTagsChange}
               isUpdating={isUpdating || updateEta.isPending}
@@ -161,7 +171,10 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
         {post.pinnedComment && (
           <PinnedCommentSection
             comment={post.pinnedComment}
-            workspaceName="Team"
+            workspaceName={intl.formatMessage({
+              id: 'admin.roadmap.modal.team',
+              defaultMessage: 'Team',
+            })}
             comments={portalPost.comments}
           />
         )}
@@ -183,11 +196,22 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
           </Suspense>
         </div>
       </div>
+
+      {statusChange.statusId && (
+        <ChangeStatusDialog
+          open={statusChange.open}
+          onOpenChange={(open) => setStatusChange((s) => ({ ...s, open }))}
+          posts={[{ id: post.id as PostId, title: post.title, statusId: post.statusId }]}
+          statusId={statusChange.statusId}
+          statuses={statuses}
+        />
+      )}
     </div>
   )
 }
 
 export function RoadmapModal({ postId: urlPostId, currentUser }: RoadmapModalProps) {
+  const intl = useIntl()
   const { open, validatedId, close } = useUrlModal<PostId>({
     urlId: urlPostId,
     idPrefix: 'post',
@@ -198,7 +222,10 @@ export function RoadmapModal({ postId: urlPostId, currentUser }: RoadmapModalPro
     <UrlModalShell
       open={open}
       onOpenChange={(o) => !o && close()}
-      srTitle="View post"
+      srTitle={intl.formatMessage({
+        id: 'admin.roadmap.modal.viewPost',
+        defaultMessage: 'View post',
+      })}
       hasValidId={!!validatedId}
     >
       {validatedId && (

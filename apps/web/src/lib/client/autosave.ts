@@ -1,6 +1,7 @@
 import { MutationCache } from '@tanstack/react-query'
 import { toastError, toastErrorLine } from '@/lib/client/error-notice'
 import { errorAudience } from '@/lib/client/error-text'
+import { errorNoticeWords } from '@/lib/client/error-notice-words'
 import { describeError } from '@/lib/shared/describe-error'
 
 /**
@@ -28,21 +29,36 @@ declare module '@tanstack/react-query' {
   }
 }
 
-const TRY_AGAIN = "Couldn't save. Try again."
-
 /**
- * One toast for a failed autosave. A failure with wording of its own (the
- * server hid it, the connection dropped, the session ended) gets that wording;
- * a server message written for the person saving is shown when the mutation
- * asks for it; anything else asks them to try again.
+ * One toast for a failed autosave, in the page's words. A failure with wording
+ * of its own (the server hid it, the connection dropped, the session ended)
+ * gets that wording; a server message written for the person saving (the
+ * mutation asks for it, or the refusal carries a worded code) is shown;
+ * anything else asks them to try again.
  */
 function toastFailedSave(error: unknown, showServerMessage: boolean | undefined): void {
-  const notice = describeError(error, '', errorAudience())
+  const words = errorNoticeWords()
+  const notice = describeError(error, '', errorAudience(), words)
   if (notice.description || notice.action) {
-    toastError(error, "Couldn't save")
+    toastError(error, words.saveFailed)
     return
   }
-  toastErrorLine(showServerMessage && notice.title ? `Couldn't save. ${notice.title}` : TRY_AGAIN)
+  const reason = notice.title
+    ? words.saveFailedReason.replace('{reason}', () => notice.title)
+    : null
+  if (showServerMessage && reason) {
+    toastErrorLine(reason)
+    return
+  }
+  // A refusal worded by code names its reason too. The list of those codes
+  // loads only when a save fails, so the chunk every page shares stays
+  // without it.
+  void import('@/lib/shared/error-code-messages')
+    .then(
+      ({ hasWordedCode }) => hasWordedCode(error),
+      () => false
+    )
+    .then((worded) => toastErrorLine(worded && reason ? reason : words.saveTryAgain))
 }
 
 /**

@@ -74,8 +74,16 @@ export interface BuildAssistantPromptInput {
   config: AssistantPromptConfig
   /** A normalized platform value, never a name copied from a conversation. */
   workspaceName: string
+  /** The workspace's main language, for a question whose language cannot be told. */
+  mainLanguage?: string
   /** The actual post-policy tool set assembled for this turn. */
   tools: readonly AssistantPromptTool[]
+  /**
+   * Whether the workspace lets the Agent hand off to a teammate
+   * (`agents.agent.handoff`). False means the customer-support role is told it
+   * cannot transfer and keeps helping. Undefined reads as on.
+   */
+  handoffEnabled?: boolean
   /** One line per enabled+assigned skill for this agent. */
   skillCatalogue?: readonly { name: string; whenToUse: string }[]
   /** Platform-resolved facts, not a conversation transcript or retrieved excerpt. */
@@ -185,11 +193,25 @@ function normalizeSystemValue(value: string, fallback: string, maxLength: number
   return escapeElementContent(bounded)
 }
 
+/**
+ * The customer-support role's human-support section when the workspace turned
+ * handoff off: the Agent says it cannot transfer and keeps helping, and is
+ * never told about a capability it does not have.
+ */
+const HANDOFF_OFF_GUIDANCE = `- You cannot transfer this conversation or connect the customer with a person. This workspace
+  has turned that off.
+- When the customer asks for a person, say plainly that you cannot transfer them, then keep
+  helping with their request as best you can.
+- When frustration is building, acknowledge it briefly and keep working on the problem.
+- Never offer or promise a person, a transfer, or a follow-up, and never claim a transfer
+  happened. One exception: when an action you requested needs the team's approval, say the team
+  will confirm that request.`
+
 export function buildAssistantRoleProfile(
   role: AssistantPromptRole,
   input: Pick<
     BuildAssistantPromptInput,
-    'config' | 'workspaceName' | 'tools' | 'surface' | 'agentKind'
+    'config' | 'workspaceName' | 'tools' | 'surface' | 'agentKind' | 'handoffEnabled'
   >
 ): string {
   const toolNames = new Set(input.tools.map((tool) => tool.name))
@@ -198,8 +220,11 @@ export function buildAssistantRoleProfile(
     case 'customer_support': {
       const assistantName = normalizeSystemValue(input.config.identity.name, 'Quackback AI', 80)
       const workspaceName = normalizeSystemValue(input.workspaceName, 'this workspace', 160)
-      const humanSupport = toolNames.has('handoff_to_human')
-        ? `- Hand off when the customer explicitly asks for a person, safety requires human judgment,
+      const humanSupport =
+        input.handoffEnabled === false
+          ? HANDOFF_OFF_GUIDANCE
+          : toolNames.has('handoff_to_human')
+            ? `- Hand off when the customer explicitly asks for a person, safety requires human judgment,
   repeated attempts have failed, or the request requires a capability you do not have.
 - When frustration is building but the customer has not asked for a person, acknowledge it and
   OFFER to connect them with someone on the team instead of pressing for another clarification;
@@ -210,7 +235,7 @@ export function buildAssistantRoleProfile(
   the tool confirms the handoff was accepted.
 - handoff_to_human IS your transfer capability: while it is listed, never tell the customer you
   cannot transfer or escalate, and never substitute an inability report for a requested handoff.`
-        : `- Human support is required when the customer explicitly asks for a person, safety requires
+            : `- Human support is required when the customer explicitly asks for a person, safety requires
   human judgment, repeated attempts have failed, or the request requires a capability you do
   not have. When frustration is building, acknowledge it and offer the option of a teammate.
 - Do not escalate merely because one useful clarification is needed.
@@ -343,7 +368,8 @@ function composeAssistantSystemMessages(
     buildPlatformPolicyMessage(
       rolePolicy.responseContract,
       rolePolicy.responseExample,
-      input.surface
+      input.surface,
+      input.mainLanguage
     ),
     buildAssistantRoleProfile(input.role, input),
     buildToolGuidanceMessage(input.role, input.tools, agentKind),

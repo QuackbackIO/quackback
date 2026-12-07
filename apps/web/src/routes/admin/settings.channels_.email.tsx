@@ -8,17 +8,18 @@ import { EmailChannelPage } from '@/components/admin/settings/email-channel-page
 import { readBatch } from '@/lib/client/queries/read-batch'
 import { warmQuery } from '@/lib/client/queries/warm-query'
 import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 export const Route = createFileRoute('/admin/settings/channels_/email')({
   head: adminPageHead('Email channel settings'),
   beforeLoad: ({ context }) => {
     if (!isProductEnabled(context.settings?.featureFlags, 'support')) {
       // Sending addresses used to live here, and old links still point here.
-      throw redirect({
-        to: context.permissions?.includes(EMAIL_SENDING_PERMISSION)
-          ? '/admin/settings/email'
-          : '/admin/settings/general',
-      })
+      throw redirect(
+        context.permissions?.includes(EMAIL_SENDING_PERMISSION)
+          ? { to: '/admin/settings/email', search: { tab: 'sender' } }
+          : { to: '/admin/settings/general' }
+      )
     }
   },
   loader: async ({ context }) => {
@@ -41,7 +42,7 @@ export const Route = createFileRoute('/admin/settings/channels_/email')({
       warmQuery(ensure, channels.emailAutoAck()),
       warmQuery(ensure, channels.emailActivity()),
     ])
-    return {}
+    return seedAdminAreas(context.personLocale, 'adminChannelPages', 'adminDomainSettings')
   },
   component: EmailChannelPage,
 })

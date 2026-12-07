@@ -20,7 +20,7 @@ import { votesExporter } from './entities/votes'
 import { createUsersExporter } from './entities/users'
 import { companiesExporter } from './entities/companies'
 import { conversationsExporter } from './entities/conversations'
-import { changelogExporter } from './entities/changelog'
+import { changelogExporter, changelogTranslationsExporter } from './entities/changelog'
 import { kbArticlesExporter } from './entities/kb'
 import {
   failStaleActiveRuns,
@@ -43,6 +43,7 @@ function buildEntityList(): EntityExporter[] {
     companiesExporter,
     conversationsExporter,
     changelogExporter,
+    changelogTranslationsExporter,
     kbArticlesExporter,
   ]
 }

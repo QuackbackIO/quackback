@@ -5,7 +5,8 @@
  */
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import type { ReactNode } from 'react'
 import { CustomiseTopBar } from '../top-bar'
 
@@ -28,7 +29,7 @@ const props = {
 
 describe('CustomiseTopBar', () => {
   it('leads back to Settings > Portal', () => {
-    render(<CustomiseTopBar {...props} />)
+    renderInEnglish(<CustomiseTopBar {...props} />)
     expect(screen.getByRole('link', { name: /Portal/ })).toHaveAttribute(
       'href',
       '/admin/settings/portal'
@@ -36,7 +37,7 @@ describe('CustomiseTopBar', () => {
   })
 
   it('cannot publish or discard while clean', () => {
-    render(<CustomiseTopBar {...props} />)
+    renderInEnglish(<CustomiseTopBar {...props} />)
     expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
@@ -44,15 +45,26 @@ describe('CustomiseTopBar', () => {
 
   it('counts the changes and publishes them', () => {
     const onPublish = vi.fn()
-    render(<CustomiseTopBar {...props} changes={4} canUndo onPublish={onPublish} />)
+    renderInEnglish(<CustomiseTopBar {...props} changes={4} canUndo onPublish={onPublish} />)
     expect(screen.getByText('4 changes')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
     expect(onPublish).toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled()
   })
 
+  it('says emails use this look too, beside Publish, whether or not anything changed', () => {
+    const { rerender } = renderInEnglish(<CustomiseTopBar {...props} />)
+    const note = screen.getByText('Emails use this look too')
+    const publish = screen.getByRole('button', { name: 'Publish' })
+    // Same row as Publish, ahead of it.
+    expect(note.parentElement).toBe(publish.parentElement)
+    expect(note.compareDocumentPosition(publish) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    rerender(<CustomiseTopBar {...props} changes={3} />)
+    expect(screen.getByText('Emails use this look too')).toBeInTheDocument()
+  })
+
   it('names a single change', () => {
-    render(<CustomiseTopBar {...props} changes={1} />)
+    renderInEnglish(<CustomiseTopBar {...props} changes={1} />)
     expect(screen.getByText('1 change')).toBeInTheDocument()
   })
 })

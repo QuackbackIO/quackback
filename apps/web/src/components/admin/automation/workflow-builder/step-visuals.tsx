@@ -5,9 +5,11 @@
  * map — these are the flat, single-tint icons used in inspector chrome,
  * distinct from the step cards' per-tone tiles.
  */
+import { useIntl } from 'react-intl'
 import {
   AdjustmentsHorizontalIcon,
   ArrowUturnLeftIcon,
+  BellAlertIcon,
   BoltIcon,
   ChatBubbleLeftEllipsisIcon,
   ChatBubbleLeftRightIcon,
@@ -16,9 +18,11 @@ import {
   DocumentTextIcon,
   FaceSmileIcon,
   FlagIcon,
+  MegaphoneIcon,
   MoonIcon,
   NoSymbolIcon,
   PaperAirplaneIcon,
+  PencilSquareIcon,
   RectangleStackIcon,
   ShieldCheckIcon,
   SignalIcon,
@@ -55,6 +59,11 @@ export const ACTION_ICONS: Record<ActionType, typeof BoltIcon> = {
   set_ticket_status: TicketIcon,
   convert_to_ticket: TicketIcon,
   send_webhook: PaperAirplaneIcon,
+  notify_team: BellAlertIcon,
+  post_to_chat: ChatBubbleLeftRightIcon,
+  post_status_incident: MegaphoneIcon,
+  snooze_status_incident: MoonIcon,
+  add_status_incident_update: PencilSquareIcon,
 }
 
 /** Icons for the 8 conversational block kinds (Phase C, slice C-5) — every
@@ -99,6 +108,7 @@ export function ConfirmDeleteDialog({
   description: string
   onConfirm: () => void
 }) {
+  const intl = useIntl()
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
@@ -107,8 +117,15 @@ export function ConfirmDeleteDialog({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>Delete</AlertDialogAction>
+          <AlertDialogCancel>
+            {intl.formatMessage({ id: 'common.cancel', defaultMessage: 'Cancel' })}
+          </AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>
+            {intl.formatMessage({
+              id: 'admin.automation.workflows.delete',
+              defaultMessage: 'Delete',
+            })}
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

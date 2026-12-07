@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState, useTransition, lazy, Suspense } from 'react'
 import { useCloudEnabled } from '@/lib/client/hooks/use-root-context'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
@@ -17,6 +18,7 @@ import { useUpdateHelpCenterConfig } from '@/lib/client/mutations/settings'
 import { useDebouncedSave } from '@/lib/client/hooks/use-debounced-save'
 import { isProductEnabled, type HelpCenterConfig } from '@/lib/shared/types/settings'
 import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 /**
  * Split by concern, matching the Access & Security page's `?tab=` pattern:
@@ -41,7 +43,7 @@ export const Route = createFileRoute('/admin/settings/help-center')({
 
     const { queryClient } = context
     await queryClient.ensureQueryData(settingsQueries.helpCenterConfig())
-    return {}
+    return seedAdminAreas(context.personLocale, 'adminChannelSettings', 'adminDomainSettings')
   },
   component: HelpCenterSettingsRoute,
 })
@@ -51,6 +53,7 @@ function HelpCenterSettingsRoute() {
 }
 
 function HelpCenterSettingsPage() {
+  const intl = useIntl()
   const router = useRouter()
   const navigate = useNavigate()
   const search = Route.useSearch()
@@ -109,34 +112,65 @@ function HelpCenterSettingsPage() {
         className="space-y-6"
       >
         <TabsList>
-          <TabsTrigger value="general">General</TabsTrigger>
-          <TabsTrigger value="domains-languages">Domains & languages</TabsTrigger>
+          <TabsTrigger value="general">
+            {intl.formatMessage({
+              id: 'admin.settings.channels.helpCenterPage.tabGeneral',
+              defaultMessage: 'General',
+            })}
+          </TabsTrigger>
+          <TabsTrigger value="domains-languages">
+            {intl.formatMessage({
+              id: 'admin.settings.channels.helpCenterPage.tabDomainsLanguages',
+              defaultMessage: 'Domains & languages',
+            })}
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="general" className="space-y-6">
-          <SettingsCard title="Homepage" description="Customize the help center landing page.">
+          <SettingsCard
+            title={intl.formatMessage({
+              id: 'admin.settings.channels.helpCenterPage.homepage',
+              defaultMessage: 'Homepage',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.channels.helpCenterPage.homepageDescription',
+              defaultMessage: 'Customize the help center landing page.',
+            })}
+          >
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="homepage-title" className="text-sm font-medium">
-                  Title
+                  <FormattedMessage
+                    id="admin.settings.channels.helpCenterPage.title"
+                    defaultMessage="Title"
+                  />
                 </Label>
                 <Input
                   id="homepage-title"
                   value={homepageTitle}
                   onChange={(e) => handleTitleChange(e.target.value)}
-                  placeholder="How can we help?"
+                  placeholder={intl.formatMessage({
+                    id: 'admin.settings.channels.helpCenterPage.titlePlaceholder',
+                    defaultMessage: 'How can we help?',
+                  })}
                 />
               </div>
 
               <div className="space-y-1.5">
                 <Label htmlFor="homepage-description" className="text-sm font-medium">
-                  Description
+                  <FormattedMessage
+                    id="admin.settings.channels.helpCenterPage.description"
+                    defaultMessage="Description"
+                  />
                 </Label>
                 <Input
                   id="homepage-description"
                   value={homepageDescription}
                   onChange={(e) => handleDescriptionChange(e.target.value)}
-                  placeholder="Search our knowledge base or browse by category"
+                  placeholder={intl.formatMessage({
+                    id: 'admin.settings.channels.helpCenterPage.descriptionPlaceholder',
+                    defaultMessage: 'Search our knowledge base or browse by category',
+                  })}
                 />
               </div>
             </div>

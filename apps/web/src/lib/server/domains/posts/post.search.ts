@@ -188,6 +188,18 @@ export function keywordTsQuery(search: string): SQL | null {
 }
 
 /**
+ * {@link keywordTsQuery} read with another text-search config, for records
+ * indexed in their own language (help center articles). `regconfig` is a
+ * regconfig expression, such as a per-row CASE over a language column.
+ */
+export function keywordTsQueryWith(search: string, regconfig: SQL): SQL | null {
+  if (usesQuerySyntax(search)) return sql`websearch_to_tsquery(${regconfig}, ${clip(search)})`
+  const terms = searchTerms(search)
+  if (terms.length === 0) return null
+  return sql`to_tsquery(${regconfig}, ${terms.map((term) => `${term}:*`).join(' & ')})`
+}
+
+/**
  * How many of the search's words a post has, and how many words count (stop
  * words match nothing, so they don't count toward the half).
  */

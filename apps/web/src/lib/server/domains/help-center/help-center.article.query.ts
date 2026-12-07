@@ -29,6 +29,7 @@ import {
   helpCenterVisibilityConditions,
   publicCategoryExistsCondition,
   RANKED_SEARCH_POOL,
+  articleTextFilter,
 } from './help-center-search.service'
 import { AUTHOR_IS_API_KEY, withPublicArticleAuthors } from './help-center.article-authors'
 import {
@@ -63,6 +64,8 @@ const LIST_COLUMNS = {
   slug: true,
   title: true,
   description: true,
+  locale: true,
+  textRevision: true,
   position: true,
   content: true,
   principalId: true,
@@ -76,6 +79,16 @@ const LIST_COLUMNS = {
   deletedAt: true,
 } as const
 
+/** The "Languages" filter over the help center's languages. */
+async function languageFilter(filter: 'needs_update' | 'missing') {
+  const [{ getHelpCenterConfig }, { articleLanguageFilterCondition }] = await Promise.all([
+    import('@/lib/server/domains/settings/settings.service'),
+    import('./help-center-translation-list'),
+  ])
+  const { locales } = await getHelpCenterConfig()
+  return articleLanguageFilterCondition(filter, [locales.default, ...locales.additional])
+}
+
 export async function listArticles(
   params: ListArticlesParams,
   scope: ArticleListScope = {}
@@ -88,6 +101,7 @@ export async function listArticles(
     limit = 20,
     showDeleted = false,
     sort = 'newest',
+    languages,
   } = params
   const audience = scope.audience ?? 'team'
   const viewer = scope.viewer ?? ANONYMOUS_ACTOR
@@ -99,7 +113,7 @@ export async function listArticles(
   // The trash view keeps the plain keyword filter below: soft-deleted rows
   // are excluded from ranking by design.
   const searchTerm = search?.trim()
-  if (searchTerm && !showDeleted && scope.searchMode !== 'keyword') {
+  if (searchTerm && !showDeleted && !languages && scope.searchMode !== 'keyword') {
     return listArticlesRanked(searchTerm, { categoryId, status, cursor, limit, audience, viewer })
   }
 
@@ -132,10 +146,10 @@ export async function listArticles(
     }
   }
 
+  if (languages) conditions.push(await languageFilter(languages))
+
   if (search?.trim()) {
-    conditions.push(
-      sql`${helpCenterArticles.searchVector} @@ websearch_to_tsquery('english', ${search.trim()})`
-    )
+    conditions.push(articleTextFilter(search.trim()))
   }
 
   if (cursor) {
@@ -308,6 +322,32 @@ export async function listPublicArticles(
   return listArticles({ ...params, status: 'published' }, { audience: 'public', viewer })
 }
 
+/**
+ * What a collection page shows of each article. One shape for the single and
+ * the batched read, aliased so it also works as a subquery's columns.
+ */
+const publicCategoryArticleColumns = {
+  id: helpCenterArticles.id,
+  urlId: helpCenterArticles.urlId,
+  slug: helpCenterArticles.slug,
+  title: helpCenterArticles.title,
+  description: helpCenterArticles.description,
+  locale: helpCenterArticles.locale,
+  position: helpCenterArticles.position,
+  publishedAt: helpCenterArticles.publishedAt,
+  readingTimeMinutes:
+    sql<number>`GREATEST(1, ROUND(length(${helpCenterArticles.content}) / 1200.0))`.as(
+      'reading_time_minutes'
+    ),
+  authorName: principal.displayName,
+  authorAvatarUrl: principal.avatarUrl,
+  authorAvatarKey: principal.avatarKey,
+  authorUserImage: user.image,
+  authorUserImageKey: user.imageKey,
+  authorPrincipalId: helpCenterArticles.principalId,
+  authorIsApiKey: AUTHOR_IS_API_KEY.as('author_is_api_key'),
+}
+
 export async function listPublicArticlesForCategory(
   categoryId: string,
   viewer: Actor = ANONYMOUS_ACTOR
@@ -317,23 +357,7 @@ export async function listPublicArticlesForCategory(
   // marking a category private only hid it from the public nav; direct
   // category-id article lookups still returned the children.
   const rows = await db
-    .select({
-      id: helpCenterArticles.id,
-      urlId: helpCenterArticles.urlId,
-      slug: helpCenterArticles.slug,
-      title: helpCenterArticles.title,
-      description: helpCenterArticles.description,
-      position: helpCenterArticles.position,
-      publishedAt: helpCenterArticles.publishedAt,
-      readingTimeMinutes: sql<number>`GREATEST(1, ROUND(length(${helpCenterArticles.content}) / 1200.0))`,
-      authorName: principal.displayName,
-      authorAvatarUrl: principal.avatarUrl,
-      authorAvatarKey: principal.avatarKey,
-      authorUserImage: user.image,
-      authorUserImageKey: user.imageKey,
-      authorPrincipalId: helpCenterArticles.principalId,
-      authorIsApiKey: AUTHOR_IS_API_KEY,
-    })
+    .select(publicCategoryArticleColumns)
     .from(helpCenterArticles)
     .innerJoin(helpCenterCategories, eq(helpCenterCategories.id, helpCenterArticles.categoryId))
     .leftJoin(principal, eq(principal.id, helpCenterArticles.principalId))
@@ -392,24 +416,7 @@ export async function listPublicArticlesForCategories(
   const ranked = db
     .select({
       categoryId: helpCenterArticles.categoryId,
-      id: helpCenterArticles.id,
-      urlId: helpCenterArticles.urlId,
-      slug: helpCenterArticles.slug,
-      title: helpCenterArticles.title,
-      description: helpCenterArticles.description,
-      position: helpCenterArticles.position,
-      publishedAt: helpCenterArticles.publishedAt,
-      readingTimeMinutes:
-        sql<number>`GREATEST(1, ROUND(length(${helpCenterArticles.content}) / 1200.0))`.as(
-          'reading_time_minutes'
-        ),
-      authorName: principal.displayName,
-      authorAvatarUrl: principal.avatarUrl,
-      authorAvatarKey: principal.avatarKey,
-      authorUserImage: user.image,
-      authorUserImageKey: user.imageKey,
-      authorPrincipalId: helpCenterArticles.principalId,
-      authorIsApiKey: AUTHOR_IS_API_KEY.as('author_is_api_key'),
+      ...publicCategoryArticleColumns,
       rn: sql<number>`ROW_NUMBER() OVER (
         PARTITION BY ${helpCenterArticles.categoryId}
         ORDER BY ${helpCenterArticles.position} ASC, ${helpCenterArticles.publishedAt} ASC
@@ -435,6 +442,7 @@ export async function listPublicArticlesForCategories(
       slug: ranked.slug,
       title: ranked.title,
       description: ranked.description,
+      locale: ranked.locale,
       position: ranked.position,
       publishedAt: ranked.publishedAt,
       readingTimeMinutes: ranked.readingTimeMinutes,

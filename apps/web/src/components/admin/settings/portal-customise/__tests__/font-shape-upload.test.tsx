@@ -5,7 +5,8 @@
  * font" uploads each file with its weight and style, then hands the family
  * and the fallback picked from the listed fonts to the draft.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const { getUrl, put } = vi.hoisted(() => ({ getUrl: vi.fn(), put: vi.fn() }))
@@ -36,7 +37,7 @@ function renderSection(props: Partial<Parameters<typeof FontShapeSection>[0]> = 
     setUploadedHeadingFont: vi.fn(),
     setCardStyle: vi.fn(),
   }
-  render(
+  renderInEnglish(
     <FontShapeSection
       font={LORA}
       headingFont={null}

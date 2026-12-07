@@ -2,7 +2,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ReactElement } from 'react'
 import { Suspense } from 'react'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render as renderBare, screen, within } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
+import de from '@/locales/de.json'
+import { renderInEnglish as render } from '@/test/english-intl'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
@@ -105,5 +108,24 @@ describe('TicketTypesManager', () => {
     expect(await screen.findByText('Order number')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'New type' })).toBeTruthy()
     expect(createTicketTypeFn).not.toHaveBeenCalled()
+  })
+
+  it('reads in the teammate language, the type names as written', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderBare(
+      <IntlProvider locale="de" messages={de}>
+        <QueryClientProvider client={client}>
+          <Suspense fallback={null}>
+            <TicketTypesManager creating={false} onCreatingChange={() => {}} />
+          </Suspense>
+        </QueryClientProvider>
+      </IntlProvider>
+    )
+    expect(await screen.findByText('Question')).toHaveAttribute('dir', 'auto')
+    expect(
+      screen.getByText(/Kunden reichen sie über das Portal und den Messenger ein\./)
+    ).toBeTruthy()
+    expect(screen.getByText('Intern')).toBeTruthy()
+    expect(screen.getByText(/Keine eigenen Felder · 4 Tickets/)).toBeTruthy()
   })
 })

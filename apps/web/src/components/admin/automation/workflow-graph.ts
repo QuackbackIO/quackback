@@ -27,6 +27,7 @@ import {
   parseInactivityMinutes,
   parseBreachLeadMinutes,
 } from '@/lib/server/domains/workflows/workflow.schemas'
+import type { IntlShape, MessageDescriptor } from 'react-intl'
 import { listChannelDescriptors } from '@/lib/shared/channels'
 import type {
   FrequencyCap,
@@ -55,7 +56,13 @@ import type {
 export type { FrequencyCap } from '@/lib/server/domains/workflows/workflow.schemas'
 export type { SendWindow } from '@/lib/server/domains/workflows/workflow.schemas'
 import type { SendWindow } from '@/lib/server/domains/workflows/workflow.schemas'
-import { DISPATCHABLE_TRIGGER_TYPES } from '@/lib/shared/workflow-trigger-types'
+import {
+  DISPATCHABLE_TRIGGER_TYPES,
+  STATUS_TRIGGER_TYPES,
+  actionFitsTrigger,
+  type AuthorableTriggerType,
+  type StatusTriggerType,
+} from '@/lib/shared/workflow-trigger-types'
 
 export type { ConditionOperator } from '@/lib/server/domains/workflows/condition.evaluator'
 import type { ConditionOperator } from '@/lib/server/domains/workflows/condition.evaluator'
@@ -102,17 +109,72 @@ export type BlockStepKind =
   | 'collect_reply'
   | 'request_csat'
 
-export const BLOCK_STEP_LABELS: Record<BlockStepKind, string> = {
-  message: 'Message',
-  send_ticket_form: 'Send ticket form',
-  show_reply_time: 'Show expected reply time',
-  let_assistant_answer: 'Let the AI agent answer',
-  disable_composer: 'Disable replies',
-  reply_buttons: 'Reply buttons',
-  collect_data: 'Collect data',
-  collect_reply: 'Collect customer reply',
-  request_csat: 'Ask for a rating',
+/** A message map's English, for code that shows no page language (tests, ids). */
+function englishLabels<K extends string>(
+  messages: Record<K, MessageDescriptor>
+): Record<K, string> {
+  return Object.fromEntries(
+    Object.entries(messages).map(([key, message]) => [
+      key,
+      (message as MessageDescriptor).defaultMessage as string,
+    ])
+  ) as Record<K, string>
 }
+
+/** What a canvas card or outline row shows for a block whose body is empty. */
+const EMPTY_BLOCK_BODY_MESSAGE: MessageDescriptor = {
+  id: 'admin.automation.graph.block.emptyMessage',
+  defaultMessage: 'Empty message',
+}
+
+/**
+ * A branch path's starting name. A branch path's key is its name, which only
+ * teammates see, so it is worded in the teammate's language.
+ */
+export const BRANCH_PATH_NAME_MESSAGE: MessageDescriptor = {
+  id: 'admin.automation.graph.branch.defaultName',
+  defaultMessage: 'Path {number}',
+}
+
+export function branchPathName(intl: IntlShape, number: number): string {
+  return intl.formatMessage(BRANCH_PATH_NAME_MESSAGE, { number })
+}
+
+export const BLOCK_STEP_MESSAGES: Record<BlockStepKind, MessageDescriptor> = {
+  message: { id: 'admin.automation.graph.block.message', defaultMessage: 'Message' },
+  send_ticket_form: {
+    id: 'admin.automation.graph.block.sendTicketForm',
+    defaultMessage: 'Send ticket form',
+  },
+  show_reply_time: {
+    id: 'admin.automation.graph.block.showReplyTime',
+    defaultMessage: 'Show expected reply time',
+  },
+  let_assistant_answer: {
+    id: 'admin.automation.graph.block.letAssistantAnswer',
+    defaultMessage: 'Let the AI agent answer',
+  },
+  disable_composer: {
+    id: 'admin.automation.graph.block.disableComposer',
+    defaultMessage: 'Disable replies',
+  },
+  reply_buttons: {
+    id: 'admin.automation.graph.block.replyButtons',
+    defaultMessage: 'Reply buttons',
+  },
+  collect_data: { id: 'admin.automation.graph.block.collectData', defaultMessage: 'Collect data' },
+  collect_reply: {
+    id: 'admin.automation.graph.block.collectReply',
+    defaultMessage: 'Collect customer reply',
+  },
+  request_csat: {
+    id: 'admin.automation.graph.block.requestCsat',
+    defaultMessage: 'Ask for a rating',
+  },
+}
+
+/** BLOCK_STEP_MESSAGES in English, for callers with no page language. */
+export const BLOCK_STEP_LABELS: Record<BlockStepKind, string> = englishLabels(BLOCK_STEP_MESSAGES)
 
 /** The palette's SEND group: posts a message (or nothing, for the pure
  *  control-flow kinds) and continues immediately. */
@@ -169,9 +231,13 @@ function blockBodyText(body: BlockBody): string {
 /** A short plain-text preview of a block's rich body, for canvas cards and
  *  outline rows — the closest thing the builder has to "what the customer
  *  will see" without rendering the full rich text. */
-export function blockBodyPreview(body: BlockBody | undefined, maxLen = 80): string {
+export function blockBodyPreview(
+  intl: IntlShape,
+  body: BlockBody | undefined,
+  maxLen = 80
+): string {
   const text = body ? blockBodyText(body) : ''
-  if (!text) return 'Empty message'
+  if (!text) return intl.formatMessage(EMPTY_BLOCK_BODY_MESSAGE)
   return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text
 }
 
@@ -210,13 +276,14 @@ export type RatingKey = (typeof RATING_KEYS)[number]
 export const RATING_EMOJI: Record<RatingKey, string> = Object.fromEntries(
   RATING_KEYS.map((key, i) => [key, CSAT_FACES[i]])
 ) as Record<RatingKey, string>
-const RATING_TEXT: Record<RatingKey, string> = {
-  '1': 'Very unhappy',
-  '2': 'Unhappy',
-  '3': 'Neutral',
-  '4': 'Happy',
-  '5': 'Very happy',
+export const RATING_MESSAGES: Record<RatingKey, MessageDescriptor> = {
+  '1': { id: 'admin.automation.graph.rating.veryUnhappy', defaultMessage: 'Very unhappy' },
+  '2': { id: 'admin.automation.graph.rating.unhappy', defaultMessage: 'Unhappy' },
+  '3': { id: 'admin.automation.graph.rating.neutral', defaultMessage: 'Neutral' },
+  '4': { id: 'admin.automation.graph.rating.happy', defaultMessage: 'Happy' },
+  '5': { id: 'admin.automation.graph.rating.veryHappy', defaultMessage: 'Very happy' },
 }
+const RATING_TEXT: Record<RatingKey, string> = englishLabels(RATING_MESSAGES)
 /** The rating editor's add-path menu labels ("😞 Very unhappy" etc.) — built
  *  from RATING_EMOJI rather than its own hardcoded glyph set (the bug this
  *  fixes: the editor previously pinned an old 😡/😍 pair the canvas and the
@@ -286,20 +353,127 @@ export interface ConditionFieldMeta {
   placeholder?: string
 }
 
-export const PRIORITY_LABELS: Record<Priority, string> = {
-  none: 'None',
-  low: 'Low',
-  medium: 'Medium',
-  high: 'High',
-  urgent: 'Urgent',
+export const PRIORITY_MESSAGES: Record<Priority, MessageDescriptor> = {
+  none: { id: 'admin.automation.graph.priority.none', defaultMessage: 'None' },
+  low: { id: 'admin.automation.graph.priority.low', defaultMessage: 'Low' },
+  medium: { id: 'admin.automation.graph.priority.medium', defaultMessage: 'Medium' },
+  high: { id: 'admin.automation.graph.priority.high', defaultMessage: 'High' },
+  urgent: { id: 'admin.automation.graph.priority.urgent', defaultMessage: 'Urgent' },
 }
+/** PRIORITY_MESSAGES in English, for callers with no page language. */
+export const PRIORITY_LABELS: Record<Priority, string> = englishLabels(PRIORITY_MESSAGES)
 export const PRIORITIES = Object.keys(PRIORITY_LABELS) as Priority[]
 
 const PRIORITY_OPTIONS = PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABELS[p] }))
 
+export const CONDITION_FIELD_MESSAGES: Record<StaticConditionField, MessageDescriptor> = {
+  'conversation.status': {
+    id: 'admin.automation.graph.field.conversationStatus',
+    defaultMessage: 'Conversation status',
+  },
+  'conversation.channel': {
+    id: 'admin.automation.graph.field.conversationChannel',
+    defaultMessage: 'Channel',
+  },
+  'conversation.priority': {
+    id: 'admin.automation.graph.field.conversationPriority',
+    defaultMessage: 'Priority',
+  },
+  'conversation.waiting_minutes': {
+    id: 'admin.automation.graph.field.conversationWaitingMinutes',
+    defaultMessage: 'Customer waiting (minutes)',
+  },
+  'conversation.tags': {
+    id: 'admin.automation.graph.field.conversationTags',
+    defaultMessage: 'Conversation tags',
+  },
+  'conversation.team': {
+    id: 'admin.automation.graph.field.conversationTeam',
+    defaultMessage: 'Team',
+  },
+  'message.body': {
+    id: 'admin.automation.graph.field.messageBody',
+    defaultMessage: 'Message body',
+  },
+  'message.sender': {
+    id: 'admin.automation.graph.field.messageSender',
+    defaultMessage: 'Message sender',
+  },
+  'person.segments': {
+    id: 'admin.automation.graph.field.personSegments',
+    defaultMessage: 'User segments',
+  },
+  'person.email': { id: 'admin.automation.graph.field.personEmail', defaultMessage: 'User email' },
+  'person.country': {
+    id: 'admin.automation.graph.field.personCountry',
+    defaultMessage: 'User country',
+  },
+  'person.locale': {
+    id: 'admin.automation.graph.field.personLocale',
+    defaultMessage: 'User locale',
+  },
+  'person.plan': { id: 'admin.automation.graph.field.personPlan', defaultMessage: 'User plan' },
+  'ticket.type': { id: 'admin.automation.graph.field.ticketType', defaultMessage: 'Ticket type' },
+  office_hours: {
+    id: 'admin.automation.graph.field.officeHours',
+    defaultMessage: 'Within office hours',
+  },
+  'csat.rating': { id: 'admin.automation.graph.field.csatRating', defaultMessage: 'CSAT rating' },
+}
+
+const CONDITION_FIELD_LABELS: Record<StaticConditionField, string> =
+  englishLabels(CONDITION_FIELD_MESSAGES)
+
+/** The built-in fields' fixed choices and placeholders, worded by value. */
+export const CONDITION_OPTION_MESSAGES: Record<string, MessageDescriptor> = {
+  'conversation.status:open': { id: 'admin.automation.graph.option.open', defaultMessage: 'Open' },
+  'conversation.status:snoozed': {
+    id: 'admin.automation.graph.option.snoozed',
+    defaultMessage: 'Snoozed',
+  },
+  'conversation.status:closed': {
+    id: 'admin.automation.graph.option.closed',
+    defaultMessage: 'Closed',
+  },
+  'conversation.channel:email': {
+    id: 'admin.automation.graph.option.email',
+    defaultMessage: 'Email',
+  },
+  'message.sender:visitor': {
+    id: 'admin.automation.graph.option.customer',
+    defaultMessage: 'Customer',
+  },
+  'message.sender:agent': {
+    id: 'admin.automation.graph.option.teammate',
+    defaultMessage: 'Teammate',
+  },
+  ...Object.fromEntries(
+    Object.entries(PRIORITY_MESSAGES).map(([value, message]) => [
+      `conversation.priority:${value}`,
+      message,
+    ])
+  ),
+}
+export const CONDITION_PLACEHOLDER_MESSAGES: Partial<
+  Record<StaticConditionField, MessageDescriptor>
+> = {
+  'conversation.tags': {
+    id: 'admin.automation.graph.placeholder.tagIds',
+    defaultMessage: 'Tag IDs, comma-separated',
+  },
+  'message.body': {
+    id: 'admin.automation.graph.placeholder.textToMatch',
+    defaultMessage: 'Text to match',
+  },
+  'person.segments': {
+    id: 'admin.automation.graph.placeholder.segmentIds',
+    defaultMessage: 'Segment IDs, comma-separated',
+  },
+}
+
 export const CONDITION_FIELD_META: Record<ConditionField, ConditionFieldMeta> = {
   'conversation.status': {
-    label: 'Conversation status',
+    label: CONDITION_FIELD_LABELS['conversation.status'],
     kind: 'choice',
     // Mirrors CONVERSATION_STATUSES in @quackback/db/types.
     options: [
@@ -309,25 +483,36 @@ export const CONDITION_FIELD_META: Record<ConditionField, ConditionFieldMeta> = 
     ],
   },
   'conversation.channel': {
-    label: 'Channel',
+    label: CONDITION_FIELD_LABELS['conversation.channel'],
     kind: 'choice',
     options: listChannelDescriptors().map((d) => ({ value: d.id, label: d.label })),
   },
-  'conversation.priority': { label: 'Priority', kind: 'choice', options: PRIORITY_OPTIONS },
-  'conversation.waiting_minutes': { label: 'Customer waiting (minutes)', kind: 'number' },
+  'conversation.priority': {
+    label: CONDITION_FIELD_LABELS['conversation.priority'],
+    kind: 'choice',
+    options: PRIORITY_OPTIONS,
+  },
+  'conversation.waiting_minutes': {
+    label: CONDITION_FIELD_LABELS['conversation.waiting_minutes'],
+    kind: 'number',
+  },
   // TODO: swap the raw-id inputs for tag / segment pickers.
   'conversation.tags': {
-    label: 'Conversation tags',
+    label: CONDITION_FIELD_LABELS['conversation.tags'],
     kind: 'list',
     placeholder: 'Tag IDs, comma-separated',
   },
   // No static options: the team list is live (WorkflowEntitiesProvider), so
   // resolveConditionField fills `options` in from the `teams` map it's
   // passed — the same lookup EntityLabels.teams already backs for actions.
-  'conversation.team': { label: 'Team', kind: 'choice' },
-  'message.body': { label: 'Message body', kind: 'text', placeholder: 'Text to match' },
+  'conversation.team': { label: CONDITION_FIELD_LABELS['conversation.team'], kind: 'choice' },
+  'message.body': {
+    label: CONDITION_FIELD_LABELS['message.body'],
+    kind: 'text',
+    placeholder: 'Text to match',
+  },
   'message.sender': {
-    label: 'Message sender',
+    label: CONDITION_FIELD_LABELS['message.sender'],
     kind: 'choice',
     options: [
       { value: 'visitor', label: 'Customer' },
@@ -335,29 +520,41 @@ export const CONDITION_FIELD_META: Record<ConditionField, ConditionFieldMeta> = 
     ],
   },
   'person.segments': {
-    label: 'User segments',
+    label: CONDITION_FIELD_LABELS['person.segments'],
     kind: 'list',
     placeholder: 'Segment IDs, comma-separated',
   },
   'person.email': {
-    label: 'User email',
+    label: CONDITION_FIELD_LABELS['person.email'],
     kind: 'text',
     placeholder: 'name@example.com',
   },
   // The visitor's first-class user columns (country captured from geo-aware
   // proxy headers; locale) — free text, not a fixed choice set: the workspace
   // sees whichever ISO country / BCP-47 values its traffic carries.
-  'person.country': { label: 'User country', kind: 'text', placeholder: 'DE' },
-  'person.locale': { label: 'User locale', kind: 'text', placeholder: 'de-DE' },
+  'person.country': {
+    label: CONDITION_FIELD_LABELS['person.country'],
+    kind: 'text',
+    placeholder: 'DE',
+  },
+  'person.locale': {
+    label: CONDITION_FIELD_LABELS['person.locale'],
+    kind: 'text',
+    placeholder: 'de-DE',
+  },
   // The plan label stored under user.metadata's `plan` key — the same source
   // segments' plan attribute reads, so both target the same vocabulary.
-  'person.plan': { label: 'User plan', kind: 'text', placeholder: 'enterprise' },
+  'person.plan': {
+    label: CONDITION_FIELD_LABELS['person.plan'],
+    kind: 'text',
+    placeholder: 'enterprise',
+  },
   // The workspace's ticket-type registry is live, so — like conversation.team
   // above — resolveConditionField fills `options` in from the `ticketTypes`
   // map it's passed rather than any fixed set here.
-  'ticket.type': { label: 'Ticket type', kind: 'choice' },
-  office_hours: { label: 'Within office hours', kind: 'boolean' },
-  'csat.rating': { label: 'CSAT rating', kind: 'number' },
+  'ticket.type': { label: CONDITION_FIELD_LABELS['ticket.type'], kind: 'choice' },
+  office_hours: { label: CONDITION_FIELD_LABELS['office_hours'], kind: 'boolean' },
+  'csat.rating': { label: CONDITION_FIELD_LABELS['csat.rating'], kind: 'number' },
 }
 
 export const CONDITION_FIELD_LIST = Object.keys(CONDITION_FIELD_META) as StaticConditionField[]
@@ -406,6 +603,23 @@ export const CONDITION_FIELD_GROUP_ORDER = [
 /** `STATIC_CONDITION_FIELD_GROUP` inverted into picker-ready groups, in
  *  `CONDITION_FIELD_GROUP_ORDER`. Computed once at module load — the
  *  catalogue is static, so there's nothing to recompute per render. */
+export const CONDITION_FIELD_GROUP_MESSAGES: Record<
+  (typeof CONDITION_FIELD_GROUP_ORDER)[number],
+  MessageDescriptor
+> = {
+  Conversation: {
+    id: 'admin.automation.graph.group.conversation',
+    defaultMessage: 'Conversation',
+  },
+  Message: { id: 'admin.automation.graph.group.message', defaultMessage: 'Message' },
+  User: { id: 'admin.automation.graph.group.user', defaultMessage: 'User' },
+  Ticket: { id: 'admin.automation.graph.group.ticket', defaultMessage: 'Ticket' },
+  Availability: {
+    id: 'admin.automation.graph.group.availability',
+    defaultMessage: 'Availability',
+  },
+}
+
 export const STATIC_CONDITION_FIELD_GROUPS: readonly {
   label: string
   fields: readonly StaticConditionField[]
@@ -414,22 +628,39 @@ export const STATIC_CONDITION_FIELD_GROUPS: readonly {
   fields: CONDITION_FIELD_LIST.filter((f) => STATIC_CONDITION_FIELD_GROUP[f] === label),
 }))
 
-export const OPERATOR_LABELS: Record<ConditionOperator, string> = {
-  eq: 'is',
-  neq: 'is not',
-  contains: 'contains',
-  not_contains: "doesn't contain",
-  contains_any: 'contains any of',
-  contains_all: 'contains all of',
-  gt: 'is more than',
-  gte: 'is at least',
-  lt: 'is less than',
-  lte: 'is at most',
-  includes_any: 'includes any of',
-  excludes_all: 'includes none of',
-  is_set: 'is set',
-  is_empty: 'is empty',
+export const OPERATOR_MESSAGES: Record<ConditionOperator, MessageDescriptor> = {
+  eq: { id: 'admin.automation.graph.operator.eq', defaultMessage: 'is' },
+  neq: { id: 'admin.automation.graph.operator.neq', defaultMessage: 'is not' },
+  contains: { id: 'admin.automation.graph.operator.contains', defaultMessage: 'contains' },
+  not_contains: {
+    id: 'admin.automation.graph.operator.notContains',
+    defaultMessage: "doesn't contain",
+  },
+  contains_any: {
+    id: 'admin.automation.graph.operator.containsAny',
+    defaultMessage: 'contains any of',
+  },
+  contains_all: {
+    id: 'admin.automation.graph.operator.containsAll',
+    defaultMessage: 'contains all of',
+  },
+  gt: { id: 'admin.automation.graph.operator.gt', defaultMessage: 'is more than' },
+  gte: { id: 'admin.automation.graph.operator.gte', defaultMessage: 'is at least' },
+  lt: { id: 'admin.automation.graph.operator.lt', defaultMessage: 'is less than' },
+  lte: { id: 'admin.automation.graph.operator.lte', defaultMessage: 'is at most' },
+  includes_any: {
+    id: 'admin.automation.graph.operator.includesAny',
+    defaultMessage: 'includes any of',
+  },
+  excludes_all: {
+    id: 'admin.automation.graph.operator.excludesAll',
+    defaultMessage: 'includes none of',
+  },
+  is_set: { id: 'admin.automation.graph.operator.isSet', defaultMessage: 'is set' },
+  is_empty: { id: 'admin.automation.graph.operator.isEmpty', defaultMessage: 'is empty' },
 }
+/** OPERATOR_MESSAGES in English, for callers with no page language. */
+export const OPERATOR_LABELS: Record<ConditionOperator, string> = englishLabels(OPERATOR_MESSAGES)
 
 /** Operators that take no value (the value input is hidden and omitted). */
 export const VALUELESS_OPERATORS: ReadonlySet<ConditionOperator> = new Set(['is_set', 'is_empty'])
@@ -647,7 +878,14 @@ export interface ResolvedConditionField {
  *  options (id -> name, from the live team list / ticket-type registry) since
  *  they — unlike the rest of the static catalogue — have no fixed option
  *  set. */
+const UNKNOWN_ATTRIBUTE_MESSAGE: MessageDescriptor = {
+  id: 'admin.automation.graph.unknownAttribute',
+  defaultMessage: 'Unknown attribute {key}',
+}
+
+/** A field's label, kind, operators and choices, worded in the page language. */
 export function resolveConditionField(
+  intl: IntlShape,
   field: ConditionField,
   attributes: ReadonlyMap<string, AttributeFieldDef> = new Map(),
   teams: ReadonlyMap<string, string> = new Map(),
@@ -660,7 +898,7 @@ export function resolveConditionField(
     const def = attributes.get(key)
     if (!def) {
       return {
-        label: `Unknown attribute ${key}`,
+        label: intl.formatMessage(UNKNOWN_ATTRIBUTE_MESSAGE, { key }),
         kind: 'text',
         operators: ALL_OPERATORS,
         unresolved: true,
@@ -680,7 +918,7 @@ export function resolveConditionField(
     const def = (isPersonAttributeField(field) ? personAttributes : companyAttributes).get(key)
     if (!def) {
       return {
-        label: `Unknown attribute ${key}`,
+        label: intl.formatMessage(UNKNOWN_ATTRIBUTE_MESSAGE, { key }),
         kind: 'text',
         operators: ALL_OPERATORS,
         unresolved: true,
@@ -697,42 +935,88 @@ export function resolveConditionField(
     field === 'conversation.team' ? teams : field === 'ticket.type' ? ticketTypes : null
   const options = liveOptions
     ? Array.from(liveOptions, ([value, label]) => ({ value, label }))
-    : meta.options
+    : meta.options?.map((option) => {
+        const message = CONDITION_OPTION_MESSAGES[`${field}:${option.value}`]
+        return message ? { ...option, label: intl.formatMessage(message) } : option
+      })
+  const placeholder = CONDITION_PLACEHOLDER_MESSAGES[field as StaticConditionField]
   return {
-    label: meta.label,
+    label: intl.formatMessage(CONDITION_FIELD_MESSAGES[field as StaticConditionField]),
     kind: meta.kind,
     operators: OPERATORS_BY_KIND[meta.kind],
     options,
-    placeholder: meta.placeholder,
+    placeholder: placeholder ? intl.formatMessage(placeholder) : meta.placeholder,
   }
 }
 
-export const ACTION_LABELS: Record<ActionType, string> = {
-  assign_agent: 'Assign to teammate',
-  assign_team: 'Assign to team',
-  add_tag: 'Add tag',
-  remove_tag: 'Remove tag',
-  set_priority: 'Set priority',
-  snooze: 'Snooze',
-  close: 'Close conversation',
+export const ACTION_MESSAGES: Record<ActionType, MessageDescriptor> = {
+  assign_agent: {
+    id: 'admin.automation.graph.action.assignAgent',
+    defaultMessage: 'Assign to teammate',
+  },
+  assign_team: { id: 'admin.automation.graph.action.assignTeam', defaultMessage: 'Assign to team' },
+  add_tag: { id: 'admin.automation.graph.action.addTag', defaultMessage: 'Add tag' },
+  remove_tag: { id: 'admin.automation.graph.action.removeTag', defaultMessage: 'Remove tag' },
+  set_priority: { id: 'admin.automation.graph.action.setPriority', defaultMessage: 'Set priority' },
+  snooze: { id: 'admin.automation.graph.action.snooze', defaultMessage: 'Snooze' },
+  close: { id: 'admin.automation.graph.action.close', defaultMessage: 'Close conversation' },
   // Mirrors `close` (no config — just the action kind) so a low-rating/
   // follow-up path can hand a closed conversation back to an active queue
   // (support platform's reopen action — see workflow.schemas.ts's action
   // union and this file's other `close` cases for the pattern this follows).
-  reopen: 'Reopen conversation',
-  apply_sla: 'Apply SLA policy',
-  set_attribute: 'Set attribute',
+  reopen: { id: 'admin.automation.graph.action.reopen', defaultMessage: 'Reopen conversation' },
+  apply_sla: { id: 'admin.automation.graph.action.applySla', defaultMessage: 'Apply SLA policy' },
+  set_attribute: {
+    id: 'admin.automation.graph.action.setAttribute',
+    defaultMessage: 'Set attribute',
+  },
   // Plain-text v1 internal note — see action.executor.ts's `add_note` doc.
-  add_note: 'Add internal note',
+  add_note: { id: 'admin.automation.graph.action.addNote', defaultMessage: 'Add internal note' },
   // Ticket actions (ticket-actions extension) — see action.executor.ts's
   // module doc for the resolve-the-linked-ticket policy both share.
-  set_ticket_status: 'Set ticket status',
-  convert_to_ticket: 'Convert to ticket',
+  set_ticket_status: {
+    id: 'admin.automation.graph.action.setTicketStatus',
+    defaultMessage: 'Set ticket status',
+  },
+  convert_to_ticket: {
+    id: 'admin.automation.graph.action.convertToTicket',
+    defaultMessage: 'Convert to ticket',
+  },
   // Outbound POST of the event payload to a URL — see action.executor.ts's
   // `send_webhook` doc for the delivery + SSRF-guard policy.
-  send_webhook: 'Send webhook',
+  send_webhook: { id: 'admin.automation.graph.action.sendWebhook', defaultMessage: 'Send webhook' },
+  // The status subject's actions (action.executor.ts's StatusWorkflowAction).
+  notify_team: {
+    id: 'automation.builder.status.action.notifyTeam',
+    defaultMessage: 'Notify teammates',
+  },
+  post_to_chat: {
+    id: 'automation.builder.status.action.postToChat',
+    defaultMessage: 'Post to a chat channel',
+  },
+  post_status_incident: {
+    id: 'automation.builder.status.action.postIncident',
+    defaultMessage: 'Post the incident',
+  },
+  snooze_status_incident: {
+    id: 'automation.builder.status.action.snoozeIncident',
+    defaultMessage: 'Snooze the incident',
+  },
+  add_status_incident_update: {
+    id: 'automation.builder.status.action.addUpdate',
+    defaultMessage: 'Add an incident update',
+  },
 }
+
+/** ACTION_MESSAGES in English, for callers with no page language. */
+export const ACTION_LABELS: Record<ActionType, string> = englishLabels(ACTION_MESSAGES)
 export const ACTION_TYPES = Object.keys(ACTION_LABELS) as ActionType[]
+
+/** The actions a workflow on `triggerType` can hold: its subject's, and Post and
+ *  Snooze only on "Monitor went down" (lib/shared/workflow-trigger-types.ts). */
+export function actionTypesForTrigger(triggerType: string): ActionType[] {
+  return ACTION_TYPES.filter((type) => actionFitsTrigger(triggerType, type))
+}
 
 /** Labels for the ticket status CATEGORY axis — shared by
  *  trigger-editor.tsx's ticketStatusCategory picker (a trigger setting, not a
@@ -743,6 +1027,11 @@ export const TICKET_STATUS_CATEGORY_LABELS: Record<TicketStatusCategory, string>
   open: 'Open',
   pending: 'Pending',
   closed: 'Closed',
+}
+export const TICKET_STATUS_CATEGORY_MESSAGES: Record<TicketStatusCategory, MessageDescriptor> = {
+  open: { id: 'admin.automation.graph.ticketCategory.open', defaultMessage: 'Open' },
+  pending: { id: 'admin.automation.graph.ticketCategory.pending', defaultMessage: 'Pending' },
+  closed: { id: 'admin.automation.graph.ticketCategory.closed', defaultMessage: 'Closed' },
 }
 export const TICKET_STATUS_CATEGORY_TYPES = TICKET_STATUS_CATEGORIES
 
@@ -758,24 +1047,117 @@ export const TICKET_STATUS_CATEGORY_TYPES = TICKET_STATUS_CATEGORIES
 export const TRIGGER_TYPES = DISPATCHABLE_TRIGGER_TYPES
 export type TriggerType = (typeof TRIGGER_TYPES)[number]
 
-export const TRIGGER_LABELS: Record<TriggerType, string> = {
-  'conversation.created': 'New conversation',
-  'message.created': 'Message received',
-  'conversation.status_changed': 'Status changed',
-  'conversation.assigned': 'Assigned to team or agent',
-  'assistant.handed_off': 'AI agent handed off to a human',
-  'assistant.resolved': 'AI agent resolved the conversation',
-  'conversation.priority_changed': 'Priority changed',
-  'conversation.attribute_changed': 'Attribute changed',
-  'conversation.csat_submitted': 'CSAT rating submitted',
-  'message.note_created': 'Internal note added',
-  'conversation.customer_unresponsive': 'Customer stopped responding',
-  'conversation.teammate_unresponsive': 'Teammate hasn’t responded',
-  'sla.approaching_breach': 'SLA approaching breach',
-  'sla.breached': 'SLA breached',
-  'ticket.created': 'Ticket created',
-  'ticket.status_changed': 'Ticket status changed',
+export const TRIGGER_MESSAGES: Record<TriggerType, MessageDescriptor> = {
+  'conversation.created': {
+    id: 'admin.automation.graph.trigger.conversationCreated',
+    defaultMessage: 'New conversation',
+  },
+  'message.created': {
+    id: 'admin.automation.graph.trigger.messageCreated',
+    defaultMessage: 'Message received',
+  },
+  'conversation.status_changed': {
+    id: 'admin.automation.graph.trigger.conversationStatusChanged',
+    defaultMessage: 'Status changed',
+  },
+  'conversation.assigned': {
+    id: 'admin.automation.graph.trigger.conversationAssigned',
+    defaultMessage: 'Assigned to team or agent',
+  },
+  'assistant.handed_off': {
+    id: 'admin.automation.graph.trigger.assistantHandedOff',
+    defaultMessage: 'AI agent handed off to a human',
+  },
+  'assistant.resolved': {
+    id: 'admin.automation.graph.trigger.assistantResolved',
+    defaultMessage: 'AI agent resolved the conversation',
+  },
+  'conversation.priority_changed': {
+    id: 'admin.automation.graph.trigger.conversationPriorityChanged',
+    defaultMessage: 'Priority changed',
+  },
+  'conversation.attribute_changed': {
+    id: 'admin.automation.graph.trigger.conversationAttributeChanged',
+    defaultMessage: 'Attribute changed',
+  },
+  'conversation.csat_submitted': {
+    id: 'admin.automation.graph.trigger.conversationCsatSubmitted',
+    defaultMessage: 'CSAT rating submitted',
+  },
+  'conversation.csat_changed': {
+    id: 'admin.automation.graph.trigger.conversationCsatChanged',
+    defaultMessage: 'CSAT rating changed',
+  },
+  'message.note_created': {
+    id: 'admin.automation.graph.trigger.messageNoteCreated',
+    defaultMessage: 'Internal note added',
+  },
+  'conversation.customer_unresponsive': {
+    id: 'admin.automation.graph.trigger.conversationCustomerUnresponsive',
+    defaultMessage: 'Customer stopped responding',
+  },
+  'conversation.teammate_unresponsive': {
+    id: 'admin.automation.graph.trigger.conversationTeammateUnresponsive',
+    defaultMessage: 'Teammate hasn’t responded',
+  },
+  'sla.approaching_breach': {
+    id: 'admin.automation.graph.trigger.slaApproachingBreach',
+    defaultMessage: 'SLA approaching breach',
+  },
+  'sla.breached': {
+    id: 'admin.automation.graph.trigger.slaBreached',
+    defaultMessage: 'SLA breached',
+  },
+  'ticket.created': {
+    id: 'admin.automation.graph.trigger.ticketCreated',
+    defaultMessage: 'Ticket created',
+  },
+  'ticket.status_changed': {
+    id: 'admin.automation.graph.trigger.ticketStatusChanged',
+    defaultMessage: 'Ticket status changed',
+  },
 }
+
+/**
+ * Every trigger a saved workflow may carry: the picker's triggers plus
+ * page.visited, which the picker does not list but a workflow can still be
+ * saved with.
+ */
+/** The status subject's triggers. */
+export const STATUS_TRIGGER_MESSAGES: Record<StatusTriggerType, MessageDescriptor> = {
+  'status.monitor_down': {
+    id: 'automation.builder.status.trigger.monitorDown',
+    defaultMessage: 'Monitor went down',
+  },
+  'status.monitor_up': {
+    id: 'automation.builder.status.trigger.monitorUp',
+    defaultMessage: 'Monitor recovered',
+  },
+  'status.incident_posted': {
+    id: 'automation.builder.status.trigger.incidentPosted',
+    defaultMessage: 'Incident posted',
+  },
+  'status.incident_resolved': {
+    id: 'automation.builder.status.trigger.incidentResolved',
+    defaultMessage: 'Incident resolved',
+  },
+}
+
+export const AUTHORABLE_TRIGGER_MESSAGES: Record<AuthorableTriggerType, MessageDescriptor> = {
+  ...TRIGGER_MESSAGES,
+  ...STATUS_TRIGGER_MESSAGES,
+  'page.visited': {
+    id: 'admin.automation.graph.trigger.pageVisited',
+    defaultMessage: 'Visitor viewed a page',
+  },
+}
+
+/** TRIGGER_MESSAGES in English, for callers with no page language. */
+export const TRIGGER_LABELS: Record<TriggerType, string> = englishLabels(TRIGGER_MESSAGES)
+
+const AUTHORABLE_TRIGGER_LABELS: Record<AuthorableTriggerType, string> = englishLabels(
+  AUTHORABLE_TRIGGER_MESSAGES
+)
 
 /** The two timer-driven unresponsive triggers (support platform §4.6) — the
  *  ONE trigger-editor addition this pair owns: an `inactivityMinutes` control
@@ -790,26 +1172,55 @@ export const UNRESPONSIVE_TRIGGER_TYPES = [
 /** Extra guidance shown under the trigger picker for a trigger whose firing
  *  condition isn't self-explanatory from its label alone. Sparse by design —
  *  most triggers need none. */
-export const TRIGGER_DESCRIPTIONS: Partial<Record<TriggerType, string>> = {
-  'conversation.attribute_changed':
-    'Runs when an attribute is set or changed by AI or a teammate. Pair it with a conversation.attr.<key> condition or branch to react to the value.',
-  'conversation.customer_unresponsive':
-    'Runs once when the customer has been silent for the configured time after the last teammate or AI reply. Never fires on a closed or snoozed conversation.',
-  'conversation.teammate_unresponsive':
-    'Runs once when no teammate has replied for the configured time after the customer’s last message. Never fires on a closed or snoozed conversation.',
-  'sla.approaching_breach':
-    'Runs once when an applied SLA’s first response, next response, time to close, or linked ticket’s time to resolve clock enters its lead window. Set the lead time below.',
-  'sla.breached':
-    'Runs once when an applied SLA’s first response, next response, time to close, or linked ticket’s time to resolve clock passes its due date with nothing settling it.',
-  'ticket.created':
-    'Only fires for a ticket that has a linked conversation. A standalone ticket with no linked conversation never triggers this.',
-  'ticket.status_changed':
-    'Only fires for a ticket that has a linked conversation. Optionally restrict it to when the ticket enters a specific status category below.',
+export const TRIGGER_DESCRIPTION_MESSAGES: Partial<Record<TriggerType, MessageDescriptor>> = {
+  'conversation.attribute_changed': {
+    id: 'admin.automation.graph.triggerHint.attributeChanged',
+    defaultMessage:
+      'Runs when an attribute is set or changed by AI or a teammate. Pair it with a {field} condition or branch to react to the value.',
+  },
+  'conversation.customer_unresponsive': {
+    id: 'admin.automation.graph.triggerHint.customerUnresponsive',
+    defaultMessage:
+      'Runs once when the customer has been silent for the configured time after the last teammate or AI reply. Never fires on a closed or snoozed conversation.',
+  },
+  'conversation.teammate_unresponsive': {
+    id: 'admin.automation.graph.triggerHint.teammateUnresponsive',
+    defaultMessage:
+      'Runs once when no teammate has replied for the configured time after the customer’s last message. Never fires on a closed or snoozed conversation.',
+  },
+  'sla.approaching_breach': {
+    id: 'admin.automation.graph.triggerHint.slaApproaching',
+    defaultMessage:
+      'Runs once when an applied SLA’s first response, next response, time to close, or linked ticket’s time to resolve clock enters its lead window. Set the lead time below.',
+  },
+  'sla.breached': {
+    id: 'admin.automation.graph.triggerHint.slaBreached',
+    defaultMessage:
+      'Runs once when an applied SLA’s first response, next response, time to close, or linked ticket’s time to resolve clock passes its due date with nothing settling it.',
+  },
+  'ticket.created': {
+    id: 'admin.automation.graph.triggerHint.ticketCreated',
+    defaultMessage:
+      'Only fires for a ticket that has a linked conversation. A standalone ticket with no linked conversation never triggers this.',
+  },
+  'ticket.status_changed': {
+    id: 'admin.automation.graph.triggerHint.ticketStatusChanged',
+    defaultMessage:
+      'Only fires for a ticket that has a linked conversation. Optionally restrict it to when the ticket enters a specific status category below.',
+  },
 }
+
+/** The status subject's triggers, in English (the trigger editor words them
+ *  in the reader's language). */
+export const STATUS_TRIGGER_LABELS: Record<StatusTriggerType, string> =
+  englishLabels(STATUS_TRIGGER_MESSAGES)
+export { STATUS_TRIGGER_TYPES }
 
 /** Trigger label for a stored triggerType, tolerant of an unknown/legacy value. */
 export function triggerLabel(triggerType: string): string {
-  return (TRIGGER_LABELS as Record<string, string | undefined>)[triggerType] ?? triggerType
+  return (
+    (AUTHORABLE_TRIGGER_LABELS as Record<string, string | undefined>)[triggerType] ?? triggerType
+  )
 }
 
 /**
@@ -853,13 +1264,29 @@ function conditionReferencesMessageField(condition: GraphCondition | undefined):
  * editor (trigger-editor.tsx) rather than gating Set Live.
  */
 export function audienceUnreachableFieldWarning(
+  intl: IntlShape,
   triggerType: string,
   audience: GraphCondition | undefined
 ): string | null {
   if (!audience) return null
   if (MESSAGE_CARRYING_TRIGGER_TYPES.includes(triggerType as TriggerType)) return null
   if (!conditionReferencesMessageField(audience)) return null
-  return `This audience checks the message, but "${triggerLabel(triggerType)}" never carries one, so it will never match.`
+  return intl.formatMessage(
+    {
+      id: 'admin.automation.graph.audienceNeverMatches',
+      defaultMessage:
+        'This audience checks the message, but “{trigger}” never carries one, so it will never match.',
+    },
+    { trigger: triggerText(intl, triggerType) }
+  )
+}
+
+/** A stored trigger type's label in the page language; an unknown one shows as stored. */
+export function triggerText(intl: IntlShape, triggerType: string): string {
+  const message = (AUTHORABLE_TRIGGER_MESSAGES as Record<string, MessageDescriptor | undefined>)[
+    triggerType
+  ]
+  return message ? intl.formatMessage(message) : triggerType
 }
 
 export const WORKFLOW_CLASSES = [
@@ -875,6 +1302,29 @@ export const WORKFLOW_CLASSES = [
   },
 ] as const
 export type WorkflowClassValue = (typeof WORKFLOW_CLASSES)[number]['value']
+
+/** A workflow class's name, run mode and explanation, in the page language. */
+export const WORKFLOW_CLASS_MESSAGES: Record<
+  WorkflowClassValue,
+  { label: MessageDescriptor; mode: MessageDescriptor; description: MessageDescriptor }
+> = {
+  customer_facing: {
+    label: { id: 'automation.workflows.customerFacing', defaultMessage: 'Customer-facing' },
+    mode: { id: 'admin.automation.graph.class.exclusive', defaultMessage: 'exclusive' },
+    description: {
+      id: 'admin.automation.graph.class.customerFacingDescription',
+      defaultMessage: 'Exclusive: only one customer-facing workflow runs per conversation.',
+    },
+  },
+  background: {
+    label: { id: 'automation.workflows.background', defaultMessage: 'Background' },
+    mode: { id: 'admin.automation.graph.class.parallel', defaultMessage: 'parallel' },
+    description: {
+      id: 'admin.automation.graph.class.backgroundDescription',
+      defaultMessage: 'Parallel: runs silently alongside other workflows.',
+    },
+  },
+}
 
 export const WORKFLOW_STATUSES = ['draft', 'live', 'paused'] as const
 export type WorkflowStatusValue = (typeof WORKFLOW_STATUSES)[number]
@@ -892,12 +1342,21 @@ export const TRIGGER_CHANNELS = CONDITION_FIELD_META['conversation.channel'].opt
 
 export type FrequencyCapType = FrequencyCap['type']
 
-export const FREQUENCY_CAP_LABELS: Record<FrequencyCapType, string> = {
-  unlimited: 'No limit',
-  once: 'Once per user',
-  once_per_days: 'Once per user, every N days',
-  n_total: 'At most N times per user',
+export const FREQUENCY_CAP_MESSAGES: Record<FrequencyCapType, MessageDescriptor> = {
+  unlimited: { id: 'admin.automation.graph.frequencyCap.unlimited', defaultMessage: 'No limit' },
+  once: { id: 'admin.automation.graph.frequencyCap.once', defaultMessage: 'Once per user' },
+  once_per_days: {
+    id: 'admin.automation.graph.frequencyCap.oncePerDays',
+    defaultMessage: 'Once per user, every N days',
+  },
+  n_total: {
+    id: 'admin.automation.graph.frequencyCap.nTotal',
+    defaultMessage: 'At most N times per user',
+  },
 }
+/** FREQUENCY_CAP_MESSAGES in English, for callers with no page language. */
+export const FREQUENCY_CAP_LABELS: Record<FrequencyCapType, string> =
+  englishLabels(FREQUENCY_CAP_MESSAGES)
 export const FREQUENCY_CAP_TYPES = Object.keys(FREQUENCY_CAP_LABELS) as FrequencyCapType[]
 
 /** A fresh cap of the given type with an editable default count/window. */
@@ -945,15 +1404,29 @@ export function sanitizeFrequencyCap(raw: unknown): FrequencyCap | undefined {
   }
 }
 
-export function frequencyCapSummary(cap: FrequencyCap | undefined): string {
-  if (!cap || cap.type === 'unlimited') return 'No limit'
+export function frequencyCapSummary(intl: IntlShape, cap: FrequencyCap | undefined): string {
+  if (!cap || cap.type === 'unlimited') return intl.formatMessage(FREQUENCY_CAP_MESSAGES.unlimited)
   switch (cap.type) {
     case 'once':
-      return 'Once per user'
+      return intl.formatMessage(FREQUENCY_CAP_MESSAGES.once)
     case 'once_per_days':
-      return `Once per user, every ${cap.days} day${cap.days === 1 ? '' : 's'}`
+      return intl.formatMessage(
+        {
+          id: 'admin.automation.graph.frequencyCap.oncePerDaysSummary',
+          defaultMessage:
+            '{days, plural, one {Once per user, every # day} other {Once per user, every # days}}',
+        },
+        { days: cap.days }
+      )
     case 'n_total':
-      return `At most ${cap.count} time${cap.count === 1 ? '' : 's'} per user`
+      return intl.formatMessage(
+        {
+          id: 'admin.automation.graph.frequencyCap.nTotalSummary',
+          defaultMessage:
+            '{count, plural, one {At most # time per user} other {At most # times per user}}',
+        },
+        { count: cap.count }
+      )
   }
 }
 
@@ -984,11 +1457,19 @@ export function sanitizeBreachLeadMinutes(raw: unknown): number | undefined {
 // frequencyCap's 'unlimited' already uses.
 // ---------------------------------------------------------------------------
 
-export const SEND_WINDOW_LABELS: Record<SendWindow, string> = {
-  any: 'Any time',
-  inside_office_hours: 'Only inside office hours',
-  outside_office_hours: 'Only outside office hours',
+export const SEND_WINDOW_MESSAGES: Record<SendWindow, MessageDescriptor> = {
+  any: { id: 'admin.automation.graph.sendWindow.any', defaultMessage: 'Any time' },
+  inside_office_hours: {
+    id: 'admin.automation.graph.sendWindow.inside',
+    defaultMessage: 'Only inside office hours',
+  },
+  outside_office_hours: {
+    id: 'admin.automation.graph.sendWindow.outside',
+    defaultMessage: 'Only outside office hours',
+  },
 }
+/** SEND_WINDOW_MESSAGES in English, for callers with no page language. */
+export const SEND_WINDOW_LABELS: Record<SendWindow, string> = englishLabels(SEND_WINDOW_MESSAGES)
 export const SEND_WINDOW_TYPES = Object.keys(SEND_WINDOW_LABELS) as SendWindow[]
 
 /** A stored `sendWindow` too malformed to parse reads as "Any time" rather
@@ -998,8 +1479,8 @@ export function sanitizeSendWindow(raw: unknown): SendWindow | undefined {
   return raw === 'inside_office_hours' || raw === 'outside_office_hours' ? raw : undefined
 }
 
-export function sendWindowSummary(sendWindow: SendWindow | undefined): string {
-  return SEND_WINDOW_LABELS[sendWindow ?? 'any']
+export function sendWindowSummary(intl: IntlShape, sendWindow: SendWindow | undefined): string {
+  return intl.formatMessage(SEND_WINDOW_MESSAGES[sendWindow ?? 'any'])
 }
 
 /** A stored `audience` too malformed to be a condition (see
@@ -1045,6 +1526,16 @@ export function defaultAction(type: ActionType): GraphAction {
       return { type }
     case 'send_webhook':
       return { type, url: '' }
+    case 'notify_team':
+      return { type, principalIds: [] }
+    case 'post_to_chat':
+      return { type, integrationId: '', channelId: '' }
+    case 'post_status_incident':
+      return { type }
+    case 'snooze_status_incident':
+      return { type, minutes: 30 }
+    case 'add_status_incident_update':
+      return { type, body: '', status: 'identified', notifySubscribers: true }
   }
 }
 
@@ -1206,13 +1697,14 @@ export function freshStepId(tree: WorkflowTree, kind: TreeStep['kind']): string 
   return `${kind}-${n}`
 }
 
-/** A fresh step of the given kind with a tree-unique id. `actionType` picks
- *  the initial action for an 'action' step (the step palette inserts a
+/** A fresh step of the given kind with a tree-unique id. `intl` words a new
+ *  branch's path names. `actionType` picks the initial action for an 'action' step (the step palette inserts a
  *  specific type directly, e.g. "Apply SLA policy" rather than a generic
  *  action the editor then has to be switched away from). */
 export function createStep(
   tree: WorkflowTree,
   kind: TreeStep['kind'],
+  intl: IntlShape,
   actionType?: ActionType
 ): TreeStep {
   const id = freshStepId(tree, kind)
@@ -1226,8 +1718,8 @@ export function createStep(
         id,
         kind,
         paths: [
-          { key: 'Path 1', condition: {}, steps: [] },
-          { key: 'Path 2', condition: {}, steps: [] },
+          { key: branchPathName(intl, 1), condition: {}, steps: [] },
+          { key: branchPathName(intl, 2), condition: {}, steps: [] },
         ],
       }
     case 'wait':
@@ -1301,13 +1793,6 @@ export function insertStep(steps: TreeStep[], index: number, step: TreeStep): Tr
   const head = steps.slice(0, index)
   const tail = steps.slice(index)
   if (tail.length === 0) return [...head, step, ...tail]
-  if (step.kind === 'branch') {
-    const [first, ...rest] = step.paths
-    const firstPath: BranchPath = first
-      ? { ...first, steps: [...first.steps, ...tail] }
-      : { key: 'Path 1', condition: {}, steps: tail }
-    return [...head, { ...step, paths: [firstPath, ...rest] }]
-  }
   const paths = stepPaths(step)
   if (!paths || !paths[0]) return [...head, step, ...tail]
   const merged = withPathSteps(step, paths[0].key, [...paths[0].steps, ...tail])
@@ -1428,6 +1913,22 @@ function validateAction(v: unknown, where: string): string | null {
       return null
     case 'send_webhook':
       return isLikelyUrl(v.url) ? null : `${where}: enter ${WEBHOOK_URL_HINT}`
+    case 'notify_team':
+      return Array.isArray(v.principalIds) && v.principalIds.length > 0
+        ? null
+        : `${where}: choose who to notify`
+    case 'post_to_chat':
+      return nonEmptyString(v.integrationId) && nonEmptyString(v.channelId)
+        ? null
+        : `${where}: choose a chat channel`
+    case 'post_status_incident':
+      return null
+    case 'snooze_status_incident':
+      return typeof v.minutes === 'number' && Number.isInteger(v.minutes) && v.minutes >= 5
+        ? null
+        : `${where}: snooze for at least 5 minutes`
+    case 'add_status_incident_update':
+      return nonEmptyString(v.body) ? null : `${where}: write the update`
   }
 }
 
@@ -1492,7 +1993,7 @@ export function validateGraph(input: unknown): Result<WorkflowGraphJson> {
           return fail(`${where}: "seconds" must be a whole number of seconds (0 or more)`)
         }
         if (node.seconds > MAX_WAIT_SECONDS) {
-          return fail(`${where}: a wait can be at most ${durationPhrase(MAX_WAIT_SECONDS)}`)
+          return fail(`${where}: a wait can be at most ${MAX_WAIT_SECONDS / 86400} days`)
         }
         break
       }
@@ -2450,47 +2951,183 @@ const shortId = (id: string): string => (id.length > 14 ? `${id.slice(0, 14)}…
 const named = (id: string, lookup: ReadonlyMap<string, string> | undefined, missing: string) =>
   id && !isNeedsSetupRef(id) ? (lookup?.get(id) ?? shortId(id)) : missing
 
-export function actionSummary(action: GraphAction, labels: EntityLabels = {}): string {
+const ACTION_SUMMARY = {
+  assignAgent: {
+    id: 'admin.automation.graph.summary.assignTo',
+    defaultMessage: 'Assign to {name}',
+  },
+  aTeammate: { id: 'admin.automation.graph.summary.aTeammate', defaultMessage: 'a teammate…' },
+  aTeam: { id: 'admin.automation.graph.summary.aTeam', defaultMessage: 'a team…' },
+  addTag: { id: 'admin.automation.graph.summary.addTag', defaultMessage: 'Add tag {name}' },
+  removeTag: {
+    id: 'admin.automation.graph.summary.removeTag',
+    defaultMessage: 'Remove tag {name}',
+  },
+  setPriority: {
+    id: 'admin.automation.graph.summary.setPriority',
+    defaultMessage: 'Set priority to {priority}',
+  },
+  snoozeFor: {
+    id: 'admin.automation.graph.summary.snoozeFor',
+    defaultMessage: 'Snooze for {duration}',
+  },
+  snoozeUntil: {
+    id: 'admin.automation.graph.summary.snoozeUntil',
+    defaultMessage: 'Snooze until {time}',
+  },
+  snoozeUntilReply: {
+    id: 'admin.automation.graph.summary.snoozeUntilReply',
+    defaultMessage: 'Snooze until they reply',
+  },
+  close: { id: 'admin.automation.graph.summary.close', defaultMessage: 'Close the conversation' },
+  reopen: {
+    id: 'admin.automation.graph.summary.reopen',
+    defaultMessage: 'Reopen the conversation',
+  },
+  applySlaTicket: {
+    id: 'admin.automation.graph.summary.applySlaTicket',
+    defaultMessage: 'Apply SLA {name} to the linked ticket',
+  },
+  applySla: { id: 'admin.automation.graph.summary.applySla', defaultMessage: 'Apply SLA {name}' },
+  setAttribute: { id: 'admin.automation.graph.summary.setAttribute', defaultMessage: 'Set {key}' },
+  setAnAttribute: {
+    id: 'admin.automation.graph.summary.setAnAttribute',
+    defaultMessage: 'Set an attribute…',
+  },
+  note: { id: 'admin.automation.graph.summary.note', defaultMessage: 'Note: {text}' },
+  addNote: { id: 'admin.automation.graph.summary.addNote', defaultMessage: 'Add a note…' },
+  setTicketStatus: {
+    id: 'admin.automation.graph.summary.setTicketStatus',
+    defaultMessage: 'Set ticket status to {name}',
+  },
+  aStatus: { id: 'admin.automation.graph.summary.aStatus', defaultMessage: 'a status…' },
+  convertTo: {
+    id: 'admin.automation.graph.summary.convertTo',
+    defaultMessage: 'Convert to a {name}',
+  },
+  ticket: { id: 'admin.automation.graph.summary.ticket', defaultMessage: 'ticket' },
+  convert: { id: 'admin.automation.graph.summary.convert', defaultMessage: 'Convert to a ticket' },
+  webhookTo: {
+    id: 'admin.automation.graph.summary.webhookTo',
+    defaultMessage: 'Send webhook to {url}',
+  },
+  webhook: { id: 'admin.automation.graph.summary.webhook', defaultMessage: 'Send a webhook…' },
+  notifyTeam: { id: 'admin.automation.graph.summary.notifyTeam', defaultMessage: 'Notify {names}' },
+  notifyTeamEmpty: {
+    id: 'admin.automation.graph.summary.notifyTeamEmpty',
+    defaultMessage: 'Notify teammates…',
+  },
+  postToChat: {
+    id: 'admin.automation.graph.summary.postToChat',
+    defaultMessage: 'Post to {channel}',
+  },
+  postToChatEmpty: {
+    id: 'admin.automation.graph.summary.postToChatEmpty',
+    defaultMessage: 'Post to a chat channel…',
+  },
+  snoozeIncident: {
+    id: 'admin.automation.graph.summary.snoozeIncident',
+    defaultMessage: 'Snooze the incident for {duration}',
+  },
+  incidentUpdate: {
+    id: 'admin.automation.graph.summary.incidentUpdate',
+    defaultMessage: 'Update: {body}',
+  },
+  incidentUpdateEmpty: {
+    id: 'admin.automation.graph.summary.incidentUpdateEmpty',
+    defaultMessage: 'Add an incident update…',
+  },
+} satisfies Record<string, MessageDescriptor>
+
+export function actionSummary(
+  intl: IntlShape,
+  action: GraphAction,
+  labels: EntityLabels = {}
+): string {
+  const t = (message: MessageDescriptor, values?: Record<string, string>) =>
+    intl.formatMessage(message, values)
   switch (action.type) {
     case 'assign_agent':
-      return `Assign to ${named(action.principalId, labels.members, 'a teammate…')}`
+      return t(ACTION_SUMMARY.assignAgent, {
+        name: named(action.principalId, labels.members, t(ACTION_SUMMARY.aTeammate)),
+      })
     case 'assign_team':
-      return `Assign to ${named(action.teamId, labels.teams, 'a team…')}`
+      return t(ACTION_SUMMARY.assignAgent, {
+        name: named(action.teamId, labels.teams, t(ACTION_SUMMARY.aTeam)),
+      })
     case 'add_tag':
-      return `Add tag ${named(action.tagId, labels.tags, '…')}`
+      return t(ACTION_SUMMARY.addTag, { name: named(action.tagId, labels.tags, '…') })
     case 'remove_tag':
-      return `Remove tag ${named(action.tagId, labels.tags, '…')}`
+      return t(ACTION_SUMMARY.removeTag, { name: named(action.tagId, labels.tags, '…') })
     case 'set_priority':
-      return `Set priority to ${PRIORITY_LABELS[action.priority]}`
+      return t(ACTION_SUMMARY.setPriority, {
+        priority: t(PRIORITY_MESSAGES[action.priority]),
+      })
     case 'snooze':
-      if ('seconds' in action) return `Snooze for ${durationPhrase(action.seconds)}`
+      if ('seconds' in action) {
+        return t(ACTION_SUMMARY.snoozeFor, { duration: durationPhrase(intl, action.seconds) })
+      }
       return action.untilIso
-        ? `Snooze until ${snoozeUntilLabel(action.untilIso, labels)}`
-        : 'Snooze until they reply'
+        ? t(ACTION_SUMMARY.snoozeUntil, { time: snoozeUntilLabel(action.untilIso, labels) })
+        : t(ACTION_SUMMARY.snoozeUntilReply)
     case 'close':
-      return 'Close the conversation'
+      return t(ACTION_SUMMARY.close)
     case 'reopen':
-      return 'Reopen the conversation'
+      return t(ACTION_SUMMARY.reopen)
     case 'apply_sla':
-      return action.target === 'ticket'
-        ? `Apply SLA ${named(action.policyId, labels.slaPolicies, '…')} to the linked ticket`
-        : `Apply SLA ${named(action.policyId, labels.slaPolicies, '…')}`
+      return t(
+        action.target === 'ticket' ? ACTION_SUMMARY.applySlaTicket : ACTION_SUMMARY.applySla,
+        {
+          name: named(action.policyId, labels.slaPolicies, '…'),
+        }
+      )
     case 'set_attribute':
-      return action.key ? `Set ${action.key}` : 'Set an attribute…'
+      return action.key
+        ? t(ACTION_SUMMARY.setAttribute, { key: action.key })
+        : t(ACTION_SUMMARY.setAnAttribute)
     case 'add_note':
-      return action.body.trim() ? `Note: ${truncate(action.body.trim(), 60)}` : 'Add a note…'
+      return action.body.trim()
+        ? t(ACTION_SUMMARY.note, { text: truncate(action.body.trim(), 60) })
+        : t(ACTION_SUMMARY.addNote)
     case 'set_ticket_status':
-      return `Set ticket status to ${named(action.statusId, labels.ticketStatuses, 'a status…')}`
+      return t(ACTION_SUMMARY.setTicketStatus, {
+        name: named(action.statusId, labels.ticketStatuses, t(ACTION_SUMMARY.aStatus)),
+      })
     case 'convert_to_ticket':
       return action.ticketTypeId
-        ? `Convert to a ${named(action.ticketTypeId, labels.ticketTypes, 'ticket')}`
-        : 'Convert to a ticket'
+        ? t(ACTION_SUMMARY.convertTo, {
+            name: named(action.ticketTypeId, labels.ticketTypes, t(ACTION_SUMMARY.ticket)),
+          })
+        : t(ACTION_SUMMARY.convert)
     case 'send_webhook':
-      return action.url ? `Send webhook to ${truncate(action.url, 40)}` : 'Send a webhook…'
+      return action.url
+        ? t(ACTION_SUMMARY.webhookTo, { url: truncate(action.url, 40) })
+        : t(ACTION_SUMMARY.webhook)
+    case 'notify_team':
+      return action.principalIds.length > 0
+        ? t(ACTION_SUMMARY.notifyTeam, {
+            names: action.principalIds.map((id) => named(id, labels.members, '…')).join(', '),
+          })
+        : t(ACTION_SUMMARY.notifyTeamEmpty)
+    case 'post_to_chat':
+      return action.channelId
+        ? t(ACTION_SUMMARY.postToChat, { channel: action.channelId })
+        : t(ACTION_SUMMARY.postToChatEmpty)
+    case 'post_status_incident':
+      return t(ACTION_MESSAGES.post_status_incident)
+    case 'snooze_status_incident':
+      return t(ACTION_SUMMARY.snoozeIncident, {
+        duration: durationPhrase(intl, action.minutes * 60),
+      })
+    case 'add_status_incident_update':
+      return action.body.trim()
+        ? t(ACTION_SUMMARY.incidentUpdate, { body: truncate(action.body.trim(), 60) })
+        : t(ACTION_SUMMARY.incidentUpdateEmpty)
   }
 }
 
 function ruleSummary(
+  intl: IntlShape,
   rule: ConditionRuleDraft,
   attributes: ReadonlyMap<string, AttributeFieldDef> = new Map(),
   teams: ReadonlyMap<string, string> = new Map(),
@@ -2499,6 +3136,7 @@ function ruleSummary(
   ticketTypes: ReadonlyMap<string, string> = new Map()
 ): string {
   const meta = resolveConditionField(
+    intl,
     rule.field,
     attributes,
     teams,
@@ -2506,13 +3144,17 @@ function ruleSummary(
     companyAttributes,
     ticketTypes
   )
-  const op = OPERATOR_LABELS[rule.op]
+  const op = intl.formatMessage(OPERATOR_MESSAGES[rule.op])
   if (VALUELESS_OPERATORS.has(rule.op)) return `${meta.label} ${op}`
   let value = rule.value
   if (meta.kind === 'choice') {
     value = meta.options?.find((o) => o.value === rule.value)?.label ?? rule.value
   } else if (meta.kind === 'boolean') {
-    value = rule.value === 'true' ? 'yes' : 'no'
+    value = intl.formatMessage(
+      rule.value === 'true'
+        ? { id: 'admin.automation.graph.summary.yes', defaultMessage: 'yes' }
+        : { id: 'admin.automation.graph.summary.no', defaultMessage: 'no' }
+    )
   } else if (meta.kind === 'list' && meta.options) {
     // Attribute multi_select: render option labels, not the raw stored ids
     // (static list fields like tags have no `options` metadata, so they keep
@@ -2529,6 +3171,7 @@ function ruleSummary(
 /** One group's own summary text, reusing the same "first rule, +N more" shape
  *  the flat (single-group) case has always used. */
 function ruleGroupSummary(
+  intl: IntlShape,
   group: RuleGroupDraft,
   attributes: ReadonlyMap<string, AttributeFieldDef>,
   teams: ReadonlyMap<string, string>,
@@ -2536,8 +3179,14 @@ function ruleGroupSummary(
   companyAttributes: ReadonlyMap<string, PersonCompanyAttributeFieldDef>,
   ticketTypes: ReadonlyMap<string, string>
 ): string {
-  if (group.rules.length === 0) return 'matches everything'
+  if (group.rules.length === 0) {
+    return intl.formatMessage({
+      id: 'admin.automation.graph.summary.matchesEverything',
+      defaultMessage: 'Matches everything',
+    })
+  }
   const first = ruleSummary(
+    intl,
     group.rules[0]!,
     attributes,
     teams,
@@ -2546,7 +3195,10 @@ function ruleGroupSummary(
     ticketTypes
   )
   if (group.rules.length === 1) return first
-  return `${first} +${group.rules.length - 1} more`
+  return intl.formatMessage(
+    { id: 'admin.automation.graph.summary.andMore', defaultMessage: '{first} +{count} more' },
+    { first, count: group.rules.length - 1 }
+  )
 }
 
 /** A single-line summary of a condition, for canvas rule pills, outline rows,
@@ -2557,6 +3209,7 @@ function ruleGroupSummary(
  *  RuleGroupBuilder to render (see conditionToGroupDraft's doc) still falls
  *  back to that. */
 export function conditionSummary(
+  intl: IntlShape,
   condition: GraphCondition,
   attributes: ReadonlyMap<string, AttributeFieldDef> = new Map(),
   teams: ReadonlyMap<string, string> = new Map(),
@@ -2565,13 +3218,37 @@ export function conditionSummary(
   ticketTypes: ReadonlyMap<string, string> = new Map()
 ): string {
   const draft = conditionToGroupDraft(condition)
-  if (draft.kind === 'advanced') return 'Custom condition'
+  if (draft.kind === 'advanced') {
+    return intl.formatMessage({
+      id: 'admin.automation.graph.summary.customCondition',
+      defaultMessage: 'Custom condition',
+    })
+  }
   if (draft.groups.length > 1) {
-    return `Any of ${draft.groups.length} groups matched`
+    return intl.formatMessage(
+      {
+        id: 'admin.automation.graph.summary.anyOfGroups',
+        defaultMessage: 'Any of {count} groups matched',
+      },
+      { count: draft.groups.length }
+    )
   }
   const only = draft.groups[0]
-  if (!only || only.rules.length === 0) return 'Matches everything'
-  return ruleGroupSummary(only, attributes, teams, personAttributes, companyAttributes, ticketTypes)
+  if (!only || only.rules.length === 0) {
+    return intl.formatMessage({
+      id: 'admin.automation.graph.summary.matchesEverything',
+      defaultMessage: 'Matches everything',
+    })
+  }
+  return ruleGroupSummary(
+    intl,
+    only,
+    attributes,
+    teams,
+    personAttributes,
+    companyAttributes,
+    ticketTypes
+  )
 }
 
 export const WAIT_UNITS = [
@@ -2597,14 +3274,44 @@ export function secondsToWaitParts(total: number): { amount: number; unit: WaitU
 /** "N units" phrase for a duration in seconds, without a leading verb, so
  *  callers compose their own ("Wait ", "Snooze for ", "For "). Shared by
  *  waitSummary below and the snooze action's relative-duration summary. */
-export function durationPhrase(totalSeconds: number): string {
-  const { amount, unit } = secondsToWaitParts(totalSeconds)
-  const meta = WAIT_UNITS.find((u) => u.value === unit)!
-  return `${amount} ${amount === 1 ? meta.singular : meta.plural}`
+/** A wait unit's name with its count's plural ("5 minutes"), in the page language. */
+export const WAIT_UNIT_MESSAGES: Record<WaitUnit, MessageDescriptor> = {
+  seconds: {
+    id: 'admin.automation.graph.unit.seconds',
+    defaultMessage: '{count, plural, one {# second} other {# seconds}}',
+  },
+  minutes: {
+    id: 'admin.automation.graph.unit.minutes',
+    defaultMessage: '{count, plural, one {# minute} other {# minutes}}',
+  },
+  hours: {
+    id: 'admin.automation.graph.unit.hours',
+    defaultMessage: '{count, plural, one {# hour} other {# hours}}',
+  },
+  days: {
+    id: 'admin.automation.graph.unit.days',
+    defaultMessage: '{count, plural, one {# day} other {# days}}',
+  },
 }
 
-export function waitSummary(totalSeconds: number): string {
-  return `Wait ${durationPhrase(totalSeconds)}`
+/** A unit's name on its own, for the wait pickers' unit menu. */
+export const WAIT_UNIT_NAME_MESSAGES: Record<WaitUnit, MessageDescriptor> = {
+  seconds: { id: 'admin.automation.graph.unitName.seconds', defaultMessage: 'seconds' },
+  minutes: { id: 'admin.automation.graph.unitName.minutes', defaultMessage: 'minutes' },
+  hours: { id: 'admin.automation.graph.unitName.hours', defaultMessage: 'hours' },
+  days: { id: 'admin.automation.graph.unitName.days', defaultMessage: 'days' },
+}
+
+export function durationPhrase(intl: IntlShape, totalSeconds: number): string {
+  const { amount, unit } = secondsToWaitParts(totalSeconds)
+  return intl.formatMessage(WAIT_UNIT_MESSAGES[unit], { count: amount })
+}
+
+export function waitSummary(intl: IntlShape, totalSeconds: number): string {
+  return intl.formatMessage(
+    { id: 'admin.automation.graph.summary.wait', defaultMessage: 'Wait {duration}' },
+    { duration: durationPhrase(intl, totalSeconds) }
+  )
 }
 
 /** set_attribute values keep JSON types: "5" stays a number, "vip" a string. */
@@ -2810,35 +3517,73 @@ const isSetRef = (v: string | undefined): boolean => Boolean(v) && !isNeedsSetup
 // rules the "Set live" gate enforces for them.
 // ---------------------------------------------------------------------------
 
-function attributeLabel(key: string, attributes: ReadonlyMap<string, AttributeFieldDef>): string {
-  if (!key) return 'Choose an attribute…'
+function attributeLabel(
+  intl: IntlShape,
+  key: string,
+  attributes: ReadonlyMap<string, AttributeFieldDef>
+): string {
+  if (!key) {
+    return intl.formatMessage({
+      id: 'admin.automation.graph.summary.chooseAttribute',
+      defaultMessage: 'Choose an attribute…',
+    })
+  }
   return attributes.get(key)?.label ?? key
 }
 
 export function collectDataSummary(
+  intl: IntlShape,
   step: Extract<TreeStep, { kind: 'collect_data' }>,
   attributes: ReadonlyMap<string, AttributeFieldDef> = new Map()
 ): string {
-  return `Collect ${attributeLabel(step.attributeKey, attributes)}`
+  return intl.formatMessage(
+    { id: 'admin.automation.graph.summary.collect', defaultMessage: 'Collect {attribute}' },
+    { attribute: attributeLabel(intl, step.attributeKey, attributes) }
+  )
 }
 
 export function collectReplySummary(
+  intl: IntlShape,
   step: Extract<TreeStep, { kind: 'collect_reply' }>,
   attributes: ReadonlyMap<string, AttributeFieldDef> = new Map()
 ): string {
-  return `Save reply to ${attributeLabel(step.attributeKey, attributes)}`
+  return intl.formatMessage(
+    {
+      id: 'admin.automation.graph.summary.saveReplyTo',
+      defaultMessage: 'Save reply to {attribute}',
+    },
+    { attribute: attributeLabel(intl, step.attributeKey, attributes) }
+  )
 }
 
-export function replyButtonsSummary(step: Extract<TreeStep, { kind: 'reply_buttons' }>): string {
+export function replyButtonsSummary(
+  intl: IntlShape,
+  step: Extract<TreeStep, { kind: 'reply_buttons' }>
+): string {
   const labels = step.paths.map((p) => p.label).filter(Boolean)
-  return labels.length === 0 ? 'No buttons yet' : labels.join(' · ')
+  return labels.length === 0
+    ? intl.formatMessage({
+        id: 'admin.automation.graph.summary.noButtons',
+        defaultMessage: 'No buttons yet',
+      })
+    : labels.join(' · ')
 }
 
-export function csatSummary(step: Extract<TreeStep, { kind: 'request_csat' }>): string {
+export function csatSummary(
+  intl: IntlShape,
+  step: Extract<TreeStep, { kind: 'request_csat' }>
+): string {
   const n = step.paths.length
   return n === 0
-    ? 'Ask for a rating'
-    : `Ask for a rating · branches on ${n} rating${n === 1 ? '' : 's'}`
+    ? intl.formatMessage(BLOCK_STEP_MESSAGES.request_csat)
+    : intl.formatMessage(
+        {
+          id: 'admin.automation.graph.summary.csatBranches',
+          defaultMessage:
+            '{count, plural, one {Ask for a rating · branches on # rating} other {Ask for a rating · branches on # ratings}}',
+        },
+        { count: n }
+      )
 }
 
 /** Kinds SEND_BLOCK_KINDS/COLLECT_BLOCK_KINDS both cover — every
@@ -2850,72 +3595,163 @@ const INTERRUPT_RELEVANT_KINDS = new Set<TreeStep['kind']>(['reply_buttons', 're
 /** Per-block-kind "Set live" issue, mirroring actionIssue's shape for the
  *  pre-existing action steps. Covers the brief's amendment-3-adjacent gate
  *  rules: an empty message body, zero buttons, a missing attribute pick. */
-function blockStepIssue(step: TreeStep): string | null {
+/** What a step still needs, worded for the canvas and the inspector. */
+export const STEP_ISSUE_MESSAGES = {
+  writeMessage: {
+    id: 'admin.automation.graph.issue.writeMessage',
+    defaultMessage: 'Write the message',
+  },
+  addButton: {
+    id: 'admin.automation.graph.issue.addButton',
+    defaultMessage: 'Add at least one button',
+  },
+  buttonLabel: {
+    id: 'admin.automation.graph.issue.buttonLabel',
+    defaultMessage: 'Every button needs a label',
+  },
+  writePrompt: {
+    id: 'admin.automation.graph.issue.writePrompt',
+    defaultMessage: 'Write the prompt',
+  },
+  chooseAttribute: {
+    id: 'admin.automation.graph.issue.chooseAttribute',
+    defaultMessage: 'Choose an attribute',
+  },
+  chooseTeammate: {
+    id: 'admin.automation.graph.issue.chooseTeammate',
+    defaultMessage: 'Choose a teammate to assign',
+  },
+  chooseTeam: {
+    id: 'admin.automation.graph.issue.chooseTeam',
+    defaultMessage: 'Choose a team to assign',
+  },
+  chooseTagToAdd: {
+    id: 'admin.automation.graph.issue.chooseTagToAdd',
+    defaultMessage: 'Choose a tag to add',
+  },
+  chooseTagToRemove: {
+    id: 'admin.automation.graph.issue.chooseTagToRemove',
+    defaultMessage: 'Choose a tag to remove',
+  },
+  chooseSla: {
+    id: 'admin.automation.graph.issue.chooseSla',
+    defaultMessage: 'Choose an SLA policy',
+  },
+  chooseSnooze: {
+    id: 'admin.automation.graph.issue.chooseSnooze',
+    defaultMessage: 'Choose how long to snooze for',
+  },
+  writeNote: { id: 'admin.automation.graph.issue.writeNote', defaultMessage: 'Write the note' },
+  chooseTicketStatus: {
+    id: 'admin.automation.graph.issue.chooseTicketStatus',
+    defaultMessage: 'Choose a ticket status',
+  },
+  webhookUrl: {
+    id: 'admin.automation.graph.issue.webhookUrl',
+    defaultMessage: 'Enter a valid HTTPS webhook URL',
+  },
+  notifyWho: {
+    id: 'admin.automation.graph.issue.notifyWho',
+    defaultMessage: 'Choose who to notify',
+  },
+  chatChannel: {
+    id: 'admin.automation.graph.issue.chatChannel',
+    defaultMessage: 'Choose a chat channel',
+  },
+  writeUpdate: {
+    id: 'admin.automation.graph.issue.writeUpdate',
+    defaultMessage: 'Write the update',
+  },
+  classRestricted: {
+    id: 'admin.automation.graph.issue.classRestricted',
+    defaultMessage:
+      'Only allowed in a customer-facing workflow. A background run parked here could never resume',
+  },
+  audience: {
+    id: 'admin.automation.graph.issue.audience',
+    defaultMessage: 'Audience needs a complete condition',
+  },
+  conditionValue: {
+    id: 'admin.automation.graph.issue.conditionValue',
+    defaultMessage: 'This condition is missing a value',
+  },
+  branchValue: {
+    id: 'admin.automation.graph.issue.branchValue',
+    defaultMessage: 'A branch path is missing a condition value',
+  },
+  disableComposer: {
+    id: 'admin.automation.graph.issue.disableComposer',
+    defaultMessage: 'Place this next to a reply-buttons or rating step, or remove it',
+  },
+} satisfies Record<string, MessageDescriptor>
+
+function blockStepIssue(step: TreeStep): MessageDescriptor | null {
   switch (step.kind) {
     case 'message':
-      return isBlockBodyEmpty(step.body) ? 'Write the message' : null
+      return isBlockBodyEmpty(step.body) ? STEP_ISSUE_MESSAGES.writeMessage : null
     case 'send_ticket_form':
       // The form card itself is the content; the intro body is optional.
       return null
     case 'reply_buttons':
-      if (step.paths.length === 0) return 'Add at least one button'
-      if (step.paths.some((p) => !p.label.trim())) return 'Every button needs a label'
-      return isBlockBodyEmpty(step.body) ? 'Write the prompt' : null
+      if (step.paths.length === 0) return STEP_ISSUE_MESSAGES.addButton
+      if (step.paths.some((p) => !p.label.trim())) return STEP_ISSUE_MESSAGES.buttonLabel
+      return isBlockBodyEmpty(step.body) ? STEP_ISSUE_MESSAGES.writePrompt : null
     case 'collect_data':
       // isSetRef (not a bare truthiness check) so a template's needs-setup-
       // attribute sentinel also reads as unresolved, same as every other
       // workspace ref (team/policy/tag) actionIssue already gates on.
-      if (!isSetRef(step.attributeKey)) return 'Choose an attribute'
-      return isBlockBodyEmpty(step.body) ? 'Write the prompt' : null
+      if (!isSetRef(step.attributeKey)) return STEP_ISSUE_MESSAGES.chooseAttribute
+      return isBlockBodyEmpty(step.body) ? STEP_ISSUE_MESSAGES.writePrompt : null
     case 'collect_reply':
-      if (!isSetRef(step.attributeKey)) return 'Choose an attribute'
-      return isBlockBodyEmpty(step.body) ? 'Write the prompt' : null
+      if (!isSetRef(step.attributeKey)) return STEP_ISSUE_MESSAGES.chooseAttribute
+      return isBlockBodyEmpty(step.body) ? STEP_ISSUE_MESSAGES.writePrompt : null
     case 'request_csat':
-      return isBlockBodyEmpty(step.body) ? 'Write the prompt' : null
+      return isBlockBodyEmpty(step.body) ? STEP_ISSUE_MESSAGES.writePrompt : null
     default:
       return null
   }
 }
 
-export function actionIssue(action: GraphAction): string | null {
+export function actionIssue(action: GraphAction): MessageDescriptor | null {
   switch (action.type) {
     case 'assign_agent':
-      return isSetRef(action.principalId) ? null : 'Choose a teammate to assign'
+      return isSetRef(action.principalId) ? null : STEP_ISSUE_MESSAGES.chooseTeammate
     case 'assign_team':
-      return isSetRef(action.teamId) ? null : 'Choose a team to assign'
+      return isSetRef(action.teamId) ? null : STEP_ISSUE_MESSAGES.chooseTeam
     case 'add_tag':
-      return isSetRef(action.tagId) ? null : 'Choose a tag to add'
+      return isSetRef(action.tagId) ? null : STEP_ISSUE_MESSAGES.chooseTagToAdd
     case 'remove_tag':
-      return isSetRef(action.tagId) ? null : 'Choose a tag to remove'
+      return isSetRef(action.tagId) ? null : STEP_ISSUE_MESSAGES.chooseTagToRemove
     case 'apply_sla':
-      return isSetRef(action.policyId) ? null : 'Choose an SLA policy'
+      return isSetRef(action.policyId) ? null : STEP_ISSUE_MESSAGES.chooseSla
     case 'set_attribute':
-      return action.key ? null : 'Choose an attribute'
+      return action.key ? null : STEP_ISSUE_MESSAGES.chooseAttribute
     case 'snooze':
       // A relative snooze with no (or zero) duration never actually pauses —
       // the legacy absolute/until-reply form has no equivalent "unset" state
       // (untilIso is always either a real timestamp or explicitly null).
-      return 'seconds' in action && action.seconds <= 0 ? 'Choose how long to snooze for' : null
+      return 'seconds' in action && action.seconds <= 0 ? STEP_ISSUE_MESSAGES.chooseSnooze : null
     case 'add_note':
-      return action.body.trim() ? null : 'Write the note'
+      return action.body.trim() ? null : STEP_ISSUE_MESSAGES.writeNote
     case 'set_ticket_status':
-      return isSetRef(action.statusId) ? null : 'Choose a ticket status'
+      return isSetRef(action.statusId) ? null : STEP_ISSUE_MESSAGES.chooseTicketStatus
     case 'send_webhook':
-      return isLikelyUrl(action.url) ? null : `Enter ${WEBHOOK_URL_HINT}`
+      return isLikelyUrl(action.url) ? null : STEP_ISSUE_MESSAGES.webhookUrl
+    case 'notify_team':
+      return action.principalIds.length > 0 ? null : STEP_ISSUE_MESSAGES.notifyWho
+    case 'post_to_chat':
+      return action.integrationId && action.channelId ? null : STEP_ISSUE_MESSAGES.chatChannel
+    case 'add_status_incident_update':
+      return action.body.trim() ? null : STEP_ISSUE_MESSAGES.writeUpdate
     case 'set_priority':
     case 'close':
     case 'reopen':
     case 'convert_to_ticket':
+    case 'post_status_incident':
+    case 'snooze_status_incident':
       return null
   }
 }
-
-/** The class-rule gate's chip message (Phase C, slice C-6) — short enough for
- *  the inspector's issue banner, unlike classRestrictedNodeIssue's longer
- *  server-side wording naming the mechanism (this step is already selected,
- *  so it doesn't need to be named again). */
-const CLASS_RESTRICTED_STEP_MESSAGE =
-  'Only allowed in a customer-facing workflow. A background run parked here could never resume'
 
 /** Every step id in the tree with an unresolved issue, mapped to its message.
  *  Amendment 3 (PHASE-C-BLOCK-CONTRACT.md): a standalone disable_composer (no
@@ -2954,31 +3790,31 @@ export function collectStepIssues(
   tree: WorkflowTree,
   workflowClass: WorkflowClassValue = 'customer_facing',
   triggerSettings?: { audience?: GraphCondition }
-): Map<string, string> {
-  const issues = new Map<string, string>()
+): Map<string, MessageDescriptor> {
+  const issues = new Map<string, MessageDescriptor>()
   if (triggerSettings?.audience && conditionNeedsSetup(triggerSettings.audience)) {
-    issues.set('trigger-audience', 'Audience needs a complete condition')
+    issues.set('trigger-audience', STEP_ISSUE_MESSAGES.audience)
   }
   const walk = (steps: TreeStep[]) => {
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i]!
       if (workflowClass !== 'customer_facing' && PARKING_BLOCK_KINDS.has(step.kind)) {
-        issues.set(step.id, CLASS_RESTRICTED_STEP_MESSAGE)
+        issues.set(step.id, STEP_ISSUE_MESSAGES.classRestricted)
       } else if (step.kind === 'action') {
         const message = actionIssue(step.action)
         if (message) issues.set(step.id, message)
       } else if (step.kind === 'condition') {
         if (conditionNeedsSetup(step.condition)) {
-          issues.set(step.id, 'This condition is missing a value')
+          issues.set(step.id, STEP_ISSUE_MESSAGES.conditionValue)
         }
       } else if (step.kind === 'branch') {
         if (step.paths.some((path) => conditionNeedsSetup(path.condition))) {
-          issues.set(step.id, 'A branch path is missing a condition value')
+          issues.set(step.id, STEP_ISSUE_MESSAGES.branchValue)
         }
       } else if (step.kind === 'disable_composer') {
         const adjacent = (s: TreeStep | undefined) => !!s && INTERRUPT_RELEVANT_KINDS.has(s.kind)
         if (!adjacent(steps[i - 1]) && !adjacent(steps[i + 1])) {
-          issues.set(step.id, 'Place this next to a reply-buttons or rating step, or remove it')
+          issues.set(step.id, STEP_ISSUE_MESSAGES.disableComposer)
         }
       } else {
         const message = blockStepIssue(step)
@@ -3076,12 +3912,13 @@ export type OutlineEntry =
 
 export const PATH_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
-function stepLabel(step: TreeStep, labels: EntityLabels): string {
+function stepLabel(intl: IntlShape, step: TreeStep, labels: EntityLabels): string {
   switch (step.kind) {
     case 'action':
-      return actionSummary(step.action, labels)
+      return actionSummary(intl, step.action, labels)
     case 'condition':
       return conditionSummary(
+        intl,
         step.condition,
         labels.attributes,
         labels.teams,
@@ -3090,36 +3927,70 @@ function stepLabel(step: TreeStep, labels: EntityLabels): string {
         labels.ticketTypes
       )
     case 'wait':
-      return waitSummary(step.seconds)
+      return waitSummary(intl, step.seconds)
     case 'branch':
-      return `Branch · ${step.paths.length} path${step.paths.length === 1 ? '' : 's'}`
+      return intl.formatMessage(
+        {
+          id: 'admin.automation.graph.summary.branchPaths',
+          defaultMessage: '{count, plural, one {Branch · # path} other {Branch · # paths}}',
+        },
+        { count: step.paths.length }
+      )
     case 'message':
-      return blockBodyPreview(step.body)
+      return blockBodyPreview(intl, step.body)
     case 'send_ticket_form':
       return isBlockBodyEmpty(step.body)
-        ? BLOCK_STEP_LABELS.send_ticket_form
-        : `${BLOCK_STEP_LABELS.send_ticket_form} · ${blockBodyPreview(step.body)}`
+        ? intl.formatMessage(BLOCK_STEP_MESSAGES.send_ticket_form)
+        : `${intl.formatMessage(BLOCK_STEP_MESSAGES.send_ticket_form)} · ${blockBodyPreview(intl, step.body)}`
     case 'show_reply_time':
-      return BLOCK_STEP_LABELS.show_reply_time
     case 'disable_composer':
-      return BLOCK_STEP_LABELS.disable_composer
     case 'let_assistant_answer':
-      return BLOCK_STEP_LABELS.let_assistant_answer
+      return intl.formatMessage(BLOCK_STEP_MESSAGES[step.kind])
     case 'reply_buttons':
-      return replyButtonsSummary(step)
+      return replyButtonsSummary(intl, step)
     case 'collect_data':
-      return collectDataSummary(step, labels.attributes)
+      return collectDataSummary(intl, step, labels.attributes)
     case 'collect_reply':
-      return collectReplySummary(step, labels.attributes)
+      return collectReplySummary(intl, step, labels.attributes)
     case 'request_csat':
-      return csatSummary(step)
+      return csatSummary(intl, step)
   }
 }
 
+/**
+ * A path's name in the page language: the AI agent's two fixed paths and a
+ * rating path are worded by key; any other path keeps the name it was given.
+ */
+export function pathLabel(
+  intl: IntlShape,
+  step: Pick<TreeStep, 'kind'>,
+  path: { key: string; label: string }
+): string {
+  if (step.kind === 'request_csat' && path.key in RATING_MESSAGES) {
+    const key = path.key as RatingKey
+    return `${RATING_EMOJI[key]} ${intl.formatMessage(RATING_MESSAGES[key])}`
+  }
+  if (step.kind !== 'let_assistant_answer') return path.label
+  if (path.key === LET_ASSISTANT_DEFAULT_KEY) {
+    return intl.formatMessage({
+      id: 'admin.automation.graph.path.continues',
+      defaultMessage: 'Continues',
+    })
+  }
+  if (path.key === LET_ASSISTANT_ESCALATED_KEY) {
+    return intl.formatMessage({
+      id: 'admin.automation.graph.path.escalated',
+      defaultMessage: 'If escalated to a human',
+    })
+  }
+  return path.label
+}
+
 export function deriveOutline(
+  intl: IntlShape,
   tree: WorkflowTree,
   triggerLabelText: string,
-  issues: ReadonlyMap<string, string>,
+  issues: ReadonlyMap<string, unknown>,
   labels: EntityLabels = {}
 ): OutlineEntry[] {
   const entries: OutlineEntry[] = [
@@ -3130,7 +4001,7 @@ export function deriveOutline(
       entries.push({
         kind: step.kind,
         id: step.id,
-        label: stepLabel(step, labels),
+        label: stepLabel(intl, step, labels),
         depth,
         hasIssue: issues.has(step.id),
       })
@@ -3140,7 +4011,13 @@ export function deriveOutline(
           const letter = PATH_LETTERS[i] ?? String(i + 1)
           entries.push({
             kind: 'path-header',
-            label: `Path ${letter} · ${p.label}`,
+            label: intl.formatMessage(
+              {
+                id: 'admin.automation.graph.path.header',
+                defaultMessage: 'Path {letter} · {name}',
+              },
+              { letter, name: pathLabel(intl, step, p) }
+            ),
             depth: depth + 1,
           })
           walk(p.steps, depth + 1)
@@ -3161,6 +4038,7 @@ export function deriveOutline(
 
 /** Human-readable description of where a pending palette insertion lands. */
 export function describeInsertionContext(
+  intl: IntlShape,
   tree: WorkflowTree,
   location: StepLocation,
   index: number
@@ -3169,7 +4047,17 @@ export function describeInsertionContext(
   const appending = index >= steps.length
 
   if (location.path.length === 0) {
-    return appending ? 'Appends to the workflow' : 'Inserts into the workflow'
+    return intl.formatMessage(
+      appending
+        ? {
+            id: 'admin.automation.graph.insert.appendWorkflow',
+            defaultMessage: 'Appends to the workflow',
+          }
+        : {
+            id: 'admin.automation.graph.insert.insertWorkflow',
+            defaultMessage: 'Inserts into the workflow',
+          }
+    )
   }
 
   const lastHop = location.path[location.path.length - 1]!
@@ -3177,6 +4065,18 @@ export function describeInsertionContext(
   const paths = branch ? (stepPaths(branch) ?? []) : []
   const pathIndex = paths.findIndex((p) => p.key === lastHop.pathKey)
   const letter = PATH_LETTERS[pathIndex] ?? String(pathIndex + 1)
-  const label = `path ${letter} · ${paths[pathIndex]?.label ?? lastHop.pathKey}`
-  return appending ? `Appends to ${label}` : `Inserts in ${label}`
+  const path = paths[pathIndex]
+  const name = path && branch ? pathLabel(intl, branch, path) : lastHop.pathKey
+  return intl.formatMessage(
+    appending
+      ? {
+          id: 'admin.automation.graph.insert.appendPath',
+          defaultMessage: 'Appends to path {letter} · {name}',
+        }
+      : {
+          id: 'admin.automation.graph.insert.insertPath',
+          defaultMessage: 'Inserts in path {letter} · {name}',
+        },
+    { letter, name }
+  )
 }

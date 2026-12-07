@@ -7,6 +7,9 @@ import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { saveFreshdeskKeyFn } from '@/integrations/freshdesk/server/functions'
 import { useDeleteIntegration } from '@/lib/client/mutations'
 import { errorText } from '@/lib/client/error-text'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
 
 interface FreshdeskConnectionActionsProps {
   integrationId?: string
@@ -14,11 +17,47 @@ interface FreshdeskConnectionActionsProps {
   subdomain?: string
 }
 
+const WORDS = {
+  saveFailed: {
+    id: 'admin.integrationProviders.freshdesk.saveFailed',
+    defaultMessage: 'Failed to save credentials',
+  },
+  saved: {
+    id: 'admin.integrationProviders.freshdesk.saved',
+    defaultMessage: 'Credentials saved and verified!',
+  },
+  subdomain: {
+    id: 'admin.integrationProviders.freshdesk.subdomain',
+    defaultMessage: 'Freshdesk Subdomain',
+  },
+  subdomainPlaceholder: {
+    id: 'admin.integrationProviders.freshdesk.subdomainPlaceholder',
+    defaultMessage: 'yourcompany',
+  },
+  subdomainHint: {
+    id: 'admin.integrationProviders.freshdesk.subdomainHint',
+    defaultMessage: 'The subdomain from your Freshdesk URL (e.g., yourcompany.freshdesk.com)',
+  },
+  apiKey: {
+    id: 'admin.integrationProviders.freshdesk.apiKey',
+    defaultMessage: 'Freshdesk API Key',
+  },
+  apiKeyPlaceholder: {
+    id: 'admin.integrationProviders.freshdesk.apiKeyPlaceholder',
+    defaultMessage: 'Your Freshdesk API key',
+  },
+  apiKeyHint: {
+    id: 'admin.integrationProviders.freshdesk.apiKeyHint',
+    defaultMessage: 'Find your API key in Freshdesk under Profile Settings → API Key',
+  },
+} satisfies Record<string, MessageDescriptor>
+
 export function FreshdeskConnectionActions({
   integrationId,
   isConnected,
   subdomain,
 }: FreshdeskConnectionActionsProps) {
+  const intl = useIntl()
   const deleteMutation = useDeleteIntegration()
   const [subdomainValue, setSubdomainValue] = useState(subdomain || '')
   const [apiKey, setApiKey] = useState('')
@@ -44,7 +83,7 @@ export function FreshdeskConnectionActions({
       const timer = setTimeout(() => setShowSuccess(false), 3000)
       return () => clearTimeout(timer)
     } catch (err) {
-      setError(errorText(err, 'Failed to save credentials'))
+      setError(errorText(err, intl.formatMessage(WORDS.saveFailed)))
     } finally {
       setSaving(false)
     }
@@ -68,19 +107,19 @@ export function FreshdeskConnectionActions({
         >
           {disconnecting ? (
             <>
-              <ArrowPathIcon className="mr-2 h-4 w-4 animate-spin" />
-              Disconnecting...
+              <ArrowPathIcon className="me-2 h-4 w-4 animate-spin" />
+              {intl.formatMessage(PROVIDER_WORDS.disconnecting)}
             </>
           ) : (
-            'Disconnect'
+            intl.formatMessage(PROVIDER_WORDS.disconnect)
           )}
         </Button>
         <ConfirmDialog
           open={disconnectDialogOpen}
           onOpenChange={setDisconnectDialogOpen}
-          title="Disconnect Freshdesk?"
-          description="This will remove the Freshdesk integration and stop all ticket synchronization. You can reconnect at any time."
-          confirmLabel="Disconnect"
+          title={intl.formatMessage(PROVIDER_WORDS.disconnectTitle, { name: 'Freshdesk' })}
+          description={disconnectDescription(intl, 'ticketSynchronization', 'Freshdesk')}
+          confirmLabel={intl.formatMessage(PROVIDER_WORDS.disconnect)}
           isPending={disconnecting}
           onConfirm={handleDisconnect}
         />
@@ -93,7 +132,7 @@ export function FreshdeskConnectionActions({
       {showSuccess && (
         <div className="flex items-center gap-2 rounded-lg border border-green-500/30 bg-green-500/10 px-3 py-2 text-sm text-green-600 dark:text-green-400">
           <CheckCircleIcon className="h-4 w-4" />
-          <span>Credentials saved and verified!</span>
+          <span>{intl.formatMessage(WORDS.saved)}</span>
         </div>
       )}
 
@@ -107,46 +146,42 @@ export function FreshdeskConnectionActions({
       <div className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="subdomain" className="text-sm">
-            Freshdesk Subdomain
+            {intl.formatMessage(WORDS.subdomain)}
           </Label>
           <Input
             id="subdomain"
             type="text"
-            placeholder="yourcompany"
+            placeholder={intl.formatMessage(WORDS.subdomainPlaceholder)}
             value={subdomainValue}
             onChange={(e) => setSubdomainValue(e.target.value)}
             disabled={saving}
           />
-          <p className="text-xs text-muted-foreground">
-            The subdomain from your Freshdesk URL (e.g., yourcompany.freshdesk.com)
-          </p>
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.subdomainHint)}</p>
         </div>
 
         <div className="space-y-2">
           <Label htmlFor="api-key" className="text-sm">
-            Freshdesk API Key
+            {intl.formatMessage(WORDS.apiKey)}
           </Label>
           <Input
             id="api-key"
             type="password"
-            placeholder="Your Freshdesk API key"
+            placeholder={intl.formatMessage(WORDS.apiKeyPlaceholder)}
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}
             disabled={saving}
           />
-          <p className="text-xs text-muted-foreground">
-            Find your API key in Freshdesk under Profile Settings → API Key
-          </p>
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.apiKeyHint)}</p>
         </div>
 
         <Button onClick={handleSave} disabled={saving || !subdomainValue.trim() || !apiKey.trim()}>
           {saving ? (
             <>
-              <ArrowPathIcon className="mr-2 h-4 w-4 animate-spin" />
-              Saving...
+              <ArrowPathIcon className="me-2 h-4 w-4 animate-spin" />
+              {intl.formatMessage(PROVIDER_WORDS.saving)}
             </>
           ) : (
-            'Save'
+            intl.formatMessage(PROVIDER_WORDS.save)
           )}
         </Button>
       </div>

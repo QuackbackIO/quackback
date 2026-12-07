@@ -7,11 +7,13 @@
  * the same tree/graph domain instead of threading a dozen props between siblings.
  */
 import { useCallback, useMemo, useState } from 'react'
+import { useIntl, type MessageDescriptor } from 'react-intl'
 import { toast } from 'sonner'
 import type { WorkflowDTO } from '@/lib/server/functions/workflows'
 import { useUpdateWorkflow, useSetWorkflowStatus } from '@/lib/client/mutations/workflows'
 import { useEntityLabels } from './entities'
 import type { BuilderSelection } from './types'
+import { BUILDER_TOAST_MESSAGES as TOAST } from './builder-messages'
 import {
   collectStepIssues,
   createStep,
@@ -29,7 +31,7 @@ import {
   sanitizeInactivityMinutes,
   sanitizeSendWindow,
   treeToGraph,
-  triggerLabel,
+  triggerText,
   updateStepById,
   type ActionType,
   type GraphDraft,
@@ -102,6 +104,7 @@ function jsonEqual(a: unknown, b: unknown): boolean {
 }
 
 export function useWorkflowBuilder(workflow: WorkflowDTO) {
+  const intl = useIntl()
   const labels = useEntityLabels()
   const updateMutation = useUpdateWorkflow()
   const statusMutation = useSetWorkflowStatus()
@@ -195,12 +198,12 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
   const insertAtSelection = useCallback(
     (kind: TreeStep['kind'], actionType?: ActionType) => {
       if (graphDraft.mode !== 'visual' || selection?.kind !== 'insert') return
-      const step = createStep(graphDraft.tree, kind, actionType)
+      const step = createStep(graphDraft.tree, kind, intl, actionType)
       const tree = insertStepAt(graphDraft.tree, selection.location, selection.index, step)
       changeGraphDraft({ mode: 'visual', tree })
       setSelection({ kind: 'node', id: step.id })
     },
-    [graphDraft, selection, changeGraphDraft]
+    [graphDraft, selection, changeGraphDraft, intl]
   )
 
   const updateSelectedStep = useCallback(
@@ -225,29 +228,29 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
     [graphDraft, changeGraphDraft]
   )
 
-  const triggerLabelText = triggerLabel(triggerType)
+  const triggerLabelText = triggerText(intl, triggerType)
 
   const stepIssues = useMemo(
     () =>
       graphDraft.mode === 'visual'
         ? collectStepIssues(graphDraft.tree, workflowClass)
-        : new Map<string, string>(),
+        : new Map<string, MessageDescriptor>(),
     [graphDraft, workflowClass]
   )
   const issues = useMemo(() => draftIssues(graphDraft, workflowClass), [graphDraft, workflowClass])
   const outline = useMemo(
     () =>
       graphDraft.mode === 'visual'
-        ? deriveOutline(graphDraft.tree, triggerLabelText, stepIssues, labels)
+        ? deriveOutline(intl, graphDraft.tree, triggerLabelText, stepIssues, labels)
         : [],
-    [graphDraft, triggerLabelText, stepIssues, labels]
+    [intl, graphDraft, triggerLabelText, stepIssues, labels]
   )
 
   const saving = updateMutation.isPending
   const save = useCallback(() => {
     const graph = draftToGraphJson(graphDraft)
     if (!graph.ok) {
-      toast.error(`The workflow could not be saved: ${graph.error}`)
+      toast.error(intl.formatMessage(TOAST.invalid, { error: graph.error }))
       return
     }
     updateMutation.mutate(
@@ -271,10 +274,18 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
       },
       {
         onSuccess: () => setDirty(false),
-        onError: () => toast.error('The workflow could not be saved. Try again.'),
+        // A refusal that says why (a step the trigger can't run, a missing
+        // permission) is shown as the server words it.
+        onError: (err) =>
+          toast.error(
+            err instanceof Error && err.message
+              ? intl.formatMessage(TOAST.invalid, { error: err.message })
+              : intl.formatMessage(TOAST.failed)
+          ),
       }
     )
   }, [
+    intl,
     graphDraft,
     updateMutation,
     workflow.id,
@@ -290,37 +301,34 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
   const canGoLive = issues.blocking === null && issues.count === 0
   const setLive = useCallback(() => {
     if (!canGoLive) {
-      toast.error(
-        issues.blocking ??
-          `Fix ${issues.count} issue${issues.count === 1 ? '' : 's'} before going live`
-      )
+      toast.error(issues.blocking ?? intl.formatMessage(TOAST.fixIssues, { count: issues.count }))
       return
     }
     // The issues gate above judged the local draft; only the saved graph goes
     // live, so unsaved edits must land first or the gate is judging the wrong
     // thing (and the user would publish something other than what they see).
     if (dirty) {
-      toast.error('Save your changes before going live')
+      toast.error(intl.formatMessage(TOAST.saveFirst))
       return
     }
     statusMutation.mutate(
       { id: workflow.id, status: 'live' },
       {
         onSuccess: () => setLocalStatus('live'),
-        onError: () => toast.error('Could not update status'),
+        onError: () => toast.error(intl.formatMessage(TOAST.statusFailed)),
       }
     )
-  }, [canGoLive, dirty, issues.blocking, issues.count, statusMutation, workflow.id])
+  }, [intl, canGoLive, dirty, issues.blocking, issues.count, statusMutation, workflow.id])
 
   const pause = useCallback(() => {
     statusMutation.mutate(
       { id: workflow.id, status: 'paused' },
       {
         onSuccess: () => setLocalStatus('paused'),
-        onError: () => toast.error('Could not update status'),
+        onError: () => toast.error(intl.formatMessage(TOAST.statusFailed)),
       }
     )
-  }, [statusMutation, workflow.id])
+  }, [intl, statusMutation, workflow.id])
 
   return {
     name,

@@ -14,7 +14,8 @@
  * mutable so tests can flip workspace defaults between renders.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
+import { screen, fireEvent, waitFor, act, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BoardModerationForm } from '../board-moderation-form'
 import { DEFAULT_BOARD_ACCESS, type BoardAccess } from '@/lib/shared/db-types'
@@ -120,7 +121,7 @@ function radio(rule: keyof typeof MOD_RULE_LABELS, name: string | RegExp) {
 
 function renderForm(access: BoardAccess = DEFAULT_BOARD_ACCESS) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <BoardModerationForm board={{ id: BOARD_ID, access }} />
     </QueryClientProvider>

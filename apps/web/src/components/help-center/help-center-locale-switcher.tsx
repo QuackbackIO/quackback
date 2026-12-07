@@ -9,22 +9,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { HC_LOCALE_COOKIE, localizedHcPath } from '@/lib/shared/help-center-url'
-
-const LOCALE_LABELS: Record<string, string> = {
-  en: 'English',
-  de: 'Deutsch',
-  fr: 'Français',
-  es: 'Español',
-  ar: 'العربية',
-  ru: 'Русский',
-  'pt-br': 'Português (Brasil)',
-  'zh-cn': '简体中文',
-  'zh-tw': '繁體中文',
-  nl: 'Nederlands',
-  pl: 'Polski',
-  th: 'ภาษาไทย',
-  uk: 'Українська',
-}
+import { languageOf } from '@/lib/shared/languages'
 
 interface HelpCenterLocaleSwitcherProps {
   currentLocale: string
@@ -56,7 +41,7 @@ export function HelpCenterLocaleSwitcher({
       // 1 year, readable by the server for the browser-detect redirect on /hc.
       document.cookie = `${HC_LOCALE_COOKIE}=${next}; path=/hc; max-age=31536000; samesite=lax`
     }
-    const target = localizedHcPath(next, canonicalPath)
+    const target = localizedHcPath(next, canonicalPath, defaultLocale)
     void navigate({ to: target as string as '/', replace: true })
   }
 
@@ -71,12 +56,12 @@ export function HelpCenterLocaleSwitcher({
         })}
       >
         <GlobeAltIcon className="h-3.5 w-3.5" />
-        <SelectValue>{LOCALE_LABELS[currentLocale] ?? currentLocale}</SelectValue>
+        <SelectValue>{languageOf(currentLocale)?.own ?? currentLocale}</SelectValue>
       </SelectTrigger>
       <SelectContent align="end">
         {locales.map((locale) => (
           <SelectItem key={locale} value={locale}>
-            {LOCALE_LABELS[locale] ?? locale}
+            {languageOf(locale)?.own ?? locale}
           </SelectItem>
         ))}
       </SelectContent>

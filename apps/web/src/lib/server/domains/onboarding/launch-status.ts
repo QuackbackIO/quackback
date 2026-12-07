@@ -19,8 +19,8 @@ import {
   integrations,
   invitation,
   principal,
-  statusComponents,
 } from '@/lib/server/db'
+import { componentReadFilter } from '@/lib/server/policy/status'
 import { getWidgetConfig } from '@/lib/server/domains/settings/settings.widget'
 import { getSetupState } from '@/lib/shared/db-types'
 import { permissionsForLegacyRole } from '@/lib/server/policy/permissions'
@@ -29,7 +29,13 @@ import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service
 import { hasEntitlement } from '@/lib/server/domains/settings/cloud/entitlements'
 import { isAssistantConfigured } from '@/lib/server/domains/assistant'
 import { detectFirstWin, internalWinScope, winOutcome } from '@/lib/server/activation-wins'
-import { isLaunchWindowOpen, launchWindowFor } from '@/lib/shared/launch-window'
+import { resolveModuleWins } from './module-wins'
+import type { LaunchWinModule } from '@/lib/shared/db-types'
+import {
+  isLaunchWindowOpen,
+  isWinCardWindowOpen,
+  launchWindowFor,
+} from '@/lib/shared/launch-window'
 import { CURRENT_WIDGET_SDK_VERSION, widgetSdkNeedsUpdate } from '@/lib/shared/widget/sdk-version'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import type { Role } from '@/lib/shared/roles'
@@ -64,6 +70,15 @@ function knownBrandDomain(metadata: Record<string, unknown> | null, email: strin
       ? brandWebsiteOf(lookup.domain)
       : null
   return recorded ?? (email ? brandWebsiteGuess(email) : null)
+}
+
+/** The module whose first customer is each outcome's win. */
+const OUTCOME_WIN_MODULE: Partial<Record<string, LaunchWinModule>> = {
+  product_feedback: 'feedback',
+  internal: 'feedback',
+  customer_support: 'support',
+  help_center: 'helpCenter',
+  status_page: 'status',
 }
 
 export async function loadLaunchStatus(caller: LaunchStatusCaller) {
@@ -111,16 +126,45 @@ export async function loadLaunchStatus(caller: LaunchStatusCaller) {
     }),
     db.query.statusComponents.findFirst({
       columns: { id: true },
-      where: isNull(statusComponents.deletedAt),
+      where: componentReadFilter('team'),
     }),
     getTierLimits(),
     hasEntitlement('aiAssistant'),
   ])
 
   const setupState = getSetupState(orgSettings?.setupState ?? null)
-  const firstWin = await detectFirstWin(setupState)
   const launchWindow = launchWindowFor({ setupState, workspaceCreatedAt: orgSettings?.createdAt })
   const flags = resolveFeatureFlags(orgSettings?.featureFlags)
+  const modulesOn = (
+    [
+      ['feedback', flags.feedback],
+      ['support', flags.supportInbox],
+      ['helpCenter', flags.helpCenter],
+      ['status', flags.statusPage],
+    ] as const
+  )
+    .filter(([, on]) => on)
+    .map(([module]) => module as LaunchWinModule)
+  // Wins are looked up while a win card can still show; after that, only stamps count.
+  const firstWins = await resolveModuleWins(
+    setupState,
+    modulesOn,
+    orgSettings ? { workspaceId: orgSettings.id, principalId: caller.principalId } : null,
+    { detect: isWinCardWindowOpen(launchWindow) }
+  )
+  // The primary goal's win is its module's: read it from the wins just
+  // resolved when they cover that module, so the page asks the database once.
+  const primaryModule = OUTCOME_WIN_MODULE[winOutcome(setupState)]
+  const primaryKnown =
+    primaryModule != null &&
+    modulesOn.includes(primaryModule) &&
+    (firstWins[primaryModule] != null || isWinCardWindowOpen(launchWindow))
+  const firstWin = primaryKnown
+    ? {
+        reached: firstWins[primaryModule!] != null,
+        reachedAt: firstWins[primaryModule!] ?? null,
+      }
+    : await detectFirstWin(setupState)
   const permissions = permissionsForLegacyRole(caller.role)
   const effective = new Set(caller.permissions)
   // The icon or the header logo: Import and Customise set either.
@@ -169,6 +213,8 @@ export async function loadLaunchStatus(caller: LaunchStatusCaller) {
     publicBoardPath: publicBoard ? `/?board=${encodeURIComponent(publicBoard.slug)}` : null,
     publicBoardLinkCopiedAt: setupState?.activationMilestones?.publicBoardLinkCopiedAt ?? null,
     statusLinkCopiedAt: setupState?.activationMilestones?.statusLinkCopiedAt ?? null,
+    helpCenterLinkCopiedAt: setupState?.activationMilestones?.helpCenterLinkCopiedAt ?? null,
+    tried: setupState?.activationMilestones?.tried ?? {},
     hasInternalBoard,
     memberCount: humanMembers.length,
     hasTeamInvite: humanMembers.some((member) => member.teamInvited),
@@ -194,6 +240,7 @@ export async function loadLaunchStatus(caller: LaunchStatusCaller) {
     hasIntegration,
     hasFirstWin: firstWin.reached,
     firstWinAt: firstWin.reachedAt,
+    firstWins,
     launchWindow,
     inLaunchWindow: isLaunchWindowOpen(launchWindow),
     useCase: setupState?.goals?.[0] ?? setupState?.useCase ?? null,
@@ -214,6 +261,12 @@ export async function loadLaunchStatus(caller: LaunchStatusCaller) {
       memberManage: permissions.has(PERMISSIONS.MEMBER_MANAGE),
       // The Customise editor and Import check this on the caller's own permissions.
       brandingManage: effective.has(PERMISSIONS.SETTINGS_BRANDING),
+      // Trying a module as the test customer takes what finishing it takes.
+      tryFeedback:
+        effective.has(PERMISSIONS.POST_SET_STATUS) &&
+        effective.has(PERMISSIONS.POST_CREATE) &&
+        effective.has(PERMISSIONS.POST_VIEW_PRIVATE),
+      trySupport: effective.has(PERMISSIONS.CONVERSATION_REPLY),
       integrationManage: permissions.has(PERMISSIONS.INTEGRATION_MANAGE),
       helpCenterManage: permissions.has(PERMISSIONS.HELP_CENTER_MANAGE),
       assistantManage: permissions.has(PERMISSIONS.AI_CUSTOMER_MANAGE),
@@ -223,6 +276,7 @@ export async function loadLaunchStatus(caller: LaunchStatusCaller) {
       helpCenter: flags.helpCenter,
       statusPage: flags.statusPage,
       changelog: flags.changelog,
+      feedback: flags.feedback,
       integrations: tierLimits.features.integrations,
       // Quinn can answer only on a plan that includes it and with a model configured.
       assistant: assistantEntitled && isAssistantConfigured(),

@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { memo } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowUturnLeftIcon, ArrowUturnRightIcon, ChevronLeftIcon } from '@heroicons/react/20/solid'
@@ -32,37 +33,77 @@ export const CustomiseTopBar = memo(function CustomiseTopBar({
   onDiscard,
   onPublish,
 }: CustomiseTopBarProps) {
+  const intl = useIntl()
   return (
     <div className="flex h-[52px] shrink-0 items-center gap-2 border-b border-border px-3 sm:gap-3">
       <Button variant="ghost" size="sm" asChild className="gap-1 text-muted-foreground">
         <Link to="/admin/settings/portal">
-          <ChevronLeftIcon className="size-4" aria-hidden="true" />
-          Portal
+          <ChevronLeftIcon className="rtl:-scale-x-100 size-4" aria-hidden="true" />
+          <FormattedMessage id="admin.settings.portal.topBar.portal" defaultMessage="Portal" />
         </Link>
       </Button>
       <span className="h-5 w-px bg-border max-sm:hidden" aria-hidden="true" />
-      <h2 className="text-sm font-semibold max-sm:sr-only">Customise</h2>
+      <h2 className="text-sm font-semibold max-sm:sr-only">
+        <FormattedMessage id="admin.settings.portal.topBar.customise" defaultMessage="Customise" />
+      </h2>
 
       <div className="ms-auto flex items-center gap-1 sm:gap-1.5">
-        <HistoryButton label="Undo" shortcut="Ctrl Z" disabled={!canUndo} onClick={onUndo}>
+        <HistoryButton
+          label={intl.formatMessage({
+            id: 'admin.settings.portal.topBar.undo',
+            defaultMessage: 'Undo',
+          })}
+          shortcut="Ctrl Z"
+          disabled={!canUndo}
+          onClick={onUndo}
+        >
           <ArrowUturnLeftIcon className="size-4" aria-hidden="true" />
         </HistoryButton>
-        <HistoryButton label="Redo" shortcut="Ctrl Shift Z" disabled={!canRedo} onClick={onRedo}>
+        <HistoryButton
+          label={intl.formatMessage({
+            id: 'admin.settings.portal.topBar.redo',
+            defaultMessage: 'Redo',
+          })}
+          shortcut="Ctrl Shift Z"
+          disabled={!canRedo}
+          onClick={onRedo}
+        >
           <ArrowUturnRightIcon className="size-4" aria-hidden="true" />
         </HistoryButton>
         {changes > 0 ? (
           <>
             <span className="ms-2 flex items-center gap-1.5 text-[13px] text-muted-foreground max-sm:hidden">
               <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
-              {changes === 1 ? '1 change' : `${changes} changes`}
+              <FormattedMessage
+                id="admin.settings.portal.topBar.changes"
+                defaultMessage="{count, plural, one {# change} other {# changes}}"
+                values={{ count: changes }}
+              />
             </span>
             <Button variant="ghost" size="sm" onClick={onDiscard} disabled={publishing}>
-              Discard
+              <FormattedMessage
+                id="admin.settings.portal.topBar.discard"
+                defaultMessage="Discard"
+              />
             </Button>
           </>
         ) : null}
+        <span className="ms-2 me-1 text-[12.5px] text-muted-foreground max-lg:hidden">
+          <FormattedMessage
+            id="admin.settings.portal.topBar.emailsToo"
+            defaultMessage="Emails use this look too"
+          />
+        </span>
         <Button size="sm" onClick={onPublish} disabled={changes === 0 || publishing}>
-          {publishing ? 'Publishing…' : 'Publish'}
+          {publishing
+            ? intl.formatMessage({
+                id: 'admin.settings.portal.topBar.publishing',
+                defaultMessage: 'Publishing…',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.portal.topBar.publish',
+                defaultMessage: 'Publish',
+              })}
         </Button>
       </div>
     </div>

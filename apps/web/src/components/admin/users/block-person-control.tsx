@@ -1,46 +1,19 @@
+import { useIntl } from 'react-intl'
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { NoSymbolIcon } from '@heroicons/react/24/outline'
 import { toast } from 'sonner'
 import type { PrincipalId } from '@quackback/ids'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
-import {
-  blockPersonFn,
-  unblockPersonFn,
-  getPersonBlockStatusFn,
-} from '@/lib/server/functions/blocking'
+import { blockPersonFn, unblockPersonFn } from '@/lib/server/functions/blocking'
 import { toastError } from '@/lib/client/error-notice'
-import { usePermission } from '@/lib/client/hooks/use-permission'
-import { PERMISSIONS } from '@/lib/shared/permissions'
-import { BLOCK_PERSON_DESCRIPTION } from './block-person-copy'
-
-/** Shared query key so the badge and the button dedupe to one fetch per person. */
-function blockStatusKey(principalId: PrincipalId) {
-  return ['admin', 'person-block-status', principalId] as const
-}
-
-/**
- * Block state for a person. React Query dedupes across every caller with the
- * same principal, so a surface can read this for a "Blocked" badge while the
- * {@link BlockPersonControl} button reads it too, with a single request.
- * Read only by a viewer holding people.view (what the server requires); for
- * anyone else the person reads as not blocked and no badge shows.
- */
-export function usePersonBlockStatus(principalId: PrincipalId | undefined) {
-  const canView = usePermission(PERMISSIONS.PEOPLE_VIEW)
-  const query = useQuery({
-    queryKey: blockStatusKey(principalId as PrincipalId),
-    queryFn: () => getPersonBlockStatusFn({ data: { principalId: principalId as PrincipalId } }),
-    enabled: canView && !!principalId,
-    staleTime: 30_000,
-  })
-  return { blocked: query.data?.blockedAt != null, isLoading: query.isLoading }
-}
+import { blockStatusKey, usePersonBlockStatus } from './block-person-status'
 
 /** Block / unblock mutations shared by the profile overflow menu and the button. */
 export function usePersonBlockActions(principalId: PrincipalId | undefined) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const { blocked, isLoading } = usePersonBlockStatus(principalId)
 
@@ -53,17 +26,41 @@ export function usePersonBlockActions(principalId: PrincipalId | undefined) {
     mutationFn: () => blockPersonFn({ data: { principalId: principalId as PrincipalId } }),
     onSuccess: async () => {
       await invalidate()
-      toast.success('User blocked')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.people.blockPerson.blocked',
+          defaultMessage: 'User blocked',
+        })
+      )
     },
-    onError: (e) => toastError(e, 'Failed to block'),
+    onError: (e) =>
+      toastError(
+        e,
+        intl.formatMessage({
+          id: 'admin.people.blockPerson.blockFailed',
+          defaultMessage: 'Failed to block',
+        })
+      ),
   })
   const unblockMut = useMutation({
     mutationFn: () => unblockPersonFn({ data: { principalId: principalId as PrincipalId } }),
     onSuccess: async () => {
       await invalidate()
-      toast.success('User unblocked')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.people.blockPerson.unblocked',
+          defaultMessage: 'User unblocked',
+        })
+      )
     },
-    onError: (e) => toastError(e, 'Failed to unblock'),
+    onError: (e) =>
+      toastError(
+        e,
+        intl.formatMessage({
+          id: 'admin.people.blockPerson.unblockFailed',
+          defaultMessage: 'Failed to unblock',
+        })
+      ),
   })
 
   return {
@@ -101,6 +98,7 @@ export function BlockPersonControl({
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
+  const intl = useIntl()
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const confirmOpen = open ?? uncontrolledOpen
   const setConfirmOpen = onOpenChange ?? setUncontrolledOpen
@@ -123,7 +121,12 @@ export function BlockPersonControl({
           onClick={() => trigger()}
         >
           <NoSymbolIcon className="h-4 w-4" />
-          {blocked ? 'Unblock' : 'Block'}
+          {blocked
+            ? intl.formatMessage({
+                id: 'admin.people.blockPerson.unblock',
+                defaultMessage: 'Unblock',
+              })
+            : intl.formatMessage({ id: 'admin.people.blockPerson.block', defaultMessage: 'Block' })}
         </DropdownMenuItem>
       ) : mode === 'button' ? (
         <Button
@@ -135,15 +138,37 @@ export function BlockPersonControl({
           onClick={trigger}
         >
           <NoSymbolIcon className="h-4 w-4" />
-          {blocked ? 'Unblock' : 'Block'}
+          {blocked
+            ? intl.formatMessage({
+                id: 'admin.people.blockPerson.unblock',
+                defaultMessage: 'Unblock',
+              })
+            : intl.formatMessage({ id: 'admin.people.blockPerson.block', defaultMessage: 'Block' })}
         </Button>
       ) : null}
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title={`Block ${personName || 'this user'}?`}
-        description={BLOCK_PERSON_DESCRIPTION}
-        confirmLabel="Block"
+        title={
+          personName
+            ? intl.formatMessage(
+                { id: 'admin.people.blockPerson.confirmNamed', defaultMessage: 'Block {name}?' },
+                { name: personName }
+              )
+            : intl.formatMessage({
+                id: 'admin.people.blockPerson.confirmThisUser',
+                defaultMessage: 'Block this user?',
+              })
+        }
+        description={intl.formatMessage({
+          id: 'admin.people.blockPerson.description',
+          defaultMessage:
+            'They will not be able to send new messages or sign in again, and automatic emails to them stop. Your replies still reach them. You can unblock them at any time.',
+        })}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.people.blockPerson.block',
+          defaultMessage: 'Block',
+        })}
         variant="destructive"
         isPending={blockPending}
         onConfirm={block}

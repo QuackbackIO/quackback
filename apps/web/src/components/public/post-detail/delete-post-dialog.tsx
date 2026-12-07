@@ -182,7 +182,7 @@ export function DeletePostDialog({
                           : `Review ${name} ${noun} for ${verb.toLowerCase() === 'close' ? 'closing' : 'archiving'}`}
                     </span>
                   </Label>
-                  <p className="text-xs text-muted-foreground mt-0.5 ml-6">
+                  <p className="text-xs text-muted-foreground mt-0.5 ms-6">
                     <code className="rounded bg-muted px-1 py-0.5 text-[11px]">{displayId}</code>
                     {!link.integrationActive
                       ? `: integration disconnected, cannot ${verb.toLowerCase()}.`

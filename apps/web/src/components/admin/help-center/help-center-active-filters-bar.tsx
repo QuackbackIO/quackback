@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { useState } from 'react'
 import { FolderIcon, TagIcon, TrashIcon } from '@heroicons/react/24/outline'
 import { cn } from '@/lib/shared/utils'
@@ -25,9 +26,21 @@ interface HelpCenterActiveFiltersBarProps {
   onSetCategory: (categoryId: string) => void
 }
 
-const STATUS_OPTIONS: { id: 'draft' | 'published'; label: string }[] = [
-  { id: 'draft', label: 'Draft' },
-  { id: 'published', label: 'Published' },
+const STATUS_WORDS: { id: 'draft' | 'published'; label: MessageDescriptor }[] = [
+  {
+    id: 'draft',
+    label: {
+      id: 'admin.helpCenter.activeFiltersBar.draft',
+      defaultMessage: 'Draft',
+    },
+  },
+  {
+    id: 'published',
+    label: {
+      id: 'admin.helpCenter.activeFiltersBar.published',
+      defaultMessage: 'Published',
+    },
+  },
 ]
 
 const MENU_ITEM_CLASS = cn(
@@ -48,8 +61,18 @@ export function HelpCenterActiveFiltersBar({
   onSetStatus,
   onSetCategory,
 }: HelpCenterActiveFiltersBarProps) {
+  const intl = useIntl()
+  const STATUS_OPTIONS = STATUS_WORDS.map((option) => ({
+    id: option.id,
+    label: intl.formatMessage(option.label),
+  }))
   const categoryName = category
-    ? (categoryLabel ?? categories.find((c) => c.id === category)?.name ?? 'Category')
+    ? (categoryLabel ??
+      categories.find((c) => c.id === category)?.name ??
+      intl.formatMessage({
+        id: 'admin.helpCenter.activeFiltersBar.category',
+        defaultMessage: 'Category',
+      }))
     : null
 
   const hasStatusFilter = status !== 'all'
@@ -65,8 +88,11 @@ export function HelpCenterActiveFiltersBar({
       {hasStatusFilter && (
         <FilterChip
           icon={TagIcon}
-          label="Status"
-          value={status === 'draft' ? 'Draft' : 'Published'}
+          label={intl.formatMessage({
+            id: 'admin.helpCenter.activeFiltersBar.status',
+            defaultMessage: 'Status',
+          })}
+          value={(STATUS_OPTIONS.find((option) => option.id === status) ?? STATUS_OPTIONS[1]).label}
           valueId={status}
           onRemove={onClearStatus}
           onChange={(id) => onSetStatus(id as 'draft' | 'published')}
@@ -77,7 +103,10 @@ export function HelpCenterActiveFiltersBar({
       {hasCategoryFilter && (
         <FilterChip
           icon={FolderIcon}
-          label="Category"
+          label={intl.formatMessage({
+            id: 'admin.helpCenter.activeFiltersBar.category',
+            defaultMessage: 'Category',
+          })}
           value={categoryName!}
           valueId={category!}
           onRemove={onClearCategory}
@@ -89,7 +118,10 @@ export function HelpCenterActiveFiltersBar({
       {showDeleted && (
         <FilterChip
           icon={TrashIcon}
-          label="Showing"
+          label={intl.formatMessage({
+            id: 'admin.helpCenter.activeFiltersBar.showing',
+            defaultMessage: 'Showing',
+          })}
           value="deleted"
           valueId="deleted"
           onRemove={onClearShowDeleted}
@@ -100,9 +132,12 @@ export function HelpCenterActiveFiltersBar({
         <button
           type="button"
           onClick={onClearAll}
-          className="ml-1 text-[13px] text-muted-foreground hover:text-foreground underline underline-offset-2"
+          className="ms-1 text-[13px] text-muted-foreground hover:text-foreground underline underline-offset-2"
         >
-          Clear all
+          <FormattedMessage
+            id="admin.helpCenter.activeFiltersBar.clearAll"
+            defaultMessage="Clear all"
+          />
         </button>
       )}
     </div>
@@ -156,7 +191,10 @@ export function HelpCenterFilterButton({
                   onClick={() => setActiveMenu('status')}
                 >
                   <TagIcon className="size-4 text-muted-foreground" />
-                  Status
+                  <FormattedMessage
+                    id="admin.helpCenter.activeFiltersBar.status2"
+                    defaultMessage="Status"
+                  />
                 </button>
               )}
               {canAddCategory && (
@@ -166,14 +204,17 @@ export function HelpCenterFilterButton({
                   onClick={() => setActiveMenu('category')}
                 >
                   <FolderIcon className="size-4 text-muted-foreground" />
-                  Category
+                  <FormattedMessage
+                    id="admin.helpCenter.activeFiltersBar.category2"
+                    defaultMessage="Category"
+                  />
                 </button>
               )}
             </>
           )}
 
           {activeMenu === 'status' &&
-            STATUS_OPTIONS.map((opt) => (
+            STATUS_WORDS.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
@@ -183,7 +224,7 @@ export function HelpCenterFilterButton({
                   setOpen(false)
                 }}
               >
-                {opt.label}
+                <FormattedMessage {...opt.label} />
               </button>
             ))}
 
@@ -199,7 +240,7 @@ export function HelpCenterFilterButton({
                     setOpen(false)
                   }}
                 >
-                  {cat.name}
+                  <span dir="auto">{cat.name}</span>
                 </button>
               ))}
             </div>

@@ -64,6 +64,9 @@ export interface WaitCursor {
   resumedAt?: string
   /** Assistant waits (and input waits) expire down the escalated edge. */
   expiresAt?: string | null
+  /** The workflow's "translate messages" switch, copied when the run starts
+   *  and carried through every park, so one run never changes it halfway. */
+  autoTranslate?: boolean
 }
 
 /**
@@ -94,6 +97,11 @@ export type InputWaitCursor = Omit<WaitCursor, 'waitKind' | 'resumeNodeId'> & {
   /** Reserved for the abandoned-journey auto-close (rides the existing
    *  sweeper); written but unconsumed until that ships. */
   expiresAt: string | null
+  /** A csat step that did not ask because the closing message already asked
+   *  on this close (one ask per close): it waits for this close's rating,
+   *  however it arrives, with no block of its own (`blockMessageId` is ''),
+   *  then branches as if it had asked. See resumeRunWaitingOnRating. */
+  watchesRating?: boolean
 }
 
 /** The superset every readCursor caller reads through: every WaitCursor field

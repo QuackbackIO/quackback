@@ -53,7 +53,9 @@ export interface NavModule {
 export type NavEntry = NavItem | NavModule
 
 export interface NavSection {
+  /** The English heading; `labelId` names it in the catalogue. */
   label: string
+  labelId: string
   items: NavEntry[]
 }
 
@@ -89,7 +91,9 @@ function moduleHead(to: SettingsPagePath) {
  * The breadcrumb a page under a module's page shows for the module. It links
  * to the module, which opens the first of its pages the viewer can open.
  */
-export function moduleCrumb(to: '/admin/settings/feedback' | '/admin/settings/support') {
+export function moduleCrumb(
+  to: '/admin/settings/feedback' | '/admin/settings/support' | '/admin/settings/ai'
+) {
   return moduleHead(to)
 }
 
@@ -170,9 +174,26 @@ function navPage(to: SettingsPagePath & GatedSettingsPage): NavItem {
   return { label: SETTINGS_PAGES[to].label, to, gate: SETTINGS_PAGE_ACCESS[to] }
 }
 
-/** A nav row for an AI & Automation page; its label is the message's default text. */
+/** A nav row or module tab for an AI & Automation page; its label is the message's default text. */
 function navAutomationPage(to: AutomationPagePath): NavItem {
   return { label: AUTOMATION_PAGES[to].defaultMessage, to, gate: SETTINGS_PAGE_ACCESS[to] }
+}
+
+/**
+ * The Quackback AI module: one row under AI & Automation, its tabs in this
+ * order. Its hub URL opens the first tab the viewer can open.
+ */
+export function buildAiModule(): NavModule {
+  return {
+    label: SETTINGS_PAGES['/admin/settings/ai'].label,
+    id: '/admin/settings/ai',
+    pages: [
+      navAutomationPage('/admin/settings/ai/setup'),
+      navAutomationPage('/admin/settings/ai/training'),
+      navAutomationPage('/admin/settings/ai/skills'),
+      navAutomationPage('/admin/settings/ai/actions'),
+    ],
+  }
 }
 
 export function isNavModule(entry: NavEntry): entry is NavModule {
@@ -207,19 +228,22 @@ export function buildNavSections(
   })
 
   return [
-    { label: 'Modules', items: products },
+    {
+      label: 'Modules',
+      labelId: 'admin.shell.settingsNav.section.modules',
+      items: products,
+    },
     {
       label: 'AI & Automation',
+      labelId: 'admin.shell.settingsNav.section.automation',
       items: [
-        navAutomationPage('/admin/settings/agent'),
-        navAutomationPage('/admin/settings/copilot'),
-        navAutomationPage('/admin/settings/skills'),
-        navAutomationPage('/admin/settings/connectors'),
+        buildAiModule(),
         ...(flags?.supportInbox ? [navAutomationPage('/admin/settings/workflows')] : []),
       ],
     },
     {
       label: 'Workspace',
+      labelId: 'admin.shell.settingsNav.section.workspace',
       items: [
         navPage('/admin/settings/general'),
         {
@@ -245,6 +269,7 @@ export function buildNavSections(
     },
     {
       label: 'Data',
+      labelId: 'admin.shell.settingsNav.section.data',
       items: [
         navPage('/admin/settings/people'),
         navPage('/admin/settings/companies'),

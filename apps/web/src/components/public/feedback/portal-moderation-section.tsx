@@ -256,6 +256,8 @@ export function PortalModerationSection({
               value={reason}
               maxLength={500}
               onChange={(e) => setReason(e.target.value)}
+              dir="auto"
+              className="typed-field"
               placeholder={intl.formatMessage({
                 id: 'portal.moderation.reject.reasonPlaceholder',
                 defaultMessage: 'Why is this being rejected?',

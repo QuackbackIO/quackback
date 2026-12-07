@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 import { CloudOwnershipActions } from '../cloud-ownership-actions'
 
 const { mockBillingEnabled, mockOwner } = vi.hoisted(() => ({
@@ -36,7 +37,7 @@ describe('CloudOwnershipActions', () => {
 
   it('is absent when cloud is off', () => {
     mockBillingEnabled.current = false
-    const { container } = render(
+    const { container } = renderInEnglish(
       <CloudOwnershipActions
         sessionEmail="owner@example.com"
         memberEmails={['owner@example.com', 'mate@example.com']}
@@ -47,7 +48,7 @@ describe('CloudOwnershipActions', () => {
 
   it('lets the owner transfer and does not offer leave', () => {
     mockBillingEnabled.current = true
-    render(
+    renderInEnglish(
       <CloudOwnershipActions
         sessionEmail="owner@example.com"
         memberEmails={['owner@example.com', 'mate@example.com']}
@@ -59,7 +60,7 @@ describe('CloudOwnershipActions', () => {
 
   it('lets a non-owner leave', () => {
     mockBillingEnabled.current = true
-    render(
+    renderInEnglish(
       <CloudOwnershipActions
         sessionEmail="mate@example.com"
         memberEmails={['owner@example.com', 'mate@example.com']}

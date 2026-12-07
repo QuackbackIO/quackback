@@ -6,7 +6,7 @@ import { integrationFetch } from '@/lib/server/integrations/sync/transport'
  */
 import type { IssueTrackerCapability, ParsedIssueRef } from '@/lib/server/integrations/types'
 import { issueError } from '@/lib/server/integrations/message-utils'
-import { ValidationError } from '@/lib/shared/errors'
+import { ValidationError, withRefusalValues } from '@/lib/shared/errors'
 
 const GITHUB_API = 'https://api.github.com'
 
@@ -71,9 +71,12 @@ export const githubIssues: IssueTrackerCapability = {
         ? config.channelId
         : null
     if (configuredRepo && configuredRepo.toLowerCase() !== issueRepo.toLowerCase()) {
-      throw new ValidationError(
-        'REPO_MISMATCH',
-        `Issue must belong to the connected repository (${configuredRepo})`
+      throw withRefusalValues(
+        new ValidationError(
+          'REPO_MISMATCH',
+          `Issue must belong to the connected repository (${configuredRepo})`
+        ),
+        { repository: configuredRepo }
       )
     }
 

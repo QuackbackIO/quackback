@@ -15,7 +15,10 @@
  * tokens both bubbles render from (UNIFIED-INBOX-SPEC.md §2.6) — geometry
  * and fill live in one place so the two idioms cannot drift apart.
  */
+import type { IntlShape } from 'react-intl'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { memo, useCallback, useRef, useState } from 'react'
+import { FormattedMessage } from 'react-intl'
 import {
   EllipsisVerticalIcon,
   TrashIcon,
@@ -78,6 +81,7 @@ import {
 } from '@/components/conversation/conversation-editor-features'
 import { isEmptyTiptapDoc } from '@/lib/shared/utils/is-empty-tiptap-doc'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
+import { AdminSystemNotice } from './admin-system-notice'
 
 /** A message's time of day, e.g. "3:04 PM". */
 const TIME_LABEL: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' }
@@ -93,12 +97,24 @@ function MessageTime({ iso }: { iso: string }) {
 
 /** The "(edited)" mark, titled with the time of the edit. */
 function EditedAt({ iso }: { iso: string }) {
+  const intl = useOptionalIntl()
   const formatDate = useLocalDateFormatter()
-  return <EditedMark title={`Edited ${formatDate(iso, TIME_LABEL)}`} />
+  return (
+    <EditedMark
+      label={intl.formatMessage({
+        id: 'admin.inbox.messageBubble.edited',
+        defaultMessage: '(edited)',
+      })}
+      title={intl.formatMessage(
+        { id: 'admin.inbox.messageBubble.editedAt', defaultMessage: 'Edited {time}' },
+        { time: formatDate(iso, TIME_LABEL) }
+      )}
+    />
+  )
 }
 
 /** Small grey "(edited)" beside the timestamp, the same mark Slack uses. */
-function EditedMark({ label = '(edited)', title }: { label?: string; title?: string }) {
+function EditedMark({ label, title }: { label: string; title?: string }) {
   return (
     <span className="text-muted-foreground/50" title={title}>
       {label}
@@ -106,11 +122,32 @@ function EditedMark({ label = '(edited)', title }: { label?: string; title?: str
   )
 }
 
-function channelDeliveryLabel(delivery: ChannelDelivery): string {
-  const name = getChannelDescriptor(delivery.channel)?.label ?? 'channel'
-  if (delivery.status === 'pending') return `Sending to ${name}`
-  if (delivery.status === 'sent') return `Sent to ${name}`
-  return delivery.error || `Could not send to ${name}`
+function channelDeliveryLabel(delivery: ChannelDelivery, intl: IntlShape): string {
+  const name =
+    getChannelDescriptor(delivery.channel)?.label ??
+    intl.formatMessage({ id: 'admin.inbox.messageBubble.channel', defaultMessage: 'channel' })
+  if (delivery.status === 'pending') {
+    return intl.formatMessage(
+      { id: 'admin.inbox.messageBubble.sendingTo', defaultMessage: 'Sending to {name}' },
+      { name }
+    )
+  }
+  if (delivery.status === 'sent') {
+    return intl.formatMessage(
+      { id: 'admin.inbox.messageBubble.sentTo', defaultMessage: 'Sent to {name}' },
+      { name }
+    )
+  }
+  return (
+    delivery.error ||
+    intl.formatMessage(
+      {
+        id: 'admin.inbox.messageBubble.couldNotSendTo',
+        defaultMessage: 'Could not send to {name}',
+      },
+      { name }
+    )
+  )
 }
 
 function ChannelDeliveryTicks({
@@ -120,7 +157,8 @@ function ChannelDeliveryTicks({
   delivery: ChannelDelivery
   onRetry?: () => void
 }) {
-  const label = channelDeliveryLabel(delivery)
+  const intl = useOptionalIntl()
+  const label = channelDeliveryLabel(delivery, intl)
   const failed = delivery.status === 'failed'
   const icon =
     delivery.status === 'pending' ? (
@@ -182,6 +220,7 @@ function humanizeAttributeKey(key: string): string {
  * never resolved once the customer replied was the bug this fixes).
  */
 function AgentBlockSummary({ block, state }: { block: WorkflowBlockPayload; state?: BlockState }) {
+  const intl = useOptionalIntl()
   const resolved = state === 'chosen' || state === 'superseded'
   switch (block.kind) {
     case 'buttons':
@@ -202,9 +241,15 @@ function AgentBlockSummary({ block, state }: { block: WorkflowBlockPayload; stat
       if (state === 'superseded') return null
       return (
         <p className="mt-1 text-[11px] text-muted-foreground/80">
-          {state === 'chosen'
-            ? `Answered: ${humanizeAttributeKey(block.attributeKey)}`
-            : `Waiting for: ${humanizeAttributeKey(block.attributeKey)}`}
+          {intl.formatMessage(
+            state === 'chosen'
+              ? { id: 'admin.inbox.messageBubble.answered', defaultMessage: 'Answered: {name}' }
+              : {
+                  id: 'admin.inbox.messageBubble.waitingFor',
+                  defaultMessage: 'Waiting for: {name}',
+                },
+            { name: humanizeAttributeKey(block.attributeKey) }
+          )}
         </p>
       )
     case 'csat':
@@ -298,11 +343,19 @@ function hasBubbleBody(content: string, richBody: TiptapContent | null): boolean
 
 /** A thin "New" divider rendered immediately above the first unread message. */
 export function UnreadDivider() {
+  const intl = useOptionalIntl()
   return (
-    <div className="my-1.5 flex items-center gap-2" role="separator" aria-label="New messages">
+    <div
+      className="my-1.5 flex items-center gap-2"
+      role="separator"
+      aria-label={intl.formatMessage({
+        id: 'admin.inbox.messageBubble.newMessages',
+        defaultMessage: 'New messages',
+      })}
+    >
       <span className="h-px flex-1 bg-primary/30" />
       <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-primary">
-        New
+        {intl.formatMessage({ id: 'admin.inbox.messageBubble.new', defaultMessage: 'New' })}
       </span>
       <span className="h-px flex-1 bg-primary/30" />
     </div>
@@ -343,6 +396,9 @@ interface AgentMessageBubbleProps {
   /** Internal-note only: act on the AI's `suggest_post` suggestion — opens the
    *  convert dialog seeded with the suggested board/title/content. */
   onTrackSuggestion?: (message: AgentConversationMessageDTO) => void
+  /** An AI agent reply only, for a teammate who can save a Q&A: open the Q&A
+   *  dialog prefilled from this reply. */
+  onImproveAnswer?: (message: AgentConversationMessageDTO) => void
   /** Open an embedded post in the inbox's in-place `?post=` modal (the host owns
    *  the route-bound navigation so the agent never leaves the conversation). */
   onOpenPost?: (postId: string) => void
@@ -350,12 +406,11 @@ interface AgentMessageBubbleProps {
   highlighted?: boolean
   /** When true, render external link preview cards below non-note messages. */
   linkPreviews?: boolean
-  /** P2-D.1 inbox translation: present only for a plain-text message (never a
-   *  note, never a contentJson/rich message) while translation is active for
-   *  the conversation. Lets the bubble show the translated text by default
-   *  with a "Show original" toggle, in both directions (a fetched translation
-   *  of an incoming customer message, or the teammate's pre-translation
-   *  original of an outgoing reply that was translated before sending). */
+  /** Inbox translation: a fetched translation of a plain-text customer
+   *  message while translation is on for the conversation, or the original of
+   *  a message that was sent translated (a teammate's reply, or a workflow
+   *  message in the customer's language). The bubble shows the message as
+   *  sent with a "Show original" toggle. */
   translation?: MessageTranslationDisplay
   /** This message's own interactive-block state (conversation-rows.ts's pure
    *  derivation), when `message.block` is an interactive kind — undefined for
@@ -373,6 +428,8 @@ interface AgentMessageBubbleProps {
    *  noise; internal notes and system events never carry it (their own
    *  markers already say what they are). */
   ticketProvenance?: boolean
+  /** The thread is an issue on a code host: its close and reopen notices read "Issue …". */
+  issueThread?: boolean
   /** Retry a failed GitHub (thread-channel) send. */
   onRetryChannelDelivery?: (messageId: ConversationMessageId) => void
 }
@@ -426,6 +483,7 @@ function MessageEditForm({
   onCancel: () => void
   onSave: (draft: { content: string; contentJson: TiptapContent | null }) => Promise<void>
 }) {
+  const intl = useOptionalIntl()
   const jsonRef = useRef<TiptapContent | null>(message.contentJson)
   const markdownRef = useRef(message.content)
   const [saving, setSaving] = useState(false)
@@ -472,7 +530,10 @@ function MessageEditForm({
         borderless
         minHeight="2.5rem"
         autofocus="end"
-        placeholder="Edit message"
+        placeholder={intl.formatMessage({
+          id: 'admin.inbox.messageBubble.editMessage',
+          defaultMessage: 'Edit message',
+        })}
         className="max-h-64 overflow-y-auto"
         onDocumentChange={(document) => {
           const doc = document.json() as TiptapContent
@@ -490,7 +551,7 @@ function MessageEditForm({
           disabled={saving}
           className="rounded-md px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
         >
-          Cancel
+          {intl.formatMessage({ id: 'admin.inbox.messageBubble.cancel', defaultMessage: 'Cancel' })}
         </button>
         <button
           type="button"
@@ -498,7 +559,15 @@ function MessageEditForm({
           disabled={saving || (empty && !hasAttachments)}
           className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
         >
-          {saving ? 'Saving…' : 'Save changes'}
+          {saving
+            ? intl.formatMessage({
+                id: 'admin.inbox.messageBubble.saving',
+                defaultMessage: 'Saving…',
+              })
+            : intl.formatMessage({
+                id: 'admin.inbox.messageBubble.saveChanges',
+                defaultMessage: 'Save changes',
+              })}
         </button>
       </div>
     </div>
@@ -518,14 +587,17 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   onSharePost,
   onTrackAsPost,
   onTrackSuggestion,
+  onImproveAnswer,
   onOpenPost,
   highlighted = false,
   linkPreviews = false,
   translation,
   blockState,
   ticketProvenance = false,
+  issueThread = false,
   onRetryChannelDelivery,
 }: AgentMessageBubbleProps) {
+  const intl = useOptionalIntl()
   // Keep the hover toolbar visible while its emoji popover or overflow menu is
   // open (the pointer leaves the row to interact with the portal'd content).
   const [emojiOpen, setEmojiOpen] = useState(false)
@@ -535,15 +607,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   // System events (e.g. "assigned to …") are status notices, not messages:
   // centered, no avatar, no actions.
   if (message.senderType === 'system') {
-    return (
-      <div className="flex items-center gap-2 py-1" role="status">
-        <span className="h-px flex-1 bg-border/40" />
-        <span className="whitespace-nowrap px-2 text-[11px] text-muted-foreground">
-          {message.content}
-        </span>
-        <span className="h-px flex-1 bg-border/40" />
-      </div>
-    )
+    return <AdminSystemNotice message={message} issueThread={issueThread} />
   }
 
   // Visitor messages, agent replies, and internal notes all share one chat-
@@ -554,7 +618,11 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   // through `NoteContent` instead of the reply renderer.
   const isNote = message.isInternal
   const isAgent = message.senderType === 'agent'
-  const authorName = message.author?.displayName ?? (isAgent ? 'Agent' : 'Visitor')
+  const authorName =
+    message.author?.displayName ??
+    (isAgent
+      ? intl.formatMessage({ id: 'admin.inbox.messageBubble.agent', defaultMessage: 'Agent' })
+      : intl.formatMessage({ id: 'admin.inbox.messageBubble.visitor', defaultMessage: 'Visitor' }))
   const isFlagged = message.flaggedAt !== null
   const toolbarPinned = emojiOpen || menuOpen
   // Agent replies, assistant turns, and notes all sit on the agent's side of
@@ -567,6 +635,28 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   const richBody = visibleRichBody(message.contentJson)
   // An attachment-only message shows its attachments with no empty bubble.
   const hasBody = hasBubbleBody(message.content, richBody) || !!message.block
+  // "Show original" under a message shown translated (or "Show translation"
+  // while its original shows), whatever form the message body takes.
+  const translationToggle = translation && (
+    <button
+      type="button"
+      onClick={translation.onToggleOriginal}
+      className="mt-0.5 text-[11px] text-muted-foreground/60 underline decoration-dotted underline-offset-2 transition-colors hover:text-foreground"
+    >
+      {translation.showingOriginal
+        ? intl.formatMessage({
+            id: 'admin.inbox.messageBubble.showTranslation',
+            defaultMessage: 'Show translation',
+          })
+        : intl.formatMessage(
+            {
+              id: 'admin.inbox.messageBubble.showOriginal',
+              defaultMessage: '{label} · Show original',
+            },
+            { label: translation.label }
+          )}
+    </button>
+  )
   // "Track as feedback" quick actions only apply to a visitor's own message (not
   // agent replies or internal notes) and only when the host wired them up.
   const showTrackActions =
@@ -625,7 +715,10 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
           ) : (
             <>
               {hasBody && (
+                // Text people wrote takes its own direction (dir="auto"), so an
+                // English message reads left to right on a right-to-left page.
                 <div
+                  dir="auto"
                   className={cn(
                     jumbo
                       ? 'max-w-full'
@@ -652,48 +745,44 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                   ) : jumbo ? (
                     // A lone-emoji message renders large (Slack/iMessage style).
                     <div className={JUMBO_EMOJI_CLASS}>{message.content}</div>
+                  ) : translation?.showingOriginal ? (
+                    // The original of a message sent translated, as plain text.
+                    <>
+                      <MessageMarkdown text={translation.originalContent} />
+                      {translationToggle}
+                    </>
                   ) : richBody ? (
                     // Rich reply (inline embeds / images). No mention overlay — replies
                     // carry no @-mentions, unlike internal notes. An embedded post opens
                     // in the admin `?post=` modal rather than navigating away.
-                    <EmbedHydration openMode="modal" onOpenInModal={onOpenPost}>
-                      <RichTextContent
-                        content={richBody}
-                        className={cn(
-                          'text-sm leading-relaxed',
-                          bubbleContentTextClass(side, { agentSelf: true })
-                        )}
-                      />
-                    </EmbedHydration>
+                    <>
+                      <EmbedHydration openMode="modal" onOpenInModal={onOpenPost}>
+                        <RichTextContent
+                          content={richBody}
+                          className={cn(
+                            'text-sm leading-relaxed',
+                            bubbleContentTextClass(side, { agentSelf: true })
+                          )}
+                        />
+                      </EmbedHydration>
+                      {translationToggle}
+                    </>
                   ) : message.isAssistant ? (
                     // Quinn's reply: render the same markdown + inline citations the
                     // customer sees, so the agent has full context — uncited replies
                     // don't show raw markdown. No explicit text color: it inherits
                     // the bubble's `text-primary-foreground` from `bubbleClasses`.
-                    <AssistantAnswer text={message.content} citations={message.citations} />
+                    <>
+                      <AssistantAnswer text={message.content} citations={message.citations} />
+                      {translationToggle}
+                    </>
                   ) : (
                     message.content && (
                       <>
                         <MessageMarkdown
-                          text={
-                            translation
-                              ? translation.showingOriginal
-                                ? translation.originalContent
-                                : translation.translatedContent
-                              : message.content
-                          }
+                          text={translation ? translation.translatedContent : message.content}
                         />
-                        {translation && (
-                          <button
-                            type="button"
-                            onClick={translation.onToggleOriginal}
-                            className="mt-0.5 text-[11px] text-muted-foreground/60 underline decoration-dotted underline-offset-2 transition-colors hover:text-foreground"
-                          >
-                            {translation.showingOriginal
-                              ? 'Show translation'
-                              : `${translation.label} · Show original`}
-                          </button>
-                        )}
+                        {translationToggle}
                       </>
                     )
                   )}
@@ -713,7 +802,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                   'absolute -top-3 z-10 flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5 shadow-sm transition-opacity',
                   // With no bubble the anchor is the attachments' outer edge, so
                   // the toolbar opens toward the thread rather than off the column.
-                  hasBody ? (self ? 'left-2' : 'right-2') : self ? 'right-0' : 'left-0',
+                  hasBody ? (self ? 'start-2' : 'end-2') : self ? 'end-0' : 'start-0',
                   toolbarPinned ? 'opacity-100' : 'opacity-0 group-hover/message:opacity-100'
                 )}
               >
@@ -722,7 +811,10 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                     <button
                       type="button"
                       className="flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                      aria-label="Add reaction"
+                      aria-label={intl.formatMessage({
+                        id: 'admin.inbox.messageBubble.addReaction',
+                        defaultMessage: 'Add reaction',
+                      })}
                     >
                       <FaceSmileIcon className="h-4 w-4" />
                     </button>
@@ -735,7 +827,13 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                           <button
                             key={emoji}
                             type="button"
-                            aria-label={`React with ${emoji}`}
+                            aria-label={intl.formatMessage(
+                              {
+                                id: 'admin.inbox.messageBubble.reactWith',
+                                defaultMessage: 'React with {emoji}',
+                              },
+                              { emoji }
+                            )}
                             aria-pressed={has}
                             onClick={() => {
                               onToggleReaction(message.id, emoji, has)
@@ -761,7 +859,17 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                     'flex size-7 items-center justify-center rounded transition-colors hover:bg-muted',
                     isFlagged ? 'text-amber-500' : 'text-muted-foreground hover:text-foreground'
                   )}
-                  aria-label={isFlagged ? 'Remove flag' : 'Flag message'}
+                  aria-label={
+                    isFlagged
+                      ? intl.formatMessage({
+                          id: 'admin.inbox.messageBubble.removeFlag',
+                          defaultMessage: 'Remove flag',
+                        })
+                      : intl.formatMessage({
+                          id: 'admin.inbox.messageBubble.flagMessage',
+                          defaultMessage: 'Flag message',
+                        })
+                  }
                   aria-pressed={isFlagged}
                 >
                   {isFlagged ? (
@@ -776,23 +884,47 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                     <button
                       type="button"
                       className="flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                      aria-label="More actions"
+                      aria-label={intl.formatMessage({
+                        id: 'admin.inbox.messageBubble.moreActions',
+                        defaultMessage: 'More actions',
+                      })}
                     >
                       <EllipsisVerticalIcon className="h-4 w-4" />
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem onClick={() => onMarkUnread(message.id)}>
-                      <EnvelopeIcon className="h-4 w-4" /> Mark unread
+                      <EnvelopeIcon className="h-4 w-4" />{' '}
+                      {intl.formatMessage({
+                        id: 'admin.inbox.messageBubble.markUnread',
+                        defaultMessage: 'Mark unread',
+                      })}
                     </DropdownMenuItem>
                     {canEdit && onEdit && (
                       <DropdownMenuItem onClick={() => setEditing(true)}>
-                        <PencilIcon className="h-4 w-4" /> Edit message
+                        <PencilIcon className="h-4 w-4" />{' '}
+                        {intl.formatMessage({
+                          id: 'admin.inbox.messageBubble.editMessage',
+                          defaultMessage: 'Edit message',
+                        })}
+                      </DropdownMenuItem>
+                    )}
+                    {onImproveAnswer && (
+                      <DropdownMenuItem onClick={() => onImproveAnswer(message)}>
+                        <LightBulbIcon className="h-4 w-4" />{' '}
+                        <FormattedMessage
+                          id="automation.knowledge.improveAnswer.action"
+                          defaultMessage="Improve answer"
+                        />
                       </DropdownMenuItem>
                     )}
                     {canDelete && (
                       <DropdownMenuItem variant="destructive" onClick={() => onDelete(message.id)}>
-                        <TrashIcon className="h-4 w-4" /> Delete
+                        <TrashIcon className="h-4 w-4" />{' '}
+                        {intl.formatMessage({
+                          id: 'admin.inbox.messageBubble.delete',
+                          defaultMessage: 'Delete',
+                        })}
                       </DropdownMenuItem>
                     )}
                     {showTrackActions && (
@@ -800,12 +932,20 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                         <DropdownMenuSeparator />
                         {onSharePost && (
                           <DropdownMenuItem onClick={() => onSharePost(message)}>
-                            <ChatBubbleLeftRightIcon className="h-4 w-4" /> Share a post…
+                            <ChatBubbleLeftRightIcon className="h-4 w-4" />{' '}
+                            {intl.formatMessage({
+                              id: 'admin.inbox.messageBubble.shareAPost',
+                              defaultMessage: 'Share a post…',
+                            })}
                           </DropdownMenuItem>
                         )}
                         {onTrackAsPost && (
                           <DropdownMenuItem onClick={() => onTrackAsPost(message)}>
-                            <AdjustmentsHorizontalIcon className="h-4 w-4" /> Track as feedback…
+                            <AdjustmentsHorizontalIcon className="h-4 w-4" />{' '}
+                            {intl.formatMessage({
+                              id: 'admin.inbox.messageBubble.trackAsFeedback',
+                              defaultMessage: 'Track as feedback…',
+                            })}
                           </DropdownMenuItem>
                         )}
                       </>
@@ -834,14 +974,22 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
         {isNote && suggestion && onTrackSuggestion && (
           <div className="flex max-w-[85%] flex-wrap items-center gap-2 rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-1.5">
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-              <LightBulbIcon className="h-3.5 w-3.5" /> AI suggests tracking this as a post
+              <LightBulbIcon className="h-3.5 w-3.5" />{' '}
+              {intl.formatMessage({
+                id: 'admin.inbox.messageBubble.aiSuggestsTrackingThis',
+                defaultMessage: 'AI suggests tracking this as a post',
+              })}
             </span>
             <button
               type="button"
               onClick={() => onTrackSuggestion(message)}
-              className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+              className="ms-auto inline-flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
             >
-              <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" /> Track as feedback
+              <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />{' '}
+              {intl.formatMessage({
+                id: 'admin.inbox.messageBubble.trackAsFeedbackShort',
+                defaultMessage: 'Track as feedback',
+              })}
             </button>
           </div>
         )}
@@ -886,14 +1034,24 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
           <ViaApiBadge author={message.author} />
           {isNote && (
             <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-400/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-              <PencilSquareIcon className="h-3 w-3" /> Internal note
+              <PencilSquareIcon className="h-3 w-3" />{' '}
+              {intl.formatMessage({
+                id: 'admin.inbox.messageBubble.internalNote',
+                defaultMessage: 'Internal note',
+              })}
             </span>
           )}
           {message.viaEmail && (
             <EnvelopeIcon
               className="h-3 w-3 shrink-0"
-              aria-label="Received by email"
-              title="Received by email"
+              aria-label={intl.formatMessage({
+                id: 'admin.inbox.messageBubble.receivedByEmail',
+                defaultMessage: 'Received by email',
+              })}
+              title={intl.formatMessage({
+                id: 'admin.inbox.messageBubble.receivedByEmail',
+                defaultMessage: 'Received by email',
+              })}
             />
           )}
           {/* Pair-thread provenance (convergence Phase 2): a legacy
@@ -901,7 +1059,12 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
               not a chip — it answers "why does this read differently", nothing
               more. */}
           {ticketProvenance && message.ticketId && !isNote && (
-            <span className="shrink-0">· via ticket thread</span>
+            <span className="shrink-0">
+              {intl.formatMessage({
+                id: 'admin.inbox.messageBubble.viaTicketThread',
+                defaultMessage: '· via ticket thread',
+              })}
+            </span>
           )}
           <MessageTime iso={message.createdAt} />
           {message.editedAt && <EditedAt iso={message.editedAt} />}
@@ -920,8 +1083,14 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
           {isFlagged && (
             <BookmarkSolidIcon
               className="h-3.5 w-3.5 shrink-0 text-amber-500"
-              aria-label="Flagged"
-              title="Flagged"
+              aria-label={intl.formatMessage({
+                id: 'admin.inbox.messageBubble.flagged',
+                defaultMessage: 'Flagged',
+              })}
+              title={intl.formatMessage({
+                id: 'admin.inbox.messageBubble.flagged',
+                defaultMessage: 'Flagged',
+              })}
             />
           )}
         </div>
@@ -973,7 +1142,7 @@ export function VisitorMessageBubble({
     >
       {cited && <AssistantSourcesTrace citations={cited} />}
       {hasBody && (
-        <div className={jumbo ? 'max-w-[85%]' : bubbleClasses(side)}>
+        <div className={cn('written', jumbo ? 'max-w-[85%]' : bubbleClasses(side))}>
           {jumbo ? (
             // A lone-emoji message renders large (no bubble chrome).
             <div className={JUMBO_EMOJI_CLASS}>{content}</div>
@@ -1028,8 +1197,10 @@ export function VisitorMessageBubble({
         <div className="mt-1 px-1">
           <p className="flex items-center gap-1 text-[11px] text-muted-foreground/70">
             {isAssistant && <SparklesIcon className="h-3 w-3 shrink-0" aria-hidden />}
-            {authorName}
-            {isAssistant && !/(?:\b[Aa][Ii]|[a-z]AI)$/.test(authorName ?? '') ? ' AI' : ''}
+            <span className="written">
+              {authorName}
+              {isAssistant && !/(?:\b[Aa][Ii]|[a-z]AI)$/.test(authorName ?? '') ? ' AI' : ''}
+            </span>
             {time && (
               <>
                 {' · '}

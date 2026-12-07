@@ -100,7 +100,7 @@ export function getNotificationTarget(
     notification.type === 'sending_domain_live' ||
     notification.type === 'sending_domain_needs_attention'
   ) {
-    return { to: '/admin/settings/email' }
+    return { to: '/admin/settings/email', search: { tab: 'sender' } }
   }
 
   // Domain bells open Settings → Domains, where each domain's record is; a
@@ -119,6 +119,11 @@ export function getNotificationTarget(
       return { to: '/changelog/$entryId', params: { entryId: notification.changelogId } }
     }
     return { to: '/changelog' }
+  }
+
+  // A monitor alert opens its incident (or the monitor) in the admin.
+  if (notification.type === 'status_monitor_alert') {
+    return { to: notification.params?.monitorAlert?.path ?? '/admin/status' }
   }
 
   // Deep-link to the specific status incident/maintenance, else the status page.

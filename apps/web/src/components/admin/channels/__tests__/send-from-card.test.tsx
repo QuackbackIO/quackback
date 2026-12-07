@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { Children, isValidElement, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import type { EmailSendersDTO } from '@/lib/server/functions/channel-accounts'
 
 const setSender = vi.fn()
@@ -93,7 +94,7 @@ function renderCard(
     identities: Array<{ id: string; label: string; live: boolean }>
   }> = {}
 ) {
-  return render(
+  return renderInEnglish(
     <SendFromCard
       senders={{ ...NONE, ...over.senders }}
       identities={over.identities ?? [HELLO, NEWS, PENDING]}
@@ -230,7 +231,7 @@ describe('a chosen address that cannot send', () => {
   })
 
   it('says no longer verified for an address whose domain stopped verifying', () => {
-    render(
+    renderInEnglish(
       <SendFromCard
         senders={{ ...NONE, changelog: { mode: 'address', id: 'ca_old' } }}
         identities={[{ id: 'ca_old', label: 'Acme <news@old.example>', live: false, lapsed: true }]}
@@ -251,7 +252,7 @@ describe('a chosen address that cannot send', () => {
   })
 
   it('reads the address off a label whose name has brackets of its own', () => {
-    render(
+    renderInEnglish(
       <SendFromCard
         senders={{ ...NONE, default: { mode: 'address', id: 'ca_odd' } }}
         identities={[{ id: 'ca_odd', label: 'Acme <Support> <help@pending.example>', live: false }]}

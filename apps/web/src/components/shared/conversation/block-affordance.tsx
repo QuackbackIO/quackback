@@ -19,6 +19,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { CSAT_FACES } from '@/lib/shared/db-types'
+import { CsatFacePicker } from './csat-face-picker'
 import type { WorkflowBlockPayload } from '@/lib/shared/db-types'
 import type { BlockState } from './conversation-rows'
 import { Input } from '@/components/ui/input'
@@ -84,7 +85,7 @@ export function BlockButtonsRow({
               : 'cursor-pointer hover:border-primary/50 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60'
           )}
         >
-          {option.label}
+          <span>{option.label}</span>
         </button>
       ))}
     </div>
@@ -207,7 +208,7 @@ export function BlockCollectField({
             <SelectContent>
               {(block.options ?? []).map((o) => (
                 <SelectItem key={o.id} value={o.id}>
-                  {o.label}
+                  <span>{o.label}</span>
                 </SelectItem>
               ))}
             </SelectContent>
@@ -225,7 +226,10 @@ export function BlockCollectField({
             }}
             onKeyDown={(e) => e.key === 'Enter' && submit()}
             aria-invalid={!!error}
-            className="h-9 text-sm"
+            // What is typed reads in its own direction; a number or a date
+            // keeps the field's.
+            dir={block.fieldType === 'number' || block.fieldType === 'date' ? undefined : 'auto'}
+            className="typed-field h-9 text-sm"
           />
         )}
         <button
@@ -362,20 +366,7 @@ export function BlockCsatRow({
     <div className="mt-1.5 flex max-w-[85%] flex-col gap-2 rounded-lg border border-border/50 bg-muted/20 px-3 py-2.5">
       {phase === 'ask' || phase === 'sending' ? (
         <>
-          <div className="flex justify-start gap-1">
-            {CSAT_FACES.map((face, i) => (
-              <button
-                key={face}
-                type="button"
-                disabled={submitting || phase === 'sending'}
-                onClick={() => rate(i + 1)}
-                aria-label={`${i + 1} of 5`}
-                className="text-lg leading-none transition-transform hover:scale-110 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {face}
-              </button>
-            ))}
-          </div>
+          <CsatFacePicker disabled={submitting || phase === 'sending'} onPick={rate} />
           {showRefusal && notClosed}
         </>
       ) : phase === 'rated' ? (
@@ -394,7 +385,8 @@ export function BlockCsatRow({
               id: 'widget.messenger.csat.commentPlaceholder',
               defaultMessage: 'Add a comment (optional)',
             })}
-            className="w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring/20"
+            dir="auto"
+            className="typed-field w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring/20"
           />
           <button
             type="button"

@@ -95,6 +95,14 @@ export type AuditEventType =
   // v1 access controls
   | 'board.access.changed'
   | 'moderation.default.changed'
+  // A workspace turned one kind of email on or off (Settings > Email).
+  | 'email.switch.changed'
+  // The workspace footer shown at the bottom of every email was changed.
+  | 'email.footer.changed'
+  // Status page subscribers: an address confirmed from its emailed link (the
+  // record of consent), and a teammate removing a subscriber.
+  | 'status.subscriber.confirmed'
+  | 'status.subscriber.removed'
   | 'portal.visibility.changed'
   // Customise: one atomic publish of the portal's look (metadata.parts names what changed;
   // metadata.brandAssets the imported logo, icon or font the publisher confirmed as the brand's)

@@ -54,6 +54,64 @@ describe('job-wake publisher', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('does not subscribe on a worker, which claims its own commits in process', async () => {
+    process.env.QUACKBACK_ROLE = 'worker'
+    process.env.QUACKBACK_JOB_WORKER_URL = 'http://worker:3000'
+    process.env.QUACKBACK_FLEET_INTERNAL_TOKEN = 'token'
+    const { startJobWakePublisher } = await import('../wake')
+    const { noteDurableWork } = await import('@/lib/server/workspaces/after-commit')
+    startJobWakePublisher()
+    noteDurableWork('inst_a', { jobId: 'job_01aaaaaaaaaaaaaaaaaaaaaaaa' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('subscribes on a prober, which runs no job loop, so a transition wakes the worker', async () => {
+    vi.useFakeTimers()
+    process.env.QUACKBACK_ROLE = 'prober'
+    process.env.QUACKBACK_JOB_WORKER_URL = 'http://worker:3000'
+    process.env.QUACKBACK_FLEET_INTERNAL_TOKEN = 'token'
+    const { startJobWakePublisher, postJobWakeAbort } = await import('../wake')
+    const { noteDurableWork } = await import('@/lib/server/workspaces/after-commit')
+    startJobWakePublisher()
+    noteDurableWork('inst_a', { jobId: 'job_01aaaaaaaaaaaaaaaaaaaaaaaa' })
+    await vi.advanceTimersByTimeAsync(15)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const body = JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body))
+    expect(body).toMatchObject({
+      workspaceKey: 'inst_a',
+      jobIds: ['job_01aaaaaaaaaaaaaaaaaaaaaaaa'],
+    })
+    // Aborts come from chat turns on web, never from a prober.
+    postJobWakeAbort({ team: 't', channel: 'c', thread: 'h' })
+    await vi.advanceTimersByTimeAsync(15)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('posts a bare wake for the current workspace, so the worker looks at it again', async () => {
+    vi.useFakeTimers()
+    process.env.QUACKBACK_JOB_WORKER_URL = 'http://worker:3000'
+    process.env.QUACKBACK_FLEET_INTERNAL_TOKEN = 'token'
+    const { postJobWake } = await import('../wake')
+    postJobWake()
+    await vi.advanceTimersByTimeAsync(15)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const body = JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body))
+    expect(body).toMatchObject({ workspaceKey: 'inst_a', jobIds: [] })
+  })
+
+  it('posts no bare wake off the web role, or without a worker to post to', async () => {
+    vi.useFakeTimers()
+    const { postJobWake } = await import('../wake')
+    postJobWake()
+    await vi.advanceTimersByTimeAsync(15)
+    process.env.QUACKBACK_ROLE = 'worker'
+    process.env.QUACKBACK_JOB_WORKER_URL = 'http://worker:3000'
+    process.env.QUACKBACK_FLEET_INTERNAL_TOKEN = 'token'
+    postJobWake()
+    await vi.advanceTimersByTimeAsync(15)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('POSTs workspace key and job ids after commit, coalesced', async () => {
     vi.useFakeTimers()
     process.env.QUACKBACK_JOB_WORKER_URL = 'http://worker.railway.internal:3000'
