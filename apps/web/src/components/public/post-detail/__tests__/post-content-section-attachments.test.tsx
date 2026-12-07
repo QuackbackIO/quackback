@@ -76,8 +76,10 @@ afterEach(() => {
 })
 
 describe('post attachments on the portal post page', () => {
-  it('lists the post files, drawn from their stable links', () => {
+  it('lists the post files, drawn from their stable links', async () => {
     const { container } = renderSection(withFiles)
+    // The cards load with the first post that has files.
+    await screen.findByText('diagnostics.txt')
     expect(screen.getByText('diagnostics.txt')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open screen.png' })).toBeInTheDocument()
     expect(container.querySelector('img')).toHaveAttribute(
@@ -111,6 +113,7 @@ describe('post attachments on the portal post page', () => {
       ],
     })
     renderSection(withFiles)
+    await screen.findByText('diagnostics.txt')
     fireEvent.click(screen.getByRole('button', { name: 'Open screen.png' }))
 
     await waitFor(() => expect(opened).toHaveBeenCalledTimes(1))
@@ -129,6 +132,7 @@ describe('post attachments on the portal post page', () => {
 
   it('still opens the viewer, on the stable links, when fresh ones are refused or fail', async () => {
     renderSection(withFiles)
+    await screen.findByText('diagnostics.txt')
     links.mockResolvedValueOnce({ ok: false, code: 'NOT_FOUND' })
     fireEvent.click(screen.getByText('diagnostics.txt'))
     await waitFor(() => expect(opened).toHaveBeenCalledTimes(1))

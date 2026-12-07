@@ -9,12 +9,15 @@
  * refused or fails the viewer opens on the stable links instead, which serve
  * the same bytes by redirect.
  *
- * Renders nothing for a post without files.
+ * Renders nothing for a post without files. The pages that show a post load
+ * this module lazily, and only for a post that has files, so the server
+ * function below is imported here and not by them.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/shared/utils/cn'
 import type { ConversationAttachment } from '@/lib/shared/conversation/types'
 import type { AttachmentLinksResult } from '@/lib/shared/files/attachment-links'
+import { getPostAttachmentLinksFn } from '@/lib/server/functions/post-attachments'
 import { AttachmentList } from './attachment-list'
 import { FileViewerContext, useFileViewer, type FileViewerApi } from './file-viewer-context'
 
@@ -102,5 +105,24 @@ export function PostAttachments({
         <AttachmentList attachments={shown} compact={compact} />
       </div>
     </FileViewerContext.Provider>
+  )
+}
+
+/** A post's files for a reader on the browser's session: the portal and the admin. */
+export function SessionPostAttachments({
+  postId,
+  attachments,
+  className,
+}: {
+  postId: string
+  attachments: ConversationAttachment[] | null | undefined
+  className?: string
+}) {
+  return (
+    <PostAttachments
+      attachments={attachments}
+      loadLinks={() => getPostAttachmentLinksFn({ data: { postId } })}
+      className={className}
+    />
   )
 }

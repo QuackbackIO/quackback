@@ -29,8 +29,14 @@ import { SimilarPostsSection } from './similar-posts-section'
 import { PostActionsMenu } from './post-actions-menu'
 import type { PostId } from '@quackback/ids'
 import { InlineModerationActions } from '@/components/shared/inline-moderation-actions'
-import { PostAttachments } from '@/components/shared/files/post-attachments'
-import { getPostAttachmentLinksFn } from '@/lib/server/functions/post-attachments'
+
+// Loaded only for a post that has files: the cards and their viewer are not
+// part of a post page without any.
+const SessionPostAttachments = lazy(() =>
+  import('@/components/shared/files/post-attachments').then((m) => ({
+    default: m.SessionPostAttachments,
+  }))
+)
 
 export function PostContentSectionSkeleton(): React.ReactElement {
   return (
@@ -317,11 +323,15 @@ export function PostContentSection({
         />
       </div>
 
-      <PostAttachments
-        attachments={post.attachments}
-        loadLinks={() => getPostAttachmentLinksFn({ data: { postId: post.id } })}
-        className="mt-4"
-      />
+      {post.attachments?.length ? (
+        <Suspense fallback={null}>
+          <SessionPostAttachments
+            postId={post.id}
+            attachments={post.attachments}
+            className="mt-4"
+          />
+        </Suspense>
+      ) : null}
 
       <SimilarPostsSection postTitle={post.title} currentPostId={post.id as PostId} />
     </div>
