@@ -9698,6 +9698,7 @@
   "admin.integrationProviders.clickup.selectList": "Valitse lista",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Valitse ensin tila",
   "admin.integrationProviders.clickup.destination": "Uudet palautetehtävät luodaan tähän listaan.",
+  "admin.integrationProviders.clickup.finishSetup": "Kytke tilan synkronointi pois ja takaisin päälle viimeistelläksesi käyttöönoton.",
   "admin.integrationProviders.freshdesk.saveFailed": "Tunnistetietojen tallentaminen epäonnistui",
   "admin.integrationProviders.freshdesk.saved": "Tunnistetiedot tallennettu ja vahvistettu!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdeskin aliverkkotunnus",

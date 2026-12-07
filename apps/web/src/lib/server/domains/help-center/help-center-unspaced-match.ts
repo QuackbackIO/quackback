@@ -40,6 +40,7 @@
 import type { SQL } from 'drizzle-orm'
 import { helpCenterArticles, sql, type helpCenterArticleTranslations } from '@/lib/server/db'
 import { keywordSearchTerms, likeText } from '@/lib/shared/keyword-terms'
+import { searchVectorMatches, searchVectorOf } from './help-center-search-vector'
 
 /** Korean script: its words carry particles, so they also match as substrings. */
 const HANGUL = /\p{Script=Hangul}/u
@@ -120,7 +121,7 @@ export function orUnspacedHit(unspaced: SQL | null, floor: number): SQL {
   return unspaced ? sql` OR ${unspaced} > ${floor}` : sql``
 }
 
-/** A table of article text with a generated `search_vector`. */
+/** A table of article text with a search vector. */
 type ArticleTextTable = typeof helpCenterArticles | typeof helpCenterArticleTranslations
 
 /**
@@ -128,7 +129,7 @@ type ArticleTextTable = typeof helpCenterArticles | typeof helpCenterArticleTran
  * above `floor`, or with unspaced-script words, either that or a substring
  * hit (`unspaced`, built over `table`'s columns). The two are separate
  * SELECTs of ids, UNIONed, so the full-text one can be answered from the
- * `search_vector` GIN index; `scope` (over `table`'s columns, such as its
+ * `search_vector_v2` GIN index; `scope` (over `table`'s columns, such as its
  * locale) narrows both.
  */
 export function keywordHitConditions(
@@ -139,8 +140,8 @@ export function keywordHitConditions(
   scope?: SQL
 ): SQL[] {
   const fullText = [
-    sql`${table.searchVector} @@ ${tsQuery}`,
-    sql`ts_rank(${table.searchVector}, ${tsQuery}) > ${floor}`,
+    searchVectorMatches(table, tsQuery),
+    sql`ts_rank(${searchVectorOf(table)}, ${tsQuery}) > ${floor}`,
   ]
   if (!unspaced) return fullText
   const inScope = scope ? sql`${scope} AND ` : sql``
