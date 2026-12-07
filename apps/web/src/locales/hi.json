@@ -9680,6 +9680,7 @@
   "admin.integrationProviders.clickup.selectList": "लिस्ट चुनें",
   "admin.integrationProviders.clickup.selectSpaceFirst": "पहले स्पेस चुनें",
   "admin.integrationProviders.clickup.destination": "नए फ़ीडबैक के टास्क इसी लिस्ट में बनाए जाएंगे।",
+  "admin.integrationProviders.clickup.finishSetup": "सेटअप पूरा करने के लिए स्टेटस सिंक बंद करके फिर से चालू करें।",
   "admin.integrationProviders.freshdesk.saveFailed": "क्रेडेंशियल सेव नहीं हो सके",
   "admin.integrationProviders.freshdesk.saved": "क्रेडेंशियल सेव और सत्यापित हो गए!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk सबडोमेन",

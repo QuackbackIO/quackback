@@ -9701,6 +9701,7 @@
   "admin.integrationProviders.clickup.selectList": "Izberite seznam",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Najprej izberite prostor",
   "admin.integrationProviders.clickup.destination": "Nove naloge s povratnimi informacijami bodo ustvarjene na tem seznamu.",
+  "admin.integrationProviders.clickup.finishSetup": "Izklopite in znova vklopite sinhronizacijo stanj, da dokončate nastavitev.",
   "admin.integrationProviders.freshdesk.saveFailed": "Poverilnic ni bilo mogoče shraniti",
   "admin.integrationProviders.freshdesk.saved": "Poverilnice so shranjene in preverjene!",
   "admin.integrationProviders.freshdesk.subdomain": "Poddomena Freshdesk",
