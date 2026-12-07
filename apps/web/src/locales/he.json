@@ -9691,6 +9691,7 @@
   "admin.integrationProviders.clickup.selectList": "בחירת רשימה",
   "admin.integrationProviders.clickup.selectSpaceFirst": "יש לבחור קודם מרחב",
   "admin.integrationProviders.clickup.destination": "משימות משוב חדשות ייווצרו ברשימה הזו.",
+  "admin.integrationProviders.clickup.finishSetup": "כבו את סנכרון הסטטוסים והפעילו אותו שוב כדי לסיים את ההגדרה.",
   "admin.integrationProviders.freshdesk.saveFailed": "שמירת פרטי הגישה נכשלה",
   "admin.integrationProviders.freshdesk.saved": "פרטי הגישה נשמרו ואומתו!",
   "admin.integrationProviders.freshdesk.subdomain": "תת-דומיין ב-Freshdesk",

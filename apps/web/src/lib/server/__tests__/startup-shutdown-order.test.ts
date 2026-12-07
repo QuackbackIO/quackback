@@ -3,7 +3,8 @@
  * so a successor can claim them at once, and before the job-wake publisher
  * stops, so a transition it commits while settling still wakes the worker.
  * Ingest liveness stops stamping before the rest drains, so a process on its
- * way out stops vouching for heartbeat pings.
+ * way out stops vouching for heartbeat pings. The prober coverage watch stops
+ * with the prober, so a worker on its way out reads nothing more.
  */
 import { describe, expect, it, vi } from 'vitest'
 
@@ -12,6 +13,11 @@ const order = vi.hoisted(() => [] as string[])
 vi.mock('../domains/status/prober', () => ({
   stopProber: async () => {
     order.push('prober')
+  },
+}))
+vi.mock('../domains/status/prober/prober-coverage', () => ({
+  stopProberCoverageWatch: () => {
+    order.push('prober-coverage-watch')
   },
 }))
 vi.mock('../domains/status/status.ingest-liveness', () => ({
@@ -36,11 +42,12 @@ vi.mock('../realtime/pubsub', () => ({
 }))
 
 describe('shutdown order', () => {
-  it('stops the prober first, then ingest stamps, the wake publisher, the job worker and pub/sub', async () => {
+  it('stops the prober and its coverage watch first, then ingest stamps, the wake publisher, the job worker and pub/sub', async () => {
     const { shutdownSteps } = await import('../startup')
     const steps = shutdownSteps()
     expect(steps.map((s) => s.name)).toEqual([
       'prober',
+      'prober-coverage-watch',
       'ingest-liveness',
       'job-wake-publisher',
       'job-worker',
@@ -49,6 +56,7 @@ describe('shutdown order', () => {
     for (const step of steps) await step.run()
     expect(order).toEqual([
       'prober',
+      'prober-coverage-watch',
       'ingest-liveness',
       'job-wake-publisher',
       'job-worker',

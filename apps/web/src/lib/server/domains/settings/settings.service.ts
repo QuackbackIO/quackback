@@ -811,6 +811,20 @@ export async function getHelpCenterConfig(
 }
 
 /**
+ * The help center's main language: every article has a page in it, so links
+ * built outside a help center page (citations, search results) use it.
+ * Settings that cannot be read give English, as {@link getMainLanguage} does.
+ */
+export async function getHelpCenterMainLanguage(): Promise<string> {
+  try {
+    return (await getHelpCenterConfig()).locales.default
+  } catch (err) {
+    log.warn({ err }, 'help center main language unreadable; using English')
+    return DEFAULT_HELP_CENTER_LOCALES_CONFIG.default
+  }
+}
+
+/**
  * The workspace's languages from the stored value. Without one, the main
  * language is the help center's default language, so a workspace that never
  * set it keeps what it has.

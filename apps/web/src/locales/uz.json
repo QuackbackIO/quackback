@@ -9712,6 +9712,7 @@
   "admin.integrationProviders.clickup.selectList": "Roʻyxatni tanlang",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Avval spaceni tanlang",
   "admin.integrationProviders.clickup.destination": "Yangi fikr-mulohaza vazifalari shu roʻyxatda yaratiladi.",
+  "admin.integrationProviders.clickup.finishSetup": "Sozlashni yakunlash uchun holat sinxronizatsiyasini oʻchirib, qayta yoqing.",
   "admin.integrationProviders.freshdesk.saveFailed": "Kirish maʼlumotlarini saqlab boʻlmadi",
   "admin.integrationProviders.freshdesk.saved": "Kirish maʼlumotlari saqlandi va tasdiqlandi!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk subdomeni",

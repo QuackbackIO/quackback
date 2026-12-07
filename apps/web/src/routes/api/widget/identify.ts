@@ -25,6 +25,7 @@ import { getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { resolveAndMergeAnonymousToken } from '@/lib/server/auth/identify-merge'
 import { verifyHS256JWT } from '@/lib/server/widget/identity-token'
 import { getClientIp } from '@/lib/server/domains/api/rate-limit'
+import { safeEmail } from '@/lib/shared/utils/string'
 import { checkWidgetIdentifyRateLimit } from '@/lib/server/auth/widget-rate-limit'
 import {
   EXTERNAL_ID_KEY,
@@ -302,7 +303,7 @@ export const Route = createFileRoute('/api/widget/identify')({
               log.warn(
                 {
                   external_id: externalId,
-                  claimed_email: normalizedEmail,
+                  claimed_email_masked: safeEmail(normalizedEmail),
                   matched_user_id: userRecord.id,
                   bound_external_id: userRecord.externalId,
                   email_verified: emailVerifiedClaim,
@@ -360,8 +361,8 @@ export const Route = createFileRoute('/api/widget/identify')({
                 log.warn(
                   {
                     external_id: externalId,
-                    claimed_email: normalizedEmail,
-                    bound_email: userRecord.email,
+                    claimed_email_masked: safeEmail(normalizedEmail),
+                    bound_email_masked: safeEmail(userRecord.email),
                     bound_user_id: userRecord.id,
                     holder_user_id: emailHolder.id,
                   },

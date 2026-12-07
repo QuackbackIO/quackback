@@ -480,6 +480,8 @@ export async function sendVisitorConversationEmail(opts: {
   visitorPrincipalId: PrincipalId
   recipient: string
   direction: 'agent_reply' | 'agent_started'
+  /** See AgentMessageDeliveryCtx.offlineCopy. */
+  offlineCopy?: boolean
   senderName: string
   /** `senderName` is the support team's, not a person's: the From and the
    *  copy speak as the team, with no "X from" in front. */
@@ -540,9 +542,10 @@ export async function sendVisitorConversationEmail(opts: {
         to: opts.recipient,
         i18n,
         direction: opts.direction,
-        // On a channel the customer writes from (email) this is the reply itself;
-        // on a chat it covers for a customer who is not on the page.
-        purpose: correspondence ? 'support.team_reply' : 'support.offline_reply',
+        // The message itself, unless the caller marks it a cover for a customer
+        // who left the chat. On a channel they write from (email) it never is.
+        purpose:
+          opts.offlineCopy && !correspondence ? 'support.offline_reply' : 'support.team_reply',
         senderName: opts.senderName,
         senderIsTeam: opts.senderIsTeam,
         // The truncated preview backs the subject/preheader; the full body is
@@ -713,6 +716,8 @@ export async function notifyAgentReply(opts: {
         workspaceName: ctx.workspaceName,
         logoUrl: ctx.logoUrl,
         direction: 'agent_reply',
+        // On the customer's ticket this is their only copy of the reply.
+        offlineCopy: !ticketId,
         attachments: opts.attachments,
       })
     }

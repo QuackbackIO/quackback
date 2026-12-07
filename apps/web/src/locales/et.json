@@ -9712,6 +9712,7 @@
   "admin.integrationProviders.clickup.selectList": "Vali loend",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Vali kõigepealt ruum",
   "admin.integrationProviders.clickup.destination": "Uued tagasiside ülesanded luuakse sellesse loendisse.",
+  "admin.integrationProviders.clickup.finishSetup": "Seadistuse lõpetamiseks lülita oleku sünkroonimine välja ja uuesti sisse.",
   "admin.integrationProviders.freshdesk.saveFailed": "Mandaatide salvestamine ebaõnnestus",
   "admin.integrationProviders.freshdesk.saved": "Mandaadid salvestatud ja kontrollitud!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdeski alamdomeen",

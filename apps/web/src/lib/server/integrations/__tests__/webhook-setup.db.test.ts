@@ -144,6 +144,107 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
         ?.config
     ).not.toHaveProperty('statusSyncEnabled')
   })
+  it('keeps the signing secret ClickUp issues and accepts deliveries it signs', async () => {
+    const integration = await seed('clickup', 'clickup-token', {
+      teamId: 'team-1',
+      spaceId: 'space-1',
+      channelId: 'list-1',
+    })
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === 'https://api.clickup.com/api/v2/team') {
+        return Response.json({ teams: [{ id: 'team-1', name: 'Acme' }] })
+      }
+      expect(url).toBe('https://api.clickup.com/api/v2/team/team-1/webhook')
+      expect(init?.method).toBe('POST')
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        endpoint: 'https://tenant.example/api/integrations/clickup/webhook',
+        events: ['taskStatusUpdated'],
+      })
+      return Response.json({
+        id: 'clickup-hook-1',
+        webhook: { id: 'clickup-hook-1', secret: 'CLICKUPISSUEDSECRET' },
+      })
+    })
+    expect(
+      await enableStatusSyncFn({
+        data: { integrationId: integration.id, integrationType: 'clickup' },
+      })
+    ).toMatchObject({ success: true, isManual: false })
+    const saved = await testDb.query.integrations.findFirst({
+      where: eq(integrations.id, integration.id),
+    })
+    expect(saved?.config).toMatchObject({
+      externalWebhookId: 'clickup-hook-1',
+      webhookSecret: 'CLICKUPISSUEDSECRET',
+      webhookSecretFromProvider: true,
+      statusSyncEnabled: true,
+    })
+    const body = JSON.stringify({ event: 'taskCreated', webhook_id: 'clickup-hook-1' })
+    const received = await handleInboundWebhook(
+      new Request('https://tenant.example/api/integrations/clickup/webhook', {
+        method: 'POST',
+        headers: {
+          'X-Signature': createHmac('sha256', 'CLICKUPISSUEDSECRET').update(body).digest('hex'),
+        },
+        body,
+      }),
+      'clickup'
+    )
+    expect(received.status).toBe(200)
+  })
+  it('does not enable ClickUp if its registration response omits the signing secret', async () => {
+    const integration = await seed('clickup', 'clickup-token', { teamId: 'team-1' })
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      String(input).endsWith('/team')
+        ? Response.json({ teams: [{ id: 'team-1', name: 'Acme' }] })
+        : Response.json({ id: 'clickup-hook-1', webhook: { id: 'clickup-hook-1' } })
+    )
+    await expect(
+      enableStatusSyncFn({ data: { integrationId: integration.id, integrationType: 'clickup' } })
+    ).rejects.toThrow('signing secret')
+    expect(
+      (await testDb.query.integrations.findFirst({ where: eq(integrations.id, integration.id) }))
+        ?.config
+    ).not.toHaveProperty('statusSyncEnabled')
+  })
+  it('registers the ClickUp webhook on the workspace even after a space was saved over its id', async () => {
+    // Before spaceId existed, choosing a space overwrote teamId with the space id.
+    const integration = await seed('clickup', 'clickup-token', {
+      teamId: 'space-9',
+      channelId: 'list-1',
+    })
+    const urls: string[] = []
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      urls.push(String(input))
+      if (String(input).endsWith('/team')) {
+        return Response.json({ teams: [{ id: 'team-1', name: 'Acme' }] })
+      }
+      return Response.json({ id: 'clickup-hook-1', webhook: { id: 'clickup-hook-1', secret: 'S' } })
+    })
+    await enableStatusSyncFn({
+      data: { integrationId: integration.id, integrationType: 'clickup' },
+    })
+    expect(urls).toContain('https://api.clickup.com/api/v2/team/team-1/webhook')
+    expect(urls.some((u) => u.includes('space-9'))).toBe(false)
+  })
+  it('forgets the provider secret marker when status sync is turned off', async () => {
+    const integration = await seed('clickup', 'clickup-token', {
+      teamId: 'team-1',
+      statusSyncEnabled: true,
+      webhookSecret: 'S',
+      webhookSecretFromProvider: true,
+      externalWebhookId: 'clickup-hook-1',
+    })
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 200 }))
+    await disableStatusSyncFn({
+      data: { integrationId: integration.id, integrationType: 'clickup' },
+    })
+    expect(
+      (await testDb.query.integrations.findFirst({ where: eq(integrations.id, integration.id) }))
+        ?.config
+    ).toEqual({ teamId: 'team-1' })
+  })
   it('reports manual setup even when the connection has an access token', async () => {
     const integration = await seed('shortcut')
     expect(
