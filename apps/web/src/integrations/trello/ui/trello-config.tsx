@@ -10,7 +10,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
-import { useUpdateIntegration } from '@/lib/client/mutations'
+import {
+  useUpdateIntegration,
+  useEnableStatusSync,
+  useDisableStatusSync,
+} from '@/lib/client/mutations'
 import { OnDeleteConfig } from '@/components/admin/settings/integrations/on-delete-config'
 import {
   StatusSyncConfig,
@@ -24,6 +28,12 @@ import {
   type TrelloBoard,
   type TrelloList,
 } from '@/integrations/trello/server/functions'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { errorText } from '@/lib/client/error-text'
+import {
+  FEEDBACK_CREATED_LABEL,
+  PROVIDER_WORDS,
+} from '@/components/admin/settings/integrations/provider-words'
 
 interface EventMapping {
   id: string
@@ -33,16 +43,58 @@ interface EventMapping {
 
 interface TrelloConfigProps {
   integrationId: string
-  initialConfig: { channelId?: string; boardId?: string }
+  initialConfig: {
+    channelId?: string
+    boardId?: string
+    statusSyncEnabled?: boolean
+    externalWebhookId?: string
+  }
   initialEventMappings: EventMapping[]
   enabled: boolean
 }
 
+const WORDS = {
+  eventDescription: {
+    id: 'admin.integrationProviders.trello.eventDescription',
+    defaultMessage: 'Create a Trello card when a user submits new feedback',
+  },
+  listsFailed: {
+    id: 'admin.integrationProviders.trello.listsFailed',
+    defaultMessage: 'Failed to load lists. Please try again.',
+  },
+  pause: {
+    id: 'admin.integrationProviders.trello.pause',
+    defaultMessage: 'Turn off to pause card creation in Trello',
+  },
+  board: { id: 'admin.integrationProviders.trello.board', defaultMessage: 'Trello board' },
+  boardHint: {
+    id: 'admin.integrationProviders.trello.boardHint',
+    defaultMessage: 'Choose which Trello board cards should be created in',
+  },
+  list: { id: 'admin.integrationProviders.trello.list', defaultMessage: 'Trello list' },
+  loadingLists: {
+    id: 'admin.integrationProviders.trello.loadingLists',
+    defaultMessage: 'Loading lists…',
+  },
+  selectList: {
+    id: 'admin.integrationProviders.trello.selectList',
+    defaultMessage: 'Select a list',
+  },
+  destination: {
+    id: 'admin.integrationProviders.trello.destination',
+    defaultMessage: 'New feedback cards will be created in this list',
+  },
+  chooseEvents: {
+    id: 'admin.integrationProviders.trello.chooseEvents',
+    defaultMessage: 'Choose which events trigger card creation',
+  },
+} satisfies Record<string, MessageDescriptor>
+
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: 'New feedback submitted',
-    description: 'Create a Trello card when a user submits new feedback',
+    label: FEEDBACK_CREATED_LABEL,
+    description: WORDS.eventDescription,
   },
 ]
 
@@ -52,7 +104,12 @@ export function TrelloConfig({
   initialEventMappings,
   enabled,
 }: TrelloConfigProps) {
+  const intl = useIntl()
   const updateMutation = useUpdateIntegration()
+  const enableSync = useEnableStatusSync()
+  const disableSync = useDisableStatusSync()
+  const [resyncError, setResyncError] = useState<string | null>(null)
+  const statusSyncEnabled = initialConfig.statusSyncEnabled === true
   const [boards, setBoards] = useState<TrelloBoard[]>([])
   const [lists, setLists] = useState<TrelloList[]>([])
   const [loadingBoards, setLoadingBoards] = useState(false)
@@ -79,24 +136,27 @@ export function TrelloConfig({
       const result = await fetchTrelloBoardsFn()
       setBoards(result)
     } catch {
-      setBoardError('Failed to load boards. Please try again.')
+      setBoardError(intl.formatMessage(PROVIDER_WORDS.boardsFailed))
     } finally {
       setLoadingBoards(false)
     }
-  }, [])
+  }, [intl])
 
-  const fetchLists = useCallback(async (boardId: string) => {
-    setLoadingLists(true)
-    setListError(null)
-    try {
-      const result = await fetchTrelloListsFn({ data: { boardId } })
-      setLists(result)
-    } catch {
-      setListError('Failed to load lists. Please try again.')
-    } finally {
-      setLoadingLists(false)
-    }
-  }, [])
+  const fetchLists = useCallback(
+    async (boardId: string) => {
+      setLoadingLists(true)
+      setListError(null)
+      try {
+        const result = await fetchTrelloListsFn({ data: { boardId } })
+        setLists(result)
+      } catch {
+        setListError(intl.formatMessage(WORDS.listsFailed))
+      } finally {
+        setLoadingLists(false)
+      }
+    },
+    [intl]
+  )
 
   const fetchStatuses = useCallback(async () => {
     try {
@@ -126,10 +186,50 @@ export function TrelloConfig({
     updateMutation.mutate({ id: integrationId, enabled: checked })
   }
 
-  const handleBoardChange = (boardId: string) => {
+  const handleBoardChange = async (boardId: string) => {
     setSelectedBoard(boardId)
     setSelectedList('')
-    updateMutation.mutate({ id: integrationId, config: { boardId, channelId: '' } })
+    setResyncError(null)
+    try {
+      await updateMutation.mutateAsync({ id: integrationId, config: { boardId, channelId: '' } })
+    } catch {
+      return
+    }
+    if (!statusSyncEnabled) return
+    // The status sync webhook watches one board, so it moves with the board.
+    const target = { integrationId, integrationType: 'trello' }
+    try {
+      await disableSync.mutateAsync(target)
+    } catch {
+      setResyncError(
+        intl.formatMessage({
+          id: 'admin.integrationProviders.trello.resyncStillPrevious',
+          defaultMessage:
+            'Status sync still follows the previous board. Turn it off and on to follow this one.',
+        })
+      )
+      return
+    }
+    try {
+      await enableSync.mutateAsync(target)
+    } catch (error) {
+      const reason = errorText(
+        error,
+        intl.formatMessage({
+          id: 'admin.integrationProviders.trello.resyncBoardNotWatched',
+          defaultMessage: 'the new board could not be watched',
+        })
+      )
+      setResyncError(
+        intl.formatMessage(
+          {
+            id: 'admin.integrationProviders.trello.resyncOff',
+            defaultMessage: 'Status sync is off: {reason}',
+          },
+          { reason }
+        )
+      )
+    }
   }
 
   const handleListChange = (listId: string) => {
@@ -152,16 +252,16 @@ export function TrelloConfig({
     })
   }
 
-  const saving = updateMutation.isPending
+  const saving = updateMutation.isPending || enableSync.isPending || disableSync.isPending
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            Integration enabled
+            {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
           </Label>
-          <p className="text-xs text-muted-foreground">Turn off to pause card creation in Trello</p>
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.pause)}</p>
         </div>
         <Switch
           id="enabled-toggle"
@@ -173,7 +273,7 @@ export function TrelloConfig({
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label htmlFor="board-select">Trello board</Label>
+          <Label htmlFor="board-select">{intl.formatMessage(WORDS.board)}</Label>
           <Button
             variant="ghost"
             size="sm"
@@ -182,7 +282,7 @@ export function TrelloConfig({
             className="h-8 gap-1.5 text-xs"
           >
             <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingBoards ? 'animate-spin' : ''}`} />
-            Refresh
+            {intl.formatMessage(PROVIDER_WORDS.refresh)}
           </Button>
         </div>
         {boardError ? (
@@ -197,10 +297,10 @@ export function TrelloConfig({
               {loadingBoards ? (
                 <div className="flex items-center gap-2">
                   <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>Loading boards...</span>
+                  <span>{intl.formatMessage(PROVIDER_WORDS.loadingBoards)}</span>
                 </div>
               ) : (
-                <SelectValue placeholder="Select a board" />
+                <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectBoard)} />
               )}
             </SelectTrigger>
             <SelectContent>
@@ -212,13 +312,11 @@ export function TrelloConfig({
             </SelectContent>
           </Select>
         )}
-        <p className="text-xs text-muted-foreground">
-          Choose which Trello board cards should be created in
-        </p>
+        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.boardHint)}</p>
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="list-select">Trello list</Label>
+        <Label htmlFor="list-select">{intl.formatMessage(WORDS.list)}</Label>
         {listError ? (
           <p className="text-sm text-destructive">{listError}</p>
         ) : (
@@ -231,11 +329,15 @@ export function TrelloConfig({
               {loadingLists ? (
                 <div className="flex items-center gap-2">
                   <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>Loading lists...</span>
+                  <span>{intl.formatMessage(WORDS.loadingLists)}</span>
                 </div>
               ) : (
                 <SelectValue
-                  placeholder={selectedBoard ? 'Select a list' : 'Select a board first'}
+                  placeholder={
+                    selectedBoard
+                      ? intl.formatMessage(WORDS.selectList)
+                      : intl.formatMessage(PROVIDER_WORDS.selectBoardFirst)
+                  }
                 />
               )}
             </SelectTrigger>
@@ -248,14 +350,12 @@ export function TrelloConfig({
             </SelectContent>
           </Select>
         )}
-        <p className="text-xs text-muted-foreground">
-          New feedback cards will be created in this list
-        </p>
+        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
       </div>
 
       <div className="space-y-3">
-        <Label className="text-base font-medium">Events</Label>
-        <p className="text-xs text-muted-foreground">Choose which events trigger card creation</p>
+        <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
+        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.chooseEvents)}</p>
         <div className="space-y-3 pt-2">
           {EVENT_CONFIG.map((event) => (
             <div
@@ -263,8 +363,10 @@ export function TrelloConfig({
               className="flex items-center justify-between rounded-lg border border-border/50 p-3"
             >
               <div>
-                <div className="font-medium text-sm">{event.label}</div>
-                <div className="text-xs text-muted-foreground">{event.description}</div>
+                <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
+                <div className="text-xs text-muted-foreground">
+                  {intl.formatMessage(event.description)}
+                </div>
               </div>
               <Switch
                 checked={eventSettings[event.id] ?? false}
@@ -279,14 +381,25 @@ export function TrelloConfig({
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
-          <span>Saving...</span>
+          <span>{intl.formatMessage(PROVIDER_WORDS.saving)}</span>
         </div>
       )}
 
       {updateMutation.isError && (
         <div className="text-sm text-destructive">
-          {updateMutation.error?.message || 'Failed to save changes'}
+          {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
+      )}
+
+      {resyncError && <div className="text-sm text-destructive">{resyncError}</div>}
+
+      {statusSyncEnabled && !initialConfig.externalWebhookId && (
+        <p className="text-xs text-muted-foreground">
+          {intl.formatMessage({
+            id: 'admin.integrationProviders.trello.finishSetup',
+            defaultMessage: 'Turn status sync off and on to finish setup.',
+          })}
+        </p>
       )}
 
       <StatusSyncConfig

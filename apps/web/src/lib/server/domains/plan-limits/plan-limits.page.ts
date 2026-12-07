@@ -119,7 +119,11 @@ export function planLimitsPage(
     fixedIssues: view.fixedIssues ?? [],
     infoRows: view.infoRows.map((row) =>
       row.key === 'emailsPerMonth' && skippedBroadcasts > 0
-        ? { ...row, message: `${row.message}. ${skippedBroadcastsNote(skippedBroadcasts)}` }
+        ? {
+            ...row,
+            message: `${row.message}. ${skippedBroadcastsNote(skippedBroadcasts)}`,
+            skipped: skippedBroadcasts,
+          }
         : row
     ),
     openBoardIds: view.openBoardIds,

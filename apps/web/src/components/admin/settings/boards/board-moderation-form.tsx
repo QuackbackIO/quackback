@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { useCallback, useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link } from '@tanstack/react-router'
@@ -41,25 +42,43 @@ const AUTOSAVE_DELAY_MS = 400
 
 interface ModerationRuleMeta {
   id: ModerationAxis
-  label: string
-  sub: string
+  label: MessageDescriptor
+  sub: MessageDescriptor
 }
 
 const MOD_RULES: readonly ModerationRuleMeta[] = [
   {
     id: 'anonPosts',
-    label: 'Require approval for anonymous posts',
-    sub: 'Posts from visitors without an account wait for review before they appear.',
+    label: {
+      id: 'admin.settings.channels.boardModeration.anonPosts',
+      defaultMessage: 'Require approval for anonymous posts',
+    },
+    sub: {
+      id: 'admin.settings.channels.boardModeration.anonPostsSub',
+      defaultMessage: 'Posts from visitors without an account wait for review before they appear.',
+    },
   },
   {
     id: 'signedPosts',
-    label: 'Require approval for signed-in posts',
-    sub: 'Posts from signed-in users wait for review before they appear.',
+    label: {
+      id: 'admin.settings.channels.boardModeration.signedPosts',
+      defaultMessage: 'Require approval for signed-in posts',
+    },
+    sub: {
+      id: 'admin.settings.channels.boardModeration.signedPostsSub',
+      defaultMessage: 'Posts from signed-in users wait for review before they appear.',
+    },
   },
   {
     id: 'comments',
-    label: 'Require approval for new comments',
-    sub: 'Comments wait for review before they appear under a post.',
+    label: {
+      id: 'admin.settings.channels.boardModeration.comments',
+      defaultMessage: 'Require approval for new comments',
+    },
+    sub: {
+      id: 'admin.settings.channels.boardModeration.commentsSub',
+      defaultMessage: 'Comments wait for review before they appear under a post.',
+    },
   },
 ] as const
 
@@ -135,12 +154,16 @@ export function BoardModerationForm({ board }: BoardModerationFormProps) {
       <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/30 px-3 py-2">
         <div className="flex-1 text-[13px] text-foreground/90">
           {anyOverridden ? (
-            <>
-              This board <span className="font-medium text-primary">overrides</span> some workspace
-              defaults.
-            </>
+            <FormattedMessage
+              id="admin.settings.channels.boardModeration.overrides"
+              defaultMessage="This board <b>overrides</b> some workspace defaults."
+              values={{ b: (chunks) => <span className="font-medium text-primary">{chunks}</span> }}
+            />
           ) : (
-            <>Inheriting all workspace defaults.</>
+            <FormattedMessage
+              id="admin.settings.channels.boardModeration.inheriting"
+              defaultMessage="Inheriting all workspace defaults."
+            />
           )}
         </div>
         {canOpenModeration && (
@@ -148,7 +171,10 @@ export function BoardModerationForm({ board }: BoardModerationFormProps) {
             to="/admin/settings/moderation"
             className={`${INLINE_LINK} text-[13px] whitespace-nowrap`}
           >
-            Workspace moderation →
+            <FormattedMessage
+              id="admin.settings.channels.boardModeration.workspaceModeration"
+              defaultMessage="Workspace moderation →"
+            />
           </Link>
         )}
       </div>
@@ -168,11 +194,17 @@ export function BoardModerationForm({ board }: BoardModerationFormProps) {
       </SettingRows>
 
       <p className="pt-2 text-[13px] text-muted-foreground">
-        Held posts and comments appear in the{' '}
-        <Link to="/admin/feedback/moderation" className={INLINE_LINK}>
-          review queue
-        </Link>
-        .
+        <FormattedMessage
+          id="admin.settings.channels.boardModeration.heldIn"
+          defaultMessage="Held posts and comments appear in the <link>review queue</link>."
+          values={{
+            link: (chunks) => (
+              <Link to="/admin/feedback/moderation" className={INLINE_LINK}>
+                {chunks}
+              </Link>
+            ),
+          }}
+        />
       </p>
     </form>
   )
@@ -188,24 +220,46 @@ interface ModerationRuleRowProps {
 }
 
 function ModerationRuleRow({ rule, value, workspaceDefault, onChange }: ModerationRuleRowProps) {
+  const intl = useIntl()
+  const on = intl.formatMessage({
+    id: 'admin.settings.channels.boardModeration.on',
+    defaultMessage: 'On',
+  })
+  const off = intl.formatMessage({
+    id: 'admin.settings.channels.boardModeration.off',
+    defaultMessage: 'Off',
+  })
   const options: ReadonlyArray<{ value: ModerationRuleValue; label: string }> = [
-    { value: 'inherit', label: `Inherit (${workspaceDefault === 'on' ? 'On' : 'Off'})` },
-    { value: 'on', label: 'On' },
-    { value: 'off', label: 'Off' },
+    {
+      value: 'inherit',
+      label: intl.formatMessage(
+        {
+          id: 'admin.settings.channels.boardModeration.inherit',
+          defaultMessage: 'Inherit ({value})',
+        },
+        { value: workspaceDefault === 'on' ? on : off }
+      ),
+    },
+    { value: 'on', label: on },
+    { value: 'off', label: off },
   ]
+  const label = intl.formatMessage(rule.label)
   return (
     <SettingRow
-      label={rule.label}
-      description={rule.sub}
+      label={label}
+      description={intl.formatMessage(rule.sub)}
       badge={
         value !== 'inherit' ? (
           <Badge variant="outline" size="sm">
-            Override
+            <FormattedMessage
+              id="admin.settings.channels.boardModeration.override"
+              defaultMessage="Override"
+            />
           </Badge>
         ) : undefined
       }
       control={
-        <SegmentedControl label={rule.label} options={options} value={value} onChange={onChange} />
+        <SegmentedControl label={label} options={options} value={value} onChange={onChange} />
       }
     />
   )

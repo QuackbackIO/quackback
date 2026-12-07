@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest'
+import { createElement, Fragment, type ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { createIntl } from 'react-intl'
 import { groupMonitorsLine } from '../group-monitors'
 
 type Group = NonNullable<Parameters<typeof groupMonitorsLine>[1]>
 
 const intl = createIntl({ locale: 'en', messages: {}, onError: () => {} })
+
+const markup = (node: ReactNode) => renderToStaticMarkup(createElement(Fragment, null, node))
+/** The markup's text: tags removed until none are left. */
+const text = (node: ReactNode) => {
+  let out = markup(node)
+  let before: string
+  do {
+    before = out
+    out = out.replace(/<[^>]*>/g, '')
+  } while (out !== before)
+  return out
+}
 
 const monitor = (id: string, name: string, endedAt: string | null = null) => ({
   downtimeId: id as Group['monitors'][number]['downtimeId'],
@@ -29,9 +43,11 @@ describe('groupMonitorsLine', () => {
         monitor('d4', 'Payouts health', '2026-12-02T09:50:00.000Z'),
       ],
     }
-    expect(groupMonitorsLine(intl, group, 'd1')).toBe(
-      'Also down: Cards health and Refunds health · Up again: Payouts health'
-    )
+    const line = groupMonitorsLine(intl, group, 'd1')
+    expect(text(line)).toBe('Also down: Cards health and Refunds health · Up again: Payouts health')
+    // Each Friendly name reads in its own direction inside the sentence.
+    expect(markup(line)).toContain('<span class="written">Cards health</span>')
+    expect(markup(line)).toContain('<span class="written">Payouts health</span>')
   })
 
   it('says nothing for a monitor of its own, or a group of one', () => {

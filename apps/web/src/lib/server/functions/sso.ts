@@ -643,13 +643,11 @@ export const addProviderDomainFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.AUTH_MANAGE })
 
-    const { verifiableDomain } = await import('@/lib/server/auth/normalize-domain')
+    const { domainRefusal, verifiableDomain } = await import('@/lib/server/auth/normalize-domain')
     const parsed = verifiableDomain.safeParse(data.name)
     if (!parsed.success) {
-      throw new ValidationError(
-        'INVALID_DOMAIN',
-        parsed.error.issues[0]?.message ?? 'Invalid domain'
-      )
+      const { code, message } = domainRefusal(parsed.error.issues)
+      throw new ValidationError(code, message)
     }
 
     const { insertVerifiedDomain } = await import('@/lib/server/domains/settings/settings.service')

@@ -29,7 +29,7 @@ import {
   type EmailPurposeId,
   type TicketEmailPurpose,
 } from '@quackback/email/purposes'
-import type { TicketId } from '@quackback/ids'
+import type { ChangelogId, TicketId } from '@quackback/ids'
 import type {
   HookHandler,
   HookResult,
@@ -58,7 +58,7 @@ import { permittedSendingIdentity } from '@/lib/server/domains/channel-accounts/
 import { getsAutomatedEmail } from '@/lib/server/domains/principals/blocking'
 import { logger } from '@/lib/server/logger'
 import type { MonitorAlert } from '@/lib/shared/status-monitor-alert'
-import { recipientEmailLocale } from '@/lib/server/email/email-locale'
+import { emailLocaleFor, recipientLocale } from '@/lib/server/email/email-locale'
 import {
   formatSlaDueFor,
   localizeStatusEmail,
@@ -286,7 +286,8 @@ async function deliverEmail(
     // when it asks for none.
     const sender = await checkedSender(cfg)
     // The reader's language; the words people wrote stay as written.
-    const i18n = await recipientEmailLocale({ principalId, email })
+    const locale = await recipientLocale({ principalId, email })
+    const i18n = await emailLocaleFor(locale)
     let result: EmailResult
 
     if ((event.type as string) === 'status.monitor_down') {
@@ -435,13 +436,22 @@ async function deliverEmail(
       })
     } else if (event.type === 'changelog.published') {
       const changelogCfg = config as Record<string, unknown>
+      // The entry in the email's language when it has a published version
+      // there, chosen now; else its own text, marked with its language.
+      const text = changelogCfg.changelogId
+        ? await import('@/lib/server/domains/changelog/changelog-email-version').then(
+            ({ changelogEmailText }) =>
+              changelogEmailText(changelogCfg.changelogId as ChangelogId, locale)
+          )
+        : null
       result = await sendChangelogPublishedEmail({
         to: email,
         i18n,
-        changelogTitle: changelogCfg.changelogTitle as string,
+        changelogTitle: text?.title ?? (changelogCfg.changelogTitle as string),
         changelogUrl: changelogCfg.changelogUrl as string,
-        contentPreview: (changelogCfg.contentPreview as string) ?? '',
-        contentHtml: (changelogCfg.contentHtml as string) ?? '',
+        contentPreview: text?.contentPreview ?? (changelogCfg.contentPreview as string) ?? '',
+        contentHtml: text?.contentHtml ?? (changelogCfg.contentHtml as string) ?? '',
+        contentLang: text?.contentLang,
         workspaceName: cfg.workspaceName,
         unsubscribeUrl,
         preferencesUrl: cfg.preferencesUrl,

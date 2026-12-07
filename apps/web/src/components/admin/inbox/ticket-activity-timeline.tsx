@@ -14,9 +14,8 @@ import { ClockIcon } from '@heroicons/react/24/outline'
 import type { IntlShape } from 'react-intl'
 import type { TicketId } from '@quackback/ids'
 import type { TicketActivityType } from '@/lib/server/domains/tickets'
-import type { ConversationPriority } from '@/lib/shared/conversation/types'
 import { activityQueries } from '@/lib/client/queries/activity'
-import { priorityMeta } from '@/lib/shared/conversation/priority-meta'
+import { PRIORITY_LABELS, formatLabel } from '@/components/admin/conversation/inbox-labels'
 import { TICKET_DUE_DATE_TIME } from '@/components/admin/inbox/ticket-due-marker'
 import { useLocalDateFormatter, type LocalDateFormatter } from '@/components/ui/local-date'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -187,7 +186,7 @@ function rowContent(
           },
           {
             actor,
-            priority: priorityMeta((str(m.to) ?? 'none') as ConversationPriority).label,
+            priority: formatLabel(intl, PRIORITY_LABELS, str(m.to) ?? 'none'),
           }
         ),
         details: [],

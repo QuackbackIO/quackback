@@ -26,6 +26,9 @@ import {
   type JiraProject,
   type JiraIssueType,
 } from '@/integrations/jira/server/functions'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
+import { errorText } from '@/lib/client/error-text'
 
 interface EventMapping {
   id: string
@@ -40,11 +43,26 @@ interface JiraConfigProps {
   enabled: boolean
 }
 
+const WORDS = {
+  eventDescription: {
+    id: 'admin.integrationProviders.jira.eventDescription',
+    defaultMessage: 'Automatically create a Jira issue when new feedback is submitted',
+  },
+  destination: {
+    id: 'admin.integrationProviders.jira.destination',
+    defaultMessage: 'New feedback issues will be created in this project.',
+  },
+  issueTypeHint: {
+    id: 'admin.integrationProviders.jira.issueTypeHint',
+    defaultMessage: 'The issue type used when creating new issues from feedback.',
+  },
+} satisfies Record<string, MessageDescriptor>
+
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: 'Create issue from new feedback',
-    description: 'Automatically create a Jira issue when new feedback is submitted',
+    label: PROVIDER_WORDS.createIssueEvent,
+    description: WORDS.eventDescription,
   },
 ]
 
@@ -62,6 +80,7 @@ export function JiraConfig({
   initialEventMappings,
   enabled,
 }: JiraConfigProps) {
+  const intl = useIntl()
   const updateMutation = useUpdateIntegration()
 
   const { projectId: initialProjectId, issueTypeId: initialIssueTypeId } = parseChannelId(
@@ -96,24 +115,27 @@ export function JiraConfig({
       const result = await fetchJiraProjectsFn()
       setProjects(result)
     } catch {
-      setProjectError('Failed to load projects. Please try again.')
+      setProjectError(intl.formatMessage(PROVIDER_WORDS.projectsFailed))
     } finally {
       setLoadingProjects(false)
     }
-  }, [])
+  }, [intl])
 
-  const fetchIssueTypes = useCallback(async (projectId: string) => {
-    setLoadingIssueTypes(true)
-    setIssueTypeError(null)
-    try {
-      const result = await fetchJiraIssueTypesFn({ data: { projectId } })
-      setIssueTypes(result.filter((t: JiraIssueType) => !t.subtask))
-    } catch {
-      setIssueTypeError('Failed to load issue types. Please try again.')
-    } finally {
-      setLoadingIssueTypes(false)
-    }
-  }, [])
+  const fetchIssueTypes = useCallback(
+    async (projectId: string) => {
+      setLoadingIssueTypes(true)
+      setIssueTypeError(null)
+      try {
+        const result = await fetchJiraIssueTypesFn({ data: { projectId } })
+        setIssueTypes(result.filter((t: JiraIssueType) => !t.subtask))
+      } catch {
+        setIssueTypeError(intl.formatMessage(PROVIDER_WORDS.issueTypesFailed))
+      } finally {
+        setLoadingIssueTypes(false)
+      }
+    },
+    [intl]
+  )
 
   useEffect(() => {
     fetchProjects()
@@ -164,9 +186,11 @@ export function JiraConfig({
       <div className="flex items-center justify-between">
         <div>
           <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            Integration enabled
+            {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
           </Label>
-          <p className="text-xs text-muted-foreground">Turn off to pause all Jira issue syncing</p>
+          <p className="text-xs text-muted-foreground">
+            {intl.formatMessage(PROVIDER_WORDS.pauseIssueSyncing, { name: 'Jira' })}
+          </p>
         </div>
         <Switch
           id="enabled-toggle"
@@ -178,7 +202,7 @@ export function JiraConfig({
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label htmlFor="project-select">Project</Label>
+          <Label htmlFor="project-select">{intl.formatMessage(PROVIDER_WORDS.project)}</Label>
           <Button
             variant="ghost"
             size="sm"
@@ -187,7 +211,7 @@ export function JiraConfig({
             className="h-8 gap-1.5 text-xs"
           >
             <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingProjects ? 'animate-spin' : ''}`} />
-            Refresh
+            {intl.formatMessage(PROVIDER_WORDS.refresh)}
           </Button>
         </div>
         {projectError ? (
@@ -202,10 +226,10 @@ export function JiraConfig({
               {loadingProjects ? (
                 <div className="flex items-center gap-2">
                   <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>Loading projects...</span>
+                  <span>{intl.formatMessage(PROVIDER_WORDS.loadingProjects)}</span>
                 </div>
               ) : (
-                <SelectValue placeholder="Select a project" />
+                <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectProject)} />
               )}
             </SelectTrigger>
             <SelectContent>
@@ -222,13 +246,11 @@ export function JiraConfig({
             </SelectContent>
           </Select>
         )}
-        <p className="text-xs text-muted-foreground">
-          New feedback issues will be created in this project.
-        </p>
+        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="issue-type-select">Issue type</Label>
+        <Label htmlFor="issue-type-select">{intl.formatMessage(PROVIDER_WORDS.issueType)}</Label>
         {issueTypeError ? (
           <p className="text-sm text-destructive">{issueTypeError}</p>
         ) : (
@@ -241,11 +263,15 @@ export function JiraConfig({
               {loadingIssueTypes ? (
                 <div className="flex items-center gap-2">
                   <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>Loading issue types...</span>
+                  <span>{intl.formatMessage(PROVIDER_WORDS.loadingIssueTypes)}</span>
                 </div>
               ) : (
                 <SelectValue
-                  placeholder={selectedProject ? 'Select an issue type' : 'Select a project first'}
+                  placeholder={
+                    selectedProject
+                      ? intl.formatMessage(PROVIDER_WORDS.selectIssueType)
+                      : intl.formatMessage(PROVIDER_WORDS.selectProjectFirst)
+                  }
                 />
               )}
             </SelectTrigger>
@@ -258,14 +284,14 @@ export function JiraConfig({
             </SelectContent>
           </Select>
         )}
-        <p className="text-xs text-muted-foreground">
-          The issue type used when creating new issues from feedback.
-        </p>
+        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.issueTypeHint)}</p>
       </div>
 
       <div className="space-y-3">
-        <Label className="text-base font-medium">Events</Label>
-        <p className="text-xs text-muted-foreground">Choose which events trigger issue creation</p>
+        <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
+        <p className="text-xs text-muted-foreground">
+          {intl.formatMessage(PROVIDER_WORDS.chooseIssueEvents)}
+        </p>
         <div className="space-y-3 pt-2">
           {EVENT_CONFIG.map((event) => (
             <div
@@ -273,8 +299,10 @@ export function JiraConfig({
               className="flex items-center justify-between rounded-lg border border-border/50 p-3"
             >
               <div>
-                <div className="font-medium text-sm">{event.label}</div>
-                <div className="text-xs text-muted-foreground">{event.description}</div>
+                <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
+                <div className="text-xs text-muted-foreground">
+                  {intl.formatMessage(event.description)}
+                </div>
               </div>
               <Switch
                 checked={eventSettings[event.id] ?? false}
@@ -289,13 +317,13 @@ export function JiraConfig({
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
-          <span>Saving...</span>
+          <span>{intl.formatMessage(PROVIDER_WORDS.saving)}</span>
         </div>
       )}
 
       {updateMutation.isError && (
         <div className="text-sm text-destructive">
-          {updateMutation.error?.message || 'Failed to save changes'}
+          {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
 

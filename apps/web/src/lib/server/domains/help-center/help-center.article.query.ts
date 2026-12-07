@@ -29,6 +29,7 @@ import {
   helpCenterVisibilityConditions,
   publicCategoryExistsCondition,
   RANKED_SEARCH_POOL,
+  articleTextFilter,
 } from './help-center-search.service'
 import { AUTHOR_IS_API_KEY, withPublicArticleAuthors } from './help-center.article-authors'
 import {
@@ -148,9 +149,7 @@ export async function listArticles(
   if (languages) conditions.push(await languageFilter(languages))
 
   if (search?.trim()) {
-    conditions.push(
-      sql`${helpCenterArticles.searchVector} @@ websearch_to_tsquery('english', ${search.trim()})`
-    )
+    conditions.push(articleTextFilter(search.trim()))
   }
 
   if (cursor) {

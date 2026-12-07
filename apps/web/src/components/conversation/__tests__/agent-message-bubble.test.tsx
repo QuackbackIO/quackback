@@ -10,6 +10,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { AgentMessageBubble, VisitorMessageBubble } from '../message-bubble'
+import de from '@/locales/de.json'
 import { canDeleteAgentMessage, canEditAgentMessage } from '../message-edit'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import type { AgentConversationMessageDTO } from '@/lib/shared/conversation/types'
@@ -52,6 +53,18 @@ describe('AgentMessageBubble — edited mark', () => {
     )
     expect(screen.getByText('(edited)')).toBeInTheDocument()
     expect(screen.getByTitle(/^Edited /)).toBeInTheDocument()
+  })
+
+  it("words the mark in the teammate's language", () => {
+    render(
+      <IntlProvider locale="de" messages={de as Record<string, string>}>
+        <AgentMessageBubble
+          message={baseMessage({ senderType: 'agent', editedAt: '2026-07-01T01:00:00.000Z' })}
+        />
+      </IntlProvider>
+    )
+    expect(screen.getByText('(bearbeitet)')).toBeInTheDocument()
+    expect(screen.queryByText('(edited)')).not.toBeInTheDocument()
   })
 
   it('omits the note on a message that was never edited', () => {
@@ -249,6 +262,40 @@ describe('AgentMessageBubble — inbox translation (P2-D.1)', () => {
     )
     expect(screen.getByText('Bonjour, comment puis-je aider?')).toBeInTheDocument()
     expect(screen.getByText('Translated to French · Show original')).toBeInTheDocument()
+  })
+})
+
+describe('AgentMessageBubble — a workflow message sent translated', () => {
+  const sent = baseMessage({
+    senderType: 'agent',
+    isAssistant: true,
+    content: 'Comment pouvons-nous aider ?',
+    contentJson: {
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Comment pouvons-nous aider ?' }] },
+      ],
+    },
+  })
+  const display = (showingOriginal: boolean) => ({
+    label: 'Translated to French',
+    translatedContent: sent.content,
+    originalContent: 'How can we help?',
+    showingOriginal,
+    onToggleOriginal: () => {},
+  })
+
+  it('shows its rich body as sent, with the toggle', () => {
+    render(<AgentMessageBubble message={sent} translation={display(false)} />)
+    expect(screen.getByText('Comment pouvons-nous aider ?')).toBeInTheDocument()
+    expect(screen.getByText('Translated to French · Show original')).toBeInTheDocument()
+  })
+
+  it('shows the original in place of the rich body once toggled', () => {
+    render(<AgentMessageBubble message={sent} translation={display(true)} />)
+    expect(screen.getByText('How can we help?')).toBeInTheDocument()
+    expect(screen.queryByText('Comment pouvons-nous aider ?')).not.toBeInTheDocument()
+    expect(screen.getByText('Show translation')).toBeInTheDocument()
   })
 })
 

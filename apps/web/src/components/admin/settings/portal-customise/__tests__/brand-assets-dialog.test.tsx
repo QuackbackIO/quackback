@@ -4,7 +4,8 @@
  * left out, and the one button is the confirmation. Nothing is ticked for
  * the person; Cancel publishes nothing.
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 
@@ -35,7 +36,7 @@ function show() {
     assetCheck: { brand, assets: ['logo', 'icon', 'font'], parkCss: false },
     dismissAssetCheck,
   } as unknown as Editor
-  render(<PortalEditorDialogs editor={editor} onPublishAssets={onPublishAssets} />)
+  renderInEnglish(<PortalEditorDialogs editor={editor} onPublishAssets={onPublishAssets} />)
   return { dismissAssetCheck, onPublishAssets }
 }
 

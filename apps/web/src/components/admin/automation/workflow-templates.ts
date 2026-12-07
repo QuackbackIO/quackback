@@ -7,6 +7,7 @@
  * that looks live. See `assertTemplateRefsAreSentinels`.
  */
 import type { ComponentType, SVGProps } from 'react'
+import type { MessageDescriptor } from 'react-intl'
 import {
   ArrowsRightLeftIcon,
   ChatBubbleLeftRightIcon,
@@ -24,7 +25,7 @@ import {
   graphToTree,
   isNeedsSetupRef,
   NEEDS_SETUP_PREFIX,
-  triggerLabel,
+  TRIGGER_MESSAGES,
   type BlockBody,
   type GraphAction,
   type GraphCondition,
@@ -37,18 +38,19 @@ export type WorkflowTemplateCategory =
 
 export const WORKFLOW_TEMPLATE_CATEGORIES: {
   key: WorkflowTemplateCategory
-  label: string
-  labelId: string
+  label: MessageDescriptor
 }[] = [
-  { key: 'popular', label: 'Popular', labelId: 'automation.templates.cat.popular' },
+  { key: 'popular', label: { id: 'automation.templates.cat.popular', defaultMessage: 'Popular' } },
   {
     key: 'customer_facing',
-    label: 'Customer facing',
-    labelId: 'automation.templates.cat.customerFacing',
+    label: { id: 'automation.templates.cat.customerFacing', defaultMessage: 'Customer facing' },
   },
-  { key: 'routing', label: 'Routing', labelId: 'automation.templates.cat.routing' },
-  { key: 'sla', label: 'SLA & priority', labelId: 'automation.templates.cat.sla' },
-  { key: 'housekeeping', label: 'Housekeeping', labelId: 'automation.templates.cat.housekeeping' },
+  { key: 'routing', label: { id: 'automation.templates.cat.routing', defaultMessage: 'Routing' } },
+  { key: 'sla', label: { id: 'automation.templates.cat.sla', defaultMessage: 'SLA & priority' } },
+  {
+    key: 'housekeeping',
+    label: { id: 'automation.templates.cat.housekeeping', defaultMessage: 'Housekeeping' },
+  },
 ]
 
 export interface WorkflowTemplatePayload {
@@ -61,9 +63,9 @@ export interface WorkflowTemplatePayload {
 
 export interface WorkflowTemplate {
   id: string
-  title: string
+  title: MessageDescriptor
   /** One-line benefit under the title. */
-  benefit: string
+  benefit: MessageDescriptor
   categories: WorkflowTemplateCategory[]
   icon: ComponentType<SVGProps<SVGSVGElement>>
   payload: WorkflowTemplatePayload
@@ -88,8 +90,14 @@ function unsetAttr(key: string): GraphCondition {
 export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   {
     id: 'front-door-triage-bot',
-    title: 'Front-door triage bot',
-    benefit: 'Greets, triages, and routes. No teammate needed up front.',
+    title: {
+      id: 'admin.automation.templates.frontDoorTriageBot.title',
+      defaultMessage: 'Front-door triage bot',
+    },
+    benefit: {
+      id: 'admin.automation.templates.frontDoorTriageBot.benefit',
+      defaultMessage: 'Greets, triages, and routes. No teammate needed up front.',
+    },
     categories: ['popular', 'customer_facing'],
     icon: ChatBubbleLeftRightIcon,
     payload: {
@@ -230,8 +238,14 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     id: 'route-by-issue-type',
-    title: 'Route by issue type',
-    benefit: 'Quackback AI classifies, the workflow routes. The modern pattern.',
+    title: {
+      id: 'admin.automation.templates.routeByIssueType.title',
+      defaultMessage: 'Route by issue type',
+    },
+    benefit: {
+      id: 'admin.automation.templates.routeByIssueType.benefit',
+      defaultMessage: 'Quackback AI classifies, the workflow routes. The modern pattern.',
+    },
     categories: ['popular', 'routing'],
     icon: FunnelIcon,
     payload: {
@@ -283,8 +297,14 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     id: 'after-hours-front-door',
-    title: 'After-hours front door',
-    benefit: 'Set honest expectations and capture a way to reply when the team is away.',
+    title: {
+      id: 'admin.automation.templates.afterHoursFrontDoor.title',
+      defaultMessage: 'After-hours front door',
+    },
+    benefit: {
+      id: 'admin.automation.templates.afterHoursFrontDoor.benefit',
+      defaultMessage: 'Set honest expectations and capture a way to reply when the team is away.',
+    },
     categories: ['popular', 'customer_facing'],
     icon: ClockIcon,
     payload: {
@@ -334,8 +354,14 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     id: 'rescue-approaching-breaches',
-    title: 'Rescue approaching breaches',
-    benefit: 'Bump priority and pull in the escalation team before an SLA slips.',
+    title: {
+      id: 'admin.automation.templates.rescueApproachingBreaches.title',
+      defaultMessage: 'Rescue approaching breaches',
+    },
+    benefit: {
+      id: 'admin.automation.templates.rescueApproachingBreaches.benefit',
+      defaultMessage: 'Bump priority and pull in the escalation team before an SLA slips.',
+    },
     categories: ['popular', 'sla'],
     icon: ShieldCheckIcon,
     payload: {
@@ -366,9 +392,15 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     id: 'handoff-triage',
-    title: 'Handoff triage',
-    benefit:
-      'When the AI agent hands off: frustrated customers jump the queue, platform errors page the right team.',
+    title: {
+      id: 'admin.automation.templates.handoffTriage.title',
+      defaultMessage: 'Handoff triage',
+    },
+    benefit: {
+      id: 'admin.automation.templates.handoffTriage.benefit',
+      defaultMessage:
+        'When the AI agent hands off: frustrated customers jump the queue, platform errors page the right team.',
+    },
     categories: ['popular'],
     icon: FaceFrownIcon,
     payload: {
@@ -423,8 +455,14 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     id: 'ai-first-support',
-    title: 'AI-first support with honest escalation',
-    benefit: 'Let the AI agent try first, CSAT-checked and honestly escalated.',
+    title: {
+      id: 'admin.automation.templates.aiFirstSupport.title',
+      defaultMessage: 'AI-first support with honest escalation',
+    },
+    benefit: {
+      id: 'admin.automation.templates.aiFirstSupport.benefit',
+      defaultMessage: 'Let the AI agent try first, CSAT-checked and honestly escalated.',
+    },
     categories: ['customer_facing'],
     icon: SparklesIcon,
     payload: {
@@ -539,8 +577,15 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     id: 'vip-concierge-lane',
-    title: 'VIP concierge lane',
-    benefit: 'Fast-track your best accounts. Adjust the audience to your real plan attribute.',
+    title: {
+      id: 'admin.automation.templates.vipConciergeLane.title',
+      defaultMessage: 'VIP concierge lane',
+    },
+    benefit: {
+      id: 'admin.automation.templates.vipConciergeLane.benefit',
+      defaultMessage:
+        'Fast-track your best accounts. Adjust the audience to your real plan attribute.',
+    },
     categories: ['customer_facing', 'routing'],
     icon: StarIcon,
     payload: {
@@ -588,8 +633,14 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     id: 'route-by-keywords',
-    title: 'Route by keywords',
-    benefit: 'The no-AI fallback: branch on words in the first message.',
+    title: {
+      id: 'admin.automation.templates.routeByKeywords.title',
+      defaultMessage: 'Route by keywords',
+    },
+    benefit: {
+      id: 'admin.automation.templates.routeByKeywords.benefit',
+      defaultMessage: 'The no-AI fallback: branch on words in the first message.',
+    },
     categories: ['routing'],
     icon: ArrowsRightLeftIcon,
     payload: {
@@ -631,9 +682,15 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     id: 'prioritize-by-ai-urgency',
-    title: 'Prioritize by AI urgency',
-    benefit:
-      'React when Quackback AI marks a conversation urgent, the signal that exists at intake.',
+    title: {
+      id: 'admin.automation.templates.prioritizeByAiUrgency.title',
+      defaultMessage: 'Prioritize by AI urgency',
+    },
+    benefit: {
+      id: 'admin.automation.templates.prioritizeByAiUrgency.benefit',
+      defaultMessage:
+        'React when Quackback AI marks a conversation urgent, the signal that exists at intake.',
+    },
     categories: ['sla'],
     icon: SparklesIcon,
     payload: {
@@ -669,8 +726,14 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     id: 'auto-close-idle',
-    title: 'Auto-close idle conversations',
-    benefit: 'Nudge after the customer goes quiet, then close if silence continues.',
+    title: {
+      id: 'admin.automation.templates.autoCloseIdle.title',
+      defaultMessage: 'Auto-close idle conversations',
+    },
+    benefit: {
+      id: 'admin.automation.templates.autoCloseIdle.benefit',
+      defaultMessage: 'Nudge after the customer goes quiet, then close if silence continues.',
+    },
     categories: ['housekeeping'],
     icon: XCircleIcon,
     payload: {
@@ -699,8 +762,14 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     id: 'post-resolution-follow-up',
-    title: 'Post-resolution follow-up',
-    benefit: 'A quiet CSAT check once a conversation closes.',
+    title: {
+      id: 'admin.automation.templates.postResolutionFollowUp.title',
+      defaultMessage: 'Post-resolution follow-up',
+    },
+    benefit: {
+      id: 'admin.automation.templates.postResolutionFollowUp.benefit',
+      defaultMessage: 'A quiet CSAT check once a conversation closes.',
+    },
     categories: ['housekeeping'],
     icon: ClockIcon,
     payload: {
@@ -733,8 +802,14 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     id: 'close-the-loop-ticket',
-    title: 'Close the loop when a ticket ships',
-    benefit: 'Tell the customer when the bug they reported is done.',
+    title: {
+      id: 'admin.automation.templates.closeTheLoopTicket.title',
+      defaultMessage: 'Close the loop when a ticket ships',
+    },
+    benefit: {
+      id: 'admin.automation.templates.closeTheLoopTicket.benefit',
+      defaultMessage: 'Tell the customer when the bug they reported is done.',
+    },
     categories: ['housekeeping'],
     icon: TicketIcon,
     payload: {
@@ -802,8 +877,42 @@ export type TemplateChipKind = 'trigger' | 'class' | 'prereq' | 'setup' | 'note'
 
 export interface TemplateGalleryChip {
   kind: TemplateChipKind
-  label: string
+  label: MessageDescriptor
+  values?: Record<string, number>
 }
+
+/** The gallery chips' words. */
+export const TEMPLATE_CHIP_MESSAGES = {
+  customerFacing: {
+    id: 'admin.automation.templates.chip.customerFacing',
+    defaultMessage: 'Customer facing',
+  },
+  background: { id: 'admin.automation.templates.chip.background', defaultMessage: 'Background' },
+  needsAgent: {
+    id: 'admin.automation.templates.chip.needsAgent',
+    defaultMessage: 'Needs AI agent on',
+  },
+  officeHours: {
+    id: 'admin.automation.templates.chip.officeHours',
+    defaultMessage: 'Uses office hours',
+  },
+  options: {
+    id: 'admin.automation.templates.chip.options',
+    defaultMessage: '{count, plural, one {# option to pick} other {# options to pick}}',
+  },
+  teams: {
+    id: 'admin.automation.templates.chip.teams',
+    defaultMessage: '{count, plural, one {# team to pick} other {# teams to pick}}',
+  },
+  policies: {
+    id: 'admin.automation.templates.chip.policies',
+    defaultMessage: '{count, plural, one {# policy to pick} other {# policies to pick}}',
+  },
+  tags: {
+    id: 'admin.automation.templates.chip.tags',
+    defaultMessage: '{count, plural, one {# tag to pick} other {# tags to pick}}',
+  },
+} satisfies Record<string, MessageDescriptor>
 
 export function templateNeedsQuinn(template: WorkflowTemplate): boolean {
   return template.payload.graph.nodes.some((n) => n.type === 'let_assistant_answer')
@@ -832,19 +941,19 @@ export function templateGalleryChips(
   ctx: { quinnOn: boolean }
 ): TemplateGalleryChip[] {
   const chips: TemplateGalleryChip[] = [
-    { kind: 'trigger', label: triggerLabel(template.payload.triggerType) },
+    { kind: 'trigger', label: TRIGGER_MESSAGES[template.payload.triggerType] },
   ]
   if (template.payload.class === 'customer_facing') {
-    chips.push({ kind: 'class', label: 'Customer facing' })
+    chips.push({ kind: 'class', label: TEMPLATE_CHIP_MESSAGES.customerFacing })
   } else {
-    chips.push({ kind: 'class', label: 'Background' })
+    chips.push({ kind: 'class', label: TEMPLATE_CHIP_MESSAGES.background })
   }
 
   if (templateNeedsQuinn(template) && !ctx.quinnOn) {
-    chips.push({ kind: 'prereq', label: 'Needs AI agent on' })
+    chips.push({ kind: 'prereq', label: TEMPLATE_CHIP_MESSAGES.needsAgent })
   }
   if (templateUsesOfficeHours(template)) {
-    chips.push({ kind: 'note', label: 'Uses office hours' })
+    chips.push({ kind: 'note', label: TEMPLATE_CHIP_MESSAGES.officeHours })
   }
 
   const tree = graphToTree(template.payload.graph)
@@ -854,31 +963,23 @@ export function templateGalleryChips(
       }).branchOptions
     : 0
   if (options > 0) {
-    chips.push({
-      kind: 'setup',
-      label: options === 1 ? '1 option to pick' : `${options} options to pick`,
-    })
+    chips.push({ kind: 'setup', label: TEMPLATE_CHIP_MESSAGES.options, values: { count: options } })
   }
   const teams = countActionType(template, 'assign_team')
   if (teams > 0) {
-    chips.push({
-      kind: 'setup',
-      label: teams === 1 ? '1 team to pick' : `${teams} teams to pick`,
-    })
+    chips.push({ kind: 'setup', label: TEMPLATE_CHIP_MESSAGES.teams, values: { count: teams } })
   }
   const policies = countActionType(template, 'apply_sla')
   if (policies > 0) {
     chips.push({
       kind: 'setup',
-      label: policies === 1 ? '1 policy to pick' : `${policies} policies to pick`,
+      label: TEMPLATE_CHIP_MESSAGES.policies,
+      values: { count: policies },
     })
   }
   const tags = countActionType(template, 'add_tag')
   if (tags > 0) {
-    chips.push({
-      kind: 'setup',
-      label: tags === 1 ? '1 tag to pick' : `${tags} tags to pick`,
-    })
+    chips.push({ kind: 'setup', label: TEMPLATE_CHIP_MESSAGES.tags, values: { count: tags } })
   }
   return chips
 }

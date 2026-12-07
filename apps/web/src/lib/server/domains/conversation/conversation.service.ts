@@ -78,6 +78,7 @@ import {
   type AgentConversationMessageDTO,
   type ConversationMessageDTO,
   type ConversationAuthorDTO,
+  asAgentMessage,
 } from '@/lib/shared/conversation/types'
 import {
   applyVisitorReopenStatus,
@@ -142,6 +143,7 @@ import { syncConversationMessageMentions } from './sync-conversation-mentions'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import { CSAT_WORDS } from '@/lib/shared/csat-words'
+import { normalizeLocale } from '@/lib/shared/i18n'
 import type {
   ConversationAuthorInput,
   SendVisitorMessageInput,
@@ -461,6 +463,8 @@ export async function sendVisitorMessage(
           channel: 'messenger',
           status: fixedSpamSignal ? 'closed' : 'open',
           subject: preview(singleLineSubject(content) || fallbackLabel, attachments),
+          // In the insert, so a workflow the creation fires already sees it.
+          visitorLocale: input.visitorLocale ? normalizeLocale(input.visitorLocale) : null,
           ...(testOwner ? { assignedAgentPrincipalId: testOwner } : {}),
           // The Spam-view shape autoFileConversationAsSpam writes, in the
           // insert so the thread is never open.
@@ -1113,6 +1117,17 @@ export async function sendAgentMessage(
       // is just the still-current value, so the team side of the event
       // reports no change.
       txResult.conversation.assignedTeamId ?? null
+    )
+  }
+
+  // A teammate's own reply to their test customer finishes the launch plan's
+  // support try-out. Never the AI agent, an API key or a shared card.
+  if (actor.principalType === 'user' && !opts?.card) {
+    void import('@/lib/server/domains/onboarding/try-it').then((m) =>
+      m.markTriedForTestConversation(
+        txResult.conversation.visitorPrincipalId as PrincipalId | null,
+        'supportReplied'
+      )
     )
   }
 
@@ -2591,6 +2606,9 @@ interface AppendAssistantReplyOpts {
   /** The assistant closed this conversation earlier in the same turn
    *  (end_conversation): its closing words leave it closed. */
   closedThisTurn?: boolean
+  /** The AI agent's own answer in a turn, not a workflow's message: one to a
+   *  test customer finishes the launch plan's AI step. */
+  answer?: boolean
 }
 
 /**
@@ -2680,6 +2698,14 @@ export async function appendAssistantReply(
     return { conversation: updated, message }
   })
   if (!txResult) return null
+  if (opts.answer) {
+    void import('@/lib/server/domains/onboarding/try-it').then((m) =>
+      m.markTriedForTestConversation(
+        txResult.conversation.visitorPrincipalId as PrincipalId | null,
+        'agentAnswered'
+      )
+    )
+  }
 
   const authored = await resolveAuthorAudiences(author)
   const messageDTO = toMessageDTO(txResult.message, authored.supportAuthor, author.principalId)
@@ -2694,6 +2720,21 @@ export async function appendAssistantReply(
     { conversationUpdated: true },
     conversationScopeOf(txResult.conversation)
   )
+  // A translated workflow message carries the original it was translated
+  // from. Like a teammate's translated reply, an open inbox thread gets it on
+  // an inbox-only message_updated event, so "Show original" appears live and
+  // the visitor's channel never sees it.
+  const translatedFrom = txResult.message.metadata?.translatedFrom
+  if (translatedFrom) {
+    publishAgentConversationEvent(
+      {
+        kind: 'message_updated',
+        conversationId: txResult.conversation.id,
+        message: { ...asAgentMessage(messageDTO), translatedFrom },
+      },
+      conversationScopeOf(txResult.conversation)
+    )
+  }
   // isFirstMessage only matters for a VISITOR message — this is Quinn's own
   // reply, so false.
   void emitMessageCreated(

@@ -58,7 +58,7 @@ export function InviteTeamSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-[480px]">
-        <header className="border-b px-5 py-4 pr-12">
+        <header className="border-b px-5 py-4 pe-12">
           <SheetTitle>
             <FormattedMessage id="onboarding.live.invite.title" defaultMessage="Invite your team" />
           </SheetTitle>

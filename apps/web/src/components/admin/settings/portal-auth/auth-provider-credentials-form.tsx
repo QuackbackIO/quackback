@@ -1,5 +1,6 @@
 'use client'
 
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useMemo, useState } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { ClipboardDocumentIcon, CheckIcon } from '@heroicons/react/24/outline'
@@ -8,6 +9,8 @@ import {
   useSaveAuthProviderCredentials,
   useDeleteAuthProviderCredentials,
 } from '@/lib/client/mutations'
+import { errorText } from '@/lib/client/error-text'
+import { wordedField } from '@/components/admin/settings/portal-auth/credential-field-words'
 import { useCopyToClipboard } from '@/lib/client/hooks/use-copy-to-clipboard'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { Button } from '@/components/ui/button'
@@ -39,6 +42,7 @@ interface AuthProviderCredentialsFormProps {
 const ADVANCED_FIELD_KEYS = new Set(['authorizationUrl', 'tokenUrl', 'scopes'])
 
 function CopyableField({ label, value }: { label: string; value: string }) {
+  const intl = useIntl()
   const { copied, copy } = useCopyToClipboard()
 
   const handleCopy = async () => {
@@ -56,7 +60,10 @@ function CopyableField({ label, value }: { label: string; value: string }) {
           type="button"
           onClick={handleCopy}
           className="flex-shrink-0 rounded-md p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-          title="Copy to clipboard"
+          title={intl.formatMessage({
+            id: 'admin.settings.workspace.authProviderCredentialsForm.copyToClipboard',
+            defaultMessage: 'Copy to clipboard',
+          })}
         >
           {copied ? (
             <CheckIcon className="h-3.5 w-3.5 text-success" />
@@ -73,9 +80,14 @@ export function AuthProviderCredentialsForm({
   credentialType,
   providerId,
   providerName,
-  fields,
+  fields: sentFields,
   onSaved,
 }: AuthProviderCredentialsFormProps) {
+  const intl = useIntl()
+  const fields = useMemo(
+    () => sentFields.map((field) => wordedField(intl, field)),
+    [intl, sentFields]
+  )
   const credentialsQuery = useSuspenseQuery(adminQueries.authProviderCredentials(credentialType))
   const isConfigured = credentialsQuery.data.configured
   const maskedFields = credentialsQuery.data.fields
@@ -154,10 +166,26 @@ export function AuthProviderCredentialsForm({
   const guidanceSection = (
     <div className="rounded-lg border border-border/50 bg-muted/20 p-3 space-y-2">
       <p className="text-xs font-medium text-muted-foreground">
-        Use these values when creating your {providerName} OAuth app:
+        <FormattedMessage
+          id="admin.settings.workspace.authProviderCredentialsForm.useTheseValues"
+          defaultMessage={'Use these values when creating your {provider} OAuth app:'}
+          values={{ provider: providerName }}
+        />
       </p>
-      <CopyableField label="Redirect / Callback URI" value={redirectUri} />
-      <CopyableField label="Homepage URL" value={baseUrl} />
+      <CopyableField
+        label={intl.formatMessage({
+          id: 'admin.settings.workspace.authProviderCredentialsForm.redirectCallbackUri',
+          defaultMessage: 'Redirect / Callback URI',
+        })}
+        value={redirectUri}
+      />
+      <CopyableField
+        label={intl.formatMessage({
+          id: 'admin.settings.workspace.authProviderCredentialsForm.homepageUrl',
+          defaultMessage: 'Homepage URL',
+        })}
+        value={baseUrl}
+      />
     </div>
   )
 
@@ -171,14 +199,21 @@ export function AuthProviderCredentialsForm({
             <div key={field.key}>
               <Label className="text-sm font-medium text-muted-foreground">{field.label}</Label>
               <div className="mt-1 rounded-md border border-border/50 bg-muted/30 px-3 py-2 text-sm font-mono text-muted-foreground">
-                {maskedFields?.[field.key] ?? 'Not set'}
+                {maskedFields?.[field.key] ??
+                  intl.formatMessage({
+                    id: 'admin.settings.workspace.authProviderCredentialsForm.notSet',
+                    defaultMessage: 'Not set',
+                  })}
               </div>
             </div>
           ))}
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={handleStartEdit}>
-            Update
+            <FormattedMessage
+              id="admin.settings.workspace.authProviderCredentialsForm.update"
+              defaultMessage="Update"
+            />
           </Button>
           <Button
             variant="outline"
@@ -187,16 +222,37 @@ export function AuthProviderCredentialsForm({
             disabled={deleteMutation.isPending}
             className="text-destructive hover:text-destructive"
           >
-            {deleteMutation.isPending ? 'Removing…' : 'Remove'}
+            {deleteMutation.isPending
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.authProviderCredentialsForm.removing',
+                  defaultMessage: 'Removing…',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.workspace.authProviderCredentialsForm.remove',
+                  defaultMessage: 'Remove',
+                })}
           </Button>
         </div>
         <ConfirmDialog
           open={confirmRemove}
           onOpenChange={setConfirmRemove}
           variant="destructive"
-          title={`Remove ${providerName} credentials?`}
-          description="This provider stops working for sign-in until you add credentials again."
-          confirmLabel="Remove credentials"
+          title={intl.formatMessage(
+            {
+              id: 'admin.settings.workspace.authProviderCredentialsForm.removeTitle',
+              defaultMessage: 'Remove {provider} credentials?',
+            },
+            { provider: providerName }
+          )}
+          description={intl.formatMessage({
+            id: 'admin.settings.workspace.authProviderCredentialsForm.thisProviderStopsWorking',
+            defaultMessage:
+              'This provider stops working for sign-in until you add credentials again.',
+          })}
+          confirmLabel={intl.formatMessage({
+            id: 'admin.settings.workspace.authProviderCredentialsForm.removeCredentials',
+            defaultMessage: 'Remove credentials',
+          })}
           onConfirm={handleDelete}
         />
       </div>
@@ -225,7 +281,12 @@ export function AuthProviderCredentialsForm({
             }}
           >
             <SelectTrigger size="sm" className="w-48">
-              <SelectValue placeholder="Pick a preset…" />
+              <SelectValue
+                placeholder={intl.formatMessage({
+                  id: 'admin.settings.workspace.authProviderCredentialsForm.pickAPreset',
+                  defaultMessage: 'Pick a preset…',
+                })}
+              />
             </SelectTrigger>
             <SelectContent>
               {OIDC_PRESETS.map((p) => (
@@ -244,7 +305,11 @@ export function AuthProviderCredentialsForm({
           />
           {detected && (
             <p className="text-xs text-muted-foreground">
-              Detected: <span className="font-medium text-foreground">{detected.label}</span>
+              <FormattedMessage
+                id="admin.settings.workspace.authProviderCredentialsForm.detected"
+                defaultMessage="Detected:"
+              />{' '}
+              <span className="font-medium text-foreground">{detected.label}</span>
             </p>
           )}
           {!detected && field.helpText && (
@@ -284,24 +349,46 @@ export function AuthProviderCredentialsForm({
           className="rounded-md border border-border/40 bg-muted/10"
         >
           <summary className="cursor-pointer select-none px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground">
-            Advanced: manual endpoints &amp; scopes
+            <FormattedMessage
+              id="admin.settings.workspace.authProviderCredentialsForm.advanced"
+              defaultMessage="Advanced: manual endpoints & scopes"
+            />
           </summary>
           <div className="space-y-3 px-3 pt-1 pb-3">{advancedFields.map(renderField)}</div>
         </details>
       )}
       <div className="flex gap-2">
         <Button size="sm" onClick={handleSave} disabled={!requiredFilled || saveMutation.isPending}>
-          {saveMutation.isPending ? 'Saving…' : 'Save'}
+          {saveMutation.isPending
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.authProviderCredentialsForm.saving',
+                defaultMessage: 'Saving…',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.authProviderCredentialsForm.save',
+                defaultMessage: 'Save',
+              })}
         </Button>
         {isEditing && (
           <Button variant="outline" size="sm" onClick={handleCancel}>
-            Cancel
+            <FormattedMessage
+              id="admin.settings.workspace.authProviderCredentialsForm.cancel"
+              defaultMessage="Cancel"
+            />
           </Button>
         )}
       </div>
       {saveMutation.isError && (
         <p className="text-sm text-destructive">
-          {saveMutation.error?.message ?? 'Failed to save credentials'}
+          {saveMutation.error
+            ? errorText(
+                saveMutation.error,
+                intl.formatMessage({
+                  id: 'admin.settings.workspace.authProviderCredentialsForm.saveFailed',
+                  defaultMessage: 'Failed to save credentials',
+                })
+              )
+            : null}
         </p>
       )}
     </div>

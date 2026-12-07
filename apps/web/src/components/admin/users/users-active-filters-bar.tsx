@@ -1,3 +1,4 @@
+import { useIntl, FormattedMessage, type IntlShape, type MessageDescriptor } from 'react-intl'
 import { useMemo, useState } from 'react'
 import {
   EnvelopeIcon,
@@ -11,7 +12,12 @@ import {
 } from '@heroicons/react/24/solid'
 import { cn } from '@/lib/shared/utils'
 import { formatCalendarDate } from '@/lib/shared/utils/date'
-import { DATE_PRESETS, getDateFromDaysAgo } from '@/components/shared/filter-presets'
+import {
+  DATE_PRESETS,
+  DATE_PRESET_LABELS,
+  getDateFromDaysAgo,
+} from '@/components/shared/filter-presets'
+import { filterOperatorLabel } from './people-filter-words'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { FilterAddButton, FilterChip, type FilterOption } from '@/components/shared/filter-chip'
 import { Input } from '@/components/ui/input'
@@ -48,17 +54,41 @@ type FilterCategory =
 
 interface FilterCategoryDef {
   key: FilterCategory
-  label: string
+  label: MessageDescriptor
   icon: typeof EnvelopeIcon
 }
 
 const FILTER_CATEGORIES: FilterCategoryDef[] = [
-  { key: 'verified', label: 'Email Status', icon: EnvelopeIcon },
-  { key: 'emailDomain', label: 'Email Domain', icon: GlobeAltIcon },
-  { key: 'date', label: 'Date Joined', icon: CalendarIcon },
-  { key: 'postCount', label: 'Post Count', icon: DocumentTextIcon },
-  { key: 'voteCount', label: 'Vote Count', icon: HandThumbUpIcon },
-  { key: 'commentCount', label: 'Comment Count', icon: ChatBubbleLeftIcon },
+  {
+    key: 'verified',
+    label: { id: 'admin.people.filters.emailStatus', defaultMessage: 'Email Status' },
+    icon: EnvelopeIcon,
+  },
+  {
+    key: 'emailDomain',
+    label: { id: 'admin.people.filters.emailDomain', defaultMessage: 'Email Domain' },
+    icon: GlobeAltIcon,
+  },
+  {
+    key: 'date',
+    label: { id: 'admin.people.filters.dateJoined', defaultMessage: 'Date Joined' },
+    icon: CalendarIcon,
+  },
+  {
+    key: 'postCount',
+    label: { id: 'admin.people.filters.postCount', defaultMessage: 'Post Count' },
+    icon: DocumentTextIcon,
+  },
+  {
+    key: 'voteCount',
+    label: { id: 'admin.people.filters.voteCount', defaultMessage: 'Vote Count' },
+    icon: HandThumbUpIcon,
+  },
+  {
+    key: 'commentCount',
+    label: { id: 'admin.people.filters.commentCount', defaultMessage: 'Comment Count' },
+    icon: ChatBubbleLeftIcon,
+  },
 ]
 
 const ACTIVITY_OPERATORS = [
@@ -76,9 +106,9 @@ function parseActivityValue(raw?: string): { op: string; value: string } | null 
   return { op, value: val }
 }
 
-function formatActivityValue(op: string, value: string): string {
+function formatActivityValue(intl: IntlShape, op: string, value: string): string {
   const opLabel = ACTIVITY_OPERATORS.find((o) => o.value === op)?.label ?? op
-  return `${opLabel} ${value}`
+  return `${filterOperatorLabel(intl, opLabel)} ${value}`
 }
 
 function ActivityFilterInput({
@@ -88,6 +118,7 @@ function ActivityFilterInput({
   onApply: (opValue: string) => void
   onClose: () => void
 }) {
+  const intl = useIntl()
   const [op, setOp] = useState('gte')
   const [value, setValue] = useState('')
 
@@ -100,7 +131,7 @@ function ActivityFilterInput({
         <SelectContent>
           {ACTIVITY_OPERATORS.map((o) => (
             <SelectItem key={o.value} value={o.value}>
-              {o.label}
+              {filterOperatorLabel(intl, o.label)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -129,7 +160,7 @@ function ActivityFilterInput({
           }
         }}
       >
-        Apply
+        <FormattedMessage id="admin.people.filters.apply" defaultMessage="Apply" />
       </Button>
     </div>
   )
@@ -172,7 +203,7 @@ function TextFilterInput({
           }
         }}
       >
-        Apply
+        <FormattedMessage id="admin.people.filters.apply" defaultMessage="Apply" />
       </Button>
     </div>
   )
@@ -189,6 +220,7 @@ function CustomAttrFilterInput({
   onApply: (encoded: string) => void
   onClose: () => void
 }) {
+  const intl = useIntl()
   const isNumeric = attrType === 'number' || attrType === 'currency' || attrType === 'date'
   const isBool = attrType === 'boolean'
 
@@ -224,7 +256,7 @@ function CustomAttrFilterInput({
         <SelectContent>
           {operators.map((o) => (
             <SelectItem key={o.value} value={o.value}>
-              {o.label}
+              {filterOperatorLabel(intl, o.label)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -236,15 +268,26 @@ function CustomAttrFilterInput({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="true">True</SelectItem>
-              <SelectItem value="false">False</SelectItem>
+              <SelectItem value="true">
+                <FormattedMessage id="admin.people.filters.true" defaultMessage="True" />
+              </SelectItem>
+              <SelectItem value="false">
+                <FormattedMessage id="admin.people.filters.false" defaultMessage="False" />
+              </SelectItem>
             </SelectContent>
           </Select>
         ) : (
           <Input
             type={isNumeric ? 'number' : 'text'}
             className="h-7 text-xs"
-            placeholder={isNumeric ? '0' : 'value'}
+            placeholder={
+              isNumeric
+                ? '0'
+                : intl.formatMessage({
+                    id: 'admin.people.filters.valuePlaceholder',
+                    defaultMessage: 'value',
+                  })
+            }
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => {
@@ -258,7 +301,7 @@ function CustomAttrFilterInput({
         disabled={!isPresenceOp && !value.trim()}
         onClick={handleApply}
       >
-        Apply
+        <FormattedMessage id="admin.people.filters.apply" defaultMessage="Apply" />
       </Button>
     </div>
   )
@@ -272,6 +315,7 @@ export function UsersFilterButton({
   onFiltersChange: (updates: Partial<UsersFilters>) => void
   filters: UsersFilters
 }) {
+  const intl = useIntl()
   const [open, setOpen] = useState(false)
   const [activeCategory, setActiveCategory] = useState<FilterCategory | null>(null)
   const [activeCustomAttr, setActiveCustomAttr] = useState<{
@@ -346,7 +390,7 @@ export function UsersFilterButton({
               onClick={() => setActiveCustomAttr(null)}
               className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[13px] text-muted-foreground hover:text-foreground border-b border-border/50"
             >
-              <ChevronRightIcon className="h-2.5 w-2.5 rotate-180" />
+              <ChevronRightIcon className="rtl:-scale-x-100 h-2.5 w-2.5 rotate-180" />
               {activeCustomAttr.label}
             </button>
             <CustomAttrFilterInput
@@ -373,15 +417,15 @@ export function UsersFilterButton({
                   }}
                   className={cn(
                     'w-full flex items-center justify-between gap-2 px-2.5 py-1.5',
-                    'text-[13px] text-left',
+                    'text-[13px] text-start',
                     'hover:bg-muted/50 transition-colors'
                   )}
                 >
                   <span className="flex items-center gap-2">
                     <Icon className="size-4 text-muted-foreground" />
-                    {category.label}
+                    {intl.formatMessage(category.label)}
                   </span>
-                  <ChevronRightIcon className="h-3 w-3 text-muted-foreground" />
+                  <ChevronRightIcon className="rtl:-scale-x-100 h-3 w-3 text-muted-foreground" />
                 </button>
               )
             })}
@@ -389,7 +433,10 @@ export function UsersFilterButton({
               <>
                 <div className="border-b border-border/30 my-1" />
                 <div className="px-2.5 py-1 text-[11px] font-semibold text-muted-foreground">
-                  Custom attributes
+                  <FormattedMessage
+                    id="admin.people.filters.customAttributes"
+                    defaultMessage="Custom attributes"
+                  />
                 </div>
                 {availableCustomAttrs.map((attr) => (
                   <button
@@ -400,7 +447,7 @@ export function UsersFilterButton({
                     }
                     className={cn(
                       'w-full flex items-center justify-between gap-2 px-2.5 py-1.5',
-                      'text-[13px] text-left',
+                      'text-[13px] text-start',
                       'hover:bg-muted/50 transition-colors'
                     )}
                   >
@@ -408,7 +455,7 @@ export function UsersFilterButton({
                       <AdjustmentsHorizontalIcon className="size-4 text-muted-foreground" />
                       {attr.label}
                     </span>
-                    <ChevronRightIcon className="h-3 w-3 text-muted-foreground" />
+                    <ChevronRightIcon className="rtl:-scale-x-100 h-3 w-3 text-muted-foreground" />
                   </button>
                 ))}
               </>
@@ -421,8 +468,8 @@ export function UsersFilterButton({
               onClick={() => setActiveCategory(null)}
               className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[13px] text-muted-foreground hover:text-foreground border-b border-border/50"
             >
-              <ChevronRightIcon className="h-2.5 w-2.5 rotate-180" />
-              Back
+              <ChevronRightIcon className="rtl:-scale-x-100 h-2.5 w-2.5 rotate-180" />
+              <FormattedMessage id="admin.people.filters.back" defaultMessage="Back" />
             </button>
             <div className="max-h-[250px] overflow-y-auto">
               {activeCategory === 'verified' && (
@@ -432,14 +479,20 @@ export function UsersFilterButton({
                     onClick={() => handleSelectVerified(true)}
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[13px] hover:bg-muted/50 transition-colors"
                   >
-                    Verified only
+                    <FormattedMessage
+                      id="admin.people.filters.verifiedOnly"
+                      defaultMessage="Verified only"
+                    />
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSelectVerified(false)}
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[13px] hover:bg-muted/50 transition-colors"
                   >
-                    Unverified only
+                    <FormattedMessage
+                      id="admin.people.filters.unverifiedOnly"
+                      defaultMessage="Unverified only"
+                    />
                   </button>
                 </div>
               )}
@@ -453,7 +506,7 @@ export function UsersFilterButton({
                       onClick={() => handleSelectDate(preset)}
                       className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[13px] hover:bg-muted/50 transition-colors"
                     >
-                      {preset.label}
+                      {intl.formatMessage(DATE_PRESET_LABELS[preset.value])}
                     </button>
                   ))}
                 </div>
@@ -516,6 +569,7 @@ function formatDate(dateStr: string): string {
 }
 
 function computeActiveFilters(
+  intl: IntlShape,
   filters: UsersFilters,
   onFiltersChange: (updates: Partial<UsersFilters>) => void
 ): ActiveFilter[] {
@@ -523,16 +577,28 @@ function computeActiveFilters(
 
   // Verified filter
   const verifiedOptions: FilterOption[] = [
-    { id: 'verified', label: 'Verified' },
-    { id: 'unverified', label: 'Unverified' },
+    {
+      id: 'verified',
+      label: intl.formatMessage({
+        id: 'admin.people.filters.verified',
+        defaultMessage: 'Verified',
+      }),
+    },
+    {
+      id: 'unverified',
+      label: intl.formatMessage({
+        id: 'admin.people.filters.unverified',
+        defaultMessage: 'Unverified',
+      }),
+    },
   ]
 
   if (filters.verified !== undefined) {
     result.push({
       key: 'verified',
       type: 'verified',
-      label: 'Email:',
-      value: filters.verified ? 'Verified' : 'Unverified',
+      label: intl.formatMessage({ id: 'admin.people.filters.chipEmail', defaultMessage: 'Email:' }),
+      value: filters.verified ? verifiedOptions[0].label : verifiedOptions[1].label,
       valueId: filters.verified ? 'verified' : 'unverified',
       options: verifiedOptions,
       onChange: (val) => onFiltersChange({ verified: val === 'verified' }),
@@ -545,7 +611,10 @@ function computeActiveFilters(
     result.push({
       key: 'emailDomain',
       type: 'emailDomain',
-      label: 'Domain:',
+      label: intl.formatMessage({
+        id: 'admin.people.filters.chipDomain',
+        defaultMessage: 'Domain:',
+      }),
       value: filters.emailDomain,
       valueId: filters.emailDomain,
       onRemove: () => onFiltersChange({ emailDomain: undefined }),
@@ -555,14 +624,17 @@ function computeActiveFilters(
   // Date range
   const dateOptions: FilterOption[] = DATE_PRESETS.map((p) => ({
     id: p.value,
-    label: p.label,
+    label: intl.formatMessage(DATE_PRESET_LABELS[p.value]),
   }))
 
   if (filters.dateFrom && filters.dateTo) {
     result.push({
       key: 'dateRange',
       type: 'dateRange',
-      label: 'Joined:',
+      label: intl.formatMessage({
+        id: 'admin.people.filters.chipJoined',
+        defaultMessage: 'Joined:',
+      }),
       value: `${formatDate(filters.dateFrom)} - ${formatDate(filters.dateTo)}`,
       valueId: 'custom',
       onRemove: () => onFiltersChange({ dateFrom: undefined, dateTo: undefined }),
@@ -574,8 +646,13 @@ function computeActiveFilters(
     result.push({
       key: 'dateFrom',
       type: 'dateFrom',
-      label: 'Joined:',
-      value: matchedPreset ? matchedPreset.label : formatDate(filters.dateFrom),
+      label: intl.formatMessage({
+        id: 'admin.people.filters.chipJoined',
+        defaultMessage: 'Joined:',
+      }),
+      value: matchedPreset
+        ? intl.formatMessage(DATE_PRESET_LABELS[matchedPreset.value])
+        : formatDate(filters.dateFrom),
       valueId: matchedPreset?.value || filters.dateFrom,
       options: dateOptions,
       onChange: (presetId) => {
@@ -590,7 +667,7 @@ function computeActiveFilters(
     result.push({
       key: 'dateTo',
       type: 'dateTo',
-      label: 'To:',
+      label: intl.formatMessage({ id: 'admin.people.filters.chipTo', defaultMessage: 'To:' }),
       value: formatDate(filters.dateTo),
       valueId: filters.dateTo,
       onRemove: () => onFiltersChange({ dateTo: undefined }),
@@ -599,9 +676,18 @@ function computeActiveFilters(
 
   // Activity count filters
   for (const [filterKey, filterLabel] of [
-    ['postCount', 'Posts:'],
-    ['voteCount', 'Votes:'],
-    ['commentCount', 'Comments:'],
+    [
+      'postCount',
+      intl.formatMessage({ id: 'admin.people.filters.chipPosts', defaultMessage: 'Posts:' }),
+    ],
+    [
+      'voteCount',
+      intl.formatMessage({ id: 'admin.people.filters.chipVotes', defaultMessage: 'Votes:' }),
+    ],
+    [
+      'commentCount',
+      intl.formatMessage({ id: 'admin.people.filters.chipComments', defaultMessage: 'Comments:' }),
+    ],
   ] as const) {
     const parsed = parseActivityValue(filters[filterKey])
     if (parsed) {
@@ -609,7 +695,7 @@ function computeActiveFilters(
         key: filterKey,
         type: filterKey,
         label: filterLabel,
-        value: formatActivityValue(parsed.op, parsed.value),
+        value: formatActivityValue(intl, parsed.op, parsed.value),
         valueId: filterKey,
         onRemove: () => onFiltersChange({ [filterKey]: undefined }),
       })
@@ -636,7 +722,7 @@ function computeActiveFilters(
         lt: 'less than',
         lte: 'at most',
       }
-      const opLabel = OP_LABELS[op] ?? op
+      const opLabel = filterOperatorLabel(intl, OP_LABELS[op] ?? op)
       const displayValue = op === 'is_set' || op === 'is_not_set' ? opLabel : `${opLabel} ${value}`
 
       result.push({
@@ -661,9 +747,10 @@ export function UsersActiveFiltersBar({
   onFiltersChange,
   onClearFilters,
 }: UsersActiveFiltersBarProps) {
+  const intl = useIntl()
   const activeFilters = useMemo(
-    () => computeActiveFilters(filters, onFiltersChange),
-    [filters, onFiltersChange]
+    () => computeActiveFilters(intl, filters, onFiltersChange),
+    [intl, filters, onFiltersChange]
   )
 
   if (activeFilters.length === 0) return null
@@ -685,7 +772,7 @@ export function UsersActiveFiltersBar({
             'transition-colors'
           )}
         >
-          Clear all
+          <FormattedMessage id="admin.people.filters.clearAll" defaultMessage="Clear all" />
         </button>
       )}
     </div>

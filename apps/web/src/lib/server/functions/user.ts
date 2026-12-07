@@ -26,6 +26,7 @@ import {
 } from '@/lib/server/domains/subscriptions/subscription.service'
 import type { NotificationMatrix } from '@/lib/server/domains/subscriptions/notification-matrix'
 import { logger } from '@/lib/server/logger'
+import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
 import {
   ForbiddenError,
   NotFoundError,
@@ -220,6 +221,7 @@ export const updateProfileNameFn = createServerFn({ method: 'POST' })
       .returning()
 
     await syncPrincipalProfile(updated.id as UserId, { displayName: name.trim() })
+    await reevaluateSegmentsForPerson({ userId: updated.id as UserId }, ['name'], 'profile_name')
     log.info({ user_id: updated.id }, 'profile name updated')
     return {
       ...updated,

@@ -118,7 +118,7 @@ describe('planFeatureNotice', () => {
     ],
     [
       'aiArticleTranslation',
-      'AI article translation is paused on the Free plan. It comes back when you upgrade. Published translations stay.',
+      'AI translation is paused on the Free plan. It comes back when you upgrade. Published translations stay.',
     ],
   ] as const)('has its own sentence for %s', (feature, text) => {
     expect(

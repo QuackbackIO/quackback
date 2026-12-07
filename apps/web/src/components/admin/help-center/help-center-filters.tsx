@@ -1,3 +1,4 @@
+import { useIntl, type MessageDescriptor } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { BookOpenIcon, ChartBarIcon, TrashIcon } from '@heroicons/react/16/solid'
 import { PaneAddButton } from '@/components/shared/pane-add-button'
@@ -24,10 +25,22 @@ interface HelpCenterFiltersProps {
   onLanguagesChange?: (languages: 'needs_update' | 'missing' | undefined) => void
 }
 
-const ARTICLE_STATUSES: Array<{ id: HelpCenterStatusFilter; name: string; color?: string }> = [
-  { id: 'all', name: 'All' },
-  { id: 'draft', name: 'Draft', color: '#6b7280' },
-  { id: 'published', name: 'Published', color: '#22c55e' },
+const ARTICLE_STATUSES: Array<{
+  id: HelpCenterStatusFilter
+  name: MessageDescriptor
+  color?: string
+}> = [
+  { id: 'all', name: { id: 'admin.helpCenter.filters.all', defaultMessage: 'All' } },
+  {
+    id: 'draft',
+    name: { id: 'admin.helpCenter.filters.draft', defaultMessage: 'Draft' },
+    color: '#6b7280',
+  },
+  {
+    id: 'published',
+    name: { id: 'admin.helpCenter.filters.published', defaultMessage: 'Published' },
+    color: '#22c55e',
+  },
 ]
 
 export function HelpCenterFiltersPanel({
@@ -43,13 +56,19 @@ export function HelpCenterFiltersPanel({
   languages,
   onLanguagesChange,
 }: HelpCenterFiltersProps) {
+  const intl = useIntl()
   const { data: categories = [] } = useQuery(helpCenterQueries.categories())
 
   return (
     <div className="space-y-0">
-      <FilterSection title="Status">
+      <FilterSection
+        title={intl.formatMessage({
+          id: 'admin.helpCenter.filters.status',
+          defaultMessage: 'Status',
+        })}
+      >
         <FilterList
-          items={ARTICLE_STATUSES}
+          items={ARTICLE_STATUSES.map((item) => ({ ...item, name: intl.formatMessage(item.name) }))}
           selectedIds={[status]}
           onSelect={(id) => onStatusChange(id as HelpCenterStatusFilter)}
           renderItem={(item) => (
@@ -68,8 +87,19 @@ export function HelpCenterFiltersPanel({
       </FilterSection>
 
       <FilterSection
-        title="Categories"
-        action={<PaneAddButton label="New category" onClick={() => categoryActions.onNew(null)} />}
+        title={intl.formatMessage({
+          id: 'admin.helpCenter.filters.categories',
+          defaultMessage: 'Categories',
+        })}
+        action={
+          <PaneAddButton
+            label={intl.formatMessage({
+              id: 'admin.helpCenter.filters.newCategory',
+              defaultMessage: 'New category',
+            })}
+            onClick={() => categoryActions.onNew(null)}
+          />
+        }
       >
         <HelpCenterCategoryTree
           categories={categories}
@@ -80,11 +110,30 @@ export function HelpCenterFiltersPanel({
       </FilterSection>
 
       {onLanguagesChange ? (
-        <FilterSection title="Languages">
+        <FilterSection
+          title={intl.formatMessage({
+            id: 'admin.helpCenter.filters.languages',
+            defaultMessage: 'Languages',
+          })}
+        >
           <FilterList
             items={[
-              { id: 'needs_update', name: 'Needs update', color: '#f59e0b' },
-              { id: 'missing', name: 'Missing a language', color: undefined },
+              {
+                id: 'needs_update',
+                name: intl.formatMessage({
+                  id: 'admin.helpCenter.filters.needsUpdate',
+                  defaultMessage: 'Needs update',
+                }),
+                color: '#f59e0b',
+              },
+              {
+                id: 'missing',
+                name: intl.formatMessage({
+                  id: 'admin.helpCenter.filters.missingLanguage',
+                  defaultMessage: 'Missing a language',
+                }),
+                color: undefined,
+              },
             ]}
             selectedIds={languages ? [languages] : []}
             onSelect={(id) =>
@@ -108,11 +157,30 @@ export function HelpCenterFiltersPanel({
         </FilterSection>
       ) : null}
 
-      <FilterSection title="Other">
+      <FilterSection
+        title={intl.formatMessage({
+          id: 'admin.helpCenter.filters.other',
+          defaultMessage: 'Other',
+        })}
+      >
         <FilterList
           items={[
-            { id: 'performance', name: 'Article performance', icon: ChartBarIcon },
-            { id: 'deleted', name: 'Deleted items', icon: TrashIcon },
+            {
+              id: 'performance',
+              name: intl.formatMessage({
+                id: 'admin.helpCenter.filters.performance',
+                defaultMessage: 'Article performance',
+              }),
+              icon: ChartBarIcon,
+            },
+            {
+              id: 'deleted',
+              name: intl.formatMessage({
+                id: 'admin.helpCenter.filters.deletedItems',
+                defaultMessage: 'Deleted items',
+              }),
+              icon: TrashIcon,
+            },
           ]}
           selectedIds={[
             ...(showPerformance ? ['performance'] : []),

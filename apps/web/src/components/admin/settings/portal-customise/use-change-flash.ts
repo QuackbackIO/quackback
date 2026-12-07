@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useIntl } from 'react-intl'
 import type { PreviewEditTarget } from '@/components/public/preview-draft-context'
 import { flashTargets, summariseChange } from './change-summary'
 import type { PortalDraft } from './portal-draft'
@@ -31,6 +32,7 @@ function typing(): boolean {
  * same summary the chat's reply is made from.
  */
 export function useChangeFlash(draft: PortalDraft) {
+  const intl = useIntl()
   const [flash, setFlash] = useState<{ targets: PreviewEditTarget[] } | null>(null)
   const settled = useRef(draft)
   const mark = useRef<{ how: 'now' | 'quiet'; at: number } | null>(null)
@@ -54,7 +56,7 @@ export function useChangeFlash(draft: PortalDraft) {
     const how = mark.current && Date.now() - mark.current.at < MARK_MS ? mark.current.how : null
     mark.current = null
     const outline = () => {
-      const targets = flashTargets(summariseChange(settled.current, draft))
+      const targets = flashTargets(summariseChange(intl, settled.current, draft))
       settled.current = draft
       if (targets.length > 0) setFlash({ targets })
     }

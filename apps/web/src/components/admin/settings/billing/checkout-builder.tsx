@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { lazy, Suspense, useId, useState } from 'react'
 import { ArrowTopRightOnSquareIcon } from '@heroicons/react/24/solid'
 import type { BillingProjectionOverview } from '@/lib/server/domains/billing/projection-overview'
@@ -7,6 +8,7 @@ import { Button, NewTabHint } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { cn } from '@/lib/shared/utils'
+import { annualSavingsText, priceUnit } from '@/components/admin/settings/billing/billing-words'
 import { formatUsd } from '@/lib/shared/format-usd'
 import {
   billingPlanAction,
@@ -16,7 +18,7 @@ import {
   type PaidPlanId,
 } from '@/lib/shared/billing/plan-action'
 import {
-  annualSavingsLabel,
+  annualSavingsCents,
   checkoutSummary,
   isPaidPlanId,
   type BillingPeriod,
@@ -62,6 +64,7 @@ export function CheckoutBuilder(props: {
   selection: CheckoutSelection
   onChange: (next: CheckoutSelectionChange) => void
 }) {
+  const intl = useIntl()
   const { overview, catalogue, selection } = props
   const paidPlans = catalogue.plans
     .filter((plan) => isPaidPlanId(plan.id))
@@ -72,7 +75,9 @@ export function CheckoutBuilder(props: {
   const trialDays = catalogueTrialDays(catalogue)
   const savingsReference =
     selectedPlan ?? paidPlans.find((plan) => plan.recommended) ?? paidPlans[0]
-  const savings = annualSavingsLabel(savingsReference)
+  const savings = savingsReference
+    ? annualSavingsText(intl, annualSavingsCents(savingsReference))
+    : null
   const freeAction = freePlan ? billingPlanAction('free', overview, trialedPlanIds) : null
   const canPurchase = overview.canUpgrade || overview.canManageBilling
   const branding = catalogue.brandingRemoval ?? null
@@ -84,7 +89,12 @@ export function CheckoutBuilder(props: {
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
       <div className="space-y-8">
         <section className="space-y-3">
-          <SectionTitle>Billing cycle</SectionTitle>
+          <SectionTitle>
+            <FormattedMessage
+              id="admin.settings.workspace.checkoutBuilder.billingCycle"
+              defaultMessage="Billing cycle"
+            />
+          </SectionTitle>
           <CycleToggle
             value={selection.period}
             savingsLabel={savings}
@@ -94,18 +104,29 @@ export function CheckoutBuilder(props: {
 
         <section className="space-y-3">
           <div className="flex items-end justify-between gap-3">
-            <SectionTitle>Plan</SectionTitle>
+            <SectionTitle>
+              <FormattedMessage
+                id="admin.settings.workspace.checkoutBuilder.plan"
+                defaultMessage="Plan"
+              />
+            </SectionTitle>
             <a
               href={PLANS_PATH}
               className="inline-flex items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground hover:underline"
             >
-              Compare all plans
+              <FormattedMessage
+                id="admin.settings.workspace.checkoutBuilder.compareAllPlans"
+                defaultMessage="Compare all plans"
+              />
               <ArrowTopRightOnSquareIcon className="size-3.5" />
             </a>
           </div>
           <div
             role="radiogroup"
-            aria-label="Plan"
+            aria-label={intl.formatMessage({
+              id: 'admin.settings.workspace.checkoutBuilder.plan2',
+              defaultMessage: 'Plan',
+            })}
             data-settings-card=""
             className="divide-y divide-border/50 overflow-hidden border-y border-t-transparent"
           >
@@ -126,7 +147,12 @@ export function CheckoutBuilder(props: {
 
         {branding ? (
           <section className="space-y-3">
-            <SectionTitle>Add-ons</SectionTitle>
+            <SectionTitle>
+              <FormattedMessage
+                id="admin.settings.workspace.checkoutBuilder.addOns"
+                defaultMessage="Add-ons"
+              />
+            </SectionTitle>
             <BrandingAddOnRow
               price={branding}
               period={selection.period}
@@ -161,10 +187,14 @@ function CycleToggle(props: {
   savingsLabel: string | null
   onChange: (next: BillingPeriod) => void
 }) {
+  const intl = useIntl()
   return (
     <div
       role="radiogroup"
-      aria-label="Billing cycle"
+      aria-label={intl.formatMessage({
+        id: 'admin.settings.workspace.checkoutBuilder.billingCycle2',
+        defaultMessage: 'Billing cycle',
+      })}
       className="inline-flex items-center rounded-lg border border-border/50 bg-muted/30 p-1"
     >
       {(['monthly', 'annual'] as const).map((option) => {
@@ -183,7 +213,15 @@ function CycleToggle(props: {
                 : 'text-muted-foreground hover:text-foreground'
             )}
           >
-            {option === 'annual' ? 'Yearly' : 'Monthly'}
+            {option === 'annual'
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.checkoutBuilder.yearly',
+                  defaultMessage: 'Yearly',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.workspace.checkoutBuilder.monthly',
+                  defaultMessage: 'Monthly',
+                })}
             {option === 'annual' && props.savingsLabel ? (
               <Badge size="sm" variant={active ? 'default' : 'secondary'}>
                 {props.savingsLabel}
@@ -204,10 +242,11 @@ function PlanRow(props: {
   trialActive: boolean
   onSelect: () => void
 }) {
+  const intl = useIntl()
   const { plan, period } = props
   const monthlyCents =
     period === 'annual' ? Math.round(plan.priceYearlyCents / 12) : plan.priceMonthlyCents
-  const unit = '/mo'
+  const unit = `/${priceUnit(intl, 'mo')}`
   const current = props.action.kind === 'current'
   return (
     <div
@@ -231,10 +270,23 @@ function PlanRow(props: {
           <div className="flex flex-wrap items-center gap-1.5">
             <h3 className="text-sm font-semibold">{plan.name}</h3>
             {current ? (
-              <Badge size="sm">{props.trialActive ? 'Current · trial' : 'Current'}</Badge>
+              <Badge size="sm">
+                {props.trialActive
+                  ? intl.formatMessage({
+                      id: 'admin.settings.workspace.checkoutBuilder.currentTrial',
+                      defaultMessage: 'Current · trial',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.settings.workspace.checkoutBuilder.current',
+                      defaultMessage: 'Current',
+                    })}
+              </Badge>
             ) : plan.recommended ? (
               <Badge size="sm" variant="secondary">
-                Recommended
+                <FormattedMessage
+                  id="admin.settings.workspace.checkoutBuilder.recommended"
+                  defaultMessage="Recommended"
+                />
               </Badge>
             ) : null}
           </div>
@@ -246,18 +298,26 @@ function PlanRow(props: {
             className={`${INLINE_LINK} mt-1 inline-flex items-center gap-1 text-[13px]`}
             onClick={(event) => event.stopPropagation()}
           >
-            View & compare features
+            <FormattedMessage
+              id="admin.settings.workspace.checkoutBuilder.viewCompareFeatures"
+              defaultMessage="View & compare features"
+            />
             <NewTabHint />
             <ArrowTopRightOnSquareIcon className="size-3.5" />
           </a>
         </div>
-        <p className="shrink-0 text-right">
+        <p className="shrink-0 text-end">
           <span className="text-lg font-semibold tracking-tight tabular-nums">
             {formatUsd(monthlyCents, 0)}
           </span>
           <span className="block text-[12px] text-muted-foreground">
             {unit}
-            {period === 'annual' ? ', billed yearly' : ''}
+            {period === 'annual'
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.checkoutBuilder.billedYearlySuffix',
+                  defaultMessage: ', billed yearly',
+                })
+              : ''}
           </span>
         </p>
       </div>
@@ -273,7 +333,14 @@ function FreePlanRow(props: { plan: CataloguePlan; action: BillingPlanAction }) 
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-1.5">
           <h3 className="text-sm font-semibold">{props.plan.name}</h3>
-          {current ? <Badge size="sm">Current</Badge> : null}
+          {current ? (
+            <Badge size="sm">
+              <FormattedMessage
+                id="admin.settings.workspace.checkoutBuilder.current"
+                defaultMessage="Current"
+              />
+            </Badge>
+          ) : null}
         </div>
         <p className="mt-1 text-[13px] text-muted-foreground">{props.plan.bestFor}</p>
         <a
@@ -282,14 +349,20 @@ function FreePlanRow(props: { plan: CataloguePlan; action: BillingPlanAction }) 
           rel="noreferrer"
           className={`${INLINE_LINK} mt-1 inline-flex items-center gap-1 text-[13px]`}
         >
-          View & compare features
+          <FormattedMessage
+            id="admin.settings.workspace.checkoutBuilder.viewCompareFeatures2"
+            defaultMessage="View & compare features"
+          />
           <NewTabHint />
           <ArrowTopRightOnSquareIcon className="size-3.5" />
         </a>
         {props.action.kind === 'downgrade' ? (
           <div className="mt-3">
             <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>
-              Downgrade to Free
+              <FormattedMessage
+                id="admin.settings.workspace.checkoutBuilder.downgradeToFree"
+                defaultMessage="Downgrade to Free"
+              />
             </Button>
             {open ? (
               <Suspense fallback={null}>
@@ -299,9 +372,14 @@ function FreePlanRow(props: { plan: CataloguePlan; action: BillingPlanAction }) 
           </div>
         ) : null}
       </div>
-      <p className="shrink-0 text-right">
+      <p className="shrink-0 text-end">
         <span className="text-lg font-semibold tracking-tight tabular-nums">$0</span>
-        <span className="block text-[12px] text-muted-foreground">forever</span>
+        <span className="block text-[12px] text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.workspace.checkoutBuilder.forever"
+            defaultMessage="forever"
+          />
+        </span>
       </p>
     </div>
   )
@@ -321,7 +399,8 @@ function BrandingAddOnRow(props: {
   checked: boolean
   onCheckedChange: (next: boolean) => void
 }) {
-  const intervalLabel = props.period === 'annual' ? 'yr' : 'mo'
+  const intl = useIntl()
+  const intervalLabel = priceUnit(intl, props.period === 'annual' ? 'yr' : 'mo')
   const price = `${formatUsd(brandingCents(props.price, props.period), 0)}/${intervalLabel}`
   const selectable = !props.hideBranding && props.canPurchase
   // The box is a native <button> (see ui/checkbox): it gets no native label
@@ -344,22 +423,36 @@ function BrandingAddOnRow(props: {
             className="mt-0.5"
             checked={props.checked}
             onCheckedChange={(value) => props.onCheckedChange(value === true)}
-            aria-label="Add branding removal to the order"
+            aria-label={intl.formatMessage({
+              id: 'admin.settings.workspace.checkoutBuilder.addBrandingRemovalTo',
+              defaultMessage: 'Add branding removal to the order',
+            })}
           />
         ) : null}
         <div className="min-w-0">
           <label htmlFor={boxId} className="block cursor-pointer text-[13px] font-medium">
-            Remove Quackback branding
+            <FormattedMessage
+              id="admin.settings.workspace.checkoutBuilder.removeQuackbackBranding"
+              defaultMessage="Remove Quackback branding"
+            />
           </label>
           <div className="text-[12px] text-muted-foreground">
-            Hide &quot;Powered by Quackback&quot; on the portal, widget, and emails. Billed with
-            your plan on the same {props.period === 'annual' ? 'yearly' : 'monthly'} cycle.
+            <FormattedMessage
+              id="admin.settings.workspace.checkoutBuilder.hideBranding"
+              defaultMessage={
+                'Hide "Powered by Quackback" on the portal, widget, and emails. Billed with your plan on the same {period, select, annual {yearly} other {monthly}} cycle.'
+              }
+              values={{ period: props.period }}
+            />
           </div>
         </div>
       </div>
       {props.hideBranding ? (
         <Badge size="sm" variant="secondary">
-          Included
+          <FormattedMessage
+            id="admin.settings.workspace.checkoutBuilder.included"
+            defaultMessage="Included"
+          />
         </Badge>
       ) : (
         <span className="shrink-0 text-[13px] font-medium tabular-nums">{price}</span>
@@ -377,10 +470,11 @@ function OrderSummary(props: {
   currentPlanRank: number
   action: BillingPlanAction | null
 }) {
+  const intl = useIntl()
   const { overview, plan, period } = props
   const canAct = overview.canUpgrade || overview.canManageBilling
   const summary = plan ? checkoutSummary(plan, period) : null
-  const intervalLabel = period === 'annual' ? 'year' : 'mo'
+  const intervalLabel = priceUnit(intl, period === 'annual' ? 'year' : 'mo')
   const fromPaid = overview.plan !== 'free' && !overview.trialActive
   const movingDown = plan != null && fromPaid && plan.rank < props.currentPlanRank
   // A plan the workspace is already on (or none at all) is not charged, which
@@ -395,23 +489,56 @@ function OrderSummary(props: {
     <aside className="lg:sticky lg:top-6">
       <div data-settings-card="" className="overflow-hidden rounded-xl border bg-card">
         <div className="border-b border-border/50 px-5 py-4">
-          <h2 className="text-sm font-semibold">Order summary</h2>
+          <h2 className="text-sm font-semibold">
+            <FormattedMessage
+              id="admin.settings.workspace.checkoutBuilder.orderSummary"
+              defaultMessage="Order summary"
+            />
+          </h2>
         </div>
         {hasOrder ? (
           <div className="space-y-4 px-5 py-4">
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium">
-                {plan ? `${plan.name} plan` : 'Add-ons only'}
+                {plan
+                  ? intl.formatMessage(
+                      {
+                        id: 'admin.settings.workspace.checkoutBuilder.planName',
+                        defaultMessage: '{plan} plan',
+                      },
+                      { plan: plan.name }
+                    )
+                  : intl.formatMessage({
+                      id: 'admin.settings.workspace.checkoutBuilder.addOnsOnly',
+                      defaultMessage: 'Add-ons only',
+                    })}
               </span>
               <Badge size="sm" variant="secondary">
-                {period === 'annual' ? 'Yearly' : 'Monthly'}
+                {period === 'annual'
+                  ? intl.formatMessage({
+                      id: 'admin.settings.workspace.checkoutBuilder.yearly',
+                      defaultMessage: 'Yearly',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.settings.workspace.checkoutBuilder.monthly',
+                      defaultMessage: 'Monthly',
+                    })}
               </Badge>
             </div>
             <div className="space-y-2 text-[13px]">
               {plan && summary && planCharged ? (
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-muted-foreground">
-                    {`Workspace × ${formatUsd(summary.unitCents, 0)}/${intervalLabel}`}
+                    {intl.formatMessage(
+                      {
+                        id: 'admin.settings.workspace.checkoutBuilder.workspaceTimes',
+                        defaultMessage: 'Workspace × {price}/{unit}',
+                      },
+                      {
+                        price: formatUsd(summary.unitCents, 0),
+                        unit: intervalLabel,
+                      }
+                    )}
                   </span>
                   <span className="tabular-nums">
                     {formatUsd(summary.totalCents, 0)}/{intervalLabel}
@@ -420,7 +547,12 @@ function OrderSummary(props: {
               ) : null}
               {props.branding ? (
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-muted-foreground">Remove branding</span>
+                  <span className="text-muted-foreground">
+                    <FormattedMessage
+                      id="admin.settings.workspace.checkoutBuilder.removeBranding"
+                      defaultMessage="Remove branding"
+                    />
+                  </span>
                   <span className="tabular-nums">
                     {formatUsd(addOnCents, 0)}/{intervalLabel}
                   </span>
@@ -428,21 +560,36 @@ function OrderSummary(props: {
               ) : null}
             </div>
             <div className="flex items-baseline justify-between gap-3 border-t border-border/50 pt-3">
-              <span className="text-sm font-medium">Total</span>
+              <span className="text-sm font-medium">
+                <FormattedMessage
+                  id="admin.settings.workspace.checkoutBuilder.total"
+                  defaultMessage="Total"
+                />
+              </span>
               <span className="text-lg font-semibold tracking-tight tabular-nums">
                 {formatUsd(totalCents, 0)}/{intervalLabel}
               </span>
             </div>
             {period === 'annual' ? (
               <div className="flex items-baseline justify-between gap-3 text-[12px] text-muted-foreground">
-                <span>Monthly equivalent</span>
-                <span className="tabular-nums">{formatUsd(Math.round(totalCents / 12), 0)}/mo</span>
+                <span>
+                  <FormattedMessage
+                    id="admin.settings.workspace.checkoutBuilder.monthlyEquivalent"
+                    defaultMessage="Monthly equivalent"
+                  />
+                </span>
+                <span className="tabular-nums">
+                  {formatUsd(Math.round(totalCents / 12), 0)}/{priceUnit(intl, 'mo')}
+                </span>
               </div>
             ) : null}
           </div>
         ) : (
           <p className="px-5 py-4 text-[13px] text-muted-foreground">
-            Pick a plan to see your total.
+            <FormattedMessage
+              id="admin.settings.workspace.checkoutBuilder.pickAPlanTo"
+              defaultMessage="Pick a plan to see your total."
+            />
           </p>
         )}
         <div className="space-y-3 border-t border-border/50 px-5 py-4">
@@ -457,20 +604,49 @@ function OrderSummary(props: {
           />
           <p className="text-[12px] leading-snug text-muted-foreground">
             {!canAct
-              ? 'Only workspace owners can change the plan.'
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.checkoutBuilder.ownersOnly',
+                  defaultMessage: 'Only workspace owners can change the plan.',
+                })
               : brandingOnly
                 ? plan
-                  ? 'You are already on this plan; only the add-on is charged, pro-rata on your current subscription.'
-                  : 'Payment is handled by Stripe. Branding removal renews on its own cycle until you cancel it.'
+                  ? intl.formatMessage({
+                      id: 'admin.settings.workspace.checkoutBuilder.addOnOnly',
+                      defaultMessage:
+                        'You are already on this plan; only the add-on is charged, pro-rata on your current subscription.',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.settings.workspace.checkoutBuilder.brandingRenews',
+                      defaultMessage:
+                        'Payment is handled by Stripe. Branding removal renews on its own cycle until you cancel it.',
+                    })
                 : props.action?.kind === 'current'
-                  ? 'You are already on this plan.'
+                  ? intl.formatMessage({
+                      id: 'admin.settings.workspace.checkoutBuilder.alreadyOnPlan',
+                      defaultMessage: 'You are already on this plan.',
+                    })
                   : overview.trialActive
-                    ? 'Payment is handled by Stripe. Billing starts today and your trial ends when it goes through.'
+                    ? intl.formatMessage({
+                        id: 'admin.settings.workspace.checkoutBuilder.endsTrial',
+                        defaultMessage:
+                          'Payment is handled by Stripe. Billing starts today and your trial ends when it goes through.',
+                      })
                     : movingDown
-                      ? 'Payment is handled by Stripe. Moving to a lower plan takes effect at the end of the current period.'
+                      ? intl.formatMessage({
+                          id: 'admin.settings.workspace.checkoutBuilder.lowerPlan',
+                          defaultMessage:
+                            'Payment is handled by Stripe. Moving to a lower plan takes effect at the end of the current period.',
+                        })
                       : fromPaid
-                        ? 'Payment is handled by Stripe. Moving up applies now, billed pro-rata.'
-                        : 'Payment is handled by Stripe.'}
+                        ? intl.formatMessage({
+                            id: 'admin.settings.workspace.checkoutBuilder.movingUp',
+                            defaultMessage:
+                              'Payment is handled by Stripe. Moving up applies now, billed pro-rata.',
+                          })
+                        : intl.formatMessage({
+                            id: 'admin.settings.workspace.checkoutBuilder.stripe',
+                            defaultMessage: 'Payment is handled by Stripe.',
+                          })}
           </p>
         </div>
       </div>
@@ -494,7 +670,10 @@ function SummaryAction(props: {
         <input type="hidden" name="action" value="branding" />
         <input type="hidden" name="billingPeriod" value={props.period} />
         <Button type="submit" className="w-full">
-          Continue to payment
+          <FormattedMessage
+            id="admin.settings.workspace.checkoutBuilder.continueToPayment"
+            defaultMessage="Continue to payment"
+          />
         </Button>
       </form>
     )
@@ -502,14 +681,20 @@ function SummaryAction(props: {
   if (!plan || !action || !isPaidPlanId(plan.id)) {
     return (
       <Button type="button" className="w-full" disabled>
-        Continue to payment
+        <FormattedMessage
+          id="admin.settings.workspace.checkoutBuilder.continueToPayment2"
+          defaultMessage="Continue to payment"
+        />
       </Button>
     )
   }
   if (action.kind === 'current') {
     return (
       <Button type="button" className="w-full" variant="outline" disabled>
-        Current plan
+        <FormattedMessage
+          id="admin.settings.workspace.checkoutBuilder.currentPlan"
+          defaultMessage="Current plan"
+        />
       </Button>
     )
   }
@@ -526,7 +711,10 @@ function SummaryAction(props: {
   if (!props.canAct || action.kind === 'unavailable') {
     return (
       <Button type="button" className="w-full" disabled>
-        Continue to payment
+        <FormattedMessage
+          id="admin.settings.workspace.checkoutBuilder.continueToPayment3"
+          defaultMessage="Continue to payment"
+        />
       </Button>
     )
   }
@@ -539,7 +727,10 @@ function SummaryAction(props: {
         <input type="hidden" name="quantity" value="1" />
         {props.branding ? <input type="hidden" name="brandingRemoval" value="true" /> : null}
         <Button type="submit" className="w-full">
-          Continue to payment
+          <FormattedMessage
+            id="admin.settings.workspace.checkoutBuilder.continueToPayment4"
+            defaultMessage="Continue to payment"
+          />
         </Button>
       </form>
       {action.kind === 'trial' ? (
@@ -559,7 +750,11 @@ function PaidDowngradeAction(props: {
   return (
     <>
       <Button type="button" className="w-full" variant="outline" onClick={() => setOpen(true)}>
-        Downgrade to {props.planName}
+        <FormattedMessage
+          id="admin.settings.workspace.checkoutBuilder.downgradeTo"
+          defaultMessage={'Downgrade to {plan}'}
+          values={{ plan: props.planName }}
+        />
       </Button>
       {open ? (
         <Suspense fallback={null}>
@@ -580,6 +775,7 @@ function PaidDowngradeAction(props: {
 }
 
 function TrialInstead(props: { planId: PaidPlanId; planName: string; trialDays: number }) {
+  const intl = useIntl()
   const [open, setOpen] = useState(false)
   const formId = `checkout-trial-${props.planId}`
   return (
@@ -591,14 +787,40 @@ function TrialInstead(props: { planId: PaidPlanId; planName: string; trialDays: 
         className="w-full"
         onClick={() => setOpen(true)}
       >
-        Or try {props.planName} free for {props.trialDays} days
+        <FormattedMessage
+          id="admin.settings.workspace.checkoutBuilder.orTry"
+          defaultMessage={'Or try {plan} free for {days} days'}
+          values={{ plan: props.planName, days: props.trialDays }}
+        />
       </Button>
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
-        title={`Try ${props.planName} for ${props.trialDays} days?`}
-        description={`You’ll have ${props.planName} for ${props.trialDays} days. When it ends you continue on Free with everything you have built. Each paid plan can be tried once.`}
-        confirmLabel={`Start ${props.planName} trial`}
+        title={intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.checkoutBuilder.tryTitle',
+            defaultMessage: 'Try {plan} for {days} days?',
+          },
+          { plan: props.planName, days: props.trialDays }
+        )}
+        description={intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.checkoutBuilder.tryDescription',
+            defaultMessage:
+              'You’ll have {plan} for {days} days. When it ends you continue on Free with everything you have built. Each paid plan can be tried once.',
+          },
+          {
+            plan: props.planName,
+            days: props.trialDays,
+          }
+        )}
+        confirmLabel={intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.checkoutBuilder.startPlanTrial',
+            defaultMessage: 'Start {plan} trial',
+          },
+          { plan: props.planName }
+        )}
         onConfirm={() => {
           const form = document.getElementById(formId) as HTMLFormElement | null
           form?.requestSubmit()

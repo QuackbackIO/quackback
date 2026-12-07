@@ -7,7 +7,8 @@
  * location, and none of that changes what the modal shows.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Suspense, type ReactNode } from 'react'
 import {
@@ -159,7 +160,7 @@ describe('PostModal renders', () => {
     renders.editor = 0
     renders.sidebar = 0
     const router = buildRouter()
-    render(
+    renderInEnglish(
       <QueryClientProvider client={seededClient()}>
         <RouterProvider router={router as never} />
       </QueryClientProvider>

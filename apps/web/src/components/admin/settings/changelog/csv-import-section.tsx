@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { FormattedMessage, useIntl } from 'react-intl'
 import {
   ArrowUpTrayIcon,
   DocumentTextIcon,
@@ -32,6 +33,7 @@ export function parseEmailsFromCsv(text: string): string[] {
 }
 
 export function CsvImportSection() {
+  const intl = useIntl()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [fileName, setFileName] = useState<string | null>(null)
   const [emails, setEmails] = useState<string[]>([])
@@ -50,7 +52,12 @@ export function CsvImportSection() {
       const parsed = parseEmailsFromCsv(text)
       setEmails(parsed)
       if (parsed.length === 0) {
-        setError('No emails found. Make sure the file has an "Email" column.')
+        setError(
+          intl.formatMessage({
+            id: 'admin.settings.changelogSettings.import.noEmails',
+            defaultMessage: 'No emails found. Make sure the file has an “Email” column.',
+          })
+        )
       }
     }
     reader.readAsText(file)
@@ -64,7 +71,15 @@ export function CsvImportSection() {
       const imported = await importChangelogSubscribersFn({ data: { emails } })
       setResult(imported)
     } catch (err) {
-      setError(errorText(err, 'Import failed'))
+      setError(
+        errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.settings.changelogSettings.import.failed',
+            defaultMessage: 'Import failed',
+          })
+        )
+      )
     } finally {
       setIsImporting(false)
     }
@@ -82,23 +97,63 @@ export function CsvImportSection() {
   return (
     <div className="space-y-3">
       <div>
-        <p className="text-sm font-medium">Import subscribers</p>
-        <p className="mt-0.5 text-xs text-muted-foreground">Upload a CSV with an Email column</p>
+        <p className="text-sm font-medium">
+          <FormattedMessage
+            id="admin.settings.changelogSettings.import.title"
+            defaultMessage="Import subscribers"
+          />
+        </p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.changelogSettings.import.description"
+            defaultMessage="Upload a CSV with an Email column"
+          />
+        </p>
       </div>
 
       {result ? (
         <div className="space-y-3">
           <div className="flex items-center gap-2 text-primary">
             <CheckCircleIcon className="h-4 w-4" />
-            <span className="text-sm font-medium">Import complete</span>
+            <span className="text-sm font-medium">
+              <FormattedMessage
+                id="admin.settings.changelogSettings.import.complete"
+                defaultMessage="Import complete"
+              />
+            </span>
           </div>
           <p className="text-xs text-muted-foreground">
-            {result.imported} of {result.total} email{result.total === 1 ? '' : 's'} subscribed.
-            {result.skipped > 0 && ` ${result.skipped} had no matching account.`}
-            {result.optedOut > 0 && ` ${result.optedOut} had unsubscribed and stay unsubscribed.`}
+            <FormattedMessage
+              id="admin.settings.changelogSettings.import.subscribed"
+              defaultMessage="{imported, number} of {total, plural, one {# email} other {# emails}} subscribed."
+              values={{ imported: result.imported, total: result.total }}
+            />
+            {result.skipped > 0 && (
+              <>
+                {' '}
+                <FormattedMessage
+                  id="admin.settings.changelogSettings.import.skipped"
+                  defaultMessage="{count, plural, one {# had no matching account.} other {# had no matching account.}}"
+                  values={{ count: result.skipped }}
+                />
+              </>
+            )}
+            {result.optedOut > 0 && (
+              <>
+                {' '}
+                <FormattedMessage
+                  id="admin.settings.changelogSettings.import.optedOut"
+                  defaultMessage="{count, plural, one {# had unsubscribed and stays unsubscribed.} other {# had unsubscribed and stay unsubscribed.}}"
+                  values={{ count: result.optedOut }}
+                />
+              </>
+            )}
           </p>
           <Button variant="outline" size="sm" onClick={reset}>
-            Import another file
+            <FormattedMessage
+              id="admin.settings.changelogSettings.import.another"
+              defaultMessage="Import another file"
+            />
           </Button>
         </div>
       ) : (
@@ -117,13 +172,24 @@ export function CsvImportSection() {
             {fileName ? (
               <div className="flex items-center justify-center gap-2 text-sm">
                 <DocumentTextIcon className="h-4 w-4 text-primary" />
-                <span className="font-medium">{fileName}</span>
-                <span className="text-muted-foreground">({emails.length} emails found)</span>
+                <span className="font-medium" dir="auto">
+                  {fileName}
+                </span>
+                <span className="text-muted-foreground">
+                  <FormattedMessage
+                    id="admin.settings.changelogSettings.import.found"
+                    defaultMessage="({count, plural, one {# email} other {# emails}} found)"
+                    values={{ count: emails.length }}
+                  />
+                </span>
               </div>
             ) : (
               <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
                 <ArrowUpTrayIcon className="h-4 w-4" />
-                Click to choose a CSV file
+                <FormattedMessage
+                  id="admin.settings.changelogSettings.import.choose"
+                  defaultMessage="Click to choose a CSV file"
+                />
               </div>
             )}
           </div>
@@ -145,13 +211,26 @@ export function CsvImportSection() {
                   data-in-label
                 />
                 <span>
-                  I confirm every person on this list has agreed to receive email from us, and I am
-                  not importing a purchased or scraped list.
+                  <FormattedMessage
+                    id="admin.settings.changelogSettings.import.consent"
+                    defaultMessage="I confirm every person on this list has agreed to receive email from us, and I am not importing a purchased or scraped list."
+                  />
                 </span>
               </label>
 
               <Button size="sm" onClick={handleImport} disabled={!consentChecked || isImporting}>
-                {isImporting ? 'Importing…' : `Subscribe ${emails.length} emails`}
+                {isImporting ? (
+                  <FormattedMessage
+                    id="admin.settings.changelogSettings.import.importing"
+                    defaultMessage="Importing…"
+                  />
+                ) : (
+                  <FormattedMessage
+                    id="admin.settings.changelogSettings.import.subscribe"
+                    defaultMessage="Subscribe {count, plural, one {# email} other {# emails}}"
+                    values={{ count: emails.length }}
+                  />
+                )}
               </Button>
             </>
           )}

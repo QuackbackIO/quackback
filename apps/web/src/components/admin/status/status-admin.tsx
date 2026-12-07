@@ -60,14 +60,14 @@ function CountBadge({ count, gold }: { count: number | string | undefined; gold?
     return (
       <span
         data-attention-badge=""
-        className="ml-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-medium tabular-nums text-primary-foreground"
+        className="ms-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-medium tabular-nums text-primary-foreground"
       >
         {count}
       </span>
     )
   }
   return (
-    <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">{count}</span>
+    <span className="ms-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">{count}</span>
   )
 }
 
@@ -101,7 +101,7 @@ function SideItem({
       )}
     >
       <Icon className={MENU_ICON} />
-      <span className="min-w-0 flex-1 truncate text-left">{children}</span>
+      <span className="min-w-0 flex-1 truncate text-start">{children}</span>
       <CountBadge count={count} gold={gold} />
     </button>
   )
@@ -297,6 +297,7 @@ export function StatusAdminViews() {
 
 /** The Status admin shell: the menu beside the page the route opens. */
 export function StatusAdmin() {
+  const intl = useIntl()
   const search = Route.useSearch()
   const access = useStatusAccess()
   const fallback = defaultStatusView(access)
@@ -314,7 +315,10 @@ export function StatusAdmin() {
   return (
     <>
       <AdminFilterLayout
-        headerTitle="Status"
+        headerTitle={intl.formatMessage({
+          id: 'admin.status.admin.headerTitle',
+          defaultMessage: 'Status',
+        })}
         filters={<StatusFilterNav view={view} access={access} />}
       >
         <Outlet />

@@ -123,7 +123,7 @@ const summaryWords = () => sql`to_tsvector('simple', ${conversationSummaries.sum
 
 /** A summary matches the keyword arm: any word (from the index), then a score above 0. */
 function keywordHit(search: KeywordSearch | null, keyword: SQL): SQL {
-  return sql`(${keywordMatch(search, summaryWords())} AND ${keyword} > 0)`
+  return sql`(${keywordMatch(search, summaryWords(), sql`${conversationSummaries.summary}`)} AND ${keyword} > 0)`
 }
 
 interface SummaryRow {
@@ -145,7 +145,7 @@ async function hybridQuery(
 ): Promise<SummaryRow[]> {
   const vectorStr = `[${embedding.join(',')}]`
   const semantic = sql<number>`COALESCE(1 - (${conversationSummaries.embedding} <=> ${vectorStr}::vector), 0)`
-  const keyword = keywordScore(search, summaryWords())
+  const keyword = keywordScore(search, summaryWords(), sql`${conversationSummaries.summary}`)
   const score = sql<number>`(${CONVERSATION_SUMMARIES_KEYWORD_WEIGHT}::float8 * ${keyword} + ${CONVERSATION_SUMMARIES_SEMANTIC_WEIGHT}::float8 * ${semantic})`
 
   return (
@@ -191,7 +191,7 @@ async function keywordQuery(
   topK: number,
   viewer: Actor
 ): Promise<SummaryRow[]> {
-  const keyword = keywordScore(search, summaryWords())
+  const keyword = keywordScore(search, summaryWords(), sql`${conversationSummaries.summary}`)
 
   return db
     .select({
@@ -237,7 +237,9 @@ export async function retrieveConversationSummaries(
     pipelineStep: 'assistant_summaries_query',
   })
 
-  const search = keywordSearch(query)
+  // Substring words are read off each summary's text, unindexed: only when
+  // there is no embedding to find summaries by meaning instead.
+  const search = keywordSearch(query, { substrings: !embedding })
   const rows = embedding
     ? await hybridQuery(
         search,
