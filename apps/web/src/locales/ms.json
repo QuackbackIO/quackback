@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, other {# undian}}",
   "onboarding.tour.take": "Ikuti jelajah",
   "admin.help.contact": "Hubungi kami",
+  "admin.help.unreadReplies": "Balasan baharu daripada sokongan",
   "admin.help.whatsNew": "Apa yang baharu",
   "admin.starPrompt.founder": "Pengasas Quackback",
   "admin.starPrompt.body": "Terima kasih kerana menggunakan Quackback. Bintang di GitHub membantu pasukan lain menemuinya, dan ia hanya mengambil satu klik.",

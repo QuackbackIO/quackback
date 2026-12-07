@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {# ta ovoz} other {# ta ovoz}}",
   "onboarding.tour.take": "Tanishuvdan oʻtish",
   "admin.help.contact": "Biz bilan bogʻlanish",
+  "admin.help.unreadReplies": "Yordamdan yangi javob",
   "admin.help.whatsNew": "Nima yangilik",
   "admin.starPrompt.founder": "Quackback asoschisi",
   "admin.starPrompt.body": "Quackbackdan foydalanayotganingiz uchun rahmat. GitHubdagi yulduzcha boshqa jamoalarga uni topishga yordam beradi, buning uchun bir marta bosish kifoya.",

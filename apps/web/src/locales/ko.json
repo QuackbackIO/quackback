@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, other {#표}}",
   "onboarding.tour.take": "둘러보기",
   "admin.help.contact": "문의하기",
+  "admin.help.unreadReplies": "지원팀의 새 답장",
   "admin.help.whatsNew": "새 소식",
   "admin.starPrompt.founder": "Quackback 창업자",
   "admin.starPrompt.body": "Quackback을 사용해 주셔서 감사해요. GitHub에 별을 남겨 주시면 다른 팀이 Quackback을 찾는 데 도움이 돼요. 클릭 한 번이면 충분해요.",

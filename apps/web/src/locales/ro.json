@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {# vot} few {# voturi} other {# de voturi}}",
   "onboarding.tour.take": "Faceți turul",
   "admin.help.contact": "Contactați-ne",
+  "admin.help.unreadReplies": "Răspuns nou de la asistență",
   "admin.help.whatsNew": "Ce este nou",
   "admin.starPrompt.founder": "Fondatorul Quackback",
   "admin.starPrompt.body": "Vă mulțumim că folosiți Quackback. O stea pe GitHub ajută alte echipe să îl găsească și durează doar un clic.",

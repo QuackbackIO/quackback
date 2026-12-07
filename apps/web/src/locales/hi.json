@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {# वोट} other {# वोट}}",
   "onboarding.tour.take": "टूर देखें",
   "admin.help.contact": "हमसे संपर्क करें",
+  "admin.help.unreadReplies": "सहायता टीम से नया जवाब",
   "admin.help.whatsNew": "नया क्या है",
   "admin.starPrompt.founder": "Quackback के संस्थापक",
   "admin.starPrompt.body": "Quackback इस्तेमाल करने के लिए धन्यवाद। GitHub पर एक स्टार से दूसरी टीमों को इसे खोजने में मदद मिलती है, और इसमें बस एक क्लिक लगता है।",

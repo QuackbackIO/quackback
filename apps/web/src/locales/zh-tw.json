@@ -1742,6 +1742,7 @@
   "onboarding.win.votes": "{count, plural, other {# 票}}",
   "onboarding.tour.take": "開始導覽",
   "admin.help.contact": "聯絡我們",
+  "admin.help.unreadReplies": "支援團隊的新回覆",
   "admin.help.whatsNew": "新功能",
   "admin.starPrompt.founder": "Quackback 創辦人",
   "admin.starPrompt.body": "感謝你使用 Quackback。在 GitHub 上給個星星能幫助其他團隊找到它，只需點一下。",

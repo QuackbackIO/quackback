@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {# szavazat} other {# szavazat}}",
   "onboarding.tour.take": "Bemutató indítása",
   "admin.help.contact": "Kapcsolat",
+  "admin.help.unreadReplies": "Új válasz az ügyfélszolgálattól",
   "admin.help.whatsNew": "Termékhírek",
   "admin.starPrompt.founder": "A Quackback alapítója",
   "admin.starPrompt.body": "Köszönjük, hogy a Quackbacket használod. Egy csillag a GitHubon segít más csapatoknak megtalálni, és csak egy kattintás.",

@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {kura #} other {kura #}}",
   "onboarding.tour.take": "Pitia ziara",
   "admin.help.contact": "Wasiliana nasi",
+  "admin.help.unreadReplies": "Jibu jipya kutoka kwa usaidizi",
   "admin.help.whatsNew": "Nini kipya",
   "admin.starPrompt.founder": "Mwanzilishi wa Quackback",
   "admin.starPrompt.body": "Asante kwa kutumia Quackback. Nyota kwenye GitHub husaidia timu nyingine kuipata, na inachukua mbofyo mmoja tu.",

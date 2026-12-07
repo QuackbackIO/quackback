@@ -2265,6 +2265,7 @@
   "onboarding.win.votes": "{count, plural, other {# โหวต}}",
   "onboarding.tour.take": "ดูทัวร์",
   "admin.help.contact": "ติดต่อเรา",
+  "admin.help.unreadReplies": "คำตอบใหม่จากฝ่ายสนับสนุน",
   "admin.help.whatsNew": "มีอะไรใหม่",
   "admin.starPrompt.founder": "ผู้ก่อตั้ง Quackback",
   "admin.starPrompt.body": "ขอบคุณที่ใช้ Quackback การกดดาวบน GitHub ช่วยให้ทีมอื่นค้นพบได้ และใช้เพียงคลิกเดียว",

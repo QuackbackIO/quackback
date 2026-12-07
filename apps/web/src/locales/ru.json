@@ -1742,6 +1742,7 @@
   "onboarding.win.votes": "{count, plural, one {# голос} few {# голоса} many {# голосов} other {# голоса}}",
   "onboarding.tour.take": "Пройти тур",
   "admin.help.contact": "Связаться с нами",
+  "admin.help.unreadReplies": "Новый ответ от поддержки",
   "admin.help.whatsNew": "Что нового",
   "admin.starPrompt.founder": "Основатель Quackback",
   "admin.starPrompt.body": "Спасибо, что пользуетесь Quackback. Звезда на GitHub помогает другим командам найти его, и это всего один клик.",

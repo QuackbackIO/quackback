@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {# oy} other {# oy}}",
   "onboarding.tour.take": "Tura başla",
   "admin.help.contact": "Bize ulaşın",
+  "admin.help.unreadReplies": "Destekten yeni yanıt",
   "admin.help.whatsNew": "Neler yeni",
   "admin.starPrompt.founder": "Quackback'in kurucusu",
   "admin.starPrompt.body": "Quackback'i kullandığınız için teşekkürler. GitHub'da bir yıldız, başka ekiplerin onu bulmasına yardımcı olur ve yalnızca bir tıklama sürer.",

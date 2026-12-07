@@ -1764,6 +1764,7 @@
   "onboarding.win.votes": "{count, plural, one {# vote} other {# votes}}",
   "onboarding.tour.take": "Take tour",
   "admin.help.contact": "Contact us",
+  "admin.help.unreadReplies": "New reply from support",
   "admin.help.whatsNew": "What's new",
   "admin.starPrompt.founder": "Founder of Quackback",
   "admin.starPrompt.body": "Thanks for using Quackback. A star on GitHub helps other teams find it, and it only takes a click.",

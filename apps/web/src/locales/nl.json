@@ -1742,6 +1742,7 @@
   "onboarding.win.votes": "{count, plural, one {# stem} other {# stemmen}}",
   "onboarding.tour.take": "Rondleiding starten",
   "admin.help.contact": "Contact opnemen",
+  "admin.help.unreadReplies": "Nieuw antwoord van support",
   "admin.help.whatsNew": "Wat is er nieuw",
   "admin.starPrompt.founder": "Oprichter van Quackback",
   "admin.starPrompt.body": "Bedankt dat je Quackback gebruikt. Een ster op GitHub helpt andere teams het te vinden, en het kost maar één klik.",
