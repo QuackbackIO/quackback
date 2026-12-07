@@ -146,7 +146,11 @@ export async function leaseTick(
 
 /**
  * Take the lease and start renewing it. Resolves when the first tick has
- * settled; never rejects. A no-op under pooled tenancy and when already
+ * settled, with no limit, and never rejects: startup chains its background
+ * work (backfills, the job worker, the sweeps) on it, so a build below the
+ * floor exits before any of that writes. A tick that could not reach the
+ * database still resolves: that work needs the database too, and only a
+ * verdict stops a server. A no-op under pooled tenancy and when already
  * started.
  */
 export async function startInstanceLease(overrides?: InstanceLeaseDeps): Promise<void> {
@@ -204,17 +208,6 @@ export async function startInstanceLease(overrides?: InstanceLeaseDeps): Promise
 export function instanceLeaseSettled(): Promise<void> {
   if (!running || running.isSettled) return Promise.resolve()
   return running.settled
-}
-
-/**
- * Resolves when the first tick has an answer, with no limit. Background work
- * (backfills, the job worker, the sweeps) starts after it, so a build below
- * the floor exits before any of it writes. A tick that could not reach the
- * database still resolves: that work needs the database too, and only a
- * verdict stops a server.
- */
-export function instanceLeaseFirstTick(): Promise<void> {
-  return running ? running.firstTick : Promise.resolve()
 }
 
 /** Stop renewing and give the lease up. Best effort: an expired lease says the same thing later. */

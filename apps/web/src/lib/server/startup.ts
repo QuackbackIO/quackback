@@ -213,31 +213,36 @@ export function logStartupBanner(): void {
       .catch((err) => log.debug({ err }, 'first boot star line skipped'))
   }
 
+  // This process's lease on the database and its app-floor check: a build older
+  // than the database allows exits here rather than serving. Single-database
+  // installs only; a pooled replica checks the floor per workspace at pool
+  // checkout and takes no lease (see upgrade/instance-lease.ts for why).
+  //
+  // `floorChecked` resolves when the first check has an answer. The heavy
+  // writers start after it: a one-shot cron job, the startup backfills, the job
+  // worker and the sweeps. A build the database refuses exits before any of
+  // them runs. The small starters below it (config validation, the wake
+  // publisher, liveness stamps, the prober, the config-file watcher, the setup
+  // token) do not wait: they start within the one round trip the check takes.
+  // It never rejects, and a check that could not reach the database still
+  // resolves: only a verdict stops a server.
+  const floorChecked: Promise<void> = config.isPooledTenancy
+    ? Promise.resolve()
+    : import('./upgrade/instance-lease')
+        .then(({ startInstanceLease }) => startInstanceLease())
+        .catch((err) => log.error({ err }, 'failed to start the instance lease'))
+
   // One-shot override: run a named fleet job and exit. The live fleet does
   // not use this — hourly and daily sweeps run on the always-on worker — but
   // a container that should do one pass and stop still needs a way to say so.
   // Start none of the long-lived work below, or the process would never exit.
   const cronJob = process.env.QUACKBACK_CRON_JOB?.trim()
   if (cronJob) {
-    void runCronJobAndExit(cronJob)
+    // After the floor check, like every other writer below: a one-shot job on
+    // a build the database refuses must not run either.
+    void floorChecked.then(() => runCronJobAndExit(cronJob))
     return
   }
-
-  // This process's lease on the database and its app-floor check: a build older
-  // than the database allows exits here rather than serving. Single-database
-  // installs only; a pooled replica checks the floor per workspace at pool
-  // checkout and takes no lease (see upgrade/instance-lease.ts for why).
-  //
-  // `floorChecked` resolves when the first check has an answer. The work below
-  // that writes to the database (startup backfills, the job worker, the
-  // sweeps) starts after it, so a build the database refuses exits before any
-  // of it runs. It never rejects, and a check that could not reach the
-  // database still resolves: only a verdict stops a server.
-  const floorChecked: Promise<void> = config.isPooledTenancy
-    ? Promise.resolve()
-    : import('./upgrade/instance-lease')
-        .then(({ startInstanceLease }) => startInstanceLease())
-        .catch((err) => log.error({ err }, 'failed to start the instance lease'))
 
   // Surface a mail domain that names no domain, for the same reason as the AI
   // check below: the failure is otherwise entirely silent. Every reader treats

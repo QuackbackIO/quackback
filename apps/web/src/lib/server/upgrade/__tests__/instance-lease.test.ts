@@ -30,7 +30,6 @@ vi.mock('@/lib/server/process-role', () => ({ getProcessRole: () => 'all' }))
 
 import {
   __resetInstanceLeaseForTests,
-  instanceLeaseFirstTick,
   instanceLeaseSettled,
   leaseTick,
   startInstanceLease,
@@ -234,15 +233,14 @@ describe('instanceLeaseSettled', () => {
     expect(before).toBe(1)
   })
 
-  it('instanceLeaseFirstTick has no limit: background work waits for the answer', async () => {
+  it('startInstanceLease itself has no limit: background work waits for the answer', async () => {
     vi.useFakeTimers()
     let answer!: (floor: string | null) => void
     const { deps } = makeDeps({
       readMinAppVersion: vi.fn(() => new Promise<string | null>((resolve) => (answer = resolve))),
     })
-    void startInstanceLease(deps)
     let first = false
-    void instanceLeaseFirstTick().then(() => (first = true))
+    void startInstanceLease(deps).then(() => (first = true))
     await vi.advanceTimersByTimeAsync(20_000)
     expect(first).toBe(false)
     answer(null)
