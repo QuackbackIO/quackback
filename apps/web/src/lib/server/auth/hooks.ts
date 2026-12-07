@@ -19,7 +19,7 @@
  *     cookie, and redirect.
  */
 
-import { APIError, createAuthMiddleware } from 'better-auth/api'
+import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api'
 import { getJwtToken } from 'better-auth/plugins'
 import type { PrincipalId, RoleId, UserId } from '@quackback/ids'
 import type { SsoRoleMatch } from '@/lib/shared/resolve-sso-role'
@@ -60,6 +60,11 @@ import {
 import { getBaseUrl } from '@/lib/server/config'
 import { isSyntheticAnonEmail } from '@/lib/shared/anonymous-email'
 import { readSsoClaims, readSsoClaimsWithProvenance, type ClaimRead } from './read-sso-claims'
+import {
+  oidcSegmentAdmissionFor,
+  readSegmentAdmission,
+  reconcileSegmentAdmission,
+} from './oidc-segment-admission'
 import { applyClaimAttributesAfter } from './apply-claim-attributes'
 import type { ResolvedProfile } from './resolved-claims-stash'
 import { profileSyncEnabled } from '@/lib/shared/oidc-claim-mapping'
@@ -840,7 +845,8 @@ export async function handleAutoProvisionAfter(
   /** OIDC provider ids registered right now (from getRegisteredOidcProviderIds). */
   registeredOidcIds: Set<string>,
   /** Shared per-callback claim reader. Omitted, falls back to `readSsoClaims`. */
-  readClaims?: () => Promise<ClaimRead>
+  readClaims?: () => Promise<ClaimRead>,
+  onlyDemote = false
 ): Promise<void> {
   const providerId = oidcCallbackProviderId(ctx)
   if (!providerId || !isRegisteredOidcProvider(providerId, registeredOidcIds)) return
@@ -879,6 +885,7 @@ export async function handleAutoProvisionAfter(
     claimMatch = resolveSsoRoleMatch(claims, stored?.role)
   }
   const claimRole: Role | null = claimMatch?.role ?? null
+  if (onlyDemote && claimRole !== 'user') return
 
   // The default role (no claim matched) is NOT a per-user attestation, so it
   // stays scoped to the CALLBACK provider's own verified domains: without the
@@ -2053,6 +2060,12 @@ export const hooksAfter = createAuthMiddleware(async (ctx) => {
   if (ctx.path !== '/get-session') forgetRequestIdentity()
   await handleSessionJwtHeader(ctx as Parameters<typeof handleSessionJwtHeader>[0])
 
+  const callbackUserId = ctx.context?.newSession?.user?.id
+  const callbackProviderId = oidcCallbackProviderId(ctx)
+  const callbackToken = ctx.context?.newSession?.session?.token
+  const admission =
+    callbackProviderId && callbackToken ? oidcSegmentAdmissionFor(callbackProviderId) : undefined
+
   // The provider registry is only consulted by the OAuth-callback after-hooks
   // (bootstrap promotion, auto-provision, policy cleanup, claim attributes).
   // Skip the DB read on password / magic-link success paths — those callbacks
@@ -2064,31 +2077,13 @@ export const hooksAfter = createAuthMiddleware(async (ctx) => {
     >
   > = []
   let registeredOidcIds = new Set<string>()
-  if (SESSION_CREATING_CALLBACK_PATHS.has(ctx.path ?? '')) {
-    const { listIdentityProviders } =
-      await import('@/lib/server/domains/settings/identity-providers.service')
-    const { getRegisteredOidcProviderIds } = await import('./registered-providers')
-    providers = await listIdentityProviders()
-    registeredOidcIds = await getRegisteredOidcProviderIds(providers)
-  }
-
-  await handleSsoCallbackAfter(
-    ctx as Parameters<typeof handleSsoCallbackAfter>[0],
-    registeredOidcIds,
-    providers
-  )
-
-  // One settings fetch shared across all helpers below so we don't
-  // make 2-3 sequential cache round-trips per sign-in.
   const { getWorkspaceSettings } = await import('@/lib/server/domains/settings/settings.service')
-  const workspace = await getWorkspaceSettings()
+  let workspace: Awaited<ReturnType<typeof getWorkspaceSettings>>
 
   // One claim read per callback. The stash is take-once, so role
   // provisioning, the profile refresh and attribute writes must share the
   // result rather than each calling `takeResolvedClaims`.
   let claimsPromise: Promise<ClaimRead> | undefined
-  const callbackUserId = ctx.context?.newSession?.user?.id
-  const callbackProviderId = oidcCallbackProviderId(ctx)
   const readClaims =
     callbackProviderId !== null && typeof callbackUserId === 'string'
       ? () => {
@@ -2102,22 +2097,80 @@ export const hooksAfter = createAuthMiddleware(async (ctx) => {
         }
       : undefined
 
-  await handleAutoProvisionAfter(
-    ctx as Parameters<typeof handleAutoProvisionAfter>[0],
-    providers,
-    registeredOidcIds,
-    readClaims
-  )
-  await handleCallbackPolicyCleanup(
-    ctx as Parameters<typeof handleCallbackPolicyCleanup>[0],
-    workspace,
-    providers,
-    registeredOidcIds
-  )
-  // After auto-provision, so a person the identity provider puts on the team
-  // joins it (which ends their block) before this asks; before the profile,
-  // audit and device steps, so a refused sign-in reaches none of them.
-  await handleBlockedSignInAfter(ctx as Parameters<typeof handleBlockedSignInAfter>[0])
+  try {
+    if (SESSION_CREATING_CALLBACK_PATHS.has(ctx.path ?? '')) {
+      const { listIdentityProviders } =
+        await import('@/lib/server/domains/settings/identity-providers.service')
+      const { getRegisteredOidcProviderIds } = await import('./registered-providers')
+      providers = await listIdentityProviders()
+      registeredOidcIds = await getRegisteredOidcProviderIds(providers)
+    }
+
+    let decision: ReturnType<typeof readSegmentAdmission> | undefined
+    if (admission) {
+      if (!callbackProviderId || !registeredOidcIds.has(callbackProviderId) || !readClaims) {
+        throw new Error('No registered OIDC provider or claims for segment admission')
+      }
+      decision = readSegmentAdmission(await readClaims(), admission.claimPath)
+    }
+
+    if (!decision || decision.allowed) {
+      await handleSsoCallbackAfter(
+        ctx as Parameters<typeof handleSsoCallbackAfter>[0],
+        registeredOidcIds,
+        providers
+      )
+    }
+    workspace = await getWorkspaceSettings()
+    if (!decision || decision.verified) {
+      await handleAutoProvisionAfter(
+        ctx as Parameters<typeof handleAutoProvisionAfter>[0],
+        providers,
+        registeredOidcIds,
+        readClaims,
+        decision?.allowed === false
+      )
+    }
+
+    await handleCallbackPolicyCleanup(
+      ctx as Parameters<typeof handleCallbackPolicyCleanup>[0],
+      workspace,
+      providers,
+      registeredOidcIds
+    )
+    await handleBlockedSignInAfter(ctx as Parameters<typeof handleBlockedSignInAfter>[0])
+    if (admission && decision) {
+      await reconcileSegmentAdmission(
+        callbackUserId as UserId,
+        admission.segmentId,
+        decision.allowed
+      )
+      if (!decision.allowed) throw ctx.redirect('/?auth=signin&error=auth_method_blocked')
+    }
+  } catch (error) {
+    if (!admission || !callbackToken) throw error
+    const headers = ctx.context.responseHeaders
+    if (headers) {
+      const expiredCookies = headers
+        .getSetCookie()
+        .filter((cookie) => /;\s*max-age=0\b/i.test(cookie))
+      headers.delete('set-cookie')
+      for (const cookie of expiredCookies) headers.append('set-cookie', cookie)
+    }
+    if (ctx.context.newSession) {
+      try {
+        await revokeSession(ctx as SessionCtx, callbackToken)
+      } catch {
+        const { deleteSessionCookie } = await import('better-auth/cookies')
+        deleteSessionCookie(ctx as SessionCtx)
+        ctx.context.newSession = null
+        log.error({ code: 'oidc_segment_session_revoke_failed' }, 'OIDC session revocation failed')
+      }
+    }
+    if (isAPIError(error)) throw error
+    log.error({ code: 'oidc_segment_admission_failed' }, 'OIDC segment admission failed')
+    throw ctx.redirect('/?auth=signin&error=oauth_signin_error')
+  }
   // After cleanup, so a revoked session changes no profile. Never throws.
   await handleProfileRefreshAfter(
     ctx as Parameters<typeof handleProfileRefreshAfter>[0],

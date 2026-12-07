@@ -25,6 +25,7 @@ import { authorizeRequestFor, supportsPrompt } from '@/lib/shared/oidc-request'
 import { oidcRedirectStyleFrom, oidcRedirectUri } from '@/lib/shared/oidc-redirect'
 import { resolveIdentity } from './resolve-identity'
 import type { ResolvedSignIn } from './resolved-claims-stash'
+import { oidcSegmentAdmissionFor } from './oidc-segment-admission'
 import { finalizeProfileOutcome, generatedNames } from '@/lib/shared/sso-profile-outcome'
 import {
   allowsMissingEmail,
@@ -264,9 +265,11 @@ export async function buildGenericOAuthConfigs({
     const resolvedUserInfoUrl = userInfoUrl
     const mapping = claimMappingFor(provider.claimMapping)
     const identityMapping = identityMappingFor(provider.claimMapping)
+    const admission = oidcSegmentAdmissionFor(provider.registrationId)
     const requiredClaimPaths = [
       ...(mapping.attributes?.map ?? []).map((entry) => entry.claimPath),
       ...(mapping.role?.claimPath ? [mapping.role.claimPath] : []),
+      ...(admission ? [admission.claimPath] : []),
     ]
     const getUserInfo: NonNullable<GenericOAuthConfig['getUserInfo']> = async (tokens) => {
       const result = await resolveIdentity({
@@ -304,6 +307,7 @@ export async function buildGenericOAuthConfigs({
       onResolved?.(provider.registrationId, id, {
         claims,
         profile: {
+          emailVerified,
           ...(name !== undefined ? { name } : {}),
           ...(image !== undefined ? { image } : {}),
           generatedNames: generatedNames(claims, id, identityMapping.usernameClaim),
