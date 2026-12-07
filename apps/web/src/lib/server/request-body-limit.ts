@@ -29,8 +29,8 @@ export const PUBLIC_REQUEST_BODY_LIMIT = 1 * MB
 /** The largest stored file (a video) plus the multipart framing around it. */
 const FILE_UPLOAD_LIMIT = 101 * MB
 
-/** The largest knowledge document. */
-const KNOWLEDGE_DOCUMENT_LIMIT = 50 * MB
+/** The largest knowledge document, with room for the route to refuse a larger one itself. */
+const KNOWLEDGE_DOCUMENT_LIMIT = 51 * MB
 
 interface BodyLimitRule {
   /** An exact path, or a path prefix when it ends with a slash. */
@@ -55,10 +55,15 @@ export const REQUEST_BODY_LIMITS: readonly BodyLimitRule[] = [
   { path: '/api/v1/ai/documents', maxBytes: KNOWLEDGE_DOCUMENT_LIMIT },
   { path: '/api/v1/ai/documents/', maxBytes: KNOWLEDGE_DOCUMENT_LIMIT },
   { path: '/api/import', maxBytes: 11 * MB },
-  // Inbound email carries attachments as base64 inside the event.
-  { path: '/api/chat/email/inbound', maxBytes: 40 * MB },
-  // A tool call can carry a base64 file.
-  { path: '/api/mcp', maxBytes: 5 * MB },
+  // Inbound email carries attachments as base64 inside the event. The route
+  // refuses past 40 MB in its own words; this sits just above it.
+  { path: '/api/chat/email/inbound', maxBytes: 41 * MB },
+  // A tool call can carry a base64 file. The endpoint reads at most its own
+  // cap and refuses anything larger with a message that says where a big
+  // file goes instead, so the ceiling leaves room for that answer.
+  { path: '/api/mcp', maxBytes: 16 * MB },
+  // Operator endpoints, whose largest batch is refused by its own route at 4 MB.
+  { path: '/api/internal/', maxBytes: 5 * MB },
   // Public endpoints: sign-in and OAuth, the widget, webhooks, analytics.
   { path: '/api/auth/', maxBytes: PUBLIC_REQUEST_BODY_LIMIT },
   { path: '/api/widget/', maxBytes: PUBLIC_REQUEST_BODY_LIMIT },

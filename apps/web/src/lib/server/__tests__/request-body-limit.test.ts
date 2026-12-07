@@ -70,7 +70,6 @@ describe('requestBodyLimit', () => {
       '/_serverFn/abc',
       '/api/v1/posts',
       '/',
-      '/api/internal/job-wake',
       '/api/admin/assistant/copilot',
       '/api/v1/ai/snippets',
     ]) {
@@ -109,6 +108,19 @@ describe('requestBodyLimit', () => {
     ]
     for (const [path, floor] of floors) {
       expect(requestBodyLimit(path), path).toBeGreaterThanOrEqual(floor)
+    }
+    // Where a route refuses an oversized body in its own words, the ceiling
+    // sits above the route's cap so that answer is the one the caller gets.
+    for (const [path, cap] of [
+      ['/api/chat/email/inbound', MAX_EMAIL_WEBHOOK_BODY_BYTES],
+      ['/api/v1/ai/documents', KNOWLEDGE_DOCUMENT_MAX_BYTES],
+      ['/api/admin/assistant/documents/upload', KNOWLEDGE_DOCUMENT_MAX_BYTES],
+      ['/api/storage/knowledge/doc.pdf', KNOWLEDGE_DOCUMENT_MAX_BYTES],
+      ['/api/import', MAX_REQUEST_SIZE],
+      ['/api/mcp', MCP_MAX_REQUEST_BYTES],
+      ['/api/internal/prober/flush', Math.max(...Object.values(PROBER_API_MAX_BODY_BYTES))],
+    ] as const) {
+      expect(requestBodyLimit(path), path).toBeGreaterThan(cap)
     }
   })
 })
