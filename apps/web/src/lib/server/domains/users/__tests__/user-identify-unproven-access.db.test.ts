@@ -42,16 +42,23 @@ interface Person {
 }
 
 /** A portal user who signs in with a password and a provider, with two live sessions. */
-async function seedSignedInPerson(opts: { emailVerified: boolean }): Promise<Person> {
+async function seedSignedInPerson(opts: {
+  emailVerified: boolean
+  role?: 'user' | 'member' | 'admin'
+}): Promise<Person> {
   const userId = createId('user') as UserId
   const principalId = createId('principal') as PrincipalId
   const email = `person-${tag()}@example.com`
   await testDb
     .insert(user)
     .values({ id: userId, name: 'Person', email, emailVerified: opts.emailVerified })
-  await testDb
-    .insert(principal)
-    .values({ id: principalId, userId, role: 'user', type: 'user', createdAt: new Date() })
+  await testDb.insert(principal).values({
+    id: principalId,
+    userId,
+    role: opts.role ?? 'user',
+    type: 'user',
+    createdAt: new Date(),
+  })
   await testDb.insert(account).values([
     {
       accountId: userId,
@@ -156,6 +163,19 @@ describe.skipIf(!fixture.available)(
           sessions: 0,
           emailVerified: true,
         })
+      })
+
+      it("verifies a teammate's address and leaves their sign-in alone", async () => {
+        // A teammate's access comes from their place on the team, which an
+        // admin gave them. Vouching for the address does not sign them out.
+        for (const role of ['member', 'admin'] as const) {
+          const person = await seedSignedInPerson({ emailVerified: false, role })
+
+          const result = await identifyPortalUser({ email: person.email, emailVerified: true })
+
+          expect(result.emailVerifiedAsserted).toBe(true)
+          expect(await standing(person.userId)).toEqual({ ...UNTOUCHED, emailVerified: true })
+        }
       })
 
       it('creates a new person verified', async () => {

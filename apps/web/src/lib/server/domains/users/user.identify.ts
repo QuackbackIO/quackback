@@ -14,6 +14,7 @@ import {
   updatePrincipalFields,
 } from '@/lib/server/domains/principals/principal.factory'
 import { NotFoundError } from '@/lib/shared/errors'
+import { isTeamMember } from '@/lib/shared/roles'
 import { clearUnprovenAccess } from '@/lib/server/auth/clear-unproven-access'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { normalizeLocale } from '@/lib/shared/i18n'
@@ -66,6 +67,8 @@ function changedPersonFields(
  * the same transaction, so nothing that predates the proof still signs in.
  * The flag is read again under a row lock: when another proof verified the
  * address first, that proof's own sign-in is standing and nothing is removed.
+ * A teammate keeps their sign-in: their access comes from their place on the
+ * team, which an admin gave them, and not from the address.
  * Any other update is a plain write.
  */
 async function writeUserUpdates(
@@ -86,7 +89,14 @@ async function writeUserUpdates(
       .where(eq(user.id, userId))
       .for('update')
     if (current && !current.emailVerified) {
-      await clearUnprovenAccess(tx, userId, { keepCredential: false })
+      const [holder] = await tx
+        .select({ role: principal.role })
+        .from(principal)
+        .where(eq(principal.userId, userId))
+        .limit(1)
+      if (!isTeamMember(holder?.role)) {
+        await clearUnprovenAccess(tx, userId, { keepCredential: false })
+      }
     }
     await write(tx)
   })
