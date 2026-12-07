@@ -28,7 +28,7 @@ const log = logger.child({ component: 'api-keys' })
 const createApiKeySchema = z.object({
   name: z.string().min(1, 'Name is required').max(255, 'Name must be 255 characters or less'),
   expiresAt: z.string().datetime().optional().nullable(),
-  scopes: z.array(z.enum(API_KEY_SCOPES)).min(1, EMPTY_SCOPES_MESSAGE).optional(),
+  scopes: z.array(z.enum(API_KEY_SCOPES)).min(1, EMPTY_SCOPES_MESSAGE),
   roleId: z.string().min(1),
 })
 
