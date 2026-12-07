@@ -3,6 +3,7 @@ import {
   DEFAULT_REQUEST_BODY_LIMIT,
   PUBLIC_REQUEST_BODY_LIMIT,
   limitRequestBody,
+  type LimitedRequest,
   requestBodyLimit,
   withRequestBodyLimit,
 } from '../request-body-limit'
@@ -107,7 +108,7 @@ describe('requestBodyLimit', () => {
 describe('limitRequestBody', () => {
   it('refuses a declared length over the limit without reading the body', async () => {
     const request = declaredRequest('/api/widget/identify', PUBLIC_REQUEST_BODY_LIMIT + 1)
-    const result = limitRequestBody(request)
+    const result = await limitRequestBody(request)
     expect(result).toBeInstanceOf(Response)
     const response = result as Response
     expect(response.status).toBe(413)
@@ -118,60 +119,85 @@ describe('limitRequestBody', () => {
     expect(request.bodyUsed).toBe(false)
   })
 
-  it('passes a declared length at the limit through as the same request', () => {
+  it('passes a declared length at the limit through as the same request', async () => {
     const request = declaredRequest('/api/widget/identify', PUBLIC_REQUEST_BODY_LIMIT)
-    const result = limitRequestBody(request)
+    const result = await limitRequestBody(request)
     expect(result).not.toBeInstanceOf(Response)
     expect((result as { request: Request }).request).toBe(request)
   })
 
-  it('judges the same length by the path it is sent to', () => {
+  it('judges the same length by the path it is sent to', async () => {
     const size = PUBLIC_REQUEST_BODY_LIMIT + 1
-    expect(limitRequestBody(declaredRequest('/api/auth/sign-in/email', size))).toBeInstanceOf(
-      Response
-    )
-    expect(limitRequestBody(declaredRequest('/_serverFn/abc', size))).not.toBeInstanceOf(Response)
-    expect(limitRequestBody(declaredRequest('/api/widget/upload', size))).not.toBeInstanceOf(
-      Response
-    )
-    expect(
-      limitRequestBody(declaredRequest('/_serverFn/abc', DEFAULT_REQUEST_BODY_LIMIT + 1))
-    ).toBeInstanceOf(Response)
+    const refuses = async (path: string, bytes: number) =>
+      (await limitRequestBody(declaredRequest(path, bytes))) instanceof Response
+    expect(await refuses('/api/auth/sign-in/email', size)).toBe(true)
+    expect(await refuses('/_serverFn/abc', size)).toBe(false)
+    expect(await refuses('/api/widget/upload', size)).toBe(false)
+    expect(await refuses('/_serverFn/abc', DEFAULT_REQUEST_BODY_LIMIT + 1)).toBe(true)
   })
 
-  it('leaves requests without a body alone', () => {
+  it('leaves requests without a body alone', async () => {
     const get = new Request('http://acme.example/api/widget/session')
-    expect((limitRequestBody(get) as { request: Request }).request).toBe(get)
+    expect(((await limitRequestBody(get)) as { request: Request }).request).toBe(get)
     const emptyPost = new Request('http://acme.example/api/widget/session', { method: 'POST' })
-    expect((limitRequestBody(emptyPost) as { request: Request }).request).toBe(emptyPost)
+    expect(((await limitRequestBody(emptyPost)) as { request: Request }).request).toBe(emptyPost)
   })
 
-  it('counts a body that declares no usable length and fails its stream past the limit', async () => {
-    for (const header of [undefined, 'abc', '-5', '1e3']) {
-      const { request, pulled } = chunkedRequest('/api/widget/identify', 64, 64 * 1024)
-      if (header !== undefined) request.headers.set('content-length', header)
-      const result = limitRequestBody(request)
-      expect(result).not.toBeInstanceOf(Response)
-      const limited = result as { request: Request; exceeded: () => boolean }
+  describe('a body that declares no usable length, on a path within the default limit', () => {
+    it('is refused past the limit before any handler, without draining it', async () => {
+      for (const header of [undefined, 'abc', '-5', '1e3']) {
+        const { request, pulled } = chunkedRequest('/api/widget/identify', 64, 64 * 1024)
+        if (header !== undefined) request.headers.set('content-length', header)
+        const result = await limitRequestBody(request)
+        expect(result, String(header)).toBeInstanceOf(Response)
+        expect((result as Response).status).toBe(413)
+        // 1 MB is 16 chunks; the read stops at the chunk that crosses it
+        // rather than draining all 64.
+        expect(pulled.count).toBeLessThan(24)
+      }
+    })
+
+    it('is handed on whole when within the limit, with the peer address', async () => {
+      const { request } = chunkedRequest('/api/widget/identify', 4, 1024)
+      request.headers.set('x-request-id', 'abc')
+      Object.defineProperty(request, 'ip', { enumerable: true, get: () => '203.0.113.7' })
+      const limited = (await limitRequestBody(request)) as LimitedRequest
+      expect(limited.request).not.toBe(request)
+      expect(limited.request.method).toBe('POST')
+      expect(limited.request.url).toBe(request.url)
+      expect(limited.request.headers.get('x-request-id')).toBe('abc')
+      expect((limited.request as unknown as { ip: string }).ip).toBe('203.0.113.7')
+      expect((await limited.request.text()).length).toBe(4096)
       expect(limited.exceeded()).toBe(false)
-      await expect(limited.request.text()).rejects.toThrow(/exceeds 1048576 bytes/)
-      expect(limited.exceeded()).toBe(true)
-      // 1 MB is 16 chunks; the read stops at the chunk that crosses it rather
-      // than draining all 64.
-      expect(pulled.count).toBeLessThan(24)
-    }
+    })
+
+    it('accepts a body of exactly the limit', async () => {
+      const { request } = chunkedRequest('/api/widget/identify', 16, 64 * 1024)
+      const limited = (await limitRequestBody(request)) as LimitedRequest
+      expect((await limited.request.arrayBuffer()).byteLength).toBe(PUBLIC_REQUEST_BODY_LIMIT)
+    })
   })
 
-  it('hands a counted body within the limit on whole, with the peer address', async () => {
-    const { request } = chunkedRequest('/api/widget/identify', 4, 1024)
-    Object.defineProperty(request, 'ip', { enumerable: true, get: () => '203.0.113.7' })
-    const limited = limitRequestBody(request) as { request: Request; exceeded: () => boolean }
-    expect(limited.request).not.toBe(request)
-    expect(limited.request.method).toBe('POST')
-    expect(limited.request.url).toBe(request.url)
-    expect((limited.request as unknown as { ip: string }).ip).toBe('203.0.113.7')
-    expect((await limited.request.text()).length).toBe(4096)
-    expect(limited.exceeded()).toBe(false)
+  describe('a body that declares no length, on a path with a larger limit', () => {
+    it('is not read until the handler reads it', async () => {
+      const { request, pulled } = chunkedRequest('/api/import', 4, 1024)
+      const limited = (await limitRequestBody(request)) as LimitedRequest
+      expect(pulled.count).toBeLessThanOrEqual(1)
+      expect((await limited.request.text()).length).toBe(4096)
+      expect(limited.exceeded()).toBe(false)
+    })
+
+    it('fails its stream past the limit and says so', async () => {
+      // 12 MB against the 11 MB import limit.
+      const { request, pulled } = chunkedRequest('/api/import', 48, 256 * 1024)
+      Object.defineProperty(request, 'ip', { enumerable: true, get: () => '203.0.113.7' })
+      const limited = (await limitRequestBody(request)) as LimitedRequest
+      expect((limited.request as unknown as { ip: string }).ip).toBe('203.0.113.7')
+      expect(limited.exceeded()).toBe(false)
+      await expect(limited.request.text()).rejects.toThrow(/exceeds 11534336 bytes/)
+      expect(limited.exceeded()).toBe(true)
+      expect(pulled.count).toBeLessThan(48)
+    })
   })
 })
 
@@ -186,8 +212,16 @@ describe('withRequestBodyLimit', () => {
     expect(handle).not.toHaveBeenCalled()
   })
 
+  it('does not run the handler for an undeclared body over a default-sized limit', async () => {
+    const handle = vi.fn(async () => new Response('ok'))
+    const { request } = chunkedRequest('/_serverFn/abc', 80, 64 * 1024)
+    const response = await withRequestBodyLimit(request, handle)
+    expect(response.status).toBe(413)
+    expect(handle).not.toHaveBeenCalled()
+  })
+
   it('answers 413 when the handler turns the failed read into its own error', async () => {
-    const { request } = chunkedRequest('/api/widget/identify', 64, 64 * 1024)
+    const { request } = chunkedRequest('/api/import', 48, 256 * 1024)
     const response = await withRequestBodyLimit(request, async (limited) => {
       try {
         return Response.json(await limited.json())
@@ -199,7 +233,7 @@ describe('withRequestBodyLimit', () => {
   })
 
   it('answers 413 when the failed read escapes the handler', async () => {
-    const { request } = chunkedRequest('/_serverFn/abc', 80, 64 * 1024)
+    const { request } = chunkedRequest('/api/import', 48, 256 * 1024)
     const response = await withRequestBodyLimit(request, async (limited) => {
       return Response.json(await limited.json())
     })
@@ -207,12 +241,14 @@ describe('withRequestBodyLimit', () => {
   })
 
   it('returns the handler response for a body within the limit', async () => {
-    const { request } = chunkedRequest('/api/widget/identify', 2, 8)
-    const response = await withRequestBodyLimit(request, async (limited) => {
-      return new Response(await limited.text())
-    })
-    expect(response.status).toBe(200)
-    expect(await response.text()).toBe('a'.repeat(16))
+    for (const path of ['/api/widget/identify', '/api/import']) {
+      const { request } = chunkedRequest(path, 2, 8)
+      const response = await withRequestBodyLimit(request, async (limited) => {
+        return new Response(await limited.text())
+      })
+      expect(response.status).toBe(200)
+      expect(await response.text()).toBe('a'.repeat(16))
+    }
   })
 
   it('rethrows a handler failure that the limit did not cause', async () => {
