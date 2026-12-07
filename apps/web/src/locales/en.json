@@ -11513,5 +11513,7 @@
   "admin.settings.developers.webhookEvents.postSubscriberAdded.label": "Post Subscriber Added",
   "admin.settings.developers.webhookEvents.postSubscriberRemoved.label": "Post Subscriber Removed",
   "admin.settings.developers.webhookEvents.postSubscriberAdded.description": "When someone follows a post, or a teammate subscribes them to it",
-  "admin.settings.developers.webhookEvents.postSubscriberRemoved.description": "When someone unfollows a post, or a teammate unsubscribes them from it"
+  "admin.settings.developers.webhookEvents.postSubscriberRemoved.description": "When someone unfollows a post, or a teammate unsubscribes them from it",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Added as a ticket watcher",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "A teammate adds you as a watcher on a ticket"
 }
