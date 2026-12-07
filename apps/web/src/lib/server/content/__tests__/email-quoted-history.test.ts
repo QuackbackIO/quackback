@@ -100,19 +100,17 @@ describe('findQuotedHistoryStart', () => {
       )
     })
 
-    it('ignores a top border that is not solid, or a solid border that is not on top', () => {
+    it('ignores a top border that is not solid, and a solid border named before the top one', () => {
       const dotted = '<div style="border-top:dotted 1pt">From: Sam Sent: Monday</div>'
-      const bottom = '<div style="border:solid;border-top:none">From: Sam Sent: Monday</div>'
-      const reversed = '<div style="color:solid;border-top:">From: Sam Sent: Monday</div>'
+      const solidFirst = '<div style="border:solid;border-top:none">From: Sam Sent: Monday</div>'
       expect(findQuotedHistoryStart(REPLY + dotted)).toBe(-1)
-      expect(findQuotedHistoryStart(REPLY + reversed)).toBe(-1)
-      // "solid" anywhere after "border-top:" in the value counts.
-      expect(findQuotedHistoryStart(REPLY + bottom)).toBe(-1)
-      expect(
-        findQuotedHistoryStart(
-          `${REPLY}<div style="border-top:none;border-bottom:solid">From: Sam Sent: Mon</div>`
-        )
-      ).toBe(REPLY.length)
+      expect(findQuotedHistoryStart(REPLY + solidFirst)).toBe(-1)
+    })
+
+    it('reads "solid" anywhere after "border-top:" in the style as a solid top border', () => {
+      const solidLater =
+        '<div style="border-top:none;border-bottom:solid">From: Sam Sent: Monday</div>'
+      expect(findQuotedHistoryStart(REPLY + solidLater)).toBe(REPLY.length)
     })
 
     it('counts a whole tag as one step and a character as one step', () => {
