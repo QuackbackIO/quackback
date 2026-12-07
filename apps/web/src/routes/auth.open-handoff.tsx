@@ -2,6 +2,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { createServerOnlyFn } from '@tanstack/react-start'
 import { getRequestHeaders, setResponseHeader } from '@tanstack/react-start/server'
 import { z } from 'zod'
+import { serializeJsonForHtml } from '@/lib/shared/safe-inline-content'
 import type { OriginTransferResult } from '@/lib/server/functions/origin-transfer'
 
 const searchSchema = z.object({
@@ -51,7 +52,9 @@ function HandoffContinue({ to }: { to: string }) {
       <meta httpEquiv="refresh" content={`0;url=${encodeURI(to)}`} />
       <p className="text-sm text-muted-foreground">Opening your workspace…</p>
       <script
-        dangerouslySetInnerHTML={{ __html: `window.location.replace(${JSON.stringify(to)})` }}
+        dangerouslySetInnerHTML={{
+          __html: `window.location.replace(${serializeJsonForHtml(to)})`,
+        }}
       />
     </main>
   )

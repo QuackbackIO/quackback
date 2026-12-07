@@ -15,4 +15,12 @@ describe('safe inline content', () => {
     expect(serialized).not.toContain('&')
     expect(JSON.parse(serialized)).toEqual(value)
   })
+
+  it('escapes the line separators that end a line inside a script', () => {
+    const value = { note: 'a\u2028b\u2029c' }
+    const serialized = serializeJsonForHtml(value)
+
+    expect(serialized).not.toMatch(/[\u2028\u2029]/)
+    expect(JSON.parse(serialized)).toEqual(value)
+  })
 })
