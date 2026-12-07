@@ -40,7 +40,8 @@ const LEDGER: Record<string, Entry> = {
   // attachPrincipal / detachPrincipal.
   'lib/server/domains/companies/company.service.ts': { writes: 2, reevaluates: true },
   'lib/server/domains/users/user.create.ts': { writes: 1, reevaluates: true },
-  // The one update write identify and updatePortalUser share; identify create.
+  // The one update write identify, updatePortalUser and the widget identify
+  // route share; identify create.
   'lib/server/domains/users/user.identify.ts': { writes: 2, reevaluates: true },
   // Email cleared, email changed, name changed.
   'lib/server/domains/users/user.update.ts': { writes: 3, reevaluates: true },
@@ -49,8 +50,9 @@ const LEDGER: Record<string, Entry> = {
   'lib/server/integrations/user-sync-handler.ts': { writes: 1, reevaluates: true },
   // The name write re-evaluates; the other writes only the avatar key.
   'routes/api/user/profile.ts': { writes: 2, reevaluates: true },
-  // Update and create re-evaluate; the third releases a husk with no principal.
-  'routes/api/widget/identify.ts': { writes: 3, reevaluates: true },
+  // Create re-evaluates, as does the update it sends through the shared write
+  // in user.identify.ts; the other releases a husk with no principal.
+  'routes/api/widget/identify.ts': { writes: 2, reevaluates: true },
 
   // Exempt.
   'lib/server/auth/locale-capture.ts': {

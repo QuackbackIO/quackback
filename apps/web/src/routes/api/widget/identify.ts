@@ -34,6 +34,7 @@ import {
 } from '@/lib/server/domains/users/user.attributes'
 import { reconcileWidgetMemberships } from '@/lib/server/domains/segments/segment-membership.service'
 import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
+import { writeUserUpdates } from '@/lib/server/domains/users/user.identify'
 import {
   EVERY_PERSON_FIELD,
   changedMetadataFields,
@@ -395,7 +396,9 @@ export const Route = createFileRoute('/api/widget/identify')({
           }
 
           if (Object.keys(updates).length > 0) {
-            await db.update(user).set(updates).where(eq(user.id, userRecord.id))
+            // A token that first verifies the address also clears the sign-in
+            // links and sessions that predate it, in the same transaction.
+            await writeUserUpdates(userRecord.id, updates, userRecord.emailVerified)
             if ('name' in updates) segmentFields.push('name')
             if ('email' in updates) segmentFields.push('email')
             if ('emailVerified' in updates) segmentFields.push('email_verified')
