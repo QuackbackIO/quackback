@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Έγινε κοινοποίηση. Τώρα μπορούν να διαβάζουν αυτό το αίτημα και να απαντούν σε αυτό.",
   "portal.tickets.share.notFound": "Κανείς στην εταιρεία σας δεν αντιστοιχεί σε αυτό το email.",
   "portal.tickets.share.failed": "Δεν λειτούργησε. Δοκιμάστε ξανά.",
-  "admin.ticketWatchers.reason.participant": "Κοινοποίηση"
+  "admin.ticketWatchers.reason.participant": "Κοινοποίηση",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Προσθήκη ως παρατηρητή αιτήματος",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Ένα μέλος της ομάδας σάς προσθέτει ως παρατηρητή σε ένα αίτημα"
 }

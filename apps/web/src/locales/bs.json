@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Podijeljeno. Sada može čitati ovaj tiket i odgovarati na njega.",
   "portal.tickets.share.notFound": "Niko u vašoj kompaniji nema taj e-mail.",
   "portal.tickets.share.failed": "Nije uspjelo. Pokušajte ponovo.",
-  "admin.ticketWatchers.reason.participant": "Podijeljeno"
+  "admin.ticketWatchers.reason.participant": "Podijeljeno",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Dodani ste kao posmatrač tiketa",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Član tima vas dodaje kao posmatrača tiketa"
 }

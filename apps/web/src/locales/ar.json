@@ -11476,5 +11476,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "إضافة متابع لتذكرة",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "إزالة متابع من تذكرة",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "عندما يبدأ شخص متابعة تذكرة، أو يضيفه زميل كمتابع",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "عندما يتوقف شخص عن متابعة تذكرة، أو يزيله زميل من المتابعين"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "عندما يتوقف شخص عن متابعة تذكرة، أو يزيله زميل من المتابعين",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "إضافتك كمتابع لتذكرة",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "يضيفك زميل كمتابع لتذكرة"
 }

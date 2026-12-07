@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Jaettu. He voivat nyt lukea tätä tikettiä ja vastata siihen.",
   "portal.tickets.share.notFound": "Yrityksestäsi ei löytynyt ketään tällä sähköpostiosoitteella.",
   "portal.tickets.share.failed": "Se ei onnistunut. Yritä uudelleen.",
-  "admin.ticketWatchers.reason.participant": "Jaettu"
+  "admin.ticketWatchers.reason.participant": "Jaettu",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Lisätty tiketin seuraajaksi",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Tiimiläinen lisää sinut tiketin seuraajaksi"
 }

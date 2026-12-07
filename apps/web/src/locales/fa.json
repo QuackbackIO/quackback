@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "به اشتراک گذاشته شد. اکنون می‌توانند این تیکت را بخوانند و به آن پاسخ دهند.",
   "portal.tickets.share.notFound": "هیچ‌کس در شرکت شما با این ایمیل مطابقت ندارد.",
   "portal.tickets.share.failed": "انجام نشد. دوباره امتحان کنید.",
-  "admin.ticketWatchers.reason.participant": "به اشتراک گذاشته‌شده"
+  "admin.ticketWatchers.reason.participant": "به اشتراک گذاشته‌شده",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "افزوده شدن به‌عنوان ناظر تیکت",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "یک هم‌تیمی شما را به‌عنوان ناظر به تیکتی اضافه می‌کند"
 }

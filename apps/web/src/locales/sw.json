@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Imeshirikiwa. Sasa anaweza kusoma tiketi hii na kuijibu.",
   "portal.tickets.share.notFound": "Hakuna mtu katika kampuni yako mwenye barua pepe hiyo.",
   "portal.tickets.share.failed": "Haikufanikiwa. Jaribu tena.",
-  "admin.ticketWatchers.reason.participant": "Imeshirikiwa na"
+  "admin.ticketWatchers.reason.participant": "Imeshirikiwa na",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Umeongezwa kama mfuatiliaji wa tiketi",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Mwanatimu anakuongeza kama mfuatiliaji wa tiketi"
 }

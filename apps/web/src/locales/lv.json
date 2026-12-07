@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Kopīgots. Tagad šī persona var lasīt šo pieteikumu un atbildēt tajā.",
   "portal.tickets.share.notFound": "Jūsu uzņēmumā neviens neatbilst šai e-pasta adresei.",
   "portal.tickets.share.failed": "Neizdevās. Mēģiniet vēlreiz.",
-  "admin.ticketWatchers.reason.participant": "Kopīgots"
+  "admin.ticketWatchers.reason.participant": "Kopīgots",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Pievienots kā pieteikuma vērotājs",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Komandas biedrs pievieno jūs kā pieteikuma vērotāju"
 }

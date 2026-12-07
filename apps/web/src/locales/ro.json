@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Partajat. Acum poate citi acest tichet și poate răspunde.",
   "portal.tickets.share.notFound": "Nimeni din compania dvs. nu are această adresă de e-mail.",
   "portal.tickets.share.failed": "Nu a funcționat. Încercați din nou.",
-  "admin.ticketWatchers.reason.participant": "Partajat cu"
+  "admin.ticketWatchers.reason.participant": "Partajat cu",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Adăugat ca urmăritor al unui tichet",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Un coleg vă adaugă ca urmăritor al unui tichet"
 }

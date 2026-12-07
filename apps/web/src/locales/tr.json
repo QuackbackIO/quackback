@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Paylaşıldı. Artık bu talebi okuyabilir ve yanıtlayabilirler.",
   "portal.tickets.share.notFound": "Şirketinizde bu e-posta adresiyle eşleşen kimse yok.",
   "portal.tickets.share.failed": "İşlem başarısız oldu. Tekrar deneyin.",
-  "admin.ticketWatchers.reason.participant": "Paylaşıldı"
+  "admin.ticketWatchers.reason.participant": "Paylaşıldı",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Talep izleyeni olarak eklendiniz",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Bir ekip arkadaşı sizi bir talebe izleyen olarak eklediğinde"
 }

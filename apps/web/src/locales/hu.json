@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Megosztva. Mostantól olvashatja ezt a jegyet, és válaszolhat rá.",
   "portal.tickets.share.notFound": "A cégedben senki sem tartozik ehhez az e-mail-címhez.",
   "portal.tickets.share.failed": "Ez nem sikerült. Próbáld újra.",
-  "admin.ticketWatchers.reason.participant": "Megosztva vele"
+  "admin.ticketWatchers.reason.participant": "Megosztva vele",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Hozzáadtak egy jegy követőjeként",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Egy csapattag hozzáad téged egy jegy követőjeként"
 }

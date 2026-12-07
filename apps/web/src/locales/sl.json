@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Deljeno. Ta oseba lahko zdaj bere ta zahtevek in nanj odgovarja.",
   "portal.tickets.share.notFound": "Nihče v vašem podjetju nima tega e-poštnega naslova.",
   "portal.tickets.share.failed": "To ni uspelo. Poskusite znova.",
-  "admin.ticketWatchers.reason.participant": "Deljeno"
+  "admin.ticketWatchers.reason.participant": "Deljeno",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Dodani kot opazovalec zahtevka",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Član ekipe vas doda kot opazovalca zahtevka"
 }

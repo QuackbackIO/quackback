@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Delat. Nu kan de läsa och svara i det här ärendet.",
   "portal.tickets.share.notFound": "Ingen på ditt företag matchar den e-postadressen.",
   "portal.tickets.share.failed": "Det fungerade inte. Försök igen.",
-  "admin.ticketWatchers.reason.participant": "Delat med"
+  "admin.ticketWatchers.reason.participant": "Delat med",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Tillagd som bevakare av ett ärende",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "En teammedlem lägger till dig som bevakare av ett ärende"
 }

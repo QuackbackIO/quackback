@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "S’ha compartit. Ara pot llegir aquest tiquet i respondre-hi.",
   "portal.tickets.share.notFound": "Ningú de la teva empresa té aquest correu.",
   "portal.tickets.share.failed": "No ha funcionat. Torna-ho a provar.",
-  "admin.ticketWatchers.reason.participant": "Compartit amb"
+  "admin.ticketWatchers.reason.participant": "Compartit amb",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Afegit com a seguidor d’un tiquet",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Un membre de l’equip t’afegeix com a seguidor d’un tiquet"
 }

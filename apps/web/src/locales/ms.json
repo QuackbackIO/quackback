@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Dikongsi. Mereka kini boleh membaca dan membalas tiket ini.",
   "portal.tickets.share.notFound": "Tiada sesiapa dalam syarikat anda yang sepadan dengan e-mel itu.",
   "portal.tickets.share.failed": "Tidak berjaya. Cuba lagi.",
-  "admin.ticketWatchers.reason.participant": "Dikongsi dengan"
+  "admin.ticketWatchers.reason.participant": "Dikongsi dengan",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Ditambah sebagai pemerhati tiket",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Rakan sepasukan menambah anda sebagai pemerhati tiket"
 }

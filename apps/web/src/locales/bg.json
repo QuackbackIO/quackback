@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Споделено. Вече могат да четат този тикет и да отговарят в него.",
   "portal.tickets.share.notFound": "Никой от вашата компания не отговаря на този имейл.",
   "portal.tickets.share.failed": "Не се получи. Опитайте отново.",
-  "admin.ticketWatchers.reason.participant": "Споделено"
+  "admin.ticketWatchers.reason.participant": "Споделено",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Добавени сте като последовател на тикет",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Колега ви добавя като последовател на тикет"
 }

@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Ulashildi. Endi ular bu murojaatni oʻqishi va unga javob berishi mumkin.",
   "portal.tickets.share.notFound": "Kompaniyangizda bu elektron pochtaga mos keladigan hech kim yoʻq.",
   "portal.tickets.share.failed": "Bajarilmadi. Qayta urinib koʻring.",
-  "admin.ticketWatchers.reason.participant": "Ulashilgan"
+  "admin.ticketWatchers.reason.participant": "Ulashilgan",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Murojaat kuzatuvchisi sifatida qoʻshildingiz",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Hamkasb sizni murojaat kuzatuvchisi sifatida qoʻshadi"
 }

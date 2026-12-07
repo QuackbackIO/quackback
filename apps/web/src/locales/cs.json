@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Sdíleno. Nyní může tento tiket číst a odpovídat na něj.",
   "portal.tickets.share.notFound": "Tomuto e-mailu neodpovídá nikdo z vaší firmy.",
   "portal.tickets.share.failed": "Nepodařilo se. Zkuste to znovu.",
-  "admin.ticketWatchers.reason.participant": "Sdíleno"
+  "admin.ticketWatchers.reason.participant": "Sdíleno",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Přidání mezi sledující tiketu",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Člen týmu vás přidá mezi sledující tiketu"
 }

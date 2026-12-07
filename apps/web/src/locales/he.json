@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "הפנייה שותפה. עכשיו הם יכולים לקרוא אותה ולהשיב בה.",
   "portal.tickets.share.notFound": "אין בחברה שלכם אף אחד עם כתובת האימייל הזו.",
   "portal.tickets.share.failed": "זה לא עבד. נסו שוב.",
-  "admin.ticketWatchers.reason.participant": "שותף בפנייה"
+  "admin.ticketWatchers.reason.participant": "שותף בפנייה",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "הוספה כעוקבים בפנייה",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "חבר צוות מוסיף אתכם כעוקבים בפנייה"
 }

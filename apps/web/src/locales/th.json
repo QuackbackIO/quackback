@@ -11476,5 +11476,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "เพิ่มผู้ติดตามคำร้องแล้ว",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "นำผู้ติดตามคำร้องออกแล้ว",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "เมื่อมีคนเริ่มติดตามคำร้อง หรือเพื่อนร่วมทีมเพิ่มคนนั้นเป็นผู้ติดตาม",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "เมื่อมีคนเลิกติดตามคำร้อง หรือเพื่อนร่วมทีมนำคนนั้นออกจากผู้ติดตาม"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "เมื่อมีคนเลิกติดตามคำร้อง หรือเพื่อนร่วมทีมนำคนนั้นออกจากผู้ติดตาม",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "ถูกเพิ่มเป็นผู้ติดตามคำร้อง",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "เพื่อนร่วมทีมเพิ่มคุณเป็นผู้ติดตามคำร้อง"
 }

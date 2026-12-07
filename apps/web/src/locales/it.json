@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Condiviso. Ora può leggere questo ticket e rispondere.",
   "portal.tickets.share.notFound": "Nessuno nella tua azienda corrisponde a questa email.",
   "portal.tickets.share.failed": "Non ha funzionato. Riprova.",
-  "admin.ticketWatchers.reason.participant": "Condiviso con"
+  "admin.ticketWatchers.reason.participant": "Condiviso con",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Aggiunto come osservatore di un ticket",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Un collega ti aggiunge come osservatore di un ticket"
 }

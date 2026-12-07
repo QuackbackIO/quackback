@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Подељено. Сада може да чита овај тикет и одговара на њега.",
   "portal.tickets.share.notFound": "Нико у вашој компанији нема тај имејл.",
   "portal.tickets.share.failed": "Није успело. Покушајте поново.",
-  "admin.ticketWatchers.reason.participant": "Подељено"
+  "admin.ticketWatchers.reason.participant": "Подељено",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Додати сте као пратилац тикета",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Колега вас додаје као пратиоца тикета"
 }

@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "공유했어요. 이제 이 티켓을 읽고 답장할 수 있어요.",
   "portal.tickets.share.notFound": "회사에 해당 이메일과 일치하는 사람이 없어요.",
   "portal.tickets.share.failed": "문제가 생겼어요. 다시 시도해 주세요.",
-  "admin.ticketWatchers.reason.participant": "공유 대상"
+  "admin.ticketWatchers.reason.participant": "공유 대상",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "티켓 관찰자로 추가됨",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "팀원이 나를 티켓 관찰자로 추가할 때"
 }

@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "共有しました。このチケットの閲覧と返信ができるようになりました。",
   "portal.tickets.share.notFound": "同じ企業内に、このメールアドレスに一致するユーザーはいません。",
   "portal.tickets.share.failed": "うまくいきませんでした。もう一度お試しください。",
-  "admin.ticketWatchers.reason.participant": "共有相手"
+  "admin.ticketWatchers.reason.participant": "共有相手",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "チケットのウォッチャーに追加",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "チームメンバーが自分をチケットのウォッチャーに追加したとき"
 }

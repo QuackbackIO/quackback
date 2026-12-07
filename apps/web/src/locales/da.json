@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Delt. Nu kan de læse og svare på denne sag.",
   "portal.tickets.share.notFound": "Ingen i din virksomhed matcher den e-mailadresse.",
   "portal.tickets.share.failed": "Det lykkedes ikke. Prøv igen.",
-  "admin.ticketWatchers.reason.participant": "Delt med"
+  "admin.ticketWatchers.reason.participant": "Delt med",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Tilføjet som følger af en sag",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Et teammedlem tilføjer dig som følger af en sag"
 }

@@ -11476,5 +11476,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Beobachtende Person zum Ticket hinzugefügt",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Beobachtende Person vom Ticket entfernt",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Wenn jemand beginnt, ein Ticket zu beobachten, oder ein Teammitglied jemanden als beobachtende Person hinzufügt",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Wenn jemand aufhört, ein Ticket zu beobachten, oder ein Teammitglied jemanden als beobachtende Person entfernt"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Wenn jemand aufhört, ein Ticket zu beobachten, oder ein Teammitglied jemanden als beobachtende Person entfernt",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Als beobachtende Person zu einem Ticket hinzugefügt",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Ein Teammitglied fügt dich als beobachtende Person zu einem Ticket hinzu"
 }

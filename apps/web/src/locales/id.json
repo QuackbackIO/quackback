@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Dibagikan. Sekarang mereka dapat membaca dan membalas tiket ini.",
   "portal.tickets.share.notFound": "Tidak ada orang di perusahaan Anda yang cocok dengan email tersebut.",
   "portal.tickets.share.failed": "Tidak berhasil. Coba lagi.",
-  "admin.ticketWatchers.reason.participant": "Dibagikan dengan"
+  "admin.ticketWatchers.reason.participant": "Dibagikan dengan",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Ditambahkan sebagai pemantau tiket",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Rekan tim menambahkan Anda sebagai pemantau tiket"
 }

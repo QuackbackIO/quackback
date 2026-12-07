@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Хуваалцлаа. Одоо тэд энэ тикетийг уншиж, хариулах боломжтой.",
   "portal.tickets.share.notFound": "Танай компанид энэ имэйлтэй хүн алга.",
   "portal.tickets.share.failed": "Амжилтгүй боллоо. Дахин оролдоно уу.",
-  "admin.ticketWatchers.reason.participant": "Хуваалцсан"
+  "admin.ticketWatchers.reason.participant": "Хуваалцсан",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Тикетийн ажиглагчаар нэмэгдсэн",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Багийн гишүүн таныг тикетийн ажиглагчаар нэмэх үед"
 }

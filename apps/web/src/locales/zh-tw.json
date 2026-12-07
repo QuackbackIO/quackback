@@ -11476,5 +11476,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "工單關注者已新增",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "工單關注者已移除",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "當有人開始關注工單，或團隊成員將其新增為關注者時",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "當有人停止關注工單，或團隊成員將其從關注者中移除時"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "當有人停止關注工單，或團隊成員將其從關注者中移除時",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "被新增為工單關注者",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "團隊成員將你新增為工單關注者"
 }

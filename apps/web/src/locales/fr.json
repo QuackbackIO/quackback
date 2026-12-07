@@ -11476,5 +11476,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Abonné au ticket ajouté",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Abonné au ticket retiré",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Quand quelqu'un commence à suivre un ticket, ou qu'un coéquipier l'ajoute comme abonné",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Quand quelqu'un arrête de suivre un ticket, ou qu'un coéquipier le retire des abonnés"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Quand quelqu'un arrête de suivre un ticket, ou qu'un coéquipier le retire des abonnés",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Ajouté comme abonné à un ticket",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Un coéquipier vous ajoute comme abonné à un ticket"
 }

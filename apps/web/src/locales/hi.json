@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "शेयर कर दिया गया। अब वे इस टिकट को पढ़ सकते हैं और इस पर जवाब दे सकते हैं।",
   "portal.tickets.share.notFound": "आपकी कंपनी में किसी का ईमेल इससे मेल नहीं खाता।",
   "portal.tickets.share.failed": "यह नहीं हो सका। फिर से कोशिश करें।",
-  "admin.ticketWatchers.reason.participant": "शेयर किया गया"
+  "admin.ticketWatchers.reason.participant": "शेयर किया गया",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "टिकट पर नज़र रखने वाले के रूप में जोड़ा गया",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "कोई टीम सदस्य आपको किसी टिकट पर नज़र रखने वाले के रूप में जोड़ता है"
 }

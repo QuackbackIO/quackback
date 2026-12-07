@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Naibahagi na. Mababasa at masasagot na nila ang ticket na ito.",
   "portal.tickets.share.notFound": "Walang tao sa iyong kumpanya na tugma sa email na iyon.",
   "portal.tickets.share.failed": "Hindi iyon gumana. Subukan ulit.",
-  "admin.ticketWatchers.reason.participant": "Ibinahagi sa kanya"
+  "admin.ticketWatchers.reason.participant": "Ibinahagi sa kanya",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Idinagdag bilang nagbabantay sa ticket",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Idinagdag ka ng isang kasamahan bilang nagbabantay sa isang ticket"
 }

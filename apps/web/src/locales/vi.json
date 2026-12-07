@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Đã chia sẻ. Giờ họ có thể đọc và trả lời phiếu hỗ trợ này.",
   "portal.tickets.share.notFound": "Không có ai trong công ty của bạn khớp với email đó.",
   "portal.tickets.share.failed": "Không thành công. Vui lòng thử lại.",
-  "admin.ticketWatchers.reason.participant": "Được chia sẻ"
+  "admin.ticketWatchers.reason.participant": "Được chia sẻ",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Được thêm làm người theo dõi phiếu",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Một thành viên nhóm thêm bạn làm người theo dõi phiếu hỗ trợ"
 }

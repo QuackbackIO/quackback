@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Jagatud. Nüüd saavad nad seda pöördumist lugeda ja sellele vastata.",
   "portal.tickets.share.notFound": "Sinu ettevõttes pole kedagi selle e-posti aadressiga.",
   "portal.tickets.share.failed": "See ei õnnestunud. Proovi uuesti.",
-  "admin.ticketWatchers.reason.participant": "Jagatud"
+  "admin.ticketWatchers.reason.participant": "Jagatud",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Lisatud pöördumise jälgijaks",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Meeskonnaliige lisab sind pöördumise jälgijaks"
 }

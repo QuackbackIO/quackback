@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Bendrinama. Dabar šis asmuo gali skaityti šią užklausą ir į ją atsakyti.",
   "portal.tickets.share.notFound": "Jūsų įmonėje nėra nė vieno asmens su šiuo el. pašto adresu.",
   "portal.tickets.share.failed": "Nepavyko. Bandykite dar kartą.",
-  "admin.ticketWatchers.reason.participant": "Bendrinama"
+  "admin.ticketWatchers.reason.participant": "Bendrinama",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Pridėjimas prie užklausos stebėtojų",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Komandos narys prideda jus prie užklausos stebėtojų"
 }

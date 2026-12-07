@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "Partilhado. A pessoa já pode ler este ticket e responder.",
   "portal.tickets.share.notFound": "Ninguém da sua empresa tem esse e-mail.",
   "portal.tickets.share.failed": "Não funcionou. Tente novamente.",
-  "admin.ticketWatchers.reason.participant": "Partilhado com"
+  "admin.ticketWatchers.reason.participant": "Partilhado com",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Adicionado como observador de um ticket",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Um colega adiciona-o como observador de um ticket"
 }

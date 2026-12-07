@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "শেয়ার করা হয়েছে। এখন তাঁরা এই টিকিট পড়তে এবং এতে উত্তর দিতে পারবেন।",
   "portal.tickets.share.notFound": "আপনার কোম্পানিতে এই ইমেলের সাথে মেলে এমন কেউ নেই।",
   "portal.tickets.share.failed": "কাজটি হয়নি। আবার চেষ্টা করুন।",
-  "admin.ticketWatchers.reason.participant": "শেয়ার করা হয়েছে"
+  "admin.ticketWatchers.reason.participant": "শেয়ার করা হয়েছে",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "টিকিটে ওয়াচার হিসেবে যোগ করা হয়েছে",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "একজন সহকর্মী আপনাকে কোনো টিকিটে ওয়াচার হিসেবে যোগ করেন"
 }

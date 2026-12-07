@@ -11476,5 +11476,7 @@
   "portal.tickets.share.shared": "شیئر ہو گیا۔ اب وہ یہ ٹکٹ پڑھ سکتے ہیں اور اس پر جواب دے سکتے ہیں۔",
   "portal.tickets.share.notFound": "آپ کی کمپنی میں کسی کی ای میل اس سے میل نہیں کھاتی۔",
   "portal.tickets.share.failed": "یہ کام نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
-  "admin.ticketWatchers.reason.participant": "شیئر کیا گیا"
+  "admin.ticketWatchers.reason.participant": "شیئر کیا گیا",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "ٹکٹ نگران کے طور پر شامل کیا گیا",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "کوئی ساتھی آپ کو کسی ٹکٹ پر نگران کے طور پر شامل کرتا ہے"
 }
