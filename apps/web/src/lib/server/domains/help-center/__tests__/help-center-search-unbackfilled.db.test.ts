@@ -27,6 +27,7 @@ import {
   sql,
 } from '@/lib/server/db'
 import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
+import { LEGACY_SAME_CONFIG } from '../help-center-search-vector'
 import type { Actor } from '@/lib/server/policy/types'
 
 vi.mock('@/lib/server/db', async (original) => ({
@@ -169,6 +170,55 @@ describe.skipIf(!fixture.available)('help center search before the vector backfi
 
     const found = await hybridSearchForLocale('faktury', 'pl', 10)
     expect(found.map((r) => [r.id, r.title])).toEqual([[id, 'Twoje faktury']])
+  })
+
+  it('finds an English article and a German translation with no vector yet, read from the first search column', async () => {
+    languages.main = 'en'
+    languages.additional = ['de']
+    const id = await article('Exporting your invoices', 'Download invoices as CSV.', 'en')
+    await article('Passwords', 'Reset your password.', 'en')
+    await testDb.insert(helpCenterArticleTranslations).values({
+      articleId: id,
+      locale: 'de',
+      title: 'Rechnungen exportieren',
+      content: 'Laden Sie Ihre Rechnungen herunter.',
+      status: 'published',
+    })
+    await unbackfill('kb_articles')
+    await unbackfill('kb_article_translations')
+
+    expect((await hybridSearchForLocale('invoice', 'en', 10)).map((r) => r.id)).toEqual([id])
+    expect((await hybridSearchForLocale('Rechnung', 'de', 10)).map((r) => r.id)).toEqual([id])
+  })
+
+  it('reads the first search column only for the languages it built with the same rules', async () => {
+    // Some configs read Latin words with English rules, so the body has a word
+    // in Greek and one in Hindi too: only a config that is the same throughout
+    // indexes all three alike.
+    const content = 'Configuring billing λογαριασμούς खातों'
+    const id = await article('Running the accounts', content, 'en')
+    const locales = [...Object.keys(LOCALE_TO_REGCONFIG), 'pl', 'zh-cn', 'zh-tw', 'th', 'xx']
+    for (const locale of locales) {
+      await testDb.insert(helpCenterArticleTranslations).values({
+        articleId: id,
+        locale,
+        title: 'Running the accounts',
+        content,
+      })
+    }
+    const same = async (table: 'kb_articles' | 'kb_article_translations') =>
+      (
+        (await testDb.execute(sql`
+          SELECT locale FROM ${sql.identifier(table)}
+          WHERE search_vector = kb_search_vector_v2(locale, title, content)
+            AND ${table === 'kb_articles' ? sql`id = ${toUuid(id)}` : sql`article_id = ${toUuid(id)}`}
+          ORDER BY locale
+        `)) as unknown as { locale: string }[]
+      ).map((r) => r.locale)
+    expect(await same('kb_articles')).toEqual([...LEGACY_SAME_CONFIG.kb_articles].sort())
+    expect(await same('kb_article_translations')).toEqual(
+      [...LEGACY_SAME_CONFIG.kb_article_translations].sort()
+    )
   })
 
   it('fills the vector of a new or edited row as it is written', async () => {

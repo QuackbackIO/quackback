@@ -23,6 +23,10 @@ import {
 } from '@/lib/server/domains/help-center/help-center-search-vector.backfill'
 
 export const BATCHED_BACKFILLS: readonly BatchedBackfill[] = [
+  // First: until they finish, help center search reads an older or computed
+  // vector for each row they have not reached.
+  helpCenterArticleSearchVectorBackfill,
+  helpCenterTranslationSearchVectorBackfill,
   ticketFirstResponseBackfill,
   assistantDocumentChunksBackfill,
   assistantWebSourceChunksBackfill,
@@ -30,6 +34,4 @@ export const BATCHED_BACKFILLS: readonly BatchedBackfill[] = [
   assistantGuidanceAvailabilityBackfill,
   assistantWebsitesBackfill,
   assistantWebsitesCrawlCapBackfill,
-  helpCenterArticleSearchVectorBackfill,
-  helpCenterTranslationSearchVectorBackfill,
 ]
