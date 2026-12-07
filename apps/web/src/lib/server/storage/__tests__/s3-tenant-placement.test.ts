@@ -83,9 +83,9 @@ beforeEach(() => {
   clientConfigs.length = 0
 })
 
-// `logos/` is a public prefix; `attachments/` is not (unknown prefixes are private).
+// `logos/` is a public prefix; `contracts/` is not (unknown prefixes are private).
 const PUBLIC_KEY = 'logos/2026/08/brand.png'
-const PRIVATE_KEY = 'attachments/2026/08/contract.pdf'
+const PRIVATE_KEY = 'contracts/2026/08/contract.pdf'
 
 /**
  * The pessimistic case: every workspace holding the SAME storage secret. The read
@@ -236,7 +236,7 @@ describe('public URLs', () => {
     const url = getPublicUrlOrNull(PRIVATE_KEY)
 
     expect(new URL(url!, 'https://placeholder.invalid').searchParams.get('read')).toBe(
-      'e5d708d10b754b004667a83a235584f6'
+      'f94a01b851cf7df658a466939d54465d'
     )
   })
 
