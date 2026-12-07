@@ -134,7 +134,8 @@ const common = (ctx: EmailSampleContext) => ({
 
 function ticketSample(kind: TicketEmailKind): Sample {
   return (ctx, purpose) => {
-    const team = kind === 'assigned' || kind === 'assigned_team' || kind.startsWith('sla_')
+    // Teammates (assignees, SLA owners, watchers) are sent to the inbox.
+    const team = getEmailPurpose(purpose).audience === 'team'
     return sendTicketEventEmail({
       to: ctx.to,
       kind,
