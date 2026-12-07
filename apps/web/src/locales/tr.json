@@ -9663,6 +9663,7 @@
   "admin.integrationProviders.clickup.selectList": "Bir liste seçin",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Önce bir alan seçin",
   "admin.integrationProviders.clickup.destination": "Yeni geri bildirim görevleri bu listede oluşturulur.",
+  "admin.integrationProviders.clickup.finishSetup": "Kurulumu tamamlamak için durum eşitlemesini kapatıp yeniden açın.",
   "admin.integrationProviders.freshdesk.saveFailed": "Kimlik bilgileri kaydedilemedi",
   "admin.integrationProviders.freshdesk.saved": "Kimlik bilgileri kaydedildi ve doğrulandı!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk alt alan adı",

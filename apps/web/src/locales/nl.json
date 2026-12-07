@@ -9723,6 +9723,7 @@
   "admin.integrationProviders.clickup.selectList": "Kies een lijst",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Kies eerst een space",
   "admin.integrationProviders.clickup.destination": "Nieuwe feedbacktaken worden in deze lijst gemaakt.",
+  "admin.integrationProviders.clickup.finishSetup": "Zet statussynchronisatie uit en weer aan om het instellen af te ronden.",
   "admin.integrationProviders.freshdesk.saveFailed": "Inloggegevens konden niet worden opgeslagen",
   "admin.integrationProviders.freshdesk.saved": "Inloggegevens opgeslagen en geverifieerd!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk-subdomein",

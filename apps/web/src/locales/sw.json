@@ -9663,6 +9663,7 @@
   "admin.integrationProviders.clickup.selectList": "Chagua orodha",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Chagua nafasi kwanza",
   "admin.integrationProviders.clickup.destination": "Kazi mpya za mrejesho zitaundwa katika orodha hii.",
+  "admin.integrationProviders.clickup.finishSetup": "Zima na uwashe usawazishaji wa hali ili kukamilisha usanidi.",
   "admin.integrationProviders.freshdesk.saveFailed": "Imeshindwa kuhifadhi vitambulisho",
   "admin.integrationProviders.freshdesk.saved": "Vitambulisho vimehifadhiwa na kuthibitishwa!",
   "admin.integrationProviders.freshdesk.subdomain": "Kikoa kidogo cha Freshdesk",

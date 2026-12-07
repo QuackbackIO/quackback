@@ -315,9 +315,9 @@ export function StatusSubscribersView() {
         </Tabs>
 
         {tab === 'follows' ? (
-          <IncidentFollowsList onRemove={setRemoving} />
+          <IncidentFollowsList onRemove={setRemoving} search={searchValue} />
         ) : tab === 'requests' ? (
-          <PendingRequestsList />
+          <PendingRequestsList search={searchValue} />
         ) : isLoading ? (
           <div className="space-y-2">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -473,19 +473,43 @@ function scopeLabel(intl: IntlShape, sub: StatusSubscriptionAdmin): string | nul
   )
 }
 
+/** Whether any of the fields contains the (trimmed, case-insensitive) search term. */
+function matchesSearch(search: string, ...fields: (string | null | undefined)[]): boolean {
+  const term = search.trim().toLowerCase()
+  return !term || fields.some((f) => f?.toLowerCase().includes(term))
+}
+
+function noSubscribersMatch(intl: IntlShape): string {
+  return intl.formatMessage({
+    id: 'admin.status.subscribersView.noSubscribersMatchYour',
+    defaultMessage: 'No subscribers match your search',
+  })
+}
+
 /** People following an incident that is still open. */
-function IncidentFollowsList({ onRemove }: { onRemove: (who: Removable) => void }) {
+function IncidentFollowsList({
+  onRemove,
+  search,
+}: {
+  onRemove: (who: Removable) => void
+  search: string
+}) {
   const intl = useIntl()
-  const { data, isLoading } = useQuery(statusSubscriberQueries.follows())
+  const { data: all, isLoading } = useQuery(statusSubscriberQueries.follows())
   if (isLoading) return <Skeleton className="h-14 w-full rounded-xl" />
-  if (!data || data.length === 0) {
+  const data = all?.filter((f) => matchesSearch(search, f.displayName, f.email, f.incidentTitle))
+  if (!all || all.length === 0 || !data || data.length === 0) {
     return (
       <EmptyState
         icon={UsersIcon}
-        title={intl.formatMessage({
-          id: 'admin.status.subscribersView.noFollows',
-          defaultMessage: 'Nobody is following an open incident',
-        })}
+        title={
+          all && all.length > 0
+            ? noSubscribersMatch(intl)
+            : intl.formatMessage({
+                id: 'admin.status.subscribersView.noFollows',
+                defaultMessage: 'Nobody is following an open incident',
+              })
+        }
         className="h-48"
       />
     )
@@ -537,19 +561,24 @@ function IncidentFollowsList({ onRemove }: { onRemove: (who: Removable) => void 
 }
 
 /** Email subscriptions waiting for their owner to open the link. */
-function PendingRequestsList() {
+function PendingRequestsList({ search }: { search: string }) {
   const intl = useIntl()
-  const { data, isLoading } = useQuery(statusSubscriberQueries.requests())
+  const { data: all, isLoading } = useQuery(statusSubscriberQueries.requests())
   const withdraw = useRemoveStatusSubscriptionRequest()
   if (isLoading) return <Skeleton className="h-14 w-full rounded-xl" />
-  if (!data || data.length === 0) {
+  const data = all?.filter((r) => matchesSearch(search, r.email, r.incidentTitle))
+  if (!all || all.length === 0 || !data || data.length === 0) {
     return (
       <EmptyState
         icon={UsersIcon}
-        title={intl.formatMessage({
-          id: 'admin.status.subscribersView.noRequests',
-          defaultMessage: 'Nothing is waiting to be confirmed',
-        })}
+        title={
+          all && all.length > 0
+            ? noSubscribersMatch(intl)
+            : intl.formatMessage({
+                id: 'admin.status.subscribersView.noRequests',
+                defaultMessage: 'Nothing is waiting to be confirmed',
+              })
+        }
         className="h-48"
       />
     )

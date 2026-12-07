@@ -9723,6 +9723,7 @@
   "admin.integrationProviders.clickup.selectList": "选择列表",
   "admin.integrationProviders.clickup.selectSpaceFirst": "请先选择空间",
   "admin.integrationProviders.clickup.destination": "新的反馈任务将在此列表中创建。",
+  "admin.integrationProviders.clickup.finishSetup": "关闭后重新开启状态同步以完成设置。",
   "admin.integrationProviders.freshdesk.saveFailed": "无法保存凭据",
   "admin.integrationProviders.freshdesk.saved": "凭据已保存并验证！",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk 子域名",
