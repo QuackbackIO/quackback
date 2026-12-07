@@ -30,7 +30,7 @@ import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/erro
 import type { DomainUse } from '@/lib/shared/domains-permissions'
 import type { DomainRecordCheck } from '@/lib/shared/domain-proof'
 import { lookupVerificationTxt, type LookupResult } from '@/lib/server/auth/dns-verify'
-import { verifiableDomain } from '@/lib/server/auth/normalize-domain'
+import { domainRefusal, verifiableDomain } from '@/lib/server/auth/normalize-domain'
 import { interactiveResolver } from '@/lib/server/dns/resolver'
 import { toAsciiDomain } from '@/lib/server/utils/mail-domain'
 import {
@@ -71,10 +71,8 @@ export async function lookupDomainRecord(
 function parseName(input: string): string {
   const parsed = verifiableDomain.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(
-      'INVALID_DOMAIN',
-      parsed.error.issues[0]?.message ?? 'Enter a domain like acme.com.'
-    )
+    const { code, message } = domainRefusal(parsed.error.issues)
+    throw new ValidationError(code, message)
   }
   return parsed.data
 }

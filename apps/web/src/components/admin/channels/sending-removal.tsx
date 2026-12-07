@@ -3,13 +3,14 @@
  * and what it does, in one place for every page that offers it (Settings →
  * Email and a domain's own page).
  */
+import { useIntl, type IntlShape } from 'react-intl'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import {
   useDeleteChannelAccount,
   useDeleteSendingDomain,
 } from '@/lib/client/mutations/channel-accounts'
 import type { EmailSendersDTO, SendingDomainDTO } from '@/lib/server/functions/channel-accounts'
-import { SENDER_SURFACE_NAMES, SENDER_SURFACES } from './send-from-card'
+import { SENDER_SURFACES, senderSurfaceName } from './send-from-card'
 
 export type SendingAddress = {
   id: string
@@ -23,11 +24,18 @@ export type SendingAddress = {
   sendable: boolean
 }
 
-/** "Feedback board and Changelog", "Support, Feedback board and Changelog". */
-const listOf = (items: string[]): string =>
-  items.length <= 1
+/**
+ * "Feedback board and Changelog", "Support, Feedback board and Changelog" in
+ * English, as these pages have always listed them; each other language joins
+ * them its own way.
+ */
+const listOf = (intl: IntlShape, items: string[]): string => {
+  if (intl.locale.split('-')[0]!.toLowerCase() !== 'en')
+    return intl.formatList(items, { type: 'conjunction' })
+  return items.length <= 1
     ? (items[0] ?? '')
     : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
+}
 
 /**
  * The domain row an address sends through: the one it is linked to, else the
@@ -53,13 +61,30 @@ export function domainOf(
  * Support counts as using the address behind its inbox.
  */
 export function removalNote(
+  intl: IntlShape,
   id: string,
   senders: EmailSendersDTO,
   platformFrom: string | null,
   platformName: string
 ): string | null {
   if (senders.default?.mode === 'address' && senders.default.id === id) {
-    return `It's your default address, so email will come from ${platformFrom ?? `the ${platformName.toLowerCase()}`} instead.`
+    return platformFrom
+      ? intl.formatMessage(
+          {
+            id: 'admin.settings.domains.sending.sendingRemoval.defaultFallsToFrom',
+            defaultMessage: "It's your default address, so email will come from {from} instead.",
+          },
+          { from: platformFrom }
+        )
+      : intl.formatMessage(
+          {
+            id: 'admin.settings.domains.sending.sendingRemoval.defaultFallsToPlatform',
+            defaultMessage:
+              "It's your default address, so email will come from the {name} instead.",
+          },
+          // English names the platform address mid-sentence in lower case.
+          { name: intl.locale.startsWith('en') ? platformName.toLowerCase() : platformName }
+        )
   }
   const using = SENDER_SURFACES.filter((s) => {
     const choice = senders[s]
@@ -69,7 +94,18 @@ export function removalNote(
     )
   })
   if (using.length === 0) return null
-  return `${listOf(using.map((s) => SENDER_SURFACE_NAMES[s]))} email will come from your default address instead.`
+  return intl.formatMessage(
+    {
+      id: 'admin.settings.domains.sending.sendingRemoval.surfacesFallBack',
+      defaultMessage: '{surfaces} email will come from your default address instead.',
+    },
+    {
+      surfaces: listOf(
+        intl,
+        using.map((s) => senderSurfaceName(intl, s))
+      ),
+    }
+  )
 }
 
 export interface AddressRemoval {
@@ -105,20 +141,49 @@ export function RemoveAddressDialog({
   onError,
   onRemoved,
 }: RemovalDialogProps<AddressRemoval>) {
+  const intl = useIntl()
   const del = useDeleteChannelAccount()
   const removeDomain = useDeleteSendingDomain()
   return (
     <ConfirmDialog
       open={target !== null}
       onOpenChange={(open) => !open && onClose()}
-      title={target?.address ? `Remove ${target.address}?` : 'Remove address?'}
+      title={
+        target?.address
+          ? intl.formatMessage(
+              {
+                id: 'admin.settings.domains.sending.sendingRemoval.removeTitle',
+                defaultMessage: 'Remove {address}?',
+              },
+              { address: target.address }
+            )
+          : intl.formatMessage({
+              id: 'admin.settings.domains.sending.sendingRemoval.removeTitleNoAddress',
+              defaultMessage: 'Remove address?',
+            })
+      }
       description={[
-        target?.note ?? 'Email can no longer be sent from this address.',
-        target?.alsoDomain ? `${target.alsoDomain} stops sending email too.` : null,
+        target?.note ??
+          intl.formatMessage({
+            id: 'admin.settings.domains.sending.sendingRemoval.noLongerSent',
+            defaultMessage: 'Email can no longer be sent from this address.',
+          }),
+        target?.alsoDomain
+          ? intl.formatMessage(
+              {
+                id: 'admin.settings.domains.sending.sendingRemoval.alsoDomain',
+                defaultMessage: '{domain} stops sending email too.',
+              },
+              { domain: target.alsoDomain }
+            )
+          : null,
       ]
         .filter(Boolean)
         .join(' ')}
-      confirmLabel="Remove address"
+      confirmLabel={intl.formatMessage({
+        id: 'admin.settings.domains.sending.sendingRemoval.removeAddress',
+        defaultMessage: 'Remove address',
+      })}
       variant="destructive"
       isPending={del.isPending}
       onConfirm={() => {
@@ -131,14 +196,24 @@ export function RemoveAddressDialog({
             onSuccess: ({ lastOnDomain }) => {
               if (alsoDomain && lastOnDomain?.domain === alsoDomain) {
                 removeDomain.mutate(lastOnDomain.id, {
-                  onError: onError("Couldn't remove the domain."),
+                  onError: onError(
+                    intl.formatMessage({
+                      id: 'admin.settings.domains.sending.sendingRemoval.removeDomainFailed',
+                      defaultMessage: "Couldn't remove the domain.",
+                    })
+                  ),
                   onSettled: onRemoved,
                 })
               } else {
                 onRemoved?.()
               }
             },
-            onError: onError("Couldn't remove the address."),
+            onError: onError(
+              intl.formatMessage({
+                id: 'admin.settings.domains.sending.sendingRemoval.removeAddressFailed',
+                defaultMessage: "Couldn't remove the address.",
+              })
+            ),
           })
         }
         onClose()
@@ -158,21 +233,46 @@ export function RemoveDomainDialog({
   onError,
   onRemoved,
 }: RemovalDialogProps<DomainRemoval>) {
+  const intl = useIntl()
   const removeDomain = useDeleteSendingDomain()
   return (
     <ConfirmDialog
       open={target !== null}
       onOpenChange={(open) => !open && onClose()}
-      title={target ? `Stop sending email from ${target.domain}?` : 'Stop sending email?'}
-      description="Its email DNS records can be deleted afterwards."
-      confirmLabel="Stop sending email"
+      title={
+        target
+          ? intl.formatMessage(
+              {
+                id: 'admin.settings.domains.sending.sendingRemoval.stopTitle',
+                defaultMessage: 'Stop sending email from {domain}?',
+              },
+              { domain: target.domain }
+            )
+          : intl.formatMessage({
+              id: 'admin.settings.domains.sending.sendingRemoval.stopTitleNoDomain',
+              defaultMessage: 'Stop sending email?',
+            })
+      }
+      description={intl.formatMessage({
+        id: 'admin.settings.domains.sending.sendingRemoval.itsEmailDnsRecords',
+        defaultMessage: 'Its email DNS records can be deleted afterwards.',
+      })}
+      confirmLabel={intl.formatMessage({
+        id: 'admin.settings.domains.sending.sendingRemoval.stopSendingEmail',
+        defaultMessage: 'Stop sending email',
+      })}
       variant="destructive"
       isPending={removeDomain.isPending}
       onConfirm={() => {
         if (target) {
           onStart?.()
           removeDomain.mutate(target.id, {
-            onError: onError("Couldn't remove the domain."),
+            onError: onError(
+              intl.formatMessage({
+                id: 'admin.settings.domains.sending.sendingRemoval.removeDomainFailed',
+                defaultMessage: "Couldn't remove the domain.",
+              })
+            ),
             onSuccess: onRemoved,
           })
         }

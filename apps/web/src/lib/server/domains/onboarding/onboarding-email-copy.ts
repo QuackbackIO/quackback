@@ -1,5 +1,5 @@
 /**
- * The words of the setup emails (ready, day-two nudge) and the team
+ * The words of the setup emails (ready, day-two nudge, day-ten nudge) and the team
  * invitation, in the recipient's language. The email package lays the copy
  * out; everything a reader sees is formatted here from the app's own locale
  * catalogues, so the emails speak the language the product does.
@@ -281,23 +281,83 @@ export async function nudgeEmailCopy(
 }
 
 /**
- * The invitation in the inviting teammate's language: the invitee has no
- * account yet, so the team's own language is the best guess at theirs.
+ * The day-ten nudge, for a workspace still without its first customer: what is
+ * still missing, the one step the plan is waiting on, and how to stop it if
+ * they set things up their own way.
  */
-export async function invitationCopyForRequest(
+export async function stalledEmailCopy(
+  input: CommonInput & {
+    nextStep: EmailStep
+  }
+): Promise<OnboardingEmailCopy> {
+  const intl = await intlFor(input.locale)
+  const workspace = input.workspaceName
+  const share = shareLinkFor(input.goal, input.base)
+  const waitingKey = share?.kind ?? (input.goal === 'customer_support' ? 'support' : null)
+  const paragraphs: string[] = [
+    waitingKey
+      ? intl.formatMessage(WAITING[waitingKey])
+      : intl.formatMessage(
+          {
+            id: 'email.onboarding.nudge.waiting.generic',
+            defaultMessage: 'No customer has used {workspace} yet.',
+          },
+          { workspace }
+        ),
+    intl.formatMessage(
+      {
+        id: 'email.onboarding.stalled.waitingOn',
+        defaultMessage: 'Your launch plan is waiting on one step: {step}.',
+      },
+      { step: stepTitle(intl, input.nextStep) }
+    ),
+  ]
+  return {
+    ...langDir(input.locale),
+    subject: intl.formatMessage(
+      {
+        id: 'email.onboarding.stalled.subject',
+        defaultMessage: 'One step to your first customer in {workspace}',
+      },
+      { workspace }
+    ),
+    preview: paragraphs[0],
+    heading: intl.formatMessage({
+      id: 'email.onboarding.stalled.heading',
+      defaultMessage: 'One step to your first customer',
+    }),
+    paragraphs,
+    share: share
+      ? { label: intl.formatMessage(SHARE_LABEL[share.kind]), url: share.url, text: share.text }
+      : null,
+    cta: { label: stepTitle(intl, input.nextStep), url: input.nextStep.url },
+    secondary: null,
+    footer: {
+      reason: intl.formatMessage(
+        {
+          id: 'email.onboarding.stalled.reason',
+          defaultMessage: 'You are getting this because you set up {workspace} recently.',
+        },
+        { workspace }
+      ),
+      unsubscribeLabel: intl.formatMessage(UNSUBSCRIBE),
+    },
+  }
+}
+
+/**
+ * The invitation in the workspace's main language: an invitee has not chosen
+ * a language here or been detected in one, which leaves the main language in
+ * the email order (`emailLocaleOf`).
+ */
+export async function invitationCopyInMainLanguage(
   inviterName: string | null | undefined,
   inviteeName: string | null | undefined,
   workspaceName: string
 ) {
-  const { getRequestHeaders } = await import('@tanstack/react-start/server')
-  let acceptLanguage: string | null = null
-  try {
-    acceptLanguage = getRequestHeaders().get('accept-language')
-  } catch {
-    acceptLanguage = null
-  }
-  const { resolveLocale } = await import('@/lib/shared/i18n')
-  const locale = resolveLocale(acceptLanguage)
+  const { getMainLanguage } = await import('@/lib/server/domains/settings/settings.service')
+  const { emailLocaleOf } = await import('@/lib/server/email/email-locale')
+  const locale = emailLocaleOf({ mainLanguage: await getMainLanguage() })
   return invitationEmailCopy({ locale, inviterName, inviteeName, workspaceName })
 }
 

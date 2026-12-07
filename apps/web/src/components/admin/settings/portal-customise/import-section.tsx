@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import {
   useCallback,
   useEffect,
@@ -17,7 +18,12 @@ import { errorText } from '@/lib/client/error-text'
 import { loadBrandingFont } from '@/lib/client/hooks/use-branding-font'
 import { BRANDING_FONTS } from '@/lib/shared/theme/fonts'
 import { BRAND_READER_NAME } from '@/lib/shared/theme/brand-import'
-import type { BrandAsset, BrandImport, SiteNotRead } from '@/lib/shared/theme/brand-import'
+import type {
+  BrandAsset,
+  BrandImport,
+  ImportBrandResult,
+  SiteNotRead,
+} from '@/lib/shared/theme/brand-import'
 import {
   applySuggestion,
   dropAsset,
@@ -29,6 +35,9 @@ import {
   stillUndone,
   takeBackRow,
   ASSET_ROW,
+  rowLabel,
+  rowWords,
+  suggestionLabel,
   type ImportRow,
   type ImportRowKey,
   type ImportSuggestion,
@@ -73,19 +82,33 @@ function hostOf(input: string): string {
 }
 
 /** The closed section's value. */
-export function importSummary(state: ImportState): string {
-  if (state.status === 'reading') return 'Reading…'
-  if (state.status === 'done') return `From ${state.host}`
-  return 'From your website'
+export function importSummary(intl: IntlShape, state: ImportState): string {
+  return intl.formatMessage(
+    {
+      id: 'admin.settings.portal.importSection.summary',
+      defaultMessage:
+        '{status, select, reading {Reading…} done {From {host}} other {From your website}}',
+    },
+    { status: state.status, host: state.status === 'done' ? state.host : '' }
+  )
 }
 
 /**
  * A finished import in one line: where from, and how much is in the draft.
  * The section's status says it, and so does the chat's reply to an import it started.
  */
-export function importStatusLine(state: Extract<ImportState, { status: 'done' }>): string {
+export function importStatusLine(
+  intl: IntlShape,
+  state: Extract<ImportState, { status: 'done' }>
+): string {
   const applied = importRows(state.brand).filter((row) => stillApplied(row, state.undone)).length
-  return `From ${state.host} · ${applied === 0 ? 'nothing applied' : `${applied} applied`}`
+  return intl.formatMessage(
+    {
+      id: 'admin.settings.portal.importSection.statusLine',
+      defaultMessage: 'From {host} · {applied, plural, =0 {nothing applied} other {# applied}}',
+    },
+    { host: state.host, applied }
+  )
 }
 
 /** The last import in one line, for the chat's reply to an import it started. */
@@ -95,18 +118,31 @@ export interface ImportBrief {
   line: string
 }
 
-export function importBrief(state: ImportState): ImportBrief | null {
+export function importBrief(intl: IntlShape, state: ImportState): ImportBrief | null {
   switch (state.status) {
     case 'reading':
-      return { status: 'reading', host: state.host, line: `Reading ${state.host}…` }
+      return {
+        status: 'reading',
+        host: state.host,
+        line: intl.formatMessage(
+          { id: 'admin.settings.portal.importSection.reading', defaultMessage: 'Reading {host}…' },
+          { host: state.host }
+        ),
+      }
     case 'done':
-      return { status: 'done', host: state.host, line: importStatusLine(state) }
+      return { status: 'done', host: state.host, line: importStatusLine(intl, state) }
     case 'refused':
       return {
         status: 'refused',
         host: state.notRead?.host ?? '',
         line: state.notRead
-          ? `${state.notRead.host} could not be read. Nothing changed.`
+          ? intl.formatMessage(
+              {
+                id: 'admin.settings.portal.importSection.notRead',
+                defaultMessage: '{host} could not be read. Nothing changed.',
+              },
+              { host: state.notRead.host }
+            )
           : state.message,
       }
     default:
@@ -129,6 +165,7 @@ export function useBrandImport({
   /** A suggestion was used: the draft before and after, for the reply with its Undo. */
   onSuggestionUsed?: (before: PortalDraft, after: PortalDraft) => void
 }) {
+  const intl = useIntl()
   const [kept, setKept] = useState<ImportState>({ status: 'idle' })
   // The last finished import, kept while another is read or refused: its
   // assets stay in the draft, so Publish still asks about them, and the
@@ -159,7 +196,7 @@ export function useBrandImport({
           void track('portal_brand_import', { ok: false, reader: null, missing: [] })
           setState({
             status: 'refused',
-            message: result.message,
+            message: importRefusalText(intl, result, hostOf(input) || input.trim()),
             ...(result.notRead ? { notRead: result.notRead, input: input.trim() } : {}),
           })
           return
@@ -182,11 +219,17 @@ export function useBrandImport({
         void track('portal_brand_import', { ok: false, reader: null, missing: [] })
         setState({
           status: 'refused',
-          message: errorText(error, "Couldn't import that website. Try again."),
+          message: errorText(
+            error,
+            intl.formatMessage({
+              id: 'admin.settings.portal.importSection.importFailed',
+              defaultMessage: "Couldn't import that website. Try again.",
+            })
+          ),
         })
       }
     },
-    [update, getDraft, state, last, setState]
+    [intl, update, getDraft, state, last, setState]
   )
 
   const undoRow = useCallback(
@@ -284,18 +327,27 @@ interface ImportSectionProps {
   initialSite?: string
 }
 
-const STATE_NAME: Record<ImportRow['state'], string> = {
-  matched: 'Matched',
-  nearest: 'Nearest',
-  missing: 'Not found',
-  skipped: 'Left as it is',
-}
+/** A row's state, said after its name to someone who hears the list. */
+const stateName = (intl: IntlShape, state: ImportRow['state']) =>
+  intl.formatMessage(
+    {
+      id: 'admin.settings.portal.importSection.stateName',
+      defaultMessage:
+        '{state, select, matched {Matched} nearest {Nearest} missing {Not found} other {Left as it is}}',
+    },
+    { state }
+  )
 
 /** What each Use button is called, for someone who hears only the button. */
-const USE_LABEL: Record<SuggestionKey, string> = {
-  name: 'Use the suggested name',
-  welcome: 'Use the suggested welcome line',
-}
+const useLabel = (intl: IntlShape, key: SuggestionKey) =>
+  intl.formatMessage(
+    {
+      id: 'admin.settings.portal.importSection.useLabel',
+      defaultMessage:
+        '{key, select, name {Use the suggested name} other {Use the suggested welcome line}}',
+    },
+    { key }
+  )
 
 const fontValueOf = (id: string | null | undefined) =>
   id ? BRANDING_FONTS.find((font) => font.id === id)?.value : undefined
@@ -312,6 +364,11 @@ export function ImportSection({
   onUseSuggestion,
   initialSite = '',
 }: ImportSectionProps) {
+  const intl = useIntl()
+  const undoneWord = intl.formatMessage({
+    id: 'admin.settings.portal.importSection.undone',
+    defaultMessage: 'Undone',
+  })
   const [value, setValue] = useState(initialSite)
   // A status region that arrives already holding its words is not announced.
   // An import started from the chat opens this section mid-read, so the
@@ -363,29 +420,41 @@ export function ImportSection({
 
   const rowUndo = (row: ImportRow) =>
     row.applied && !isUndone(row) ? (
-      <QuietUndo label={row.label} onClick={() => onUndoRow(row.key)} />
+      <QuietUndo label={rowLabel(intl, row.key)} onClick={() => onUndoRow(row.key)} />
     ) : null
 
   return (
     <div className="flex flex-col gap-3">
       {state.status === 'idle' ? (
         <p className="text-xs text-muted-foreground">
-          Your logo, colours, font and shape, from your website.
+          <FormattedMessage
+            id="admin.settings.portal.importSection.yourLogoColoursFont"
+            defaultMessage="Your logo, colours, font and shape, from your website."
+          />
         </p>
       ) : null}
       {showForm ? (
         <form className="flex gap-2" onSubmit={submit}>
           <Input
             ref={field}
-            aria-label="Your website"
-            placeholder="Your website, like example.com"
+            aria-label={intl.formatMessage({
+              id: 'admin.settings.portal.importSection.yourWebsite',
+              defaultMessage: 'Your website',
+            })}
+            placeholder={intl.formatMessage({
+              id: 'admin.settings.portal.importSection.yourWebsiteLikeExample',
+              defaultMessage: 'Your website, like example.com',
+            })}
             value={value}
             maxLength={2048}
             onChange={(event) => setValue(event.target.value)}
             className="h-8 flex-1"
           />
           <Button type="submit" size="sm" disabled={reading || !value.trim()}>
-            Import
+            <FormattedMessage
+              id="admin.settings.portal.importSection.import"
+              defaultMessage="Import"
+            />
           </Button>
         </form>
       ) : null}
@@ -407,12 +476,21 @@ export function ImportSection({
                 aria-hidden="true"
                 className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-muted-foreground motion-reduce:animate-none"
               />
-              Reading {state.host}…
+              <FormattedMessage
+                id="admin.settings.portal.importSection.reading"
+                defaultMessage="Reading {host}…"
+                values={{ host: state.host }}
+              />
             </>
           ) : done ? (
             <>
-              <span className="sr-only">Found. </span>
-              {importStatusLine(done)}
+              <span className="sr-only">
+                <FormattedMessage
+                  id="admin.settings.portal.importSection.found"
+                  defaultMessage="Found."
+                />{' '}
+              </span>
+              {importStatusLine(intl, done)}
             </>
           ) : null}
         </p>
@@ -423,7 +501,10 @@ export function ImportSection({
             className="h-7 shrink-0 px-2 text-xs text-muted-foreground"
             onClick={onUndoAll}
           >
-            Undo import
+            <FormattedMessage
+              id="admin.settings.portal.importSection.undoImport"
+              defaultMessage="Undo import"
+            />
           </Button>
         ) : null}
       </div>
@@ -459,7 +540,10 @@ export function ImportSection({
                   className="h-6 px-2 text-xs"
                   onClick={onUploadWide}
                 >
-                  Upload
+                  <FormattedMessage
+                    id="admin.settings.portal.importSection.upload"
+                    defaultMessage="Upload"
+                  />
                 </Button>
               ) : (
                 rowUndo(logoRow)
@@ -487,14 +571,14 @@ export function ImportSection({
                 )}
               >
                 <p className="text-xs font-medium">
-                  {row.label}
-                  <span className="sr-only">: {STATE_NAME[row.state]}</span>
+                  {rowLabel(intl, row.key)}
+                  <span className="sr-only">: {stateName(intl, row.state)}</span>
                 </p>
                 <p
                   className="line-clamp-2 text-xs text-muted-foreground"
                   style={{ fontFamily: rowFont(row, done.brand) }}
                 >
-                  {isUndone(row) ? 'Undone' : row.text}
+                  {isUndone(row) ? undoneWord : rowWords(intl, row.text)}
                 </p>
                 {row.uploadFont ? (
                   <Button
@@ -503,7 +587,11 @@ export function ImportSection({
                     className="mt-1.5 h-6 px-2 text-xs"
                     onClick={() => onUploadFont(row.uploadFont!)}
                   >
-                    Upload {row.uploadFont}
+                    <FormattedMessage
+                      id="admin.settings.portal.importSection.uploadFont"
+                      defaultMessage="Upload {font}"
+                      values={{ font: row.uploadFont }}
+                    />
                   </Button>
                 ) : null}
               </div>
@@ -516,28 +604,39 @@ export function ImportSection({
       {done && suggestions.length > 0 ? (
         <div
           role="group"
-          aria-label="Suggestions"
+          aria-label={intl.formatMessage({
+            id: 'admin.settings.portal.importSection.suggestions',
+            defaultMessage: 'Suggestions',
+          })}
           className="divide-y divide-border rounded-lg border border-border"
         >
           {suggestions.map((suggestion) => (
             <div key={suggestion.key} className="flex items-center gap-2 px-2.5 py-2">
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium">{suggestion.label}</p>
+                <p className="text-xs font-medium">{suggestionLabel(intl, suggestion.key)}</p>
                 <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                  {suggestion.text}
+                  {rowWords(intl, suggestion.text)}
                 </p>
               </div>
               {suggestion.used ? (
-                <span className="shrink-0 px-1 text-xs text-muted-foreground">Used</span>
+                <span className="shrink-0 px-1 text-xs text-muted-foreground">
+                  <FormattedMessage
+                    id="admin.settings.portal.importSection.used"
+                    defaultMessage="Used"
+                  />
+                </span>
               ) : (
                 <Button
                   variant="outline"
                   size="sm"
                   className="h-6 shrink-0 px-2 text-xs"
-                  aria-label={USE_LABEL[suggestion.key]}
+                  aria-label={useLabel(intl, suggestion.key)}
                   onClick={() => onUseSuggestion?.(suggestion.key)}
                 >
-                  Use
+                  <FormattedMessage
+                    id="admin.settings.portal.importSection.use"
+                    defaultMessage="Use"
+                  />
                 </Button>
               )}
             </div>
@@ -557,7 +656,10 @@ export function ImportSection({
             requestAnimationFrame(() => field.current?.focus())
           }}
         >
-          Import another website
+          <FormattedMessage
+            id="admin.settings.portal.importSection.importAnotherWebsite"
+            defaultMessage="Import another website"
+          />
         </Button>
       ) : null}
     </div>
@@ -620,7 +722,7 @@ function RowVisual({ row, brand }: { row: ImportRow; brand: BrandImport }) {
           className="text-[15px] leading-none font-medium text-foreground"
           style={{ fontFamily: rowFont(row, brand) }}
         >
-          Aa
+          {TYPE_SPECIMEN}
         </span>
       )
     case 'cards':
@@ -665,6 +767,7 @@ function AssetTile({
   undone: boolean
   action?: ReactNode
 }) {
+  const intl = useIntl()
   const found = row.state !== 'missing' && url
   return (
     <div className="group flex min-w-0 flex-col gap-1.5 rounded-lg border border-border p-2">
@@ -685,12 +788,17 @@ function AssetTile({
       <div className="flex min-h-6 items-center gap-1.5">
         <div className="min-w-0 flex-1">
           <p className="text-xs font-medium">
-            {row.label}
-            <span className="sr-only">: {STATE_NAME[row.state]}</span>
+            {rowLabel(intl, row.key)}
+            <span className="sr-only">: {stateName(intl, row.state)}</span>
           </p>
           {row.state === 'missing' || undone ? (
             <p className="text-[11px] leading-tight text-muted-foreground">
-              {undone ? 'Undone' : row.text}
+              {undone
+                ? intl.formatMessage({
+                    id: 'admin.settings.portal.importSection.undone',
+                    defaultMessage: 'Undone',
+                  })
+                : rowWords(intl, row.text)}
             </p>
           ) : null}
         </div>
@@ -702,12 +810,19 @@ function AssetTile({
 
 /** A row's own Undo: there for the hand that looks for it, quiet otherwise. */
 function QuietUndo({ label, onClick }: { label: string; onClick: () => void }) {
+  const intl = useIntl()
   return (
     <Button
       variant="ghost"
       size="icon-sm"
-      aria-label={`Undo ${label}`}
-      title="Undo"
+      aria-label={intl.formatMessage(
+        { id: 'admin.settings.portal.importSection.undoRow', defaultMessage: 'Undo {row}' },
+        { row: label }
+      )}
+      title={intl.formatMessage({
+        id: 'admin.settings.portal.importSection.undo',
+        defaultMessage: 'Undo',
+      })}
       onClick={onClick}
       className="size-7 shrink-0 text-muted-foreground md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
     >
@@ -716,15 +831,53 @@ function QuietUndo({ label, onClick }: { label: string; onClick: () => void }) {
   )
 }
 
-/** What each kind of page said in the site's place, in the editor's words. */
-const NOT_READ_WORDS: Record<SiteNotRead['reason'], { said: string; next: string }> = {
-  error: { said: 'showed an error page', next: 'Try again in a few minutes.' },
-  bot: { said: 'asked us to prove we’re human', next: 'If it’s your site, allow our reader:' },
-  picker: { said: 'opened a country picker', next: 'Pick your site to import it.' },
+/**
+ * Why Import read nothing, in the page's language. A site that showed
+ * something in its own page's place has a notice of its own (NotReadNotice).
+ */
+export function importRefusalText(
+  intl: IntlShape,
+  refusal: Extract<ImportBrandResult, { ok: false }>,
+  host: string
+): string {
+  switch (refusal.code) {
+    case 'INVALID_WEBSITE':
+      return intl.formatMessage({
+        id: 'admin.settings.portal.importSection.invalidWebsite',
+        defaultMessage: 'Enter a website, like example.com.',
+      })
+    case 'RATE_LIMITED':
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.portal.importSection.rateLimited',
+          defaultMessage:
+            '{retryIn, select, minute {Try again in a minute.} other {Try again tomorrow.}}',
+        },
+        { retryIn: refusal.retryIn ?? 'day' }
+      )
+    case 'ROBOTS_DISALLOWED':
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.portal.importSection.robotsDisallowed',
+          defaultMessage: '{host} asks robots not to read it.',
+        },
+        { host }
+      )
+    case 'SITE_UNREACHABLE':
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.portal.importSection.unreachable',
+          defaultMessage: "We couldn't reach {host}. Check the address or try again.",
+        },
+        { host }
+      )
+    default:
+      return refusal.message
+  }
 }
 
-/** A picker whose choices are not addresses we could read: the person types their own. */
-const PICKER_NO_ADDRESSES = 'Enter the address of your country’s site.'
+/** The letters a font is shown with: a specimen of its shapes, not words. */
+const TYPE_SPECIMEN = 'Aa'
 
 /** An address as a person types it: no scheme, no `www.`, no trailing slash. */
 const shortAddress = (address: string) =>
@@ -749,8 +902,8 @@ function NotReadNotice({
   onPick: (address: string) => void
   picked: string | null
 }) {
+  const intl = useIntl()
   const [copied, setCopied] = useState(false)
-  const words = NOT_READ_WORDS[notRead.reason]
   async function copyName() {
     try {
       await navigator.clipboard.writeText(BRAND_READER_NAME)
@@ -762,13 +915,23 @@ function NotReadNotice({
   return (
     <div role="alert" className="rounded-lg border border-border bg-muted/40 px-2.5 py-2.5 text-xs">
       <p className="font-medium text-foreground">
-        {notRead.host} {words.said}
+        <FormattedMessage
+          id="admin.settings.portal.importSection.notReadSaid"
+          defaultMessage="{reason, select, error {{host} showed an error page} bot {{host} asked us to prove we’re human} other {{host} opened a country picker}}"
+          values={{ reason: notRead.reason, host: notRead.host }}
+        />
       </p>
       <p className="mt-0.5 text-muted-foreground">
-        Nothing changed.{' '}
-        {notRead.reason === 'picker' && notRead.candidates.length === 0
-          ? PICKER_NO_ADDRESSES
-          : words.next}
+        <FormattedMessage
+          id="admin.settings.portal.importSection.notReadNext"
+          defaultMessage="Nothing changed. {next, select, error {Try again in a few minutes.} bot {If it’s your site, allow our reader:} picker {Pick your site to import it.} other {Enter the address of your country’s site.}}"
+          values={{
+            next:
+              notRead.reason === 'picker' && notRead.candidates.length === 0
+                ? 'typed'
+                : notRead.reason,
+          }}
+        />
         {notRead.reason === 'bot' ? (
           <>
             {' '}
@@ -781,12 +944,23 @@ function NotReadNotice({
       <div className="mt-2 flex flex-wrap gap-1.5">
         {notRead.reason === 'error' ? (
           <Button type="button" variant="outline" size="sm" className="h-7" onClick={onRetry}>
-            Try again
+            <FormattedMessage
+              id="admin.settings.portal.importSection.tryAgain"
+              defaultMessage="Try again"
+            />
           </Button>
         ) : null}
         {notRead.reason === 'bot' ? (
           <Button type="button" variant="outline" size="sm" className="h-7" onClick={copyName}>
-            {copied ? 'Copied' : 'Copy name'}
+            {copied
+              ? intl.formatMessage({
+                  id: 'admin.settings.portal.importSection.copied',
+                  defaultMessage: 'Copied',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.portal.importSection.copyName',
+                  defaultMessage: 'Copy name',
+                })}
           </Button>
         ) : null}
         {notRead.reason === 'picker'
@@ -808,7 +982,13 @@ function NotReadNotice({
       {notRead.reason === 'picker' &&
       picked &&
       notRead.candidates.some((address) => shortAddress(address) === picked) ? (
-        <p className="mt-1.5 text-muted-foreground">Ready to import {picked}.</p>
+        <p className="mt-1.5 text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.portal.importSection.readyToImport"
+            defaultMessage="Ready to import {site}."
+            values={{ site: picked }}
+          />
+        </p>
       ) : null}
     </div>
   )

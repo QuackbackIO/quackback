@@ -1,3 +1,4 @@
+import { useIntl } from 'react-intl'
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 import type { UserId, PrincipalId } from '@quackback/ids'
@@ -11,6 +12,7 @@ import { MembersTab } from '@/components/admin/settings/team/members-tab'
 import { TeamsTab } from '@/components/admin/settings/teams/teams-tab'
 import { RolesTab } from '@/components/admin/settings/team/roles-tab'
 import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 const TABS = ['members', 'teams', 'roles'] as const
 type MembersPageTab = (typeof TABS)[number]
@@ -41,6 +43,7 @@ export const Route = createFileRoute('/admin/settings/members')({
     ])
 
     return {
+      ...(await seedAdminAreas(context.personLocale, 'adminWorkspaceSettings', 'adminTeamDialogs')),
       settings,
       currentMember: principal as { id: PrincipalId; role: 'admin' | 'member'; userId: UserId },
       canManageTeams,
@@ -51,6 +54,7 @@ export const Route = createFileRoute('/admin/settings/members')({
 })
 
 function MembersPage() {
+  const intl = useIntl()
   const { currentMember, canManageTeams, canManageMembers } = Route.useLoaderData()
   const { tab: requested = 'members', q } = Route.useSearch()
   const tab = requested === 'teams' && !canManageTeams ? 'members' : requested
@@ -65,14 +69,34 @@ function MembersPage() {
   return (
     <SettingsPage
       page="/admin/settings/members"
-      description="Who has access to your workspace."
+      description={intl.formatMessage({
+        id: 'admin.settings.workspace.members.whoHasAccessTo',
+        defaultMessage: 'Who has access to your workspace.',
+      })}
       width="wide"
     >
       <Tabs value={tab} onValueChange={setTab} variant="line" className="space-y-6">
         <TabsList>
-          <TabsTrigger value="members">Members</TabsTrigger>
-          {canManageTeams && <TabsTrigger value="teams">Teams</TabsTrigger>}
-          <TabsTrigger value="roles">Roles</TabsTrigger>
+          <TabsTrigger value="members">
+            {intl.formatMessage({
+              id: 'admin.settings.workspace.members.members',
+              defaultMessage: 'Members',
+            })}
+          </TabsTrigger>
+          {canManageTeams && (
+            <TabsTrigger value="teams">
+              {intl.formatMessage({
+                id: 'admin.settings.workspace.members.teams',
+                defaultMessage: 'Teams',
+              })}
+            </TabsTrigger>
+          )}
+          <TabsTrigger value="roles">
+            {intl.formatMessage({
+              id: 'admin.settings.workspace.members.roles',
+              defaultMessage: 'Roles',
+            })}
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="members">
           <MembersTab

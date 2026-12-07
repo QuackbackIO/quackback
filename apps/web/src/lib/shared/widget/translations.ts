@@ -1,3 +1,5 @@
+import { LOCALE_ENGLISH_NAMES } from '../languages'
+
 /**
  * Admin-provided per-locale overrides for messenger welcome/offline copy. The
  * base (untranslated) fields on the config stay the fallback; a locale override
@@ -11,22 +13,8 @@ export interface WidgetContentTranslation {
 /** Locale code -> overrides. Empty/absent means the base copy is used. */
 export type WidgetTranslations = Record<string, WidgetContentTranslation>
 
-/** Display names for admin translation pickers (messenger). */
-export const WIDGET_LOCALE_LABELS: Record<string, string> = {
-  en: 'English',
-  de: 'German',
-  fr: 'French',
-  es: 'Spanish',
-  ar: 'Arabic',
-  ru: 'Russian',
-  'pt-br': 'Portuguese (Brazil)',
-  'zh-cn': 'Chinese (Simplified)',
-  'zh-tw': 'Chinese (Traditional)',
-  nl: 'Dutch',
-  pl: 'Polish',
-  th: 'ภาษาไทย',
-  uk: 'Ukrainian',
-}
+/** Display names for admin translation pickers (messenger): each language in English. */
+export const WIDGET_LOCALE_LABELS: Readonly<Record<string, string>> = LOCALE_ENGLISH_NAMES
 
 /**
  * The overrides that apply for `locale`: an exact match first, then the base

@@ -504,6 +504,8 @@ export function FeedbackHeaderAnimated({
                   }}
                   onImageUpload={canUploadMedia ? uploadMediaWithSession : undefined}
                   onVideoUpload={canUploadMedia ? uploadMediaWithSession : undefined}
+                  // Each paragraph reads in its own direction, like the title.
+                  className="typed-field"
                 />
               </Suspense>
             </motion.div>
@@ -700,7 +702,8 @@ function TitleInput({
         if (!expanded) onExpand()
       }}
       onFocus={() => !expanded && onExpand()}
-      className="flex-1 bg-transparent border-0 outline-none text-foreground font-semibold placeholder:text-muted-foreground placeholder:font-normal caret-primary-ink"
+      dir="auto"
+      className="typed-field flex-1 bg-transparent border-0 outline-none text-foreground font-semibold placeholder:text-muted-foreground placeholder:font-normal caret-primary-ink"
       initial={false}
       animate={{
         fontSize: expanded ? '1.25rem' : '1rem',

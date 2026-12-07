@@ -14,6 +14,7 @@ import { generateId, toUuid } from '@quackback/ids'
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
+import { clickUntilVisible } from '../../support/tickets'
 import { ISOLATED } from '../../support/automation'
 import { withSettings } from '../../support/isolated-settings'
 
@@ -266,6 +267,8 @@ test.describe('help center in another language', () => {
     'CUS-HC-L4 an admin makes German, an extra language, the main language: the German versions swap in, and back',
     { tag: ['@core', '@isolated'] },
     async ({ browser, asPerson, marker }) => {
+      // Two switches, each through a confirmation, plus the reader's pages.
+      test.setTimeout(120_000)
       const sql = supportDb()
       const [author] = await sql`SELECT id FROM principal WHERE role = 'admin' AND type = 'user'
         ORDER BY created_at LIMIT 1`
@@ -313,7 +316,11 @@ test.describe('help center in another language', () => {
           const admin = await asPerson('admin')
           const switchTo = async (option: RegExp, action: string) => {
             await admin.goto('/admin/settings/general')
-            await admin.locator('#main-language').click()
+            // The page is server rendered: a click before hydration opens nothing.
+            await clickUntilVisible(
+              admin.locator('#main-language'),
+              admin.getByRole('option', { name: option })
+            )
             await admin.getByRole('option', { name: option }).click()
             const dialog = admin.getByRole('alertdialog')
             await expect(dialog.getByTestId('main-language-confirm')).toContainText(

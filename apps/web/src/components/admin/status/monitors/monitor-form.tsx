@@ -23,6 +23,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useIntl, type IntlShape } from 'react-intl'
 import { ChevronDownIcon, ChevronRightIcon, XMarkIcon } from '@heroicons/react/20/solid'
 import { Button } from '@/components/ui/button'
+import { Written } from '@/components/shared/written'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -52,7 +53,7 @@ import {
   useTestStatusMonitorNow,
   useUpdateStatusComponent,
 } from '@/lib/client/mutations/status'
-import { COMPONENT_STATUS_COLORS, COMPONENT_STATUS_LABELS } from '../status-admin-colors'
+import { COMPONENT_STATUS_COLORS, componentStatusLabel } from '../status-admin-colors'
 import { StatusNoAccess, useStatusAccess } from '../status-access'
 import { PlanLine } from './monitors-list-view'
 import { durationLabel, failedLine, typeLabel } from './monitor-labels'
@@ -276,6 +277,7 @@ export function MonitorForm({
             ? [
                 {
                   label: original.name,
+                  written: true,
                   to:
                     original.checkType === 'manual'
                       ? undefined
@@ -319,7 +321,7 @@ export function MonitorForm({
                   />
                   <span className="text-sm font-semibold">{typeLabel(intl, type)}</span>
                   {locked && checkedLocked && health?.upgrade?.planName && (
-                    <span className="ml-auto rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">
+                    <span className="ms-auto rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">
                       {health.upgrade.planName}
                     </span>
                   )}
@@ -378,6 +380,7 @@ export function MonitorForm({
             </Label>
             <Input
               id="monitor-keyword"
+              dir="auto"
               value={values.keywordText}
               onChange={(e) => set('keywordText', e.target.value)}
               aria-invalid={!!errorFor('keywordText')}
@@ -460,6 +463,7 @@ export function MonitorForm({
           </Label>
           <Input
             id="monitor-name"
+            dir="auto"
             value={values.name}
             onChange={(e) => set('name', e.target.value)}
             aria-invalid={!!errorFor('name')}
@@ -893,12 +897,12 @@ function AdvancedSection({
         type="button"
         onClick={onToggle}
         aria-expanded={shown}
-        className="flex w-full items-start gap-2 px-3 py-2.5 text-left"
+        className="flex w-full items-start gap-2 px-3 py-2.5 text-start"
       >
         {shown ? (
           <ChevronDownIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         ) : (
-          <ChevronRightIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <ChevronRightIcon className="rtl:-scale-x-100 mt-0.5 size-4 shrink-0 text-muted-foreground" />
         )}
         <span className="min-w-0">
           <span className="block text-sm font-medium">
@@ -1195,6 +1199,7 @@ function StatusPageCard({
               </Label>
               <Input
                 id="monitor-public-name"
+                dir="auto"
                 placeholder={values.name}
                 value={values.publicName}
                 onChange={(e) => set('publicName', e.target.value)}
@@ -1229,7 +1234,7 @@ function StatusPageCard({
                   </SelectItem>
                   {groups.map((g) => (
                     <SelectItem key={g.id} value={g.id}>
-                      {g.name}
+                      <Written>{g.name}</Written>
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -1257,7 +1262,7 @@ function StatusPageCard({
                           className="size-2 rounded-full"
                           style={{ backgroundColor: COMPONENT_STATUS_COLORS[s] }}
                         />
-                        {COMPONENT_STATUS_LABELS[s]}
+                        {componentStatusLabel(intl, s)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1275,6 +1280,7 @@ function StatusPageCard({
               </Label>
               <Input
                 id="monitor-description"
+                dir="auto"
                 placeholder={intl.formatMessage({
                   id: 'admin.status.monitors.form.descriptionHint',
                   defaultMessage: 'Optional, shown as a tooltip',

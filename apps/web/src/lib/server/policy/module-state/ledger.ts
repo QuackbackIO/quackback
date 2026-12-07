@@ -94,6 +94,27 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'Memoizes the import of the bundled PDF and raster engine (a WebAssembly module), so it initializes once per process. It holds library code, not data: every workspace would load the same module, and each preview opens its own document from its own bytes and frees it.',
   },
   {
+    file: 'apps/web/src/lib/shared/intl-calendar.ts',
+    name: 'PENDING',
+    category: 'fleet-wide',
+    reason:
+      'CLDR locale and time zone data from the bundled formatjs data modules, held only until the shipped formatter classes register at start. The data ships with the app and is the same for every workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/shared/intl-calendar.ts',
+    name: 'SHIPPED',
+    category: 'fleet-wide',
+    reason:
+      'The bundled formatjs formatter classes, registered once at start. They are the same code for every workspace, so a cross-workspace read returns the class any workspace would use.',
+  },
+  {
+    file: 'apps/web/src/lib/shared/intl-calendar.ts',
+    name: 'SHIPPED_LANGUAGES',
+    category: 'fleet-wide',
+    reason:
+      'The product languages whose bundled CLDR data has loaded (all of them on the server at start). Which languages format with shipped data is a property of the build, the same for every workspace.',
+  },
+  {
     file: 'apps/web/src/lib/shared/content-emoji.ts',
     name: 'byChar',
     category: 'fleet-wide',
@@ -150,6 +171,14 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       "Counts of inbound alert token lookups that found no monitor, by sender address and by the request's workspaceKey(). It holds no token, monitor or workspace data, only counts. A sender's count is shared across workspaces on purpose: one sender guessing tokens is one guesser wherever it guesses, so a cross-workspace hit only makes it wait sooner.",
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/status.push-tokens.ts',
+    name: 'pushTokens',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceKey',
+    reason:
+      "This process's set of valid push monitor token hashes, one set per workspace, keyed by the request's workspaceKey() and read only inside that workspace's scope. A cross-workspace hit could only report a token hash of the workspace it was loaded for, which the database lookup that follows still checks against the request's own workspace. Bounded to 5,000 workspaces; only a known token makes a set the most recent or pushes the least recently known one out, so a miss never displaces a kept set.",
+  },
+  {
     file: 'apps/web/src/lib/server/domains/status/status.heartbeat.ts',
     name: 'recentPings',
     category: 'workspace-scoped-key',
@@ -164,6 +193,17 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     keyedBy: 'workspaceKey',
     reason:
       "The per-token inbound alert rate budget. Each key is the request's workspaceKey() joined to the token's hash, so a hit is only ever for the same token in the same workspace, and it holds only a count and a time.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/posts/post-translation.service.ts',
+    name: 'inFlight',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceScopedKey',
+    reason:
+      'One model call per post and reader language at a time: a second request for the same ' +
+      'translation waits for the first. Each key is workspaceScopedKey() of the post ids and ' +
+      "language, so a hit only ever joins the same workspace's own call, and the entry is removed " +
+      'when the call settles.',
   },
   {
     file: 'apps/web/src/lib/server/domains/status/status.inbound-alert.ts',
@@ -276,11 +316,20 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'instance built for someone else.',
   },
   {
-    file: 'apps/web/src/lib/server/domains/conversation/conversation-translation.service.ts',
+    file: 'apps/web/src/lib/server/domains/changelog/changelog-email-version.ts',
+    name: 'rendered',
+    category: 'workspace-keyed',
+    reason:
+      "A changelog entry's email body rendered to HTML, by entry, language and the text's last " +
+      'change, so a broadcast renders each language once. Keyed per workspace like every content cache.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/ai/translate-call.ts',
     name: 'overAllowanceWarned',
     category: 'workspace-keyed',
     reason:
-      'Remembers which allowance windows already logged the over-allowance warning. Window start ' +
+      'Remembers which allowance windows already logged the over-allowance warning, per translation ' +
+      'pipeline step. Window start ' +
       'times are shared by every workspace on calendar months, so a cross-workspace hit would ' +
       "silence another workspace's one warning for the period.",
   },
@@ -746,6 +795,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     name: 'messageCache',
     category: 'content-addressed',
     reason: 'Message catalogues keyed by locale, imported from static files in the bundle.',
+  },
+  {
+    file: 'apps/web/src/lib/shared/country.ts',
+    name: 'regionNames',
+    category: 'content-addressed',
+    reason:
+      'Intl.DisplayNames instances keyed by locale. Each is a pure function of that locale and ' +
+      'the fixed region type, so a cross-workspace hit returns the names the requesting ' +
+      'workspace would have built for the same locale.',
   },
   {
     file: 'apps/web/src/lib/shared/utils/date.ts',

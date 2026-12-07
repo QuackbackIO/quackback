@@ -1,3 +1,5 @@
+import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import { useState } from 'react'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
@@ -20,10 +22,27 @@ export function parseProtectedTerms(text: string): string[] {
 }
 
 /** The reason the terms cannot be saved, or null when they can. */
-export function protectedTermsError(terms: string[]): string | null {
-  if (terms.length > MAX_PROTECTED_TERMS) return `Use at most ${MAX_PROTECTED_TERMS} terms.`
+export function protectedTermsError(
+  terms: string[],
+  intl: IntlShape = ENGLISH_INTL
+): string | null {
+  if (terms.length > MAX_PROTECTED_TERMS) {
+    return intl.formatMessage(
+      {
+        id: 'admin.settings.channels.helpCenterTranslate.tooManyTerms',
+        defaultMessage: 'Use at most {max, number} terms.',
+      },
+      { max: MAX_PROTECTED_TERMS }
+    )
+  }
   if (terms.some((t) => t.length > MAX_TERM_LENGTH)) {
-    return `Each term can be up to ${MAX_TERM_LENGTH} characters.`
+    return intl.formatMessage(
+      {
+        id: 'admin.settings.channels.helpCenterTranslate.termTooLong',
+        defaultMessage: 'Each term can be up to {max, number} characters.',
+      },
+      { max: MAX_TERM_LENGTH }
+    )
   }
   return null
 }
@@ -48,12 +67,29 @@ export function parseFixedTranslations(text: string): GlossaryEntry[] {
 }
 
 /** The reason the fixed translations cannot be saved, or null when they can. */
-export function fixedTranslationsError(entries: GlossaryEntry[]): string | null {
-  if (entries.length > MAX_PROTECTED_TERMS) return `Use at most ${MAX_PROTECTED_TERMS} words.`
+export function fixedTranslationsError(
+  entries: GlossaryEntry[],
+  intl: IntlShape = ENGLISH_INTL
+): string | null {
+  if (entries.length > MAX_PROTECTED_TERMS) {
+    return intl.formatMessage(
+      {
+        id: 'admin.settings.channels.helpCenterTranslate.tooManyWords',
+        defaultMessage: 'Use at most {max, number} words.',
+      },
+      { max: MAX_PROTECTED_TERMS }
+    )
+  }
   if (
     entries.some((e) => e.term.length > MAX_TERM_LENGTH || e.translation.length > MAX_TERM_LENGTH)
   ) {
-    return `Each word can be up to ${MAX_TERM_LENGTH} characters.`
+    return intl.formatMessage(
+      {
+        id: 'admin.settings.channels.helpCenterTranslate.wordTooLong',
+        defaultMessage: 'Each word can be up to {max, number} characters.',
+      },
+      { max: MAX_TERM_LENGTH }
+    )
   }
   return null
 }
@@ -72,6 +108,7 @@ export function AutoTranslateCard({
   autoTranslate: HelpCenterConfig['autoTranslate']
   locales: HelpCenterConfig['locales']
 }) {
+  const intl = useIntl()
   const updateAutoTranslate = useUpdateHelpCenterAutoTranslate()
   const [enabled, setEnabled] = useState(autoTranslate.enabled)
   const [protectedTermsText, setProtectedTermsText] = useState(
@@ -90,7 +127,7 @@ export function AutoTranslateCard({
       setTermsError(null)
       return
     }
-    const error = protectedTermsError(terms)
+    const error = protectedTermsError(terms, intl)
     setTermsError(error)
     if (error) return
     updateAutoTranslate.mutate({ protectedTerms: terms })
@@ -98,15 +135,29 @@ export function AutoTranslateCard({
 
   return (
     <SettingsCard
-      title="Translate automatically"
-      description="When an article changes, AI updates its other languages for you to review."
+      title={intl.formatMessage({
+        id: 'admin.settings.channels.helpCenterTranslate.title',
+        defaultMessage: 'Translate automatically',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.settings.channels.helpCenterTranslate.description',
+        defaultMessage:
+          'When an article changes, AI updates its other languages for you to review.',
+      })}
     >
       <div className="space-y-4">
         <SettingRows>
           <SettingRow
-            label="Translate automatically"
+            label={intl.formatMessage({
+              id: 'admin.settings.channels.helpCenterTranslate.title',
+              defaultMessage: 'Translate automatically',
+            })}
             htmlFor="hc-auto-translate"
-            description="AI makes drafts and updates. Nothing goes live until you publish it."
+            description={intl.formatMessage({
+              id: 'admin.settings.channels.helpCenterTranslate.switchDescription',
+              defaultMessage:
+                'AI makes drafts and updates. Nothing goes live until you publish it.',
+            })}
             control={
               <Switch id="hc-auto-translate" checked={enabled} onCheckedChange={handleToggle} />
             }
@@ -114,9 +165,17 @@ export function AutoTranslateCard({
         </SettingRows>
 
         <div className="space-y-1.5">
-          <Label htmlFor="hc-protected-terms">Never translate</Label>
+          <Label htmlFor="hc-protected-terms">
+            <FormattedMessage
+              id="admin.settings.channels.helpCenterTranslate.neverTranslate"
+              defaultMessage="Never translate"
+            />
+          </Label>
           <p className="text-xs text-muted-foreground">
-            One per line: product names and code terms.
+            <FormattedMessage
+              id="admin.settings.channels.helpCenterTranslate.neverTranslateHint"
+              defaultMessage="One per line: product names and code terms."
+            />
           </p>
           <Textarea
             id="hc-protected-terms"
@@ -127,7 +186,10 @@ export function AutoTranslateCard({
             }}
             onBlur={handleSaveTerms}
             rows={4}
-            placeholder="Quackback&#10;API&#10;webhook"
+            placeholder={intl.formatMessage({
+              id: 'admin.settings.channels.helpCenterTranslate.neverTranslatePlaceholder',
+              defaultMessage: 'Quackback\nAPI\nwebhook',
+            })}
             aria-invalid={termsError ? true : undefined}
           />
           {termsError && (
@@ -163,6 +225,7 @@ function FixedTranslationsField({
   entries: GlossaryEntry[]
   onSave: (entries: GlossaryEntry[]) => void
 }) {
+  const intl = useIntl()
   const [text, setText] = useState(formatFixed(entries))
   const [error, setError] = useState<string | null>(null)
   const id = `hc-fixed-translations-${locale}`
@@ -174,16 +237,25 @@ function FixedTranslationsField({
       setError(null)
       return
     }
-    const problem = fixedTranslationsError(next)
+    const problem = fixedTranslationsError(next, intl)
     setError(problem)
     if (!problem) onSave(next)
   }
 
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id}>Fixed translations in {name}</Label>
+      <Label htmlFor={id}>
+        <FormattedMessage
+          id="admin.settings.channels.helpCenterTranslate.fixedIn"
+          defaultMessage="Fixed translations in {language}"
+          values={{ language: name }}
+        />
+      </Label>
       <p className="text-xs text-muted-foreground">
-        One per line, the word, then = and its translation.
+        <FormattedMessage
+          id="admin.settings.channels.helpCenterTranslate.fixedHint"
+          defaultMessage="One per line, the word, then = and its translation."
+        />
       </p>
       <Textarea
         id={id}
@@ -194,7 +266,10 @@ function FixedTranslationsField({
         }}
         onBlur={handleBlur}
         rows={3}
-        placeholder="Board = Board"
+        placeholder={intl.formatMessage({
+          id: 'admin.settings.channels.helpCenterTranslate.fixedPlaceholder',
+          defaultMessage: 'Board = Board',
+        })}
         aria-invalid={error ? true : undefined}
       />
       {error && (

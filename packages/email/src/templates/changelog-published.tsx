@@ -39,6 +39,12 @@ interface ChangelogPublishedEmailProps {
    * Absent = fall back to the preview excerpt.
    */
   bodyHtml?: string
+  /**
+   * The HTML lang of the title and body when they are not in the email's own
+   * language: the entry's own text, sent for want of a version in the
+   * reader's language.
+   */
+  contentLang?: string
   organizationName: string
   unsubscribeUrl: string
   preferencesUrl?: string
@@ -51,6 +57,7 @@ export function ChangelogPublishedEmail({
   changelogUrl,
   contentPreview,
   bodyHtml,
+  contentLang,
   organizationName,
   unsubscribeUrl,
   preferencesUrl,
@@ -78,7 +85,10 @@ export function ChangelogPublishedEmail({
           marginBottom: '24px',
         }}
       >
-        <Text style={{ ...typography.text, marginTop: '0', marginBottom: '0', fontWeight: '600' }}>
+        <Text
+          lang={contentLang}
+          style={{ ...typography.text, marginTop: '0', marginBottom: '0', fontWeight: '600' }}
+        >
           {changelogTitle}
         </Text>
       </Section>
@@ -89,6 +99,7 @@ export function ChangelogPublishedEmail({
         // escaping); email clients get no live DOM, so this is the same
         // controlled HTML the app renders server-side.
         <div
+          lang={contentLang}
           style={{
             color: colors.text,
             fontSize: '16px',
@@ -98,7 +109,10 @@ export function ChangelogPublishedEmail({
         />
       ) : (
         contentPreview && (
-          <Text style={{ ...typography.textSmall, marginTop: '0', marginBottom: '0' }}>
+          <Text
+            lang={contentLang}
+            style={{ ...typography.textSmall, marginTop: '0', marginBottom: '0' }}
+          >
             {contentPreview}
           </Text>
         )

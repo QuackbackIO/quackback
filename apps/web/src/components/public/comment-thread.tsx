@@ -563,7 +563,7 @@ function CommentItem({
                   onClick={() => setIsCollapsed(!isCollapsed)}
                 >
                   {isCollapsed ? (
-                    <ChevronRightIcon className="h-4 w-4" />
+                    <ChevronRightIcon className="rtl:-scale-x-100 h-4 w-4" />
                   ) : (
                     <ChevronDownIcon className="h-4 w-4" />
                   )}
@@ -781,6 +781,7 @@ function CommentItem({
                   <Suspense fallback={<RichTextEditorPlaceholder minHeight="64px" />}>
                     <LazyRichTextEditor
                       value={editInitialJson}
+                      className="typed-field"
                       borderless
                       minHeight="64px"
                       autofocus="end"
@@ -841,7 +842,7 @@ function CommentItem({
             <CommentContent
               content={comment.content}
               contentJson={comment.contentJson ?? null}
-              className="text-sm mt-1.5 ms-10 text-foreground leading-relaxed"
+              className="written text-sm mt-1.5 ms-10 text-foreground leading-relaxed"
             />
           )}
           {comment.moderationState === 'pending' && (
@@ -861,7 +862,7 @@ function CommentItem({
           {/* Status change indicator */}
           {comment.statusChange && (
             <div className="flex items-center gap-1.5 ms-10 mt-1.5 text-xs text-muted-foreground">
-              <ArrowRightIcon className="h-3 w-3 shrink-0" />
+              <ArrowRightIcon className="rtl:-scale-x-100 h-3 w-3 shrink-0" />
               <span>
                 {intl.formatMessage({
                   id: 'portal.commentThread.changedStatusTo',
@@ -886,7 +887,7 @@ function CommentItem({
                 onClick={() => setIsCollapsed(!isCollapsed)}
               >
                 {isCollapsed ? (
-                  <ChevronRightIcon className="h-4 w-4" />
+                  <ChevronRightIcon className="rtl:-scale-x-100 h-4 w-4" />
                 ) : (
                   <ChevronDownIcon className="h-4 w-4" />
                 )}

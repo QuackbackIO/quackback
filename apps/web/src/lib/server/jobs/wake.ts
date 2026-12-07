@@ -154,6 +154,19 @@ export function postJobWakeAbort(abort: JobWakeAbort): void {
   schedule({ workspaceKey, jobIds: [] }, abort, true)
 }
 
+/**
+ * Wake the current workspace's job loop with no job attached, so the worker
+ * looks at it again: a parked workspace is re-probed for clock-driven work
+ * (`deadlines.ts`) before it parks, and picks up a deadline a write just moved.
+ * Web role only, like every publisher here; a no-op without a worker URL.
+ */
+export function postJobWake(): void {
+  if (getProcessRole() !== 'web' || !canPublishJobWake()) return
+  const workspaceKey = getCurrentWorkspace()?.workspaceKey
+  if (!workspaceKey) return
+  schedule({ workspaceKey, jobIds: [] })
+}
+
 /** Roles that commit jobs but claim none, so their commits must wake the worker. */
 function publishesJobWakes(): boolean {
   const role = getProcessRole()

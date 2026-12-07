@@ -8,7 +8,7 @@
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { IntlProvider } from 'react-intl'
+import { createIntl, IntlProvider } from 'react-intl'
 import { TicketFormEditor } from '../ticket-form-editor'
 import { createStep, newTree, type TreeStep } from '../../../workflow-graph'
 
@@ -23,7 +23,11 @@ afterEach(cleanup)
 type TicketFormStep = Extract<TreeStep, { kind: 'send_ticket_form' }>
 
 function freshStep(): TicketFormStep {
-  return createStep(newTree(), 'send_ticket_form') as TicketFormStep
+  return createStep(
+    newTree(),
+    'send_ticket_form',
+    createIntl({ locale: 'en', defaultLocale: 'en' })
+  ) as TicketFormStep
 }
 
 function renderEditor(initial: TicketFormStep, onChange = vi.fn()) {

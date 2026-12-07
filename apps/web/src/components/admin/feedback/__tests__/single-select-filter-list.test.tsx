@@ -1,13 +1,14 @@
+import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { render, screen, cleanup } from '@testing-library/react'
+import { screen, cleanup } from '@testing-library/react'
 import { FilterList, StatusFilterList } from '../single-select-filter-list'
 
 afterEach(cleanup)
 
 describe('FilterList counts', () => {
   it('renders a count next to each item when counts are provided', () => {
-    render(
+    renderInEnglish(
       <FilterList
         items={[
           { id: 'responded', name: 'Responded' },
@@ -24,7 +25,7 @@ describe('FilterList counts', () => {
   })
 
   it('hides counts while they are still loading', () => {
-    render(
+    renderInEnglish(
       <FilterList
         items={[{ id: 'deleted', name: 'Deleted posts' }]}
         selectedIds={[]}
@@ -37,7 +38,7 @@ describe('FilterList counts', () => {
   })
 
   it('shows 0 when a loaded counts map has no entry for the item', () => {
-    render(
+    renderInEnglish(
       <FilterList
         items={[{ id: 'deleted', name: 'Deleted posts' }]}
         selectedIds={[]}
@@ -51,7 +52,7 @@ describe('FilterList counts', () => {
 
   it('forwards a click to onSelect', async () => {
     const onSelect = vi.fn()
-    render(
+    renderInEnglish(
       <FilterList
         items={[{ id: 'responded', name: 'Responded' }]}
         selectedIds={[]}
@@ -67,7 +68,7 @@ describe('FilterList counts', () => {
 
 describe('StatusFilterList counts', () => {
   it('shows the status name and count', () => {
-    render(
+    renderInEnglish(
       <StatusFilterList
         statuses={[{ id: 's1', slug: 'open', name: 'Open', color: '#3b82f6' }]}
         selectedSlugs={[]}

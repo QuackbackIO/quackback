@@ -3,6 +3,7 @@
  * welcome message, Help Center its home, Roadmap and Changelog have a note.
  */
 import { describe, expect, it } from 'vitest'
+import { englishIntl } from '@/test/english-intl'
 import { customisePages, pageOfPath, sectionForTarget } from '../pages'
 
 describe('pageOfPath', () => {
@@ -29,7 +30,12 @@ describe('customisePages', () => {
   const all = { feedback: true, changelog: true, helpCenter: true }
 
   it('lists the four pages, Feedback under its tab label', () => {
-    const pages = customisePages({ flags: all, feedbackLabel: 'Ideas', helpCenterDomain: false })
+    const pages = customisePages({
+      intl: englishIntl,
+      flags: all,
+      feedbackLabel: 'Ideas',
+      helpCenterDomain: false,
+    })
     expect(pages.map((p) => [p.id, p.label, p.section])).toEqual([
       ['feedback', 'Ideas', 'welcome'],
       ['roadmap', 'Roadmap', 'note'],
@@ -40,6 +46,7 @@ describe('customisePages', () => {
 
   it('hides pages whose product is off', () => {
     const pages = customisePages({
+      intl: englishIntl,
       flags: { feedback: true, changelog: false, helpCenter: false },
       helpCenterDomain: false,
     })
@@ -47,7 +54,7 @@ describe('customisePages', () => {
   })
 
   it('hides the Help Center when it lives on its own domain', () => {
-    const pages = customisePages({ flags: all, helpCenterDomain: true })
+    const pages = customisePages({ intl: englishIntl, flags: all, helpCenterDomain: true })
     expect(pages.map((p) => p.id)).not.toContain('help')
   })
 })

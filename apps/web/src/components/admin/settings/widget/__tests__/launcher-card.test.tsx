@@ -58,6 +58,7 @@ function Harness({
       updates={updates}
       onUpdatesChange={setUpdates}
       onFocusMoment={vi.fn()}
+      onClosePreview={vi.fn()}
       {...overrides}
     />
   )
@@ -88,7 +89,9 @@ describe('LauncherCard', () => {
     expect(screen.getByText('The button on your site and what shows above it.')).toBeTruthy()
     expect(screen.getByLabelText('Button label')).toBeTruthy()
     expect(screen.getByLabelText('Launcher greeting')).toBeTruthy()
-    expect(screen.getByText('Shows after a few seconds. Leave blank for none.')).toBeTruthy()
+    expect(
+      screen.getByText('Shows after a few seconds, not on phones. Leave blank for none.')
+    ).toBeTruthy()
   })
 
   it('offers Dot and Card for new updates, Dot when nothing is stored', () => {
@@ -143,6 +146,35 @@ describe('LauncherCard', () => {
     )
     expect(tile('Card').getAttribute('aria-checked')).toBe('true')
     finishGreeting()
+  })
+
+  it('takes a second pick while Card is still saving, and saves the last pick', async () => {
+    let finishFirst: () => void = () => {}
+    mutateAsync.mockImplementationOnce(
+      () => new Promise<object>((resolve) => (finishFirst = () => resolve({})))
+    )
+    renderCard()
+    fireEvent.click(tile('Card'))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    expect(tile('Dot').hasAttribute('data-disabled')).toBe(false)
+    fireEvent.click(tile('Dot'))
+    expect(tile('Dot').getAttribute('aria-checked')).toBe('true')
+    finishFirst()
+    await waitFor(() =>
+      expect(mutateAsync).toHaveBeenLastCalledWith({ changelog: { announceOnLauncher: false } })
+    )
+    expect(mutateAsync).toHaveBeenCalledTimes(2)
+    expect(tile('Dot').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('goes back to the last saved choice when a later save fails', async () => {
+    renderCard()
+    fireEvent.click(tile('Card'))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    mutateAsync.mockRejectedValueOnce(new Error('save failed'))
+    fireEvent.click(tile('Dot'))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(tile('Card').getAttribute('aria-checked')).toBe('true'))
   })
 
   it('disables the tiles and says why while the Changelog tab is off', () => {

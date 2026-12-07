@@ -56,6 +56,7 @@ import type {
   PortalUserListItem,
   UserSegmentSummary,
 } from './user.types'
+import { personLanguageColumns, personLanguageOf } from './person-language'
 
 /**
  * Fetch segment summaries for a set of principal IDs in a single batch query.
@@ -376,8 +377,7 @@ export async function listPortalUsers(
           principalType: principal.type,
           contactEmail: principal.contactEmail,
           country: user.country,
-          preferredLanguage: user.preferredLanguage,
-          detectedLocale: user.detectedLocale,
+          language: personLanguageColumns(),
           joinedAt: principal.createdAt,
           postCount: postCountExpr,
           commentCount: commentCountExpr,
@@ -415,7 +415,7 @@ export async function listPortalUsers(
       isLead: row.principalType === 'anonymous',
       contactEmail: realEmail(row.contactEmail),
       country: row.country,
-      language: { chosen: row.preferredLanguage, detected: row.detectedLocale },
+      language: personLanguageOf(row.language),
       joinedAt: row.joinedAt,
       lastSeenAt: row.lastSeenAt ? new Date(row.lastSeenAt) : null,
       postCount: Number(row.postCount),
@@ -479,7 +479,7 @@ export async function removePortalUser(principalId: PrincipalId): Promise<void> 
 
     if (!existingPrincipal) {
       throw new NotFoundError(
-        'MEMBER_NOT_FOUND',
+        'USER_NOT_FOUND',
         `Portal user with principal ID ${principalId} not found`
       )
     }

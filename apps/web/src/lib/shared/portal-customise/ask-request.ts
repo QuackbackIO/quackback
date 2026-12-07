@@ -94,14 +94,35 @@ export const askPortalCustomiseSchema = z
 // Response
 // ---------------------------------------------------------------------------
 
+/**
+ * Which fixed reply a response carries, for the editor to word in the
+ * teammate's language; `reply` keeps the English.
+ */
+export type AskReplyCode =
+  | 'outOfReach'
+  | 'poweredBy'
+  | 'layout'
+  | 'notUnderstood'
+  | 'aiOff'
+  | 'allowanceUsed'
+  | 'undone'
+  | 'feedbackAlwaysOn'
+  | 'noLogo'
+  | 'buttonsSquare'
+  | 'buttonsRound'
+  | 'cornersSquare'
+  | 'cornersRound'
+  | 'tryInMinute'
+  | 'tryTomorrow'
+
 export type PortalAskResponse =
   /** Apply `patch` to the draft (see `applyDraftPatch`) and show `reply` with Undo. */
   | { outcome: 'patch'; handled: 'local' | 'model'; patch: PortalDraftPatch; reply: string }
   /** Step the editor's history back. */
-  | { outcome: 'undo'; handled: 'local'; reply: string }
+  | { outcome: 'undo'; handled: 'local'; code: AskReplyCode; reply: string }
   /** Run Import your brand for `host`. */
   | { outcome: 'import'; handled: 'local' | 'model'; host: string; reply: string }
   /** Nothing to change; show `reply`. */
-  | { outcome: 'refused'; handled: 'local' | 'refused'; reply: string }
+  | { outcome: 'refused'; handled: 'local' | 'refused'; code: AskReplyCode; reply: string }
   /** AI is off or the allowance is used up; show `reply`. */
-  | { outcome: 'unavailable'; handled: 'refused'; reply: string }
+  | { outcome: 'unavailable'; handled: 'refused'; code: AskReplyCode; reply: string }

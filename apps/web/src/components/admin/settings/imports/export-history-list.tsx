@@ -12,24 +12,13 @@ import {
 } from '@/components/ui/table'
 import { EmptyState } from '@/components/shared/empty-state'
 import { TimeAgo } from '@/components/ui/time-ago'
-import {
-  formatNumberIn,
-  useFormatNumber,
-  type NumberFormatter,
-} from '@/components/ui/format-number'
-import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { formatBytesIn, RUN_STATUS, summarizeEntityCountsIn } from './imports-words'
 import { ArchiveBoxIcon } from '@heroicons/react/24/solid'
 import { settingsQueries } from '@/lib/client/queries/settings'
 import type { ExportRunListItem } from '@/lib/server/functions/data-runs'
 
 const IN_FLIGHT_STATUSES = new Set<ExportRunListItem['status']>(['pending', 'running'])
-
-const STATUS_LABEL: Record<ExportRunListItem['status'], string> = {
-  pending: 'Queued',
-  running: 'Exporting',
-  completed: 'Completed',
-  failed: 'Failed',
-}
 
 const STATUS_VARIANT: Record<
   ExportRunListItem['status'],
@@ -41,32 +30,14 @@ const STATUS_VARIANT: Record<
   failed: 'destructive',
 }
 
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-/** "1,204 posts · 86 companies · 5,632 votes +4 more" */
-export function summarizeEntityCounts(
-  counts: Record<string, number>,
-  formatNumber: NumberFormatter = (n) => formatNumberIn(DEFAULT_LOCALE, n)
-): string {
-  const entries = Object.entries(counts)
-  if (entries.length === 0) return '-'
-  const shown = entries
-    .slice(0, 3)
-    .map(([key, count]) => `${formatNumber(count)} ${key.replace(/_/g, ' ')}`)
-  const rest = entries.length - shown.length
-  return rest > 0 ? `${shown.join(' · ')} +${rest} more` : shown.join(' · ')
-}
-
 function isExpired(run: ExportRunListItem): boolean {
   return run.expiresAt != null && new Date(run.expiresAt).getTime() < Date.now()
 }
 
 export function ExportHistoryList() {
-  const formatNumber = useFormatNumber()
+  const intl = useIntl()
+  const statusLabel = (status: ExportRunListItem['status']) =>
+    intl.formatMessage(RUN_STATUS[status === 'running' ? 'exporting' : status])
   const { data: runs, isLoading } = useQuery({
     ...settingsQueries.exportRuns(),
     refetchInterval: (query) => {
@@ -76,15 +47,28 @@ export function ExportHistoryList() {
   })
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading export history…</p>
+    return (
+      <p className="text-sm text-muted-foreground">
+        <FormattedMessage
+          id="admin.settings.imports.exportHistory.loading"
+          defaultMessage="Loading export history…"
+        />
+      </p>
+    )
   }
 
   if (!runs || runs.length === 0) {
     return (
       <EmptyState
         icon={ArchiveBoxIcon}
-        title="No exports yet"
-        description="Workspace exports you start above show up here with a download link."
+        title={intl.formatMessage({
+          id: 'admin.settings.imports.exportHistory.emptyTitle',
+          defaultMessage: 'No exports yet',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.imports.exportHistory.emptyDescription',
+          defaultMessage: 'Workspace exports you start above show up here with a download link.',
+        })}
         className="py-8"
       />
     )
@@ -95,11 +79,36 @@ export function ExportHistoryList() {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Started</TableHead>
-            <TableHead>Size</TableHead>
-            <TableHead>Contents</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead className="text-right">Download</TableHead>
+            <TableHead>
+              <FormattedMessage
+                id="admin.settings.imports.exportHistory.started"
+                defaultMessage="Started"
+              />
+            </TableHead>
+            <TableHead>
+              <FormattedMessage
+                id="admin.settings.imports.exportHistory.size"
+                defaultMessage="Size"
+              />
+            </TableHead>
+            <TableHead>
+              <FormattedMessage
+                id="admin.settings.imports.exportHistory.contents"
+                defaultMessage="Contents"
+              />
+            </TableHead>
+            <TableHead>
+              <FormattedMessage
+                id="admin.settings.imports.exportHistory.status"
+                defaultMessage="Status"
+              />
+            </TableHead>
+            <TableHead className="text-end">
+              <FormattedMessage
+                id="admin.settings.imports.exportHistory.download"
+                defaultMessage="Download"
+              />
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -109,29 +118,38 @@ export function ExportHistoryList() {
                 <TimeAgo date={run.createdAt} />
               </TableCell>
               <TableCell className="text-sm text-muted-foreground">
-                {run.sizeBytes != null ? formatBytes(run.sizeBytes) : '-'}
+                {run.sizeBytes != null ? formatBytesIn(intl, run.sizeBytes) : '-'}
               </TableCell>
               <TableCell
                 className="max-w-[260px] truncate text-sm text-muted-foreground"
                 title={
                   run.error ??
-                  (run.entityCounts ? summarizeEntityCounts(run.entityCounts, formatNumber) : '')
+                  (run.entityCounts ? summarizeEntityCountsIn(intl, run.entityCounts) : '')
                 }
               >
-                {run.status === 'failed'
-                  ? (run.error ?? 'Export failed')
-                  : run.entityCounts
-                    ? summarizeEntityCounts(run.entityCounts, formatNumber)
-                    : '-'}
+                {run.status === 'failed' ? (
+                  run.error ? (
+                    <span dir="auto">{run.error}</span>
+                  ) : (
+                    <FormattedMessage
+                      id="admin.settings.imports.exportHistory.failed"
+                      defaultMessage="Export failed"
+                    />
+                  )
+                ) : run.entityCounts ? (
+                  summarizeEntityCountsIn(intl, run.entityCounts)
+                ) : (
+                  '-'
+                )}
               </TableCell>
               <TableCell>
                 {run.status === 'completed' ? (
-                  <span className="text-sm text-muted-foreground">{STATUS_LABEL[run.status]}</span>
+                  <span className="text-sm text-muted-foreground">{statusLabel(run.status)}</span>
                 ) : (
-                  <Badge variant={STATUS_VARIANT[run.status]}>{STATUS_LABEL[run.status]}</Badge>
+                  <Badge variant={STATUS_VARIANT[run.status]}>{statusLabel(run.status)}</Badge>
                 )}
               </TableCell>
-              <TableCell className="text-right">
+              <TableCell className="text-end">
                 {run.status === 'completed' && !isExpired(run) ? (
                   <Button variant="ghost" size="sm" asChild>
                     <a href={`/api/export/runs/${run.id}/download`}>
@@ -140,7 +158,12 @@ export function ExportHistoryList() {
                     </a>
                   </Button>
                 ) : run.status === 'completed' && isExpired(run) ? (
-                  <span className="text-sm text-muted-foreground">Expired</span>
+                  <span className="text-sm text-muted-foreground">
+                    <FormattedMessage
+                      id="admin.settings.imports.exportHistory.expired"
+                      defaultMessage="Expired"
+                    />
+                  </span>
                 ) : (
                   <span className="text-sm text-muted-foreground">-</span>
                 )}

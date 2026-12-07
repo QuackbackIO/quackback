@@ -366,6 +366,7 @@ export async function processBatch(
       .set({
         title: row.title,
         content: row.content,
+        contentLanguage: null,
         ...(row.statusGiven && { statusId: row.statusId }),
         ...(voteCount !== null && { voteCount }),
         updatedAt: new Date(),

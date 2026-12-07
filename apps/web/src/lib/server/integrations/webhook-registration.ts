@@ -29,7 +29,8 @@ export function buildWebhookCallbackUrl(integrationType: string): string {
 export async function storeWebhookConfig(
   integrationId: IntegrationId,
   webhookSecret: string,
-  externalWebhookId?: string
+  externalWebhookId?: string,
+  webhookCallbackUrl?: string
 ): Promise<void> {
   const integration = await db.query.integrations.findFirst({
     where: eq(integrations.id, integrationId),
@@ -46,6 +47,7 @@ export async function storeWebhookConfig(
         webhookSecret,
         statusSyncEnabled: true,
         ...(externalWebhookId ? { externalWebhookId } : {}),
+        ...(webhookCallbackUrl ? { webhookCallbackUrl } : {}),
       },
       updatedAt: new Date(),
     })
@@ -117,6 +119,7 @@ export async function clearWebhookConfig(integrationId: IntegrationId): Promise<
     statusSyncEnabled: ___,
     externalWebhookExpiresAt: ____,
     externalWebhookRetryAt: _____,
+    webhookCallbackUrl: ______,
     ...rest
   } = existingConfig
   await db

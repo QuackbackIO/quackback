@@ -1,7 +1,9 @@
 /**
  * The preview's pages, and the This page section each one has.
  */
+import type { IntlShape } from 'react-intl'
 import type { PreviewEditTarget } from '@/components/public/preview-draft-context'
+import { builtInNavDefinition, type PortalBuiltInNavType } from '@/lib/shared/portal-header-nav'
 
 export type CustomisePageId = 'feedback' | 'roadmap' | 'changelog' | 'help'
 
@@ -30,30 +32,37 @@ export function pageOfPath(path: string): CustomisePageId | null {
  * Help Center when it lives on its own domain (it would leave this origin).
  */
 export function customisePages({
+  intl,
   flags,
   feedbackLabel,
   helpCenterDomain,
 }: {
+  intl: IntlShape
   flags: { feedback?: boolean; changelog?: boolean; helpCenter?: boolean } | undefined
   /** The Feedback tab's own label, when the admin renamed it. */
   feedbackLabel?: string
   helpCenterDomain: boolean
 }): CustomisePage[] {
+  // Each page is named as its portal tab is.
+  const name = (type: PortalBuiltInNavType) => {
+    const tab = builtInNavDefinition(type)
+    return intl.formatMessage({ id: tab.messageId, defaultMessage: tab.defaultMessage })
+  }
   const pages: CustomisePage[] = []
   if (flags?.feedback !== false) {
     pages.push({
       id: 'feedback',
-      label: feedbackLabel || 'Feedback',
+      label: feedbackLabel || name('feedback'),
       path: '/',
       section: 'welcome',
     })
-    pages.push({ id: 'roadmap', label: 'Roadmap', path: '/roadmap', section: 'note' })
+    pages.push({ id: 'roadmap', label: name('roadmap'), path: '/roadmap', section: 'note' })
   }
   if (flags?.changelog) {
-    pages.push({ id: 'changelog', label: 'Changelog', path: '/changelog', section: 'note' })
+    pages.push({ id: 'changelog', label: name('changelog'), path: '/changelog', section: 'note' })
   }
   if (flags?.helpCenter && !helpCenterDomain) {
-    pages.push({ id: 'help', label: 'Help Center', path: '/hc', section: 'hc-home' })
+    pages.push({ id: 'help', label: name('help'), path: '/hc', section: 'hc-home' })
   }
   return pages
 }

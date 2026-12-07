@@ -8,7 +8,8 @@ const log = logger.child({ component: 'status-heartbeat-ping' })
  * key, no session. Answered with an empty body: 200 when the token names a
  * heartbeat monitor (including a ping inside the throttle window, which is
  * not stored), 404 for anything else, malformed or not, and 429 when the
- * sender has guessed too many tokens that name no monitor (try again after
+ * sender has guessed too many tokens that name no monitor or the token cannot
+ * be checked yet, as for one issued a moment ago (try again after
  * `Retry-After`). The request body is never read. GET is accepted for cron
  * jobs and simple clients, but a link preview or unfurl that fetches the URL
  * records a ping too: prefer POST or HEAD.

@@ -21,7 +21,7 @@ vi.mock('@/lib/server/functions/blocking', () => ({
 }))
 
 const { seedConversationPanels } = await import('@/lib/client/queries/conversation-panel-cache')
-const { usePersonBlockStatus } = await import('@/components/admin/users/block-person-control')
+const { usePersonBlockStatus } = await import('@/components/admin/users/block-person-status')
 
 const CONVERSATION = 'conversation_01h00000000000000000000000' as ConversationId
 const VISITOR = 'principal_01h00000000000000000000000' as PrincipalId

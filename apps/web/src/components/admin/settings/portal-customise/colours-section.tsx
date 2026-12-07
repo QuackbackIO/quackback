@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { useRef, useState } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ThemeModeTiles } from '@/components/admin/settings/branding/theme-mode-tiles'
@@ -24,11 +25,39 @@ interface ColoursSectionProps {
   siteColours?: string[]
 }
 
-const ROWS: Array<{ role: ColourRole; label: string; hint: string }> = [
-  { role: 'primary', label: 'Main colour', hint: 'Buttons, votes and links' },
-  { role: 'background', label: 'Background', hint: 'Cards, borders and header follow it' },
-  { role: 'foreground', label: 'Text', hint: 'Body text' },
-  { role: 'header', label: 'Header', hint: 'The bar along the top. Auto is the page' },
+const ROWS: Array<{ role: ColourRole; label: MessageDescriptor; hint: MessageDescriptor }> = [
+  {
+    role: 'primary',
+    label: { id: 'admin.settings.portal.coloursSection.primary', defaultMessage: 'Main colour' },
+    hint: {
+      id: 'admin.settings.portal.coloursSection.primaryHint',
+      defaultMessage: 'Buttons, votes and links',
+    },
+  },
+  {
+    role: 'background',
+    label: { id: 'admin.settings.portal.coloursSection.background', defaultMessage: 'Background' },
+    hint: {
+      id: 'admin.settings.portal.coloursSection.backgroundHint',
+      defaultMessage: 'Cards, borders and header follow it',
+    },
+  },
+  {
+    role: 'foreground',
+    label: { id: 'admin.settings.portal.coloursSection.foreground', defaultMessage: 'Text' },
+    hint: {
+      id: 'admin.settings.portal.coloursSection.foregroundHint',
+      defaultMessage: 'Body text',
+    },
+  },
+  {
+    role: 'header',
+    label: { id: 'admin.settings.portal.coloursSection.header', defaultMessage: 'Header' },
+    hint: {
+      id: 'admin.settings.portal.coloursSection.headerHint',
+      defaultMessage: 'The bar along the top. Auto is the page',
+    },
+  },
 ]
 
 /**
@@ -62,19 +91,30 @@ export function ColoursSection({
       ))}
       {themeMode === 'user' && !showDark ? (
         <p className="text-xs text-muted-foreground">
-          Dark mode colours are worked out for you.{' '}
+          <FormattedMessage
+            id="admin.settings.portal.coloursSection.darkWorkedOut"
+            defaultMessage="Dark mode colours are worked out for you."
+          />{' '}
           <button
             type="button"
             onClick={() => setDarkOpen(true)}
             className="font-medium text-foreground underline underline-offset-2"
           >
-            Change
+            <FormattedMessage
+              id="admin.settings.portal.coloursSection.change"
+              defaultMessage="Change"
+            />
           </button>
         </p>
       ) : null}
       {showDark ? (
         <div className="space-y-1.5">
-          <p className="text-xs font-medium text-muted-foreground">Dark mode</p>
+          <p className="text-xs font-medium text-muted-foreground">
+            <FormattedMessage
+              id="admin.settings.portal.coloursSection.darkMode"
+              defaultMessage="Dark mode"
+            />
+          </p>
           <ColourRows mode="dark" palette={dark} setColour={setColour} siteColours={siteColours} />
         </div>
       ) : null}
@@ -121,13 +161,14 @@ function ColourRow({
   siteColours,
 }: {
   role: ColourRole
-  label: string
-  hint: string
+  label: MessageDescriptor
+  hint: MessageDescriptor
   mode: ColourMode
   palette: Palette
   setColour: SetColour
   siteColours?: string[]
 }) {
+  const intl = useIntl()
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   // An unset header is the page: its swatch shows the page.
@@ -136,7 +177,7 @@ function ColourRow({
     (role === 'header' ? hexOrNull(palette.background) : null) ??
     '#000000'
   const auto = role !== 'primary' && isAutoColour(palette, role, mode)
-  const note = auto ? null : drawnNote(palette, role)
+  const note = auto ? null : drawnNote(intl, palette, role)
   return (
     <div>
       <Popover open={open} onOpenChange={setOpen}>
@@ -144,17 +185,25 @@ function ColourRow({
           <button
             ref={trigger}
             type="button"
-            title={hint}
+            title={intl.formatMessage(hint)}
             className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-start text-[13px] transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none"
           >
-            <span>{label}</span>
+            <span>{intl.formatMessage(label)}</span>
             <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
               <span
                 aria-hidden="true"
                 className="size-4 rounded border border-border/70"
                 style={{ backgroundColor: hex }}
               />
-              {auto ? 'Auto' : hex}
+              {auto ? (
+                intl.formatMessage({
+                  id: 'admin.settings.portal.coloursSection.auto',
+                  defaultMessage: 'Auto',
+                })
+              ) : (
+                // A hex code reads left to right in every language.
+                <span dir="ltr">{hex}</span>
+              )}
             </span>
           </button>
         </PopoverTrigger>

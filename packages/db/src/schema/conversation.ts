@@ -152,6 +152,12 @@ export const conversations = pgTable(
     // writes in French. Translate this conversation?") so it never resurfaces
     // for this conversation. Null = never dismissed (or translation already on).
     translationDismissedAt: timestamp('translation_dismissed_at', { withTimezone: true }),
+    // The interface language of the Messenger or portal the visitor wrote the
+    // first message from (a supported locale), set when the conversation is
+    // created. One step of the order a workflow's translated messages follow
+    // (workflow-translation-language.ts); null for conversations from email
+    // or before the visitor's language was recorded.
+    visitorLocale: text('visitor_locale'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }),
   },

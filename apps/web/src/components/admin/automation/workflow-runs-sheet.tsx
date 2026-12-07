@@ -11,6 +11,7 @@
  * Read-only, gated the same as the rest of the manager (routing.manage, via
  * workflowRunsFn/workflowRunTimelineFn — see functions/workflow-reporting.ts).
  */
+import { FormattedMessage, useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -26,52 +27,70 @@ import {
   workflowRunTimelineQuery,
 } from '@/lib/client/queries/workflow-reporting'
 import type { WorkflowRunRow, WorkflowRunEventRow } from '@/lib/server/functions/workflow-reporting'
-import { ACTION_LABELS } from './workflow-graph'
+import { ACTION_MESSAGES } from './workflow-graph'
 import { INLINE_LINK } from '@/components/admin/settings/inline-link'
 
-const RUN_STATE_META: Record<string, { label: string; dotClass: string; textClass: string }> = {
+const RUN_STATE_META: Record<
+  string,
+  { label: MessageDescriptor; dotClass: string; textClass: string }
+> = {
   running: {
-    label: 'Running',
+    label: { id: 'admin.automation.runs.state.running', defaultMessage: 'Running' },
     dotClass: 'bg-primary',
     textClass: 'text-primary',
   },
   waiting: {
-    label: 'Waiting',
+    label: { id: 'admin.automation.runs.state.waiting', defaultMessage: 'Waiting' },
     dotClass: 'bg-warning',
     textClass: 'text-warning',
   },
   done: {
-    label: 'Done',
+    label: { id: 'admin.automation.runs.state.done', defaultMessage: 'Done' },
     dotClass: 'bg-success',
     textClass: 'text-success',
   },
   interrupted: {
-    label: 'Interrupted',
+    label: { id: 'admin.automation.runs.state.interrupted', defaultMessage: 'Interrupted' },
     dotClass: 'bg-destructive',
     textClass: 'text-destructive',
   },
 }
 
-const EVENT_KIND_LABELS: Record<string, string> = {
-  started: 'Started',
-  waiting: 'Waiting',
-  completed: 'Completed',
-  interrupted: 'Interrupted',
-  swept_stale: 'Swept (stale)',
-  swept_rescheduled: 'Swept (rescheduled)',
-  swept_expired: 'Expired (customer never answered)',
+const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
+  started: { id: 'admin.automation.runs.event.started', defaultMessage: 'Started' },
+  waiting: { id: 'admin.automation.runs.event.waiting', defaultMessage: 'Waiting' },
+  completed: { id: 'admin.automation.runs.event.completed', defaultMessage: 'Completed' },
+  interrupted: { id: 'admin.automation.runs.event.interrupted', defaultMessage: 'Interrupted' },
+  swept_stale: { id: 'admin.automation.runs.event.sweptStale', defaultMessage: 'Swept (stale)' },
+  swept_rescheduled: {
+    id: 'admin.automation.runs.event.sweptRescheduled',
+    defaultMessage: 'Swept (rescheduled)',
+  },
+  swept_expired: {
+    id: 'admin.automation.runs.event.sweptExpired',
+    defaultMessage: 'Expired (customer never answered)',
+  },
   // Funnel (action.executor.ts's send_block case / event-trigger.ts's
   // tryResumeInputWait/tryResumeAssistantWait) — see workflow-reporting.ts's
   // sentRuns/engagedRuns rollup for the aggregate this timeline backs.
-  block_sent: 'Block sent',
-  block_engaged: 'Customer engaged',
+  block_sent: { id: 'admin.automation.runs.event.blockSent', defaultMessage: 'Block sent' },
+  block_engaged: {
+    id: 'admin.automation.runs.event.blockEngaged',
+    defaultMessage: 'Customer engaged',
+  },
   // The run reached a rating ask the conversation could not take (still
   // open, or already asked or rated), so it ended there (workflow.engine.ts).
-  block_skipped: 'Rating not asked',
+  block_skipped: {
+    id: 'admin.automation.runs.event.blockSkipped',
+    defaultMessage: 'Rating not asked',
+  },
   // Logged instead of reverting to 'waiting' when an action may already have
   // committed a non-idempotent side effect. Retrying from the old cursor could
   // duplicate customer-visible work, so the run stops here instead.
-  resume_failed_after_side_effects: 'Stopped (error after side effects)',
+  resume_failed_after_side_effects: {
+    id: 'admin.automation.runs.event.resumeFailedAfterSideEffects',
+    defaultMessage: 'Stopped (error after side effects)',
+  },
 }
 
 /**
@@ -85,23 +104,26 @@ const EVENT_KIND_LABELS: Record<string, string> = {
  * workflow-graph.ts). Anything else round-trips verbatim so a future event
  * kind never renders blank. Exported for the component test.
  */
-export function humanizeRunEventKind(kind: string): string {
+export function humanizeRunEventKind(intl: IntlShape, kind: string): string {
   const known = EVENT_KIND_LABELS[kind]
-  if (known) return known
+  if (known) return intl.formatMessage(known)
   if (kind.startsWith('action_failed:')) {
     const actionType = kind.slice('action_failed:'.length)
-    const label = (ACTION_LABELS as Partial<Record<string, string>>)[actionType] ?? actionType
-    return `Action failed: ${label}`
+    const message = (ACTION_MESSAGES as Partial<Record<string, MessageDescriptor>>)[actionType]
+    return intl.formatMessage(
+      { id: 'admin.automation.runs.event.actionFailed', defaultMessage: 'Action failed: {action}' },
+      { action: message ? intl.formatMessage(message) : actionType }
+    )
   }
   return kind
 }
 
 function RunStateBadge({ state }: { state: string }) {
-  const meta = RUN_STATE_META[state] ?? {
-    label: state,
-    dotClass: 'bg-muted-foreground',
-    textClass: 'text-muted-foreground',
-  }
+  const intl = useIntl()
+  const known = RUN_STATE_META[state]
+  const meta = known
+    ? { ...known, label: intl.formatMessage(known.label) }
+    : { label: state, dotClass: 'bg-muted-foreground', textClass: 'text-muted-foreground' }
   return (
     <Badge variant="outline" size="sm" className={cn('gap-1', meta.textClass)}>
       <span className={cn('size-1.5 rounded-full', meta.dotClass)} />
@@ -124,7 +146,7 @@ function RunRow({
       type="button"
       onClick={onSelect}
       className={cn(
-        'flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors',
+        'flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-2 text-start text-[13px] transition-colors',
         selected ? 'bg-primary/10' : 'hover:bg-muted/60'
       )}
     >
@@ -142,7 +164,10 @@ function RunRow({
             onClick={(e) => e.stopPropagation()}
             className={`${INLINE_LINK} inline-flex w-fit items-center gap-1 text-xs`}
           >
-            Open conversation
+            <FormattedMessage
+              id="admin.automation.runs.openConversation"
+              defaultMessage="Open conversation"
+            />
             <ArrowTopRightOnSquareIcon className="size-3" />
           </Link>
         )}
@@ -152,11 +177,12 @@ function RunRow({
 }
 
 function TimelineRow({ event }: { event: WorkflowRunEventRow }) {
+  const intl = useIntl()
   const failed = event.kind.startsWith('action_failed:')
   return (
     <div className="flex items-center justify-between gap-3 py-2 text-[13px]">
       <span className={cn('font-medium', failed && 'text-destructive')}>
-        {humanizeRunEventKind(event.kind)}
+        {humanizeRunEventKind(intl, event.kind)}
       </span>
       <TimeAgo date={event.at} className="shrink-0 text-xs text-muted-foreground" />
     </div>
@@ -177,6 +203,7 @@ export function WorkflowRunsSheet({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const intl = useIntl()
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const { data: runs, isLoading } = useQuery(workflowRunsQuery(open ? workflowId : null))
   const { data: timeline, isLoading: timelineLoading } = useQuery(
@@ -202,17 +229,30 @@ export function WorkflowRunsSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full gap-0 p-0 sm:max-w-2xl">
         <SheetHeader className="border-b">
-          <SheetTitle>Run history</SheetTitle>
-          <p className="truncate text-xs text-muted-foreground">{workflowName}</p>
+          <SheetTitle>
+            <FormattedMessage id="admin.automation.runs.runHistory" defaultMessage="Run history" />
+          </SheetTitle>
+          <p className="truncate text-xs text-muted-foreground" dir="auto">
+            {workflowName}
+          </p>
         </SheetHeader>
 
         {isLoading ? (
-          <div className="p-4 text-sm text-muted-foreground">Loading…</div>
+          <div className="p-4 text-sm text-muted-foreground">
+            <FormattedMessage id="admin.automation.runs.loading" defaultMessage="Loading…" />
+          </div>
         ) : !runs || runs.length === 0 ? (
           <EmptyState
             icon={ClockIcon}
-            title="No runs yet"
-            description="This workflow hasn't started a run. Once it dispatches, its runs and their event timelines show up here."
+            title={intl.formatMessage({
+              id: 'admin.automation.runs.noRunsYet',
+              defaultMessage: 'No runs yet',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.automation.runs.noRunsDescription',
+              defaultMessage:
+                "This workflow hasn't started a run. Once it dispatches, its runs and their event timelines show up here.",
+            })}
           />
         ) : (
           <div className="grid min-h-0 flex-1 grid-cols-2 divide-x">
@@ -227,11 +267,20 @@ export function WorkflowRunsSheet({
               ))}
             </div>
             <div className="min-h-0 overflow-y-auto p-3">
-              <div className={cn('mb-1 px-1', MENU_LABEL)}>Timeline</div>
+              <div className={cn('mb-1 px-1', MENU_LABEL)}>
+                <FormattedMessage id="admin.automation.runs.timeline" defaultMessage="Timeline" />
+              </div>
               {timelineLoading ? (
-                <div className="px-1 text-sm text-muted-foreground">Loading…</div>
+                <div className="px-1 text-sm text-muted-foreground">
+                  <FormattedMessage id="admin.automation.runs.loading" defaultMessage="Loading…" />
+                </div>
               ) : !timeline || timeline.length === 0 ? (
-                <div className="px-1 text-sm text-muted-foreground">No events recorded.</div>
+                <div className="px-1 text-sm text-muted-foreground">
+                  <FormattedMessage
+                    id="admin.automation.runs.noEventsRecorded"
+                    defaultMessage="No events recorded."
+                  />
+                </div>
               ) : (
                 <div className="divide-y divide-border px-1">
                   {timeline.map((event, i) => (
