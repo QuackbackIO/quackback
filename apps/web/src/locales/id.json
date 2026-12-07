@@ -9708,6 +9708,7 @@
   "admin.integrationProviders.clickup.selectList": "Pilih list",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Pilih space terlebih dahulu",
   "admin.integrationProviders.clickup.destination": "Tugas masukan baru akan dibuat di list ini.",
+  "admin.integrationProviders.clickup.finishSetup": "Nonaktifkan lalu aktifkan kembali sinkronisasi status untuk menyelesaikan penyiapan.",
   "admin.integrationProviders.freshdesk.saveFailed": "Gagal menyimpan kredensial",
   "admin.integrationProviders.freshdesk.saved": "Kredensial disimpan dan terverifikasi!",
   "admin.integrationProviders.freshdesk.subdomain": "Subdomain Freshdesk",

@@ -122,6 +122,14 @@ export function StatusTemplatesView() {
             className="h-48"
           />
         </div>
+      ) : visibleTemplates.length === 0 ? (
+        <div className="p-3">
+          <EmptyState
+            icon={DocumentDuplicateIcon}
+            title={intl.formatMessage(M.noResults)}
+            className="h-48"
+          />
+        </div>
       ) : (
         <div className="p-3 space-y-3">
           <div className="overflow-hidden border-y border-t-transparent border-border/50 divide-y divide-border/50">

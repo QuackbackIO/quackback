@@ -9708,6 +9708,7 @@
   "admin.integrationProviders.clickup.selectList": "Изберете списък",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Първо изберете пространство",
   "admin.integrationProviders.clickup.destination": "Новите задачи от обратна връзка ще се създават в този списък.",
+  "admin.integrationProviders.clickup.finishSetup": "Изключете и включете отново синхронизирането на статусите, за да завършите настройката.",
   "admin.integrationProviders.freshdesk.saveFailed": "Неуспешно запазване на идентификационните данни",
   "admin.integrationProviders.freshdesk.saved": "Идентификационните данни са запазени и потвърдени!",
   "admin.integrationProviders.freshdesk.subdomain": "Поддомейн във Freshdesk",

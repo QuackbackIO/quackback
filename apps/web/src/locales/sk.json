@@ -9708,6 +9708,7 @@
   "admin.integrationProviders.clickup.selectList": "Vyberte zoznam",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Najprv vyberte priestor",
   "admin.integrationProviders.clickup.destination": "Nové úlohy zo spätnej väzby sa budú vytvárať v tomto zozname.",
+  "admin.integrationProviders.clickup.finishSetup": "Nastavenie dokončíte vypnutím a opätovným zapnutím synchronizácie stavov.",
   "admin.integrationProviders.freshdesk.saveFailed": "Prihlasovacie údaje sa nepodarilo uložiť",
   "admin.integrationProviders.freshdesk.saved": "Prihlasovacie údaje boli uložené a overené.",
   "admin.integrationProviders.freshdesk.subdomain": "Subdoména Freshdesk",

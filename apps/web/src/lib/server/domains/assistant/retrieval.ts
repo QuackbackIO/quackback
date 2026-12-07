@@ -17,6 +17,10 @@
 
 import { db, helpCenterArticles, helpCenterCategories, and, sql } from '@/lib/server/db'
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
+import {
+  searchVectorMatches,
+  searchVectorOf,
+} from '@/lib/server/domains/help-center/help-center-search-vector'
 import { generateKbQueryEmbedding } from '@/lib/server/domains/help-center/help-center-embedding.service'
 import {
   helpCenterVisibilityConditions,
@@ -188,7 +192,7 @@ async function hybridQuery(
   const unspaced = articleUnspacedScore(query, rankFloor)
   const semantic = sql<number>`COALESCE(1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector), 0)`
   const keyword = withUnspacedScore(
-    sql`COALESCE(ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}), 0)`,
+    sql`COALESCE(ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery}), 0)`,
     unspaced
   )
   const combined = sql<number>`(${KEYWORD_WEIGHT} * ${keyword} + ${SEMANTIC_WEIGHT} * ${semantic})`
@@ -220,8 +224,8 @@ async function hybridQuery(
         // match above the cosine floor always qualifies.
         sql`(
           (
-            ${helpCenterArticles.searchVector} @@ ${tsQuery}
-            AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${rankFloor}
+            ${searchVectorMatches(helpCenterArticles, tsQuery)}
+            AND ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery}) > ${rankFloor}
           )${orUnspacedHit(unspaced, rankFloor)}
           OR (
             ${helpCenterArticles.embedding} IS NOT NULL
@@ -244,7 +248,7 @@ async function keywordQuery(
   const tsQuery = orTermsTsQueryForArticles(query)
   const unspaced = articleUnspacedScore(query, rankFloor)
   const rank = withUnspacedScore(
-    sql`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`,
+    sql`ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery})`,
     unspaced
   )
 

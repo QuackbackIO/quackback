@@ -9708,6 +9708,7 @@
   "admin.integrationProviders.clickup.selectList": "Izvēlieties sarakstu",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Vispirms izvēlieties telpu",
   "admin.integrationProviders.clickup.destination": "Jauni atsauksmju uzdevumi tiks izveidoti šajā sarakstā.",
+  "admin.integrationProviders.clickup.finishSetup": "Izslēdziet un ieslēdziet statusu sinhronizāciju, lai pabeigtu iestatīšanu.",
   "admin.integrationProviders.freshdesk.saveFailed": "Neizdevās saglabāt akreditācijas datus",
   "admin.integrationProviders.freshdesk.saved": "Akreditācijas dati saglabāti un pārbaudīti!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk apakšdomēns",

@@ -26,11 +26,6 @@ export interface ClickUpList {
   name: string
 }
 
-interface ClickUpIntegrationConfig {
-  teamId?: string
-  workspaceName?: string
-}
-
 export const getClickUpConnectUrl = createServerFn({ method: 'GET' }).handler(
   async (): Promise<string> => {
     const { randomBytes } = await import('crypto')
@@ -67,7 +62,8 @@ export const fetchClickUpSpacesFn = createServerFn({ method: 'GET' }).handler(
     const { requireAuth } = await import('@/lib/server/functions/auth-helpers')
     const { db, integrations, eq } = await import('@/lib/server/db')
     const { getIntegrationAuth } = await import('@/lib/server/integrations/token-refresh')
-    const { listClickUpSpaces } = await import('@/integrations/clickup/server/lists')
+    const { listClickUpSpaces, resolveClickUpTeamId } =
+      await import('@/integrations/clickup/server/lists')
 
     await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
@@ -80,15 +76,8 @@ export const fetchClickUpSpacesFn = createServerFn({ method: 'GET' }).handler(
     }
 
     const auth = await getIntegrationAuth(integration.id)
-    const secrets = { accessToken: auth.accessToken }
-    const cfg = (auth.config ?? {}) as ClickUpIntegrationConfig
-    if (!cfg.teamId) {
-      throw new ValidationError(
-        'INTEGRATION_RECONNECT_REQUIRED',
-        'ClickUp team ID not found. Please reconnect ClickUp.'
-      )
-    }
-    return listClickUpSpaces(secrets.accessToken, cfg.teamId)
+    const teamId = await resolveClickUpTeamId(auth.accessToken, auth.config ?? {})
+    return listClickUpSpaces(auth.accessToken, teamId)
   }
 )
 

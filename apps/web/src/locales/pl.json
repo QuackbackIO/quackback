@@ -9854,6 +9854,7 @@
   "admin.integrationProviders.clickup.selectList": "Wybierz listę",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Najpierw wybierz przestrzeń",
   "admin.integrationProviders.clickup.destination": "Nowe zadania ze zgłoszeń będą tworzone na tej liście.",
+  "admin.integrationProviders.clickup.finishSetup": "Wyłącz i ponownie włącz synchronizację statusów, aby dokończyć konfigurację.",
   "admin.integrationProviders.freshdesk.saveFailed": "Nie udało się zapisać danych logowania",
   "admin.integrationProviders.freshdesk.saved": "Dane logowania zapisane i zweryfikowane!",
   "admin.integrationProviders.freshdesk.subdomain": "Subdomena Freshdesk",

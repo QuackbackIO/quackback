@@ -8,6 +8,7 @@ import {
   isRemoteProber,
   shouldRunProber,
   shouldRunWorkers,
+  shouldWatchProberCoverage,
   __resetProberWarningForTests,
 } from '../process-role'
 
@@ -155,6 +156,42 @@ describe('the prober role', () => {
       vi.stubEnv('QUACKBACK_ROLE', role)
       vi.stubEnv('QUACKBACK_PROBER', setting)
       expect(shouldRunProber()).toBe(runs)
+    }
+  )
+})
+
+describe('watching for monitors that no process checks', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    __resetRoleWarningForTests()
+    __resetProberWarningForTests()
+  })
+
+  // A worker on `auto` is the documented web + worker split: it runs no checks,
+  // so it is the process that has to say when nothing else does either.
+  it.each([
+    // role, QUACKBACK_PROBER, pooled, watches
+    ['worker', undefined, false, true],
+    ['worker', 'auto', false, true],
+    ['worker', 'typo', false, true],
+    // It checks itself.
+    ['worker', 'on', false, false],
+    ['all', undefined, false, false],
+    [undefined, undefined, false, false],
+    ['prober', undefined, false, false],
+    // Checks were turned off on purpose.
+    ['worker', 'off', false, false],
+    // Runs no sweeps at all.
+    ['web', undefined, false, false],
+    ['migrator', undefined, false, false],
+    // Pooled deployments run their probers as their own service.
+    ['worker', undefined, true, false],
+  ] as const)(
+    'QUACKBACK_ROLE=%s QUACKBACK_PROBER=%s pooled=%s watches: %s',
+    (role, setting, pooled, watches) => {
+      vi.stubEnv('QUACKBACK_ROLE', role)
+      vi.stubEnv('QUACKBACK_PROBER', setting)
+      expect(shouldWatchProberCoverage(pooled)).toBe(watches)
     }
   )
 })

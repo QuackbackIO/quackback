@@ -61,6 +61,7 @@ vi.mock('../documents-retrieval', () => ({
 const mockIsFeatureEnabled = vi.fn()
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   isFeatureEnabled: (...args: unknown[]) => mockIsFeatureEnabled(...args),
+  getHelpCenterMainLanguage: async () => 'en',
 }))
 
 const mockClaimToolCall = vi.fn()

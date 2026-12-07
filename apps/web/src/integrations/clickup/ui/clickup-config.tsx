@@ -86,6 +86,10 @@ const WORDS = {
     id: 'admin.integrationProviders.clickup.destination',
     defaultMessage: 'New feedback tasks will be created in this list.',
   },
+  finishSetup: {
+    id: 'admin.integrationProviders.clickup.finishSetup',
+    defaultMessage: 'Turn status sync off and on to finish setup.',
+  },
 } satisfies Record<string, MessageDescriptor>
 
 const EVENT_CONFIG = [
@@ -108,7 +112,11 @@ export function ClickUpConfig({
   const [spaces, setSpaces] = useState<ClickUpSpace[]>([])
   const [loadingSpaces, setLoadingSpaces] = useState(false)
   const [spaceError, setSpaceError] = useState<string | null>(null)
-  const [selectedSpace, setSelectedSpace] = useState((initialConfig.teamId as string) || '')
+  // Older installs saved the chosen space over teamId, which holds the workspace.
+  const [selectedSpace, setSelectedSpace] = useState(
+    (initialConfig.spaceId as string) ||
+      (initialConfig.channelId ? (initialConfig.teamId as string) : '')
+  )
 
   const [lists, setLists] = useState<ClickUpList[]>([])
   const [loadingLists, setLoadingLists] = useState(false)
@@ -177,14 +185,14 @@ export function ClickUpConfig({
     setSelectedSpace(spaceId)
     setSelectedList('')
     setLists([])
-    updateMutation.mutate({ id: integrationId, config: { teamId: spaceId, channelId: '' } })
+    updateMutation.mutate({ id: integrationId, config: { spaceId, channelId: '' } })
   }
 
   const handleListChange = (listId: string) => {
     setSelectedList(listId)
     updateMutation.mutate({
       id: integrationId,
-      config: { teamId: selectedSpace, channelId: listId },
+      config: { spaceId: selectedSpace, channelId: listId },
     })
   }
 
@@ -345,6 +353,11 @@ export function ClickUpConfig({
           {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
+
+      {initialConfig.statusSyncEnabled === true &&
+        initialConfig.webhookSecretFromProvider !== true && (
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.finishSetup)}</p>
+        )}
 
       <StatusSyncConfig
         integrationId={integrationId}
