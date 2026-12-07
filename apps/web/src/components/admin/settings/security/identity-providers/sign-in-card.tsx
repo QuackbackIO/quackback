@@ -12,6 +12,7 @@
  * Sign-in appearance (display name and logo, both prefilled from the provider)
  * and Account options (signing in without an email address).
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -31,6 +32,7 @@ import { useProviderSave } from './use-provider-save'
 import type { ProviderPatch } from './use-provider-save'
 
 export function SignInCard({ provider }: { provider: IdentityProvider }) {
+  const intl = useIntl()
   const { saving, save, saveClaimMapping } = useProviderSave(provider)
   const [showButton, setShowButton] = useState(provider.showButton)
   const [label, setLabel] = useState(provider.label)
@@ -50,8 +52,14 @@ export function SignInCard({ provider }: { provider: IdentityProvider }) {
     allowMissingEmail !== storedAllowMissingEmail
 
   const handleSave = async () => {
-    if (reportMissingIdpFields({ label })) return
-    const ok = await save(patch, 'Sign-in settings saved.')
+    if (reportMissingIdpFields({ label }, intl)) return
+    const ok = await save(
+      patch,
+      intl.formatMessage({
+        id: 'admin.settings.workspace.signInCard.saved',
+        defaultMessage: 'Sign-in settings saved.',
+      })
+    )
     if (!ok || allowMissingEmail === storedAllowMissingEmail) return
     // The missing-email policy lives in claim_mapping, so it is a second,
     // ops-based write. Existing role rules are untouched by it, which is why
@@ -64,32 +72,66 @@ export function SignInCard({ provider }: { provider: IdentityProvider }) {
         operations: diffClaimMappingOperations(provider.claimMapping, proposed),
         acknowledgeAdminRules: true,
       },
-      'Sign-in settings saved.'
+      intl.formatMessage({
+        id: 'admin.settings.workspace.signInCard.saved',
+        defaultMessage: 'Sign-in settings saved.',
+      })
     )
   }
 
   return (
     <div id="signin" className="scroll-mt-6">
-      <SettingsCard title="Sign-in & access" contentClassName="space-y-6">
+      <SettingsCard
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.signInCard.signInAccess',
+          defaultMessage: 'Sign-in & access',
+        })}
+        contentClassName="space-y-6"
+      >
         <div className="space-y-4">
           <SwitchRow
-            label="Show sign-in button"
+            label={intl.formatMessage({
+              id: 'admin.settings.workspace.signInCard.showSignInButton',
+              defaultMessage: 'Show sign-in button',
+            })}
             checked={showButton}
             onChange={setShowButton}
             disabled={saving}
             description={
               !showButton && provider.domains.some((d) => d.verifiedAt)
-                ? 'Users at a verified domain are still sent here from the email step.'
+                ? intl.formatMessage({
+                    id: 'admin.settings.workspace.signInCard.stillSent',
+                    defaultMessage:
+                      'Users at a verified domain are still sent here from the email step.',
+                  })
                 : undefined
             }
           />
 
           <Disclosure
-            title="Sign-in appearance"
-            summary={label.trim() ? `Sign in with ${label.trim()}` : undefined}
+            title={intl.formatMessage({
+              id: 'admin.settings.workspace.signInCard.signInAppearance',
+              defaultMessage: 'Sign-in appearance',
+            })}
+            summary={
+              label.trim()
+                ? intl.formatMessage(
+                    {
+                      id: 'admin.settings.workspace.signInCard.signInWith',
+                      defaultMessage: 'Sign in with {provider}',
+                    },
+                    { provider: label.trim() }
+                  )
+                : undefined
+            }
           >
             <div className="space-y-2">
-              <Label htmlFor="idp-label">Display name</Label>
+              <Label htmlFor="idp-label">
+                <FormattedMessage
+                  id="admin.settings.workspace.signInCard.displayName"
+                  defaultMessage="Display name"
+                />
+              </Label>
               <Input
                 id="idp-label"
                 value={label}
@@ -97,11 +139,20 @@ export function SignInCard({ provider }: { provider: IdentityProvider }) {
                 disabled={saving}
               />
               <p className="text-sm text-muted-foreground">
-                The button reads &ldquo;Sign in with {label.trim() || provider.label}&rdquo;.
+                <FormattedMessage
+                  id="admin.settings.workspace.signInCard.buttonReads"
+                  defaultMessage={'The button reads “Sign in with {provider}”.'}
+                  values={{ provider: label.trim() || provider.label }}
+                />
               </p>
             </div>
             <div className="space-y-2">
-              <Label>Logo</Label>
+              <Label>
+                <FormattedMessage
+                  id="admin.settings.workspace.signInCard.logo"
+                  defaultMessage="Logo"
+                />
+              </Label>
               <IdentityProviderLogoUploader provider={provider} />
             </div>
           </Disclosure>
@@ -109,7 +160,10 @@ export function SignInCard({ provider }: { provider: IdentityProvider }) {
 
         <div className="border-t border-border/40 pt-5">
           <SwitchRow
-            label="Create accounts on first sign-in"
+            label={intl.formatMessage({
+              id: 'admin.settings.workspace.signInCard.createAccountsOnFirst',
+              defaultMessage: 'Create accounts on first sign-in',
+            })}
             checked={autoCreateUsers}
             onChange={setAutoCreateUsers}
             disabled={saving}
@@ -121,24 +175,42 @@ export function SignInCard({ provider }: { provider: IdentityProvider }) {
         </div>
 
         <Disclosure
-          title="Account options"
+          title={intl.formatMessage({
+            id: 'admin.settings.workspace.signInCard.accountOptions',
+            defaultMessage: 'Account options',
+          })}
           defaultOpen={storedAllowMissingEmail}
-          summary={allowMissingEmail ? 'Sign-in without email allowed' : undefined}
+          summary={
+            allowMissingEmail
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.signInCard.withoutEmailAllowed',
+                  defaultMessage: 'Sign-in without email allowed',
+                })
+              : undefined
+          }
         >
           <div className="flex items-start gap-2 text-sm">
             <Checkbox
               checked={allowMissingEmail}
               onCheckedChange={(v) => setAllowMissingEmail(v === true)}
               disabled={saving}
-              aria-label="Let users sign in without an email address"
+              aria-label={intl.formatMessage({
+                id: 'admin.settings.workspace.signInCard.letUsersSignIn',
+                defaultMessage: 'Let users sign in without an email address',
+              })}
               className="mt-0.5"
             />
             <span>
-              Let users sign in without an email address
+              <FormattedMessage
+                id="admin.settings.workspace.signInCard.letUsersSignIn"
+                defaultMessage="Let users sign in without an email address"
+              />
               {allowMissingEmail && (
                 <span className="mt-1 block text-muted-foreground">
-                  They get a permanent placeholder address and are asked for a real one afterwards.
-                  Turning this off later does not change accounts that already have a placeholder.
+                  <FormattedMessage
+                    id="admin.settings.workspace.signInCard.theyGetAPermanent"
+                    defaultMessage="They get a permanent placeholder address and are asked for a real one afterwards. Turning this off later does not change accounts that already have a placeholder."
+                  />
                 </span>
               )}
             </span>
@@ -147,7 +219,15 @@ export function SignInCard({ provider }: { provider: IdentityProvider }) {
 
         <div className="flex justify-end border-t border-border/40 pt-5">
           <Button type="button" size="sm" onClick={handleSave} disabled={saving || !dirty}>
-            {saving ? 'Saving…' : 'Save changes'}
+            {saving
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.signInCard.saving',
+                  defaultMessage: 'Saving…',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.workspace.signInCard.saveChanges',
+                  defaultMessage: 'Save changes',
+                })}
           </Button>
         </div>
       </SettingsCard>

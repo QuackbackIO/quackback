@@ -365,6 +365,7 @@ export const runSendConversationMessage = createServerOnlyFn(
           content: data.content,
           attachments: data.attachments as ConversationAttachment[] | undefined,
           blockReply: data.blockReply,
+          visitorLocale: data.locale,
         },
         {
           principalId: ctx.principal.id,

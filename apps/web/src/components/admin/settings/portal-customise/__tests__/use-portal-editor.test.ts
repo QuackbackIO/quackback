@@ -5,8 +5,9 @@
  * rules can publish everything else with the rules parked, and someone else's
  * change can be loaded into the draft or published over.
  */
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook as baseRenderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { EnglishIntl, englishIntl } from '@/test/english-intl'
 import type { LoadedPortal } from '../portal-draft'
 import { editLogo, editTheme } from '../portal-draft'
 
@@ -23,6 +24,10 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 import { conflictPartNames, usePortalEditor } from '../use-portal-editor'
+
+/** Hooks render inside an English IntlProvider, as on an English admin page. */
+const renderHook: typeof baseRenderHook = (callback, options) =>
+  baseRenderHook(callback, { wrapper: EnglishIntl, ...options })
 
 const loaded: LoadedPortal = {
   theme: { themeMode: 'user' },
@@ -51,7 +56,7 @@ describe('usePortalEditor', () => {
     mutateAsync.mockResolvedValue({ ok: true, parts: ['theme'], published: {} })
     const { result } = renderHook(() => usePortalEditor(loaded))
     act(() => result.current.update((d) => ({ ...d, buttonShape: 'corners' })))
-    expect(result.current.changes).toEqual(['Buttons'])
+    expect(result.current.changes).toEqual(['buttons'])
 
     await act(() => result.current.publish())
 
@@ -130,7 +135,7 @@ describe('usePortalEditor', () => {
   it('counts a header colour on its own as a change to publish', () => {
     const { result } = renderHook(() => usePortalEditor(loaded))
     act(() => result.current.update((d) => editTheme.setColour(d, 'header', 'light', '#0b1f3a')))
-    expect(result.current.changes).toEqual(['Colours'])
+    expect(result.current.changes).toEqual(['colours'])
     expect(result.current.dirty).toBe(true)
   })
 
@@ -190,7 +195,7 @@ describe('usePortalEditor', () => {
       })
     )
     await act(() => result.current.publish())
-    expect(conflictPartNames(['logo.icon'])).toEqual(['Icon'])
+    expect(conflictPartNames(englishIntl, ['logo.icon'])).toEqual(['Icon'])
     act(() => result.current.loadTheirs())
     expect(result.current.draft.logo.icon).toEqual(theirs)
     expect(result.current.dirty).toBe(false)
@@ -374,7 +379,7 @@ describe('usePortalEditor', () => {
       expect(result.current.shown).toBe(first)
       // Only the preview looks back: the draft, and what would publish, stay.
       expect(result.current.draft).not.toBe(first)
-      expect(result.current.changes).toEqual(['Corners', 'Buttons'])
+      expect(result.current.changes).toEqual(['corners', 'buttons'])
     })
 
     it('Live shows the published look', () => {

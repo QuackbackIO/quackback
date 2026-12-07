@@ -6,7 +6,8 @@
  * the save fails; picking a style shows a reply in the preview.
  */
 import { useState } from 'react'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { renderInEnglish as render } from '@/test/english-intl'
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -94,6 +95,55 @@ describe('ReplyAlertsCard', () => {
     fireEvent.click(tile('Full message'))
     await waitFor(() => expect(mutateAsync).toHaveBeenCalled())
     await waitFor(() => expect(tile('Preview').getAttribute('aria-checked')).toBe('true'))
+  })
+
+  it('takes a second pick during a slow save, and saves the last pick', async () => {
+    // The first save is slow: the tiles stay usable while it runs.
+    let finishFirst: () => void = () => {}
+    mutateAsync.mockImplementationOnce(
+      () => new Promise<object>((resolve) => (finishFirst = () => resolve({})))
+    )
+    renderCard()
+    fireEvent.click(tile('Full message'))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    expect(tile('Badge only').hasAttribute('data-disabled')).toBe(false)
+    fireEvent.click(tile('Badge only'))
+    // Shown at once, before the first save answers.
+    expect(tile('Badge only').getAttribute('aria-checked')).toBe('true')
+    finishFirst()
+    await waitFor(() =>
+      expect(mutateAsync).toHaveBeenLastCalledWith({ messenger: { replyAlerts: 'badge' } })
+    )
+    expect(mutateAsync).toHaveBeenCalledTimes(2)
+    expect(tile('Badge only').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('saves only the newest of several quick picks once the running save ends', async () => {
+    let finishFirst: () => void = () => {}
+    mutateAsync.mockImplementationOnce(
+      () => new Promise<object>((resolve) => (finishFirst = () => resolve({})))
+    )
+    renderCard()
+    fireEvent.click(tile('Full message'))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    fireEvent.click(tile('Badge only'))
+    fireEvent.click(tile('Preview'))
+    fireEvent.click(tile('Badge only'))
+    finishFirst()
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2))
+    expect(mutateAsync).toHaveBeenLastCalledWith({ messenger: { replyAlerts: 'badge' } })
+    expect(tile('Badge only').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('goes back to the last saved style when a later save fails', async () => {
+    renderCard()
+    fireEvent.click(tile('Full message'))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    mutateAsync.mockRejectedValueOnce(new Error('save failed'))
+    fireEvent.click(tile('Badge only'))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2))
+    // Full message saved; the failed Badge only goes back to it.
+    await waitFor(() => expect(tile('Full message').getAttribute('aria-checked')).toBe('true'))
   })
 
   it('has the tab title switch off unless stored on, with its helper text', () => {

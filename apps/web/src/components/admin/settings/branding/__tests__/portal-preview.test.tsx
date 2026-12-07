@@ -8,7 +8,8 @@
  * page, so a channel's draft goes in only while it holds an unsaved edit and
  * only when it changes; a discard puts the saved values back.
  */
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ComponentProps } from 'react'
 import { PortalPreview } from '../portal-preview'
@@ -71,7 +72,9 @@ describe('PortalPreview', () => {
   it.each(['desktop', 'mobile'] as const)(
     'lays its overlay over the %s frame itself, after the page',
     (device) => {
-      render(<PortalPreview {...saved} device={device} overlay={<div data-testid="over" />} />)
+      renderInEnglish(
+        <PortalPreview {...saved} device={device} overlay={<div data-testid="over" />} />
+      )
       const iframe = screen.getByTitle('Portal preview')
       const frame = iframe.parentElement!
       const layer = screen.getByTestId('over').parentElement!
@@ -88,7 +91,7 @@ describe('PortalPreview', () => {
 
   it('sends drafts at once when the flush key changes, without the typing pause', () => {
     const dirty = { ...saved, cssDirty: true, draftDirty: true }
-    const { rerender } = render(<PortalPreview {...dirty} flushKey={null} />)
+    const { rerender } = renderInEnglish(<PortalPreview {...dirty} flushKey={null} />)
     const post = recordFrame()
     frameReady()
     post.mockClear()
@@ -122,7 +125,7 @@ describe('PortalPreview', () => {
 
   it('outlines the changed parts after the change itself has gone to the frame', () => {
     const dirty = { ...saved, cssDirty: true, draftDirty: true }
-    const { rerender } = render(<PortalPreview {...dirty} flash={null} />)
+    const { rerender } = renderInEnglish(<PortalPreview {...dirty} flash={null} />)
     const post = recordFrame()
     frameReady()
     post.mockClear()
@@ -151,7 +154,7 @@ describe('PortalPreview', () => {
   })
 
   it('sends no outlines for a change with none', () => {
-    const { rerender } = render(<PortalPreview {...saved} flash={null} />)
+    const { rerender } = renderInEnglish(<PortalPreview {...saved} flash={null} />)
     const post = recordFrame()
     frameReady()
     post.mockClear()
@@ -160,14 +163,14 @@ describe('PortalPreview', () => {
   })
 
   it('adds no layer without an overlay', () => {
-    render(<PortalPreview {...saved} />)
+    renderInEnglish(<PortalPreview {...saved} />)
     expect(screen.getByTitle('Portal preview').nextElementSibling).toBeNull()
   })
 
   it.each(['tablet', 'mobile'] as const)(
     'draws the %s frame with the thin edge desktop has, no thick bezel',
     (device) => {
-      render(<PortalPreview {...saved} device={device} />)
+      renderInEnglish(<PortalPreview {...saved} device={device} />)
       const frame = screen.getByTitle('Portal preview').parentElement!
       expect(frame.style.borderWidth).toBe('')
       expect(frame.className).toContain('border-border')
@@ -176,18 +179,18 @@ describe('PortalPreview', () => {
   )
 
   it('frames the portal home at its canonical address', () => {
-    render(<PortalPreview {...saved} theme="dark" />)
+    renderInEnglish(<PortalPreview {...saved} theme="dark" />)
     expect(src()).toBe('/?theme=dark&preview=true&sort=trending')
   })
 
   it('frames the page it is given', () => {
-    render(<PortalPreview {...saved} path="/hc" />)
+    renderInEnglish(<PortalPreview {...saved} path="/hc" />)
     expect(src()).toBe('/hc?theme=light&preview=true')
   })
 
   it('keeps the page the frame moved to when the theme or saved config reloads it', () => {
     const onLocation = vi.fn()
-    const { rerender } = render(<PortalPreview {...saved} onLocation={onLocation} />)
+    const { rerender } = renderInEnglish(<PortalPreview {...saved} onLocation={onLocation} />)
     recordFrame()
     fromFrame({ type: 'quackback:preview-location', path: '/changelog' })
     expect(onLocation).toHaveBeenCalledWith('/changelog')
@@ -211,7 +214,7 @@ describe('PortalPreview', () => {
   })
 
   it('loads a page the admin picks', () => {
-    const { rerender } = render(<PortalPreview {...saved} />)
+    const { rerender } = renderInEnglish(<PortalPreview {...saved} />)
     rerender(<PortalPreview {...saved} path="/roadmap" />)
     expect(src()).toBe('/roadmap?theme=light&preview=true')
   })
@@ -220,7 +223,7 @@ describe('PortalPreview', () => {
     const onLocation = vi.fn()
     const onPick = vi.fn()
     const edited = { ...saved, draftCss: ':root { --primary: blue; }', cssDirty: true }
-    render(<PortalPreview {...edited} onLocation={onLocation} onPick={onPick} />)
+    renderInEnglish(<PortalPreview {...edited} onLocation={onLocation} onPick={onPick} />)
     const post = recordFrame()
 
     const other = { postMessage: vi.fn() }
@@ -235,7 +238,7 @@ describe('PortalPreview', () => {
 
   it('forwards a pick from its frame', () => {
     const onPick = vi.fn()
-    render(<PortalPreview {...saved} onPick={onPick} />)
+    renderInEnglish(<PortalPreview {...saved} onPick={onPick} />)
     recordFrame()
     fromFrame({ type: 'quackback:preview-pick', target: 'welcome' })
     expect(onPick).toHaveBeenCalledWith('welcome')
@@ -243,7 +246,7 @@ describe('PortalPreview', () => {
 
   it('turns edit mode on in each document the frame loads', () => {
     const editLabels = { logo: 'Logo' }
-    render(<PortalPreview {...saved} editLabels={editLabels} />)
+    renderInEnglish(<PortalPreview {...saved} editLabels={editLabels} />)
     const post = recordFrame()
     frameReady()
     expect(sent(post)).toEqual([
@@ -252,7 +255,7 @@ describe('PortalPreview', () => {
   })
 
   it('sends nothing to a frame while there is nothing unsaved', () => {
-    render(<PortalPreview {...saved} />)
+    renderInEnglish(<PortalPreview {...saved} />)
     const post = recordFrame()
     fireEvent.load(screen.getByTitle('Portal preview'))
     frameReady()
@@ -261,7 +264,7 @@ describe('PortalPreview', () => {
   })
 
   it('sends an unsaved theme alone, and clears it on discard', () => {
-    const { rerender } = render(<PortalPreview {...saved} />)
+    const { rerender } = renderInEnglish(<PortalPreview {...saved} />)
     const post = recordFrame()
     frameReady()
 
@@ -278,7 +281,7 @@ describe('PortalPreview', () => {
   })
 
   it('sends an unsaved navigation or welcome card alone, and the saved one on discard', () => {
-    const { rerender } = render(<PortalPreview {...saved} />)
+    const { rerender } = renderInEnglish(<PortalPreview {...saved} />)
     const post = recordFrame()
     frameReady()
 
@@ -296,7 +299,7 @@ describe('PortalPreview', () => {
 
   it('re-sends unsaved drafts to a reloaded frame once, and nothing once they are saved', () => {
     const edited = { ...saved, draftCss: ':root { --primary: blue; }', cssDirty: true }
-    const { rerender } = render(<PortalPreview {...edited} />)
+    const { rerender } = renderInEnglish(<PortalPreview {...edited} />)
     let post = recordFrame()
     fireEvent.load(screen.getByTitle('Portal preview'))
     frameReady()

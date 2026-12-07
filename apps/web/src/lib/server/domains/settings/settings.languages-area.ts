@@ -42,6 +42,8 @@ export function languagesAreaValues(row: SettingsRecord): Record<string, unknown
     }),
     autoTranslate: helpCenter.autoTranslate?.enabled ?? false,
     glossary: [...(helpCenter.autoTranslate?.protectedTerms ?? [])],
+    translatePosts: language.translatePosts,
+    changelogLanguages: [...language.changelogLanguages],
   }
 }
 
@@ -74,8 +76,21 @@ export async function writeLanguagesArea(tx: Transaction, input: LanguagesPatch)
         `Making ${patch.mainLanguage} the main language makes ${before.mainLanguage} an extra language. Change the main language on its own, then change the extra languages`
       )
   }
-  if (patch.mainLanguage !== undefined) {
-    await updateLanguageConfig({ mainLanguage: patch.mainLanguage }, options)
+  if (
+    patch.mainLanguage !== undefined ||
+    patch.translatePosts !== undefined ||
+    patch.changelogLanguages !== undefined
+  ) {
+    await updateLanguageConfig(
+      {
+        ...(patch.mainLanguage !== undefined ? { mainLanguage: patch.mainLanguage } : {}),
+        ...(patch.translatePosts !== undefined ? { translatePosts: patch.translatePosts } : {}),
+        ...(patch.changelogLanguages !== undefined
+          ? { changelogLanguages: patch.changelogLanguages }
+          : {}),
+      },
+      options
+    )
   }
   const helpCenterChange =
     patch.extraLanguages !== undefined ||
@@ -124,6 +139,7 @@ export async function writeLanguagesArea(tx: Transaction, input: LanguagesPatch)
     if (added.length > 0 && 1 + extra.length > cap)
       throw new TierLimitError({
         limit: 'maxHelpCenterLocales',
+        code: 'HC_LOCALE_LIMIT',
         current: 1 + helpCenter.locales.additional.length,
         max: cap,
         message: `You've reached your plan's help center languages limit (${cap}). Upgrade to add more.`,

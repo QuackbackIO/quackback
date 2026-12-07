@@ -23,6 +23,7 @@ import {
 import type { NotificationMatrix } from '@/lib/server/domains/subscriptions/notification-matrix'
 import { ONBOARDING_TIPS_KEY } from '@/lib/shared/onboarding-tips'
 import { errorText } from '@/lib/client/error-text'
+import { ADMIN_TYPE_LABELS } from './notification-matrix-admin-labels'
 
 type Message = { id: string; defaultMessage: string }
 
@@ -45,9 +46,8 @@ const CHANNEL_LABELS = {
   email: { id: 'portal.settings.notifications.channel.email', defaultMessage: 'Email' },
 } as const satisfies Partial<Record<NotificationChannel, Message>>
 
-/** The rows the portal shows, in the app's language, plus the ticket due-date
- *  alerts, which shipped with their own translations. Other admin-only rows
- *  keep the catalog's English label and description. */
+/** The rows the portal shows, in the app's language. The rows only the admin
+ *  shows are in ADMIN_TYPE_LABELS. */
 export const TYPE_LABELS: Partial<
   Record<NotificationTypeMeta['type'], { label: Message; description: Message }>
 > = {
@@ -139,26 +139,6 @@ export const TYPE_LABELS: Partial<
     description: {
       id: 'portal.settings.notifications.type.ticketCreated.description',
       defaultMessage: 'Confirmation when we receive your ticket',
-    },
-  },
-  ticket_due_soon: {
-    label: {
-      id: 'portal.settings.notifications.type.ticketDueSoon.label',
-      defaultMessage: 'Ticket due soon',
-    },
-    description: {
-      id: 'portal.settings.notifications.type.ticketDueSoon.description',
-      defaultMessage: 'A ticket assigned to you or your team is due within 24 hours',
-    },
-  },
-  ticket_overdue: {
-    label: {
-      id: 'portal.settings.notifications.type.ticketOverdue.label',
-      defaultMessage: 'Ticket overdue',
-    },
-    description: {
-      id: 'portal.settings.notifications.type.ticketOverdue.description',
-      defaultMessage: 'A ticket assigned to you or your team is past its due date',
     },
   },
   changelog_published: {
@@ -376,11 +356,20 @@ export function NotificationMatrixForm({
         />
         {showTips ? (
           <SettingRow
-            label="Setup tips"
-            description="Emails with the next step while you set up this workspace."
+            label={intl.formatMessage({
+              id: 'portal.settings.notifications.setupTips.label',
+              defaultMessage: 'Setup tips',
+            })}
+            description={intl.formatMessage({
+              id: 'portal.settings.notifications.setupTips.description',
+              defaultMessage: 'Emails with the next step while you set up this workspace.',
+            })}
             control={
               <Switch
-                aria-label="Setup tips by email"
+                aria-label={intl.formatMessage({
+                  id: 'portal.settings.notifications.setupTips.ariaLabel',
+                  defaultMessage: 'Setup tips by email',
+                })}
                 checked={!tipsOff}
                 onCheckedChange={(checked) => setCell(ONBOARDING_TIPS_KEY, 'email', checked)}
                 disabled={busy}
@@ -472,13 +461,13 @@ function MatrixRow({
   const intl = useIntl()
   const inAppChecked = matrix?.[meta.type]?.inApp ?? true
   const emailChecked = matrix?.[meta.type]?.email ?? true
-  const translated = TYPE_LABELS[meta.type]
+  const translated = TYPE_LABELS[meta.type] ?? ADMIN_TYPE_LABELS[meta.type]
   const label = translated ? intl.formatMessage(translated.label) : meta.label
   const description = translated ? intl.formatMessage(translated.description) : meta.description
 
   return (
     <div className={`grid ${MATRIX_GRID_COLS} items-center gap-3 py-3`}>
-      <div className="min-w-0 pr-2">
+      <div className="min-w-0 pe-2">
         <p className="text-sm font-medium">{label}</p>
         {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
       </div>

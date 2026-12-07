@@ -1,3 +1,5 @@
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
+import { AI_MESSAGES } from './analytics-quinn-messages'
 import { useQuery } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useFormatNumber } from '@/components/ui/format-number'
@@ -20,24 +22,33 @@ import { LoadError } from './analytics-load-error'
 import { AnalyticsStatRow } from './analytics-stat-row'
 import { SectionSkeleton } from './analytics-skeletons'
 
-const ACTION_LABELS: Record<string, string> = {
-  search: 'Find an answer',
+const FIND_AN_ANSWER = AI_MESSAGES.search
+
+const ACTION_LABELS: Record<string, MessageDescriptor> = {
+  search: FIND_AN_ANSWER,
   // Historical ledger rows predate the tool's rename to `search`.
-  search_knowledge: 'Find an answer',
-  set_attribute: 'Update customer details',
-  end_conversation: 'End a conversation',
-  create_ticket: 'Create a ticket',
-  capture_feedback: 'Capture feedback',
-  share_post: 'Share a feedback post',
+  search_knowledge: FIND_AN_ANSWER,
+  set_attribute: AI_MESSAGES.setAttribute,
+  end_conversation: AI_MESSAGES.endConversation,
+  create_ticket: AI_MESSAGES.createTicket,
+  capture_feedback: AI_MESSAGES.captureFeedback,
+  share_post: AI_MESSAGES.sharePost,
 }
 
+const UNKNOWN_ACTION = AI_MESSAGES.unknown
+
 function ActionLabel({ toolName }: { toolName: string }) {
+  const intl = useIntl()
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span className="cursor-help font-medium">{ACTION_LABELS[toolName] ?? 'Action'}</span>
+        <span className="cursor-help font-medium">
+          {intl.formatMessage(ACTION_LABELS[toolName] ?? UNKNOWN_ACTION)}
+        </span>
       </TooltipTrigger>
-      <TooltipContent>Technical name: {toolName}</TooltipContent>
+      <TooltipContent>
+        <FormattedMessage {...AI_MESSAGES.technicalName} values={{ name: toolName }} />
+      </TooltipContent>
     </Tooltip>
   )
 }
@@ -57,14 +68,37 @@ function OutcomeBar({
   pending: number
   systemErrors: number
 }) {
+  const intl = useIntl()
   const formatNumber = useFormatNumber()
   const items = [
-    { label: 'Resolved confirmed', value: confirmed, className: 'bg-success' },
-    { label: 'Resolved assumed', value: assumed, className: 'bg-success/50' },
-    { label: 'Escalated', value: escalated, className: 'bg-warning' },
-    { label: 'Pending', value: pending, className: 'bg-primary' },
+    {
+      label: intl.formatMessage(AI_MESSAGES.confirmed),
+      value: confirmed,
+      className: 'bg-success',
+    },
+    {
+      label: intl.formatMessage(AI_MESSAGES.assumed),
+      value: assumed,
+      className: 'bg-success/50',
+    },
+    {
+      label: intl.formatMessage(AI_MESSAGES.escalated),
+      value: escalated,
+      className: 'bg-warning',
+    },
+    {
+      label: intl.formatMessage(AI_MESSAGES.pending),
+      value: pending,
+      className: 'bg-primary',
+    },
     ...(systemErrors > 0
-      ? [{ label: 'System errors', value: systemErrors, className: 'bg-destructive' }]
+      ? [
+          {
+            label: intl.formatMessage(AI_MESSAGES.systemErrors),
+            value: systemErrors,
+            className: 'bg-destructive',
+          },
+        ]
       : []),
   ]
   const total = items.reduce((sum, i) => sum + i.value, 0) || 1
@@ -103,7 +137,9 @@ export function AnalyticsQuinnSection({
   range: DateRange
   periodLabel: string
 }) {
+  const intl = useIntl()
   const formatNumber = useFormatNumber()
+  const percent = (value: number) => formatNumber(value / 100, { style: 'percent' })
   const performance = useQuery(quinnPerformanceQuery(range.from, range.to))
   const tools = useQuery(quinnToolMetricsQuery(range.from, range.to))
   const copilot = useQuery(copilotUsageMetricsQuery(range.from, range.to))
@@ -117,7 +153,7 @@ export function AnalyticsQuinnSection({
       {performance.isError ? (
         <Card className="overflow-hidden py-0">
           <LoadError
-            message="AI agent results could not be loaded."
+            message={intl.formatMessage(AI_MESSAGES.loadError)}
             onRetry={() => void performance.refetch()}
           />
         </Card>
@@ -125,7 +161,7 @@ export function AnalyticsQuinnSection({
         <SectionSkeleton section="ai" />
       ) : quinn.involvements === 0 ? (
         <Card className="overflow-hidden">
-          <AnalyticsEmpty message="The AI agent hasn't handled any conversations this period" />
+          <AnalyticsEmpty message={intl.formatMessage(AI_MESSAGES.empty)} />
         </Card>
       ) : (
         <>
@@ -133,27 +169,40 @@ export function AnalyticsQuinnSection({
             <AnalyticsStatRow
               stats={[
                 {
-                  label: 'Conversations involved',
+                  label: intl.formatMessage(AI_MESSAGES.involved),
                   value: formatNumber(quinn.involvements),
-                  caption: `${quinn.involvementRate}% of conversations`,
+                  caption: intl.formatMessage(AI_MESSAGES.involvedCaption, {
+                    rate: percent(quinn.involvementRate),
+                  }),
                 },
                 {
-                  label: 'Resolved',
-                  value: `${quinn.resolutionRate}%`,
-                  caption: `${formatNumber(quinn.resolvedConfirmed)} confirmed, ${formatNumber(quinn.resolvedAssumed)} assumed`,
+                  label: intl.formatMessage(AI_MESSAGES.resolved),
+                  value: percent(quinn.resolutionRate),
+                  caption: intl.formatMessage(AI_MESSAGES.resolvedCaption, {
+                    confirmed: formatNumber(quinn.resolvedConfirmed),
+                    assumed: formatNumber(quinn.resolvedAssumed),
+                  }),
                 },
                 {
-                  label: 'Escalated',
-                  value: `${quinn.escalationRate}%`,
-                  caption: `${formatNumber(quinn.handedOff)} handed off`,
+                  label: intl.formatMessage(AI_MESSAGES.statEscalated),
+                  value: percent(quinn.escalationRate),
+                  caption: intl.formatMessage(AI_MESSAGES.escalatedCaption, {
+                    count: formatNumber(quinn.handedOff),
+                  }),
                 },
                 {
-                  label: 'AI CSAT',
-                  value: quinn.csat.responseCount > 0 ? quinn.csat.avgRating.toFixed(1) : '-',
+                  label: intl.formatMessage(AI_MESSAGES.csat),
+                  value:
+                    quinn.csat.responseCount > 0
+                      ? formatNumber(quinn.csat.avgRating, {
+                          minimumFractionDigits: 1,
+                          maximumFractionDigits: 1,
+                        })
+                      : '-',
                   suffix: quinn.csat.responseCount > 0 ? '/ 5' : undefined,
                   caption:
                     quinn.csat.responseCount > 0
-                      ? `${formatNumber(quinn.csat.responseCount)} ${quinn.csat.responseCount === 1 ? 'rating' : 'ratings'}`
+                      ? intl.formatMessage(AI_MESSAGES.ratings, { count: quinn.csat.responseCount })
                       : undefined,
                 },
               ]}
@@ -161,7 +210,9 @@ export function AnalyticsQuinnSection({
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Outcomes</CardTitle>
+              <CardTitle>
+                <FormattedMessage {...AI_MESSAGES.outcomes} />
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <OutcomeBar
@@ -179,24 +230,34 @@ export function AnalyticsQuinnSection({
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
         <Card>
           <CardHeader>
-            <CardTitle>Actions</CardTitle>
+            <CardTitle>
+              <FormattedMessage {...AI_MESSAGES.actions} />
+            </CardTitle>
           </CardHeader>
           <CardContent>
             {tools.isError ? (
               <LoadError
-                message="Actions could not be loaded."
+                message={intl.formatMessage(AI_MESSAGES.actionsLoadError)}
                 onRetry={() => void tools.refetch()}
               />
             ) : tools.isSuccess && toolList.length === 0 ? (
-              <AnalyticsEmpty message="No actions in this period" />
+              <AnalyticsEmpty message={intl.formatMessage(AI_MESSAGES.noActions)} />
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Action</TableHead>
-                    <TableHead className="text-right">Attempted</TableHead>
-                    <TableHead className="text-right">Completed</TableHead>
-                    <TableHead className="text-right">Failed</TableHead>
+                    <TableHead>
+                      <FormattedMessage {...AI_MESSAGES.action} />
+                    </TableHead>
+                    <TableHead className="text-end">
+                      <FormattedMessage {...AI_MESSAGES.attempted} />
+                    </TableHead>
+                    <TableHead className="text-end">
+                      <FormattedMessage {...AI_MESSAGES.completed} />
+                    </TableHead>
+                    <TableHead className="text-end">
+                      <FormattedMessage {...AI_MESSAGES.failed} />
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -205,11 +266,11 @@ export function AnalyticsQuinnSection({
                       <TableCell>
                         <ActionLabel toolName={tool.toolName} />
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="text-end tabular-nums">
                         {tool.succeeded + tool.failed + tool.denied}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">{tool.succeeded}</TableCell>
-                      <TableCell className="text-right tabular-nums">{tool.failed}</TableCell>
+                      <TableCell className="text-end tabular-nums">{tool.succeeded}</TableCell>
+                      <TableCell className="text-end tabular-nums">{tool.failed}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -220,12 +281,14 @@ export function AnalyticsQuinnSection({
 
         <Card>
           <CardHeader>
-            <CardTitle>Copilot</CardTitle>
+            <CardTitle>
+              <FormattedMessage {...AI_MESSAGES.copilot} />
+            </CardTitle>
           </CardHeader>
           <CardContent>
             {copilot.isError ? (
               <LoadError
-                message="Copilot usage could not be loaded."
+                message={intl.formatMessage(AI_MESSAGES.copilotLoadError)}
                 onRetry={() => void copilot.refetch()}
               />
             ) : usage &&
@@ -234,25 +297,29 @@ export function AnalyticsQuinnSection({
                 usage.totalSummaries +
                 usage.actionsProposed ===
                 0 ? (
-              <AnalyticsEmpty message="No Copilot activity in this period" />
+              <AnalyticsEmpty message={intl.formatMessage(AI_MESSAGES.noCopilot)} />
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Activity</TableHead>
-                    <TableHead className="text-right">{periodLabel}</TableHead>
+                    <TableHead>
+                      <FormattedMessage {...AI_MESSAGES.activity} />
+                    </TableHead>
+                    <TableHead className="text-end">{periodLabel}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {[
-                    ['Questions answered', usage?.totalQuestions],
-                    ['Suggestions used', usage?.totalInserted],
-                    ['Actions proposed', usage?.actionsProposed],
-                    ['Actions accepted', usage?.actionsApproved],
-                  ].map(([label, value]) => (
-                    <TableRow key={label}>
-                      <TableCell>{label}</TableCell>
-                      <TableCell className="text-right tabular-nums">
+                  {(
+                    [
+                      ['questions', AI_MESSAGES.questions, usage?.totalQuestions],
+                      ['inserted', AI_MESSAGES.inserted, usage?.totalInserted],
+                      ['proposed', AI_MESSAGES.proposed, usage?.actionsProposed],
+                      ['approved', AI_MESSAGES.approved, usage?.actionsApproved],
+                    ] as const
+                  ).map(([key, label, value]) => (
+                    <TableRow key={key}>
+                      <TableCell>{intl.formatMessage(label)}</TableCell>
+                      <TableCell className="text-end tabular-nums">
                         {typeof value === 'number' ? formatNumber(value) : '-'}
                       </TableCell>
                     </TableRow>

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import type { ReactNode } from 'react'
 import type { IntegrationCatalogEntry } from '@/lib/shared/integration-types'
 
@@ -57,7 +58,7 @@ const catalog = [
 
 describe('IntegrationList', () => {
   it('filters with a chip row of sentence-case categories instead of a sidebar', () => {
-    render(<IntegrationList catalog={catalog} integrations={[]} />)
+    renderInEnglish(<IntegrationList catalog={catalog} integrations={[]} />)
     const chips = screen.getByRole('group', { name: 'Categories' })
     expect(within(chips).getByRole('button', { name: 'All 3' })).toBeInTheDocument()
     fireEvent.click(within(chips).getByRole('button', { name: 'Issue tracking 2' }))
@@ -67,14 +68,14 @@ describe('IntegrationList', () => {
   })
 
   it('never labels a tile "Not configured" and opens credentials for an unconfigured one', async () => {
-    render(<IntegrationList catalog={catalog} integrations={[]} />)
+    renderInEnglish(<IntegrationList catalog={catalog} integrations={[]} />)
     expect(screen.queryByText('Not configured')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Jira/ }))
     expect(await screen.findByText('Credentials for Jira')).toBeInTheDocument()
   })
 
   it('badges only a connected integration, as Connected', () => {
-    render(
+    renderInEnglish(
       <IntegrationList catalog={catalog} integrations={[{ id: 'linear', status: 'active' }]} />
     )
     expect(screen.getAllByText('Connected')).toHaveLength(1)
@@ -82,7 +83,7 @@ describe('IntegrationList', () => {
   })
 
   it('badges a paused integration Off and a failing one Error', () => {
-    render(
+    renderInEnglish(
       <IntegrationList
         catalog={catalog}
         integrations={[
@@ -98,7 +99,7 @@ describe('IntegrationList', () => {
   it('shows integration.view alone each tile and its status, with nothing to open', () => {
     // An integration's page and its credentials need integration.manage.
     held.manage = false
-    render(
+    renderInEnglish(
       <IntegrationList catalog={catalog} integrations={[{ id: 'linear', status: 'active' }]} />
     )
     expect(screen.getByText('Slack')).toBeInTheDocument()
@@ -108,7 +109,7 @@ describe('IntegrationList', () => {
   })
 
   it('uses one tile style: no dashed borders', () => {
-    const { container } = render(<IntegrationList catalog={catalog} integrations={[]} />)
+    const { container } = renderInEnglish(<IntegrationList catalog={catalog} integrations={[]} />)
     expect(container.innerHTML).not.toContain('border-dashed')
   })
 })

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useIntl } from 'react-intl'
 import {
   createLauncher,
   type LauncherHandle,
@@ -86,6 +87,7 @@ export function WidgetPreview({
   theme = 'light',
   refreshKey,
 }: WidgetPreviewProps) {
+  const intl = useIntl()
   const hostRef = useRef<HTMLDivElement>(null)
   const launcherRef = useRef<LauncherHandle | null>(null)
   const themeConfigRef = useRef<PreviewServerTheme | null>(null)
@@ -132,6 +134,8 @@ export function WidgetPreview({
     handle.setLabel(label ?? '')
     if (sceneRef.current) applyScene(handle, sceneRef.current)
     else handle.setGreeting(greeting ?? '')
+    // The cards above the launcher follow the preview's theme, as on a site.
+    handle.setScheme(theme)
     if (themeConfigRef.current) applyLauncherTheme(handle, theme, themeConfigRef.current)
     handle.reveal()
     return () => {
@@ -166,6 +170,7 @@ export function WidgetPreview({
   }, [scene, sceneKey])
 
   useEffect(() => {
+    launcherRef.current?.setScheme(theme)
     if (themeConfigRef.current && launcherRef.current) {
       applyLauncherTheme(launcherRef.current, theme, themeConfigRef.current)
     }
@@ -216,7 +221,10 @@ export function WidgetPreview({
                 <iframe
                   key={refreshKey}
                   src={`/widget?theme=${theme}`}
-                  title="Widget preview"
+                  title={intl.formatMessage({
+                    id: 'admin.settings.widget.preview.title',
+                    defaultMessage: 'Widget preview',
+                  })}
                   allow="clipboard-write"
                   className="h-full w-full border-0"
                 />

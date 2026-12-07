@@ -4,7 +4,8 @@
  * tab, and a preview of it with "Send test to me". Loaded only when a row is
  * first opened; the sender is read and the preview rendered on open.
  */
-import { Suspense, lazy, useId } from 'react'
+import { Suspense, lazy, useId, type ReactNode } from 'react'
+import { useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { namedAddress } from '@quackback/email/named-address'
@@ -28,6 +29,8 @@ import type { EmailChannelConfigDTO } from '@/lib/server/functions/channel-accou
 import { EmailRowControl, rowSubline } from './email-row-control'
 import {
   GROUP_NAMES,
+  SENT_TO_NAMES,
+  SHARED_WORDS,
   emailRowView,
   findRow,
   rowSenderSurface,
@@ -40,18 +43,29 @@ const EmailPreview = lazy(() =>
 )
 
 const messages = {
-  onlyThis: 'Only this email',
-  sentFrom: 'Sent from',
-  change: 'Change',
-  tickets: 'Tickets',
-  inbox: 'the address the customer wrote to',
-}
+  onlyThis: {
+    id: 'admin.settings.workspace.email.sheet.onlyThis',
+    defaultMessage: 'Only this email',
+  },
+  sentFrom: {
+    id: 'admin.settings.workspace.email.sheet.sentFrom',
+    defaultMessage: 'Sent from <from>{address}</from>',
+  },
+  change: { id: 'admin.settings.workspace.email.sheet.change', defaultMessage: 'Change' },
+  inbox: {
+    id: 'admin.settings.workspace.email.sheet.inbox',
+    defaultMessage: 'the address the customer wrote to',
+  },
+} satisfies Record<string, MessageDescriptor>
 
 /** Who support email is sent from, as the Send from card would show it. */
-export function supportSender(config: EmailChannelConfigDTO | undefined): string | null {
+export function supportSender(
+  intl: IntlShape,
+  config: EmailChannelConfigDTO | undefined
+): string | null {
   if (!config) return null
   const choice = config.senders.support ?? config.senders.default
-  if (choice?.mode === 'inbox') return messages.inbox
+  if (choice?.mode === 'inbox') return intl.formatMessage(messages.inbox)
   const address =
     choice?.mode === 'address' ? config.sendingAddresses.find((a) => a.id === choice.id) : null
   if (address?.address)
@@ -60,6 +74,7 @@ export function supportSender(config: EmailChannelConfigDTO | undefined): string
 }
 
 function useSentFrom(row: EmailRowDef): string | null {
+  const intl = useIntl()
   const permissions = usePermissions()
   const surface = rowSenderSurface(row)
   const holdsAny = (list: readonly string[]) => list.some((p) => permissions.has(p as never))
@@ -72,7 +87,7 @@ function useSentFrom(row: EmailRowDef): string | null {
     ...emailChannelConfigQuery(),
     enabled: product === null && holdsAny(SUPPORT_SENDER_PERMISSIONS),
   })
-  return product ? (productSender.data?.from ?? null) : supportSender(support.data)
+  return product ? (productSender.data?.from ?? null) : supportSender(intl, support.data)
 }
 
 function SheetBody({
@@ -86,22 +101,23 @@ function SheetBody({
   pending: ReadonlySet<string>
   canOpenWorkflows: boolean
 }) {
+  const intl = useIntl()
   const sublineId = useId()
   const { data: switches = [] } = useQuery(emailSwitchQueries.list())
   const view = emailRowView(row, switches)
   const from = useSentFrom(row)
   const canChangeSender = usePermissions().has(EMAIL_SENDING_PERMISSION)
-  const where = row.tickets
-    ? `${GROUP_NAMES[row.group]} › ${messages.tickets}`
-    : GROUP_NAMES[row.group]
-  const subline = rowSubline(view)
+  const name = intl.formatMessage(row.name)
+  const group = intl.formatMessage(GROUP_NAMES[row.group])
+  const where = row.tickets ? `${group} › ${intl.formatMessage(SHARED_WORDS.tickets)}` : group
+  const subline = rowSubline(intl, view)
   return (
     <>
       <SheetHeader className="gap-2 border-b border-border/60 pe-12">
         <div className="flex flex-wrap items-center gap-2">
-          <SheetTitle className="text-lg">{row.name}</SheetTitle>
-          <Badge variant="outline">{view.sentTo}</Badge>
-          <Badge variant="secondary">{messages.onlyThis}</Badge>
+          <SheetTitle className="text-lg">{name}</SheetTitle>
+          <Badge variant="outline">{intl.formatMessage(SENT_TO_NAMES[view.sentTo])}</Badge>
+          <Badge variant="secondary">{intl.formatMessage(messages.onlyThis)}</Badge>
         </div>
         <SheetDescription>
           {subline ? <span id={sublineId}>{subline}. </span> : null}
@@ -109,7 +125,7 @@ function SheetBody({
         </SheetDescription>
       </SheetHeader>
       <div className="flex items-center justify-between gap-4 px-4">
-        <span className="text-sm font-medium">{row.name}</span>
+        <span className="text-sm font-medium">{name}</span>
         <EmailRowControl
           row={view}
           onToggle={(on) => onToggle(view, on)}
@@ -120,7 +136,10 @@ function SheetBody({
       </div>
       {from && (
         <p className="border-t border-border/60 px-4 pt-4 text-sm text-muted-foreground">
-          {messages.sentFrom} <span className="text-foreground">{from}</span>
+          {intl.formatMessage(messages.sentFrom, {
+            address: from,
+            from: (chunks: ReactNode[]) => <span className="text-foreground">{chunks}</span>,
+          })}
           {canChangeSender && (
             <>
               {' · '}
@@ -130,7 +149,7 @@ function SheetBody({
                 hash="send-from"
                 className="underline-offset-4 hover:text-foreground hover:underline"
               >
-                {messages.change}
+                {intl.formatMessage(messages.change)}
               </Link>
             </>
           )}
@@ -138,7 +157,7 @@ function SheetBody({
       )}
       <div className="border-t border-border/60 px-4 pt-4 pb-6">
         <Suspense fallback={null}>
-          <EmailPreview key={row.key} name={row.name} purposes={row.purposes} />
+          <EmailPreview key={row.key} name={name} purposes={row.purposes} />
         </Suspense>
       </div>
     </>

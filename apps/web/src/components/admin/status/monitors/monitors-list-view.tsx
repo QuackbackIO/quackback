@@ -43,6 +43,7 @@ import {
 } from '@heroicons/react/20/solid'
 import { ViewfinderCircleIcon } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/button'
+import { Written } from '@/components/shared/written'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader } from '@/components/shared/page-header'
 import { NewButton } from '@/components/shared/new-button'
@@ -79,7 +80,9 @@ import {
   useSetStatusMonitorPaused,
   useUpdateStatusComponent,
 } from '@/lib/client/mutations/status'
-import { COMPONENT_STATUS_OPTIONS, type StatusComponentStatus } from '../status-admin-colors'
+import { componentStatusOptions, type StatusComponentStatus } from '../status-admin-colors'
+import { dotLine, writtenName } from '../written-parts'
+import { rootCauseText } from '../root-cause-text'
 import { StatusNoAccess, useStatusAccess } from '../status-access'
 import { GroupNameDialog } from './monitor-group-dialog'
 import { MonitorIncidentLine } from './monitor-incident-line'
@@ -324,7 +327,7 @@ function MonitorsList() {
         )}
         {data.planHidden && (
           <p className="text-xs text-muted-foreground">
-            {hiddenLine(data.planHidden.ids.length, data.planHidden.planName)}
+            {hiddenLine(intl, data.planHidden.ids.length, data.planHidden.planName)}
           </p>
         )}
       </div>
@@ -381,7 +384,7 @@ function MonitorsList() {
                   defaultMessage: 'Response, 24h',
                 })}
               </span>
-              <span className="text-right">
+              <span className="text-end">
                 {intl.formatMessage({
                   id: 'admin.status.monitors.col.uptime',
                   defaultMessage: 'Uptime, 24h',
@@ -710,10 +713,10 @@ function SectionHeader({
         type="button"
         onClick={canFold ? onToggle : undefined}
         aria-expanded={canFold ? !folded : undefined}
-        className="flex min-w-0 items-center gap-1.5 text-left text-sm"
+        className="flex min-w-0 items-center gap-1.5 text-start text-sm"
       >
         {folded ? (
-          <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+          <ChevronRightIcon className="rtl:-scale-x-100 size-4 shrink-0 text-muted-foreground" />
         ) : (
           <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
         )}
@@ -727,7 +730,7 @@ function SectionHeader({
         <span className="truncate text-xs text-muted-foreground">{summary}</span>
       </button>
       <span className="hidden md:block" />
-      <span className="text-right text-xs tabular-nums text-muted-foreground">
+      <span className="text-end text-xs tabular-nums text-muted-foreground">
         {folded ? percentLabel(intl, uptime) : ''}
       </span>
       {group ? (
@@ -833,7 +836,7 @@ function DragHandle({
         defaultMessage: 'Drag to reorder',
       })}
       className={cn(
-        'absolute left-0.5 top-1/2 -translate-y-1/2 touch-none cursor-grab rounded p-0.5 opacity-0 focus-visible:opacity-100 active:cursor-grabbing',
+        'absolute start-0.5 top-1/2 -translate-y-1/2 touch-none cursor-grab rounded p-0.5 opacity-0 focus-visible:opacity-100 active:cursor-grabbing',
         className
       )}
     >
@@ -901,7 +904,7 @@ function MonitorRowView({
     component.publicName && component.visibility !== 'hidden'
       ? intl.formatMessage(
           { id: 'admin.status.monitors.row.shownAs', defaultMessage: 'Shown as {name}' },
-          { name: component.publicName }
+          { name: writtenName(component.publicName) }
         )
       : null,
   ].filter(Boolean)
@@ -941,7 +944,7 @@ function MonitorRowView({
       data-monitor-row={component.name}
       className={cn(
         'group/row relative grid grid-cols-[1fr_9rem_2rem] md:grid-cols-[1fr_9rem_9rem_2rem] items-center gap-3 bg-card px-4 py-2.5',
-        indent && 'md:pl-9',
+        indent && 'md:ps-9',
         'border-t border-border/40 first:border-t-0'
       )}
     >
@@ -950,12 +953,12 @@ function MonitorRowView({
           attributes={drag.attributes}
           listeners={drag.listeners}
           setActivatorNodeRef={drag.setActivatorNodeRef}
-          className={cn('group-hover/row:opacity-100', indent && 'md:left-4')}
+          className={cn('group-hover/row:opacity-100', indent && 'md:start-4')}
         />
       )}
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-          <Link {...href} className="truncate text-sm font-medium hover:underline">
+          <Link {...href} dir="auto" className="truncate text-sm font-medium hover:underline">
             {component.name}
           </Link>
           {state ? (
@@ -964,7 +967,7 @@ function MonitorRowView({
             <span className="rounded-full border border-border/60 px-2 py-0.5">
               <StatusSelect
                 value={component.status}
-                options={COMPONENT_STATUS_OPTIONS.map((o) => ({ ...o, color: '#9ca3af' }))}
+                options={componentStatusOptions(intl).map((o) => ({ ...o, color: '#9ca3af' }))}
                 onChange={(v) =>
                   setStatus
                     .mutateAsync({ id: component.id, status: v as StatusComponentStatus })
@@ -975,7 +978,7 @@ function MonitorRowView({
           )}
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="truncate">{details.join(' · ')}</span>
+          <span className="truncate">{dotLine(details)}</span>
           {component.visibility === 'hidden' && (
             <span className="rounded-full border border-border/60 px-1.5 text-[11px]">
               {intl.formatMessage({
@@ -1022,7 +1025,7 @@ function MonitorRowView({
                 )
               : ''
             : state === 'down' && health?.lastError
-              ? health.lastError
+              ? rootCauseText(intl, health.lastError)
               : latencyLabel(intl, health?.lastLatencyMs ?? null)}
       </div>
 
@@ -1115,7 +1118,7 @@ function MonitorRowView({
                       .catch((error) => toastError(error, failedLine(intl)))
                   }
                 >
-                  {g.name}
+                  <Written>{g.name}</Written>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuSubContent>

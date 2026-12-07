@@ -19,6 +19,7 @@ import {
   editTheme,
   type LoadedPortal,
   type PortalDraft,
+  SAME_AS_TEXT,
 } from '../portal-draft'
 import {
   applyBrandImport,
@@ -33,8 +34,12 @@ import {
   revertImportRow,
   siteColoursOf,
   takeBackRow,
+  rowLabel,
+  rowWords,
+  suggestionLabel,
   type PreviousImport,
 } from '../brand-apply'
+import { englishIntl } from '@/test/english-intl'
 
 const loaded: LoadedPortal = {
   theme: { themeMode: 'user' },
@@ -350,7 +355,7 @@ describe('revertImportRow', () => {
 describe('importRows', () => {
   it('says what was matched, what stands in and what is missing', () => {
     const rows = importRows(sample)
-    expect(rows.map((r) => [r.key, r.state, r.text])).toEqual([
+    expect(rows.map((r) => [r.key, r.state, rowWords(englishIntl, r.text)])).toEqual([
       ['logo', 'matched', 'From the site'],
       ['icon', 'missing', 'No square icon of 120 px or more.'],
       ['primary', 'matched', '#533afd'],
@@ -361,7 +366,7 @@ describe('importRows', () => {
       ['cards', 'skipped', 'No clear style found. Yours stays.'],
       ['shape', 'matched', 'Slight corners, pill buttons'],
     ])
-    expect(rows.map((r) => r.label)).toEqual([
+    expect(rows.map((r) => rowLabel(englishIntl, r.key))).toEqual([
       'Logo',
       'Icon',
       'Main colour',
@@ -376,7 +381,9 @@ describe('importRows', () => {
 
   it('shows the logo, icon and copied font as applied at once, like the colours', () => {
     const rows = importRows({ ...sample, icon: northwindIcon })
-    expect(rows.slice(0, 2).map((r) => [r.key, r.state, r.text, r.applied])).toEqual([
+    expect(
+      rows.slice(0, 2).map((r) => [r.key, r.state, rowWords(englishIntl, r.text), r.applied])
+    ).toEqual([
       ['logo', 'matched', 'From the site', true],
       ['icon', 'matched', 'The site’s app icon', true],
     ])
@@ -390,7 +397,7 @@ describe('importRows', () => {
   it('words the font row for each way the site’s font can come', () => {
     const fontRow = (siteFont: BrandImport['siteFont']) => {
       const row = importRows({ ...sample, siteFont }).find((r) => r.key === 'font')!
-      return [row.state, row.text, row.applied, row.uploadFont]
+      return [row.state, rowWords(englishIntl, row.text), row.applied, row.uploadFont]
     }
     const files = [{ key: 'fonts/s.woff2', weight: 400, style: 'normal' as const }]
     expect(fontRow({ family: 'Brand Sans', licence: 'commercial', files })).toEqual([
@@ -433,7 +440,9 @@ describe('importRows', () => {
       radius: 0.25,
       missing: ['logo', 'colour'],
     })
-    const text = Object.fromEntries(rows.map((r) => [r.key, [r.state, r.text]]))
+    const text = Object.fromEntries(
+      rows.map((r) => [r.key, [r.state, rowWords(englishIntl, r.text)]])
+    )
     expect(text.logo).toEqual(['missing', 'Not found on the site.'])
     expect(text.primary).toEqual(['missing', 'No main colour found.'])
     expect(text.page).toEqual(['matched', 'Always dark'])
@@ -443,7 +452,7 @@ describe('importRows', () => {
 
   it('says a light site with no dark mode makes the portal always light', () => {
     const page = importRows(sample).find((r) => r.key === 'page')
-    expect(page?.text).toBe('Always light')
+    expect(rowWords(englishIntl, page!.text)).toBe('Always light')
   })
 
   it('shows the site’s palette on the page row, and says when it brought a dark mode', () => {
@@ -452,8 +461,8 @@ describe('importRows', () => {
       tokens: { card: '#f6f9fc', border: '#e3e8ee', mutedForeground: '#425466' },
       darkMode: { background: '#0a2540' },
     }).find((r) => r.key === 'page')
+    expect(rowWords(englishIntl, page!.text)).toBe('Light and dark')
     expect(page).toMatchObject({
-      text: 'Light and dark',
       swatches: ['#ffffff', '#061b31', '#f6f9fc', '#e3e8ee', '#425466', '#0a2540'],
     })
   })
@@ -463,13 +472,16 @@ describe('importRows', () => {
       { ...sample, logo: undefined, missing: ['logo', 'icon'] },
       { logo: true, icon: true }
     )
-    const text = Object.fromEntries(rows.map((row) => [row.key, row.text]))
+    const text = Object.fromEntries(rows.map((row) => [row.key, rowWords(englishIntl, row.text)]))
     expect(text.logo).toBe('Not found. Your logo stays.')
     expect(text.icon).toBe('None found. Your icon stays.')
   })
 
   it('says the icon came from the site, or why there is none', () => {
-    const rowFor = (brand: BrandImport) => importRows(brand).find((row) => row.key === 'icon')
+    const rowFor = (brand: BrandImport) => {
+      const row = importRows(brand).find((r) => r.key === 'icon')!
+      return { ...row, text: rowWords(englishIntl, row.text) }
+    }
     expect(
       rowFor({
         ...sample,
@@ -665,10 +677,12 @@ describe('the site’s own dark mode logo', () => {
   it('goes into the draft with the logo, and says so', () => {
     const applied = apply(base, withDark)
     expect(applied.logo).toMatchObject({ wideKey: sample.logo!.stagedKey, darkKey: DARK })
-    expect(importRows(withDark).find((r) => r.key === 'logo')!.text).toBe(
+    expect(rowWords(englishIntl, importRows(withDark).find((r) => r.key === 'logo')!.text)).toBe(
       'With its dark mode version'
     )
-    expect(importRows(sample).find((r) => r.key === 'logo')!.text).toBe('From the site')
+    expect(rowWords(englishIntl, importRows(sample).find((r) => r.key === 'logo')!.text)).toBe(
+      'From the site'
+    )
   })
 
   it('dropping the logo after the light one was changed by hand takes the site’s dark one alone', () => {
@@ -715,7 +729,7 @@ describe('the headings font', () => {
   const display = { family: 'Northwind Display', files, fallback: 'inter' as const }
   const row = (brand: BrandImport) => {
     const found = importRows(brand).find((r) => r.key === 'headings')!
-    return [found.state, found.text, found.applied]
+    return [found.state, rowWords(englishIntl, found.text), found.applied]
   }
 
   it('sets a font the portal has, and says so', () => {
@@ -761,7 +775,7 @@ describe('the headings font', () => {
       const next = apply(base, brand)
       expect(draftHeadingFont(next)).toBeNull()
       expect(next.customHeadingFont).toBeUndefined()
-      expect(draftHeadingName(next)).toBe('Same as text')
+      expect(draftHeadingName(next)).toBe(SAME_AS_TEXT)
       // No file read says nothing of a licence; a refusal the read gave says why.
       const why = brand.siteHeadingFont
         ? 'Can’t be copied.'
@@ -787,7 +801,7 @@ describe('the headings font', () => {
     expect(revertImportRow(applied, base, 'headings').headingScope).toBeUndefined()
     expect(editTheme.setHeadingFont(applied, MANROPE).headingScope).toBeUndefined()
     // It publishes as part of the theme, and is one change.
-    expect(draftChanges(apply(base, copied('open')), applied)).toEqual(['Headings'])
+    expect(draftChanges(apply(base, copied('open')), applied)).toEqual(['headings'])
   })
 
   it('says nothing was needed when the site sets its headings in the text font', () => {
@@ -834,7 +848,7 @@ describe('the card style', () => {
   const shadowed: BrandImport = { ...sample, cardStyle: 'shadow' }
   const row = (brand: BrandImport) => {
     const found = importRows(brand).find((r) => r.key === 'cards')!
-    return [found.state, found.text, found.applied]
+    return [found.state, rowWords(englishIntl, found.text), found.applied]
   }
 
   it('sets the style the site’s cards clearly share', () => {
@@ -872,7 +886,11 @@ describe('suggested words', () => {
   const named = { ...base, workspaceName: 'Acme Corp' }
   const northwind: BrandImport = { ...sample, siteName: 'Northwind' }
   const texts = (draft: PortalDraft, before: PortalDraft, brand: BrandImport) =>
-    importSuggestions(brand, before, draft).map((s) => [s.key, s.text, s.used])
+    importSuggestions(brand, before, draft).map((s) => [
+      s.key,
+      rowWords(englishIntl, s.text),
+      s.used,
+    ])
 
   it('offers the site’s name and a welcome line, neither applied', () => {
     expect(texts(named, named, northwind)).toEqual([
@@ -895,10 +913,9 @@ describe('suggested words', () => {
 
   it('calls it the portal name, and compares with the name the header shows now', () => {
     const set = { ...named, headerName: 'Acme Feedback' }
-    expect(importSuggestions(northwind, set, set)[0]).toMatchObject({
-      label: 'Portal name',
-      text: 'Northwind, now Acme Feedback',
-    })
+    const [suggestion] = importSuggestions(northwind, set, set)
+    expect(suggestionLabel(englishIntl, suggestion!.key)).toBe('Portal name')
+    expect(rowWords(englishIntl, suggestion!.text)).toBe('Northwind, now Acme Feedback')
   })
 
   it('writes the welcome line about a feedback board, with the site’s name, else the workspace’s', () => {

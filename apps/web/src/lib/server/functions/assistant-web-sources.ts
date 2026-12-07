@@ -11,6 +11,8 @@
  *
  * An address that cannot be read is returned as `{ ok: false, reason }`, so
  * the page can say why: a thrown error reaches the client without its details.
+ * A single page another website already holds is refused the same way
+ * (`reason: 'already_added'`), naming that website.
  */
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
@@ -65,7 +67,8 @@ export const addWebSourceFn = createServerFn({ method: 'POST' })
     assertCanChangeAiItem(ctx, null, availability)
     const { addWebSourceFromUrl } =
       await import('@/lib/server/domains/assistant/web-source.service')
-    const { WebsiteReadError } = await import('@/lib/server/domains/assistant/web-page-fetch')
+    const { WebsiteReadError, WebPageAlreadyAddedError } =
+      await import('@/lib/server/domains/assistant/web-page-fetch')
     try {
       const source = await addWebSourceFromUrl({
         url: data.url,
@@ -79,6 +82,14 @@ export const addWebSourceFn = createServerFn({ method: 'POST' })
       return { ok: true as const, source }
     } catch (err) {
       if (err instanceof WebsiteReadError) return { ok: false as const, reason: err.reason }
+      if (err instanceof WebPageAlreadyAddedError) {
+        return {
+          ok: false as const,
+          reason: 'already_added' as const,
+          url: err.url,
+          website: err.website,
+        }
+      }
       throw err
     }
   })

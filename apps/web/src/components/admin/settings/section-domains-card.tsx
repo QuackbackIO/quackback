@@ -9,6 +9,7 @@
  * On Cloud the records belong to the custom domain itself, on the Domain
  * verification card below.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { Fragment, lazy, Suspense, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
@@ -20,20 +21,17 @@ import {
 import type { CheckResult } from '@/components/admin/settings/section-domain-record'
 import type { DnsRecordRow } from '@/components/shared/dns-record-table'
 import { StateBadge, type BadgeState } from '@/components/shared/state-badge'
+import {
+  domainsPageName,
+  sectionNotAnswering,
+  sectionReachWarning,
+  usedForName,
+} from '@/components/admin/settings/domain-words'
 import { errorText } from '@/lib/client/error-text'
 import { CUSTOM_DOMAINS_ANCHOR, VERIFIED_DOMAINS_PATH } from '@/lib/shared/section-domains'
-import {
-  usedForLabel,
-  type CustomDomainUsedFor,
-  type PortalSection,
-} from '@/lib/shared/custom-domains'
+import { type CustomDomainUsedFor, type PortalSection } from '@/lib/shared/custom-domains'
 import { PORTAL_SECTIONS, type SectionDomainMap } from '@/lib/shared/section-domains'
-import {
-  notAnsweringNote,
-  reachWarningNote,
-  sectionDomainState,
-  type SectionDomainState,
-} from '@/lib/shared/section-domains'
+import { sectionDomainState, type SectionDomainState } from '@/lib/shared/section-domains'
 import type { PortalNavConfig } from '@/lib/shared/types/settings'
 import {
   setSectionDomainFn,
@@ -54,7 +52,10 @@ const ConfirmDialog = lazy(() =>
 )
 const SectionDomainRecord = lazy(() => import('@/components/admin/settings/section-domain-record'))
 
-export const CUSTOM_DOMAINS_TITLE = 'Custom domains'
+export const CUSTOM_DOMAINS_TITLE = {
+  id: 'admin.settings.domains.sectionDomainsCard.title',
+  defaultMessage: 'Custom domains',
+}
 
 /**
  * The sections the card rows, in the portal nav's order: each one that is on,
@@ -78,19 +79,17 @@ export function listedSections({
 /** Holds a row's place where it has no menu, so every domain lines up. */
 const MENU_SPACE = <span aria-hidden="true" className="size-7 shrink-0" />
 
-const DOMAINS_PAGE = 'Settings > Domains'
-
 /** A note that sends the admin to Settings > Domains, with that name as the link. */
-function withDomainsLink(note: string): ReactNode {
-  const at = note.indexOf(DOMAINS_PAGE)
+function withDomainsLink(note: string, domainsPage: string): ReactNode {
+  const at = note.indexOf(domainsPage)
   if (at < 0) return note
   return (
     <>
       {note.slice(0, at)}
       <a href={VERIFIED_DOMAINS_PATH} className="underline underline-offset-2">
-        {DOMAINS_PAGE}
+        {domainsPage}
       </a>
-      {note.slice(at + DOMAINS_PAGE.length)}
+      {note.slice(at + domainsPage.length)}
     </>
   )
 }
@@ -143,6 +142,7 @@ export function SectionDomainsCard({
   /** Cloud: asks the control plane to look at a custom domain again, before Verify reads it. */
   refreshCloudDomain?: (hostname: string) => Promise<unknown>
 }) {
+  const intl = useIntl()
   const map = view.sectionDomains
   const primary = view.primaryHost ?? ''
   const [dialog, setDialog] = useState<{ initial: CustomDomainUsedFor | null } | null>(null)
@@ -157,10 +157,25 @@ export function SectionDomainsCard({
     try {
       // A refusal comes back as a value whose words are written for this page.
       const { ok, message: refusal } = await action()
-      if (!ok) setError(refusal ?? "Couldn't update the custom domain.")
+      if (!ok)
+        setError(
+          refusal ??
+            intl.formatMessage({
+              id: 'admin.settings.domains.sectionDomainsCard.updateFailed',
+              defaultMessage: "Couldn't update the custom domain.",
+            })
+        )
       else onChanged()
     } catch (err) {
-      setError(errorText(err, "Couldn't update the custom domain."))
+      setError(
+        errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.settings.domains.sectionDomainsCard.updateFailed',
+            defaultMessage: "Couldn't update the custom domain.",
+          })
+        )
+      )
     } finally {
       setBusy(false)
     }
@@ -186,34 +201,58 @@ export function SectionDomainsCard({
   const own = sections.filter((section) => map[section])
   const alsoServes = sections
     .filter((section) => !map[section] && sectionEnabled[section])
-    .map(usedForLabel)
+    .map((section) => usedForName(intl, section))
     .join(', ')
   const add = canAdd ? (
     <Button size="sm" variant="outline" onClick={() => setDialog({ initial: null })}>
-      Add custom domain
+      <FormattedMessage
+        id="admin.settings.domains.sectionDomainsCard.addCustomDomain"
+        defaultMessage="Add custom domain"
+      />
     </Button>
   ) : undefined
 
   return (
     <SettingsCard
       id={CUSTOM_DOMAINS_ANCHOR}
-      title={CUSTOM_DOMAINS_TITLE}
+      title={intl.formatMessage(CUSTOM_DOMAINS_TITLE)}
       // With no section domain yet, the empty state below holds Add custom domain.
       action={own.length ? add : undefined}
       flush
     >
       <SettingsList>
         <SettingsListRow
-          title={usedForLabel('portal')}
-          meta={alsoServes ? `Primary domain · Also serves ${alsoServes}` : 'Primary domain'}
+          title={usedForName(intl, 'portal')}
+          meta={
+            alsoServes
+              ? intl.formatMessage(
+                  {
+                    id: 'admin.settings.domains.sectionDomainsCard.primaryAlsoServes',
+                    defaultMessage: 'Primary domain · Also serves {sections}',
+                  },
+                  { sections: alsoServes }
+                )
+              : intl.formatMessage({
+                  id: 'admin.settings.domains.sectionDomainsCard.primaryDomain',
+                  defaultMessage: 'Primary domain',
+                })
+          }
           wrapMeta
           trailing={
             <>
               <span className="truncate text-foreground">{primary}</span>
               {cloud && canAdd ? (
                 <RowActions
-                  label={usedForLabel('portal')}
-                  items={[{ label: 'Change', onSelect: () => setDialog({ initial: 'portal' }) }]}
+                  label={usedForName(intl, 'portal')}
+                  items={[
+                    {
+                      label: intl.formatMessage({
+                        id: 'admin.settings.domains.sectionDomainsCard.change',
+                        defaultMessage: 'Change',
+                      }),
+                      onSelect: () => setDialog({ initial: 'portal' }),
+                    },
+                  ]}
                 />
               ) : (
                 MENU_SPACE
@@ -223,7 +262,7 @@ export function SectionDomainsCard({
         />
         {own.map((section) => {
           const entry = map[section]!
-          const label = usedForLabel(section)
+          const label = usedForName(intl, section)
           const state = sectionDomainState(entry)
           const badge = STATE_BADGE[state]
           const off = !sectionEnabled[section]
@@ -233,22 +272,32 @@ export function SectionDomainsCard({
           // The second line: only a state that needs action speaks, and it says the next step.
           // Modules are turned on in Settings > General; named, not linked, as the page's JS budget is tight.
           // A verified domain this server could not check speaks too, with no badge: nothing is off.
-          const warning = reachWarningNote(entry)
+          const warning = sectionReachWarning(intl, entry)
           const note =
             state === 'not-answering'
-              ? notAnsweringNote(entry)
+              ? sectionNotAnswering(intl, entry)
               : warning
                 ? warning
                 : state === 'pending' && checks[section]?.verified === false
-                  ? 'Not verified yet. DNS changes can take a while to show.'
+                  ? intl.formatMessage({
+                      id: 'admin.settings.domains.sectionDomainsCard.notVerifiedYet',
+                      defaultMessage: 'Not verified yet. DNS changes can take a while to show.',
+                    })
                   : off
-                    ? `Turn ${label} on in Settings > General to use this domain.`
+                    ? intl.formatMessage(
+                        {
+                          id: 'admin.settings.domains.sectionDomainsCard.turnOn',
+                          defaultMessage:
+                            'Turn {section} on in Settings > General to use this domain.',
+                        },
+                        { section: label }
+                      )
                     : undefined
           return (
             <Fragment key={section}>
               <SettingsListRow
                 title={label}
-                meta={note ? withDomainsLink(note) : undefined}
+                meta={note ? withDomainsLink(note, domainsPageName(intl)) : undefined}
                 wrapMeta
                 badges={
                   badge || off ? (
@@ -273,18 +322,39 @@ export function SectionDomainsCard({
                         onClick={() => void verify(section)}
                         disabled={busy}
                       >
-                        Verify
+                        <FormattedMessage
+                          id="admin.settings.domains.sectionDomainsCard.verify"
+                          defaultMessage="Verify"
+                        />
                       </Button>
                     )}
                     <RowActions
                       label={label}
                       items={[
-                        { label: 'Verify', onSelect: () => void verify(section), disabled: busy },
+                        {
+                          label: intl.formatMessage({
+                            id: 'admin.settings.domains.sectionDomainsCard.verify',
+                            defaultMessage: 'Verify',
+                          }),
+                          onSelect: () => void verify(section),
+                          disabled: busy,
+                        },
                         ...(canAdd
-                          ? [{ label: 'Change', onSelect: () => setDialog({ initial: section }) }]
+                          ? [
+                              {
+                                label: intl.formatMessage({
+                                  id: 'admin.settings.domains.sectionDomainsCard.change',
+                                  defaultMessage: 'Change',
+                                }),
+                                onSelect: () => setDialog({ initial: section }),
+                              },
+                            ]
                           : []),
                         {
-                          label: 'Remove',
+                          label: intl.formatMessage({
+                            id: 'admin.settings.domains.sectionDomainsCard.remove',
+                            defaultMessage: 'Remove',
+                          }),
                           onSelect: () => setRemoving(section),
                           destructive: true,
                           disabled: busy,
@@ -307,7 +377,12 @@ export function SectionDomainsCard({
       </SettingsList>
       {own.length === 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 px-4 py-3 sm:px-6">
-          <p className="text-[13px] text-muted-foreground">No section has its own domain yet.</p>
+          <p className="text-[13px] text-muted-foreground">
+            <FormattedMessage
+              id="admin.settings.domains.sectionDomainsCard.noSectionHasIts"
+              defaultMessage="No section has its own domain yet."
+            />
+          </p>
           {add}
         </div>
       )}
@@ -352,11 +427,31 @@ export function SectionDomainsCard({
             onOpenChange={(open) => !open && setRemoving(null)}
             title={
               removingEntry
-                ? `Stop using ${removingEntry.hostname} for ${usedForLabel(removing)}?`
+                ? intl.formatMessage(
+                    {
+                      id: 'admin.settings.domains.sectionDomainsCard.stopUsing',
+                      defaultMessage: 'Stop using {hostname} for {section}?',
+                    },
+                    {
+                      hostname: removingEntry.hostname,
+                      section: usedForName(intl, removing),
+                    }
+                  )
                 : ''
             }
-            description={`${usedForLabel(removing)} goes back to the primary domain.`}
-            confirmLabel="Remove"
+            description={intl.formatMessage(
+              {
+                id: 'admin.settings.domains.sectionDomainsCard.goesBack',
+                defaultMessage: '{section} goes back to the primary domain.',
+              },
+              {
+                section: usedForName(intl, removing),
+              }
+            )}
+            confirmLabel={intl.formatMessage({
+              id: 'admin.settings.domains.sectionDomainsCard.remove',
+              defaultMessage: 'Remove',
+            })}
             variant="destructive"
             isPending={busy}
             onConfirm={() => {

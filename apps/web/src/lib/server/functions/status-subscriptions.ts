@@ -180,7 +180,6 @@ export const requestStatusEmailSubscriptionFn = createServerFn({ method: 'POST' 
       email: data.email,
       target,
       ip: getClientIp(headers),
-      acceptLanguage: headers.get('accept-language'),
     })
     return { requested: true as const }
   })

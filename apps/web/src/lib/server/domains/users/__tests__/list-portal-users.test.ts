@@ -44,6 +44,7 @@ const mockUserRows = [
     commentCount: 5,
     voteCount: 10,
     country: 'US',
+    language: { chosen: null, detected: null, identityProvider: null },
   },
 ]
 
@@ -266,6 +267,8 @@ describe('listPortalUsers', () => {
 
   it('should filter by segment membership using inArray', async () => {
     const { listPortalUsers } = await import('../user.service')
+    // The segment filter's subquery is built with a select of its own first.
+    selectCallCount.count = -1
     await listPortalUsers({
       segmentIds: ['seg_123' as unknown as import('@quackback/ids').SegmentId],
     })

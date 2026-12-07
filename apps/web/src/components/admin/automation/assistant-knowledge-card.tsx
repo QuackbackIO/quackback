@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useIntl } from 'react-intl'
+import { useIntl, type MessageDescriptor } from 'react-intl'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -31,68 +31,80 @@ import { useTrainingSectionHead } from './training-sections'
  */
 const SOURCE_META = {
   helpCenter: {
-    labelId: 'automation.knowledge.source.helpCenter.label',
-    label: 'Help center',
-    descriptionId: 'automation.knowledge.source.helpCenter.description',
-    description: 'Published help center articles.',
+    label: { id: 'automation.knowledge.source.helpCenter.label', defaultMessage: 'Help center' },
+    description: {
+      id: 'automation.knowledge.source.helpCenter.description',
+      defaultMessage: 'Published help center articles.',
+    },
     readiness: 'ready',
   },
   posts: {
-    labelId: 'automation.knowledge.source.posts.label',
-    label: 'Feedback posts',
-    descriptionId: 'automation.knowledge.source.posts.bothDescription',
-    description: 'Public boards for the Agent; all boards for Copilot.',
+    label: { id: 'automation.knowledge.source.posts.label', defaultMessage: 'Feedback posts' },
+    description: {
+      id: 'automation.knowledge.source.posts.bothDescription',
+      defaultMessage: 'Public boards for the Agent; all boards for Copilot.',
+    },
     readiness: 'ready',
   },
   pastConversations: {
-    labelId: 'automation.knowledge.source.pastConversations.label',
-    label: 'Past conversations',
-    descriptionId: 'automation.knowledge.source.pastConversations.description',
-    description: 'Earlier conversations with the same customer.',
+    label: {
+      id: 'automation.knowledge.source.pastConversations.label',
+      defaultMessage: 'Past conversations',
+    },
+    description: {
+      id: 'automation.knowledge.source.pastConversations.description',
+      defaultMessage: 'Earlier conversations with the same customer.',
+    },
     readiness: 'ready',
   },
   internalNotes: {
-    labelId: 'automation.knowledge.source.internalNotes.label',
-    label: 'Internal notes',
-    descriptionId: 'automation.knowledge.source.internalNotes.description',
-    description: 'Private teammate notes on the conversation. Never used in drafts.',
+    label: {
+      id: 'automation.knowledge.source.internalNotes.label',
+      defaultMessage: 'Internal notes',
+    },
+    description: {
+      id: 'automation.knowledge.source.internalNotes.description',
+      defaultMessage: 'Private teammate notes on the conversation. Never used in drafts.',
+    },
     readiness: 'ready',
   },
   tickets: {
-    labelId: 'automation.knowledge.source.tickets.label',
-    label: 'Tickets',
-    descriptionId: 'automation.knowledge.source.tickets.description',
-    description: 'Resolution summaries from closed tickets.',
+    label: { id: 'automation.knowledge.source.tickets.label', defaultMessage: 'Tickets' },
+    description: {
+      id: 'automation.knowledge.source.tickets.description',
+      defaultMessage: 'Resolution summaries from closed tickets.',
+    },
     readiness: 'ready',
   },
   changelog: {
-    labelId: 'automation.knowledge.source.changelog.label',
-    label: 'Changelog',
-    descriptionId: 'automation.knowledge.source.changelog.description',
-    description: 'Published changelog entries.',
+    label: { id: 'automation.knowledge.source.changelog.label', defaultMessage: 'Changelog' },
+    description: {
+      id: 'automation.knowledge.source.changelog.description',
+      defaultMessage: 'Published changelog entries.',
+    },
     readiness: 'ready',
   },
   documents: {
-    labelId: 'automation.knowledge.source.documents.label',
-    label: 'Documents',
-    descriptionId: 'automation.knowledge.source.documents.description',
-    description: 'Files you upload. Each can be limited to one assistant.',
+    label: { id: 'automation.knowledge.source.documents.label', defaultMessage: 'Documents' },
+    description: {
+      id: 'automation.knowledge.source.documents.description',
+      defaultMessage: 'Files you upload. Each can be limited to one assistant.',
+    },
     readiness: 'ready',
   },
   status: {
-    labelId: 'automation.knowledge.source.status.label',
-    label: 'System status',
-    descriptionId: 'automation.knowledge.source.status.description',
-    description: 'Live status components, incidents, and maintenance windows.',
+    label: { id: 'automation.knowledge.source.status.label', defaultMessage: 'System status' },
+    description: {
+      id: 'automation.knowledge.source.status.description',
+      defaultMessage: 'Live status components, incidents, and maintenance windows.',
+    },
     readiness: 'live',
   },
 } as const satisfies Record<
   string,
   {
-    labelId: string
-    label: string
-    descriptionId: string
-    description: string
+    label: MessageDescriptor
+    description: MessageDescriptor
     readiness: 'ready' | 'live'
   }
 >
@@ -310,7 +322,7 @@ export function KnowledgeSourcesCard() {
         <tbody className="divide-y divide-border/50">
           {KNOWLEDGE_SOURCE_ORDER.map((source) => {
             const meta = SOURCE_META[source]
-            const label = intl.formatMessage({ id: meta.labelId, defaultMessage: meta.label })
+            const label = intl.formatMessage(meta.label)
             const managed = columns.some(
               ({ kind, column }) =>
                 COLUMN_SOURCES[kind].includes(source) && column.isManaged(source)
@@ -323,10 +335,7 @@ export function KnowledgeSourcesCard() {
                     {meta.readiness === 'live' && <LiveLookupBadge />}
                   </span>
                   <span className="mt-0.5 block text-[13px] text-muted-foreground">
-                    {intl.formatMessage({
-                      id: meta.descriptionId,
-                      defaultMessage: meta.description,
-                    })}
+                    {intl.formatMessage(meta.description)}
                     {managed && (
                       <span className="block">
                         {intl.formatMessage({

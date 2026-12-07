@@ -6,7 +6,7 @@
  * relabelled, or left in their own language.
  */
 import '@testing-library/jest-dom/vitest'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -15,14 +15,17 @@ import type { ReactNode } from 'react'
 const server = vi.hoisted(() => ({
   preview: vi.fn(),
   update: vi.fn(),
+  status: vi.fn(),
+  languageConfig: { mainLanguage: 'en', translatePosts: false },
 }))
 vi.mock('@/lib/server/functions/language-settings', () => ({
   previewMainLanguageChangeFn: server.preview,
   updateLanguageSettingsFn: server.update,
+  getPostTranslationStatusFn: server.status,
 }))
 vi.mock('@tanstack/react-router', () => ({ useRouter: () => ({ invalidate: vi.fn() }) }))
 vi.mock('@/lib/client/hooks/use-root-context', () => ({
-  useWorkspaceSettings: () => ({ languageConfig: { mainLanguage: 'en' } }),
+  useWorkspaceSettings: () => ({ languageConfig: server.languageConfig }),
 }))
 // The select's options open in a portal that happy-dom cannot lay out; a
 // plain select stands in for it.
@@ -52,6 +55,31 @@ vi.mock('@/components/ui/select', () => ({
   ),
 }))
 
+// The changelog languages menu opens in a portal too; checkboxes stand in.
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
+  DropdownMenuTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
+  DropdownMenuContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  DropdownMenuCheckboxItem: ({
+    checked,
+    onCheckedChange,
+    children,
+  }: {
+    checked: boolean
+    onCheckedChange: (on: boolean) => void
+    children: ReactNode
+  }) => (
+    <label>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onCheckedChange(e.target.checked)}
+      />
+      {children}
+    </label>
+  ),
+}))
+
 const { LanguageCard } = await import('../language-card')
 // The confirmation is a lazy chunk; loading it up front keeps a cold first
 // import out of each test's wait for the dialog.
@@ -72,9 +100,69 @@ afterEach(() => {
   cleanup()
   server.preview.mockReset()
   server.update.mockReset()
+  server.status.mockReset()
+  server.languageConfig = { mainLanguage: 'en', translatePosts: false }
+})
+beforeEach(() => {
+  server.status.mockResolvedValue({ aiAvailable: true, translatedThisMonth: 0 })
+})
+
+describe('translating feedback posts', () => {
+  it('turns it on from the switch, and says how many posts were translated this month once on', async () => {
+    server.update.mockResolvedValue({ mainLanguage: 'en', translatePosts: true })
+    server.status.mockResolvedValue({ aiAvailable: true, translatedThisMonth: 12 })
+    renderCard()
+    const toggle = await screen.findByRole('switch', { name: 'Translate feedback posts' })
+    await waitFor(() => expect(toggle).toBeEnabled())
+    expect(toggle).not.toBeChecked()
+    expect(screen.queryByTestId('post-translation-usage')).not.toBeInTheDocument()
+
+    fireEvent.click(toggle)
+    await waitFor(() =>
+      expect(server.update).toHaveBeenCalledWith({ data: { translatePosts: true } })
+    )
+    expect(await screen.findByText('12 posts translated this month')).toBeInTheDocument()
+    expect(toggle).toBeChecked()
+  })
+
+  it('cannot be turned on without an AI model, and says what to set', async () => {
+    server.status.mockResolvedValue({ aiAvailable: false, translatedThisMonth: 0 })
+    renderCard()
+    expect(
+      await screen.findByText('Needs an AI model. Set AI_POST_TRANSLATION_MODEL or AI_CHAT_MODEL.')
+    ).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Translate feedback posts' })).toBeDisabled()
+  })
+
+  it('can still be turned off when the AI model went away', async () => {
+    server.languageConfig = { mainLanguage: 'en', translatePosts: true }
+    server.status.mockResolvedValue({ aiAvailable: false, translatedThisMonth: 3 })
+    server.update.mockResolvedValue({ mainLanguage: 'en', translatePosts: false })
+    renderCard()
+    const toggle = await screen.findByRole('switch', { name: 'Translate feedback posts' })
+    await waitFor(() => expect(toggle).toBeEnabled())
+    fireEvent.click(toggle)
+    await waitFor(() =>
+      expect(server.update).toHaveBeenCalledWith({ data: { translatePosts: false } })
+    )
+  })
 })
 
 describe('LanguageCard', () => {
+  it('adds a changelog language, from every language but the main one, and saves at once', async () => {
+    server.update.mockResolvedValue({ mainLanguage: 'en', changelogLanguages: ['de'] })
+    renderCard()
+    expect(screen.getByText('Main language only')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'English' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'German (Deutsch)' }))
+
+    await waitFor(() =>
+      expect(server.update).toHaveBeenCalledWith({ data: { changelogLanguages: ['de'] } })
+    )
+    expect(await screen.findByText('German')).toBeInTheDocument()
+  })
+
   it('says the main language is a default, and offers no choice that forces it on visitors', () => {
     renderCard()
     expect(

@@ -68,7 +68,7 @@ vi.mock('@/lib/server/db', () => ({
       const stub: { as: (alias: string) => typeof stub } = { as: () => stub }
       return stub
     }),
-    { raw: vi.fn() }
+    { raw: vi.fn(), join: vi.fn() }
   ),
   regconfigForLocale: vi.fn(() => 'english'),
 }))
