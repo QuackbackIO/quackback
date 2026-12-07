@@ -63,7 +63,7 @@ import { isSafeCallbackUrl } from '@/lib/shared/routing'
 import { readSsoClaims, readSsoClaimsWithProvenance, type ClaimRead } from './read-sso-claims'
 import { applyClaimAttributesAfter } from './apply-claim-attributes'
 import type { ResolvedProfile } from './resolved-claims-stash'
-import { profileSyncEnabled } from '@/lib/shared/oidc-claim-mapping'
+import { isNegativeClaim, profileSyncEnabled } from '@/lib/shared/oidc-claim-mapping'
 import { forgetRequestIdentity } from './request-session'
 import { logger } from '@/lib/server/logger'
 
@@ -881,7 +881,10 @@ export async function handleSsoCallbackAfter(
   registeredOidcIds: Set<string>,
   /** Identity providers + their verified domains (from listIdentityProviders).
    *  Used to resolve the callback provider for the H8 promotion gate. */
-  providers: readonly ProviderWithDomains[]
+  providers: readonly ProviderWithDomains[],
+  /** The provider said this sign-in's address is not verified
+   *  ({@link providerDisavowsEmail}). Such a sign-in is never promoted. */
+  emailDisavowed = false
 ): Promise<void> {
   const providerId = oidcCallbackProviderId(ctx)
   if (!providerId || !isRegisteredOidcProvider(providerId, registeredOidcIds)) return
@@ -893,7 +896,7 @@ export async function handleSsoCallbackAfter(
   // the lock window. Eligible only when the email is at one of THIS provider's
   // verified domains — a button-only provider yields `false`.
   const callbackProvider = providers.find((p) => p.registrationId === providerId)
-  const eligibleForBootstrap = shouldBootstrapPromote(email, callbackProvider)
+  const eligibleForBootstrap = !emailDisavowed && shouldBootstrapPromote(email, callbackProvider)
 
   const { db } = await import('@/lib/server/db')
   const { bootstrapAdminLock, findHumanAdmin, isOpenToBootstrapClaim } =
@@ -957,6 +960,26 @@ export async function handleSsoCallbackAfter(
     const { cacheDel } = await import('@/lib/server/cache')
     await cacheDel(...bootstrapCacheKeys)
   }
+}
+
+/**
+ * Whether the provider said this sign-in's address is not verified.
+ *
+ * A role that comes from the provider (a mapped role, the default role, the
+ * first admin) rests on the provider's word about who signed in. A provider
+ * that says the address is unverified is not giving that word, so such a
+ * sign-in changes no role: it grants none and takes none away, sync included.
+ *
+ * Only an explicit "not verified" counts. Many providers never send
+ * `email_verified`, and their sign-ins are treated as they always were.
+ *
+ * Claims the resolver validated in this request carry its own answer, which
+ * follows the source the address came from. Claims read back from the stored
+ * ID token carry the raw claim.
+ */
+export function providerDisavowsEmail(read: ClaimRead): boolean {
+  if (read.fresh) return read.profile?.emailAssertedUnverified === true
+  return isNegativeClaim(read.claims.email_verified)
 }
 
 /**
@@ -1031,7 +1054,10 @@ export async function handleAutoProvisionAfter(
   /** OIDC provider ids registered right now (from getRegisteredOidcProviderIds). */
   registeredOidcIds: Set<string>,
   /** Shared per-callback claim reader. Omitted, falls back to `readSsoClaims`. */
-  readClaims?: () => Promise<ClaimRead>
+  readClaims?: () => Promise<ClaimRead>,
+  /** The provider said this sign-in's address is not verified
+   *  ({@link providerDisavowsEmail}). Such a sign-in changes no role. */
+  emailDisavowed = false
 ): Promise<void> {
   const providerId = oidcCallbackProviderId(ctx)
   if (!providerId || !isRegisteredOidcProvider(providerId, registeredOidcIds)) return
@@ -1044,6 +1070,8 @@ export async function handleAutoProvisionAfter(
   const provider = providers.find((p) => p.registrationId === providerId)
   if (!provider) return
   if (!provider.autoCreateUsers) return
+  // Before any role is read or written, so an existing role stays as it is.
+  if (emailDisavowed) return
 
   const { db, principal: principalTable, user: userTable, eq } = await import('@/lib/server/db')
   const { setPrincipalRole, ensurePrincipalForUser } =
@@ -2263,17 +2291,6 @@ export const hooksAfter = createAuthMiddleware(async (ctx) => {
     registeredOidcIds = await getRegisteredOidcProviderIds(providers)
   }
 
-  await handleSsoCallbackAfter(
-    ctx as Parameters<typeof handleSsoCallbackAfter>[0],
-    registeredOidcIds,
-    providers
-  )
-
-  // One settings fetch shared across all helpers below so we don't
-  // make 2-3 sequential cache round-trips per sign-in.
-  const { getWorkspaceSettings } = await import('@/lib/server/domains/settings/settings.service')
-  const workspace = await getWorkspaceSettings()
-
   // One claim read per callback. The stash is take-once, so role
   // provisioning, the profile refresh and attribute writes must share the
   // result rather than each calling `takeResolvedClaims`.
@@ -2293,11 +2310,45 @@ export const hooksAfter = createAuthMiddleware(async (ctx) => {
         }
       : undefined
 
+  // Asked once, for both role paths below. Only a registered provider's
+  // sign-in can change a role, so nothing else is read for.
+  let emailDisavowed = false
+  if (
+    readClaims &&
+    callbackProviderId !== null &&
+    isRegisteredOidcProvider(callbackProviderId, registeredOidcIds)
+  ) {
+    emailDisavowed = providerDisavowsEmail(await readClaims())
+    if (emailDisavowed) {
+      log.warn(
+        {
+          code: 'sso_role_email_unverified',
+          user_id: callbackUserId,
+          provider_id: callbackProviderId,
+        },
+        'provider says the address is unverified; this sign-in changes no role'
+      )
+    }
+  }
+
+  await handleSsoCallbackAfter(
+    ctx as Parameters<typeof handleSsoCallbackAfter>[0],
+    registeredOidcIds,
+    providers,
+    emailDisavowed
+  )
+
+  // One settings fetch shared across all helpers below so we don't
+  // make 2-3 sequential cache round-trips per sign-in.
+  const { getWorkspaceSettings } = await import('@/lib/server/domains/settings/settings.service')
+  const workspace = await getWorkspaceSettings()
+
   await handleAutoProvisionAfter(
     ctx as Parameters<typeof handleAutoProvisionAfter>[0],
     providers,
     registeredOidcIds,
-    readClaims
+    readClaims,
+    emailDisavowed
   )
   await handleCallbackPolicyCleanup(
     ctx as Parameters<typeof handleCallbackPolicyCleanup>[0],
