@@ -40,6 +40,7 @@ import {
   withUnspacedScore,
 } from './help-center-unspaced-match'
 import { substringPatterns, textFilterByRowLocale } from './help-center-keyword-match'
+import { searchVectorMatches, searchVectorOf } from './help-center-search-vector'
 
 export const KEYWORD_WEIGHT = 0.4
 export const SEMANTIC_WEIGHT = 0.6
@@ -125,8 +126,10 @@ export function articleTextFilter(search: string): SQL {
     locale: helpCenterArticles.locale,
     title: helpCenterArticles.title,
     content: helpCenterArticles.content,
-    searchVector: helpCenterArticles.searchVector,
-    tsQuery: websearchTsQueryByLocale(helpCenterArticles.locale, search),
+    vectorMatch: searchVectorMatches(
+      helpCenterArticles,
+      websearchTsQueryByLocale(helpCenterArticles.locale, search)
+    ),
     patterns: substringPatterns(search),
   })
 }
@@ -273,7 +276,7 @@ async function hybridQuery(
   const tsQuery = orTermsTsQueryForArticles(query)
   const unspaced = articleUnspacedScore(query, KEYWORD_RANK_FLOOR)
   const keyword = withUnspacedScore(
-    sql`COALESCE(ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}), 0)`,
+    sql`COALESCE(ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery}), 0)`,
     unspaced
   )
 
@@ -311,8 +314,8 @@ async function hybridQuery(
         // floor always qualifies.
         sql`(
           (
-            ${helpCenterArticles.searchVector} @@ ${tsQuery}
-            AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
+            ${searchVectorMatches(helpCenterArticles, tsQuery)}
+            AND ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
           )${orUnspacedHit(unspaced, KEYWORD_RANK_FLOOR)}
           OR (
             ${helpCenterArticles.embedding} IS NOT NULL
@@ -394,8 +397,8 @@ export async function searchArticleIdsRanked(
 
   const unspaced = articleUnspacedScore(query, KEYWORD_RANK_FLOOR)
   const fullTextMatch = sql`(
-    ${helpCenterArticles.searchVector} @@ ${tsQuery}
-    AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
+    ${searchVectorMatches(helpCenterArticles, tsQuery)}
+    AND ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
   )`
   const keywordMatch = unspaced
     ? sql`(${fullTextMatch} OR ${unspaced} > ${KEYWORD_RANK_FLOOR})`
@@ -406,7 +409,7 @@ export async function searchArticleIdsRanked(
   if (queryEmbedding) {
     const vectorStr = `[${queryEmbedding.join(',')}]`
     const keyword = withUnspacedScore(
-      sql`COALESCE(ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}), 0)`,
+      sql`COALESCE(ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery}), 0)`,
       unspaced
     )
     scoreExpr = sql<number>`(
@@ -422,7 +425,7 @@ export async function searchArticleIdsRanked(
     )`
   } else {
     scoreExpr = withUnspacedScore(
-      sql`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`,
+      sql`ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery})`,
       unspaced
     ).as('rank_score')
     matchCondition = unspaced
@@ -467,7 +470,7 @@ async function keywordOnlyQuery(
       categorySlug: helpCenterCategories.slug,
       categoryName: helpCenterCategories.name,
       score: withUnspacedScore(
-        sql`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`,
+        sql`ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery})`,
         unspaced
       ).as('score'),
     })
@@ -540,7 +543,7 @@ async function keywordOnlyQueryForLocale(
         categoryId: a.categoryId,
         categorySlug: helpCenterCategories.slug,
         categoryName: sql<string>`COALESCE(NULLIF(${helpCenterCategoryTranslations.name}, ''), ${helpCenterCategories.name})`,
-        score: withUnspacedScore(sql`ts_rank(${from.searchVector}, ${tsQuery})`, unspaced).as(
+        score: withUnspacedScore(sql`ts_rank(${searchVectorOf(from)}, ${tsQuery})`, unspaced).as(
           'score'
         ),
       })

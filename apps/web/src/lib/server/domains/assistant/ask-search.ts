@@ -51,6 +51,10 @@ import {
   helpCenterVisibilityConditions,
   regconfigByLocale,
 } from '@/lib/server/domains/help-center/help-center-search.service'
+import {
+  searchVectorMatches,
+  searchVectorOf,
+} from '@/lib/server/domains/help-center/help-center-search-vector'
 import { keywordTsQuery, keywordTsQueryWith } from '@/lib/server/domains/posts/post.search'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
@@ -174,8 +178,9 @@ async function searchArticles({ text, tsq, depth, actor }: KindSearch): Promise<
   const match = textOrTitle(
     text,
     articleTsq,
-    sql`${helpCenterArticles.searchVector}`,
-    sql`${helpCenterArticles.title}`
+    searchVectorOf(helpCenterArticles),
+    sql`${helpCenterArticles.title}`,
+    (q) => searchVectorMatches(helpCenterArticles, q)
   )
   if (!match) return []
   const { manager, conditions } = articleSearchScope(actor)

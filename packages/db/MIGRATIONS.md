@@ -13,15 +13,21 @@ timeout error, changes nothing, and the next start tries again.
 
 ## The rule
 
-`conversations`, `tickets`, `conversation_messages`, `events` and `email_log` are
-the large tables. `src/__tests__/migration-rule.test.ts` enforces this rule on every
+`conversations`, `tickets`, `conversation_messages`, `events`, `email_log`,
+`kb_articles` and `kb_article_translations` are the large tables (a help
+center's article tables hold every article's full text).
+`src/__tests__/migration-rule.test.ts` enforces this rule on every
 numbered migration; migrations that predate it are listed there and the list only
 shrinks.
 
 1. **Numbered migrations hold DDL**, and data changes only on small config tables
    (roles, ticket types, ticket statuses, workflows).
 2. **A data change on a large table is a startup backfill**, never an `UPDATE` in a
-   migration. Register it in `apps/web/src/lib/server/backfills/registry.ts`: it
+   migration. That includes a statement that rewrites the table: adding a stored
+   generated or identity column, or changing a column's type or generation
+   expression. Add a plain column, fill new rows with a trigger, and fill the
+   old ones with a backfill, as `search_vector_v2` does (0360, 0361). Register
+   it in `apps/web/src/lib/server/backfills/registry.ts`: it
    walks the table by `id` in short transactions after the server listens, keeps
    its cursor in kv and retries until it is done. Its readers must work on rows it
    has not reached yet.
