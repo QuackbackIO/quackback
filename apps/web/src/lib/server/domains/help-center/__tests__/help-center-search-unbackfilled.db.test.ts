@@ -53,6 +53,7 @@ const { listArticles } = await import('../help-center.article.query')
 const { searchWorkspace } = await import('@/lib/server/domains/assistant/ask-search')
 const { retrieveKbArticles } = await import('@/lib/server/domains/assistant/retrieval')
 const { getRelatedArticles } = await import('../help-center-related.service')
+const { BATCHED_BACKFILLS } = await import('@/lib/server/backfills/registry')
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -233,6 +234,38 @@ describe.skipIf(!fixture.available)('help center search before the vector backfi
     )) as unknown as { v: string | null }[]
     expect(rows[0].v).toContain("'rachunki'")
     expect(await nullVectors('kb_articles')).toBe(0)
+  })
+
+  it('fills first the translations whose vector a search would compute', async () => {
+    languages.main = 'en'
+    languages.additional = ['pl', 'de']
+    const id = await article('Your invoices', 'Download invoices.', 'en')
+    for (const [locale, title] of [
+      ['pl', 'Twoje faktury'],
+      ['de', 'Ihre Rechnungen'],
+    ]) {
+      await testDb
+        .insert(helpCenterArticleTranslations)
+        .values({ articleId: id, locale, title, content: title })
+    }
+    await unbackfill('kb_articles')
+    await unbackfill('kb_article_translations')
+
+    // The first walk the server runs fills only the rows read by computing.
+    const first = BATCHED_BACKFILLS[0]
+    expect(first.table).toBe('kb_article_translations')
+    await testDb.transaction(async (tx) => {
+      await first.step(tx, { fromId: null, toId: 'ffffffff-ffff-ffff-ffff-ffffffffffff' })
+    })
+    const rows = (await testDb.execute(sql`
+      SELECT locale, search_vector_v2 IS NOT NULL AS filled FROM kb_article_translations
+      WHERE article_id = ${toUuid(id)} ORDER BY locale
+    `)) as unknown as { locale: string; filled: boolean }[]
+    expect(rows).toEqual([
+      { locale: 'de', filled: false },
+      { locale: 'pl', filled: true },
+    ])
+    expect(await nullVectors('kb_articles')).toBe(1)
   })
 
   it("computes each language's vector the way the schema's language map says", async () => {

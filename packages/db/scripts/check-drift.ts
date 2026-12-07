@@ -116,7 +116,10 @@ const EXEMPTIONS: { reason: string; pattern: RegExp; optional?: boolean }[] = [
     // 0360 adds search_vector_v2 beside the help center's first search
     // columns, which stay one release so a server on the previous release
     // keeps reading them during a rollout; a later migration drops them. The
-    // TS schema declares only search_vector_v2.
+    // TS schema declares only search_vector_v2. A database that ran an
+    // earlier build of 0326 keeps another expression on kb_articles'
+    // search_vector; matching by name hides that, on purpose (MIGRATIONS.md,
+    // "Known schema differences").
     reason:
       'kb search_vector stays one release beside search_vector_v2 (0360); a later release drops it',
     pattern:

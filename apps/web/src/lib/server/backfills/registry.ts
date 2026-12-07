@@ -19,12 +19,15 @@ import { assistantWebsitesBackfill } from '@/lib/server/domains/assistant/websit
 import { assistantWebsitesCrawlCapBackfill } from '@/lib/server/domains/assistant/websites-crawl-cap.backfill'
 import {
   helpCenterArticleSearchVectorBackfill,
+  helpCenterComputedTranslationSearchVectorBackfill,
   helpCenterTranslationSearchVectorBackfill,
 } from '@/lib/server/domains/help-center/help-center-search-vector.backfill'
 
 export const BATCHED_BACKFILLS: readonly BatchedBackfill[] = [
   // First: until they finish, help center search reads an older or computed
-  // vector for each row they have not reached.
+  // vector for each row they have not reached. The computed ones cost the
+  // most per search, so their walk goes first.
+  helpCenterComputedTranslationSearchVectorBackfill,
   helpCenterArticleSearchVectorBackfill,
   helpCenterTranslationSearchVectorBackfill,
   ticketFirstResponseBackfill,

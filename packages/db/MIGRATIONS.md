@@ -83,6 +83,17 @@ shrinks.
    change and returns the check of the result; the shared backfill test runs it
    and checks that `updated_at` did not move.
 
+## Known schema differences
+
+- `kb_articles.search_vector` on a database that ran an earlier build of 0326
+  (before 0361 existed) keeps a `CASE locale` generation expression and sits last
+  in the table; every other database has the English-only expression in its
+  original place. Making them alike would rewrite `kb_articles`. Search reads the
+  column only for `'en'` rows not yet backfilled, which both expressions index
+  alike (see the 0361 header). `db:check-drift` exempts the column by name, so
+  it does not report this. The migration that drops the column must use
+  `DROP COLUMN IF EXISTS`, which removes it on every database.
+
 ## The schema floor
 
 A new build migrates a workspace to its own bundled migrations before it serves
