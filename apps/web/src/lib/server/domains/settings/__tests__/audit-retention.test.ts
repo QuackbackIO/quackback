@@ -18,11 +18,12 @@ describe('resolveAuditLogRetentionDays', () => {
     expect(MIN_AUDIT_RETENTION_DAYS).toBe(30)
   })
 
-  it('is the default when nothing is stored or the key is absent', () => {
+  it('is the default when nothing is stored or the key is absent or null', () => {
     expect(resolveAuditLogRetentionDays(null)).toBe(365)
     expect(resolveAuditLogRetentionDays('')).toBe(365)
     expect(resolveAuditLogRetentionDays('null')).toBe(365)
     expect(resolveAuditLogRetentionDays(JSON.stringify({ other: 1 }))).toBe(365)
+    expect(resolveAuditLogRetentionDays(stored(null))).toBe(365)
   })
 
   it('is the stored number of days', () => {
@@ -41,7 +42,7 @@ describe('resolveAuditLogRetentionDays', () => {
   })
 
   it('keeps every row when the stored value is not a whole number of days', () => {
-    for (const value of ['90', -5, 12.5, null, {}, [], true]) {
+    for (const value of ['90', -5, 12.5, {}, [], true]) {
       expect(resolveAuditLogRetentionDays(stored(value)), JSON.stringify(value)).toBe(0)
     }
   })

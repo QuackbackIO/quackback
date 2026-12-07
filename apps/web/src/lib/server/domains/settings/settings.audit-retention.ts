@@ -3,7 +3,7 @@
  *
  * Storage: `auditLogRetentionDays` in the generic `settings.metadata` JSON bag
  * (no dedicated column, no migration). A whole number of days:
- *   - absent: {@link DEFAULT_AUDIT_RETENTION_DAYS}
+ *   - absent or null: {@link DEFAULT_AUDIT_RETENTION_DAYS}
  *   - 0: keep every row
  *   - 1 and up: that many days, never fewer than
  *     {@link MIN_AUDIT_RETENTION_DAYS}
@@ -46,9 +46,9 @@ export function resolveAuditLogRetentionDays(metadataJson: string | null): numbe
     log.warn('settings metadata unreadable; audit log rows are kept')
     return KEEP_AUDIT_LOG_FOREVER
   }
-  if (!(METADATA_KEY in bag)) return DEFAULT_AUDIT_RETENTION_DAYS
-
   const stored = (bag as Record<string, unknown>)[METADATA_KEY]
+  // A cleared value is the same as one never set.
+  if (stored === undefined || stored === null) return DEFAULT_AUDIT_RETENTION_DAYS
   if (typeof stored !== 'number' || !Number.isInteger(stored) || stored < 0) {
     log.warn(
       { stored_type: typeof stored },

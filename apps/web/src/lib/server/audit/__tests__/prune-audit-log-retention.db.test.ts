@@ -1,7 +1,7 @@
 /**
  * The audit-log retention window against the real settings row and audit_log
  * table (rolled back). The daily prune reads `auditLogRetentionDays` from the
- * workspace settings: absent means the default, 0 keeps every row, a value
+ * workspace settings: absent or null means the default, 0 keeps every row, a value
  * below the floor is raised to it, and a value that is not a whole number of
  * days keeps every row.
  */
@@ -107,7 +107,7 @@ describe.skipIf(!fixture.available)('audit-log retention window', () => {
   })
 
   it('keeps every row when the stored window is not a whole number of days', async () => {
-    for (const stored of ['"90"', '-5', '12.5', 'null', '{}']) {
+    for (const stored of ['"90"', '-5', '12.5', '{}']) {
       await settingsRow(`{"auditLogRetentionDays": ${stored}}`)
       expect(await pruneAuditLog(), stored).toBe(0)
     }
