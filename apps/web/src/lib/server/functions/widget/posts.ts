@@ -2,7 +2,9 @@
  * Widget BFF for posts. Keep this file free of static imports from server
  * modules — the client graph loads these createServerFn exports.
  */
+import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
+import type { AttachmentLinksResult } from '@/lib/shared/files/attachment-links'
 import {
   listPublicPostsSchema,
   createPublicPostSchema,
@@ -48,6 +50,17 @@ export const widgetFetchPublicPostDetailFn = createServerFn({ method: 'GET' })
     const { getOptionalWidgetAuth } = await import('../widget-auth')
     const { runFetchPublicPostDetail } = await import('../portal')
     return runFetchPublicPostDetail(await getOptionalWidgetAuth(), data)
+  })
+
+/** Links to a post's files for the widget: its cards and its viewer. Refusals are values. */
+export const widgetGetPostAttachmentLinksFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ postId: z.string() }))
+  .handler(async ({ data }): Promise<AttachmentLinksResult> => {
+    const { getOptionalWidgetAuth } = await import('../widget-auth')
+    const { policyActorFromAuth } = await import('../auth-helpers')
+    const actor = await policyActorFromAuth(await getOptionalWidgetAuth())
+    const { ownerAttachmentLinks } = await import('@/lib/server/domains/files/files.owner-route')
+    return ownerAttachmentLinks({ postId: data.postId as never }, actor)
   })
 
 export const widgetFetchBoardCapabilitiesFn = createServerFn({ method: 'GET' }).handler(

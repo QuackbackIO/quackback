@@ -4,8 +4,12 @@ import { ChatBubbleLeftIcon, Squares2X2Icon } from '@heroicons/react/24/solid'
 import { useIntl, FormattedMessage } from 'react-intl'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { PostAttachments } from '@/components/shared/files/post-attachments'
 import { PostContent } from '@/components/public/post-content'
-import { widgetFetchPublicPostDetailFn } from '@/lib/server/functions/widget/posts'
+import {
+  widgetFetchPublicPostDetailFn,
+  widgetGetPostAttachmentLinksFn,
+} from '@/lib/server/functions/widget/posts'
 import { widgetCreateCommentFn } from '@/lib/server/functions/widget/comments'
 import { getWidgetAuthHeaders, generateOneTimeToken } from '@/lib/client/widget-auth'
 import { buildPortalUrl } from './build-portal-url'
@@ -280,6 +284,15 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
             />
           </div>
         )}
+
+        <PostAttachments
+          attachments={post.attachments}
+          loadLinks={() =>
+            widgetGetPostAttachmentLinksFn({ data: { postId }, headers: getWidgetAuthHeaders() })
+          }
+          drawFromLinks
+          compact
+        />
 
         {/* Pinned comment / official response */}
         {post.pinnedComment && (

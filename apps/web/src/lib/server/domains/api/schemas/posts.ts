@@ -26,6 +26,11 @@ import {
   MergedPostSchema,
   PostSummarySchema,
 } from './posts.fields'
+import { AttachmentSchema, AttachmentRefsSchema } from './files'
+
+const AttachmentsSchema = z
+  .array(AttachmentSchema)
+  .meta({ description: 'Files attached to the post, empty if none' })
 
 // PostTag nested schema (shared between list and detail)
 const TagSchema = z.object({
@@ -71,6 +76,7 @@ const PostListItemSchema = z.object({
   canonicalPostId: CanonicalPostIdSchema,
   mergedAt: MergedAtSchema,
   isCommentsLocked: IsCommentsLockedSchema,
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
   deletedAt: NullableTimestampSchema.meta({
@@ -119,6 +125,7 @@ const PostDetailSchema = z.object({
   eta: NullableTimestampSchema.meta({
     description: 'Target ship date for time-based roadmaps, null if unset',
   }),
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
   deletedAt: NullableTimestampSchema.meta({
@@ -135,6 +142,7 @@ const PostCreateResponseSchema = z.object({
   boardId: TypeIdSchema,
   statusId: TypeIdSchema.nullable(),
   authorName: z.string().nullable(),
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 })
@@ -149,6 +157,7 @@ const PostUpdateResponseSchema = z.object({
   boardId: TypeIdSchema,
   statusId: TypeIdSchema.nullable(),
   ownerPrincipalId: TypeIdSchema.nullable(),
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 })
@@ -171,6 +180,9 @@ const CreatePostSchema = z
     }),
     statusId: TypeIdSchema.optional().meta({ description: 'Initial status ID' }),
     tagIds: z.array(TypeIdSchema).optional().meta({ description: 'PostTag IDs to assign' }),
+    attachments: AttachmentRefsSchema.optional().meta({
+      description: 'Files to attach, uploaded with POST /files. At most 10',
+    }),
   })
   .meta({ description: 'Create post request body' })
 
@@ -186,6 +198,10 @@ const UpdatePostSchema = z
     tagIds: z.array(TypeIdSchema).optional(),
     ownerPrincipalId: z.string().nullable().optional().meta({
       description: 'Principal ID of the team member to assign (set to null to unassign)',
+    }),
+    attachments: AttachmentRefsSchema.optional().meta({
+      description:
+        'The whole set of files the post carries. Omit it to leave them unchanged; send [] to remove them all. A file the post already carries stays; a new one must come from POST /files. Needs post.edit. At most 10',
     }),
     comment: z.string().min(1).max(5000).optional().meta({
       description:

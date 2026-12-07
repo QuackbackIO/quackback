@@ -29,6 +29,8 @@ import { SimilarPostsSection } from './similar-posts-section'
 import { PostActionsMenu } from './post-actions-menu'
 import type { PostId } from '@quackback/ids'
 import { InlineModerationActions } from '@/components/shared/inline-moderation-actions'
+import { PostAttachments } from '@/components/shared/files/post-attachments'
+import { getPostAttachmentLinksFn } from '@/lib/server/functions/post-attachments'
 
 export function PostContentSectionSkeleton(): React.ReactElement {
   return (
@@ -314,6 +316,12 @@ export function PostContentSection({
           className="written prose prose-sm prose-neutral dark:prose-invert max-w-none text-foreground"
         />
       </div>
+
+      <PostAttachments
+        attachments={post.attachments}
+        loadLinks={() => getPostAttachmentLinksFn({ data: { postId: post.id } })}
+        className="mt-4"
+      />
 
       <SimilarPostsSection postTitle={post.title} currentPostId={post.id as PostId} />
     </div>

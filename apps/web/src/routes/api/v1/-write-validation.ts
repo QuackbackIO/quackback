@@ -45,6 +45,17 @@ export const attachmentSchema = z
 export const attachmentsSchema = z.array(attachmentSchema).optional()
 
 /**
+ * The files a post or a comment carries: stored files by id, nothing else
+ * (`POST /files` first). The whole set on an update: omitted leaves the files
+ * alone, `[]` clears them. The service checks the count and each file.
+ */
+export const writeAttachmentsSchema = z.array(
+  z.object({
+    fileId: z.string().regex(/^file_/, 'fileId must be a file ID (starts with "file_")'),
+  })
+)
+
+/**
  * Cast a parsed wire attachment list to the domain shape. `name`/`contentType`
  * are optional on the wire but the service's `validateAttachments` fills/normalizes
  * them, so the cast mirrors `functions/tickets.ts`'s own handoff.

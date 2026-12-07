@@ -78,6 +78,8 @@ import {
   getInitialContentJson,
 } from '@/components/admin/feedback/detail/post-utils'
 import { toastError } from '@/lib/client/error-notice'
+import { PostAttachments } from '@/components/shared/files/post-attachments'
+import { getPostAttachmentLinksFn } from '@/lib/server/functions/post-attachments'
 
 interface PostModalContentProps {
   postId: PostId
@@ -577,6 +579,12 @@ export const PostModalContent = memo(function PostModalContent({
                 }}
                 onImageUpload={uploadMedia}
                 onVideoUpload={uploadMedia}
+              />
+
+              <PostAttachments
+                attachments={post.attachments}
+                loadLinks={() => getPostAttachmentLinksFn({ data: { postId } })}
+                className="mt-4"
               />
 
               {/* AI section — summary + similar posts */}
