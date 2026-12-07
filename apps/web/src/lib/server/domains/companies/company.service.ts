@@ -47,6 +47,7 @@ import type {
   CreateCompanyInput,
   UpdateCompanyInput,
   QualifyCompanyInput,
+  UpsertCompanyByExternalIdInput,
 } from './company.types'
 
 const log = logger.child({ component: 'companies' })
@@ -140,6 +141,62 @@ export async function updateCompany(id: CompanyId, input: UpdateCompanyInput): P
     if (err instanceof NotFoundError) throw err
     translateUniqueError(err)
   }
+}
+
+/**
+ * Create the company with this external ID, or bring it up to date. `changed`
+ * is false when the stored record already says all of it, so a caller on a hot
+ * path writes nothing.
+ */
+export async function upsertCompanyByExternalId(
+  input: UpsertCompanyByExternalIdInput
+): Promise<{ company: Company; changed: boolean }> {
+  const { externalId, name, plan, attributes = {}, attributeRemovals = [] } = input
+  const findExisting = () =>
+    db.query.companies.findFirst({ where: eq(companies.externalId, externalId) })
+
+  let existing = await findExisting()
+  if (!existing) {
+    try {
+      const company = await createCompany({
+        externalId,
+        name,
+        plan,
+        customAttributes: attributes,
+      })
+      return { company, changed: true }
+    } catch (err) {
+      // Someone else created it between the lookup and the insert.
+      existing = await findExisting()
+      if (!existing) throw err
+    }
+  }
+
+  const updates: Record<string, unknown> = {}
+  if (name !== existing.name) updates.name = name
+  if (plan !== undefined && nullableTrim(plan) !== existing.plan) updates.plan = nullableTrim(plan)
+  const stored = existing.customAttributes
+  const attributesChanged =
+    Object.entries(attributes).some(([key, value]) => stored[key] !== value) ||
+    attributeRemovals.some((key) => key in stored)
+  if (attributesChanged) {
+    // Merged in SQL so a concurrent writer's other keys are not overwritten.
+    let merged = sql`(${companies.customAttributes} || ${JSON.stringify(attributes)}::jsonb)`
+    for (const key of attributeRemovals) merged = sql`(${merged} - ${key}::text)`
+    updates.customAttributes = merged
+  }
+  if (Object.keys(updates).length === 0) return { company: existing, changed: false }
+
+  log.info({ company_id: existing.id }, 'update company by external id')
+  const [row] = await db
+    .update(companies)
+    .set(updates)
+    .where(eq(companies.id, existing.id))
+    .returning()
+  if (!row) {
+    throw new NotFoundError('COMPANY_NOT_FOUND', `Company with ID ${existing.id} not found`)
+  }
+  return { company: row, changed: true }
 }
 
 export async function deleteCompany(id: CompanyId): Promise<void> {

@@ -24,6 +24,7 @@ import { absolutizeOffHostAssetUrl } from '@/lib/server/storage/asset-url'
 import { getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { resolveAndMergeAnonymousToken } from '@/lib/server/auth/identify-merge'
 import { verifyHS256JWT } from '@/lib/server/widget/identity-token'
+import { applyCompanyClaim, isCompanyClaim } from '@/lib/server/widget/company-claim'
 import { getClientIp } from '@/lib/server/domains/api/rate-limit'
 import { checkWidgetIdentifyRateLimit } from '@/lib/server/auth/widget-rate-limit'
 import {
@@ -81,9 +82,9 @@ export const RESERVED_JWT_CLAIMS = new Set([
 export function extractCustomClaims(payload: Record<string, unknown>): Record<string, unknown> {
   const custom: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(payload)) {
-    if (!RESERVED_JWT_CLAIMS.has(key)) {
-      custom[key] = value
-    }
+    if (RESERVED_JWT_CLAIMS.has(key)) continue
+    if (key === 'company' && isCompanyClaim(value)) continue
+    custom[key] = value
   }
   return custom
 }
@@ -517,6 +518,12 @@ export const Route = createFileRoute('/api/widget/identify')({
         // fill-if-empty repoint step) is caught too.
         if (await isBlocked(principalId)) {
           return jsonError('BLOCKED', 'This account is blocked.', 403)
+        }
+
+        // After the block check, so a blocked person creates nothing. Like the
+        // other host-app profile fields, never applied to a teammate.
+        if (!isTeamMember(principalRecord.role)) {
+          await applyCompanyClaim(principalId, claims.company)
         }
 
         // Find/create session and fetch voted posts in parallel

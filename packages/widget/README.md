@@ -210,6 +210,28 @@ Quackback.identify({ ssoToken: 'eyJ...' }) // signed by your server
 
 The server only accepts a signed `ssoToken`. An unsigned `{ id, email, name }` identity is rejected with `VALIDATION_ERROR`, so nobody can pose as another user. See the [Identify users guide](https://feedback.quackback.io/hc/en/articles/55-identify-users) for the JWT claims and server examples.
 
+### Linking the user to a company
+
+Add a `company` object to the token to put the user in a company:
+
+```json
+{
+  "sub": "user_42",
+  "email": "anna@example.com",
+  "company": {
+    "id": "acct_7",
+    "name": "Example Ltd",
+    "plan": "Scale",
+    "attributes": { "seats": 25 }
+  }
+}
+```
+
+- `id` (text, up to 255 characters) is your own id for the company, stored as its external ID. `name` (up to 200 characters) is required too. The company is created the first time its id is seen.
+- On every identify, `name` and `plan` (up to 100 characters) overwrite what is stored. Leave `plan` out to keep it, or send `null` to clear it.
+- `attributes` are stored when a company attribute with that key is defined in your workspace. Others are ignored, and `null` removes one.
+- A token without `company` leaves the user's company as it is. An invalid `company` object is ignored and the user is still identified. Team members are not linked.
+
 ### Signing out and switching users
 
 When your user signs out, call `logout()`. It closes the panel, clears the user straight away and ends their widget session. The widget stays on the page for anonymous visitors.

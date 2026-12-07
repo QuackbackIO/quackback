@@ -1,6 +1,7 @@
 export {
   createCompany,
   updateCompany,
+  upsertCompanyByExternalId,
   deleteCompany,
   getCompany,
   getCompanyWithMemberCount,
@@ -26,4 +27,5 @@ export type {
   CreateCompanyInput,
   UpdateCompanyInput,
   QualifyCompanyInput,
+  UpsertCompanyByExternalIdInput,
 } from './company.types'
