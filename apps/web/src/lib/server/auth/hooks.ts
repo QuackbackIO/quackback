@@ -526,7 +526,11 @@ async function magicLinkTokenEmail(
   try {
     const email = (JSON.parse(row.value) as { email?: unknown } | null)?.email
     if (typeof email !== 'string' || !email) return null
-    const expiresAt = row.expiresAt instanceof Date ? row.expiresAt.getTime() : Number.NaN
+    // A row read back from a cache carries its expiry as a string.
+    const expiresAt =
+      row.expiresAt instanceof Date || typeof row.expiresAt === 'string'
+        ? new Date(row.expiresAt).getTime()
+        : Number.NaN
     return { email: email.trim().toLowerCase(), live: expiresAt > Date.now() }
   } catch {
     return null
@@ -624,11 +628,14 @@ async function openInvitedAccount(
   })
   if (!invited) return
   try {
-    await createUser(
+    // Resolves to nothing when the creation checks refuse the account.
+    const created = await createUser(
       { email, emailVerified: false, name: invited.name?.trim() ?? '' },
       { method: 'magic-link' }
     )
-    log.info({ invitation_id: invited.id }, 'opened account for invited teammate ahead of sso')
+    if (created) {
+      log.info({ invitation_id: invited.id }, 'opened account for invited teammate ahead of sso')
+    }
   } catch (error) {
     log.warn({ err: error, invitation_id: invited.id }, 'could not open invited account')
   }
