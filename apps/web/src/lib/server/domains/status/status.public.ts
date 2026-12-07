@@ -33,6 +33,7 @@ import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import type { StatusSettings } from '@/lib/shared/status-settings'
 import { deriveTopLevelStatus } from './status.calc'
 import { readUptimeSeries } from './status.uptime'
+import { readPublicUptimeSeries } from './status.uptime-cache'
 import { publicNameOf } from './status.monitor-draft'
 import { PROBED_CHECK_TYPES } from './prober/prober-assignments'
 import {
@@ -303,12 +304,9 @@ export async function getUptimeSeries(
   )
   if (visibleComponents.length === 0) return []
 
-  return readUptimeSeries(
-    visibleComponents,
-    windowDays,
-    new Date(),
-    options.admin ? 'team' : 'public'
-  )
+  return options.admin
+    ? readUptimeSeries(visibleComponents, windowDays, new Date(), 'team')
+    : readPublicUptimeSeries(visibleComponents, windowDays)
 }
 
 export async function listIncidentHistory(

@@ -145,6 +145,35 @@ describe('<MaintenanceListView>', () => {
   })
 })
 
+describe('<MaintenanceListView> past row', () => {
+  it('formats Last ran in the timezone of the window that ran last', () => {
+    // 23:30 UTC on Sat 28 Nov is already Sun 29 Nov in Auckland.
+    queryData.set(JSON.stringify(['mw']), {
+      windows: [
+        windowView({
+          id: 'status_window_4',
+          state: 'past',
+          timezone: 'UTC',
+          occurrenceStartAt: null,
+          occurrenceEndAt: null,
+          lastEndedAt: new Date('2026-11-20T10:00:00Z'),
+        }),
+        windowView({
+          id: 'status_window_5',
+          state: 'past',
+          timezone: 'Pacific/Auckland',
+          occurrenceStartAt: null,
+          occurrenceEndAt: null,
+          lastEndedAt: new Date('2026-11-28T23:30:00Z'),
+        }),
+      ],
+      unowned: [],
+    })
+    renderIntl(<MaintenanceListView />)
+    expect(screen.getByText('Last ran Sun, Nov 29')).toBeTruthy()
+  })
+})
+
 describe('<MaintenanceWindowPage>', () => {
   it('spells out the next occurrence and previews what visitors read', () => {
     queryData.set(JSON.stringify(['mw', 'status_window_1']), windowView())

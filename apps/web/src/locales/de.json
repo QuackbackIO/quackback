@@ -9807,6 +9807,7 @@
   "admin.integrationProviders.clickup.selectList": "Liste auswählen",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Wähle zuerst einen Space",
   "admin.integrationProviders.clickup.destination": "Neue Feedback-Aufgaben werden in dieser Liste erstellt.",
+  "admin.integrationProviders.clickup.finishSetup": "Schalte die Statussynchronisierung aus und wieder ein, um die Einrichtung abzuschließen.",
   "admin.integrationProviders.freshdesk.saveFailed": "Zugangsdaten konnten nicht gespeichert werden",
   "admin.integrationProviders.freshdesk.saved": "Zugangsdaten gespeichert und geprüft!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk-Subdomain",

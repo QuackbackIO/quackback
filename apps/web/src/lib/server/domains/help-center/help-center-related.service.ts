@@ -29,6 +29,7 @@ import {
   orUnspacedHit,
   withUnspacedScore,
 } from './help-center-unspaced-match'
+import { searchVectorMatches, searchVectorOf } from './help-center-search-vector'
 
 /**
  * Cosine-similarity floor for related-article candidates. Mirrors the
@@ -129,13 +130,13 @@ export async function getRelatedArticles(
     const tsQuery = orTermsTsQueryForArticles(source.title)
     const unspaced = articleUnspacedScore(source.title, KEYWORD_RANK_FLOOR)
     scoreExpr = withUnspacedScore(
-      sql`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`,
+      sql`ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery})`,
       unspaced
     ).as('related_score')
     matchCondition = sql`(
       (
-        ${helpCenterArticles.searchVector} @@ ${tsQuery}
-        AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
+        ${searchVectorMatches(helpCenterArticles, tsQuery)}
+        AND ts_rank(${searchVectorOf(helpCenterArticles)}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
       )${orUnspacedHit(unspaced, KEYWORD_RANK_FLOOR)}
     )`
   }

@@ -72,6 +72,12 @@ vi.mock('../web-sources-retrieval', () => ({
   },
 }))
 
+// The help center's main language: citation links must open in it.
+const helpCenter = vi.hoisted(() => ({ main: 'de' }))
+vi.mock('@/lib/server/domains/settings/settings.service', () => ({
+  getHelpCenterMainLanguage: async () => helpCenter.main,
+}))
+
 // The member-scoped workspace conversation source; records what it was built with.
 const mockWorkspaceConversationSource = vi.fn()
 vi.mock('../workspace-retrieval', () => ({
@@ -202,9 +208,20 @@ describe('kbKnowledgeSource', () => {
         type: 'article',
         id: 'article_1',
         title: 'Title article_1',
-        url: '/hc/en/articles/1-slug-article_1',
+        url: '/hc/de/articles/1-slug-article_1',
       },
     })
+  })
+
+  it('links each article to the help center in its current main language', async () => {
+    mockRetrieveKbArticles.mockResolvedValue([makeKbArticle('article_1')])
+    helpCenter.main = 'fr'
+    try {
+      const [item] = await kbKnowledgeSource.retrieve('q', 'public', { topK: 5 })
+      expect(item.citation.url).toBe('/hc/fr/articles/1-slug-article_1')
+    } finally {
+      helpCenter.main = 'de'
+    }
   })
 
   it('maps the team ceiling to the team HelpCenterAudience', async () => {
