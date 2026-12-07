@@ -9,6 +9,7 @@
  * viewer who may add and verify a domain, so a page with every address
  * sending reads nothing more.
  */
+import { FormattedMessage } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
@@ -82,7 +83,12 @@ export function useVerifyDomainLinks(
 export function VerifyDomainLink({ target }: { target: VerifyDomainTarget }) {
   return (
     <Button size="sm" variant="ghost" asChild>
-      <Link {...target}>Verify domain</Link>
+      <Link {...target}>
+        <FormattedMessage
+          id="admin.settings.domains.sending.verifyDomainLink.verifyDomain"
+          defaultMessage="Verify domain"
+        />
+      </Link>
     </Button>
   )
 }

@@ -168,7 +168,6 @@ export function chunkKnowledgeText(text: string): KnowledgeChunk[] {
       emit()
       current = overlapOf(current)
       carried = current.length
-      length = renderedLength(current)
     }
     current.push(piece)
     length = renderedLength(current)

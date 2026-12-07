@@ -43,7 +43,13 @@ export function UpdateBearerDialog({
       {
         onSuccess: () => {
           refresh.mutate(connectorId, {
-            onError: () => toast.error('Could not refresh tools'),
+            onError: () =>
+              toast.error(
+                intl.formatMessage({
+                  id: 'admin.automation.updateBearer.couldNotRefreshTools',
+                  defaultMessage: 'Could not refresh tools',
+                })
+              ),
           })
           toast.success(
             intl.formatMessage({
@@ -53,7 +59,13 @@ export function UpdateBearerDialog({
           )
           close()
         },
-        onError: () => toast.error('Could not update the token'),
+        onError: () =>
+          toast.error(
+            intl.formatMessage({
+              id: 'admin.automation.updateBearer.couldNotUpdateToken',
+              defaultMessage: 'Could not update the token',
+            })
+          ),
       }
     )
   }

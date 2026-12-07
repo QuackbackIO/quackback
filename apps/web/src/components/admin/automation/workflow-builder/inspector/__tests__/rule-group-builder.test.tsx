@@ -12,7 +12,8 @@
  */
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { WorkflowEntitiesProvider } from '../../entities'
 import { RuleGroupBuilder } from '../rule-group-builder'
@@ -21,7 +22,7 @@ import type { GraphCondition } from '../../../workflow-graph'
 vi.mock('@/lib/client/hooks/use-team-members', () => ({
   useAdminTeamMembers: () => ({ data: [] }),
 }))
-vi.mock('@/components/admin/conversation/inbox-nav-sidebar', () => ({
+vi.mock('@/lib/client/queries/inbox-teams', () => ({
   useInboxTeams: () => ({ data: [] }),
 }))
 vi.mock('@/lib/server/functions/conversation-tags', () => ({
@@ -108,7 +109,7 @@ function StatefulBuilder({
 
 function renderBuilder(condition: GraphCondition = {}, advancedFallback?: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={queryClient}>
       <WorkflowEntitiesProvider>
         <StatefulBuilder initial={condition} advancedFallback={advancedFallback} />
@@ -192,7 +193,7 @@ describe('RuleGroupBuilder — OR of groups', () => {
       )
     }
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(
+    renderInEnglish(
       <QueryClientProvider client={queryClient}>
         <WorkflowEntitiesProvider>
           <Harness />
@@ -256,7 +257,7 @@ describe('RuleGroupBuilder — OR of groups', () => {
       )
     }
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(
+    renderInEnglish(
       <QueryClientProvider client={queryClient}>
         <WorkflowEntitiesProvider>
           <Harness />

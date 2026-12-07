@@ -1,3 +1,5 @@
+import { FormattedMessage, useIntl } from 'react-intl'
+import { M } from './status-templates-view-messages'
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { PencilSquareIcon, TrashIcon } from '@heroicons/react/24/solid'
@@ -30,7 +32,6 @@ import { AdminListHeader } from '@/components/admin/admin-list-header'
 import {
   statusComponentQueries,
   statusTemplateQueries,
-  type StatusComponentsAdmin,
   type StatusIncidentTemplate,
 } from '@/lib/client/queries/status'
 import {
@@ -38,20 +39,17 @@ import {
   useDeleteStatusIncidentTemplate,
   useUpdateStatusIncidentTemplate,
 } from '@/lib/client/mutations/status'
-import { IMPACT_LABELS, type StatusIncidentImpact } from './status-admin-colors'
+import { impactLabel, type StatusIncidentImpact } from './status-admin-colors'
 import { useStatusAccess } from './status-access'
+import {
+  EMPTY_TEMPLATE,
+  flattenComponents,
+  type TemplateFormValues,
+} from './status-template-values'
 import { toastError } from '@/lib/client/error-notice'
 
-function flattenComponents(data: StatusComponentsAdmin | undefined) {
-  if (!data) return []
-  const flat: Array<{ id: string; name: string }> = []
-  for (const group of data.groups)
-    for (const c of group.components) flat.push({ id: c.id, name: c.name })
-  for (const c of data.ungrouped) flat.push({ id: c.id, name: c.name })
-  return flat
-}
-
 export function StatusTemplatesView() {
+  const intl = useIntl()
   const { data: templates, isLoading } = useQuery(statusTemplateQueries.list())
   // Publishers read templates (the composers insert them); only
   // status_page.manage adds, edits or deletes them.
@@ -71,7 +69,7 @@ export function StatusTemplatesView() {
     try {
       await deleteMutation.mutateAsync(deleteTarget.id)
     } catch (error) {
-      toastError(error, 'Failed to delete template')
+      toastError(error, intl.formatMessage(M.failedToDeleteTemplate))
     } finally {
       setDeleteTarget(null)
     }
@@ -82,9 +80,13 @@ export function StatusTemplatesView() {
       <AdminListHeader
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Search templates…"
+        searchPlaceholder={intl.formatMessage(M.searchPlaceholder)}
         action={
-          canManage ? <NewButton noun="template" onClick={() => setCreating(true)} /> : undefined
+          canManage ? (
+            <NewButton noun="template" onClick={() => setCreating(true)}>
+              <FormattedMessage {...M.newTemplateButton} />
+            </NewButton>
+          ) : undefined
         }
       />
 
@@ -108,11 +110,13 @@ export function StatusTemplatesView() {
         <div className="p-3">
           <EmptyState
             icon={DocumentDuplicateIcon}
-            title="No templates yet"
-            description="Templates prefill an incident's title, body, impact, and affected components."
+            title={intl.formatMessage(M.noTemplatesYet)}
+            description={intl.formatMessage(M.templatesPrefillAnIncidents)}
             action={
               canManage ? (
-                <NewButton noun="template" onClick={() => setCreating(true)} />
+                <NewButton noun="template" onClick={() => setCreating(true)}>
+                  <FormattedMessage {...M.newTemplateButton} />
+                </NewButton>
               ) : undefined
             }
             className="h-48"
@@ -124,16 +128,24 @@ export function StatusTemplatesView() {
             {visibleTemplates.map((t) => (
               <div key={t.id} className="group flex items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium">{t.name}</div>
-                  <div className="text-xs text-muted-foreground truncate">{t.title}</div>
+                  <div className="text-sm font-medium">
+                    <span dir="auto">{t.name}</span>
+                  </div>
+                  <div className="text-xs text-muted-foreground truncate">
+                    <span dir="auto">{t.title}</span>
+                  </div>
                 </div>
-                <span className="text-xs text-muted-foreground">{IMPACT_LABELS[t.impact]}</span>
+                <span className="text-xs text-muted-foreground">{impactLabel(intl, t.impact)}</span>
                 {t.usageCount > 0 ? (
                   <Badge variant="outline" size="sm">
-                    {t.usageCount === 1 ? 'Used once' : `Used ${t.usageCount} times`}
+                    {t.usageCount === 1
+                      ? intl.formatMessage(M.usedOnce)
+                      : intl.formatMessage(M.usedTimes, { count: t.usageCount })}
                   </Badge>
                 ) : (
-                  <span className="text-xs text-muted-foreground">Unused</span>
+                  <span className="text-xs text-muted-foreground">
+                    <FormattedMessage {...M.unused} />
+                  </span>
                 )}
                 {canManage && (
                   <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
@@ -159,8 +171,7 @@ export function StatusTemplatesView() {
             ))}
           </div>
           <p className="text-xs text-muted-foreground px-1">
-            Templates pre-fill the incident report and can be inserted into any update from the
-            composer.
+            <FormattedMessage {...M.templatesPreFillThe} />
           </p>
         </div>
       )}
@@ -179,9 +190,11 @@ export function StatusTemplatesView() {
           <ConfirmDialog
             open={!!deleteTarget}
             onOpenChange={(o) => !o && setDeleteTarget(null)}
-            title="Delete template?"
-            description={`Are you sure you want to delete "${deleteTarget?.name}"? This cannot be undone.`}
-            confirmLabel="Delete"
+            title={intl.formatMessage(M.deleteTemplate)}
+            description={intl.formatMessage(M.deleteConfirm, {
+              name: deleteTarget?.name ?? '',
+            })}
+            confirmLabel={intl.formatMessage(M.delete)}
             variant="destructive"
             isPending={deleteMutation.isPending}
             onConfirm={confirmDelete}
@@ -190,22 +203,6 @@ export function StatusTemplatesView() {
       )}
     </div>
   )
-}
-
-interface TemplateFormValues {
-  name: string
-  title: string
-  body: string
-  impact: StatusIncidentImpact
-  componentIds: string[]
-}
-
-const EMPTY_TEMPLATE: TemplateFormValues = {
-  name: '',
-  title: '',
-  body: '',
-  impact: 'minor',
-  componentIds: [],
 }
 
 function TemplateFormDialog({
@@ -219,6 +216,7 @@ function TemplateFormDialog({
   mode: 'create' | 'edit'
   template?: StatusIncidentTemplate | null
 }) {
+  const intl = useIntl()
   const [values, setValues] = useState<TemplateFormValues>(EMPTY_TEMPLATE)
   const { data: componentsData } = useQuery(statusComponentQueries.list())
   const components = useMemo(() => flattenComponents(componentsData), [componentsData])
@@ -274,7 +272,7 @@ function TemplateFormDialog({
       }
       onOpenChange(false)
     } catch (error) {
-      toastError(error, 'Failed to save template')
+      toastError(error, intl.formatMessage(M.failedToSaveTemplate))
     }
   }
 
@@ -282,33 +280,46 @@ function TemplateFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{mode === 'edit' ? 'Edit template' : 'New template'}</DialogTitle>
+          <DialogTitle>
+            {mode === 'edit'
+              ? intl.formatMessage(M.editTemplate)
+              : intl.formatMessage(M.newTemplate)}
+          </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="template-name">Template name</Label>
+            <Label htmlFor="template-name">
+              <FormattedMessage {...M.templateName} />
+            </Label>
             <Input
               id="template-name"
+              dir="auto"
               value={values.name}
               onChange={(e) => setValues((v) => ({ ...v, name: e.target.value }))}
-              placeholder="e.g., API degradation"
+              placeholder={intl.formatMessage(M.eGApiDegradation)}
               required
               autoFocus
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="template-title">Incident title</Label>
+            <Label htmlFor="template-title">
+              <FormattedMessage {...M.incidentTitle} />
+            </Label>
             <Input
               id="template-title"
+              dir="auto"
               value={values.title}
               onChange={(e) => setValues((v) => ({ ...v, title: e.target.value }))}
               required
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="template-body">Body</Label>
+            <Label htmlFor="template-body">
+              <FormattedMessage {...M.body} />
+            </Label>
             <Textarea
               id="template-body"
+              dir="auto"
               value={values.body}
               onChange={(e) => setValues((v) => ({ ...v, body: e.target.value }))}
               className="min-h-24"
@@ -316,7 +327,9 @@ function TemplateFormDialog({
             />
           </div>
           <div className="space-y-2">
-            <Label>Impact</Label>
+            <Label>
+              <FormattedMessage {...M.impact} />
+            </Label>
             <Select
               value={values.impact}
               onValueChange={(v) =>
@@ -327,14 +340,16 @@ function TemplateFormDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="minor">{IMPACT_LABELS.minor}</SelectItem>
-                <SelectItem value="major">{IMPACT_LABELS.major}</SelectItem>
-                <SelectItem value="critical">{IMPACT_LABELS.critical}</SelectItem>
+                <SelectItem value="minor">{impactLabel(intl, 'minor')}</SelectItem>
+                <SelectItem value="major">{impactLabel(intl, 'major')}</SelectItem>
+                <SelectItem value="critical">{impactLabel(intl, 'critical')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-2">
-            <Label>Default affected components</Label>
+            <Label>
+              <FormattedMessage {...M.defaultAffectedComponents} />
+            </Label>
             <div className="max-h-40 overflow-y-auto rounded-lg border border-border/50">
               {components.map((c) => (
                 <label
@@ -346,14 +361,16 @@ function TemplateFormDialog({
                     onCheckedChange={() => toggleComponent(c.id)}
                     data-in-label
                   />
-                  <span className="text-sm">{c.name}</span>
+                  <span className="text-sm">
+                    <span dir="auto">{c.name}</span>
+                  </span>
                 </label>
               ))}
             </div>
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+              <FormattedMessage {...M.cancel} />
             </Button>
             <Button
               type="submit"
@@ -361,7 +378,11 @@ function TemplateFormDialog({
                 !values.name.trim() || !values.title.trim() || !values.body.trim() || isPending
               }
             >
-              {isPending ? 'Saving…' : mode === 'edit' ? 'Save changes' : 'Create template'}
+              {isPending
+                ? intl.formatMessage(M.saving)
+                : mode === 'edit'
+                  ? intl.formatMessage(M.saveChanges)
+                  : intl.formatMessage(M.createTemplate)}
             </Button>
           </DialogFooter>
         </form>

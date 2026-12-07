@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { z } from 'zod'
@@ -15,6 +16,7 @@ import { warmQuery } from '@/lib/client/queries/warm-query'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { isProductEnabled } from '@/lib/shared/types/settings'
 import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas, plainList } from '@/lib/shared/i18n'
 
 const searchSchema = z.object({
   board: z.string().optional(),
@@ -45,12 +47,13 @@ export const Route = createFileRoute('/admin/settings/boards/')({
       // The Email card's "Sent from" line, so it renders from the document.
       warmQuery(context.queryClient, surfaceSenderQuery('feedback')),
     ])
-    return {}
+    return seedAdminAreas(context.personLocale, 'adminChannelSettings', 'adminCreateBoard')
   },
   component: BoardsSettingsPage,
 })
 
 function BoardsSettingsPage() {
+  const intl = useIntl()
   const { data: boards } = useSuspenseQuery(adminQueries.boardsWithCounts())
   const planFrozen = boards.some((board) => board.planReadOnly !== undefined)
   const openBoards = boards.filter((board) => !board.readOnly && board.planReadOnly === undefined)
@@ -62,10 +65,29 @@ function BoardsSettingsPage() {
       disabled
       title={
         atCap.planName
-          ? `The ${atCap.planName} plan allows ${atCap.cap} boards.`
-          : `Your workspace allows ${atCap.cap} boards.`
+          ? intl.formatMessage(
+              {
+                id: 'admin.settings.channels.boardsPage.atCapPlan',
+                defaultMessage:
+                  'The {plan} plan allows {cap, plural, one {# board} other {# boards}}.',
+              },
+              { plan: atCap.planName, cap: atCap.cap }
+            )
+          : intl.formatMessage(
+              {
+                id: 'admin.settings.channels.boardsPage.atCap',
+                defaultMessage:
+                  'Your workspace allows {cap, plural, one {# board} other {# boards}}.',
+              },
+              { cap: atCap.cap }
+            )
       }
-    />
+    >
+      <FormattedMessage
+        id="admin.settings.channels.boardsPage.newBoard"
+        defaultMessage="New board"
+      />
+    </NewButton>
   ) : (
     <CreateBoardDialog />
   )
@@ -77,8 +99,14 @@ function BoardsSettingsPage() {
           <EmptyState
             size="compact"
             icon={ChatBubbleLeftIcon}
-            title="No boards yet"
-            description="Create a board to start collecting feedback."
+            title={intl.formatMessage({
+              id: 'admin.settings.channels.boardsPage.emptyTitle',
+              defaultMessage: 'No boards yet',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.channels.boardsPage.emptyDescription',
+              defaultMessage: 'Create a board to start collecting feedback.',
+            })}
             action={newBoard}
           />
         ) : (
@@ -87,19 +115,34 @@ function BoardsSettingsPage() {
       </SettingsCard>
       {planFrozen && boards.length > 0 && (
         <p className="text-sm text-muted-foreground">
-          Read-only boards keep their posts visible. Nobody can post, vote or comment on them. You
-          can still change statuses, merge, export, or move posts into{' '}
-          {openBoards.length > 0
-            ? openBoards.map((board) => board.name).join(', ')
-            : 'an open board'}
-          . To open another board instead,{' '}
-          <a
-            href="/admin/settings/billing/limits"
-            className="font-medium text-foreground hover:underline"
-          >
-            change the open board
-          </a>
-          .
+          <FormattedMessage
+            id="admin.settings.channels.boardsPage.readOnlyNote"
+            defaultMessage="Read-only boards keep their posts visible. Nobody can post, vote or comment on them. You can still change statuses, merge, export, or move posts into {boards}. To open another board instead, <link>change the open board</link>."
+            values={{
+              boards:
+                openBoards.length > 0 ? (
+                  <span dir="auto">
+                    {plainList(
+                      intl,
+                      openBoards.map((board) => board.name)
+                    )}
+                  </span>
+                ) : (
+                  intl.formatMessage({
+                    id: 'admin.settings.channels.boardsPage.anOpenBoard',
+                    defaultMessage: 'an open board',
+                  })
+                ),
+              link: (chunks) => (
+                <a
+                  href="/admin/settings/billing/limits"
+                  className="font-medium text-foreground hover:underline"
+                >
+                  {chunks}
+                </a>
+              ),
+            }}
+          />
         </p>
       )}
       <FeedbackEmailCard />

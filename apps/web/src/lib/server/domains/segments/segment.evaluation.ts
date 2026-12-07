@@ -1,10 +1,11 @@
 import { db, eq, and, inArray, isNull, sql, segments, userSegments } from '@/lib/server/db'
 import type { SegmentId, PrincipalId } from '@quackback/ids'
-import { fromUuid } from '@quackback/ids'
+import { fromUuid, toUuid } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import type { EvaluationFailure, EvaluationResult } from './segment.types'
 import type { SegmentRules, SegmentCondition } from '@/lib/server/db'
 import { getSegment } from './segment.service'
+import { segmentSyncLockKey } from './segment-sync-lock'
 import { forgetRequestSegmentIds } from '@/lib/server/auth/request-session'
 import { logger } from '@/lib/server/logger'
 
@@ -370,11 +371,13 @@ function buildConditionSql(condition: SegmentCondition): ReturnType<typeof sql> 
 
 /**
  * Evaluate a dynamic segment's rules and return the set of matching principal IDs.
- * Translates rules to SQL — does not load users into memory.
+ * Translates rules to SQL and does not load users into memory. `onlyPrincipalId`
+ * narrows the same query to one person, so the audience guards stay the same.
  */
-async function resolveMatchingPrincipals(
+export async function resolveMatchingPrincipals(
   rules: SegmentRules,
-  executor: import('@/lib/server/db').Transaction
+  executor: import('@/lib/server/db').Transaction,
+  onlyPrincipalId?: PrincipalId
 ): Promise<string[]> {
   const conditionSqls = rules.conditions
     .map(buildConditionSql)
@@ -400,6 +403,7 @@ async function resolveMatchingPrincipals(
       AND p.type = 'user'
       AND p.user_id IS NOT NULL
       AND p.test_owner_principal_id IS NULL
+      ${onlyPrincipalId ? sql`AND p.id = ${toUuid(onlyPrincipalId)}` : sql``}
       AND (${combinedWhere})
   `)
 
@@ -418,11 +422,10 @@ async function resolveMatchingPrincipals(
  */
 export async function evaluateDynamicSegment(segmentId: SegmentId): Promise<EvaluationResult> {
   const result = await db.transaction(async (tx) => {
-    // The segment row lock also fences rule/name edits while memberships and
-    // outbound intents commit. Every producer of dynamic changes uses this lock.
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtextextended(${`segment-sync:${segmentId}`}, 0))`
-    )
+    // Exclusive: no run for one person is mid-flight while the whole membership
+    // is read and rewritten. The segment row lock also fences rule/name edits
+    // while memberships and outbound intents commit.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${segmentSyncLockKey(segmentId)})`)
     await tx.execute(sql`SELECT id FROM segments WHERE ${eq(segments.id, segmentId)} FOR SHARE`)
     const segment = await getSegment(segmentId, tx)
     if (!segment) throw new NotFoundError('SEGMENT_NOT_FOUND', `Segment ${segmentId} not found`)

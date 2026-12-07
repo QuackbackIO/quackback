@@ -302,9 +302,9 @@ describe('scanMcpTools — tool authorization extraction', () => {
 })
 
 describe('scanAllMcpTools — live tool modules', () => {
-  it('finds all 73 tools across the tool modules, each with at least one scope', () => {
+  it('finds all 75 tools across the tool modules, each with at least one scope', () => {
     const tools = scanAllMcpTools(SRC_ROOT)
-    expect(tools).toHaveLength(73)
+    expect(tools).toHaveLength(75)
     expect(tools.filter((t) => t.scopes.length === 0)).toEqual([])
   })
 })

@@ -1,5 +1,7 @@
 'use client'
 
+import { FormattedMessage, useIntl } from 'react-intl'
+
 import { SettingRow } from '@/components/admin/settings/setting-row'
 import { Switch } from '@/components/ui/switch'
 import { useUpdateIntegration } from '@/lib/client/mutations'
@@ -21,6 +23,7 @@ export function OnDeleteConfig({
   config,
   enabled,
 }: OnDeleteConfigProps) {
+  const intl = useIntl()
   const updateMutation = useUpdateIntegration()
   const onDeleteAction = (config.onDeleteAction as string) ?? 'nothing'
   const isChecked = onDeleteAction === 'archive'
@@ -39,9 +42,15 @@ export function OnDeleteConfig({
   return (
     <div className="space-y-2 border-t border-border/50 pt-6">
       <SettingRow
-        label="On post delete"
+        label={intl.formatMessage({
+          id: 'admin.settings.integrations.onDeleteConfig.onPostDelete',
+          defaultMessage: 'On post delete',
+        })}
         htmlFor="on-delete-toggle"
-        description="Review linked issues when a post is deleted"
+        description={intl.formatMessage({
+          id: 'admin.settings.integrations.onDeleteConfig.reviewLinkedIssuesWhen',
+          defaultMessage: 'Review linked issues when a post is deleted',
+        })}
         control={
           <Switch
             id="on-delete-toggle"
@@ -52,8 +61,11 @@ export function OnDeleteConfig({
         }
       />
       <p className="text-xs text-muted-foreground">
-        When enabled, the delete dialog selects linked {name} issues for review in Sync history.
-        Open each issue on {name} to {action.toLowerCase()} it.
+        <FormattedMessage
+          id="admin.settings.integrations.onDeleteConfig.hint"
+          defaultMessage="When enabled, the delete dialog selects linked {name} issues for review in Sync history. Open each issue on {name} to {action, select, Close {close} other {archive}} it."
+          values={{ name, action }}
+        />
       </p>
     </div>
   )

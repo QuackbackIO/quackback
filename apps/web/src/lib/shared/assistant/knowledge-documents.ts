@@ -70,5 +70,26 @@ export const KNOWLEDGE_DOCUMENT_FAILURE_MESSAGES: Record<KnowledgeDocumentFailur
   upload_incomplete: "Upload didn't finish",
 }
 
+/**
+ * Why the server refused an upload, as a code the uploader's screen words in
+ * its own language: a wrong type, a file over the limit, an empty file, a
+ * document gone or not theirs to change, or an upload that did not finish
+ * (the one a Retry can fix).
+ */
+export const KNOWLEDGE_UPLOAD_REFUSALS = [
+  'unsupported_type',
+  'too_large',
+  'empty',
+  'document_gone',
+  'access_denied',
+  'upload_incomplete',
+] as const
+
+export type KnowledgeUploadRefusal = (typeof KNOWLEDGE_UPLOAD_REFUSALS)[number]
+
+export function isKnowledgeUploadRefusal(value: unknown): value is KnowledgeUploadRefusal {
+  return (KNOWLEDGE_UPLOAD_REFUSALS as readonly unknown[]).includes(value)
+}
+
 /** A document still `processing` this long after its upload is reported as failed. */
 export const KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS = 30 * 60 * 1000

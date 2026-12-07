@@ -10,6 +10,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { buttonVariants } from '@/components/ui/button'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { useOpenedOnce } from '@/lib/client/hooks/use-opened-once'
 import { cn } from '@/lib/shared/utils'
 import { WarningBox } from './warning-box'
@@ -36,14 +37,15 @@ export const ConfirmDialog = memo(function ConfirmDialog({
   title,
   description,
   warning,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  cancelLabel,
   variant = 'default',
   isPending,
   confirmDisabled,
   onConfirm,
   children,
 }: ConfirmDialogProps) {
+  const intl = useOptionalIntl()
   const startedRef = useRef(false)
   const [started, setStarted] = useState(false)
   const busy = Boolean(isPending) || started
@@ -90,7 +92,9 @@ export const ConfirmDialog = memo(function ConfirmDialog({
         )}
 
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>{cancelLabel}</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy}>
+            {cancelLabel ?? intl.formatMessage({ id: 'common.cancel', defaultMessage: 'Cancel' })}
+          </AlertDialogCancel>
           <AlertDialogAction
             onClick={(event) => {
               if (busy || startedRef.current) {
@@ -113,7 +117,8 @@ export const ConfirmDialog = memo(function ConfirmDialog({
             disabled={busy || confirmDisabled}
             className={cn(variant === 'destructive' && buttonVariants({ variant: 'destructive' }))}
           >
-            {confirmLabel}
+            {confirmLabel ??
+              intl.formatMessage({ id: 'common.confirm', defaultMessage: 'Confirm' })}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

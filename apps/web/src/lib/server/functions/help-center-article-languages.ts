@@ -32,17 +32,19 @@ export const getArticleLanguagesFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
     const articleId = data.articleId as KbArticleId
-    const [settings, translations, versions, queue, ai] = await Promise.all([
+    const [settings, translations, versions, queue, ai, failures] = await Promise.all([
       import('@/lib/server/domains/settings/settings.service'),
       import('@/lib/server/domains/help-center/help-center-translations.service'),
       import('@/lib/server/domains/help-center/help-center-translation-versions.service'),
       import('@/lib/server/domains/help-center/help-center-translate-queue'),
       import('@/lib/server/domains/help-center/help-center-auto-translate.service'),
+      import('@/lib/server/domains/help-center/help-center-translation-failures'),
     ])
-    const [config, own, paused, aiAvailable] = await Promise.all([
+    const [config, own, paused, failed, aiAvailable] = await Promise.all([
       settings.getHelpCenterConfig(),
       translations.getArticleLocale(articleId),
       queue.listPausedTranslationLocales(articleId),
+      failures.listFailedTranslationLocales(articleId),
       ai.articleTranslationAiAvailable(),
     ])
     const main = config.locales.default
@@ -50,7 +52,8 @@ export const getArticleLanguagesFn = createServerFn({ method: 'GET' })
     const languages = await versions.getArticleTranslationOverview(
       articleId,
       translations.translatableLocales(config.locales, ownLocale),
-      paused
+      paused,
+      failed
     )
     return {
       ownLocale,

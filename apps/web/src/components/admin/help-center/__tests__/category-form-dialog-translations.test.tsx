@@ -6,7 +6,8 @@
  * and never its own. Each language shows whether it has a name yet.
  */
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
@@ -62,7 +63,7 @@ it('offers the main language and not its own to a collection left in an old main
   client.setQueryData(['settings', 'helpCenterConfig'], {
     locales: { default: 'de', additional: ['en', 'fr'] },
   })
-  render(
+  renderInEnglish(
     <QueryClientProvider client={client}>
       <CategoryFormDialog
         open

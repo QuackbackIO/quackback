@@ -430,7 +430,11 @@ function PortalLayout() {
               configFontSans={configFontSans}
               configFontHeading={configFontHeading}
             />
-            <div data-portal="" className="min-h-screen bg-background flex flex-col">
+            <div
+              data-portal=""
+              data-visitor=""
+              className="min-h-screen bg-background flex flex-col"
+            >
               {themeStyles && (
                 <style dangerouslySetInnerHTML={{ __html: escapeInlineStyle(themeStyles) }} />
               )}

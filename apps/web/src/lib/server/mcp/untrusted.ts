@@ -295,6 +295,7 @@ export const UNTRUSTED_TOOL_FIELDS = {
   delete_article: NONE,
   manage_category: NONE,
   translate_article: NONE,
+  translate_changelog: NONE,
 
   // A subject is an email subject, an issue title, or a preview of the first message.
   list_conversations: ['conversations[].subject'],
@@ -303,6 +304,7 @@ export const UNTRUSTED_TOOL_FIELDS = {
   suggest_post: NONE,
   share_post: NONE,
   set_conversation_status: NONE,
+  set_person_language: NONE,
 
   // Requesters, email intake and workflows title tickets as well as teammates.
   list_tickets: ['tickets[].title'],

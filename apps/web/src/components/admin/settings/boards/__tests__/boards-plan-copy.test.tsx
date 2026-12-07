@@ -6,7 +6,8 @@
  * identifiers and comments may use those words.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import type { ReactNode } from 'react'
 import en from '@/locales/en.json'
 import { BOARD_READ_ONLY_MESSAGE } from '@/lib/shared/board-read-only'
@@ -79,7 +80,7 @@ describe('read-only board copy', () => {
   })
 
   it('keeps the admin labels free of banned words in every state', () => {
-    const { container } = render(
+    const { container } = renderInEnglish(
       <BoardsList
         boards={
           [

@@ -1,5 +1,6 @@
 import { launcherLabels } from './labels'
 import { FULL_SCREEN_MEDIA } from './style'
+import { cardPalette, type CardScheme } from './card-palette'
 import { createWhatsNewCard, type WhatsNew, type WhatsNewCardHandle } from './whats-new-card'
 import type {
   ReplyPreview,
@@ -43,6 +44,9 @@ export interface LauncherHandle {
   setVisible(visible: boolean): void
   /** Replace the button colors (typically called after server config fetch). */
   setColors(colors: { backgroundColor?: string; foregroundColor?: string }): void
+  /** Light or dark cards above the button (greeting, What's new, reply
+   *  preview), decided as the button's colours are. Light by default. */
+  setScheme(scheme: CardScheme): void
   /** Unread badge on the button, driven by the iframe's `quackback:unread`
    *  messages. `count` is the frame's total and `updates` the part of it that
    *  is unread updates: the badge shows the rest (replies) as a number, or a
@@ -289,9 +293,11 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
 
   // Proactive greeting bubble — a fixed card sitting just above the button on
   // the same side. Clicking the text opens the widget; the × dismisses it for
-  // a week. Its own light card colors so it reads over any launcher color.
+  // a week. Card colours of its own (light or dark) so it reads over any
+  // launcher colour.
   const side = opts.placement === 'left' ? 'left' : 'right'
   const bubble = document.createElement('div')
+  bubble.setAttribute('data-quackback-greeting', '')
   Object.assign(bubble.style, {
     position: contained ? 'absolute' : 'fixed',
     bottom: bottomEdge(84, 84),
@@ -392,6 +398,16 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
   const mount = opts.root ?? document.body
   mount.appendChild(bubble)
 
+  let scheme: CardScheme = 'light'
+  const paintGreeting = () => {
+    const p = cardPalette(scheme)
+    bubble.style.backgroundColor = p.surface
+    bubble.style.color = p.ink
+    bubble.style.boxShadow = p.shadow
+    // Lighter than the card's muted words, as it always was on white.
+    bubbleClose.style.color = scheme === 'dark' ? p.muted : '#9ca3af'
+  }
+
   // Screen readers hear a card once, politely, when it appears. The region
   // lives from creation, outside any card that toggles display, and gets its
   // text a frame after the card shows, so the change is announced.
@@ -460,6 +476,7 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
       },
     })
     if (accent) whatsNewCard.setAccent(accent)
+    whatsNewCard.setScheme(scheme)
     return whatsNewCard
   }
 
@@ -493,6 +510,7 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
       },
     })
     if (accent) replyCard.setAccent(accent)
+    replyCard.setScheme(scheme)
   }
 
   btn.addEventListener('mouseenter', () => {
@@ -540,6 +558,12 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
       accent = { backgroundColor: bg, foregroundColor: fg }
       whatsNewCard?.setAccent(accent)
       replyCard?.setAccent(accent)
+    },
+    setScheme(next) {
+      scheme = next
+      paintGreeting()
+      whatsNewCard?.setScheme(next)
+      replyCard?.setScheme(next)
     },
     setUnread(count, updates = 0) {
       const total = Math.max(0, Math.floor(count))

@@ -84,6 +84,14 @@ export function setFeatureFlag(flag: string, enabled: boolean): void {
   runScript('set-feature-flag.ts', [flag, enabled ? 'on' : 'off'], `set feature flag ${flag}`)
 }
 
+/**
+ * Set the theme's mode, or clear it with 'none'. Returns the mode it replaced
+ * ('none' when there was none), so a spec can put it back.
+ */
+export function setThemeMode(mode: 'light' | 'dark' | 'user' | 'none'): string {
+  return runScript('set-theme-mode.ts', [mode], 'set theme mode') || 'none'
+}
+
 /** Enable (or disable) widget Help/Changelog/Messages tabs plus product flags. */
 export function setWidgetSurfaces(enabled: boolean = true): void {
   runScript('set-widget-surfaces.ts', [enabled ? 'on' : 'off'], 'set widget surfaces')

@@ -118,6 +118,18 @@ registerPath('/conversations', {
         description: 'Filter by assigned agent principal ID',
       },
       {
+        name: 'visitorPrincipalId',
+        in: 'query',
+        schema: { type: 'string' },
+        description: 'Filter by visitor principal ID',
+      },
+      {
+        name: 'companyId',
+        in: 'query',
+        schema: { type: 'string' },
+        description: "Filter by company ID (the visitor's company)",
+      },
+      {
         name: 'cursor',
         in: 'query',
         schema: { type: 'string' },

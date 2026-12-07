@@ -41,7 +41,7 @@ vi.mock('@/lib/server/functions/blocking', () => ({
 const { useInboxTeams } = await import('@/lib/client/queries/inbox-teams')
 const { useInboxCompanies } = await import('@/lib/client/queries/inbox-companies')
 const { useAdminTeamMembers } = await import('@/lib/client/hooks/use-team-members')
-const { usePersonBlockStatus } = await import('@/components/admin/users/block-person-control')
+const { usePersonBlockStatus } = await import('@/components/admin/users/block-person-status')
 
 /** The custom inbox-only role that reproduced the 500. */
 const INBOX_ONLY: PermissionKey[] = [

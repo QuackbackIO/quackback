@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from '@/lib/shared/errors'
+import { ServiceUnavailableError, withRefusalValues } from '@/lib/shared/errors'
 import { integrationFetch } from '@/lib/server/integrations/sync/transport'
 /**
  * Trello board, list and card reads.
@@ -31,9 +31,12 @@ export async function listTrelloBoards(
   )
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list Trello boards: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list Trello boards: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 
@@ -54,9 +57,12 @@ export async function listTrelloLists(
   )
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list Trello lists: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list Trello lists: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 

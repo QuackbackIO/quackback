@@ -64,6 +64,9 @@ export interface WaitCursor {
   resumedAt?: string
   /** Assistant waits (and input waits) expire down the escalated edge. */
   expiresAt?: string | null
+  /** The workflow's "translate messages" switch, copied when the run starts
+   *  and carried through every park, so one run never changes it halfway. */
+  autoTranslate?: boolean
 }
 
 /**
