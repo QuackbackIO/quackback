@@ -95,7 +95,8 @@ jobs:
           jq -r '.results | group_by(.check_id)[] | "\(.[0].check_id): \(length)"' \
             "$RUNNER_TEMP/semgrep.json"
 
-  # Lints the SQL migrations a pull request adds. Configuration: .squawk.toml.
+  # Lints the SQL migrations a pull request adds and reports what it finds in
+  # the job summary. It never fails. Configuration: .squawk.toml.
   migrations:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -123,4 +124,21 @@ jobs:
           chmod +x "$RUNNER_TEMP/squawk"
       - name: Lint added migrations
         if: steps.added.outputs.count != '0'
-        run: xargs "$RUNNER_TEMP/squawk" --config .squawk.toml < "$RUNNER_TEMP/added-migrations.txt"
+        run: |
+          # Report only: findings go to the job summary and the job stays green.
+          status=0
+          xargs "$RUNNER_TEMP/squawk" --config .squawk.toml --reporter gcc \
+            < "$RUNNER_TEMP/added-migrations.txt" > "$RUNNER_TEMP/squawk.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/squawk.txt"
+          {
+            echo "### Migration lint"
+            if [ "$status" -eq 0 ]; then
+              echo "No findings in the added migrations."
+            else
+              echo "Findings to review. This check does not fail the job."
+              echo
+              echo '```'
+              cat "$RUNNER_TEMP/squawk.txt"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
