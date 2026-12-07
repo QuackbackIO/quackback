@@ -4,7 +4,8 @@
  * a Segments section whose rows carry an icon and whose "+" names its action.
  */
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { UsersSegmentNav } from '../users-segment-nav'
 import type { SegmentListItem } from '@/lib/client/hooks/use-segments-queries'
@@ -33,7 +34,7 @@ const SEGMENT = {
 } as SegmentListItem
 
 function renderNav(onCreateSegment = vi.fn()) {
-  render(
+  renderInEnglish(
     <TooltipProvider>
       <UsersSegmentNav
         segments={[SEGMENT]}

@@ -8,6 +8,7 @@ import type { ChangelogId } from '@quackback/ids'
 import { isProductEnabled } from '@/lib/shared/types/settings'
 import { setPublicDocumentCacheHeaders } from '@/lib/server/functions/public-cache'
 import { pageCanonical } from '@/lib/shared/section-links'
+import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
 
 export const Route = createFileRoute('/_portal/changelog/$entryId')({
   loader: async ({ context, params }) => {
@@ -15,10 +16,11 @@ export const Route = createFileRoute('/_portal/changelog/$entryId')({
     if (!isProductEnabled(context.settings?.featureFlags, 'changelog')) throw notFound()
     const { queryClient } = context
     const entryId = params.entryId as ChangelogId
+    const locale = context.visitorLocale ?? DEFAULT_LOCALE
 
     let entry
     try {
-      entry = await queryClient.ensureQueryData(publicChangelogQueries.detail(entryId))
+      entry = await queryClient.ensureQueryData(publicChangelogQueries.detail(entryId, locale))
     } catch {
       // If entry not found or not published, throw 404
       throw notFound()
@@ -26,6 +28,7 @@ export const Route = createFileRoute('/_portal/changelog/$entryId')({
 
     return {
       entryId,
+      locale,
       entryTitle: entry.title,
       workspaceName: context.settings?.name ?? 'Quackback',
       canonicalUrl: pageCanonical('changelog', `/changelog/${entryId}`, context),
@@ -54,8 +57,8 @@ export const Route = createFileRoute('/_portal/changelog/$entryId')({
 })
 
 function ChangelogEntryPage() {
-  const { entryId } = Route.useLoaderData()
-  const { data: entry } = useSuspenseQuery(publicChangelogQueries.detail(entryId))
+  const { entryId, locale } = Route.useLoaderData()
+  const { data: entry } = useSuspenseQuery(publicChangelogQueries.detail(entryId, locale))
 
   return (
     <div className="mx-auto max-w-6xl w-full px-4 sm:px-6 py-8">
@@ -69,6 +72,8 @@ function ChangelogEntryPage() {
           featuredImageUrl={entry.featuredImageUrl}
           linkedPosts={entry.linkedPosts}
           categories={entry.categories}
+          locale={entry.locale}
+          fellBack={entry.fellBack}
         />
       </div>
     </div>

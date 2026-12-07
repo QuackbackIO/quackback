@@ -31,6 +31,7 @@ import { OSS_TIER_LIMITS } from '@/lib/server/domains/settings/tier-limits.types
 
 const spies = vi.hoisted(() => ({
   loadUsageCounts: vi.fn(),
+  postJobWake: vi.fn(),
   readsNoState: false,
   cache: new Map<string, unknown>(),
 }))
@@ -50,6 +51,11 @@ vi.mock('@/lib/server/cache', async (original) => ({
   },
 }))
 
+// The bare job wake a projection write posts when it moves plan limits work.
+vi.mock('@/lib/server/jobs/wake', async (original) => ({
+  ...(await original<typeof import('@/lib/server/jobs/wake')>()),
+  postJobWake: spies.postJobWake,
+}))
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
@@ -798,6 +804,24 @@ describe.skipIf(!fixture.available)('detection on a billing projection write (re
     const stored = await storedState()
     expect(stored).toMatchObject({ fromPlan: 'pro' })
     expect((stored?.fromFeatures as Record<string, boolean>).webhooks).toBe(true)
+  })
+
+  it('asks the worker to look again when the push starts a grace, the term unchanged', async () => {
+    // No expiry before or after: only the grace this push starts moves the clock,
+    // and a parked workspace must be woken for its reminder and its end.
+    spies.postJobWake.mockClear()
+    const free = parseBillingProjection(projection(2, 'free', 1, {}))!
+    await writeBillingProjection('ws_acme', free)
+    expect(await storedState()).not.toBeNull()
+    expect(spies.postJobWake).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not wake the worker for a push that leaves the workspace within its limits', async () => {
+    spies.postJobWake.mockClear()
+    const morePro = parseBillingProjection(projection(2, 'pro', 10, { webhooks: true }))!
+    await writeBillingProjection('ws_acme', morePro)
+    expect(await storedState()).toBeNull()
+    expect(spies.postJobWake).not.toHaveBeenCalled()
   })
 })
 

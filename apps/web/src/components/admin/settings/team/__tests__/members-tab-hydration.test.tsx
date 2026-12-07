@@ -4,11 +4,14 @@
  * hydrated. The switch must re-render only the date labels: a formatter in the
  * columns memo would rebuild every column and re-render every row.
  */
+import { IntlProvider } from 'react-intl'
+import { EnglishIntl, renderInEnglish } from '@/test/english-intl'
 import { act } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formatIn, restoreRuntimeLocale, setRuntimeLocale } from '@/test/runtime-locale'
+import { formatFirstRenderDate } from '@/components/ui/local-date'
 import { MembersTab } from '../members-tab'
 
 const OLD_SIGN_IN = '2026-01-05T20:30:00.000Z'
@@ -79,11 +82,18 @@ afterEach(() => {
   rowRenders.current = 0
 })
 
+// The admin's IntlProvider speaks the viewer's language, so dates format in it once hydrated.
 const tab = (
-  <MembersTab
-    currentMember={{ id: 'principal_admin' as never, role: 'admin', userId: 'user_admin' as never }}
-    canManageMembers
-  />
+  <IntlProvider locale={VIEWER.locale.split('-')[0]!} messages={{}} onError={() => {}}>
+    <MembersTab
+      currentMember={{
+        id: 'principal_admin' as never,
+        role: 'admin',
+        userId: 'user_admin' as never,
+      }}
+      canManageMembers
+    />
+  </IntlProvider>
 )
 
 describe('MembersTab hydration', () => {
@@ -91,7 +101,8 @@ describe('MembersTab hydration', () => {
     setRuntimeLocale('en-GB', 'America/Los_Angeles')
     const container = document.createElement('div')
     container.innerHTML = renderToString(tab)
-    expect(container.textContent).toContain('1/5/2026')
+    // The first render formats in the page's language with the server's fixed zone.
+    expect(container.textContent).toContain(formatFirstRenderDate(new Date(OLD_SIGN_IN), {}, 'de'))
 
     const serverRenders = rowRenders.current
     expect(serverRenders).toBeGreaterThan(0)
@@ -114,15 +125,17 @@ describe('MembersTab hydration', () => {
 describe('MembersTab opened from search', () => {
   it('starts filtered to the teammate a search result named', () => {
     const html = renderToString(
-      <MembersTab
-        currentMember={{
-          id: 'principal_admin' as never,
-          role: 'admin',
-          userId: 'user_admin' as never,
-        }}
-        canManageMembers
-        initialSearch="max@example.com"
-      />
+      <EnglishIntl>
+        <MembersTab
+          currentMember={{
+            id: 'principal_admin' as never,
+            role: 'admin',
+            userId: 'user_admin' as never,
+          }}
+          canManageMembers
+          initialSearch="max@example.com"
+        />
+      </EnglishIntl>
     )
     expect(html).toContain('Max Mate')
     expect(html).not.toContain('Ada Admin')
@@ -131,7 +144,7 @@ describe('MembersTab opened from search', () => {
 
 describe('MembersTab when the search link changes', () => {
   it('follows a new teammate link while already open', async () => {
-    const { render, cleanup } = await import('@testing-library/react')
+    const { cleanup } = await import('@testing-library/react')
     const props = {
       currentMember: {
         id: 'principal_admin' as never,
@@ -140,7 +153,7 @@ describe('MembersTab when the search link changes', () => {
       },
       canManageMembers: true,
     }
-    const view = render(<MembersTab {...props} initialSearch="max@example.com" />)
+    const view = renderInEnglish(<MembersTab {...props} initialSearch="max@example.com" />)
     expect(view.container.textContent).toContain('Max Mate')
     expect(view.container.textContent).not.toContain('Ada Admin')
     view.rerender(<MembersTab {...props} initialSearch="ada@example.com" />)

@@ -1,3 +1,4 @@
+import { useIntl } from 'react-intl'
 import { useEffect, useState } from 'react'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
@@ -8,6 +9,7 @@ import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { VerifiedDomainsCard, domainRows } from '@/components/admin/settings/domains-overview'
 import { loadDomainSummaries } from '@/lib/client/domain-summaries'
 import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 /**
  * Settings > Domains: the domains the workspace verified, each with its own
@@ -22,6 +24,11 @@ export const Route = createFileRoute('/admin/settings/domains')({
     // The list rows only the domains the workspace owns, so it reads no section map.
     const summaries = await loadDomainSummaries({ ...context, sectionDomains: false })
     return {
+      ...(await seedAdminAreas(
+        context.personLocale,
+        'adminWorkspaceSettings',
+        'adminDomainSettings'
+      )),
       ...summaries,
       links: domainUseLinks({ permissions: context.permissions ?? [] }),
     }
@@ -30,13 +37,14 @@ export const Route = createFileRoute('/admin/settings/domains')({
 })
 
 function DomainsSettingsPage() {
+  const intl = useIntl()
   const { sending, signIn, added, links } = Route.useLoaderData()
   const { permissions } = Route.useRouteContext()
   const { add } = Route.useSearch()
   const navigate = useNavigate()
   // Only settings.manage adds a bare domain; the other Domains permissions see the page without it.
   const canAdd = permissions?.includes(PERMISSIONS.SETTINGS_MANAGE) ?? false
-  const rows = domainRows({ sending, signIn, added })
+  const rows = domainRows({ sending, signIn, added, intl })
 
   // An old link to the Custom domains card (#custom-domains) opens its tab on Settings > Portal.
   // An effect, not beforeLoad: old links arrive as full page loads, rendered on

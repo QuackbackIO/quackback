@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SignInProvidersTab } from '../sign-in-providers-tab'
 import { updateAuthConfigFn } from '@/lib/server/functions/settings'
@@ -39,7 +40,7 @@ describe('sign-in save failures', () => {
     )
     const qc = new QueryClient({ mutationCache: createAutosaveMutationCache() })
     qc.setQueryData(['settings', 'identityProviders'], [])
-    render(
+    renderInEnglish(
       <QueryClientProvider client={qc}>
         <SignInProvidersTab
           initialTeamAuthConfig={teamAuth}

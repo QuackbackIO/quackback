@@ -69,6 +69,7 @@ import {
 
 const BOTH = { agent: true, copilot: true }
 const NEITHER_SIDE = { agent: false, copilot: false }
+import { WebPageAlreadyAddedError } from '../web-page-fetch'
 import { webpageKnowledgeSource } from '../web-sources-retrieval'
 import { retrieveKnowledge } from '../retrieval-sources'
 import { embedKnowledgeChunks } from '../knowledge-chunks.service'
@@ -649,6 +650,96 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       expect(flags.get('https://docs.example.com/')).toEqual([false, true])
       expect(flags.get('https://docs.example.com/b')).toEqual([false, true])
       expect(flags.get('https://docs.example.com/a')).toEqual([true, true])
+    })
+
+    /** The page at `url`, its website and the number of websites stored. */
+    async function holder(url: string) {
+      const [row] = await testDb
+        .select()
+        .from(assistantWebSources)
+        .where(eq(assistantWebSources.url, url))
+      const sites = await testDb
+        .select({ id: assistantWebsites.id })
+        .from(assistantWebsites)
+        .where(like(assistantWebsites.seedUrl, 'https://docs.example.com/%'))
+      return { row, sites: sites.length }
+    }
+
+    it('a single page a crawled website already holds is refused, naming that website', async () => {
+      fakeSite({
+        'https://docs.example.com/': page('Home', 'root', ['/a']),
+        'https://docs.example.com/a': page('A', 'page a'),
+      })
+      await addWebSourceFromUrl({
+        availability: BOTH,
+        url: 'https://docs.example.com/',
+        crawl: true,
+      })
+      const before = await holder('https://docs.example.com/a')
+
+      const refused = await addWebsite({
+        availability: { agent: false, copilot: true },
+        url: 'https://docs.example.com/a',
+      }).catch((err: unknown) => err)
+
+      expect(refused).toBeInstanceOf(WebPageAlreadyAddedError)
+      expect(refused).toMatchObject({
+        url: 'https://docs.example.com/a',
+        website: {
+          id: before.row.websiteId,
+          seedUrl: 'https://docs.example.com/',
+          mode: 'site',
+          label: 'docs.example.com',
+        },
+      })
+      const after = await holder('https://docs.example.com/a')
+      expect(after.row).toMatchObject({
+        websiteId: before.row.websiteId,
+        availableToAgent: true,
+        availableToCopilot: true,
+      })
+      expect(after.sites).toBe(before.sites)
+    })
+
+    it('a single page already added on its own is refused, naming it', async () => {
+      fakeSite({ 'https://docs.example.com/a': page('A', 'page a') })
+      await addWebSourceFromUrl({ availability: BOTH, url: 'https://docs.example.com/a' })
+      const before = await holder('https://docs.example.com/a')
+
+      const refused = await addWebsite({
+        availability: NEITHER_SIDE,
+        url: 'https://docs.example.com/a',
+      }).catch((err: unknown) => err)
+
+      expect(refused).toBeInstanceOf(WebPageAlreadyAddedError)
+      expect(refused).toMatchObject({
+        website: { id: before.row.websiteId, mode: 'page' },
+      })
+      const after = await holder('https://docs.example.com/a')
+      expect(after.row).toMatchObject({ availableToAgent: true, availableToCopilot: true })
+      expect(after.sites).toBe(before.sites)
+    })
+
+    it('an address that redirects to a page already added is refused, naming where it landed', async () => {
+      fakeSite({
+        'https://docs.example.com/a': page('A', 'page a'),
+        'https://docs.example.com/old': new Response(null, {
+          status: 301,
+          headers: { location: 'https://docs.example.com/a' },
+        }),
+      })
+      await addWebSourceFromUrl({ availability: BOTH, url: 'https://docs.example.com/a' })
+
+      const refused = await addWebsite({
+        availability: NEITHER_SIDE,
+        url: 'https://docs.example.com/old',
+      }).catch((err: unknown) => err)
+
+      expect(refused).toBeInstanceOf(WebPageAlreadyAddedError)
+      expect(refused).toMatchObject({ url: 'https://docs.example.com/a' })
+      expect((await holder('https://docs.example.com/a')).row).toMatchObject({
+        availableToAgent: true,
+      })
     })
   })
 

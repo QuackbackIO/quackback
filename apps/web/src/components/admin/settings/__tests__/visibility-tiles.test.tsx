@@ -2,7 +2,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { VISIBILITY_LABELS, VisibilityTiles } from '../visibility-tiles'
+import { VisibilityTiles } from '../visibility-tiles'
+import en from '@/locales/en.json'
+import de from '@/locales/de.json'
+import ar from '@/locales/ar.json'
 
 afterEach(cleanup)
 
@@ -126,11 +129,16 @@ describe('VisibilityTiles', () => {
     )
   })
 
-  it('has the shared labels', () => {
-    expect(VISIBILITY_LABELS).toEqual({
-      everyone: 'Everyone',
-      signedIn: 'Signed-in users',
-      segments: 'Specific segments',
-    })
+  it('names the audiences alike on the changelog and status page settings, in every language', () => {
+    for (const catalog of [en, de, ar] as Record<string, string>[]) {
+      for (const tier of ['everyone', 'signedIn']) {
+        expect(catalog[`admin.settings.changelogSettings.visibility.${tier}`]).toBe(
+          catalog[`admin.settings.statusPage.visibility.${tier}`]
+        )
+      }
+    }
+    expect((en as Record<string, string>)['admin.settings.statusPage.visibility.segments']).toBe(
+      'Specific segments'
+    )
   })
 })

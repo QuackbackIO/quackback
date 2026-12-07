@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
 import { IntegrationSyncHistory } from '../integration-sync-history'
@@ -52,7 +53,7 @@ function mount() {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   clients.push(client)
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={{}}>
         <IntegrationSyncHistory provider="github" />

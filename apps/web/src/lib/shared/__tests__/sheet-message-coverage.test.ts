@@ -56,7 +56,7 @@ describe('lazily loaded strings', () => {
     const launch = new Set([
       'components/onboarding/home-greeting.tsx',
       'components/onboarding/home-launch-chips.tsx',
-      'components/onboarding/home-next-step.tsx',
+      'components/onboarding/launch-plan-card.tsx',
       'components/onboarding/home-first-win.tsx',
       // The first win's copy-link buttons; the tour end card names none.
       'components/onboarding/goal-actions.tsx',
@@ -66,7 +66,11 @@ describe('lazily loaded strings', () => {
       'components/onboarding/branding-step-action.tsx',
       'components/onboarding/launch-task-label.tsx',
       'components/admin/admin-overview.tsx',
+      // Home's rows and its Actions menu.
+      'components/admin/overview-rows.tsx',
+      'components/admin/home-actions.tsx',
       'lib/shared/launch-checklist.ts',
+      'lib/shared/launch-tabs.ts',
       'lib/shared/launch-outcomes.ts',
     ])
     expect(namedOutside(isLaunchMessage, launch)).toEqual([])

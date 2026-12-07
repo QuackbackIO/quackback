@@ -50,9 +50,10 @@ export function planLimitsBannerShows(
  */
 export function planLimitsLink(
   limits: Pick<PlanLimitsBannerLimits, 'canViewPage' | 'canManageBilling'>
-): { label: string; href: string } | null {
-  if (limits.canViewPage !== false) return { label: 'Review issues', href: PLAN_LIMITS_PATH }
-  return limits.canManageBilling
-    ? { label: 'Compare plans', href: '/admin/settings/billing' }
-    : null
+): { kind: PlanLimitsLinkKind; href: string } | null {
+  if (limits.canViewPage !== false) return { kind: 'review', href: PLAN_LIMITS_PATH }
+  return limits.canManageBilling ? { kind: 'compare', href: '/admin/settings/billing' } : null
 }
+
+/** Which link the strip shows, worded where it renders: review the issues, or compare plans. */
+export type PlanLimitsLinkKind = 'review' | 'compare'

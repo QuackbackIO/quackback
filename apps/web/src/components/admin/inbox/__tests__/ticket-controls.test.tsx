@@ -72,7 +72,7 @@ describe('TicketWatchControl', () => {
     expect(screen.getByText('Rita')).toBeTruthy()
     expect(screen.getByText('Requester')).toBeTruthy()
     expect(screen.queryByLabelText('Remove watcher')).toBeNull()
-    expect(screen.queryByText('Add a teammate')).toBeNull()
+    expect(screen.queryByText('Add watcher…')).toBeNull()
   })
 
   it('shows nothing to add for a teammate without ticket.assign when nobody watches', () => {
@@ -96,7 +96,7 @@ describe('TicketWatchControl', () => {
     )
     fireEvent.click(screen.getByLabelText('Manage watchers'))
     expect(screen.getByLabelText('Remove watcher')).toBeTruthy()
-    expect(screen.getByText('Add a teammate')).toBeTruthy()
+    expect(screen.getByText('Add watcher…')).toBeTruthy()
   })
 
   it('offers no add when every other teammate is hidden from the ticket', () => {

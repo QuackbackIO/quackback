@@ -77,23 +77,16 @@ export function GoalSelector({
 }) {
   const locked = disabled || managed
   const hintId = useId()
-  const startsId = useId()
+  const plansId = useId()
   const missing = required && !managed && goals.length === 0
-  // The launch plan starts with the first goal picked, and the order picked
-  // is the order kept, so the start moves to the next pick when it is dropped.
-  const first = options.find((option) => option.id === goals[0])
   return (
-    <fieldset
-      disabled={locked}
-      aria-describedby={first ? `${hintId} ${startsId}` : hintId}
-      className="min-w-0"
-    >
+    <fieldset disabled={locked} aria-describedby={`${hintId} ${plansId}`} className="min-w-0">
       {/* The legend floats so the hint can sit beside it while staying out of
           the group's name: the hint describes the group rather than naming it. */}
       <legend className="float-start me-2 mb-3 text-sm font-medium">
         <FormattedMessage
-          id="onboarding.goals.title"
-          defaultMessage="What do you want to run first?"
+          id="onboarding.goals.modulesTitle"
+          defaultMessage="Which modules do you want?"
         />
       </legend>
       <p id={hintId} className="mb-3 text-xs leading-5 text-muted-foreground">
@@ -114,7 +107,6 @@ export function GoalSelector({
       <div className="clear-both grid gap-3 sm:grid-cols-2">
         {options.map(({ id, label, description, icon: Icon }) => {
           const picked = goals.includes(id)
-          const starts = first?.id === id
           return (
             <Button
               key={id}
@@ -123,9 +115,7 @@ export function GoalSelector({
               disabled={locked}
               aria-pressed={picked}
               aria-labelledby={`goal-${id}-label`}
-              aria-describedby={
-                starts ? `goal-${id}-description goal-${id}-starts` : `goal-${id}-description`
-              }
+              aria-describedby={`goal-${id}-description`}
               className={cn(
                 'relative h-auto flex-col items-start justify-start gap-1.5 whitespace-normal rounded-[14px]! p-4 text-start focus-visible:ring-ring',
                 // Picked wins over hover, so the tile just clicked never looks unpicked.
@@ -136,14 +126,6 @@ export function GoalSelector({
                 onGoalsChange(picked ? goals.filter((goal) => goal !== id) : [...goals, id])
               }
             >
-              {starts ? (
-                <span
-                  id={`goal-${id}-starts`}
-                  className="absolute -top-2.5 start-3 rounded-full bg-foreground px-2 text-[11px] leading-5 font-semibold text-background motion-safe:animate-in motion-safe:fade-in"
-                >
-                  <FormattedMessage id="onboarding.goals.startsHere" defaultMessage="Starts here" />
-                </span>
-              ) : null}
               <span className="flex w-full items-start gap-2.5">
                 <Icon className="mt-px size-5 shrink-0" aria-hidden="true" />
                 <span id={`goal-${id}-label`} className="font-semibold">
@@ -170,27 +152,17 @@ export function GoalSelector({
         })}
       </div>
       <div className="mt-3 flex flex-col gap-1 text-xs text-muted-foreground">
-        {first ? (
-          <p id={startsId} className="text-foreground">
-            <FormattedMessage
-              id="onboarding.goals.startsWith"
-              defaultMessage="Your launch plan starts with {goal}."
-              values={{
-                goal: (
-                  <FormattedMessage
-                    id={`onboarding.goals.${first.id}`}
-                    defaultMessage={first.label}
-                  />
-                ),
-              }}
-            />
-          </p>
-        ) : null}
+        <p id={plansId} className="text-foreground">
+          <FormattedMessage
+            id="onboarding.goals.ownSteps"
+            defaultMessage="Each one you add gets its own steps in your launch plan."
+          />
+        </p>
         {managed ? null : (
           <p>
             <FormattedMessage
-              id="onboarding.goals.later"
-              defaultMessage="You can turn any of these on or off later in Settings."
+              id="onboarding.goals.addLater"
+              defaultMessage="You can add or remove these later in Settings."
             />
           </p>
         )}

@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import { FORM_WIDTH_CLASS } from '@/components/admin/settings/settings-page'
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import type { AuthConfig, PortalConfig } from '@/lib/shared/types/settings'
 
 const navigate = vi.fn()
@@ -30,7 +31,7 @@ const PORTAL = {} as PortalConfig
 
 describe('AuthSettings audit tab', () => {
   it('keeps portal access when the audit log is not on the plan', () => {
-    render(
+    renderInEnglish(
       <AuthSettings
         tab="portal-access"
         teamAuthConfig={TEAM_AUTH}
@@ -46,7 +47,7 @@ describe('AuthSettings audit tab', () => {
   })
 
   it('shows an upgrade notice on the audit tab instead of the feed', () => {
-    render(
+    renderInEnglish(
       <AuthSettings
         tab="audit-log"
         teamAuthConfig={TEAM_AUTH}
@@ -61,7 +62,7 @@ describe('AuthSettings audit tab', () => {
   })
 
   it('renders the feed when the plan includes the audit log', () => {
-    render(
+    renderInEnglish(
       <AuthSettings
         tab="audit-log"
         teamAuthConfig={TEAM_AUTH}
@@ -76,7 +77,7 @@ describe('AuthSettings audit tab', () => {
   })
 
   it('keeps the audit tab reachable so the upgrade is discoverable', () => {
-    render(
+    renderInEnglish(
       <AuthSettings
         tab="sign-in"
         teamAuthConfig={TEAM_AUTH}
@@ -91,7 +92,7 @@ describe('AuthSettings audit tab', () => {
 
   it('shows only the tabs the viewer has', () => {
     // auth.manage alone: no settings.manage for Portal access, no audit.view for Audit log.
-    render(
+    renderInEnglish(
       <AuthSettings
         tab="sign-in"
         tabs={['sign-in']}
@@ -109,7 +110,7 @@ describe('AuthSettings audit tab', () => {
 
   it('keeps the tab bar at form width on every tab', () => {
     for (const tab of ['portal-access', 'sign-in', 'audit-log'] as const) {
-      const { unmount } = render(
+      const { unmount } = renderInEnglish(
         <AuthSettings
           tab={tab}
           teamAuthConfig={TEAM_AUTH}

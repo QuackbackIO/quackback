@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { MENU_LABEL } from '@/components/ui/menu'
 import { describe, it, expect, afterEach } from 'vitest'
-import { render, screen, cleanup, within } from '@testing-library/react'
+import { screen, cleanup, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { CompaniesView } from '../companies-view'
 import type { CompanyWithMemberCountDTO } from '@/lib/server/functions/companies'
@@ -33,7 +34,7 @@ function company(
 }
 
 function renderView(companies: CompanyWithMemberCountDTO[]) {
-  return render(
+  return renderInEnglish(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >

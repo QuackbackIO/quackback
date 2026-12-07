@@ -47,8 +47,9 @@ const STATUS = {
  *   lists;
  * - 400 when the body is not JSON, 401 when a required signature is missing
  *   or wrong, 404 for a token that names no Inbound alert monitor,
- *   malformed or not, 413 over 64 KiB, 429 over the token's rate or when
- *   the sender has guessed too many tokens that name no monitor (send it
+ *   malformed or not, 413 over 64 KiB, 429 over the token's rate, when
+ *   the sender has guessed too many tokens that name no monitor, or when the
+ *   token cannot be checked yet, as for one issued a moment ago (send it
  *   again after `Retry-After` seconds).
  */
 async function receive(request: Request, token: string): Promise<Response> {

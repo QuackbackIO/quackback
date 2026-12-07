@@ -6,7 +6,8 @@
  * superRefine rejects duplicate keys); a fresh field's key is derived unique
  * up front (`uniqueFieldKey`), an existing field keeps its key.
  */
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { FormattedMessage, useIntl } from 'react-intl'
 import {
   DndContext,
   closestCenter,
@@ -26,43 +27,13 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import { PlusIcon, Bars3Icon, TrashIcon, PencilSquareIcon } from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Textarea } from '@/components/ui/textarea'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import type { TicketType } from '@/lib/shared/db-types'
-import { TICKET_FORM_FIELD_TYPES } from '@/lib/shared/tickets'
-import type { TicketFormField, TicketFormFieldType } from '@/lib/shared/tickets'
-import { ticketFormFieldSchema, deriveFieldKey, uniqueFieldKey } from './form-field-schema'
-
-const FIELD_TYPES = TICKET_FORM_FIELD_TYPES
-
-const FIELD_TYPE_LABEL: Record<TicketFormFieldType, string> = {
-  text: 'Text',
-  long_text: 'Long text',
-  number: 'Number',
-  select: 'Select',
-  date: 'Date',
-  checkbox: 'Checkbox',
-}
+import type { TicketFormField } from '@/lib/shared/tickets'
+import { FieldDialog } from './ticket-field-dialog'
+import { FIELD_TYPE_LABELS } from './ticket-words'
 
 export interface FieldsEditorProps {
   category: TicketType
@@ -73,6 +44,7 @@ export interface FieldsEditorProps {
 export function FieldsEditor({ category, fields, onChange }: FieldsEditorProps) {
   // Only customer-category fields can be customer-visible; internal categories
   // force visibleToCustomer false (customers never see internal tickets).
+  const intl = useIntl()
   const internal = category !== 'customer'
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<TicketFormField | null>(null)
@@ -108,7 +80,9 @@ export function FieldsEditor({ category, fields, onChange }: FieldsEditorProps) 
   return (
     <div className="space-y-2 rounded-lg border border-border/50 p-3">
       <div className="flex items-center justify-between">
-        <p className="text-xs font-medium text-muted-foreground">Fields</p>
+        <p className="text-xs font-medium text-muted-foreground">
+          <FormattedMessage id="admin.settings.tickets.fields.title" defaultMessage="Fields" />
+        </p>
         <Button
           type="button"
           variant="outline"
@@ -118,12 +92,25 @@ export function FieldsEditor({ category, fields, onChange }: FieldsEditorProps) 
             setDialogOpen(true)
           }}
         >
-          <PlusIcon className="h-4 w-4" /> Add field
+          <PlusIcon className="h-4 w-4" />{' '}
+          <FormattedMessage id="admin.settings.tickets.fields.add" defaultMessage="Add field" />
         </Button>
       </div>
 
-      <FixedFieldRow label="Subject" typeLabel="Text" />
-      <FixedFieldRow label="Details" typeLabel="Long text" />
+      <FixedFieldRow
+        label={intl.formatMessage({
+          id: 'admin.settings.tickets.fields.subject',
+          defaultMessage: 'Subject',
+        })}
+        typeLabel={intl.formatMessage(FIELD_TYPE_LABELS.text)}
+      />
+      <FixedFieldRow
+        label={intl.formatMessage({
+          id: 'admin.settings.tickets.fields.details',
+          defaultMessage: 'Details',
+        })}
+        typeLabel={intl.formatMessage(FIELD_TYPE_LABELS.long_text)}
+      />
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext items={fields.map((f) => f.key)} strategy={verticalListSortingStrategy}>
@@ -146,7 +133,12 @@ export function FieldsEditor({ category, fields, onChange }: FieldsEditorProps) 
       </DndContext>
 
       {fields.length === 0 && (
-        <p className="py-1 text-xs text-muted-foreground">No custom fields yet.</p>
+        <p className="py-1 text-xs text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.tickets.fields.empty"
+            defaultMessage="No custom fields yet."
+          />
+        </p>
       )}
 
       <FieldDialog
@@ -162,13 +154,26 @@ export function FieldsEditor({ category, fields, onChange }: FieldsEditorProps) 
         open={toDelete !== null}
         onOpenChange={(open) => !open && setToDelete(null)}
         variant="destructive"
-        title="Delete field?"
+        title={intl.formatMessage({
+          id: 'admin.settings.tickets.fields.deleteTitle',
+          defaultMessage: 'Delete field?',
+        })}
         description={
           toDelete
-            ? `"${toDelete.label}" is removed from this type's New ticket form when you save the type. Answers already on tickets are kept.`
+            ? intl.formatMessage(
+                {
+                  id: 'admin.settings.tickets.fields.deleteDescription',
+                  defaultMessage:
+                    '"{name}" is removed from this type\'s New ticket form when you save the type. Answers already on tickets are kept.',
+                },
+                { name: toDelete.label }
+              )
             : undefined
         }
-        confirmLabel="Delete field"
+        confirmLabel={intl.formatMessage({
+          id: 'admin.settings.tickets.fields.deleteConfirm',
+          defaultMessage: 'Delete field',
+        })}
         onConfirm={() => {
           if (toDelete) removeField(toDelete)
           setToDelete(null)
@@ -185,7 +190,9 @@ function FixedFieldRow({ label, typeLabel }: { label: string; typeLabel: string 
       <span className="w-4 shrink-0" />
       <span className="flex-1 text-sm">{label}</span>
       <Badge variant="outline">{typeLabel}</Badge>
-      <Badge variant="subtle">Built-in</Badge>
+      <Badge variant="subtle">
+        <FormattedMessage id="admin.settings.tickets.fields.builtIn" defaultMessage="Built-in" />
+      </Badge>
     </div>
   )
 }
@@ -199,6 +206,7 @@ interface FieldRowProps {
 }
 
 function FieldRow({ field, internal, onToggleVisible, onEdit, onDelete }: FieldRowProps) {
+  const intl = useIntl()
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: field.key,
   })
@@ -219,25 +227,42 @@ function FieldRow({ field, internal, onToggleVisible, onEdit, onDelete }: FieldR
         {...attributes}
         {...listeners}
         className="w-4 shrink-0 touch-none cursor-grab active:cursor-grabbing"
-        aria-label="Reorder"
+        aria-label={intl.formatMessage(
+          { id: 'admin.settings.tickets.fields.reorder', defaultMessage: 'Reorder {name}' },
+          { name: field.label }
+        )}
       >
         <Bars3Icon className="h-4 w-4 text-muted-foreground opacity-0 group-hover/field:opacity-100" />
       </button>
 
-      <span className="flex-1 min-w-0 truncate text-sm">{field.label}</span>
-      <Badge variant="outline">{FIELD_TYPE_LABEL[field.type]}</Badge>
-      {field.required && <Badge variant="subtle">Required</Badge>}
+      <span className="flex-1 min-w-0 truncate text-sm" dir="auto">
+        {field.label}
+      </span>
+      <Badge variant="outline">{intl.formatMessage(FIELD_TYPE_LABELS[field.type])}</Badge>
+      {field.required && (
+        <Badge variant="subtle">
+          <FormattedMessage id="admin.settings.tickets.fields.required" defaultMessage="Required" />
+        </Badge>
+      )}
 
       {internal ? (
         // Internal tickets are never shown to customers, so there is nothing to toggle.
         <span className="w-16" aria-hidden />
       ) : (
         <span className="flex items-center gap-1.5">
-          <span className="text-xs text-muted-foreground">Visible</span>
+          <span className="text-xs text-muted-foreground">
+            <FormattedMessage id="admin.settings.tickets.fields.visible" defaultMessage="Visible" />
+          </span>
           <Switch
             checked={field.visibleToCustomer}
             onCheckedChange={onToggleVisible}
-            aria-label={`Show ${field.label} to customers`}
+            aria-label={intl.formatMessage(
+              {
+                id: 'admin.settings.tickets.fields.showToCustomers',
+                defaultMessage: 'Show {name} to customers',
+              },
+              { name: field.label }
+            )}
           />
         </span>
       )}
@@ -248,7 +273,10 @@ function FieldRow({ field, internal, onToggleVisible, onEdit, onDelete }: FieldR
         size="icon"
         className="h-7 w-7 text-muted-foreground opacity-0 group-hover/field:opacity-100"
         onClick={onEdit}
-        title="Edit field"
+        title={intl.formatMessage({
+          id: 'admin.settings.tickets.fields.edit',
+          defaultMessage: 'Edit field',
+        })}
       >
         <PencilSquareIcon className="h-3.5 w-3.5" />
       </Button>
@@ -258,175 +286,13 @@ function FieldRow({ field, internal, onToggleVisible, onEdit, onDelete }: FieldR
         size="icon"
         className="h-7 w-7 text-muted-foreground opacity-0 group-hover/field:opacity-100 hover:text-destructive"
         onClick={onDelete}
-        title="Delete field"
+        title={intl.formatMessage({
+          id: 'admin.settings.tickets.fields.delete',
+          defaultMessage: 'Delete field',
+        })}
       >
         <TrashIcon className="h-3.5 w-3.5" />
       </Button>
     </div>
-  )
-}
-
-interface FieldDialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  field: TicketFormField | null
-  internal: boolean
-  existingKeys: string[]
-  onSubmit: (field: TicketFormField) => void
-}
-
-function FieldDialog({
-  open,
-  onOpenChange,
-  field,
-  internal,
-  existingKeys,
-  onSubmit,
-}: FieldDialogProps) {
-  const [label, setLabel] = useState('')
-  const [fieldType, setFieldType] = useState<TicketFormFieldType>('text')
-  const [required, setRequired] = useState(false)
-  const [visibleToCustomer, setVisibleToCustomer] = useState(true)
-  const [optionsText, setOptionsText] = useState('')
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!open) return
-    setError(null)
-    if (field) {
-      setLabel(field.label)
-      setFieldType(field.type)
-      setRequired(field.required)
-      setVisibleToCustomer(field.visibleToCustomer)
-      setOptionsText((field.options ?? []).join('\n'))
-    } else {
-      setLabel('')
-      setFieldType('text')
-      setRequired(false)
-      setVisibleToCustomer(!internal)
-      setOptionsText('')
-    }
-  }, [open, field, internal])
-
-  function submit(e: React.FormEvent) {
-    e.preventDefault()
-    // This dialog portals out of the type dialog's form, but React still
-    // bubbles the submit through the component tree to that outer form.
-    e.stopPropagation()
-    const options =
-      fieldType === 'select'
-        ? optionsText
-            .split('\n')
-            .map((o) => o.trim())
-            .filter(Boolean)
-        : undefined
-
-    // Preserve an existing field's key; derive a fresh unique one otherwise.
-    const key = field ? field.key : uniqueFieldKey(deriveFieldKey(label), existingKeys)
-
-    const draft: TicketFormField = {
-      key,
-      label: label.trim(),
-      type: fieldType,
-      required,
-      visibleToCustomer: internal ? false : visibleToCustomer,
-      order: field?.order ?? existingKeys.length,
-      ...(options ? { options } : {}),
-    }
-
-    const parsed = ticketFormFieldSchema.safeParse(draft)
-    if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? 'Invalid field')
-      return
-    }
-    onSubmit(draft)
-    onOpenChange(false)
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{field ? 'Edit field' : 'Add field'}</DialogTitle>
-          <DialogDescription>
-            Custom fields appear on this type&apos;s New ticket form.
-          </DialogDescription>
-        </DialogHeader>
-
-        <form onSubmit={submit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="field-label">Field name</Label>
-            <Input
-              id="field-label"
-              value={label}
-              maxLength={120}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="e.g. Order number"
-              required
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label>Type</Label>
-            <Select value={fieldType} onValueChange={(v) => setFieldType(v as TicketFormFieldType)}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {FIELD_TYPES.map((t) => (
-                  <SelectItem key={t} value={t}>
-                    {FIELD_TYPE_LABEL[t]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {fieldType === 'select' && (
-            <div className="space-y-2">
-              <Label htmlFor="field-options">Options</Label>
-              <Textarea
-                id="field-options"
-                value={optionsText}
-                rows={3}
-                onChange={(e) => setOptionsText(e.target.value)}
-                placeholder="One option per line"
-              />
-            </div>
-          )}
-
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={required}
-              onCheckedChange={(v) => setRequired(v === true)}
-              data-in-label
-            />
-            Required
-          </label>
-
-          {!internal && (
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={visibleToCustomer}
-                onCheckedChange={(v) => setVisibleToCustomer(v === true)}
-                data-in-label
-              />
-              Show to customers on the New ticket form
-            </label>
-          )}
-
-          {error && <p className="text-xs text-destructive">{error}</p>}
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!label.trim()}>
-              {field ? 'Save field' : 'Add field'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   )
 }

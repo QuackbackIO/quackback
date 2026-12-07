@@ -272,7 +272,7 @@ function ConversationPicker({ targetId }: { targetId: string }) {
                 type="button"
                 disabled={link.isPending}
                 onClick={() => void onPick(c.id as ConversationId)}
-                className="w-full rounded-md px-2 py-1.5 text-left hover:bg-muted/60"
+                className="w-full rounded-md px-2 py-1.5 text-start hover:bg-muted/60"
               >
                 <span className="line-clamp-1 text-sm">
                   {c.visitor.displayName ??

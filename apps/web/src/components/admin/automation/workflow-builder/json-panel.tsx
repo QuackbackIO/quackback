@@ -1,5 +1,6 @@
 /** JSON mode: the graph textarea shown when the top bar is on JSON.
  *  Parse/validate-on-toggle-back is owned by useWorkflowBuilder.setEditorMode. */
+import { useIntl } from 'react-intl'
 import { Textarea } from '@/components/ui/textarea'
 import type { GraphDraft } from '../workflow-graph'
 
@@ -12,6 +13,7 @@ export function JsonPanel({
   onChange: (draft: GraphDraft) => void
   error?: string | null
 }) {
+  const intl = useIntl()
   return (
     <div className="flex-1 space-y-1.5 overflow-auto bg-muted/10 p-4">
       {draft.notice && (
@@ -24,7 +26,10 @@ export function JsonPanel({
         onChange={(e) => onChange({ ...draft, text: e.target.value })}
         className="min-h-[60vh] font-mono text-xs"
         spellCheck={false}
-        aria-label="Workflow graph JSON"
+        aria-label={intl.formatMessage({
+          id: 'admin.automation.builder.json.label',
+          defaultMessage: 'Workflow graph JSON',
+        })}
       />
       {error && <p className="text-xs text-destructive">{error}</p>}
     </div>

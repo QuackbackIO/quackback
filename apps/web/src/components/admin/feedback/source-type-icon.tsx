@@ -1,3 +1,4 @@
+import { useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
 import type { ComponentType } from 'react'
 import { INTEGRATION_ICON_MAP } from '@/components/icons/integration-icons'
 import { INTEGRATION_UI } from '@/components/admin/settings/integrations/integration-ui'
@@ -61,7 +62,8 @@ const SOURCE_TYPE_COLORS: Record<string, string> = {
   ),
 }
 
-/** Intrinsic source-type labels; provider labels are derived from the manifest. */
+/** Intrinsic source-type labels; provider labels are derived from the manifest.
+ *  These are names; the sources named by a word are worded in {@link sourceTypeLabel}. */
 const INTRINSIC_SOURCE_LABELS: Record<string, string> = {
   quackback: 'Quackback',
   api: 'API',
@@ -73,6 +75,18 @@ const INTRINSIC_SOURCE_LABELS: Record<string, string> = {
 export const SOURCE_TYPE_LABELS: Record<string, string> = {
   ...INTRINSIC_SOURCE_LABELS,
   ...Object.fromEntries(Object.entries(INTEGRATION_UI).map(([id, m]) => [id, m.displayName])),
+}
+
+/** Sources named by a word rather than a product name, in the page language. */
+const WORDED_SOURCE_LABELS: Record<string, MessageDescriptor> = {
+  csv: { id: 'admin.feedback.source.csv', defaultMessage: 'CSV Import' },
+  email: { id: 'admin.feedback.source.email', defaultMessage: 'Email' },
+}
+
+/** A source type's name in the page language: a product keeps its name. */
+export function sourceTypeLabel(sourceType: string, intl: IntlShape): string {
+  const worded = WORDED_SOURCE_LABELS[sourceType]
+  return worded ? intl.formatMessage(worded) : (SOURCE_TYPE_LABELS[sourceType] ?? sourceType)
 }
 
 interface SourceTypeIconProps {
@@ -89,6 +103,7 @@ const SIZE_CLASSES = {
 
 /** Renders a source type as a colored icon badge */
 export function SourceTypeIcon({ sourceType, size = 'md', className }: SourceTypeIconProps) {
+  const intl = useIntl()
   const isLogo = LOGO_SOURCE_TYPES.has(sourceType)
   const Icon = SOURCE_TYPE_ICONS[sourceType]
   const colorClass = SOURCE_TYPE_COLORS[sourceType] ?? 'bg-muted text-muted-foreground'
@@ -103,7 +118,7 @@ export function SourceTypeIcon({ sourceType, size = 'md', className }: SourceTyp
         colorClass,
         className
       )}
-      title={SOURCE_TYPE_LABELS[sourceType] ?? sourceType}
+      title={sourceTypeLabel(sourceType, intl)}
     >
       {isLogo && <img src="/logo.png" alt="Quackback" className={cn('rounded-sm', s.logo)} />}
       {!isLogo && Icon && <Icon className={s.icon} />}

@@ -1,3 +1,4 @@
+import { useIntl } from 'react-intl'
 import { createFileRoute, Navigate, redirect } from '@tanstack/react-router'
 import { useRef } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -19,6 +20,8 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { isProductEnabled } from '@/lib/shared/types/settings'
 import { readBatch } from '@/lib/client/queries/read-batch'
+import { seedAdminAreas } from '@/lib/shared/i18n'
+import { settingsPageTitle } from '@/lib/shared/settings-pages'
 
 const searchSchema = z.object({
   tab: boardTabSearch,
@@ -54,12 +57,15 @@ export const Route = createFileRoute('/admin/settings/boards/$slug')({
     if (!boards.some((b) => b.slug === params.slug)) {
       throw redirect({ to: '/admin/settings/boards' })
     }
-    return {}
+    return seedAdminAreas(context.personLocale, 'adminChannelSettings')
   },
   component: BoardSettingsPage,
 })
 
+const feedbackCrumb = moduleCrumb('/admin/settings/feedback')
+
 function BoardSettingsPage() {
+  const intl = useIntl()
   const { slug } = Route.useParams()
   const { tab } = Route.useSearch()
   const navigate = Route.useNavigate()
@@ -83,8 +89,15 @@ function BoardSettingsPage() {
     <SettingsPage
       title={currentBoard.name}
       crumbs={[
-        moduleCrumb('/admin/settings/feedback'),
-        { label: 'Boards', to: '/admin/settings/boards' },
+        // The module and the list, named as the settings nav names them.
+        {
+          ...feedbackCrumb,
+          label: settingsPageTitle(intl, feedbackCrumb.to, feedbackCrumb.label),
+        },
+        {
+          label: settingsPageTitle(intl, '/admin/settings/boards', 'Boards'),
+          to: '/admin/settings/boards',
+        },
       ]}
     >
       <Tabs
@@ -100,10 +113,30 @@ function BoardSettingsPage() {
         className="space-y-6"
       >
         <TabsList>
-          <TabsTrigger value="general">General</TabsTrigger>
-          <TabsTrigger value="access">Access</TabsTrigger>
-          <TabsTrigger value="moderation">Moderation</TabsTrigger>
-          <TabsTrigger value="data">Data</TabsTrigger>
+          <TabsTrigger value="general">
+            {intl.formatMessage({
+              id: 'admin.settings.channels.boardPage.tabGeneral',
+              defaultMessage: 'General',
+            })}
+          </TabsTrigger>
+          <TabsTrigger value="access">
+            {intl.formatMessage({
+              id: 'admin.settings.channels.boardPage.tabAccess',
+              defaultMessage: 'Access',
+            })}
+          </TabsTrigger>
+          <TabsTrigger value="moderation">
+            {intl.formatMessage({
+              id: 'admin.settings.channels.boardPage.tabModeration',
+              defaultMessage: 'Moderation',
+            })}
+          </TabsTrigger>
+          <TabsTrigger value="data">
+            {intl.formatMessage({
+              id: 'admin.settings.channels.boardPage.tabData',
+              defaultMessage: 'Data',
+            })}
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="general" className="space-y-6">
@@ -111,7 +144,13 @@ function BoardSettingsPage() {
             <BoardGeneralForm key={currentBoard.id} board={currentBoard} />
           </SettingsCard>
 
-          <SettingsCard title="Danger zone" variant="danger">
+          <SettingsCard
+            title={intl.formatMessage({
+              id: 'admin.settings.channels.boardPage.dangerZone',
+              defaultMessage: 'Danger zone',
+            })}
+            variant="danger"
+          >
             <DeleteBoardForm key={currentBoard.id} board={currentBoard} />
           </SettingsCard>
         </TabsContent>
@@ -129,10 +168,20 @@ function BoardSettingsPage() {
         </TabsContent>
 
         <TabsContent value="data" className="space-y-6">
-          <SettingsCard title="Import">
+          <SettingsCard
+            title={intl.formatMessage({
+              id: 'admin.settings.channels.boardPage.import',
+              defaultMessage: 'Import',
+            })}
+          >
             <BoardImportSection boardId={currentBoard.id} />
           </SettingsCard>
-          <SettingsCard title="Export">
+          <SettingsCard
+            title={intl.formatMessage({
+              id: 'admin.settings.channels.boardPage.export',
+              defaultMessage: 'Export',
+            })}
+          >
             <BoardExportSection boardId={currentBoard.id} />
           </SettingsCard>
         </TabsContent>

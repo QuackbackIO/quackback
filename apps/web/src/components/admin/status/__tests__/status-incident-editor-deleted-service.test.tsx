@@ -5,6 +5,7 @@
  * autosave sends it again, to be silently dropped) and say what happened.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { englishIntl } from '@/test/english-intl'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 
@@ -160,16 +161,16 @@ describe('incident editor, service deleted elsewhere', () => {
 
 describe('deletedServicesNotice', () => {
   it('names the services, or counts the ones it no longer knows', () => {
-    expect(deletedServicesNotice(['Webhooks'])).toBe(
+    expect(deletedServicesNotice(englishIntl, ['Webhooks'])).toBe(
       'Webhooks was deleted and removed from this incident.'
     )
-    expect(deletedServicesNotice(['Webhooks', 'API'])).toBe(
+    expect(deletedServicesNotice(englishIntl, ['Webhooks', 'API'])).toBe(
       'Webhooks and API were deleted and removed from this incident.'
     )
-    expect(deletedServicesNotice([undefined])).toBe(
+    expect(deletedServicesNotice(englishIntl, [undefined])).toBe(
       'A service was deleted and removed from this incident.'
     )
-    expect(deletedServicesNotice(['Webhooks', undefined])).toBe(
+    expect(deletedServicesNotice(englishIntl, ['Webhooks', undefined])).toBe(
       '2 services were deleted and removed from this incident.'
     )
   })

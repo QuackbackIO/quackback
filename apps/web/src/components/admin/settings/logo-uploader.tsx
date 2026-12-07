@@ -1,3 +1,4 @@
+import { useIntl } from 'react-intl'
 import { nameInitial } from '@/lib/shared/utils/initial'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowPathIcon, CameraIcon } from '@heroicons/react/24/solid'
@@ -19,6 +20,7 @@ interface LogoUploaderProps {
 }
 
 export function LogoUploader({ workspaceName, onLogoChange, focus }: LogoUploaderProps) {
+  const intl = useIntl()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const uploadButtonRef = useRef<HTMLButtonElement>(null)
@@ -51,11 +53,21 @@ export function LogoUploader({ workspaceName, onLogoChange, focus }: LogoUploade
     if (!file) return
 
     if (!RASTER_IMAGE_TYPES.includes(file.type)) {
-      toast.error('Invalid file type. Allowed: JPEG, PNG, GIF, WebP')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.settings.workspace.logoUploader.invalidFileTypeAllowed',
+          defaultMessage: 'Invalid file type. Allowed: JPEG, PNG, GIF, WebP',
+        })
+      )
       return
     }
     if (file.size > 5 * 1024 * 1024) {
-      toast.error('File too large. Maximum size is 5MB')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.settings.workspace.logoUploader.fileTooLargeMaximum',
+          defaultMessage: 'File too large. Maximum size is 5MB',
+        })
+      )
       return
     }
 
@@ -70,8 +82,21 @@ export function LogoUploader({ workspaceName, onLogoChange, focus }: LogoUploade
       setCropImageSrc(null)
     }
     uploadMutation.mutate(croppedBlob, {
-      onSuccess: () => toast.success('Logo updated'),
-      onError: (error) => toastError(error, 'Failed to upload the icon'),
+      onSuccess: () =>
+        toast.success(
+          intl.formatMessage({
+            id: 'admin.settings.workspace.logoUploader.logoUpdated',
+            defaultMessage: 'Logo updated',
+          })
+        ),
+      onError: (error) =>
+        toastError(
+          error,
+          intl.formatMessage({
+            id: 'admin.settings.workspace.logoUploader.uploadFailed',
+            defaultMessage: 'Failed to upload the icon',
+          })
+        ),
     })
   }
 
@@ -128,9 +153,27 @@ export function LogoUploader({ workspaceName, onLogoChange, focus }: LogoUploade
         size="sm"
         onClick={() => fileInputRef.current?.click()}
         disabled={uploadMutation.isPending}
-        aria-label={hasCustomLogo ? 'Change icon' : 'Upload icon'}
+        aria-label={
+          hasCustomLogo
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.logoUploader.changeIcon',
+                defaultMessage: 'Change icon',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.logoUploader.uploadIcon',
+                defaultMessage: 'Upload icon',
+              })
+        }
       >
-        {hasCustomLogo ? 'Change' : 'Upload icon'}
+        {hasCustomLogo
+          ? intl.formatMessage({
+              id: 'admin.settings.workspace.logoUploader.change',
+              defaultMessage: 'Change',
+            })
+          : intl.formatMessage({
+              id: 'admin.settings.workspace.logoUploader.uploadIcon',
+              defaultMessage: 'Upload icon',
+            })}
       </Button>
       {hasCustomLogo && (
         <button
@@ -138,16 +181,36 @@ export function LogoUploader({ workspaceName, onLogoChange, focus }: LogoUploade
           onClick={() =>
             deleteMutation.mutate(undefined, {
               onSuccess: () => {
-                toast.success('Logo removed')
+                toast.success(
+                  intl.formatMessage({
+                    id: 'admin.settings.workspace.logoUploader.logoRemoved',
+                    defaultMessage: 'Logo removed',
+                  })
+                )
                 onLogoChange?.(null)
               },
-              onError: (error) => toastError(error, 'Failed to remove the icon'),
+              onError: (error) =>
+                toastError(
+                  error,
+                  intl.formatMessage({
+                    id: 'admin.settings.workspace.logoUploader.removeFailed',
+                    defaultMessage: 'Failed to remove the icon',
+                  })
+                ),
             })
           }
           disabled={deleteMutation.isPending}
           className="text-xs text-muted-foreground hover:text-destructive transition-colors"
         >
-          {deleteMutation.isPending ? 'Removing…' : 'Remove'}
+          {deleteMutation.isPending
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.logoUploader.removing',
+                defaultMessage: 'Removing…',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.logoUploader.remove',
+                defaultMessage: 'Remove',
+              })}
         </button>
       )}
 
@@ -167,7 +230,10 @@ export function LogoUploader({ workspaceName, onLogoChange, focus }: LogoUploade
           onCropComplete={handleCropComplete}
           aspectRatio={1}
           maxOutputSize={512}
-          title="Crop your logo"
+          title={intl.formatMessage({
+            id: 'admin.settings.workspace.logoUploader.cropYourLogo',
+            defaultMessage: 'Crop your logo',
+          })}
         />
       )}
     </div>

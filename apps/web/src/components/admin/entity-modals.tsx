@@ -3,11 +3,16 @@
  * URL. Their dialog frames render with the admin layout, so a dialog opens at
  * once; each modal's content (editors, sidebars and their reads) loads inside
  * its frame, behind the frame's spinner. Opening one mounts one dialog.
+ *
+ * Any admin page opens them, so the post and changelog editors load the
+ * product area's strings as they open (the article editor loads its own).
  */
 import { lazy } from 'react'
+import { useIntl } from 'react-intl'
 import type { ArticleId, ChangelogId, PostId } from '@quackback/ids'
 import { useUrlModal } from '@/lib/client/hooks/use-url-modal'
 import { UrlModalShell } from '@/components/shared/url-modal-shell'
+import { AreaMessages } from '@/components/shared/area-messages'
 import type { CurrentUser } from '@/lib/shared/types'
 
 const PostModalContent = lazy(() =>
@@ -31,6 +36,7 @@ export function PostModal({
   postId: string | undefined
   currentUser: CurrentUser
 }) {
+  const intl = useIntl()
   const { open, validatedId, close, navigateTo } = useUrlModal<PostId>({
     urlId: urlPostId,
     idPrefix: 'post',
@@ -41,22 +47,28 @@ export function PostModal({
     <UrlModalShell
       open={open}
       onOpenChange={(o) => !o && close()}
-      srTitle="Edit post"
+      srTitle={intl.formatMessage({
+        id: 'admin.shell.entityModals.editPost',
+        defaultMessage: 'Edit post',
+      })}
       hasValidId={!!validatedId}
     >
       {validatedId && (
-        <PostModalContent
-          postId={validatedId}
-          currentUser={currentUser}
-          onNavigateToPost={navigateTo}
-          onClose={close}
-        />
+        <AreaMessages area="adminProduct">
+          <PostModalContent
+            postId={validatedId}
+            currentUser={currentUser}
+            onNavigateToPost={navigateTo}
+            onClose={close}
+          />
+        </AreaMessages>
       )}
     </UrlModalShell>
   )
 }
 
 export function ChangelogModal({ entryId: urlEntryId }: { entryId: string | undefined }) {
+  const intl = useIntl()
   const { open, validatedId, close } = useUrlModal<ChangelogId>({
     urlId: urlEntryId,
     idPrefix: 'changelog',
@@ -67,15 +79,23 @@ export function ChangelogModal({ entryId: urlEntryId }: { entryId: string | unde
     <UrlModalShell
       open={open}
       onOpenChange={(o) => !o && close()}
-      srTitle="Edit changelog entry"
+      srTitle={intl.formatMessage({
+        id: 'admin.shell.entityModals.editChangelogEntry',
+        defaultMessage: 'Edit changelog entry',
+      })}
       hasValidId={!!validatedId}
     >
-      {validatedId && <ChangelogModalContent entryId={validatedId} onClose={close} />}
+      {validatedId && (
+        <AreaMessages area="adminProduct">
+          <ChangelogModalContent entryId={validatedId} onClose={close} />
+        </AreaMessages>
+      )}
     </UrlModalShell>
   )
 }
 
 export function ArticleModal({ articleId: urlArticleId }: { articleId: string | undefined }) {
+  const intl = useIntl()
   const { open, validatedId, close } = useUrlModal<ArticleId>({
     urlId: urlArticleId,
     idPrefix: 'article',
@@ -86,10 +106,17 @@ export function ArticleModal({ articleId: urlArticleId }: { articleId: string | 
     <UrlModalShell
       open={open}
       onOpenChange={(o) => !o && close()}
-      srTitle="Edit article"
+      srTitle={intl.formatMessage({
+        id: 'admin.shell.entityModals.editArticle',
+        defaultMessage: 'Edit article',
+      })}
       hasValidId={!!validatedId}
     >
-      {validatedId && <ArticleModalContent articleId={validatedId} onClose={close} />}
+      {validatedId && (
+        <AreaMessages area="adminHelpCenter">
+          <ArticleModalContent articleId={validatedId} onClose={close} />
+        </AreaMessages>
+      )}
     </UrlModalShell>
   )
 }
