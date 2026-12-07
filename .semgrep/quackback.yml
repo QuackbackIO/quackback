@@ -37,6 +37,10 @@ rules:
         - /apps/web/src/lib/server/content/ssrf-guard.ts
         # The wrapper every integration reaches its provider through.
         - /apps/web/src/lib/server/integrations/provider-fetch.ts
+        # Checks that a customer's own domain answers. A self-hosted domain may
+        # resolve to a private address, which the guarded helpers refuse, so
+        # this one call stays a plain fetch with redirects not followed.
+        - /apps/web/src/lib/server/domains/domain-proof/reachability-probe.ts
         # Fakes and controls that only run inside an e2e harness.
         - /apps/web/src/lib/server/e2e-harness/**
     pattern-either:
