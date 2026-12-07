@@ -146,10 +146,10 @@ export function inferProvider(ctx: {
  * post-session and revokes if the resulting principal/provider fails
  * the policy.
  *
- * `/sign-in/social` is included because Better-Auth's idToken-direct
- * flow (`POST /sign-in/social` with `idToken` in body) creates a
- * session synchronously without going through `/callback/:id` — Layer
- * B can't see the email pre-session, so Layer C is the only gate.
+ * `/sign-in/social` is included because the library can create a session
+ * there directly, from an ID token in the body, without going through
+ * `/callback/:id`. That form is refused in `hooks.before`
+ * ({@link handleIdTokenBodyGate}); this entry keeps Layer C behind it.
  */
 export const SESSION_CREATING_CALLBACK_PATHS = new Set<string>([
   '/callback/:id',
@@ -436,6 +436,32 @@ export async function handleSignInPreCheck(ctx: {
   }
 }
 
+/** Paths whose body may carry an ID token in place of the redirect flow. */
+const ID_TOKEN_BODY_PATHS = new Set<string>(['/sign-in/social', '/link-social'])
+
+/**
+ * Provider sign-in and linking go through the redirect flow only.
+ *
+ * The library also accepts an ID token posted straight to these endpoints and
+ * signs in, or links, from it. Nothing in this app uses that form: every
+ * provider sign-in starts with a redirect and completes on the provider's
+ * callback, which is where this app's sign-in rules run. A body carrying an
+ * ID token is answered the way the library answers a provider that does not
+ * take one, for every provider, before the library reads it.
+ */
+export function handleIdTokenBodyGate(ctx: {
+  path?: string
+  body?: Record<string, unknown>
+}): void {
+  if (!ID_TOKEN_BODY_PATHS.has(ctx.path ?? '')) return
+  const idToken = ctx.body?.idToken
+  if (idToken === undefined || idToken === null) return
+  throw new APIError('NOT_FOUND', {
+    code: 'ID_TOKEN_NOT_SUPPORTED',
+    message: 'Sign in with this provider through the sign-in page.',
+  })
+}
+
 /**
  * The "Email magic link" method at `/magic-link/verify`, for the links it
  * governs.
@@ -611,6 +637,7 @@ export const hooksBefore = createAuthMiddleware(async (ctx) => {
   // sign-in pre-check only touches sign-in/OTP paths. Widget-session
   // allowlist covers every Better Auth HTTP path.
   await handleRefreshGraceHeal(ctx)
+  handleIdTokenBodyGate(ctx as Parameters<typeof handleIdTokenBodyGate>[0])
   await handleSignInPreCheck(ctx as Parameters<typeof handleSignInPreCheck>[0])
   await handleMagicLinkVerifyGate(ctx as Parameters<typeof handleMagicLinkVerifyGate>[0])
   await handleWidgetAccountMutationGate(ctx)
