@@ -8,6 +8,7 @@
  * or focus.
  */
 import { Suspense, useCallback, useState } from 'react'
+import { defineMessages, useIntl } from 'react-intl'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { LoadBoundary, lazyWithPreload } from '@/lib/client/lazy-with-preload'
 import { toastError } from '@/lib/client/error-notice'
@@ -16,10 +17,13 @@ import type { PostStatusEntity } from '@/lib/shared/db-types'
 import type { PostId, PostStatusId } from '@quackback/ids'
 
 /** The words this part shows; the content keeps its own in the same shape. */
-const messages = {
-  loadingTitle: 'Change status',
-  loadError: "Couldn't open Change status",
-} as const
+const messages = defineMessages({
+  loadingTitle: { id: 'admin.feedback.changeStatus.title', defaultMessage: 'Change status' },
+  loadError: {
+    id: 'admin.feedback.changeStatus.loadError',
+    defaultMessage: "Couldn't open Change status",
+  },
+})
 
 export interface ChangeStatusDialogPost {
   id: PostId
@@ -60,6 +64,7 @@ export function preloadChangeStatusDialog(): void {
 
 export function ChangeStatusDialog(props: ChangeStatusDialogProps) {
   const { open, onOpenChange } = props
+  const intl = useIntl()
   // A fresh form (new key) on every open: the comment empty and "Notify"
   // ticked again. Counted during render, so a reopen never shows the last
   // form for a frame; the form stays mounted while the dialog animates closed.
@@ -76,7 +81,7 @@ export function ChangeStatusDialog(props: ChangeStatusDialogProps) {
   function handleLoadError(error: unknown) {
     content = loadContent()
     onOpenChange(false)
-    toastError(error, messages.loadError)
+    toastError(error, intl.formatMessage(messages.loadError))
   }
 
   const Content = content.Component
@@ -93,7 +98,7 @@ export function ChangeStatusDialog(props: ChangeStatusDialogProps) {
           <Suspense
             fallback={
               <DialogContent className="sm:max-w-md" showCloseButton={false}>
-                <DialogTitle>{messages.loadingTitle}</DialogTitle>
+                <DialogTitle>{intl.formatMessage(messages.loadingTitle)}</DialogTitle>
                 <div className="min-h-60 animate-pulse bg-muted/20" aria-busy="true" />
               </DialogContent>
             }

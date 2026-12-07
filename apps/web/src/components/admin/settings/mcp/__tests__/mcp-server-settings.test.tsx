@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 
 const save = vi.fn()
 
@@ -21,7 +22,7 @@ const { McpServerSettings } = await import('../mcp-server-settings')
 
 describe('McpServerSettings enable lock', () => {
   it('opens the upgrade modal and does not save when enable is locked', () => {
-    render(
+    renderInEnglish(
       <McpServerSettings
         entitled={false}
         initialEnabled={false}
@@ -35,7 +36,9 @@ describe('McpServerSettings enable lock', () => {
   })
 
   it('saves when the plan includes MCP', async () => {
-    render(<McpServerSettings entitled initialEnabled={false} initialDynamicRegistrationEnabled />)
+    renderInEnglish(
+      <McpServerSettings entitled initialEnabled={false} initialDynamicRegistrationEnabled />
+    )
     fireEvent.click(screen.getByLabelText('MCP server'))
     await waitFor(() => {
       expect(save).toHaveBeenCalledWith({ data: { mcpEnabled: true } })
@@ -44,7 +47,9 @@ describe('McpServerSettings enable lock', () => {
   })
 
   it('still allows turning MCP off when locked', async () => {
-    render(<McpServerSettings entitled={false} initialEnabled initialDynamicRegistrationEnabled />)
+    renderInEnglish(
+      <McpServerSettings entitled={false} initialEnabled initialDynamicRegistrationEnabled />
+    )
     fireEvent.click(screen.getByLabelText('MCP server'))
     await waitFor(() => {
       expect(save).toHaveBeenCalledWith({ data: { mcpEnabled: false } })

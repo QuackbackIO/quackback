@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { Controller, type UseFormReturn } from 'react-hook-form'
 import {
   Select,
@@ -39,6 +40,7 @@ export function PostFormFields({
   richMediaEnabled = true,
   videoEmbedsEnabled = true,
 }: PostFormFieldsProps) {
+  const intl = useIntl()
   const selectedBoard = boards.find((b) => b.id === form.watch('boardId'))
   const selectedStatus = statuses.find((s) => s.id === form.watch('statusId'))
   const { upload: uploadMedia } = usePostMediaUpload()
@@ -52,15 +54,26 @@ export function PostFormFields({
           name="boardId"
           render={({ field }) => (
             <FormItem className="flex items-center gap-1">
-              <span className="text-xs text-muted-foreground">Board:</span>
+              <span className="text-xs text-muted-foreground">
+                <FormattedMessage id="admin.feedback.postForm.board" defaultMessage="Board:" />
+              </span>
               <Select onValueChange={field.onChange} value={field.value as string}>
                 <FormControl>
                   <SelectTrigger
                     size="xs"
                     className="border-0 font-medium text-foreground hover:text-foreground/80 focus-visible:ring-0"
                   >
-                    <SelectValue placeholder="Select board">
-                      {selectedBoard?.name || 'Select board'}
+                    <SelectValue
+                      placeholder={intl.formatMessage({
+                        id: 'admin.feedback.postForm.selectBoard',
+                        defaultMessage: 'Select board',
+                      })}
+                    >
+                      {selectedBoard?.name ||
+                        intl.formatMessage({
+                          id: 'admin.feedback.postForm.selectBoard',
+                          defaultMessage: 'Select board',
+                        })}
                     </SelectValue>
                   </SelectTrigger>
                 </FormControl>
@@ -82,7 +95,9 @@ export function PostFormFields({
           name="statusId"
           render={({ field }) => (
             <FormItem className="flex items-center gap-1">
-              <span className="text-xs text-muted-foreground">Status:</span>
+              <span className="text-xs text-muted-foreground">
+                <FormattedMessage id="admin.feedback.postForm.status" defaultMessage="Status:" />
+              </span>
               <Select onValueChange={field.onChange} value={field.value as string | undefined}>
                 <FormControl>
                   <SelectTrigger
@@ -125,7 +140,14 @@ export function PostFormFields({
       <div className="px-4 sm:px-6 py-4 space-y-2">
         {error && <FormError message={error} className="px-3 py-2 mb-4" />}
 
-        <TitleInput control={form.control} placeholder="What's the feedback about?" autoFocus />
+        <TitleInput
+          control={form.control}
+          placeholder={intl.formatMessage({
+            id: 'admin.feedback.postForm.whatsTheFeedbackAbout',
+            defaultMessage: "What's the feedback about?",
+          })}
+          autoFocus
+        />
 
         <FormField
           control={form.control}
@@ -136,7 +158,10 @@ export function PostFormFields({
                 <RichTextEditor
                   value={contentJson || ''}
                   onDocumentChange={onContentChange}
-                  placeholder="Add more details… Type / for commands"
+                  placeholder={intl.formatMessage({
+                    id: 'admin.feedback.postForm.addMoreDetailsType',
+                    defaultMessage: 'Add more details… Type / for commands',
+                  })}
                   minHeight="200px"
                   borderless
                   toolbarPosition="bottom"

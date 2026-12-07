@@ -1,3 +1,5 @@
+import { FormattedMessage, useIntl } from 'react-intl'
+import { usePageLocale } from '@/components/ui/local-date'
 import {
   ChartContainer,
   ChartTooltip,
@@ -28,10 +30,12 @@ interface AnalyticsConversationVolumeChartProps {
 export function AnalyticsConversationVolumeChart({
   volume,
 }: AnalyticsConversationVolumeChartProps) {
+  const intl = useIntl()
+  const locale = usePageLocale()
   const chartConfig: ChartConfig = Object.fromEntries(
     volume.channels.map((channel, i) => [
       channel,
-      { label: channelLabel(channel), color: channelColor(channel, i) },
+      { label: channelLabel(channel, intl), color: channelColor(channel, i) },
     ])
   )
 
@@ -43,7 +47,10 @@ export function AnalyticsConversationVolumeChart({
           CHART_HEIGHT_CLASS
         )}
       >
-        No conversations for this period
+        <FormattedMessage
+          id="admin.analytics.charts.noConversationsForThis"
+          defaultMessage="No conversations for this period"
+        />
       </div>
     )
   }
@@ -58,7 +65,7 @@ export function AnalyticsConversationVolumeChart({
           axisLine={false}
           tickMargin={10}
           tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-          tickFormatter={formatBucketDay}
+          tickFormatter={(day: string) => formatBucketDay(day, locale)}
         />
         <YAxis
           tickLine={false}
@@ -71,7 +78,9 @@ export function AnalyticsConversationVolumeChart({
         />
         <ChartTooltip
           content={
-            <ChartTooltipContent labelFormatter={(label) => formatBucketDay(String(label))} />
+            <ChartTooltipContent
+              labelFormatter={(label) => formatBucketDay(String(label), locale)}
+            />
           }
         />
         <ChartLegend content={<ChartLegendContent />} />

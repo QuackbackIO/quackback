@@ -1,0 +1,836 @@
+[
+  {
+    "en": "feedback",
+    "vi": "góp ý",
+    "note": "Feedback as a product area: Góp ý. Not 'phản hồi', which means a reply or response."
+  },
+  {
+    "en": "post (noun)",
+    "vi": "bài đăng"
+  },
+  {
+    "en": "post (verb)",
+    "vi": "đăng"
+  },
+  {
+    "en": "board",
+    "vi": "bảng",
+    "note": "A feedback board. 'Tất cả bảng', 'Chọn bảng'."
+  },
+  {
+    "en": "roadmap",
+    "vi": "lộ trình"
+  },
+  {
+    "en": "changelog",
+    "vi": "nhật ký thay đổi",
+    "note": "An entry: 'bản cập nhật' or 'mục nhật ký thay đổi'."
+  },
+  {
+    "en": "what's new",
+    "vi": "có gì mới"
+  },
+  {
+    "en": "release notes",
+    "vi": "ghi chú phát hành"
+  },
+  {
+    "en": "idea",
+    "vi": "ý tưởng"
+  },
+  {
+    "en": "feature request",
+    "vi": "yêu cầu tính năng"
+  },
+  {
+    "en": "vote (noun)",
+    "vi": "lượt bình chọn",
+    "note": "'{count} lượt bình chọn'."
+  },
+  {
+    "en": "vote / upvote (verb)",
+    "vi": "bình chọn"
+  },
+  {
+    "en": "upvotes",
+    "vi": "lượt bình chọn"
+  },
+  {
+    "en": "voted / upvoted",
+    "vi": "đã bình chọn"
+  },
+  {
+    "en": "voter",
+    "vi": "người bình chọn"
+  },
+  {
+    "en": "comment",
+    "vi": "bình luận"
+  },
+  {
+    "en": "reply (noun/verb)",
+    "vi": "trả lời",
+    "note": "'Câu trả lời' as a noun when needed."
+  },
+  {
+    "en": "reaction",
+    "vi": "cảm xúc",
+    "note": "'Thêm cảm xúc' for add reaction."
+  },
+  {
+    "en": "mention",
+    "vi": "nhắc đến",
+    "note": "'@nhắc đến' in UI; '{name} đã nhắc đến bạn'."
+  },
+  {
+    "en": "merge",
+    "vi": "gộp",
+    "note": "Merge posts or contacts: gộp. 'Merged into' = 'đã gộp vào'."
+  },
+  {
+    "en": "duplicate",
+    "vi": "trùng lặp"
+  },
+  {
+    "en": "pinned",
+    "vi": "đã ghim",
+    "note": "Pin = ghim."
+  },
+  {
+    "en": "ETA",
+    "vi": "thời gian dự kiến",
+    "note": "Short label: 'Dự kiến'."
+  },
+  {
+    "en": "category",
+    "vi": "danh mục"
+  },
+  {
+    "en": "suggestion",
+    "vi": "đề xuất"
+  },
+  {
+    "en": "similar posts",
+    "vi": "bài đăng tương tự"
+  },
+  {
+    "en": "moderation",
+    "vi": "kiểm duyệt"
+  },
+  {
+    "en": "approve",
+    "vi": "duyệt"
+  },
+  {
+    "en": "reject",
+    "vi": "từ chối"
+  },
+  {
+    "en": "spam",
+    "vi": "spam",
+    "note": "Kept as is; common in Vietnamese."
+  },
+  {
+    "en": "team response",
+    "vi": "phản hồi của nhóm",
+    "note": "Official reply on a post."
+  },
+  {
+    "en": "anonymous",
+    "vi": "ẩn danh"
+  },
+  {
+    "en": "portal",
+    "vi": "cổng thông tin",
+    "note": "The public feedback/help site. Short: 'cổng'."
+  },
+  {
+    "en": "help center",
+    "vi": "trung tâm trợ giúp"
+  },
+  {
+    "en": "article",
+    "vi": "bài viết"
+  },
+  {
+    "en": "collection",
+    "vi": "bộ sưu tập",
+    "note": "Help center collection of articles."
+  },
+  {
+    "en": "knowledge",
+    "vi": "kiến thức",
+    "note": "AI knowledge sources: 'nguồn kiến thức'."
+  },
+  {
+    "en": "snippet",
+    "vi": "đoạn nội dung",
+    "note": "Knowledge snippet for the AI."
+  },
+  {
+    "en": "source",
+    "vi": "nguồn"
+  },
+  {
+    "en": "inbox",
+    "vi": "hộp thư đến",
+    "note": "Admin area name 'Hộp thư đến'."
+  },
+  {
+    "en": "conversation",
+    "vi": "cuộc trò chuyện",
+    "note": "Short label may be 'trò chuyện' only when space is tight."
+  },
+  {
+    "en": "message",
+    "vi": "tin nhắn"
+  },
+  {
+    "en": "ticket",
+    "vi": "phiếu hỗ trợ",
+    "note": "Short form 'phiếu' after first mention or in tight labels ('Loại phiếu')."
+  },
+  {
+    "en": "ticket type",
+    "vi": "loại phiếu"
+  },
+  {
+    "en": "requester",
+    "vi": "người yêu cầu"
+  },
+  {
+    "en": "support",
+    "vi": "hỗ trợ"
+  },
+  {
+    "en": "channel",
+    "vi": "kênh"
+  },
+  {
+    "en": "open (status)",
+    "vi": "đang mở"
+  },
+  {
+    "en": "closed",
+    "vi": "đã đóng"
+  },
+  {
+    "en": "resolved",
+    "vi": "đã giải quyết",
+    "note": "Resolve = giải quyết."
+  },
+  {
+    "en": "reopen",
+    "vi": "mở lại"
+  },
+  {
+    "en": "snooze",
+    "vi": "tạm hoãn",
+    "note": "Snoozed = đã tạm hoãn; 'Snooze until' = 'Tạm hoãn đến'."
+  },
+  {
+    "en": "pending",
+    "vi": "đang chờ"
+  },
+  {
+    "en": "waiting",
+    "vi": "chờ phản hồi",
+    "note": "Waiting on the customer; keeps it apart from Pending = đang chờ."
+  },
+  {
+    "en": "escalated",
+    "vi": "đã chuyển cấp",
+    "note": "Escalate = chuyển cấp."
+  },
+  {
+    "en": "handoff / hand off",
+    "vi": "chuyển cho nhân viên",
+    "note": "AI handing the conversation to a human."
+  },
+  {
+    "en": "assign",
+    "vi": "giao",
+    "note": "'Giao cho tôi', 'Giao cho nhóm'."
+  },
+  {
+    "en": "assignee",
+    "vi": "người phụ trách"
+  },
+  {
+    "en": "unassigned",
+    "vi": "chưa giao"
+  },
+  {
+    "en": "round robin",
+    "vi": "chia lần lượt"
+  },
+  {
+    "en": "priority",
+    "vi": "mức ưu tiên",
+    "note": "Values: Thấp, Trung bình, Cao, Khẩn cấp."
+  },
+  {
+    "en": "note / internal note",
+    "vi": "ghi chú / ghi chú nội bộ"
+  },
+  {
+    "en": "macro",
+    "vi": "câu trả lời mẫu",
+    "note": "Saved reply teammates insert."
+  },
+  {
+    "en": "saved messages",
+    "vi": "tin nhắn đã lưu"
+  },
+  {
+    "en": "transcript",
+    "vi": "bản ghi cuộc trò chuyện"
+  },
+  {
+    "en": "first response",
+    "vi": "phản hồi đầu tiên",
+    "note": "Response times use 'phản hồi'."
+  },
+  {
+    "en": "SLA",
+    "vi": "SLA",
+    "note": "Keep."
+  },
+  {
+    "en": "CSAT",
+    "vi": "CSAT",
+    "note": "Keep."
+  },
+  {
+    "en": "rating",
+    "vi": "đánh giá"
+  },
+  {
+    "en": "survey",
+    "vi": "khảo sát"
+  },
+  {
+    "en": "office hours / business hours",
+    "vi": "giờ làm việc"
+  },
+  {
+    "en": "away",
+    "vi": "vắng mặt"
+  },
+  {
+    "en": "online",
+    "vi": "trực tuyến"
+  },
+  {
+    "en": "messenger",
+    "vi": "khung chat",
+    "note": "The chat widget on the customer's site. Never 'Messenger' (Facebook)."
+  },
+  {
+    "en": "widget",
+    "vi": "tiện ích"
+  },
+  {
+    "en": "launcher",
+    "vi": "nút mở khung chat"
+  },
+  {
+    "en": "home (widget/portal tab)",
+    "vi": "trang chủ"
+  },
+  {
+    "en": "attachment",
+    "vi": "tệp đính kèm",
+    "note": "Attach files = 'Đính kèm tệp'."
+  },
+  {
+    "en": "people",
+    "vi": "liên hệ",
+    "note": "Admin area that lists users, leads and companies."
+  },
+  {
+    "en": "contact",
+    "vi": "liên hệ",
+    "note": "A person record: 'người liên hệ' where 'liên hệ' would be ambiguous."
+  },
+  {
+    "en": "person",
+    "vi": "người liên hệ"
+  },
+  {
+    "en": "user",
+    "vi": "người dùng"
+  },
+  {
+    "en": "lead",
+    "vi": "khách hàng tiềm năng"
+  },
+  {
+    "en": "visitor",
+    "vi": "khách truy cập"
+  },
+  {
+    "en": "customer",
+    "vi": "khách hàng"
+  },
+  {
+    "en": "company",
+    "vi": "công ty"
+  },
+  {
+    "en": "segment",
+    "vi": "phân khúc"
+  },
+  {
+    "en": "tag",
+    "vi": "thẻ",
+    "note": "Tag (noun) = thẻ; to tag = gắn thẻ."
+  },
+  {
+    "en": "label",
+    "vi": "nhãn",
+    "note": "Also field label: 'nhãn'."
+  },
+  {
+    "en": "attribute",
+    "vi": "thuộc tính"
+  },
+  {
+    "en": "custom attributes",
+    "vi": "thuộc tính tùy chỉnh"
+  },
+  {
+    "en": "custom field",
+    "vi": "trường tùy chỉnh"
+  },
+  {
+    "en": "audience",
+    "vi": "đối tượng"
+  },
+  {
+    "en": "subscriber",
+    "vi": "người theo dõi",
+    "note": "Status page email subscribers: 'người đăng ký nhận tin'."
+  },
+  {
+    "en": "subscribe (post, thread)",
+    "vi": "theo dõi",
+    "note": "Unsubscribe = bỏ theo dõi."
+  },
+  {
+    "en": "subscribe (status page, emails)",
+    "vi": "đăng ký nhận tin",
+    "note": "Unsubscribe from emails = 'hủy đăng ký nhận email'."
+  },
+  {
+    "en": "follower",
+    "vi": "người theo dõi"
+  },
+  {
+    "en": "teammate",
+    "vi": "thành viên nhóm"
+  },
+  {
+    "en": "team",
+    "vi": "nhóm"
+  },
+  {
+    "en": "member",
+    "vi": "thành viên"
+  },
+  {
+    "en": "workspace",
+    "vi": "không gian làm việc"
+  },
+  {
+    "en": "owner",
+    "vi": "chủ sở hữu",
+    "note": "Workspace owner. Owner of a post/task = 'người phụ trách'."
+  },
+  {
+    "en": "admin (role)",
+    "vi": "quản trị viên"
+  },
+  {
+    "en": "admin (app)",
+    "vi": "trang quản trị"
+  },
+  {
+    "en": "role",
+    "vi": "vai trò"
+  },
+  {
+    "en": "custom role",
+    "vi": "vai trò tùy chỉnh"
+  },
+  {
+    "en": "permission",
+    "vi": "quyền"
+  },
+  {
+    "en": "scope",
+    "vi": "phạm vi quyền",
+    "note": "API key scopes."
+  },
+  {
+    "en": "seat",
+    "vi": "chỗ",
+    "note": "Paid team seats: 'chỗ thành viên'."
+  },
+  {
+    "en": "plan",
+    "vi": "gói"
+  },
+  {
+    "en": "billing",
+    "vi": "thanh toán"
+  },
+  {
+    "en": "invoice",
+    "vi": "hóa đơn"
+  },
+  {
+    "en": "audit log",
+    "vi": "nhật ký hoạt động"
+  },
+  {
+    "en": "activity",
+    "vi": "hoạt động"
+  },
+  {
+    "en": "timeline",
+    "vi": "dòng thời gian"
+  },
+  {
+    "en": "workflow",
+    "vi": "quy trình tự động",
+    "note": "Short: 'quy trình'."
+  },
+  {
+    "en": "automation",
+    "vi": "tự động hóa"
+  },
+  {
+    "en": "trigger",
+    "vi": "điều kiện kích hoạt"
+  },
+  {
+    "en": "condition",
+    "vi": "điều kiện"
+  },
+  {
+    "en": "rule",
+    "vi": "quy tắc"
+  },
+  {
+    "en": "action",
+    "vi": "hành động"
+  },
+  {
+    "en": "agent (AI)",
+    "vi": "nhân viên AI",
+    "note": "The AI that answers customers. Standalone 'Agent' in automation = 'Nhân viên AI'."
+  },
+  {
+    "en": "agent (human)",
+    "vi": "nhân viên hỗ trợ",
+    "note": "A person answering; sender label 'Nhân viên hỗ trợ'."
+  },
+  {
+    "en": "assistant",
+    "vi": "trợ lý"
+  },
+  {
+    "en": "copilot",
+    "vi": "Copilot",
+    "note": "Keep as product feature name."
+  },
+  {
+    "en": "Quackback AI",
+    "vi": "Quackback AI",
+    "note": "Never translate."
+  },
+  {
+    "en": "AI",
+    "vi": "AI",
+    "note": "Keep."
+  },
+  {
+    "en": "skill",
+    "vi": "kỹ năng"
+  },
+  {
+    "en": "connector",
+    "vi": "trình kết nối"
+  },
+  {
+    "en": "guidance",
+    "vi": "hướng dẫn"
+  },
+  {
+    "en": "response style",
+    "vi": "phong cách trả lời"
+  },
+  {
+    "en": "test (AI test)",
+    "vi": "chạy thử"
+  },
+  {
+    "en": "status",
+    "vi": "trạng thái"
+  },
+  {
+    "en": "status page",
+    "vi": "trang trạng thái"
+  },
+  {
+    "en": "incident",
+    "vi": "sự cố"
+  },
+  {
+    "en": "monitor",
+    "vi": "giám sát",
+    "note": "Monitors list: 'Giám sát'; one item: 'mục giám sát'."
+  },
+  {
+    "en": "maintenance",
+    "vi": "bảo trì",
+    "note": "Scheduled maintenance = 'bảo trì theo lịch'."
+  },
+  {
+    "en": "service",
+    "vi": "dịch vụ"
+  },
+  {
+    "en": "component",
+    "vi": "thành phần"
+  },
+  {
+    "en": "uptime",
+    "vi": "thời gian hoạt động"
+  },
+  {
+    "en": "operational",
+    "vi": "hoạt động bình thường"
+  },
+  {
+    "en": "degraded performance",
+    "vi": "hiệu suất suy giảm"
+  },
+  {
+    "en": "outage",
+    "vi": "gián đoạn",
+    "note": "Major outage = 'gián đoạn nghiêm trọng'."
+  },
+  {
+    "en": "affected services",
+    "vi": "dịch vụ bị ảnh hưởng"
+  },
+  {
+    "en": "report (incident)",
+    "vi": "báo cáo"
+  },
+  {
+    "en": "settings",
+    "vi": "cài đặt"
+  },
+  {
+    "en": "sign in / log in",
+    "vi": "đăng nhập"
+  },
+  {
+    "en": "sign out",
+    "vi": "đăng xuất"
+  },
+  {
+    "en": "sign up",
+    "vi": "đăng ký",
+    "note": "Only for creating an account."
+  },
+  {
+    "en": "password",
+    "vi": "mật khẩu"
+  },
+  {
+    "en": "magic link",
+    "vi": "liên kết đăng nhập"
+  },
+  {
+    "en": "SSO",
+    "vi": "SSO",
+    "note": "Keep; first mention may read 'đăng nhập một lần (SSO)'."
+  },
+  {
+    "en": "verify",
+    "vi": "xác minh"
+  },
+  {
+    "en": "email",
+    "vi": "email",
+    "note": "Keep 'email'; 'địa chỉ email'."
+  },
+  {
+    "en": "domain",
+    "vi": "tên miền"
+  },
+  {
+    "en": "custom domain",
+    "vi": "tên miền tùy chỉnh"
+  },
+  {
+    "en": "integration",
+    "vi": "tích hợp"
+  },
+  {
+    "en": "webhook",
+    "vi": "webhook",
+    "note": "Keep."
+  },
+  {
+    "en": "API key",
+    "vi": "khóa API"
+  },
+  {
+    "en": "token",
+    "vi": "token",
+    "note": "Keep."
+  },
+  {
+    "en": "theme",
+    "vi": "giao diện",
+    "note": "Light/Dark/System = Sáng/Tối/Theo hệ thống."
+  },
+  {
+    "en": "brand / branding",
+    "vi": "thương hiệu"
+  },
+  {
+    "en": "language",
+    "vi": "ngôn ngữ"
+  },
+  {
+    "en": "translation",
+    "vi": "bản dịch"
+  },
+  {
+    "en": "notification",
+    "vi": "thông báo"
+  },
+  {
+    "en": "digest",
+    "vi": "bản tin tổng hợp"
+  },
+  {
+    "en": "analytics",
+    "vi": "phân tích"
+  },
+  {
+    "en": "dashboard",
+    "vi": "bảng điều khiển"
+  },
+  {
+    "en": "overview",
+    "vi": "tổng quan"
+  },
+  {
+    "en": "developers",
+    "vi": "nhà phát triển"
+  },
+  {
+    "en": "labs",
+    "vi": "thử nghiệm"
+  },
+  {
+    "en": "import / export",
+    "vi": "nhập / xuất"
+  },
+  {
+    "en": "embed",
+    "vi": "nhúng"
+  },
+  {
+    "en": "preview",
+    "vi": "xem trước"
+  },
+  {
+    "en": "save / saving…",
+    "vi": "lưu / đang lưu…"
+  },
+  {
+    "en": "cancel",
+    "vi": "hủy"
+  },
+  {
+    "en": "delete",
+    "vi": "xóa"
+  },
+  {
+    "en": "remove",
+    "vi": "gỡ",
+    "note": "Remove from a list/group; delete data = xóa."
+  },
+  {
+    "en": "edit",
+    "vi": "chỉnh sửa",
+    "note": "Short buttons may use 'Sửa'."
+  },
+  {
+    "en": "archive / archived",
+    "vi": "lưu trữ / đã lưu trữ"
+  },
+  {
+    "en": "draft",
+    "vi": "bản nháp"
+  },
+  {
+    "en": "publish / published",
+    "vi": "xuất bản / đã xuất bản",
+    "note": "For posting a comment use 'đăng'."
+  },
+  {
+    "en": "scheduled",
+    "vi": "đã lên lịch"
+  },
+  {
+    "en": "undo",
+    "vi": "hoàn tác"
+  },
+  {
+    "en": "try again / retry",
+    "vi": "thử lại"
+  },
+  {
+    "en": "dismiss",
+    "vi": "bỏ qua"
+  },
+  {
+    "en": "copy / copied",
+    "vi": "sao chép / đã sao chép"
+  },
+  {
+    "en": "filter",
+    "vi": "bộ lọc",
+    "note": "Verb: lọc."
+  },
+  {
+    "en": "search",
+    "vi": "tìm kiếm"
+  },
+  {
+    "en": "view (saved view)",
+    "vi": "chế độ xem",
+    "note": "Verb 'View' = 'Xem'."
+  },
+  {
+    "en": "upload / download",
+    "vi": "tải lên / tải xuống"
+  },
+  {
+    "en": "block",
+    "vi": "chặn"
+  },
+  {
+    "en": "loading…",
+    "vi": "đang tải…"
+  }
+]

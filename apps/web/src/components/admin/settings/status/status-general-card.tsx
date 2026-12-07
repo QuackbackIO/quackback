@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
@@ -11,11 +12,20 @@ interface StatusGeneralCardProps {
 }
 
 export function StatusGeneralCard({ settings, onChange, onFlushText }: StatusGeneralCardProps) {
+  const intl = useIntl()
   return (
-    <SettingsCard title="Page">
+    <SettingsCard
+      title={intl.formatMessage({
+        id: 'admin.settings.statusPage.general.title',
+        defaultMessage: 'Page',
+      })}
+    >
       <div className="space-y-2">
         <Label htmlFor="status-description" className="text-sm font-medium">
-          Page description
+          <FormattedMessage
+            id="admin.settings.statusPage.general.description"
+            defaultMessage="Page description"
+          />
         </Label>
         {/* Not disabled while a save is pending: debounced saves fire mid-typing
             and a disabled input would drop keystrokes. */}
@@ -24,7 +34,13 @@ export function StatusGeneralCard({ settings, onChange, onFlushText }: StatusGen
           value={settings.pageDescription ?? ''}
           onChange={(e) => onChange({ pageDescription: e.target.value || null })}
           onBlur={onFlushText}
-          placeholder="Live status for our services. Subscribe to get notified about incidents."
+          dir="auto"
+          className="typed-field"
+          placeholder={intl.formatMessage({
+            id: 'admin.settings.statusPage.general.descriptionPlaceholder',
+            defaultMessage:
+              'Live status for our services. Subscribe to get notified about incidents.',
+          })}
           maxLength={500}
         />
       </div>

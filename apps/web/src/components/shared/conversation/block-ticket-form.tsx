@@ -178,6 +178,8 @@ export function BlockTicketForm({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={300}
+          dir="auto"
+          className="typed-field"
           placeholder={intl.formatMessage({
             id: 'widget.tickets.new.subjectPlaceholder',
             defaultMessage: 'Summarize your request…',
@@ -193,11 +195,12 @@ export function BlockTicketForm({
           value={details}
           onChange={(e) => setDetails(e.target.value)}
           rows={3}
+          dir="auto"
           placeholder={intl.formatMessage({
             id: 'widget.tickets.new.detailsPlaceholder',
             defaultMessage: 'Add anything that helps us understand the issue.',
           })}
-          className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="typed-field w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         />
       </div>
       {intakeForm.isPending && <BlockTicketFormLoadingRow />}

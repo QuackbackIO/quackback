@@ -157,7 +157,7 @@ export const reconnectIntegrationDestinationFn = createServerFn({ method: 'POST'
     const destination = await db.query.integrationDestinations.findFirst({
       where: eq(integrationDestinations.id, data.destinationId as IntegrationDestinationId),
     })
-    if (!destination) throw new NotFoundError('DESTINATION_NOT_FOUND', 'Destination not found')
+    if (!destination) throw new NotFoundError('DESTINATION_NOT_FOUND', 'Repository not found')
     const integration = await db.query.integrations.findFirst({
       where: eq(integrations.id, destination.integrationId),
     })

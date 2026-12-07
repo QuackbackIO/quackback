@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { DnsRecordDTO, SendingDomainDTO } from '@/lib/server/functions/channel-accounts'
+import { englishIntl } from '@/test/english-intl'
 import { recordStatus } from '../dns-record-table'
 import {
   failingRecordName,
@@ -28,6 +29,7 @@ describe('recordStatus for a mangled signing key', () => {
   it('says the host cut the value short', () => {
     expect(
       recordStatus(
+        englishIntl,
         key({
           state: 'mismatch',
           seen: 'v=DKIM1; k=rsa; p=AAA',
@@ -45,6 +47,7 @@ describe('recordStatus for a mangled signing key', () => {
   it('says the value was saved with its quote marks', () => {
     expect(
       recordStatus(
+        englishIntl,
         key({ state: 'mismatch', seen: '"v=DKIM1" "p=AAA"', reason: 'quoted', checkedAt: CHECKED }),
         ctx
       )
@@ -57,13 +60,13 @@ describe('recordStatus for a mangled signing key', () => {
 
 describe('a DKIM key record', () => {
   it('is labelled and named DKIM', () => {
-    expect(recordLabel(key(undefined), 'byo')).toBe('DKIM')
+    expect(recordLabel(englishIntl, key(undefined), 'byo')).toBe('DKIM')
     const domain = {
       domain: 'acme.com',
       preflight: {},
       dnsRecords: [key({ state: 'missing', checkedAt: CHECKED })],
     } as SendingDomainDTO
-    expect(failingRecordName(domain)).toBe('DKIM record')
+    expect(failingRecordName(englishIntl, domain)).toBe('DKIM record')
   })
 })
 
@@ -77,7 +80,7 @@ describe('a return path that is one CNAME', () => {
   })
 
   it('is labelled, typed and listed like any return path record', () => {
-    expect(recordLabel(returnPath(), 'byo')).toBe('Return path')
+    expect(recordLabel(englishIntl, returnPath(), 'byo')).toBe('Return path')
     expect(recordTypeLabel(returnPath())).toBe('CNAME')
     const domain = {
       domain: 'acme.com',
@@ -86,13 +89,16 @@ describe('a return path that is one CNAME', () => {
         returnPath({ state: 'mismatch', seen: 'ws-other.bounces.example.net', checkedAt: CHECKED }),
       ],
     } as SendingDomainDTO
-    expect(failingRecordName(domain)).toBe('return path record')
-    expect(instructionsText(domain)).toContain('CNAME  qb-bounce  ws-abc.bounces.example.net')
+    expect(failingRecordName(englishIntl, domain)).toBe('return path record')
+    expect(instructionsText(englishIntl, domain)).toContain(
+      'CNAME  qb-bounce  ws-abc.bounces.example.net'
+    )
   })
 
   it('names the target found when it points elsewhere', () => {
     expect(
       recordStatus(
+        englishIntl,
         returnPath({ state: 'mismatch', seen: 'ws-other.bounces.example.net', checkedAt: CHECKED }),
         ctx
       )
@@ -114,9 +120,25 @@ describe('a live domain whose ownership record went missing', () => {
 
   it('says when the record has to be back by', () => {
     expect(
-      ownershipWarning({ domain: 'acme.com', ownershipDeadline: '2026-11-17T10:00:00.000Z' })
+      ownershipWarning(
+        englishIntl,
+        { domain: 'acme.com', ownershipDeadline: '2026-11-17T10:00:00.000Z' },
+        'en'
+      )
     ).toBe('Add this record back by November 17, 2026 to keep sending from acme.com.')
-    expect(ownershipWarning({ domain: 'acme.com', ownershipDeadline: null })).toBeNull()
+    expect(
+      ownershipWarning(englishIntl, { domain: 'acme.com', ownershipDeadline: null }, 'en')
+    ).toBeNull()
+  })
+
+  it("words the date in the page's language", () => {
+    expect(
+      ownershipWarning(
+        englishIntl,
+        { domain: 'acme.com', ownershipDeadline: '2026-11-17T10:00:00.000Z' },
+        'de'
+      )
+    ).toBe('Add this record back by 17. November 2026 to keep sending from acme.com.')
   })
 
   it('still names the ownership record as the one to fix', () => {
@@ -128,7 +150,7 @@ describe('a live domain whose ownership record went missing', () => {
       dkimMode: 'easy',
       dnsRecords: [ownership],
     } as SendingDomainDTO
-    expect(failingRecordName(domain)).toBe('verification record')
+    expect(failingRecordName(englishIntl, domain)).toBe('verification record')
   })
 
   it('knows which records prove ownership', () => {

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import userEvent from '@testing-library/user-event'
 import { WorkflowFilters } from '../workflow-filters'
 
@@ -18,7 +19,7 @@ const TYPES = [
 function setup(props: Partial<React.ComponentProps<typeof WorkflowFilters>> = {}) {
   const onStatus = vi.fn()
   const onType = vi.fn()
-  render(
+  renderInEnglish(
     <WorkflowFilters
       statuses={STATUSES}
       types={TYPES}

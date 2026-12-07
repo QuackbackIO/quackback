@@ -28,6 +28,7 @@ export type OutboundMessage =
       tickets?: number
     }
   | { type: 'quackback:reply-preview'; replyPreview: unknown }
+  | { type: 'quackback:whats-new'; whatsNew: unknown }
 
 export interface BridgeOptions {
   getIframe: () => HTMLIFrameElement | null

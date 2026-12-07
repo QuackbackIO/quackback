@@ -1,10 +1,10 @@
 'use client'
 
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PlusIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { toast } from 'sonner'
-import { useIntl } from 'react-intl'
 import type { TicketId, TicketExternalLinkId } from '@quackback/ids'
 import { ticketQueries, ticketKeys } from '@/lib/client/queries/inbox'
 import {
@@ -123,7 +123,7 @@ function TrackerSection({
   links: TrackerLink[]
   onChanged: () => void
 }) {
-  const intl = useIntl()
+  const intl = useOptionalIntl()
   const qc = useQueryClient()
   const [adding, setAdding] = useState(false)
   const [issueRef, setIssueRef] = useState('')
@@ -132,7 +132,14 @@ function TrackerSection({
     void qc.invalidateQueries({ queryKey: ticketKeys.externalLinks(ticketId) })
     onChanged()
   }
-  const onError = (e: unknown) => toastError(e, 'Could not update the link')
+  const onError = (e: unknown) =>
+    toastError(
+      e,
+      intl.formatMessage({
+        id: 'admin.inbox.ticketLinks.updateFailed',
+        defaultMessage: 'Could not update the link',
+      })
+    )
 
   const link = useMutation({
     mutationFn: (issue: string) =>
@@ -157,12 +164,24 @@ function TrackerSection({
       settle()
       toast.message(
         result.state === 'succeeded'
-          ? 'Issue already created'
+          ? intl.formatMessage({
+              id: 'admin.inbox.ticketTrackerLinks.issueAlreadyCreated',
+              defaultMessage: 'Issue already created',
+            })
           : ['queued', 'running', 'retry_wait'].includes(result.state)
-            ? 'Issue creation queued'
-            : 'This sync needs attention',
+            ? intl.formatMessage({
+                id: 'admin.inbox.ticketTrackerLinks.issueCreationQueued',
+                defaultMessage: 'Issue creation queued',
+              })
+            : intl.formatMessage({
+                id: 'admin.inbox.ticketTrackerLinks.syncNeedsAttention',
+                defaultMessage: 'This sync needs attention',
+              }),
         {
-          description: 'Review progress in the integration’s Sync history.',
+          description: intl.formatMessage({
+            id: 'admin.inbox.ticketTrackerLinks.reviewProgressInThe',
+            defaultMessage: 'Review progress in the integration’s Sync history.',
+          }),
         }
       )
     },
@@ -189,7 +208,12 @@ function TrackerSection({
         </DropdownMenuItem>
       ))
     ) : (
-      <DropdownMenuItem onClick={() => create.mutate(undefined)}>Create new issue</DropdownMenuItem>
+      <DropdownMenuItem onClick={() => create.mutate(undefined)}>
+        {intl.formatMessage({
+          id: 'admin.inbox.ticketTrackerLinks.createNewIssue',
+          defaultMessage: 'Create new issue',
+        })}
+      </DropdownMenuItem>
     )
 
   // Both affordances (or a choice of repositories) → a menu; a single
@@ -201,13 +225,25 @@ function TrackerSection({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button type="button" className={addBtnClass} disabled={create.isPending}>
-            <PlusIcon className="size-4" /> {create.isPending ? 'Creating…' : 'Add issue'}
+            <PlusIcon className="size-4" />{' '}
+            {create.isPending
+              ? intl.formatMessage({
+                  id: 'admin.inbox.ticketTrackerLinks.creating',
+                  defaultMessage: 'Creating…',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.ticketTrackerLinks.addIssue',
+                  defaultMessage: 'Add issue',
+                })}
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {canLink && (
             <DropdownMenuItem onClick={() => setAdding(true)}>
-              Link existing issue…
+              {intl.formatMessage({
+                id: 'admin.inbox.ticketTrackerLinks.linkExistingIssue',
+                defaultMessage: 'Link existing issue…',
+              })}
             </DropdownMenuItem>
           )}
           {createItems}
@@ -215,7 +251,11 @@ function TrackerSection({
       </DropdownMenu>
     ) : canLink ? (
       <button type="button" onClick={() => setAdding(true)} className={addBtnClass}>
-        <PlusIcon className="size-4" /> Link issue
+        <PlusIcon className="size-4" />{' '}
+        {intl.formatMessage({
+          id: 'admin.inbox.ticketTrackerLinks.linkIssue',
+          defaultMessage: 'Link issue',
+        })}
       </button>
     ) : canCreate ? (
       <button
@@ -224,7 +264,16 @@ function TrackerSection({
         disabled={create.isPending}
         className={addBtnClass}
       >
-        <PlusIcon className="size-4" /> {create.isPending ? 'Creating…' : 'Create issue'}
+        <PlusIcon className="size-4" />{' '}
+        {create.isPending
+          ? intl.formatMessage({
+              id: 'admin.inbox.ticketTrackerLinks.creating',
+              defaultMessage: 'Creating…',
+            })
+          : intl.formatMessage({
+              id: 'admin.inbox.ticketTrackerLinks.createIssue',
+              defaultMessage: 'Create issue',
+            })}
       </button>
     ) : null
 
@@ -250,10 +299,19 @@ function TrackerSection({
                 setIssueRef('')
               }
             }}
-            placeholder="Issue URL or reference"
+            placeholder={intl.formatMessage({
+              id: 'admin.inbox.ticketTrackerLinks.issueUrlOrReference',
+              defaultMessage: 'Issue URL or reference',
+            })}
             className="h-8 text-[13px]"
             disabled={link.isPending}
-            aria-label={`${name} issue URL or reference`}
+            aria-label={intl.formatMessage(
+              {
+                id: 'admin.inbox.ticketTrackerLinks.issueInput',
+                defaultMessage: '{tracker} issue URL or reference',
+              },
+              { tracker: name }
+            )}
           />
           <button
             type="button"
@@ -262,7 +320,10 @@ function TrackerSection({
               setIssueRef('')
             }}
             className="shrink-0 text-muted-foreground hover:text-foreground"
-            aria-label="Cancel linking"
+            aria-label={intl.formatMessage({
+              id: 'admin.inbox.ticketTrackerLinks.cancelLinking',
+              defaultMessage: 'Cancel linking',
+            })}
           >
             <XMarkIcon className="h-4 w-4" />
           </button>
@@ -270,7 +331,14 @@ function TrackerSection({
       )}
 
       {links.length === 0 ? (
-        !adding && <p className="text-sm text-muted-foreground">No linked issues</p>
+        !adding && (
+          <p className="text-sm text-muted-foreground">
+            {intl.formatMessage({
+              id: 'admin.inbox.ticketTrackerLinks.noLinkedIssues',
+              defaultMessage: 'No linked issues',
+            })}
+          </p>
+        )
       ) : (
         <ul className="space-y-0.5">
           {links.map((l) => (
@@ -296,7 +364,10 @@ function TrackerSection({
                 type="button"
                 onClick={() => unlink.mutate(l.id)}
                 className="shrink-0 text-muted-foreground opacity-0 transition hover:text-foreground group-hover:opacity-100"
-                aria-label={`Unlink ${l.externalDisplayId ?? l.externalId}`}
+                aria-label={intl.formatMessage(
+                  { id: 'admin.inbox.ticketTrackerLinks.unlink', defaultMessage: 'Unlink {issue}' },
+                  { issue: l.externalDisplayId ?? l.externalId }
+                )}
               >
                 <XMarkIcon className="h-4 w-4" />
               </button>

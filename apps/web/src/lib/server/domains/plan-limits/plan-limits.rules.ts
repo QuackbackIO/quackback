@@ -46,6 +46,9 @@ import {
 
 export const PLAN_LIMITS_GRACE_MS = 7 * 24 * 60 * 60 * 1000
 
+/** How long before the grace ends the reminder email is due. */
+export const PLAN_LIMITS_REMINDER_LEAD_MS = 2 * 24 * 60 * 60 * 1000
+
 const DAY_MS = 24 * 60 * 60 * 1000
 const NOON_UTC_MS = 12 * 60 * 60 * 1000
 
@@ -120,8 +123,9 @@ const METER_MESSAGE: Record<PlanLimitMeterKey, string> = {
 
 export type PlanLimitIssue = PlanDowngradeIssue & { key: PlanLimitIssueKey }
 
+/** A meter row's `skipped` (emails only) counts updates not sent this month. */
 export type PlanLimitInfoRow =
-  PlanCapInfo | { key: PlanLimitMeterKey; used: number; cap: number; message: string }
+  PlanCapInfo | (Omit<PlanCapInfo, 'key'> & { key: PlanLimitMeterKey; skipped?: number })
 
 /** A paid feature that is set up but not in the current plan. */
 export interface PlanFeatureIssue {

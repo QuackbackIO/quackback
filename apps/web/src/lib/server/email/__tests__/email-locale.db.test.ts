@@ -1,8 +1,8 @@
 /**
  * The language of an email to a person, on a real database: their chosen
- * language first; then the browser of the request the email answers; then
- * the detected and sign-in provider languages; then the main language, which
- * is only a default. An address with no account gets the same order.
+ * language, then their detected language, then the main language, then
+ * English. Neither the request's browser nor the sign-in provider's language
+ * decides it. An address with no account gets the main language.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type PrincipalId, type UserId } from '@quackback/ids'
@@ -72,10 +72,22 @@ describe.skipIf(!fixture.available)('an email reader language (real DB, rolled b
   afterAll(fixture.close)
 
   it("takes the person's chosen language first", async () => {
-    const p = await person({ chosen: 'nl', detected: 'fr' })
-    expect(await recipientLocale({ principalId: p.principalId }, { acceptLanguage: 'pl' })).toBe(
-      'nl'
-    )
+    const p = await person({ chosen: 'nl', detected: 'fr', accountLocale: 'pl' })
+    expect(await recipientLocale({ principalId: p.principalId })).toBe('nl')
+  })
+
+  it('then the detected language, then the main language', async () => {
+    const detected = await person({ detected: 'uk' })
+    const neither = await person({})
+    expect(await recipientLocale({ principalId: detected.principalId })).toBe('uk')
+    expect(await recipientLocale({ principalId: neither.principalId })).toBe('de')
+  })
+
+  it("never takes the sign-in provider's language", async () => {
+    const provider = await person({ accountLocale: 'pl-PL' })
+    const both = await person({ detected: 'uk', accountLocale: 'pl-PL' })
+    expect(await recipientLocale({ principalId: provider.principalId })).toBe('de')
+    expect(await recipientLocale({ principalId: both.principalId })).toBe('uk')
   })
 
   it('never gives a customer the main language before their own, even with an old visitor rule', async () => {
@@ -84,41 +96,21 @@ describe.skipIf(!fixture.available)('an email reader language (real DB, rolled b
     const customer = await person({ detected: 'fr' })
     const chose = await person({ chosen: 'nl' })
     expect(await recipientLocale({ principalId: customer.principalId })).toBe('fr')
-    expect(
-      await recipientLocale({ principalId: customer.principalId }, { acceptLanguage: 'es' })
-    ).toBe('es')
     expect(await recipientLocale({ principalId: chose.principalId })).toBe('nl')
-  })
-
-  it("takes the request's browser before the detected language", async () => {
-    const p = await person({ detected: 'fr' })
-    expect(await recipientLocale({ userId: p.userId }, { acceptLanguage: 'es-ES' })).toBe('es')
-    expect(await recipientLocale({ userId: p.userId })).toBe('fr')
-  })
-
-  it('takes the detected language, then the sign-in provider language, then the main language', async () => {
-    const detected = await person({ detected: 'uk', accountLocale: 'pl-PL' })
-    const provider = await person({ accountLocale: 'pl-PL' })
-    const neither = await person({})
-    expect(await recipientLocale({ principalId: detected.principalId })).toBe('uk')
-    expect(await recipientLocale({ principalId: provider.principalId })).toBe('pl')
-    expect(await recipientLocale({ principalId: neither.principalId })).toBe('de')
   })
 
   it('leaves out the detected language for an alert about a sign-in', async () => {
     const p = await person({ detected: 'ru', accountLocale: 'nl' })
-    expect(await recipientLocale({ userId: p.userId }, { skipDetected: true })).toBe('nl')
+    expect(await recipientLocale({ userId: p.userId }, { skipDetected: true })).toBe('de')
     expect(await recipientLocale({ userId: p.userId })).toBe('ru')
   })
 
-  it('finds a person by address, and gives an address with no account the browser, then the main language', async () => {
+  it('finds a person by address, and gives an address with no account the main language', async () => {
     const p = await person({ chosen: 'th' })
     expect(await recipientLocale({ email: p.email.toUpperCase() })).toBe('th')
     expect(await recipientLocale({ email: 'nobody@example.com' })).toBe('de')
-    hoisted.language = { mainLanguage: 'fr', visitorLanguage: 'main' }
-    expect(await recipientLocale({ email: 'nobody@example.com' }, { acceptLanguage: 'es' })).toBe(
-      'es'
-    )
+    hoisted.language = { mainLanguage: 'fr' }
+    expect(await recipientLocale({ email: 'nobody@example.com' })).toBe('fr')
   })
 
   it('falls back to the main language when the person cannot be read', async () => {

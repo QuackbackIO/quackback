@@ -12,6 +12,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, renderHook } from '@testing-library/react'
+import { EnglishIntl } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { WorkflowDTO } from '@/lib/server/functions/workflows'
@@ -23,7 +24,7 @@ import { WorkflowEntitiesProvider } from '../entities'
 vi.mock('@/lib/client/hooks/use-team-members', () => ({
   useAdminTeamMembers: () => ({ data: [] }),
 }))
-vi.mock('@/components/admin/conversation/inbox-nav-sidebar', () => ({
+vi.mock('@/lib/client/queries/inbox-teams', () => ({
   useInboxTeams: () => ({ data: [] }),
 }))
 vi.mock('@/lib/server/functions/conversation-tags', () => ({
@@ -70,9 +71,11 @@ function fixtureWorkflow(overrides: Partial<WorkflowDTO> = {}): WorkflowDTO {
 function renderBuilder(workflow: WorkflowDTO) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>
-      <WorkflowEntitiesProvider>{children}</WorkflowEntitiesProvider>
-    </QueryClientProvider>
+    <EnglishIntl>
+      <QueryClientProvider client={queryClient}>
+        <WorkflowEntitiesProvider>{children}</WorkflowEntitiesProvider>
+      </QueryClientProvider>
+    </EnglishIntl>
   )
   return renderHook(() => useWorkflowBuilder(workflow), { wrapper })
 }

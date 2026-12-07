@@ -1,0 +1,94 @@
+[
+  {
+    "en": "posts",
+    "th": "โพสต์",
+    "note": "Feedback posts (the Posts tab)."
+  },
+  {
+    "en": "board",
+    "th": "บอร์ด",
+    "note": "Feedback board."
+  },
+  {
+    "en": "roadmap",
+    "th": "แผนพัฒนา"
+  },
+  {
+    "en": "changelog",
+    "th": "บันทึกการเปลี่ยนแปลง",
+    "note": "Product updates page and its entries."
+  },
+  {
+    "en": "feedback",
+    "th": "ความคิดเห็น"
+  },
+  {
+    "en": "vote (action)",
+    "th": "โหวต",
+    "note": "Upvoting a post."
+  },
+  {
+    "en": "votes",
+    "th": "โหวต"
+  },
+  {
+    "en": "comments",
+    "th": "ความคิดเห็น"
+  },
+  {
+    "en": "help center",
+    "th": "ศูนย์ช่วยเหลือ",
+    "note": "The public help center."
+  },
+  {
+    "en": "article",
+    "th": "บทความ",
+    "note": "Help center article."
+  },
+  {
+    "en": "conversation",
+    "th": "การสนทนา",
+    "note": "Support conversation in the inbox."
+  },
+  {
+    "en": "ticket",
+    "th": "คำร้อง",
+    "note": "Support ticket."
+  },
+  {
+    "en": "workspace",
+    "th": "เวิร์กสเปซ"
+  },
+  {
+    "en": "teammate",
+    "th": "เพื่อนร่วมทีม",
+    "note": "A member of the support team."
+  },
+  {
+    "en": "portal",
+    "th": "พอร์ทัล",
+    "note": "The customer-facing feedback site."
+  },
+  {
+    "en": "status",
+    "th": "สถานะ",
+    "note": "A post status."
+  },
+  {
+    "en": "subscribe",
+    "th": "ติดตาม"
+  },
+  {
+    "en": "merge",
+    "th": "รวม",
+    "note": "Merge duplicate posts."
+  },
+  {
+    "en": "settings",
+    "th": "การตั้งค่า"
+  },
+  {
+    "en": "customer",
+    "th": "ลูกค้า"
+  }
+]

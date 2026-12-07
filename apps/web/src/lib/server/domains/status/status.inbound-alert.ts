@@ -4,9 +4,11 @@
  * (`lib/shared/status-inbound-alert.ts`) reads it as Down or Up.
  *
  * - **Deliveries** (`acceptInboundAlert`, web), in this order: a malformed
- *   token is refused before anything else; a token not known to name a
- *   monitor is looked up only while its sender and workspace have guesses
- *   left (`UnknownTokenLimiter`); the monitor is read by token hash; each
+ *   token is refused before anything else, and so is a token whose hash is
+ *   not in this process's set of push tokens (`status.push-tokens.ts`),
+ *   without a read (`throttled`, not `unknown`, while the set cannot rule it
+ *   out yet); a sender of many tokens that name no monitor is answered
+ *   `throttled` (`UnknownTokenLimiter`); the monitor is read by token hash; each
  *   token spends from an in-memory rate budget, and a delivery over it is
  *   refused (never swallowed), so the sender retries; then the body is read
  *   up to `MAX_INBOUND_ALERT_BYTES`, the signature checked when the monitor
@@ -45,6 +47,7 @@ import {
 } from '@/lib/server/db'
 import { getBaseUrl } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
+import { ROOT_CAUSE_TEXT, fillRootCause } from '@/lib/shared/status-root-cause'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { NotFoundError } from '@/lib/shared/errors'
@@ -66,6 +69,7 @@ import {
 import { decodeCheckSecrets } from './prober/prober-assignments'
 import { issueHeartbeatToken } from './status.heartbeat'
 import { lockMonitorState, recordSourceVerdict } from './status.monitor'
+import { __resetPushTokensForTests, checkPushToken, rememberPushToken } from './status.push-tokens'
 import type { FreshCheckOutcome } from './status.monitor-guard'
 import { INBOUND_SOURCE_ID, PUSH_EPOCH } from './status.monitor-sources'
 
@@ -90,6 +94,7 @@ const unknownTokens = new UnknownTokenLimiter()
 export function __resetInboundAlertBudgetForTests(): void {
   budget.clear()
   unknownTokens.clear()
+  __resetPushTokensForTests()
 }
 
 /** Push-source availability while ingest is alive: this alert reached us. */
@@ -114,7 +119,10 @@ export function inboundStaleMs(checkConfig: Record<string, unknown> | null): num
  * - `ignored`: well formed and signed, but its state is in neither list.
  * - `unknown`: a malformed token, or one that names no live Inbound alert
  *   monitor (including a rotated-out one).
- * - `throttled`: over the token's rate budget; send it again later.
+ * - `throttled`: send it again later: over the token's rate budget, from a
+ *   sender of many tokens that name no monitor, or a token not in this
+ *   process's set that it cannot read again yet (so a token issued by another
+ *   process a moment ago is never answered `unknown`).
  * - `too_large`: the body is over `MAX_INBOUND_ALERT_BYTES`.
  * - `unauthorized`: the monitor wants a signature and this one is missing
  *   or wrong.
@@ -165,12 +173,15 @@ export async function acceptInboundAlert(
   if (!parsed) return { kind: 'unknown' }
   const key = `${workspaceKey() ?? ''}:${parsed.hash}`
   const at = now().getTime()
-  // A known token past its budget is refused before any read; one not known
-  // to name a monitor is looked up only while its sender has guesses left.
+  // A known token past its budget is refused before any read, and so is one
+  // not in this process's set of push tokens.
   if (budget.knows(key) && !budget.has(key, at)) return { kind: 'throttled' }
-  const from = { client: request.clientIp ?? 'unknown', workspace: workspaceKey() ?? '' }
-  const reserved = !budget.knows(key)
-  if (reserved && !unknownTokens.reserve(from, at)) return { kind: 'throttled' }
+  const miss = (): InboundAlertOutcome => ({
+    kind: unknownTokens.miss(request.clientIp ?? 'unknown', at) ? 'unknown' : 'throttled',
+  })
+  const answer = await checkPushToken(parsed.hash, at)
+  if (answer === 'unsure') return { kind: 'throttled' }
+  if (answer === 'unknown') return miss()
 
   // The token first: a body is read only for a monitor that takes one.
   const [monitor] = await db
@@ -188,8 +199,7 @@ export async function acceptInboundAlert(
         componentReadFilter('team')
       )
     )
-  if (!monitor) return { kind: 'unknown' }
-  if (reserved) unknownTokens.refund(from, at)
+  if (!monitor) return miss()
   if (!budget.take(key, at)) return { kind: 'throttled' }
 
   const raw = await request.readBody(MAX_INBOUND_ALERT_BYTES)
@@ -214,7 +224,8 @@ export async function acceptInboundAlert(
       )
     }
     // A signed timestamp, when the monitor wants one, is checked first and
-    // signed with the body, so an old delivery sent again is refused.
+    // signed with the body, so an old delivery sent again is refused once it
+    // is past the tolerance.
     const timestamp = mapping.timestampHeader
       ? request.header(mapping.timestampHeader)?.trim()
       : undefined
@@ -301,7 +312,9 @@ async function record(
     configRevision: component.configRevision,
     observedAt: at,
     firstFailedAt: down ? at : null,
-    rootCause: down ? (alert.message ?? `The alert said ${alert.state}`) : null,
+    rootCause: down
+      ? (alert.message ?? fillRootCause(ROOT_CAUSE_TEXT.alertSaid, 'state', alert.state))
+      : null,
     sample,
     availability: PUSH_ALIVE,
   })
@@ -359,5 +372,6 @@ export async function rotateInboundWebhookUrl(
     }
     return issueHeartbeatToken(tx, componentId)
   })
+  rememberPushToken(token)
   return { webhookUrl: inboundWebhookUrl(token) }
 }

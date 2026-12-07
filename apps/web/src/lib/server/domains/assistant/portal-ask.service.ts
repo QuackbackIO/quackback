@@ -34,6 +34,7 @@ import {
   websiteHostSchema,
   type AskDraftContext,
   type AskPage,
+  type AskReplyCode,
   type PortalAskResponse,
 } from '@/lib/shared/portal-customise/ask'
 import {
@@ -139,14 +140,15 @@ Examples:
 ${PORTAL_ASK_EXAMPLES.map((e) => `Request: ${e.request}\nOutput: ${JSON.stringify(e.output)}`).join('\n\n')}`
 
 const REFUSAL_REPLIES = {
-  out_of_reach: ASK_REPLIES.outOfReach,
-  powered_by: ASK_REPLIES.poweredBy,
-  layout: ASK_REPLIES.layout,
-} as const
+  out_of_reach: 'outOfReach',
+  powered_by: 'poweredBy',
+  layout: 'layout',
+} as const satisfies Record<string, keyof typeof ASK_REPLIES>
 
 const notUnderstood: PortalAskResponse = {
   outcome: 'refused',
   handled: 'refused',
+  code: 'notUnderstood',
   reply: ASK_REPLIES.notUnderstood,
 }
 
@@ -268,19 +270,31 @@ export interface AskPortalCustomiseParams {
 
 /** Model requests per workspace: plenty for a person editing, a ceiling for a script. */
 const ASK_LIMITS = [
-  { key: 'portal-ask:minute', windowSeconds: 60, max: 10, reply: 'Try again in a minute.' },
-  { key: 'portal-ask:day', windowSeconds: 86_400, max: 100, reply: 'Try again tomorrow.' },
+  {
+    key: 'portal-ask:minute',
+    windowSeconds: 60,
+    max: 10,
+    code: 'tryInMinute',
+    reply: 'Try again in a minute.',
+  },
+  {
+    key: 'portal-ask:day',
+    windowSeconds: 86_400,
+    max: 100,
+    code: 'tryTomorrow',
+    reply: 'Try again tomorrow.',
+  },
 ] as const
 
 /** The reply for a request over a limit, or null. A store error lets the request through. */
-async function askLimitReply(): Promise<string | null> {
+async function askLimitReply(): Promise<{ code: AskReplyCode; reply: string } | null> {
   const counts = await incrementBuckets(
     ASK_LIMITS.map(({ key, windowSeconds }) => ({ key, windowSeconds }))
   )
   const over = ASK_LIMITS.find((limit, i) => (counts[i] ?? 0) > limit.max)
   if (!over) return null
   log.warn({ limit: over.key }, 'portal ask rate limited')
-  return over.reply
+  return { code: over.code, reply: over.reply }
 }
 
 export async function askPortalCustomise({
@@ -293,18 +307,23 @@ export async function askPortalCustomise({
 
   const model = getChatModel('assistant')
   if (!isAiClientConfigured(config.openaiApiKey, config.openaiBaseUrl) || !model) {
-    return { outcome: 'unavailable', handled: 'refused', reply: ASK_REPLIES.aiOff }
+    return { outcome: 'unavailable', handled: 'refused', code: 'aiOff', reply: ASK_REPLIES.aiOff }
   }
 
   const limited = await askLimitReply()
-  if (limited) return { outcome: 'unavailable', handled: 'refused', reply: limited }
+  if (limited) return { outcome: 'unavailable', handled: 'refused', ...limited }
 
   try {
     await enforceAiTokenBudget()
   } catch (err) {
     if (err instanceof TierLimitError) {
       log.info('portal ask skipped: ai token budget exceeded')
-      return { outcome: 'unavailable', handled: 'refused', reply: ASK_REPLIES.allowanceUsed }
+      return {
+        outcome: 'unavailable',
+        handled: 'refused',
+        code: 'allowanceUsed',
+        reply: ASK_REPLIES.allowanceUsed,
+      }
     }
     throw err
   }
@@ -350,10 +369,15 @@ export async function askPortalCustomise({
   }
 
   if (output.patch && onlyTurnsFeedbackOff(output.patch, draft)) {
-    return { outcome: 'refused', handled: 'refused', reply: ASK_REPLIES.feedbackAlwaysOn }
+    return {
+      outcome: 'refused',
+      handled: 'refused',
+      code: 'feedbackAlwaysOn',
+      reply: ASK_REPLIES.feedbackAlwaysOn,
+    }
   }
   if (output.patch && onlyShowsMissingLogo(output.patch, draft)) {
-    return { outcome: 'refused', handled: 'refused', reply: ASK_REPLIES.noLogo }
+    return { outcome: 'refused', handled: 'refused', code: 'noLogo', reply: ASK_REPLIES.noLogo }
   }
   // Beside other changes, a logo there is none of is dropped: the header has nothing to show.
   if (output.patch?.headerShows === 'logo' && !draft.hasLogo) {
@@ -381,7 +405,8 @@ export async function askPortalCustomise({
     }
   }
   if (output.refusal) {
-    return { outcome: 'refused', handled: 'refused', reply: REFUSAL_REPLIES[output.refusal] }
+    const code = REFUSAL_REPLIES[output.refusal]
+    return { outcome: 'refused', handled: 'refused', code, reply: ASK_REPLIES[code] }
   }
   return notUnderstood
 }

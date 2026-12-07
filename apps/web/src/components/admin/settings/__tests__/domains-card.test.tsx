@@ -4,8 +4,9 @@
  * hostname's DNS, so the card must show both records a pending domain needs:
  * the CNAME that routes traffic and the TXT record that proves ownership.
  */
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 
 import { DomainsCard, hostnameRecords } from '../domains-cards'
 import { DOMAIN_VERIFICATION_ANCHOR } from '@/lib/shared/domains-permissions'
@@ -19,7 +20,7 @@ function renderCard(
   domains: (CustomDomainInstruction & { provenBy?: ShownProofSource | null })[],
   usedBySection?: (hostname: string) => boolean
 ) {
-  return render(
+  return renderInEnglish(
     <DomainsCard
       usedBySection={usedBySection}
       entitled
@@ -44,7 +45,7 @@ const base = {
 
 describe('<DomainsCard>', () => {
   it('says when the custom domains could not be read, and adds none until they are', () => {
-    render(
+    renderInEnglish(
       <DomainsCard
         entitled
         domains={[]}
@@ -147,7 +148,7 @@ describe('<DomainsCard>', () => {
     ])
     expect(document.querySelectorAll('[data-slot="dns-record-fix"]')).toHaveLength(0)
     // The hostname's zone is not known, so names are shown in full and the card says so.
-    expect(screen.getByText(FULL_NAMES_NOTE)).toBeTruthy()
+    expect(screen.getByText(FULL_NAMES_NOTE.defaultMessage)).toBeTruthy()
   })
 
   it('explains a failed hostname once, under its last record', () => {

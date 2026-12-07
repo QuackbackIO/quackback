@@ -66,13 +66,15 @@ export function snippetsVisibilityConditions(ceiling: ContentAudience) {
   return [eq(assistantSnippets.enabled, true), snippetAvailableTo(sideForCeiling(ceiling))]
 }
 
+/** The snippet's text, for substring words. */
+const snippetText = () => sql`${assistantSnippets.title} || ' ' || ${assistantSnippets.content}`
+
 /** The snippet's words, written exactly as `assistant_snippets_fts_idx` (0336). */
-const snippetWords = () =>
-  sql`to_tsvector('simple', ${assistantSnippets.title} || ' ' || ${assistantSnippets.content})`
+const snippetWords = () => sql`to_tsvector('simple', ${snippetText()})`
 
 /** A snippet matches the keyword arm: any word (from the index), then a score above 0. */
 function keywordHit(search: KeywordSearch | null, keyword: SQL): SQL {
-  return sql`(${keywordMatch(search, snippetWords())} AND ${keyword} > 0)`
+  return sql`(${keywordMatch(search, snippetWords(), snippetText())} AND ${keyword} > 0)`
 }
 
 /** Whether the Agent may use the row, selected beside it for the leak gate. */
@@ -100,7 +102,7 @@ async function hybridQuery(
 ): Promise<SnippetRow[]> {
   const vectorStr = `[${embedding.join(',')}]`
   const semantic = sql<number>`COALESCE(1 - (${assistantSnippets.embedding} <=> ${vectorStr}::vector), 0)`
-  const keyword = keywordScore(search, snippetWords())
+  const keyword = keywordScore(search, snippetWords(), snippetText())
   const score = sql<number>`(${SNIPPETS_KEYWORD_WEIGHT}::float8 * ${keyword} + ${SNIPPETS_SEMANTIC_WEIGHT}::float8 * ${semantic})`
 
   return db
@@ -136,7 +138,7 @@ async function keywordQuery(
   ceiling: ContentAudience,
   topK: number
 ): Promise<SnippetRow[]> {
-  const score = keywordScore(search, snippetWords())
+  const score = keywordScore(search, snippetWords(), snippetText())
 
   return db
     .select({

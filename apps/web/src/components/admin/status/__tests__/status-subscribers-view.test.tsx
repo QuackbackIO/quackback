@@ -2,6 +2,10 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
+import { renderInEnglish } from '@/test/english-intl'
+import ar from '@/locales/ar.json'
+import de from '@/locales/de.json'
 
 const removeMutateAsync = vi.hoisted(() => vi.fn())
 let items: unknown[] = []
@@ -51,24 +55,42 @@ function sub(over: Record<string, unknown>) {
 describe('StatusSubscribersView', () => {
   it('labels the create action New subscriber', () => {
     items = []
-    render(<StatusSubscribersView />)
+    renderInEnglish(<StatusSubscribersView />)
     expect(screen.getByRole('button', { name: 'New subscriber' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Add subscribers' })).toBeNull()
   })
 
   it('shows no badges for a whole-page self-serve subscriber', () => {
     items = [sub({})]
-    const { container } = render(<StatusSubscribersView />)
+    const { container } = renderInEnglish(<StatusSubscribersView />)
     expect(screen.getByText('Ada')).toBeInTheDocument()
     expect(container.querySelectorAll('[data-slot="badge"]')).toHaveLength(0)
   })
 
   it('badges only non-default scope and source, in sentence case', () => {
     items = [sub({ scope: 'components', componentIds: ['a', 'b'], source: 'csv_import' })]
-    render(<StatusSubscribersView />)
+    renderInEnglish(<StatusSubscribersView />)
     expect(screen.getByText('2 services')).toBeInTheDocument()
     expect(screen.getByText('CSV import')).toBeInTheDocument()
     expect(screen.queryByText('Whole page')).toBeNull()
+  })
+
+  it("counts a subscriber's services in the teammate's language", () => {
+    items = [sub({ scope: 'components', componentIds: ['a'] })]
+    render(
+      <IntlProvider locale="de" messages={de}>
+        <StatusSubscribersView />
+      </IntlProvider>
+    )
+    expect(screen.getByText('1 Dienst')).toBeInTheDocument()
+    cleanup()
+    items = [sub({ scope: 'components', componentIds: ['a', 'b'] })]
+    render(
+      <IntlProvider locale="ar" messages={ar}>
+        <StatusSubscribersView />
+      </IntlProvider>
+    )
+    expect(screen.getByText('خدمتان')).toBeInTheDocument()
   })
 
   it('offers Remove only on active subscribers', () => {
@@ -81,7 +103,7 @@ describe('StatusSubscribersView', () => {
         unsubscribedAt: new Date().toISOString(),
       }),
     ]
-    render(<StatusSubscribersView />)
+    renderInEnglish(<StatusSubscribersView />)
     expect(screen.getByRole('button', { name: 'Remove Ada' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Remove Bo' })).toBeNull()
   })
@@ -89,7 +111,7 @@ describe('StatusSubscribersView', () => {
   it('removes the chosen subscriber after confirmation', async () => {
     removeMutateAsync.mockResolvedValue({ success: true, removed: true })
     items = [sub({ id: 's1', principalId: 'principal_ada' })]
-    render(<StatusSubscribersView />)
+    renderInEnglish(<StatusSubscribersView />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove Ada' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
@@ -99,7 +121,7 @@ describe('StatusSubscribersView', () => {
 
   it('leaves the subscriber in place when the removal is cancelled', async () => {
     items = [sub({ id: 's1', principalId: 'principal_ada' })]
-    render(<StatusSubscribersView />)
+    renderInEnglish(<StatusSubscribersView />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove Ada' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))

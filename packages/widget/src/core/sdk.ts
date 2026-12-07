@@ -209,6 +209,14 @@ export function createSDK(): SDK {
   let identityPending = false
   let sentIdentityKey: string | null = null
   let resolvedIdentityKey: string | null = null
+  // A logout sent to the frame and not yet acknowledged. The frame may have
+  // posted a reply preview for the previous visitor before it handled the
+  // logout; it is dropped, so it never shows under the anonymous visitor.
+  let logoutPending = false
+  // Whether a visitor was signed in when that logout was sent. Only then can
+  // a What's new card in flight be theirs; with nobody signed in, the card in
+  // flight is already the anonymous visitor's and is kept.
+  let logoutFromSignedIn = false
   function memory(): WhatsNewMemory {
     return (whatsNewMemory ??= createWhatsNewMemory(iframeOrigin()))
   }
@@ -373,6 +381,7 @@ export function createSDK(): SDK {
         break
       }
       case 'quackback:reply-preview': {
+        if (logoutPending) break
         // The newest unread replies, or null; a bad payload clears them.
         replyPreview = parseReplyPreview(
           (msg as { replyPreview?: unknown }).replyPreview,
@@ -383,6 +392,7 @@ export function createSDK(): SDK {
         break
       }
       case 'quackback:whats-new': {
+        if (logoutPending && logoutFromSignedIn) break
         // The newest unread changelog entry, or null; a bad payload clears it.
         whatsNew = parseWhatsNew((msg as { whatsNew?: unknown }).whatsNew)
         whatsNewPayloadReceived = true
@@ -402,6 +412,7 @@ export function createSDK(): SDK {
           error?: string
         }
         identityPending = false
+        logoutPending = false
         resolvedIdentityKey = m.success ? sentIdentityKey : null
         setVisitor(m.user ?? null)
         emitter.emit('identify', {
@@ -515,10 +526,29 @@ export function createSDK(): SDK {
     }
   }
 
+  // A theme that follows the visitor switches with their system, as the
+  // panel does: the button's colours and the cards above it.
+  let schemeMql: MediaQueryList | null = null
+  const onSchemeChange = () => {
+    if (serverConfig) applyServerTheme(serverConfig)
+  }
+  function watchScheme(on: boolean): void {
+    if (on === !!schemeMql) return
+    if (on) {
+      if (typeof window.matchMedia !== 'function') return
+      schemeMql = window.matchMedia('(prefers-color-scheme: dark)')
+      schemeMql.addEventListener?.('change', onSchemeChange)
+    } else {
+      schemeMql!.removeEventListener?.('change', onSchemeChange)
+      schemeMql = null
+    }
+  }
+
   function applyServerTheme(serverCfg: ServerConfig) {
     if (!launcher || !serverCfg.theme) return
     const t = serverCfg.theme
     const themeMode = t.themeMode ?? 'user'
+    watchScheme(themeMode === 'user')
     const prefersDark =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -528,6 +558,7 @@ export function createSDK(): SDK {
       ? (t.darkPrimaryForeground ?? t.lightPrimaryForeground)
       : t.lightPrimaryForeground
     launcher.setColors({ backgroundColor, foregroundColor })
+    launcher.setScheme(dark ? 'dark' : 'light')
   }
 
   // Reveal the launcher only after brand colors are set (or via the fallback
@@ -717,6 +748,9 @@ export function createSDK(): SDK {
         identityPending = false
         sentIdentityKey = null
         resolvedIdentityKey = null
+        // A repeat logout before the first is acknowledged keeps its answer.
+        logoutFromSignedIn = currentUser !== null || (logoutPending && logoutFromSignedIn)
+        logoutPending = true
         setVisitor(null)
         if (ready && bridge) bridge.send('quackback:identify', null as unknown as undefined)
         else {
@@ -853,6 +887,7 @@ export function createSDK(): SDK {
         analyticsConfig = null
         mobileCleanup?.()
         mobileCleanup = null
+        watchScheme(false)
         mobileMql = null
         lastSafeArea = ''
         removeStyles()
@@ -878,6 +913,7 @@ export function createSDK(): SDK {
         titleAlert?.destroy()
         titleAlert = null
         identityPending = false
+        logoutPending = false
         sentIdentityKey = null
         resolvedIdentityKey = null
         window.removeEventListener('storage', onWhatsNewStorage)
