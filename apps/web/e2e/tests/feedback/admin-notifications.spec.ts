@@ -92,7 +92,7 @@ test(
       for (const [follower, subject, prefix, reason] of [
         [
           fp.author,
-          'Your feedback is now In Progress!',
+          'Your feedback is now In Progress',
           STATUS_SUBJECT,
           "You're receiving this because you submitted this feedback.",
         ],

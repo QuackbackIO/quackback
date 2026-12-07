@@ -78,7 +78,7 @@ test.describe('admin side', () => {
 
     const summary = await pollFor('invite mail', async () => (await inviteMails(email))[0] ?? null)
     const mail = await getMail(summary.ID)
-    expect(mail.Text).toContain(`You've been invited to access the ${WORKSPACE} portal.`)
+    expect(mail.Text).toContain(`Accept the invitation to sign in to the ${WORKSPACE} portal.`)
     expect(mail.Text).toContain('Come and vote on our roadmap')
     const link = linksIn(mail).find((l) => l.includes('/verify-magic-link?token='))
     expect(new URL(link!).searchParams.get('callbackURL')).toBe(

@@ -1106,9 +1106,7 @@ test.describe('account mail', () => {
       })
       expect(mail.Subject).toBe(`You've been invited to ${WORKSPACE}`)
       const text = mailText(mail)
-      expect(text).toContain(
-        `You've been invited to access the ${WORKSPACE} portal. Click below to accept and sign in.`
-      )
+      expect(text).toContain(`Accept the invitation to sign in to the ${WORKSPACE} portal.`)
       expect(text).toContain(`Come and try the beta ${marker}`)
       expect(text).toContain('Accept invitation')
       expect(text).toContain("If you weren't expecting this invitation, you can ignore this email.")
