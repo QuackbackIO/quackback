@@ -1264,7 +1264,8 @@ export const getStatusIncidentPublicFn = createServerFn({ method: 'GET' })
 
 const getStatusUptimeSchema = z.object({
   componentIds: z.array(z.string()).min(1),
-  windowDays: z.number().int().positive().max(365).optional(),
+  // The page shows 90 days; visitors are served from its kept series.
+  windowDays: z.number().int().positive().max(90).optional(),
 })
 
 /** Uptime bars for a set of components — returns an empty array (not an

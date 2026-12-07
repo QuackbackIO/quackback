@@ -9693,6 +9693,7 @@
   "admin.integrationProviders.clickup.selectList": "Selectați o listă",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Selectați mai întâi un spațiu",
   "admin.integrationProviders.clickup.destination": "Sarcinile noi din feedback vor fi create în această listă.",
+  "admin.integrationProviders.clickup.finishSetup": "Dezactivați și reactivați sincronizarea stării pentru a finaliza configurarea.",
   "admin.integrationProviders.freshdesk.saveFailed": "Nu s-au putut salva datele de autentificare",
   "admin.integrationProviders.freshdesk.saved": "Datele de autentificare au fost salvate și verificate!",
   "admin.integrationProviders.freshdesk.subdomain": "Subdomeniu Freshdesk",

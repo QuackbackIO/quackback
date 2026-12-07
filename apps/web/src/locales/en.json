@@ -9818,6 +9818,7 @@
   "admin.integrationProviders.clickup.selectList": "Select a list",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Select a space first",
   "admin.integrationProviders.clickup.destination": "New feedback tasks will be created in this list.",
+  "admin.integrationProviders.clickup.finishSetup": "Turn status sync off and on to finish setup.",
   "admin.integrationProviders.freshdesk.saveFailed": "Failed to save credentials",
   "admin.integrationProviders.freshdesk.saved": "Credentials saved and verified!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk Subdomain",

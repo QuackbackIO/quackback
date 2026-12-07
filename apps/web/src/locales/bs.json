@@ -9693,6 +9693,7 @@
   "admin.integrationProviders.clickup.selectList": "Odaberite listu",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Prvo odaberite prostor",
   "admin.integrationProviders.clickup.destination": "Novi zadaci iz povratnih informacija kreirat će se u ovoj listi.",
+  "admin.integrationProviders.clickup.finishSetup": "Isključite i ponovo uključite sinhronizaciju statusa da dovršite postavljanje.",
   "admin.integrationProviders.freshdesk.saveFailed": "Nije moguće sačuvati pristupne podatke",
   "admin.integrationProviders.freshdesk.saved": "Pristupni podaci su sačuvani i potvrđeni!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk poddomena",

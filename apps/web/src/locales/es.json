@@ -9767,6 +9767,7 @@
   "admin.integrationProviders.clickup.selectList": "Selecciona una lista",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Selecciona primero un espacio",
   "admin.integrationProviders.clickup.destination": "Las nuevas tareas de feedback se crearán en esta lista.",
+  "admin.integrationProviders.clickup.finishSetup": "Desactiva y vuelve a activar la sincronización de estados para terminar la configuración.",
   "admin.integrationProviders.freshdesk.saveFailed": "No se pudieron guardar las credenciales",
   "admin.integrationProviders.freshdesk.saved": "¡Credenciales guardadas y verificadas!",
   "admin.integrationProviders.freshdesk.subdomain": "Subdominio de Freshdesk",

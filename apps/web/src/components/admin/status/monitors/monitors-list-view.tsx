@@ -967,7 +967,7 @@ function MonitorRowView({
             <span className="rounded-full border border-border/60 px-2 py-0.5">
               <StatusSelect
                 value={component.status}
-                options={componentStatusOptions(intl).map((o) => ({ ...o, color: '#9ca3af' }))}
+                options={componentStatusOptions(intl)}
                 onChange={(v) =>
                   setStatus
                     .mutateAsync({ id: component.id, status: v as StatusComponentStatus })

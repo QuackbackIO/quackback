@@ -1,4 +1,3 @@
-import { ValidationError } from '@/lib/shared/errors'
 import { channelDestination } from '@/lib/server/integrations/destination'
 import type { IntegrationDefinition } from '@/lib/server/integrations/types'
 import { fetchClickUpStatuses } from '@/integrations/clickup/server/statuses'
@@ -8,7 +7,11 @@ import {
 } from '@/integrations/clickup/server/webhook-registration'
 import { clickupHook } from '@/integrations/clickup/server/hook'
 import { clickupInboundHandler } from '@/integrations/clickup/server/inbound'
-import { listClickUpSpaces, listClickUpLists } from '@/integrations/clickup/server/lists'
+import {
+  listClickUpSpaces,
+  listClickUpLists,
+  resolveClickUpTeamId,
+} from '@/integrations/clickup/server/lists'
 import { getClickUpOAuthUrl, exchangeClickUpCode } from '@/integrations/clickup/server/oauth'
 import { clickupCatalog } from '@/integrations/clickup/server/catalog'
 import { logger } from '@/lib/server/logger'
@@ -28,12 +31,10 @@ export const clickupIntegration: IntegrationDefinition = {
   inbound: clickupInboundHandler,
   linkedItems: true,
   webhookRegistration: {
-    register: async ({ accessToken, config, callbackUrl, secret }) => {
-      const teamId = config.teamId as string
-      if (!teamId)
-        throw new ValidationError('INTEGRATION_RECONNECT_REQUIRED', 'No ClickUp team configured')
-      const result = await registerClickUpWebhook(accessToken, teamId, callbackUrl, secret)
-      return { externalWebhookId: result.webhookId }
+    register: async ({ accessToken, config, callbackUrl }) => {
+      const teamId = await resolveClickUpTeamId(accessToken, config)
+      const result = await registerClickUpWebhook(accessToken, teamId, callbackUrl)
+      return { externalWebhookId: result.webhookId, webhookSecret: result.webhookSecret }
     },
     unregister: async ({ accessToken, externalWebhookId }) =>
       deleteClickUpWebhook(accessToken, externalWebhookId),
@@ -42,10 +43,8 @@ export const clickupIntegration: IntegrationDefinition = {
   destinations: {
     space: {
       label: 'Space',
-      list: async ({ accessToken, config }) => {
-        const teamId = config.teamId as string
-        return listClickUpSpaces(accessToken, teamId)
-      },
+      list: async ({ accessToken, config }) =>
+        listClickUpSpaces(accessToken, await resolveClickUpTeamId(accessToken, config)),
     },
     list: {
       label: 'List',

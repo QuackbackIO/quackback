@@ -9693,6 +9693,7 @@
   "admin.integrationProviders.clickup.selectList": "Жагсаалт сонгох",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Эхлээд орон зай сонгоно уу",
   "admin.integrationProviders.clickup.destination": "Шинэ санал хүсэлтийн даалгаврууд энэ жагсаалтад үүснэ.",
+  "admin.integrationProviders.clickup.finishSetup": "Тохируулгыг дуусгахын тулд төлөвийн синхрончлолыг унтрааж, дахин асаана уу.",
   "admin.integrationProviders.freshdesk.saveFailed": "Нэвтрэх мэдээллийг хадгалж чадсангүй",
   "admin.integrationProviders.freshdesk.saved": "Нэвтрэх мэдээллийг хадгалж, баталгаажууллаа!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk дэд домэйн",
