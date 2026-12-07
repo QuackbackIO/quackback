@@ -539,16 +539,28 @@ async function createAuth() {
         await sendPasswordResetLink(user, url)
       },
       resetPasswordTokenExpiresIn: 60 * 60 * 24, // 24 hours
+      // A reset ends every session the account holds: whoever was signed in
+      // with the old password is signed out, on every device.
+      revokeSessionsOnPasswordReset: true,
       // Completing a reset proves inbox ownership (the user received and
       // used the emailed token), so mark the email verified. Password
       // signup never verifies otherwise, and an unverified local user is
       // blocked from linking OAuth/OIDC providers into their account.
+      //
+      // For an address that was not verified, the reset is its first proof.
+      // Provider links and sessions from before it go in the same write that
+      // marks it verified; the password stays, since the reset just set it.
+      // `user` is the account as it stood before the reset.
       async onPasswordReset({ user }) {
         if (!user.emailVerified) {
-          await db
-            .update(userTable)
-            .set({ emailVerified: true, updatedAt: new Date() })
-            .where(eq(userTable.id, user.id as UserId))
+          const { clearUnprovenAccess } = await import('./clear-unproven-access')
+          await db.transaction(async (tx) => {
+            await clearUnprovenAccess(tx, user.id as UserId, { keepCredential: true })
+            await tx
+              .update(userTable)
+              .set({ emailVerified: true, updatedAt: new Date() })
+              .where(eq(userTable.id, user.id as UserId))
+          })
           const { reevaluateSegmentsForPerson } =
             await import('@/lib/server/domains/segments/segment-person-change')
           await reevaluateSegmentsForPerson(

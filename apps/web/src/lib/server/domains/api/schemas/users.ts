@@ -194,10 +194,10 @@ registerPath('/users/identify', {
                 .meta({ description: 'User email (used for lookup/creation)' }),
               name: z.string().optional().meta({ description: 'Display name' }),
               image: z.string().url().optional().meta({ description: 'Profile image URL' }),
-              emailVerified: z
-                .boolean()
-                .optional()
-                .meta({ description: 'Email verification status' }),
+              emailVerified: z.boolean().optional().meta({
+                description:
+                  'Email verification status. Setting true on a person whose email was not verified vouches for the address: the sign-in methods and sessions that account already had are removed.',
+              }),
               externalId: z
                 .string()
                 .optional()
@@ -308,10 +308,10 @@ registerPath('/users/{principalId}', {
                 .nullable()
                 .optional()
                 .meta({ description: 'Profile image URL' }),
-              emailVerified: z
-                .boolean()
-                .optional()
-                .meta({ description: 'Email verification status' }),
+              emailVerified: z.boolean().optional().meta({
+                description:
+                  'Email verification status. Setting true on a person whose email was not verified vouches for the address: the sign-in methods and sessions that account already had are removed.',
+              }),
               externalId: z
                 .string()
                 .nullable()

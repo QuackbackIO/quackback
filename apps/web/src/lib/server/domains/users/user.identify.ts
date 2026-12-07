@@ -14,6 +14,7 @@ import {
   updatePrincipalFields,
 } from '@/lib/server/domains/principals/principal.factory'
 import { NotFoundError } from '@/lib/shared/errors'
+import { clearUnprovenAccess } from '@/lib/server/auth/clear-unproven-access'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { normalizeLocale } from '@/lib/shared/i18n'
 import type {
@@ -54,6 +55,40 @@ function changedPersonFields(
     fields.push(...changedMetadataFields(storedMetadata, metadataUpdates, metadataRemovals))
   }
   return fields
+}
+
+/**
+ * Write an update of an existing user row.
+ *
+ * An update that turns `emailVerified` from false to true is the caller
+ * vouching for the address, and the first proof of it. Whatever signed in to
+ * the account before that (password, provider links, sessions) is removed in
+ * the same transaction, so nothing that predates the proof still signs in.
+ * Any other update is a plain write.
+ */
+async function writeUserUpdates(
+  userId: UserId,
+  updates: Record<string, unknown>,
+  wasVerified: boolean
+): Promise<void> {
+  if (updates.emailVerified !== true || wasVerified) {
+    await db.update(user).set(updates).where(eq(user.id, userId))
+    return
+  }
+  await db.transaction(async (tx) => {
+    // The flip is claimed on the row itself: when another proof verified the
+    // address first, that proof's own sign-in is standing and nothing is removed.
+    const flipped = await tx
+      .update(user)
+      .set(updates)
+      .where(and(eq(user.id, userId), eq(user.emailVerified, false)))
+      .returning({ id: user.id })
+    if (flipped.length > 0) {
+      await clearUnprovenAccess(tx, userId, { keepCredential: false })
+    } else {
+      await tx.update(user).set(updates).where(eq(user.id, userId))
+    }
+  })
 }
 
 /**
@@ -118,7 +153,7 @@ export async function identifyPortalUser(
 
     if (Object.keys(userUpdates).length > 0) {
       userUpdates.updatedAt = new Date()
-      await db.update(user).set(userUpdates).where(eq(user.id, record.id))
+      await writeUserUpdates(record.id, userUpdates, record.emailVerified)
       await reevaluateSegmentsForPerson(
         { userId: record.id },
         changedPersonFields(userUpdates, record.metadata, metadataUpdates, metadataRemovals),
@@ -315,7 +350,7 @@ export async function updatePortalUser(
 
   if (Object.keys(userUpdates).length > 0) {
     userUpdates.updatedAt = new Date()
-    await db.update(user).set(userUpdates).where(eq(user.id, userId))
+    await writeUserUpdates(userId, userUpdates, userRecord.emailVerified)
     await reevaluateSegmentsForPerson(
       { principalId },
       changedPersonFields(userUpdates, userRecord.metadata, metadataUpdates, metadataRemovals),
