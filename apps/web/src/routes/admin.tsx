@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, type ComponentProps } from 'react'
 import { createFileRoute, Outlet, useRouterState } from '@tanstack/react-router'
 import { IntlProvider } from 'react-intl'
 import { SearchPaletteProvider } from '@/components/admin/ask/search-palette'
-import { isFullPageAdminPath, isLauncherHiddenAdminPath } from '@/components/admin/admin-full-page'
+import { isFullPageAdminPath, isLauncherShownAdminPath } from '@/components/admin/admin-full-page'
 import { AdminWorkspaceFrame } from '@/components/admin/admin-workspace-frame'
 import { AdminAreaMessages } from '@/components/admin/admin-area-messages'
 import { useAdminPresence } from '@/lib/client/hooks/use-admin-presence'
@@ -363,16 +363,17 @@ function PlanStrip({
 }
 
 /**
- * The Cloud help launcher. The corner launcher stays hidden in the launch
- * window (it reads like the workspace's own Messenger) and on the inbox (it
- * covers the reply composer's send button); Help, Contact us still opens it.
- * It reads the path itself so only it renders again when that changes.
+ * The Cloud help launcher. The corner launcher shows on Home only (elsewhere
+ * it covers page controls such as the inbox send button), and stays hidden in
+ * the launch window too (it reads like the workspace's own Messenger). Help,
+ * Contact us opens the panel from any page. It reads the path itself so only
+ * it renders again when that changes.
  */
 function AdminHelpLauncher({ inLaunchWindow }: { inLaunchWindow: boolean }) {
-  const onHiddenPath = useRouterState({
-    select: (s) => isLauncherHiddenAdminPath(s.location.pathname),
+  const onHome = useRouterState({
+    select: (s) => isLauncherShownAdminPath(s.location.pathname),
   })
-  return <CloudQuackbackWidget launcherHidden={inLaunchWindow || onHiddenPath} />
+  return <CloudQuackbackWidget launcherHidden={inLaunchWindow || !onHome} />
 }
 
 function AdminContent({

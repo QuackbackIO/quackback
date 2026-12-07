@@ -9,15 +9,13 @@ export function isFullPageAdminPath(pathname: string): boolean {
 }
 
 /**
- * Admin pages where the Cloud help launcher stays hidden: it sits fixed in the
- * bottom-right corner, over the inbox reply composer's send button. Help,
- * Contact us still opens the panel. (/admin/tickets redirects to the inbox.)
+ * The Cloud help launcher shows on Home only. It sits fixed in the bottom-right
+ * corner, where other admin pages keep their own controls (the inbox reply
+ * composer's send button among them). Help, Contact us opens the panel from
+ * any page.
  */
-const LAUNCHER_HIDDEN_PATHS = ['/admin/inbox']
-
-export function isLauncherHiddenAdminPath(pathname: string): boolean {
-  const path = trimTrailingSlash(pathname)
-  return LAUNCHER_HIDDEN_PATHS.some((p) => path === p || path.startsWith(`${p}/`))
+export function isLauncherShownAdminPath(pathname: string): boolean {
+  return trimTrailingSlash(pathname) === '/admin'
 }
 
 function trimTrailingSlash(pathname: string): string {

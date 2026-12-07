@@ -1,21 +1,23 @@
 /**
- * The Cloud help launcher sits fixed in the bottom-right corner, where the
- * inbox keeps its reply composer's send button, so it stays hidden there.
+ * The Cloud help launcher sits fixed in the bottom-right corner, where admin
+ * pages keep their own controls (the inbox send button among them), so it
+ * shows on Home only. Help, Contact us opens the panel from any page.
  */
 import { describe, expect, it } from 'vitest'
-import { isLauncherHiddenAdminPath } from '../admin-full-page'
+import { isLauncherShownAdminPath } from '../admin-full-page'
 
-describe('isLauncherHiddenAdminPath', () => {
-  it.each(['/admin/inbox', '/admin/inbox/', '/admin/inbox/conv_1'])(
-    '%s hides the launcher',
-    (path) => expect(isLauncherHiddenAdminPath(path)).toBe(true)
+describe('isLauncherShownAdminPath', () => {
+  it.each(['/admin', '/admin/'])('%s (Home) shows the launcher', (path) =>
+    expect(isLauncherShownAdminPath(path)).toBe(true)
   )
 
   it.each([
-    '/admin',
+    '/admin/inbox',
+    '/admin/inbox/conv_1',
     '/admin/feedback',
-    '/admin/inboxes',
-    '/admin/settings/inbox',
-    '/admin/tickets',
-  ])('%s keeps the launcher', (path) => expect(isLauncherHiddenAdminPath(path)).toBe(false))
+    '/admin/roadmap',
+    '/admin/settings/portal',
+    '/admin/home',
+    '/administrator',
+  ])('%s hides the launcher', (path) => expect(isLauncherShownAdminPath(path)).toBe(false))
 })
