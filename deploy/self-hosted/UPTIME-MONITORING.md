@@ -15,6 +15,10 @@ Checks run in the **prober**. One process at a time holds the prober's lease in 
 
 `QUACKBACK_PROBER` is `auto` (the default: follow the role), `on` (also run it on a `worker`) or `off` (never run it in this process, whatever the role).
 
+With web and worker replicas and no `prober`, set `QUACKBACK_PROBER=on` on a worker, or nothing checks your monitors. A worker on `auto` logs a warning about every hour while monitors are checked from this location (`builtin`) and no process holds its lease.
+
+A process starts checking, and a worker starts its background work, on its first request. Give every `worker` and `prober` a health check on `/api/health/ready`, or it never starts. See [Scaling Out](README.md#scaling-out).
+
 A `prober` process sends no alerts itself. Keep a `worker` (or `all`) process running: it delivers alerts, runs the escalation sweep that posts incidents nobody acted on, and checks for missed heartbeats.
 
 ## Environment variables
