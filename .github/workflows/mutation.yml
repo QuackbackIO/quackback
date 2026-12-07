@@ -14,6 +14,8 @@ on:
   schedule:
     # Nightly at 04:41 UTC.
     - cron: '41 4 * * *'
+  pull_request:
+    paths: ['.github/workflows/mutation.yml']
 
 concurrency:
   group: mutation-${{ github.ref }}
