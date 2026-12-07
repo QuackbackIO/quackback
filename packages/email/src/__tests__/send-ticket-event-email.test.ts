@@ -109,7 +109,9 @@ describe('sendTicketEventEmail', () => {
         ...overrides,
       } as Parameters<typeof sendTicketEventEmail>[0])
       const call = sendMailMock.mock.calls[0][0]
-      return { subject: call.subject as string, body: `${call.html}\n${call.text}` }
+      // The html escapes an apostrophe; read it as the reader sees it.
+      const html = (call.html as string).replace(/&#x27;|&#39;/g, "'")
+      return { subject: call.subject as string, body: `${html}\n${call.text}` }
     }
     const customerWords = [
       'Your ticket',
