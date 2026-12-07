@@ -99,6 +99,18 @@
         "sensitive": false
       },
       {
+        "key": "AI_POST_TRANSLATION_MODEL",
+        "kind": "model",
+        "group": "models",
+        "sensitive": false
+      },
+      {
+        "key": "AI_WORKFLOW_TRANSLATION_MODEL",
+        "kind": "model",
+        "group": "models",
+        "sensitive": false
+      },
+      {
         "key": "AI_REQUIRE_PARAMETERS",
         "kind": "tristate",
         "group": "advanced",

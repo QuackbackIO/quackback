@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
 import type { ReactNode } from 'react'
 import type { IntegrationSettingsEntry } from '../integration-settings-registry'
+import { slackSetup } from '@/integrations/slack/ui/slack-setup'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => (
@@ -43,11 +44,7 @@ function makeEntry(over: Partial<IntegrationSettingsEntry> = {}): IntegrationSet
     ConnectionActions: ({ isConnected }) => (
       <button type="button">{isConnected ? 'Disconnect' : 'Connect Slack'}</button>
     ),
-    setup: {
-      title: 'Connect your Slack workspace',
-      description: 'Notifications when users submit feedback.',
-      steps: [<p key="1">Authorize Quackback</p>],
-    },
+    setup: slackSetup,
     renderConfig: () => <p>channel config</p>,
     ...over,
   } as IntegrationSettingsEntry
@@ -118,7 +115,9 @@ describe('IntegrationDetail before connecting', () => {
 
   it('keeps the setup steps and uses the one-clause catalog description', () => {
     renderDetail()
-    expect(screen.getByText('Authorize Quackback')).toBeInTheDocument()
+    expect(
+      screen.getByText('Authorize Quackback to post messages to your Slack workspace.')
+    ).toBeInTheDocument()
     expect(
       screen.getByText('Send feedback from Slack and get notified about changes.')
     ).toBeInTheDocument()

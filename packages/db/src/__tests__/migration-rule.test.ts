@@ -1,12 +1,13 @@
 /**
  * The migration rule (MIGRATIONS.md), enforced on every numbered migration.
  *
- * `conversations`, `tickets`, `conversation_messages` and `events` grow large,
- * and the whole lineage runs in one transaction, so a statement that scans or
+ * `conversations`, `tickets`, `conversation_messages`, `events` and `email_log`
+ * grow large, and the whole lineage runs in one transaction, so a statement that scans or
  * rewrites one of them holds its lock, and every lock taken before it, for as
  * long as the scan takes. On those tables a migration may not:
  *
- * - build an index (it goes in `CONCURRENT_INDEX_SPECS` or `DEFERRED_INDEX_SPECS`);
+ * - build an index (it goes in `CONCURRENT_INDEX_SPECS` or `DEFERRED_INDEX_SPECS`),
+ *   except in the file that creates the table, where it is still empty;
  * - update rows (a backfill is a startup backfill, `apps/web/src/lib/server/backfills`);
  * - add a foreign key or a check that is validated at once (add it `NOT VALID`, or
  *   write the foreign key inline on a new column);
@@ -32,7 +33,13 @@ import {
   type ConcurrentIndexSpec,
 } from '../schema-ops'
 
-const HOT_TABLES = ['conversations', 'tickets', 'conversation_messages', 'events'] as const
+const HOT_TABLES = [
+  'conversations',
+  'tickets',
+  'conversation_messages',
+  'events',
+  'email_log',
+] as const
 const DRIZZLE_DIR = path.resolve(__dirname, '../../drizzle')
 
 type Rule =
@@ -113,14 +120,33 @@ function indexedColumns(specs: readonly ConcurrentIndexSpec[]): Map<string, Set<
   return out
 }
 
-/** The rule's violations in one migration file. */
+const CREATE_TABLE = new RegExp(
+  String.raw`^CREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${TABLE_NAME}`,
+  'i'
+)
+
+/** Every table a migration file creates, in any form. */
+function tablesCreatedIn(sqlText: string): string[] {
+  return statements(sqlText).flatMap((s) => s.match(CREATE_TABLE)?.[1] ?? [])
+}
+
+/**
+ * The rule's violations in one migration file. `createdEarlier` holds the tables
+ * earlier files in the lineage create: a CREATE TABLE IF NOT EXISTS of one of
+ * them is a no-op on a table that may already be large.
+ */
 function migrationRuleViolations(
   file: string,
   sqlText: string,
-  indexed: Map<string, Set<string>>
+  indexed: Map<string, Set<string>>,
+  createdEarlier: ReadonlySet<string> = new Set()
 ): Violation[] {
   const out: Violation[] = []
   const addedColumns = new Map<string, Set<string>>()
+  // Tables this file creates empty and has not yet filled: an index on one
+  // builds over no rows.
+  const emptyTables = new Set<string>()
+  const filled = new RegExp(String.raw`^(?:INSERT\s+INTO|COPY)\s+${TABLE_NAME}`, 'i')
   const createIndex = new RegExp(
     String.raw`^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"?([a-z0-9_]*)"?\s+ON\s+${TABLE_NAME}`,
     'i'
@@ -139,8 +165,18 @@ function migrationRuleViolations(
   for (const statement of statements(sqlText)) {
     // DO blocks and functions are split mid-body; the clause matchers below
     // still find an ALTER TABLE inside them.
+    const created = statement.match(CREATE_TABLE)
+    if (
+      created &&
+      !createdEarlier.has(created[1]) &&
+      !/\bAS\s+(?:SELECT|TABLE|WITH)\b|\bPARTITION\s+OF\b/i.test(statement)
+    ) {
+      emptyTables.add(created[1])
+    }
+    const fill = statement.match(filled)
+    if (fill) emptyTables.delete(fill[1])
     const index = statement.match(createIndex)
-    if (index && isHot(index[3]) && !index[1]) {
+    if (index && isHot(index[3]) && !index[1] && !emptyTables.has(index[3])) {
       out.push({ file, rule: 'hot-index', detail: `${index[3]} ${index[2]}` })
     }
     for (const match of statement.matchAll(update)) {
@@ -199,9 +235,6 @@ function migrationRuleViolations(
 
 /** Violations that predate the rule. This list only ever shrinks. */
 const KNOWN_EXCEPTIONS: readonly string[] = [
-  '0085_live_chat.sql hot-index conversations conversations_assigned_agent_idx',
-  '0085_live_chat.sql hot-index conversations conversations_status_last_message_idx',
-  '0085_live_chat.sql hot-index conversations conversations_visitor_principal_idx',
   '0098_normalize_snoozed_conversations.sql hot-update conversations',
   '0124_conversation_channel_messenger.sql hot-update conversations',
   '0139_conversation_lifecycle.sql hot-index conversations conversations_last_message_at_id_idx',
@@ -211,12 +244,6 @@ const KNOWN_EXCEPTIONS: readonly string[] = [
   '0145_teams.sql hot-validated-constraint conversations FOREIGN KEY',
   '0148_conversation_views.sql hot-index conversations conversations_created_at_id_idx',
   '0148_conversation_views.sql hot-index conversations conversations_waiting_since_id_idx',
-  '0150_tickets.sql hot-index tickets tickets_assignee_principal_id_idx',
-  '0150_tickets.sql hot-index tickets tickets_company_id_idx',
-  '0150_tickets.sql hot-index tickets tickets_number_uq',
-  '0150_tickets.sql hot-index tickets tickets_requester_principal_id_idx',
-  '0150_tickets.sql hot-index tickets tickets_status_id_idx',
-  '0150_tickets.sql hot-index tickets tickets_type_status_id_idx',
   '0150_tickets.sql hot-validated-constraint tickets FOREIGN KEY',
   '0151_message_polymorphism.sql hot-index conversation_messages conversation_messages_search_vector_idx',
   '0151_message_polymorphism.sql hot-index conversation_messages conversation_messages_ticket_created_idx',
@@ -231,11 +258,6 @@ const KNOWN_EXCEPTIONS: readonly string[] = [
   '0177_unified_inbox.sql separate-check-on-new-column assistant_pending_actions.ticket_id',
   '0186_conversations_sla_applied_idx.sql hot-index conversations conversations_sla_applied_idx',
   '0187_conversations_sla_unsettled_idx.sql hot-index conversations conversations_sla_unsettled_idx',
-  '0192_events_outbox.sql hot-index events events_dedupe_idx',
-  '0192_events_outbox.sql hot-index events events_entity_idx',
-  '0192_events_outbox.sql hot-index events events_event_id_idx',
-  '0192_events_outbox.sql hot-index events events_type_idx',
-  '0192_events_outbox.sql hot-index events events_unpublished_idx',
   '0196_assistant_config_v2.sql separate-check-on-new-column assistant_guidance_rules.applies_when',
   '0196_assistant_config_v2.sql separate-check-on-new-column assistant_guidance_rules.roles',
   '0198_roadmap_views.sql separate-check-on-new-column roadmaps.base_filter',
@@ -272,8 +294,12 @@ function key(v: Violation): string {
 
 const SPECS = [...CONCURRENT_INDEX_SPECS, ...DEFERRED_INDEX_SPECS]
 
-function check(sqlText: string, specs: readonly ConcurrentIndexSpec[] = SPECS): Violation[] {
-  return migrationRuleViolations('9999_sample.sql', sqlText, indexedColumns(specs))
+function check(
+  sqlText: string,
+  specs: readonly ConcurrentIndexSpec[] = SPECS,
+  createdEarlier: ReadonlySet<string> = new Set()
+): Violation[] {
+  return migrationRuleViolations('9999_sample.sql', sqlText, indexedColumns(specs), createdEarlier)
 }
 
 describe('the migration rule on the shipped migrations', () => {
@@ -281,9 +307,13 @@ describe('the migration rule on the shipped migrations', () => {
     .filter((f) => /^\d{4}_.*\.sql$/.test(f))
     .sort()
   const indexed = indexedColumns(SPECS)
-  const found = files.flatMap((file) =>
-    migrationRuleViolations(file, readFileSync(path.join(DRIZZLE_DIR, file), 'utf8'), indexed)
-  )
+  const found: Violation[] = []
+  const createdEarlier = new Set<string>()
+  for (const file of files) {
+    const sqlText = readFileSync(path.join(DRIZZLE_DIR, file), 'utf8')
+    found.push(...migrationRuleViolations(file, sqlText, indexed, createdEarlier))
+    for (const table of tablesCreatedIn(sqlText)) createdEarlier.add(table)
+  }
 
   it('reads every migration file', () => {
     const journal = JSON.parse(
@@ -319,6 +349,54 @@ describe('the migration rule on sample migrations', () => {
       )
     ).toHaveLength(1)
     expect(check('CREATE INDEX posts_x_idx ON posts (x);')).toEqual([])
+  })
+
+  it('refuses an index built inside the migration on email_log', () => {
+    expect(
+      check(
+        `CREATE INDEX IF NOT EXISTS "email_log_x_idx" ON "email_log" ("x") WHERE "status" = 'sent';`
+      )
+    ).toEqual([{ file: '9999_sample.sql', rule: 'hot-index', detail: 'email_log email_log_x_idx' }])
+  })
+
+  it('refuses an index on a hot table an earlier migration created, after a no-op CREATE TABLE', () => {
+    const migration = `CREATE TABLE IF NOT EXISTS "email_log" ("id" uuid PRIMARY KEY, "x" text);
+CREATE INDEX "e_x" ON "email_log" ("x");`
+    expect(check(migration, SPECS, new Set(['email_log'])).map((v) => v.rule)).toEqual([
+      'hot-index',
+    ])
+  })
+
+  it('refuses an index on a hot table the same file creates already filled', () => {
+    expect(
+      check(`CREATE TABLE "events" AS SELECT * FROM old_events;
+CREATE INDEX "events_x_idx" ON "events" ("x");`).map((v) => v.rule)
+    ).toEqual(['hot-index'])
+    expect(
+      check(`CREATE TABLE "events" PARTITION OF events_all FOR VALUES IN ('a');
+CREATE INDEX "events_x_idx" ON "events" ("x");`).map((v) => v.rule)
+    ).toEqual(['hot-index'])
+    expect(
+      check(`CREATE TABLE "events" ("id" uuid PRIMARY KEY, "x" text);
+INSERT INTO "events" SELECT * FROM old_events;
+CREATE INDEX "events_x_idx" ON "events" ("x");`).map((v) => v.rule)
+    ).toEqual(['hot-index'])
+    expect(
+      check(`CREATE TABLE "events" ("id" uuid PRIMARY KEY, "x" text);
+COPY events FROM '/tmp/events.csv';
+CREATE INDEX "events_x_idx" ON "events" ("x");`).map((v) => v.rule)
+    ).toEqual(['hot-index'])
+  })
+
+  it('takes an index on a hot table in the file that creates the table', () => {
+    expect(
+      check(`CREATE TABLE IF NOT EXISTS "email_log" ("id" uuid PRIMARY KEY, "x" text);
+CREATE INDEX IF NOT EXISTS "email_log_x_idx" ON "email_log" ("x");`)
+    ).toEqual([])
+    expect(
+      check(`CREATE TABLE "tickets" ("id" uuid PRIMARY KEY);
+CREATE INDEX IF NOT EXISTS "conversations_x_idx" ON "conversations" ("x");`).map((v) => v.rule)
+    ).toEqual(['hot-index'])
   })
 
   it('refuses an update of a hot table', () => {

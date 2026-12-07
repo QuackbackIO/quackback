@@ -1,7 +1,8 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import type { ReactNode } from 'react'
 import { CheckCircleIcon, InformationCircleIcon } from '@heroicons/react/24/solid'
 import { Progress } from '@/components/ui/progress'
-import { PLAN_CAP_LABELS } from '@/lib/shared/billing/plan-limits-copy'
+import { capLabel, type CapLabelKey } from '@/components/admin/settings/billing/billing-words'
 import { cn } from '@/lib/shared/utils'
 
 /**
@@ -9,7 +10,7 @@ import { cn } from '@/lib/shared/utils'
  * fits now, `info` is over but needs nothing (existing items stay).
  */
 export interface PlanLimitRow {
-  key: keyof typeof PLAN_CAP_LABELS
+  key: CapLabelKey
   used: number
   cap: number
   status: 'over' | 'fixed' | 'info'
@@ -44,7 +45,8 @@ export function PlanLimitIssues(props: { rows: PlanLimitRow[]; className?: strin
 }
 
 function PlanLimitIssueRow({ row }: { row: PlanLimitRow }) {
-  const label = PLAN_CAP_LABELS[row.key]
+  const intl = useIntl()
+  const label = capLabel(intl, row.key)
   const over = row.status === 'over'
   return (
     <li
@@ -70,7 +72,11 @@ function PlanLimitIssueRow({ row }: { row: PlanLimitRow }) {
             over ? 'text-destructive' : 'text-muted-foreground'
           )}
         >
-          {row.used} of {row.cap}
+          <FormattedMessage
+            id="admin.settings.workspace.planLimitIssues.usedOf"
+            defaultMessage={'{used} of {cap}'}
+            values={{ used: row.used, cap: row.cap }}
+          />
         </span>
       </div>
       {over ? (
@@ -79,11 +85,22 @@ function PlanLimitIssueRow({ row }: { row: PlanLimitRow }) {
           tone="over"
           value={row.used}
           max={Math.max(row.cap, 1)}
-          aria-label={`${label}: ${row.used} of ${row.cap}`}
+          aria-label={intl.formatMessage(
+            {
+              id: 'admin.settings.workspace.planLimitIssues.meterLabel',
+              defaultMessage: '{label}: {used} of {cap}',
+            },
+            { label, used: row.used, cap: row.cap }
+          )}
         />
       ) : null}
       {row.status === 'fixed' ? (
-        <p className="text-[12px] text-muted-foreground">Fixed.</p>
+        <p className="text-[12px] text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.workspace.planLimitIssues.fixed"
+            defaultMessage="Fixed."
+          />
+        </p>
       ) : row.note ? (
         <p className="text-[12px] text-muted-foreground">{row.note}</p>
       ) : null}

@@ -498,23 +498,38 @@ describe.skipIf(!fixture.available)('addTeamMembers', () => {
 
     await expect(add([], ['Pending@example.com'])).rejects.toMatchObject({
       code: 'INVITE_PENDING',
+      reason: 'invite_pending',
       email: 'pending@example.com',
     })
     await expect(add([teammate.principalId])).rejects.toMatchObject({
       code: 'ALREADY_MEMBER',
+      reason: 'member',
       principalId: teammate.principalId,
     })
-    await expect(add([admin.principalId])).rejects.toMatchObject({ code: 'ALREADY_MEMBER' })
+    await expect(add([admin.principalId])).rejects.toMatchObject({
+      code: 'ALREADY_MEMBER',
+      reason: 'self',
+    })
     for (const p of [contact, widgetOnly, anon]) {
       await expect(add([p.principalId])).rejects.toMatchObject({
         code: 'NOT_ELIGIBLE',
+        reason: expect.stringMatching(/^not_(a_person|signed_in)$/),
         principalId: p.principalId,
       })
     }
-    await expect(add([createId('principal')])).rejects.toMatchObject({ code: 'NOT_ELIGIBLE' })
+    await expect(add([createId('principal')])).rejects.toMatchObject({
+      code: 'NOT_ELIGIBLE',
+      reason: 'missing',
+    })
     await expect(add([], ['sso-x@anon.quackback.io'])).rejects.toMatchObject({
       code: 'NOT_ELIGIBLE',
+      reason: 'not_invitable',
       email: 'sso-x@anon.quackback.io',
+    })
+    await expect(add([], ['twice@example.com', 'Twice@example.com'])).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      reason: 'duplicate',
+      email: 'twice@example.com',
     })
     expect(await roleOf(contact.principalId)).toBe('user')
   })

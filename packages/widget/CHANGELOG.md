@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The `locale` option is documented as each user's own language: it wins over the person's language in Quackback and the visitor's browser, and an identified person's `locale` is recorded as their detected language, which emails use when the person has not chosen a language and the workspace does not show its main language to everyone. Leave it out when your app has one fixed language. The README's new Language section gives the order.
+- The `locale` option is documented as each user's own language: it wins over the person's language in Quackback and the visitor's browser, and an identified person's `locale` is recorded as their detected language, which emails use when the person has not chosen a language and none was set for them through the REST API or MCP. Leave it out when your app has one fixed language. The README's new Language section gives the order.
 - Screen readers hear the launcher as "Open help" (or your launcher label) with the unread count, for example "Open help, 2 unread", and "Close help" while the panel is open, in the visitor's language when `init` passes a `locale`. The panel is announced as a dialog named in the same language.
 - Opening the panel from the launcher or your own help button moves keyboard focus into it, and closing it returns focus to whatever opened it (or to the launcher if that is gone). An `open()` call while the visitor is typing in a field leaves their focus there, and in browsers that report user activation, so does an open on a timer or a route change.
 - The desktop panel is taller (up to 704px) and narrower windows shrink it to fit, with rounder corners and a softer shadow. The launcher keeps the same shadow after a hover.
@@ -24,6 +24,7 @@
 - The SDK only accepts messages from the panel iframe on the page now. Before, a message from another window on the same origin, such as a removed panel's last reply, could change `getUser()`, the unread count or open a link in a new tab.
 - `useQuackbackInit` calls `logout()` when `identity` goes back to `undefined`, so signing out of your app signs out of the widget. A visitor who was never identified keeps their anonymous session.
 - New "Signing out and switching users" section in this README.
+- The "What's new" card goes only to the page hosting the widget, like reply previews, so another site cannot read which entries a visitor can see. A host page with no web origin (a sandboxed iframe, a `file://` page or some app webviews) no longer gets the card, as it already gets no reply previews or identify results. A card the panel sent for a visitor who then calls `logout()` is not shown to the signed-out visitor.
 
 ## 0.1.6 - 2026-11-23
 

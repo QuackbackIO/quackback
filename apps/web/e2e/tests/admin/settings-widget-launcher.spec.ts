@@ -1,5 +1,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { waitForHydration } from '../../utils/helpers'
+import { setWidgetSurfaces } from '../../utils/db-helpers'
+import { pickTile } from '../../utils/widget-settings'
 
 /**
  * The Launcher card's New updates choice: Card shows the What's new card in
@@ -15,13 +17,7 @@ async function openWidgetSettings(page: Page) {
 }
 
 /** Pick Dot or Card and wait for the save to land. */
-async function chooseUpdates(page: Page, name: 'Dot' | 'Card') {
-  const tile = page.getByRole('radio', { name })
-  await tile.click()
-  await expect(tile).toHaveAttribute('aria-checked', 'true')
-  // The tiles are disabled while the save is in flight.
-  await expect(tile).not.toHaveAttribute('data-disabled', '')
-}
+const chooseUpdates = (page: Page, name: 'Dot' | 'Card') => pickTile(page, name)
 
 async function openCreateEntry(page: Page): Promise<Locator> {
   await page.goto('/admin/changelog')
@@ -36,15 +32,15 @@ async function openCreateEntry(page: Page): Promise<Locator> {
 }
 
 test.describe('Widget settings launcher updates', () => {
+  // New updates needs the Changelog tab on; a fresh seed may have it off.
+  test.beforeAll(() => setWidgetSurfaces(true))
+
   test('Card shows the sample update above the launcher in the preview', async ({ page }) => {
     await openWidgetSettings(page)
     await chooseUpdates(page, 'Card')
 
-    const moments = page.getByRole('group', { name: 'Shown above the launcher' })
-    await expect(moments.getByRole('button', { name: 'Update' })).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    )
+    // The preview follows the pick: closed, with the update above the launcher.
+    await expect(page.locator('iframe[src^="/widget"]')).toBeHidden()
     const card = page.locator('[data-quackback-whats-new]')
     await expect(card).toBeVisible()
     await expect(card).toContainText('Your next update')

@@ -32,7 +32,7 @@ describe('roleSuggestions', () => {
 
   it('tints the background suggestions with the main colour', () => {
     const swatches = roleSuggestions('background', 'light', { primary: '#533afd' })
-    const tinted = swatches.find((s) => s.name === 'Tinted')
+    const tinted = swatches.find((s) => s.name === 'tinted')
     expect(tinted && tryCssColorToHex(tinted.hex)).toBeTruthy()
     expect(tinted?.hex).not.toBe('#ffffff')
   })

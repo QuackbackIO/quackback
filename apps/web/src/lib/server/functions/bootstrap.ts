@@ -132,6 +132,13 @@ export interface BootstrapData {
    */
   githubStarPrompt: boolean
   /**
+   * Present when feedback posts are translated for readers: the setting is on
+   * and an AI model is set for it. Plan and allowance limits are decided per
+   * request, so translations already made keep showing. Absent otherwise, so
+   * pages of workspaces without it do not change.
+   */
+  postTranslation?: true
+  /**
    * Browser product analytics for the admin app, present only when the
    * operator set `POSTHOG_KEY`. `workspaceId` is the opaque group key the
    * admin events and this workspace's instance ping share
@@ -480,6 +487,7 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     cloudEnabled: cloud.enabled,
     sectionDomainsCloud: hosting.cloud,
     githubStarPrompt: starPromptAllowedHere(cloud.enabled),
+    ...((await postTranslationOn(languageConfig.translatePosts)) ? { postTranslation: true } : {}),
     productAnalytics: config.productAnalytics
       ? {
           key: config.productAnalytics.key,
@@ -496,6 +504,13 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
       : null,
   }
 })
+
+/** The setting is on and the post translation dial has a model. */
+async function postTranslationOn(settingOn: boolean): Promise<boolean> {
+  if (!settingOn) return false
+  const { translationModelFor } = await import('@/lib/server/domains/ai/translate-call')
+  return translationModelFor('postTranslation') !== null
+}
 
 export const getBootstrapData = createServerFn({ method: 'GET' }).handler(
   async (): Promise<BootstrapData> => {

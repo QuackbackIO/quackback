@@ -79,37 +79,23 @@ describe('upload pre-checks', () => {
     })
   })
 
-  it('reads the server refusals, and offers Retry only for a passing problem', () => {
-    expect(uploadRefusal('Upload a PDF or Word document.')).toEqual({
-      problem: 'unsupported_type',
-      retryable: false,
-    })
-    expect(uploadRefusal('The file does not look like a PDF or Word document.')).toEqual({
-      problem: 'unsupported_type',
-      retryable: false,
-    })
-    expect(uploadRefusal('File content does not match its type')).toEqual({
-      problem: 'unsupported_type',
-      retryable: false,
-    })
-    expect(uploadRefusal('The file is too large. The limit is 50 MB.')).toEqual({
-      problem: 'too_large',
-      retryable: false,
-    })
-    expect(uploadRefusal('The file is empty.')).toEqual({ problem: 'empty', retryable: false })
-    expect(uploadRefusal('Document not found.')).toEqual({
-      problem: 'document_gone',
-      retryable: false,
-    })
-    expect(uploadRefusal('Access denied')).toEqual({ problem: 'access_denied', retryable: false })
-    for (const passing of [
-      'This upload has expired. Upload the file again.',
-      "The file didn't finish uploading.",
-      'Upload failed.',
-      null,
-    ]) {
-      expect(uploadRefusal(passing)).toEqual({ problem: 'upload_incomplete', retryable: true })
+  it('reads the server refusal codes, and offers Retry only for a passing problem', () => {
+    for (const code of [
+      'unsupported_type',
+      'too_large',
+      'empty',
+      'document_gone',
+      'access_denied',
+    ] as const) {
+      expect(uploadRefusal(code)).toEqual({ problem: code, retryable: false })
     }
+    // An upload that did not finish, and no code at all (a dropped
+    // connection, a server error), are worth a Retry.
+    expect(uploadRefusal('upload_incomplete')).toEqual({
+      problem: 'upload_incomplete',
+      retryable: true,
+    })
+    expect(uploadRefusal(null)).toEqual({ problem: 'upload_incomplete', retryable: true })
   })
 
   it('falls back to the extension when the browser gives no type', () => {

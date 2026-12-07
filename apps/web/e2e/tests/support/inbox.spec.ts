@@ -935,7 +935,12 @@ test.describe('inbox list with tickets on', () => {
       await expect(listRows(page, marker)).toHaveCount(1, { timeout: 15_000 })
       await expect(pairRow).toHaveCount(1)
       await expect(pairRow).toContainText(`#${pair.ticket.number}`)
-      await expect(pairRow).toContainText(`· Refund ${marker}`)
+      await expect(pairRow).toContainText(`Refund ${marker}`)
+      // The title keeps its own direction, so a right-to-left page cuts it at its end.
+      await expect(pairRow.getByText(`Refund ${marker}`, { exact: true })).toHaveAttribute(
+        'dir',
+        'auto'
+      )
 
       await page.goto(inboxUrl({ view: 'tickets_customer', q: marker }))
       await expect(listRows(page, marker)).toHaveCount(2, { timeout: 15_000 })

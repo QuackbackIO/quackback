@@ -14,8 +14,8 @@
  * Each file is its own call, so a batch uploads in parallel.
  *
  * Refusals the page shows (wrong type, too large, expired upload) are
- * returned as `{ ok: false, error }`, because a thrown error reaches the
- * client without its details.
+ * returned as `{ ok: false, error, code }`, because a thrown error reaches
+ * the client without its details; the page words the code.
  */
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
@@ -28,6 +28,7 @@ import { assertCanChangeAiItem, authorizeDocumentUpload } from './ai-item-access
 import {
   KNOWLEDGE_DOCUMENT_MAX_BYTES,
   KNOWLEDGE_DOCUMENT_MIME_TYPES,
+  type KnowledgeUploadRefusal,
 } from '@/lib/shared/assistant/knowledge-documents'
 
 const log = logger.child({ component: 'assistant-documents' })
@@ -66,14 +67,15 @@ const renameDocumentSchema = z.object({
 
 const deleteDocumentSchema = z.object({ id: z.string() })
 
-export type DocumentRefusal = { ok: false; error: string }
+/** A refusal in the server's words, and its code for the admin to word in the teammate's language. */
+export type DocumentRefusal = { ok: false; error: string; code: KnowledgeUploadRefusal | null }
 
 async function asRefusal<T>(work: () => Promise<T>): Promise<T | DocumentRefusal> {
   const { DocumentIngestError } = await import('@/lib/server/domains/assistant/document.service')
   try {
     return await work()
   } catch (err) {
-    if (err instanceof DocumentIngestError) return { ok: false, error: err.message }
+    if (err instanceof DocumentIngestError) return { ok: false, error: err.message, code: err.code }
     throw err
   }
 }
@@ -90,7 +92,11 @@ export const startAssistantDocumentUploadFn = createServerFn({ method: 'POST' })
       data.availability
     )
     if (data.byteSize > KNOWLEDGE_DOCUMENT_MAX_BYTES) {
-      return { ok: false, error: 'The file is too large. The limit is 50 MB.' } as const
+      return {
+        ok: false,
+        error: 'The file is too large. The limit is 50 MB.',
+        code: 'too_large',
+      } as const
     }
     const { startAssistantDocumentUpload } =
       await import('@/lib/server/domains/assistant/document-signed-upload')

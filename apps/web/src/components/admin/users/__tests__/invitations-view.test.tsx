@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { screen, cleanup, fireEvent } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 
 const navigate = vi.fn()
 const openDialog = vi.fn()
@@ -48,7 +49,7 @@ afterEach(() => {
 
 describe('<InvitationsView>', () => {
   it('uses the standard page header with a small Invite users action', () => {
-    render(<InvitationsView status="pending" />)
+    renderInEnglish(<InvitationsView status="pending" />)
     const header = document.querySelector('[data-page-header]')!
     expect(header.querySelector('h1')?.textContent).toBe('Invitations')
     const action = header.querySelector('button')!
@@ -57,7 +58,7 @@ describe('<InvitationsView>', () => {
   })
 
   it('switches status through line tabs, without count pills', () => {
-    render(<InvitationsView status="pending" />)
+    renderInEnglish(<InvitationsView status="pending" />)
     const tabs = screen.getAllByRole('tab')
     expect(tabs.map((t) => t.textContent)).toEqual(['Pending', 'Accepted', 'Expired', 'All'])
     expect(tabs[0].closest('[data-variant="line"]')).not.toBeNull()
@@ -66,7 +67,7 @@ describe('<InvitationsView>', () => {
   })
 
   it('shows a compact empty state and keeps Invite users in the header only', () => {
-    render(<InvitationsView status="all" />)
+    renderInEnglish(<InvitationsView status="all" />)
     expect(screen.getByRole('heading', { name: 'No invitations yet' })).toBeInTheDocument()
     const buttons = screen.getAllByRole('button', { name: 'Invite users' })
     expect(buttons).toHaveLength(1)

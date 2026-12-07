@@ -327,9 +327,14 @@ export async function enableTicketSurfaces(): Promise<void> {
   await supportDb()`DELETE FROM kv_store WHERE key = 'settings:workspace'`
 }
 
-/** Clear the per-IP identify budget (every test client shares 127.0.0.1). */
+/**
+ * Clear the shared identify budget (test clients without their own address
+ * share the loopback address). Per-test 10.x addresses are left alone, so a
+ * reset never zeroes another test's own count.
+ */
 export async function resetIdentifyBudget(): Promise<void> {
-  await supportDb()`DELETE FROM rate_bucket WHERE key LIKE 'widget:identify:ip:%'`
+  await supportDb()`DELETE FROM rate_bucket WHERE key LIKE 'widget:identify:ip:%'
+                    AND key NOT LIKE 'widget:identify:ip:10.%'`
 }
 
 /**

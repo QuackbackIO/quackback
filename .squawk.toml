@@ -1,0 +1,25 @@
+# Configuration for the migration lint in .github/workflows/security.yml, which
+# checks the SQL files a pull request adds under packages/db/drizzle.
+# packages/db/MIGRATIONS.md is the house rule; the settings here keep squawk in
+# step with it.
+pg_version = "17.0"
+
+# The migrator applies all pending migrations in one transaction.
+assume_in_transaction = true
+
+excluded_rules = [
+  # The migrator sets the lock timeout for the whole run, so a file does not
+  # set its own.
+  "require-lock-timeout",
+  "require-statement-timeout",
+  # CONCURRENTLY cannot run inside the migration transaction. Indexes on the
+  # large tables are built outside migrations, and migration-rule.test.ts
+  # enforces that.
+  "require-concurrent-index-creation",
+  "require-concurrent-index-deletion",
+  # A foreign key is written inline on a new column or a new table, which
+  # Postgres does not validate by scanning.
+  "adding-foreign-key-constraint",
+  # Counters and positions are 32-bit integers by convention.
+  "prefer-bigint-over-int",
+]

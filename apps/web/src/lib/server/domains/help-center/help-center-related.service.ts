@@ -24,6 +24,11 @@ import {
   orTermsTsQueryForArticles,
   KEYWORD_RANK_FLOOR,
 } from './help-center-search.service'
+import {
+  articleUnspacedScore,
+  orUnspacedHit,
+  withUnspacedScore,
+} from './help-center-unspaced-match'
 
 /**
  * Cosine-similarity floor for related-article candidates. Mirrors the
@@ -78,8 +83,10 @@ const relatedArticleColumns = {
  *    (cosine similarity above {@link RELATED_ARTICLE_SIMILARITY_FLOOR}). No
  *    embedding is generated here -- the article's stored vector is the query,
  *    so the article page never pays for an API call.
- * 2. Keyword: OR-of-terms tsquery built from the article title, with the same
- *    ts_rank floor search uses.
+ * 2. Keyword: the article title's terms, matched as help center search
+ *    matches them: each article's own search vector, and a title's Chinese,
+ *    Japanese or Thai words as substrings (help-center-unspaced-match), with
+ *    the same floor.
  *
  * The article itself is always excluded, candidates come from the same public
  * visibility slice as search, and a scarce ranked pool is padded with the
@@ -120,12 +127,16 @@ export async function getRelatedArticles(
     )`
   } else {
     const tsQuery = orTermsTsQueryForArticles(source.title)
-    scoreExpr = sql<number>`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`.as(
-      'related_score'
-    )
+    const unspaced = articleUnspacedScore(source.title, KEYWORD_RANK_FLOOR)
+    scoreExpr = withUnspacedScore(
+      sql`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`,
+      unspaced
+    ).as('related_score')
     matchCondition = sql`(
-      ${helpCenterArticles.searchVector} @@ ${tsQuery}
-      AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
+      (
+        ${helpCenterArticles.searchVector} @@ ${tsQuery}
+        AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
+      )${orUnspacedHit(unspaced, KEYWORD_RANK_FLOOR)}
     )`
   }
 

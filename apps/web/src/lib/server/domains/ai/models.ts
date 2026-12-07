@@ -31,6 +31,11 @@ export type ChatFeature =
   // Phase 1): one structured-output call per classification moment, over all
   // ai_detect=true attributes for a conversation.
   | 'classification'
+  // Feedback post titles and bodies translated for a visitor reading in
+  // another language.
+  | 'postTranslation'
+  // Workflow (bot) messages translated into the customer's language when sent.
+  | 'workflowTranslation'
 
 /**
  * Resolve an effective model: per-feature override wins over the role default;
@@ -64,6 +69,8 @@ export function getChatModel(feature: ChatFeature): string | null {
     assistant: config.aiAssistantModel,
     inboxTranslation: config.aiInboxTranslationModel,
     classification: config.aiClassificationModel,
+    postTranslation: config.aiPostTranslationModel,
+    workflowTranslation: config.aiWorkflowTranslationModel,
   }
   return resolveModel(overrides[feature], config.aiChatModel)
 }

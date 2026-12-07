@@ -206,9 +206,13 @@ export async function deleteStatus(id: PostStatusId): Promise<void> {
 
   const usageCount = Number(result[0].count)
   if (usageCount > 0) {
-    throw new ForbiddenError(
-      'CANNOT_DELETE_IN_USE',
-      `Cannot delete status. ${usageCount} post(s) are using this status. Reassign them first.`
+    // The count crosses as a refusal value, so the page words the refusal itself.
+    throw Object.assign(
+      new ForbiddenError(
+        'CANNOT_DELETE_IN_USE',
+        `Cannot delete status. ${usageCount} post(s) are using this status. Reassign them first.`
+      ),
+      { values: { count: usageCount } }
     )
   }
 

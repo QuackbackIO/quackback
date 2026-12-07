@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import { Suspense } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const fns = vi.hoisted(() => ({ fetchMasked: vi.fn(), save: vi.fn(), remove: vi.fn() }))
@@ -21,7 +22,7 @@ const FIELDS = [
 
 function renderForm() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <Suspense fallback={null}>
         <AuthProviderCredentialsForm

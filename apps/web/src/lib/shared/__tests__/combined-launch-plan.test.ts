@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { getSetupState } from '@/lib/shared/db-types'
-import { buildLaunchTasks, launchOutcome, launchPath, type LaunchStatus } from '../launch-checklist'
+import { buildLaunchTasks, launchOutcome, type LaunchStatus } from '../launch-checklist'
+import { launchTabs } from '../launch-tabs'
+
+const feedbackTab = (status: LaunchStatus) =>
+  launchTabs(status).tabs.find((tab) => tab.id === 'feedback')!
 
 const status: LaunchStatus = {
   hasBoards: false,
@@ -21,8 +25,10 @@ describe('combined launch plan', () => {
   it('includes chosen goal prerequisites in goal order without unrelated product work', () => {
     const tasks = buildLaunchTasks(status, ['customer_support', 'help_center'])
     expect(tasks.filter((t) => t.classification === 'prerequisite').map((t) => t.id)).toEqual([
+      'try-messenger',
       'connect-messenger',
       'help-article',
+      'share-help-center',
     ])
     expect(tasks.some((t) => t.id === 'create-board' || t.id === 'add-status-service')).toBe(false)
     expect(new Set(tasks.map((t) => t.id)).size).toBe(tasks.length)
@@ -34,7 +40,9 @@ describe('combined launch plan', () => {
     ])
     expect(tasks.filter((t) => t.classification === 'prerequisite').map((t) => t.id)).toEqual([
       'create-board',
+      // No board yet, so no test idea to post: trying it waits for the board.
       'distribute-feedback',
+      'try-messenger',
       'connect-messenger',
     ])
   })
@@ -43,7 +51,7 @@ describe('combined launch plan', () => {
       buildLaunchTasks(status, ['status_page'])
         .filter((t) => t.classification === 'prerequisite')
         .map((t) => t.id)
-    ).toEqual(['add-status-service', 'share-status-page'])
+    ).toEqual(['add-status-service', 'try-status-email', 'share-status-page'])
   })
 })
 
@@ -70,7 +78,7 @@ it('names the first win and summary for private team feedback, including legacy 
       'Create a private team board'
     )
     expect(launchOutcome(privateStatus)).toBe('internal')
-    expect(launchPath(privateStatus)).toMatchObject({ goal: 'private', step: 2 })
+    expect(feedbackTab(privateStatus).steps.at(-1)?.variant).toBe('private')
   }
 })
 
@@ -110,9 +118,10 @@ it('keeps a private feedback plan open until a teammate posts, though the board 
       .filter((task) => task.classification === 'prerequisite')
       .map((task) => task.id)
   ).toEqual(['create-board', 'invite-team'])
-  expect(launchPath(privateOnly).complete).toBe(false)
-  expect(launchPath({ ...privateOnly, memberCount: 2 })).toMatchObject({ step: 3, complete: false })
-  expect(launchPath({ ...privateOnly, memberCount: 2, hasFirstWin: true }).complete).toBe(true)
+  expect(feedbackTab(privateOnly).won).toBe(false)
+  expect(feedbackTab({ ...privateOnly, memberCount: 2 })).toMatchObject({ won: false })
+  expect(feedbackTab({ ...privateOnly, memberCount: 2 }).next?.id).toBe('first-win')
+  expect(feedbackTab({ ...privateOnly, memberCount: 2, hasFirstWin: true }).won).toBe(true)
   expect(
     buildLaunchTasks({ ...privateOnly, goals: ['product_feedback', 'customer_support'] })
       .filter((task) => task.classification === 'prerequisite')
@@ -127,7 +136,12 @@ it('puts every prerequisite first, ahead of polish a goal brought in earlier', (
     features: { ...status.features!, assistant: true },
   })
   const order = tasks.map((task) => task.id)
-  expect(order.slice(0, 2)).toEqual(['connect-messenger', 'help-article'])
+  expect(order.slice(0, 4)).toEqual([
+    'try-messenger',
+    'connect-messenger',
+    'help-article',
+    'share-help-center',
+  ])
   expect(order.indexOf('set-up-quinn')).toBeGreaterThan(order.indexOf('help-article'))
   expect(tasks.find((task) => task.id === 'set-up-quinn')?.classification).toBe('polish')
   expect(order.at(-1)).toBe('first-win')

@@ -229,6 +229,8 @@ export async function userEditPost(
         title: input.title.trim(),
         content: projectContentJsonToMarkdown(contentJson, input.content.trim()),
         contentJson,
+        // New words may be in another language; post translation names it again.
+        contentLanguage: null,
         updatedAt: new Date(),
         ...(rehold ? { moderationState: 'pending' as const } : {}),
       })

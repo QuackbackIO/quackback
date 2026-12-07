@@ -309,4 +309,105 @@ describe.skipIf(!fixture.available)('word search with no embedding model', () =>
       expect(await retrieveChangelogEntries('%ephyrine', 'team')).toEqual([])
     })
   })
+
+  describe('languages written without spaces', () => {
+    // Each passage holds the question's words mid-sentence, run together
+    // with the rest of the text as these languages are written.
+    const cases = [
+      {
+        language: 'Chinese',
+        question: '如何申请退款？',
+        passage: '如果您需要退款请在设置页面提交退款申请我们会在三天内处理。',
+      },
+      {
+        language: 'Japanese',
+        question: 'パスワードをリセットする方法',
+        passage: 'アカウントのパスワードは設定画面からリセットできます。',
+      },
+      {
+        language: 'Thai',
+        question: 'รีเซ็ตรหัสผ่านบัญชี',
+        passage: 'คุณสามารถรีเซ็ตรหัสผ่านได้จากหน้าการตั้งค่าบัญชี',
+      },
+    ]
+
+    for (const { language, question, passage } of cases) {
+      it(`finds a ${language} answer in every knowledge source`, async () => {
+        const doc = await document('Manual', passage)
+        const page = await webPage('Help', passage)
+        const [snippet] = await testDb
+          .insert(assistantSnippets)
+          .values({
+            title: 'Answer',
+            content: passage,
+            availableToAgent: true,
+            availableToCopilot: true,
+          })
+          .returning({ id: assistantSnippets.id })
+        const [entry] = await testDb
+          .insert(changelogEntries)
+          .values({ title: 'Update', content: passage })
+          .returning({ id: changelogEntries.id })
+
+        expect(ids(await retrieveAssistantDocuments(question, 'public'))).toEqual([doc])
+        expect(ids(await retrieveWebSources(question, 'public'))).toEqual([page])
+        expect(ids(await retrieveSnippets(question, 'public'))).toEqual([snippet.id])
+        expect(ids(await retrieveChangelogEntries(question, 'team'))).toEqual([entry.id])
+      })
+    }
+
+    it('finds a document with no passages yet by its Chinese words, whole-row', async () => {
+      const [doc] = await testDb
+        .insert(assistantDocuments)
+        .values({
+          title: '退款说明',
+          fileName: 'refunds.pdf',
+          mimeType: 'application/pdf',
+          content: cases[0].passage,
+        })
+        .returning({ id: assistantDocuments.id })
+      expect(ids(await retrieveAssistantDocuments(cases[0].question, 'public'))).toEqual([doc.id])
+    })
+
+    it('finds passages by either kind of word in a mixed Latin and Chinese question', async () => {
+      const latinDoc = await document('Exports', 'Export every zephyrine record as CSV.')
+      const chineseDoc = await document('导出', '您可以在设置页面导出文件。')
+      const latinPage = await webPage('Exports', 'Export every zephyrine record as CSV.')
+      const chinesePage = await webPage('导出', '您可以在设置页面导出文件。')
+      const question = 'export CSV 如何导出文件'
+
+      expect(ids(await retrieveAssistantDocuments(question, 'public')).sort()).toEqual(
+        [latinDoc, chineseDoc].sort()
+      )
+      expect(ids(await retrieveWebSources(question, 'public')).sort()).toEqual(
+        [latinPage, chinesePage].sort()
+      )
+    })
+
+    it('matches a Chinese word in the document or page title', async () => {
+      const doc = await document('退款政策说明', 'Chapter one covers the basics.')
+      const page = await webPage('退款政策说明', 'Chapter one covers the basics.')
+      expect(ids(await retrieveAssistantDocuments('退款', 'public'))).toEqual([doc])
+      expect(ids(await retrieveWebSources('退款', 'public'))).toEqual([page])
+    })
+
+    it('ranks the passage with more of the words first', async () => {
+      const one = await document('Rules', 'パスワードは八文字以上です。')
+      const three = await document(
+        'Reset',
+        'アカウントのパスワードは設定画面からリセットできます。'
+      )
+
+      const rows = await retrieveAssistantDocuments('アカウントのパスワードをリセット', 'public')
+
+      expect(ids(rows)).toEqual([three, one])
+      expect(rows[0].score).toBeGreaterThan(rows[1].score)
+    })
+
+    it('a passage sharing only particles with the question is not a hit', async () => {
+      await document('Other', 'それをする時です。')
+      expect(await retrieveAssistantDocuments('パスワードをリセットする', 'public')).toEqual([])
+      expect(await retrieveAssistantDocuments('これはそれです', 'public')).toEqual([])
+    })
+  })
 })

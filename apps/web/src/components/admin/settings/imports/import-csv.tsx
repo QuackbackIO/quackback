@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { defineMessages, FormattedMessage, useIntl } from 'react-intl'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowUpTrayIcon,
@@ -27,6 +28,8 @@ import { toast } from 'sonner'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { CSV_TEMPLATE } from '@/lib/shared/schemas/import'
 import type { ImportRunListItem } from '@/lib/server/functions/data-runs'
+import { importRefusalText } from './imports-words'
+import { RunTotals } from './run-totals'
 
 type Step = 'idle' | 'reviewing' | 'committing' | 'done' | 'failed'
 
@@ -53,21 +56,48 @@ interface PreviewResponse {
 }
 
 /** The kind of CSV being brought in. Every source follows the same template; the hint says how to map it. */
+const SOURCE_WORDS = defineMessages({
+  feedbackPortal: {
+    id: 'admin.settings.imports.csv.sourceFeedbackPortal',
+    defaultMessage: 'Feedback portal CSV',
+  },
+  feedbackPortalHint: {
+    id: 'admin.settings.imports.csv.sourceFeedbackPortalHint',
+    defaultMessage: 'Boards, posts, votes and comments from a feedback portal CSV export.',
+  },
+  supportSuite: {
+    id: 'admin.settings.imports.csv.sourceSupportSuite',
+    defaultMessage: 'Support suite CSV',
+  },
+  supportSuiteHint: {
+    id: 'admin.settings.imports.csv.sourceSupportSuiteHint',
+    defaultMessage: 'Help articles and conversation history from a support suite CSV export.',
+  },
+  helpCenter: {
+    id: 'admin.settings.imports.csv.sourceHelpCenter',
+    defaultMessage: 'Help center CSV',
+  },
+  helpCenterHint: {
+    id: 'admin.settings.imports.csv.sourceHelpCenterHint',
+    defaultMessage: 'Categories and articles from a help center CSV export.',
+  },
+})
+
 const IMPORT_SOURCES = [
   {
     value: 'feedback_portal',
-    label: 'Feedback portal CSV',
-    hint: 'Boards, posts, votes and comments from a feedback portal CSV export.',
+    label: SOURCE_WORDS.feedbackPortal,
+    hint: SOURCE_WORDS.feedbackPortalHint,
   },
   {
     value: 'support_suite',
-    label: 'Support suite CSV',
-    hint: 'Help articles and conversation history from a support suite CSV export.',
+    label: SOURCE_WORDS.supportSuite,
+    hint: SOURCE_WORDS.supportSuiteHint,
   },
   {
     value: 'help_center',
-    label: 'Help center CSV',
-    hint: 'Categories and articles from a help center CSV export.',
+    label: SOURCE_WORDS.helpCenter,
+    hint: SOURCE_WORDS.helpCenterHint,
   },
 ] as const
 
@@ -89,6 +119,7 @@ function downloadTemplate() {
  * server contract is the template itself, with no column-mapping step.
  */
 export function ImportCsv() {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [step, setStep] = useState<Step>('idle')
@@ -153,7 +184,16 @@ export function ImportCsv() {
       })
       const body = await res.json()
       if (!res.ok) {
-        toast.error(body.error ?? 'Could not read that CSV')
+        toast.error(
+          importRefusalText(
+            intl,
+            body,
+            intl.formatMessage({
+              id: 'admin.settings.imports.csv.couldNotRead',
+              defaultMessage: 'Could not read that CSV',
+            })
+          )
+        )
         if (fileInputRef.current) fileInputRef.current.value = ''
         return
       }
@@ -161,7 +201,12 @@ export function ImportCsv() {
       setPreview(body as PreviewResponse)
       setStep('reviewing')
     } catch {
-      toast.error('Could not read that CSV')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.settings.imports.csv.couldNotRead',
+          defaultMessage: 'Could not read that CSV',
+        })
+      )
     } finally {
       setIsSubmitting(false)
     }
@@ -173,13 +218,27 @@ export function ImportCsv() {
       const res = await fetch('/api/import', { method: 'POST', body: buildFormData('commit') })
       const body = await res.json()
       if (res.status !== 202) {
-        toast.error(body.error ?? 'Could not start the import')
+        toast.error(
+          importRefusalText(
+            intl,
+            body,
+            intl.formatMessage({
+              id: 'admin.settings.imports.csv.couldNotStart',
+              defaultMessage: 'Could not start the import',
+            })
+          )
+        )
         return
       }
       setRunId(body.runId as string)
       setStep('committing')
     } catch {
-      toast.error('Could not start the import')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.settings.imports.csv.couldNotStart',
+          defaultMessage: 'Could not start the import',
+        })
+      )
     } finally {
       setIsSubmitting(false)
     }
@@ -193,41 +252,53 @@ export function ImportCsv() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <label>
-          <span className="sr-only">Source</span>
+          <span className="sr-only">
+            <FormattedMessage id="admin.settings.imports.csv.source" defaultMessage="Source" />
+          </span>
           <Select value={source} onValueChange={setSource}>
-            <SelectTrigger className="w-[200px]">
+            <SelectTrigger className="min-w-[200px] max-w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {IMPORT_SOURCES.map((s) => (
                 <SelectItem key={s.value} value={s.value}>
-                  {s.label}
+                  {intl.formatMessage(s.label)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </label>
         <Select value={boardId} onValueChange={setBoardId}>
-          <SelectTrigger className="w-[240px]">
-            <SelectValue placeholder="Default board (optional)" />
+          <SelectTrigger className="min-w-[240px] max-w-full">
+            <SelectValue
+              placeholder={intl.formatMessage({
+                id: 'admin.settings.imports.csv.defaultBoard',
+                defaultMessage: 'Default board (optional)',
+              })}
+            />
           </SelectTrigger>
           <SelectContent>
             {boards.map((b) => (
               <SelectItem key={b.id} value={b.id}>
-                {b.name}
+                <span dir="auto">{b.name}</span>
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
         <Button variant="outline" size="sm" onClick={downloadTemplate}>
           <ArrowDownTrayIcon className="size-4" />
-          Download template
+          <FormattedMessage
+            id="admin.settings.imports.csv.downloadTemplate"
+            defaultMessage="Download template"
+          />
         </Button>
       </div>
 
       {step === 'idle' && (
         <p className="text-[13px] text-muted-foreground">
-          {IMPORT_SOURCES.find((s) => s.value === source)?.hint}
+          {intl.formatMessage(
+            (IMPORT_SOURCES.find((s) => s.value === source) ?? IMPORT_SOURCES[0]).hint
+          )}
         </p>
       )}
 
@@ -236,14 +307,29 @@ export function ImportCsv() {
           <ArrowUpTrayIcon className="size-6 text-muted-foreground" />
           <span className="text-sm font-medium">
             {isSubmitting
-              ? 'Reading CSV…'
+              ? intl.formatMessage({
+                  id: 'admin.settings.imports.csv.reading',
+                  defaultMessage: 'Reading CSV…',
+                })
               : file
                 ? file.name
-                : 'Drop your CSV here, or click to browse'}
+                : intl.formatMessage({
+                    id: 'admin.settings.imports.csv.dropHere',
+                    defaultMessage: 'Drop your CSV here, or click to browse',
+                  })}
           </span>
           <span className="text-xs text-muted-foreground">
-            Needs title and content columns, up to 10MB and 10,000 rows. Each row needs author_email
-            or author_name. Keep source_id filled to re-run without duplicates.
+            <FormattedMessage
+              id="admin.settings.imports.csv.requirements"
+              defaultMessage="Needs {title} and {content} columns, up to 10MB and 10,000 rows. Each row needs {authorEmail} or {authorName}. Keep {sourceId} filled to re-run without duplicates."
+              values={{
+                title: <span dir="ltr">title</span>,
+                content: <span dir="ltr">content</span>,
+                authorEmail: <span dir="ltr">author_email</span>,
+                authorName: <span dir="ltr">author_name</span>,
+                sourceId: <span dir="ltr">source_id</span>,
+              }}
+            />
           </span>
           <input
             ref={fileInputRef}
@@ -293,25 +379,58 @@ function ImportReview({
   onCommit: () => void
   onReset: () => void
 }) {
+  const intl = useIntl()
   const creations = [
-    ...preview.creates.boards.map((name) => `${name} (board)`),
-    ...preview.creates.statuses.map((name) => `${name} (status)`),
-    ...preview.creates.tags.map((name) => `${name} (tag)`),
+    ...preview.creates.boards.map((name) =>
+      intl.formatMessage(
+        { id: 'admin.settings.imports.csv.createsBoard', defaultMessage: '{name} (board)' },
+        { name }
+      )
+    ),
+    ...preview.creates.statuses.map((name) =>
+      intl.formatMessage(
+        { id: 'admin.settings.imports.csv.createsStatus', defaultMessage: '{name} (status)' },
+        { name }
+      )
+    ),
+    ...preview.creates.tags.map((name) =>
+      intl.formatMessage(
+        { id: 'admin.settings.imports.csv.createsTag', defaultMessage: '{name} (tag)' },
+        { name }
+      )
+    ),
   ]
   const willCreate = preview.totalRows - preview.updatedCount - preview.errors.length
+  const defaultWord = intl.formatMessage({
+    id: 'admin.settings.imports.csv.default',
+    defaultMessage: 'default',
+  })
 
   return (
     <div className="space-y-4">
       <div className="rounded-lg border border-border p-4">
-        <p className="text-sm font-medium">{fileName}</p>
+        <p className="text-sm font-medium" dir="auto">
+          {fileName}
+        </p>
         <p className="mt-1 text-sm text-muted-foreground">
-          {preview.totalRows} rows: {willCreate} new posts, {preview.updatedCount} updates,{' '}
-          {preview.errors.length} skipped with errors.
+          <FormattedMessage
+            id="admin.settings.imports.csv.reviewCounts"
+            defaultMessage="{rows, plural, one {# row} other {# rows}}: {created, plural, one {# new post} other {# new posts}}, {updated, plural, one {# update} other {# updates}}, {skipped} skipped with errors."
+            values={{
+              rows: preview.totalRows,
+              created: willCreate,
+              updated: preview.updatedCount,
+              skipped: preview.errors.length,
+            }}
+          />
         </p>
         {creations.length > 0 && (
           <p className="mt-2 text-xs text-muted-foreground">
-            Will create: {creations.join(', ')}. Anything not already in your workspace is created
-            on import.
+            <FormattedMessage
+              id="admin.settings.imports.csv.willCreate"
+              defaultMessage="Will create: {names}. Anything not already in your workspace is created on import."
+              values={{ names: intl.formatList(creations, { type: 'unit' }) }}
+            />
           </p>
         )}
       </div>
@@ -320,13 +439,20 @@ function ImportReview({
         <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs">
           {preview.errors.slice(0, 5).map((err) => (
             <p key={err.row} className="text-destructive">
-              Row {err.row}: {err.message}
+              <FormattedMessage
+                id="admin.settings.imports.csv.rowError"
+                defaultMessage="Row {row}: {message}"
+                values={{ row: err.row, message: <span dir="auto">{err.message}</span> }}
+              />
             </p>
           ))}
           {preview.errors.length > 5 && (
             <p className="mt-1 text-muted-foreground">
-              …and {preview.errors.length - 5} more (full list available in import history after the
-              run).
+              <FormattedMessage
+                id="admin.settings.imports.csv.moreErrors"
+                defaultMessage="…and {count} more (full list available in import history after the run)."
+                values={{ count: preview.errors.length - 5 }}
+              />
             </p>
           )}
         </div>
@@ -337,34 +463,79 @@ function ImportReview({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Row</TableHead>
-                <TableHead>Title</TableHead>
-                <TableHead>Board</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Author</TableHead>
-                <TableHead className="text-right">Action</TableHead>
+                <TableHead>
+                  <FormattedMessage
+                    id="admin.settings.imports.csv.columnRow"
+                    defaultMessage="Row"
+                  />
+                </TableHead>
+                <TableHead>
+                  <FormattedMessage
+                    id="admin.settings.imports.csv.columnTitle"
+                    defaultMessage="Title"
+                  />
+                </TableHead>
+                <TableHead>
+                  <FormattedMessage
+                    id="admin.settings.imports.csv.columnBoard"
+                    defaultMessage="Board"
+                  />
+                </TableHead>
+                <TableHead>
+                  <FormattedMessage
+                    id="admin.settings.imports.csv.columnStatus"
+                    defaultMessage="Status"
+                  />
+                </TableHead>
+                <TableHead>
+                  <FormattedMessage
+                    id="admin.settings.imports.csv.columnAuthor"
+                    defaultMessage="Author"
+                  />
+                </TableHead>
+                <TableHead className="text-end">
+                  <FormattedMessage
+                    id="admin.settings.imports.csv.columnAction"
+                    defaultMessage="Action"
+                  />
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {preview.sample.map((row) => (
                 <TableRow key={row.row}>
                   <TableCell className="text-muted-foreground">{row.row}</TableCell>
-                  <TableCell className="max-w-[220px] truncate" title={row.title}>
+                  <TableCell className="max-w-[220px] truncate" title={row.title} dir="auto">
                     {row.title}
                   </TableCell>
-                  <TableCell className="text-muted-foreground">{row.board ?? 'default'}</TableCell>
-                  <TableCell className="text-muted-foreground">{row.status ?? 'default'}</TableCell>
                   <TableCell className="text-muted-foreground">
-                    {row.author}
+                    {row.board ? <span dir="auto">{row.board}</span> : defaultWord}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {row.status ? <span dir="auto">{row.status}</span> : defaultWord}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    <span dir="auto">{row.author}</span>
                     {row.isNewAuthor && (
-                      <Badge variant="secondary" className="ml-1.5">
-                        new
+                      <Badge variant="secondary" className="ms-1.5">
+                        <FormattedMessage
+                          id="admin.settings.imports.csv.newAuthor"
+                          defaultMessage="new"
+                        />
                       </Badge>
                     )}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-end">
                     <Badge variant={row.action === 'update' ? 'default' : 'outline'}>
-                      {row.action === 'update' ? 'Update' : 'Create'}
+                      {row.action === 'update'
+                        ? intl.formatMessage({
+                            id: 'admin.settings.imports.csv.actionUpdate',
+                            defaultMessage: 'Update',
+                          })
+                        : intl.formatMessage({
+                            id: 'admin.settings.imports.csv.actionCreate',
+                            defaultMessage: 'Create',
+                          })}
                     </Badge>
                   </TableCell>
                 </TableRow>
@@ -376,10 +547,24 @@ function ImportReview({
 
       <div className="flex items-center gap-3">
         <Button onClick={onCommit} disabled={isSubmitting}>
-          {isSubmitting ? 'Starting…' : `Import ${willCreate} posts`}
+          {isSubmitting
+            ? intl.formatMessage({
+                id: 'admin.settings.imports.csv.starting',
+                defaultMessage: 'Starting…',
+              })
+            : intl.formatMessage(
+                {
+                  id: 'admin.settings.imports.csv.importPosts',
+                  defaultMessage: 'Import {count, plural, one {# post} other {# posts}}',
+                },
+                { count: willCreate }
+              )}
         </Button>
         <Button variant="ghost" onClick={onReset} disabled={isSubmitting}>
-          Choose a different file
+          <FormattedMessage
+            id="admin.settings.imports.csv.chooseAnother"
+            defaultMessage="Choose a different file"
+          />
         </Button>
       </div>
     </div>
@@ -400,7 +585,10 @@ function ImportProgress({
       <div className="flex items-center gap-3 rounded-lg border border-border p-4">
         <ArrowDownTrayIcon className="size-5 animate-pulse text-muted-foreground" />
         <p className="text-sm text-muted-foreground">
-          Importing… this usually takes a few seconds.
+          <FormattedMessage
+            id="admin.settings.imports.csv.importing"
+            defaultMessage="Importing… this usually takes a few seconds."
+          />
         </p>
       </div>
     )
@@ -411,16 +599,33 @@ function ImportProgress({
       <div className="space-y-3 rounded-lg border border-border p-4">
         <div className="flex items-center gap-2">
           <CheckCircleIcon className="size-5 text-success" />
-          <p className="text-sm font-medium">Import complete</p>
+          <p className="text-sm font-medium">
+            <FormattedMessage
+              id="admin.settings.imports.csv.complete"
+              defaultMessage="Import complete"
+            />
+          </p>
         </div>
         <p className="text-sm text-muted-foreground">
-          {run.totals.created} created
-          {run.totals.updated > 0 && `, ${run.totals.updated} updated`}
-          {run.totals.skipped > 0 && `, ${run.totals.skipped} skipped`}
-          {run.totals.errors > 0 && ` (${run.totals.errors} row errors, see import history)`}.
+          {run.totals.errors > 0 ? (
+            <FormattedMessage
+              id="admin.settings.imports.csv.completeWithErrors"
+              defaultMessage="{totals} ({errors} row errors, see import history)."
+              values={{ totals: <RunTotals totals={run.totals} />, errors: run.totals.errors }}
+            />
+          ) : (
+            <FormattedMessage
+              id="admin.settings.imports.csv.completeTotals"
+              defaultMessage="{totals}."
+              values={{ totals: <RunTotals totals={run.totals} /> }}
+            />
+          )}
         </p>
         <Button variant="outline" size="sm" onClick={onReset}>
-          Import another file
+          <FormattedMessage
+            id="admin.settings.imports.csv.importAnother"
+            defaultMessage="Import another file"
+          />
         </Button>
       </div>
     )
@@ -430,13 +635,22 @@ function ImportProgress({
     <div className="space-y-3 rounded-lg border border-destructive/30 p-4">
       <div className="flex items-center gap-2">
         <ExclamationCircleIcon className="size-5 text-destructive" />
-        <p className="text-sm font-medium">Import failed</p>
+        <p className="text-sm font-medium">
+          <FormattedMessage id="admin.settings.imports.csv.failed" defaultMessage="Import failed" />
+        </p>
       </div>
       <p className="text-sm text-muted-foreground">
-        {run?.errorReport?.[0]?.message ?? 'Something went wrong while importing.'}
+        {run?.errorReport?.[0]?.message ? (
+          <span dir="auto">{run.errorReport[0].message}</span>
+        ) : (
+          <FormattedMessage
+            id="admin.settings.imports.csv.failedFallback"
+            defaultMessage="Something went wrong while importing."
+          />
+        )}
       </p>
       <Button variant="outline" size="sm" onClick={onReset}>
-        Try again
+        <FormattedMessage id="admin.settings.imports.csv.tryAgain" defaultMessage="Try again" />
       </Button>
     </div>
   )

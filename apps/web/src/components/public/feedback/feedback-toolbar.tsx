@@ -164,7 +164,8 @@ export function FeedbackToolbar({
             placeholder={searchLabel}
             value={searchValue}
             onChange={(e) => setSearchValue(e.target.value)}
-            className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+            dir="auto"
+            className="typed-field min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
           />
           {searchValue && (
             <button

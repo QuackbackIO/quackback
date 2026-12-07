@@ -20,6 +20,7 @@
  *   grace period. An Inbound alert monitor sends its field mapping (when it
  *   changed), no interval, and its signing secret only when one is typed.
  */
+import type { IntlShape } from 'react-intl'
 import type { StatusComponentAdmin, StatusMonitorHealth } from '@/lib/client/queries/status'
 import type { MonitorSettingsInput } from '@/lib/shared/status-monitor-config'
 import type { DnsRecordType, MonitorTestInput } from '@/lib/shared/status-monitor-probe'
@@ -145,11 +146,24 @@ export function moveInContainer(
 }
 
 /** The one quiet line over the list when the plan hides some monitors from the page. */
-export function hiddenLine(count: number, planName: string | null): string {
-  const onPlan = planName ? ` on the ${planName} plan` : ''
-  return count === 1
-    ? `1 service is hidden from your status page${onPlan}. It comes back when you upgrade.`
-    : `${count} services are hidden from your status page${onPlan}. They come back when you upgrade.`
+export function hiddenLine(intl: IntlShape, count: number, planName: string | null): string {
+  return planName
+    ? intl.formatMessage(
+        {
+          id: 'admin.status.monitors.planHiddenOnPlan',
+          defaultMessage:
+            '{count, plural, one {# service is hidden from your status page on the {plan} plan. It comes back when you upgrade.} other {# services are hidden from your status page on the {plan} plan. They come back when you upgrade.}}',
+        },
+        { count, plan: planName }
+      )
+    : intl.formatMessage(
+        {
+          id: 'admin.status.monitors.planHidden',
+          defaultMessage:
+            '{count, plural, one {# service is hidden from your status page. It comes back when you upgrade.} other {# services are hidden from your status page. They come back when you upgrade.}}',
+        },
+        { count }
+      )
 }
 
 /** The mean of the rows' 24 hour uptime, over those that have one; null with none. */

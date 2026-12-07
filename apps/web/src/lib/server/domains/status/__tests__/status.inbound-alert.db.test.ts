@@ -57,14 +57,20 @@ import {
   type InboundAlertOutcome,
 } from '../status.inbound-alert'
 import { signInboundAlert } from '../monitor/inbound-alert'
+import { generateHeartbeatToken } from '../monitor/heartbeat-token'
 import { runEscalationSweep, type EscalationDeps } from '../status.monitor-escalation'
 import { INBOUND_SOURCE_ID, type MonitorSourceRegistry } from '../status.monitor-sources'
 
+/** Every statement the suite sends, to count the monitor reads a flood causes. */
+const statements: string[] = []
 const fixture = await createDbTestFixture({
   probe: async (db) => {
     await db.select({ at: statusMonitorState.lastAlertAt }).from(statusMonitorState).limit(0)
   },
+  logger: { logQuery: (query) => statements.push(query) },
 })
+/** Statements since the count was reset that read or write a monitor's token row. */
+const monitorReads = () => statements.filter((q) => q.includes('"status_monitor_state"')).length
 
 const registry: MonitorSourceRegistry = {
   listSources: async () => [
@@ -112,6 +118,19 @@ function send(
       header: (name) => opts.headers?.[name.toLowerCase()] ?? null,
     },
     () => opts.at ?? new Date()
+  )
+}
+
+/** One Up delivery from `clientIp` at `ms`. */
+function deliverAt(token: string, clientIp: string, ms: number): Promise<InboundAlertOutcome> {
+  return acceptInboundAlert(
+    {
+      token,
+      readBody: async () => encoder.encode(JSON.stringify({ status: 'up' })),
+      header: () => null,
+      clientIp,
+    },
+    () => new Date(ms)
   )
 }
 
@@ -270,42 +289,84 @@ describe.skipIf(!fixture.available)('inbound alert monitors (real Postgres)', ()
     expect(read).toBe(0)
   })
 
-  it('a flood of guessed tokens is refused before a lookup; a token that delivered still does', async () => {
+  it('a flood of guesses from many addresses reads the token set at most once per interval and no monitor', async () => {
     const { token } = await inboundMonitor()
-    expect((await send(token, { status: 'up' })).kind).toBe('accepted')
+    const t0 = Date.now()
+    expect((await deliverAt(token, '1.2.3.4', t0)).kind).toBe('accepted')
     const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    statements.length = 0
     const outcomes = new Set<string>()
     for (let i = 0; i < 400; i++) {
-      const outcome = await acceptInboundAlert({
-        token: guess(i),
-        readBody: async () => encoder.encode('{}'),
-        header: () => null,
-        clientIp: clientOf(i),
-      })
-      outcomes.add(outcome.kind)
+      outcomes.add((await deliverAt(guess(i), clientOf(i), t0 + 1_000)).kind)
     }
-    expect(outcomes).toEqual(new Set(['unknown', 'throttled']))
-    expect((await send(token, { status: 'up' })).kind).toBe('accepted')
+    // Inside the interval since the set was read: no read at all, and each
+    // is told to send again, as a token issued elsewhere just now would be.
+    expect(outcomes).toEqual(new Set(['throttled']))
+    expect(monitorReads()).toBe(0)
+    const after: string[] = []
+    for (let i = 0; i < 400; i++) {
+      after.push((await deliverAt(guess(400 + i), clientOf(i), t0 + 6_000)).kind)
+    }
+    // One read, and the guess it was read for is the one answered unknown.
+    expect(after[0]).toBe('unknown')
+    expect(new Set(after.slice(1))).toEqual(new Set(['throttled']))
+    expect(monitorReads()).toBe(1)
+    expect((await deliverAt(token, '1.2.3.4', t0 + 7_000)).kind).toBe('accepted')
   })
 
-  it('guesses sent all at once are bounded too: each takes its place before the lookup', async () => {
+  it('guesses sent all at once from many addresses share one read of the token set', async () => {
     const { token } = await inboundMonitor()
     const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    const t0 = Date.now()
+    statements.length = 0
     const outcomes = await Promise.all(
-      Array.from({ length: 400 }, (_, i) =>
-        acceptInboundAlert({
-          token: guess(i),
-          readBody: async () => encoder.encode('{}'),
-          header: () => null,
-          clientIp: clientOf(i),
-        })
-      )
+      Array.from({ length: 400 }, (_, i) => deliverAt(guess(i), clientOf(i), t0))
     )
-    expect(outcomes.filter((o) => o.kind === 'unknown').length).toBeLessThanOrEqual(60)
-    // A real first delivery still gets its own place back afterwards.
-    expect((await send(token, { status: 'up' }, { at: new Date(Date.now() + 60_000) })).kind).toBe(
-      'accepted'
-    )
+    // The first started the read and is answered unknown; the rest joined a
+    // read that started before they arrived, so they are told to send again.
+    expect(outcomes.filter((o) => o.kind === 'unknown')).toHaveLength(1)
+    expect(outcomes.filter((o) => o.kind === 'throttled')).toHaveLength(399)
+    expect(monitorReads()).toBe(1)
+    // A real first delivery is still taken.
+    expect((await deliverAt(token, '1.2.3.4', t0)).kind).toBe('accepted')
+  })
+
+  it('guesses never refuse a valid token, even from the address that sent them', async () => {
+    const { token } = await inboundMonitor()
+    const t0 = Date.now()
+    const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    for (let i = 0; i < 70; i++) await deliverAt(guess(i), clientOf(Math.floor(i / 10)), t0)
+    expect((await deliverAt(guess(999), clientOf(0), t0)).kind).toBe('throttled')
+    expect((await deliverAt(token, clientOf(0), t0)).kind).toBe('accepted')
+  })
+
+  it('a token issued by another process is taken after one read; the one it replaced is refused', async () => {
+    const { id, token } = await inboundMonitor()
+    const t0 = Date.now()
+    expect((await deliverAt(token, '1.2.3.4', t0)).kind).toBe('accepted')
+    const issued = generateHeartbeatToken(id)
+    await testDb
+      .update(statusMonitorState)
+      .set({ heartbeatTokenHash: issued.hash })
+      .where(eq(statusMonitorState.componentId, id))
+    statements.length = 0
+    expect((await deliverAt(issued.token, '1.2.3.4', t0 + 6_000)).kind).toBe('accepted')
+    expect((await deliverAt(token, '1.2.3.4', t0 + 20_000)).kind).toBe('unknown')
+  })
+
+  it('a token issued elsewhere since the last read is told to try again, never that it does not exist', async () => {
+    const { id, token } = await inboundMonitor()
+    const t0 = Date.now()
+    expect((await deliverAt(token, '1.2.3.4', t0)).kind).toBe('accepted')
+    const issued = generateHeartbeatToken(id)
+    await testDb
+      .update(statusMonitorState)
+      .set({ heartbeatTokenHash: issued.hash })
+      .where(eq(statusMonitorState.componentId, id))
+    statements.length = 0
+    expect((await deliverAt(issued.token, '1.2.3.4', t0 + 1_000)).kind).toBe('throttled')
+    expect(monitorReads()).toBe(0)
+    expect((await deliverAt(issued.token, '1.2.3.4', t0 + 5_000)).kind).toBe('accepted')
   })
 
   it('a repeat of the same alert id and state only refreshes when it was last seen', async () => {
