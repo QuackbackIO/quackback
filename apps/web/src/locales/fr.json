@@ -9803,6 +9803,7 @@
   "admin.integrationProviders.clickup.selectList": "Sélectionnez une liste",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Sélectionnez d'abord un espace",
   "admin.integrationProviders.clickup.destination": "Les nouvelles tâches de feedback seront créées dans cette liste.",
+  "admin.integrationProviders.clickup.finishSetup": "Désactivez puis réactivez la synchronisation des statuts pour terminer la configuration.",
   "admin.integrationProviders.freshdesk.saveFailed": "Impossible d'enregistrer les identifiants",
   "admin.integrationProviders.freshdesk.saved": "Identifiants enregistrés et vérifiés !",
   "admin.integrationProviders.freshdesk.subdomain": "Sous-domaine Freshdesk",

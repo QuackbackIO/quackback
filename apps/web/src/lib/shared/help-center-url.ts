@@ -27,8 +27,8 @@ export function parseHcIdSlug(param: string): { urlId: number; slug: string } | 
 /**
  * The language a `/hc/{locale}/...` address names, or null for any other path.
  * A help center page in a language reads in that language, whatever the
- * browser asks for. The route itself rejects a language the help center does
- * not offer.
+ * browser asks for. The route itself sends a language the help center does
+ * not offer on to one it does.
  */
 export function hcPathLocale(pathname: string): SupportedLocale | null {
   const match = /^\/hc\/([A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?)(?:\/|$)/.exec(pathname)
@@ -43,6 +43,16 @@ export function hcArticlePath(opts: { locale: string; urlId: number; slug: strin
 /** Public collection URL: `/hc/{locale}/collections/{urlId}-{slug}`. */
 export function hcCollectionPath(opts: { locale: string; urlId: number; slug: string }): string {
   return `/hc/${opts.locale}/collections/${formatHcIdSlug(opts.urlId, opts.slug)}`
+}
+
+/**
+ * A help center path ready for a redirect's Location header. Slugs are stored
+ * as typed, so they may hold spaces or letters outside ASCII, which a header
+ * cannot carry: percent-encode those, as a browser would, and leave the rest
+ * (including any `%`) as it is.
+ */
+export function hcLocationHref(path: string): string {
+  return path.replace(/[^!-~]/gu, encodeURIComponent)
 }
 
 /**

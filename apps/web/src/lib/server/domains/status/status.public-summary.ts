@@ -80,6 +80,9 @@ export async function getPublicStatusSummary(actor: Actor): Promise<PublicStatus
   }
 }
 
+/** The days of history a badge's range reads: the last 24 hours reach into yesterday. */
+const RANGE_WINDOW_DAYS: Record<StatusUptimeRange, number> = { h24: 2, d7: 7, d30: 30, d90: 90 }
+
 /** The badge for a page or monitor nobody may read publicly. */
 export const UNKNOWN_STATUS_BADGE: StatusBadgeInput = {
   label: 'status',
@@ -127,7 +130,8 @@ export async function getStatusBadge(
     const series = range
       ? await getUptimeSeries(
           ANONYMOUS_ACTOR,
-          components.filter((c) => c.showUptime).map((c) => c.id)
+          components.filter((c) => c.showUptime).map((c) => c.id),
+          RANGE_WINDOW_DAYS[range]
         )
       : []
     return {
@@ -144,7 +148,9 @@ export async function getStatusBadge(
 
   const uptime =
     range && monitor.showUptime
-      ? ((await getUptimeSeries(ANONYMOUS_ACTOR, [id]))[0]?.uptime[range] ?? null)
+      ? ((await getUptimeSeries(ANONYMOUS_ACTOR, [id], RANGE_WINDOW_DAYS[range]))[0]?.uptime[
+          range
+        ] ?? null)
       : null
   return { label: monitor.name, state: badgeStateOf(monitor.status), uptimePct: uptime }
 }
