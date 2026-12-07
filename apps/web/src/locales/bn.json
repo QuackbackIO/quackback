@@ -9673,6 +9673,7 @@
   "admin.integrationProviders.clickup.selectList": "তালিকা বেছে নিন",
   "admin.integrationProviders.clickup.selectSpaceFirst": "আগে স্পেস বেছে নিন",
   "admin.integrationProviders.clickup.destination": "নতুন ফিডব্যাকের টাস্ক এই তালিকায় তৈরি হবে।",
+  "admin.integrationProviders.clickup.finishSetup": "সেটআপ শেষ করতে স্ট্যাটাস সিঙ্ক বন্ধ করে আবার চালু করুন।",
   "admin.integrationProviders.freshdesk.saveFailed": "ক্রেডেনশিয়াল সংরক্ষণ করা যায়নি",
   "admin.integrationProviders.freshdesk.saved": "ক্রেডেনশিয়াল সংরক্ষণ ও যাচাই করা হয়েছে!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk সাবডোমেন",

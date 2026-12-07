@@ -9694,6 +9694,7 @@
   "admin.integrationProviders.clickup.selectList": "Velg en liste",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Velg en Space først",
   "admin.integrationProviders.clickup.destination": "Nye oppgaver fra tilbakemeldinger opprettes i denne listen.",
+  "admin.integrationProviders.clickup.finishSetup": "Slå statussynkronisering av og på for å fullføre oppsettet.",
   "admin.integrationProviders.freshdesk.saveFailed": "Kunne ikke lagre påloggingsinformasjonen",
   "admin.integrationProviders.freshdesk.saved": "Påloggingsinformasjonen er lagret og verifisert!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk-underdomene",

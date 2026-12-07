@@ -6,6 +6,10 @@ export const M = {
     id: 'admin.status.templatesView.failedToDeleteTemplate',
     defaultMessage: 'Failed to delete template',
   },
+  noResults: {
+    id: 'admin.helpCenter.searchTermsTable.noResults',
+    defaultMessage: 'No results',
+  },
   noTemplatesYet: {
     id: 'admin.status.templatesView.noTemplatesYet',
     defaultMessage: 'No templates yet',

@@ -9800,6 +9800,7 @@
   "admin.integrationProviders.clickup.selectList": "選取清單",
   "admin.integrationProviders.clickup.selectSpaceFirst": "請先選取空間",
   "admin.integrationProviders.clickup.destination": "新的意見回饋任務會建立在這個清單中。",
+  "admin.integrationProviders.clickup.finishSetup": "關閉後重新開啟狀態同步以完成設定。",
   "admin.integrationProviders.freshdesk.saveFailed": "無法儲存憑證",
   "admin.integrationProviders.freshdesk.saved": "憑證已儲存並驗證！",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk 子網域",

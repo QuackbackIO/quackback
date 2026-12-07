@@ -9673,6 +9673,7 @@
   "admin.integrationProviders.clickup.selectList": "목록 선택",
   "admin.integrationProviders.clickup.selectSpaceFirst": "먼저 스페이스를 선택해 주세요",
   "admin.integrationProviders.clickup.destination": "새 피드백 작업이 이 목록에 만들어져요.",
+  "admin.integrationProviders.clickup.finishSetup": "설정을 마치려면 상태 동기화를 껐다가 다시 켜 주세요.",
   "admin.integrationProviders.freshdesk.saveFailed": "자격 증명을 저장하지 못했어요",
   "admin.integrationProviders.freshdesk.saved": "자격 증명을 저장하고 확인했어요!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk 하위 도메인",

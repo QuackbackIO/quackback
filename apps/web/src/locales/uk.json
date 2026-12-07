@@ -9800,6 +9800,7 @@
   "admin.integrationProviders.clickup.selectList": "Виберіть список",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Спочатку виберіть простір",
   "admin.integrationProviders.clickup.destination": "Нові задачі з відгуків створюватимуться в цьому списку.",
+  "admin.integrationProviders.clickup.finishSetup": "Вимкніть і знову ввімкніть синхронізацію статусів, щоб завершити налаштування.",
   "admin.integrationProviders.freshdesk.saveFailed": "Не вдалося зберегти облікові дані",
   "admin.integrationProviders.freshdesk.saved": "Облікові дані збережено й перевірено!",
   "admin.integrationProviders.freshdesk.subdomain": "Піддомен Freshdesk",
