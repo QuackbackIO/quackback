@@ -23,6 +23,7 @@ import { WidgetChangelogTeaser } from './widget-changelog-teaser'
 import { WidgetStatusBanner } from './widget-status-banner'
 import type { ConversationId } from '@quackback/ids'
 import { type EnabledTabs } from './widget-nav'
+import { Written } from '@/components/shared/written'
 
 /** Canonical Home card chrome — every card shares it so the surface reads as
  *  one system. Hovers use the SOLID accent token: a translucent hover over the
@@ -191,7 +192,7 @@ export function WidgetOverview({
                     <FormattedMessage
                       id="widget.launcher.action.messages.sub.assistant"
                       defaultMessage="{name} and the team can help"
-                      values={{ name: assistant.name }}
+                      values={{ name: <Written>{assistant.name}</Written> }}
                     />
                   ) : (
                     <FormattedMessage
@@ -305,7 +306,7 @@ export function WidgetOverview({
                 <FormattedMessage
                   id="widget.launcher.greeting.named"
                   defaultMessage="Hi, {name} 👋"
-                  values={{ name: firstName }}
+                  values={{ name: <Written>{firstName}</Written> }}
                 />
               ) : (
                 <FormattedMessage id="widget.launcher.greeting" defaultMessage="Hi there 👋" />

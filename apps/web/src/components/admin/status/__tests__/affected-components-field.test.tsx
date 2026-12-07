@@ -4,7 +4,8 @@
  * services yet" would send the admin off to create services that exist.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 
 let choices: { data: unknown; isLoading: boolean; isError: boolean }
 const refetch = vi.fn()
@@ -28,7 +29,7 @@ afterEach(cleanup)
 describe('AffectedComponentsField', () => {
   it('offers a retry when the services fail to load', () => {
     choices = { data: undefined, isLoading: false, isError: true }
-    render(<AffectedComponentsField kind="incident" value={[]} onChange={vi.fn()} />)
+    renderInEnglish(<AffectedComponentsField kind="incident" value={[]} onChange={vi.fn()} />)
 
     expect(screen.getByText(/Couldn't load services/)).toBeTruthy()
     expect(screen.queryByText(/No services yet/)).toBeNull()
@@ -38,7 +39,7 @@ describe('AffectedComponentsField', () => {
 
   it('says there are no services only when the list loaded empty', () => {
     choices = { data: { groups: [], ungrouped: [] }, isLoading: false, isError: false }
-    render(<AffectedComponentsField kind="incident" value={[]} onChange={vi.fn()} />)
+    renderInEnglish(<AffectedComponentsField kind="incident" value={[]} onChange={vi.fn()} />)
 
     expect(screen.getByText(/No services yet/)).toBeTruthy()
   })

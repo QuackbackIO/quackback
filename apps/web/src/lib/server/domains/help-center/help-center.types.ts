@@ -157,6 +157,8 @@ export interface ArticleTranslationStatusEntry {
   updatedAt: Date | null
   /** Auto-translation is waiting for AI allowance before it runs. */
   autoTranslatePaused: boolean
+  /** The latest automatic AI translation at the article's current text failed. */
+  autoTranslateFailed: boolean
 }
 
 export interface CategoryTranslationStatusEntry {

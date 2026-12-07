@@ -19,6 +19,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { fetchGitHubReposFn } from '@/integrations/github/server/functions'
 import { useAddIntegrationDestination } from '@/lib/client/mutations'
+import { errorText } from '@/lib/client/error-text'
 
 interface GitHubAddRepositoryDialogProps {
   open: boolean
@@ -60,12 +61,13 @@ export function GitHubAddRepositoryDialog({
         },
         onError: (error) =>
           toast.error(
-            error instanceof Error && error.message
-              ? error.message
-              : intl.formatMessage({
-                  id: 'admin.githubRepository.addFailed',
-                  defaultMessage: 'Could not add the repository',
-                })
+            errorText(
+              error,
+              intl.formatMessage({
+                id: 'admin.githubRepository.addFailed',
+                defaultMessage: 'Could not add the repository',
+              })
+            )
           ),
       }
     )
@@ -131,12 +133,12 @@ export function GitHubAddRepositoryDialog({
                     type="button"
                     disabled={add.isPending}
                     onClick={() => choose(repo.fullName)}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted/60 disabled:opacity-50"
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm hover:bg-muted/60 disabled:opacity-50"
                   >
                     <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 truncate">{repo.fullName}</span>
                     {repo.private && (
-                      <LockClosedIcon className="ml-auto size-3 shrink-0 text-muted-foreground" />
+                      <LockClosedIcon className="ms-auto size-3 shrink-0 text-muted-foreground" />
                     )}
                   </button>
                 </li>

@@ -39,7 +39,7 @@ export function WidgetBoardSelect({
       <SelectContent align="start">
         {boards.map((b) => (
           <SelectItem key={b.id} value={b.id}>
-            {b.name}
+            <span>{b.name}</span>
           </SelectItem>
         ))}
       </SelectContent>

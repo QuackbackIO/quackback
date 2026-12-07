@@ -10,6 +10,7 @@
  * explicitly, otherwise server-function mutations would silently lose
  * same-origin protection in production (the omission warning is dev-only).
  */
+import '@/lib/shared/intl-calendar-install'
 import { createStart, createCsrfMiddleware } from '@tanstack/react-start'
 import { oauthCorsMiddleware } from '@/lib/server/middleware/oauth-cors'
 import { requestContextMiddleware } from '@/lib/server/middleware/request-context'

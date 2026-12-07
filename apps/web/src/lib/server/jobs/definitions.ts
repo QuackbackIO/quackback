@@ -13,6 +13,10 @@
  * the job worker actually runs.
  */
 import { HOOK_RETRY_ATTEMPTS, hookRetryDelayMs } from '@/lib/server/events/retry-schedule'
+import {
+  MONITOR_REGISTRY_SYNC_ATTEMPTS,
+  monitorRegistrySyncRetryDelayMs,
+} from '@/lib/server/domains/status/status-monitor-registry-sync-retry'
 import { logger } from '@/lib/server/logger'
 import type { ClaimedJob } from './job-queue'
 
@@ -65,9 +69,10 @@ export interface JobDefinition {
    * `events` is the reason this exists: its BullMQ `backoffStrategy` runs two
    * fast retries in seconds and then three jittered hourly ones, so an endpoint
    * in a real outage still receives the delivery ~7 hours later. A geometric
-   * curve from 5s reaches 40s and calls it dead.
+   * curve from 5s reaches 40s and calls it dead. `random` is the jitter draw,
+   * passed through so tests can pin it.
    */
-  backoffMs?: (attemptsMade: number) => number
+  backoffMs?: (attemptsMade: number, random: () => number) => number
   /**
    * How many jobs from this queue may run at once, in this process.
    *
@@ -356,10 +361,13 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   {
     // Enqueued on the transaction of every monitor change in a pooled
     // deployment; writes the workspace's line in the registry database's
-    // monitoring index. One at a time per process; the handler counts at run
-    // time, so a later run corrects an earlier one.
+    // monitoring index. The handler counts after each write and writes again
+    // until the two agree, so runs on several replicas settle on the latest
+    // counts. Retries ramp from seconds to minutes, then back off hourly, so
+    // a blip costs minutes and a long registry outage cannot lose the update.
     name: 'monitor-registry-sync',
-    maxAttempts: 5,
+    maxAttempts: MONITOR_REGISTRY_SYNC_ATTEMPTS,
+    backoffMs: (attemptsMade, random) => monitorRegistrySyncRetryDelayMs(attemptsMade, random),
     concurrency: 1,
     handler: () =>
       import('@/lib/server/domains/status/status-monitor-registry-sync-queue').then(
@@ -599,7 +607,7 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     name: 'events',
     concurrency: 5,
     maxAttempts: HOOK_RETRY_ATTEMPTS,
-    backoffMs: (attemptsMade) => hookRetryDelayMs(attemptsMade),
+    backoffMs: (attemptsMade, random) => hookRetryDelayMs(attemptsMade, random),
     retentionMs: DAY_MS,
     failedRetentionMs: 30 * DAY_MS,
     handler: () => import('@/lib/server/events/hook-job').then((m) => m.runHookJob),
@@ -611,7 +619,7 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     concurrency: 5,
     leaseMs: 90_000,
     maxAttempts: 6,
-    backoffMs: (attemptsMade) => hookRetryDelayMs(attemptsMade),
+    backoffMs: (attemptsMade, random) => hookRetryDelayMs(attemptsMade, random),
     handler: () => import('@/lib/server/integrations/sync/queue').then((m) => m.runIntegrationSync),
     onFailure: (job, error, permanent) =>
       import('@/lib/server/integrations/sync/worker').then((m) =>
@@ -715,6 +723,24 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       import('@/lib/server/events/segment-scheduler').then((m) => m.runSegmentEvaluation),
   },
   {
+    // One person's dynamic segments that were busy when their details changed
+    // (a full evaluation held the segment). A run that finds a segment still
+    // busy throws, so the retry delay is how soon after the full evaluation the
+    // person is settled: short, and flat once it reaches 5 s. 60 attempts
+    // outlast a full evaluation of about 4 minutes.
+    name: 'segment-person-evaluation',
+    concurrency: 2,
+    maxAttempts: 60,
+    backoffMs: (attemptsMade, random) =>
+      Math.floor(Math.min(5_000, 500 * 2 ** Math.max(0, attemptsMade - 1)) * (1 + random() / 2)),
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/segments/segment-person-evaluation-queue').then(
+        (m) => m.runSegmentPersonEvaluation
+      ),
+  },
+  {
     // Thumbnails, counts and text excerpts for uploaded files. Bounded so a burst
     // of uploads cannot starve the other queues of CPU.
     name: 'file-preview',
@@ -787,8 +813,9 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   },
   {
     // Daily: queues again the help center translations still behind their
-    // article (a failed AI call, a paused allowance). Inert unless automatic
-    // translation is on.
+    // article (a failed AI call, a paused allowance), spacing out the retries
+    // of failed ones. Inert unless automatic translation is on and an AI model
+    // is set up.
     name: 'help-center-translate-catch-up',
     cron: '40 3 * * *',
     maxAttempts: 1,
@@ -1139,7 +1166,7 @@ export function retryBackoffMs(
   attemptsMade: number,
   random: () => number = Math.random
 ): number {
-  if (def.backoffMs) return def.backoffMs(attemptsMade)
+  if (def.backoffMs) return def.backoffMs(attemptsMade, random)
   const base = def.retryBackoffMs ?? DEFAULT_RETRY_BACKOFF_MS
   const delay = base * Math.pow(2, Math.max(0, attemptsMade - 1))
   // Jobs that fail together (a database restart fails every running job at

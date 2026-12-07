@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from '@/lib/shared/errors'
+import { ServiceUnavailableError, withRefusalValues } from '@/lib/shared/errors'
 /**
  * Monday.com board listing.
  */
@@ -23,9 +23,12 @@ export async function listMondayBoards(
   })
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list Monday.com boards: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list Monday.com boards: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 

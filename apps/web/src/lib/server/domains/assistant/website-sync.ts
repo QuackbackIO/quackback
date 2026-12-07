@@ -56,6 +56,7 @@ import {
   matchesPathFilters,
   pageContentHash,
   readPage,
+  seedQueryParams,
   type FetchedPage,
   type PageFetchResult,
 } from './web-page-fetch'
@@ -258,9 +259,10 @@ async function refreshPage(
   websiteId: AssistantWebsiteId,
   page: StoredPage,
   runId: string,
-  result: WebsiteSyncResult
+  result: WebsiteSyncResult,
+  keepParams: readonly string[]
 ): Promise<FetchedPage | null> {
-  const read = await readPage(page.url)
+  const read = await readPage(page.url, { keepParams })
   if (read.ok) {
     try {
       const changed = await db.transaction(async (tx) => {
@@ -406,10 +408,18 @@ async function runSync(
     .select({ id: assistantWebSources.id, url: assistantWebSources.url })
     .from(assistantWebSources)
     .where(eq(assistantWebSources.websiteId, site.id))
+  // The seed says which query parameters select a page; a seed without a
+  // query keeps none.
+  let keepParams: string[] = []
+  try {
+    keepParams = seedQueryParams(site.seedUrl)
+  } catch {
+    keepParams = []
+  }
   const byUrl = new Map<string, StoredPage>()
   for (const page of stored) {
     try {
-      byUrl.set(canonicalPageUrl(page.url), page)
+      byUrl.set(canonicalPageUrl(page.url, keepParams), page)
     } catch {
       byUrl.set(page.url, page)
     }
@@ -419,7 +429,7 @@ async function runSync(
   let seedUrl: string | null = null
   let seed: URL | null = null
   try {
-    seedUrl = canonicalPageUrl(site.seedUrl)
+    seedUrl = canonicalPageUrl(site.seedUrl, keepParams)
     seed = new URL(seedUrl)
   } catch {
     seedUrl = null
@@ -438,7 +448,7 @@ async function runSync(
     if (existing) {
       if (visited.has(existing.id)) continue
       visited.add(existing.id)
-      read = await refreshPage(site.id, existing, runId, result)
+      read = await refreshPage(site.id, existing, runId, result, keepParams)
     } else {
       if (full) result.pageLimitReached = true
       if (full || newReadsLeft <= 0) continue
@@ -446,7 +456,7 @@ async function runSync(
       const fetched =
         url === seedUrl && seedPage?.url === url
           ? { ok: true as const, page: seedPage }
-          : await readPage(url)
+          : await readPage(url, { keepParams })
       if (!fetched.ok) {
         if (url === seedUrl) result.seedFailure = fetched
         continue
@@ -473,7 +483,7 @@ async function runSync(
     }
     if (!follow || !read || !seed) continue
     // Relative links resolve against where the page was read from (`/docs/`, not `/docs`).
-    for (const link of extractLinks(read.html, read.fetchedUrl)) {
+    for (const link of extractLinks(read.html, read.fetchedUrl, keepParams)) {
       if (queued.has(link)) continue
       queued.add(link)
       const linkUrl = new URL(link)
@@ -485,6 +495,6 @@ async function runSync(
 
   // The pages the links no longer reach are still the website's: read them too.
   for (const page of stored) {
-    if (!visited.has(page.id)) await refreshPage(site.id, page, runId, result)
+    if (!visited.has(page.id)) await refreshPage(site.id, page, runId, result, keepParams)
   }
 }

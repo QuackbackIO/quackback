@@ -2330,35 +2330,77 @@
       "idx": 332,
       "version": "7",
       "when": 1791009500000,
-      "tag": "0355_ticket_due_dates",
+      "tag": "0355_kb_translation_failures",
       "breakpoints": true
     },
     {
       "idx": 333,
       "version": "7",
       "when": 1791009600000,
-      "tag": "0356_ticket_sharing",
+      "tag": "0356_conversation_visitor_locale",
       "breakpoints": true
     },
     {
       "idx": 334,
       "version": "7",
       "when": 1791009700000,
-      "tag": "0357_integration_destinations",
+      "tag": "0357_workflow_block_translations",
       "breakpoints": true
     },
     {
       "idx": 335,
       "version": "7",
       "when": 1791009800000,
-      "tag": "0358_integration_user_mappings",
+      "tag": "0358_post_translations",
       "breakpoints": true
     },
     {
       "idx": 336,
       "version": "7",
       "when": 1791009900000,
-      "tag": "0359_message_external_links",
+      "tag": "0359_changelog_translations",
+      "breakpoints": true
+    },
+    {
+      "idx": 337,
+      "version": "7",
+      "when": 1791010000000,
+      "tag": "0360_kb_search_vector_v2",
+      "breakpoints": true
+    },
+    {
+      "idx": 338,
+      "version": "7",
+      "when": 1791010100000,
+      "tag": "0361_ticket_due_dates",
+      "breakpoints": true
+    },
+    {
+      "idx": 339,
+      "version": "7",
+      "when": 1791010200000,
+      "tag": "0362_ticket_sharing",
+      "breakpoints": true
+    },
+    {
+      "idx": 340,
+      "version": "7",
+      "when": 1791010300000,
+      "tag": "0363_integration_destinations",
+      "breakpoints": true
+    },
+    {
+      "idx": 341,
+      "version": "7",
+      "when": 1791010400000,
+      "tag": "0364_integration_user_mappings",
+      "breakpoints": true
+    },
+    {
+      "idx": 342,
+      "version": "7",
+      "when": 1791010500000,
+      "tag": "0365_message_external_links",
       "breakpoints": true
     }
   ]

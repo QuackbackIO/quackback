@@ -518,6 +518,9 @@ export async function updatePost(
   // Build update data
   const updateData: Partial<Post> = {}
   if (input.title !== undefined) updateData.title = input.title.trim()
+  // New words may be in another language; post translation names it again.
+  if (input.title !== undefined || input.contentJson !== undefined || input.content !== undefined)
+    updateData.contentLanguage = null
   if (input.contentJson !== undefined || input.content !== undefined) {
     const parsed = input.contentJson ?? markdownToTiptapJson((input.content ?? '').trim())
     const contentJson = await rehostExternalImages(parsed, {

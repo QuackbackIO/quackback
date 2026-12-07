@@ -51,17 +51,21 @@ export const getArticleTranslationStatusesFn = createServerFn({ method: 'GET' })
   .validator(z.object({ articleId: z.string().min(1) }))
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
-    const { listPausedTranslationLocales } =
-      await import('@/lib/server/domains/help-center/help-center-translate-queue')
-    const [config, pausedLocales, own] = await Promise.all([
+    const [{ listPausedTranslationLocales }, { listFailedTranslationLocales }] = await Promise.all([
+      import('@/lib/server/domains/help-center/help-center-translate-queue'),
+      import('@/lib/server/domains/help-center/help-center-translation-failures'),
+    ])
+    const [config, pausedLocales, failedLocales, own] = await Promise.all([
       getHelpCenterConfig(),
       listPausedTranslationLocales(data.articleId),
+      listFailedTranslationLocales(data.articleId),
       getArticleLocale(data.articleId as KbArticleId),
     ])
     return getArticleTranslationStatuses(
       data.articleId as KbArticleId,
       translatableLocales(config.locales, own),
-      pausedLocales
+      pausedLocales,
+      failedLocales
     )
   })
 

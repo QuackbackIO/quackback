@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useIntl } from 'react-intl'
+import { DirectionProvider, useDirection } from '@base-ui/react/direction-provider'
 
 vi.mock('@/lib/client/widget-auth', () => ({
   setWidgetToken: vi.fn(),
@@ -34,6 +35,23 @@ import { WidgetAuthProvider } from '../widget-auth-provider'
 
 function LocaleProbe() {
   return <span data-testid="locale">{useIntl().locale}</span>
+}
+
+function DirectionProbe() {
+  return <span data-testid="direction">{useDirection()}</span>
+}
+
+function renderUnder(page: 'ltr' | 'rtl', initialLocale: 'en' | 'ar') {
+  const qc = new QueryClient()
+  return render(
+    <QueryClientProvider client={qc}>
+      <DirectionProvider direction={page}>
+        <WidgetAuthProvider initialLocale={initialLocale}>
+          <DirectionProbe />
+        </WidgetAuthProvider>
+      </DirectionProvider>
+    </QueryClientProvider>
+  )
 }
 
 function renderWidget(initialLocale?: 'en' | 'de' | 'fr' | 'ar') {
@@ -72,5 +90,12 @@ describe('WidgetAuthProvider locale (hydration safety #133)', () => {
     renderWidget('de')
     expect(document.documentElement.lang).toBe('de')
     expect(document.documentElement.dir).toBe('ltr')
+  })
+
+  it("gives menus and selects the widget's own direction, not the one the document loaded with", () => {
+    // An Arabic browser loads the document right to left; a person whose
+    // language is English (or a host locale message) turns the widget left to right.
+    expect(renderUnder('rtl', 'en').getByTestId('direction').textContent).toBe('ltr')
+    expect(renderUnder('ltr', 'ar').getAllByTestId('direction')[1].textContent).toBe('rtl')
   })
 })

@@ -6,6 +6,7 @@
  * `lib/client/mutations/` module. Unlike the workspace-logo flow it has no
  * favicon step — one PUT, then persist the key.
  */
+import { useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useServerFn } from '@tanstack/react-start'
@@ -20,6 +21,7 @@ import { IDENTITY_PROVIDERS_KEY } from './provider-shared'
 import { toastError } from '@/lib/client/error-notice'
 
 export function useProviderLogo(provider: IdentityProvider) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const getUploadUrl = useServerFn(getIdentityProviderLogoUploadUrlFn)
   const saveLogo = useServerFn(saveIdentityProviderLogoFn)
@@ -42,10 +44,21 @@ export function useProviderLogo(provider: IdentityProvider) {
       if (!res.ok) throw new Error('Failed to upload the logo to storage.')
       await saveLogo({ data: { providerId: provider.id, key } })
       await queryClient.invalidateQueries({ queryKey: IDENTITY_PROVIDERS_KEY })
-      toast.success('Logo updated.')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.settings.workspace.useProviderLogo.logoUpdated',
+          defaultMessage: 'Logo updated.',
+        })
+      )
       return true
     } catch (err) {
-      toastError(err, 'Could not upload the logo.')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.settings.workspace.useProviderLogo.uploadFailed',
+          defaultMessage: 'Could not upload the logo.',
+        })
+      )
       return false
     } finally {
       setUploading(false)
@@ -57,10 +70,21 @@ export function useProviderLogo(provider: IdentityProvider) {
     try {
       await deleteLogo({ data: { providerId: provider.id } })
       await queryClient.invalidateQueries({ queryKey: IDENTITY_PROVIDERS_KEY })
-      toast.success('Logo removed.')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.settings.workspace.useProviderLogo.logoRemoved',
+          defaultMessage: 'Logo removed.',
+        })
+      )
       return true
     } catch (err) {
-      toastError(err, 'Could not remove the logo.')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.settings.workspace.useProviderLogo.removeFailed',
+          defaultMessage: 'Could not remove the logo.',
+        })
+      )
       return false
     } finally {
       setRemoving(false)

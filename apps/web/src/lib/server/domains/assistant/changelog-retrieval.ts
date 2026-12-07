@@ -90,12 +90,15 @@ export function changelogVisibilityConditions(ceiling: ContentAudience) {
  * (0336) so the index answers the match. The content is capped there so a
  * huge entry cannot pass the tsvector size limit.
  */
-const entryWords = () =>
-  sql`to_tsvector('simple', ${changelogEntries.title} || ' ' || left(${changelogEntries.content}, 100000))`
+const entryWords = () => sql`to_tsvector('simple', ${entryText()})`
+
+/** The entry's text, capped as in `entryWords`, for substring words. */
+const entryText = () =>
+  sql`${changelogEntries.title} || ' ' || left(${changelogEntries.content}, 100000)`
 
 /** An entry matches the keyword arm: any word (from the index), then a score above 0. */
 function keywordHit(search: KeywordSearch | null, keyword: SQL): SQL {
-  return sql`(${keywordMatch(search, entryWords())} AND ${keyword} > 0)`
+  return sql`(${keywordMatch(search, entryWords(), entryText())} AND ${keyword} > 0)`
 }
 
 /** Select the entry content pre-trimmed to the context budget. */
@@ -148,7 +151,7 @@ async function hybridQuery(
 ): Promise<ChangelogRow[]> {
   const vectorStr = `[${embedding.join(',')}]`
   const semantic = sql<number>`COALESCE(1 - (${changelogEntries.embedding} <=> ${vectorStr}::vector), 0)`
-  const keyword = keywordScore(search, entryWords())
+  const keyword = keywordScore(search, entryWords(), entryText())
   // The weights ride as query parameters, cast so postgres reads them as floats.
   const combined = sql<number>`(${CHANGELOG_KEYWORD_WEIGHT}::float8 * ${keyword} + ${CHANGELOG_SEMANTIC_WEIGHT}::float8 * ${semantic})`
 
@@ -185,7 +188,7 @@ async function keywordQuery(
   ceiling: ContentAudience,
   topK: number
 ): Promise<ChangelogRow[]> {
-  const keyword = keywordScore(search, entryWords())
+  const keyword = keywordScore(search, entryWords(), entryText())
 
   return db
     .select({

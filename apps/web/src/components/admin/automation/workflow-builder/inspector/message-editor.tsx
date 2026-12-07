@@ -1,5 +1,7 @@
 /** The `message` block editor: just its rich-text body — the plainest of the
  *  8 conversational block kinds (Phase C, slice C-5). */
+import { useIntl } from 'react-intl'
+import { BLOCK_EDITOR_MESSAGES as M } from './block-messages'
 import { BlockBodyField } from './block-body-field'
 import type { TreeStep } from '../../workflow-graph'
 
@@ -10,13 +12,12 @@ export function MessageEditor({
   step: Extract<TreeStep, { kind: 'message' | 'send_ticket_form' }>
   onChange: (step: TreeStep) => void
 }) {
+  const intl = useIntl()
   return (
     <div className="space-y-3">
       <BlockBodyField body={step.body} onChange={(body) => onChange({ ...step, body })} />
       <p className="text-xs text-muted-foreground">
-        {step.kind === 'send_ticket_form'
-          ? 'Posts the ticket intake form into the conversation, so the customer files a ticket right in the thread. The intro text above is optional; the run continues immediately.'
-          : 'Posted as an ordinary message from the workspace assistant, then continues immediately.'}
+        {intl.formatMessage(step.kind === 'send_ticket_form' ? M.ticketFormHint : M.messageHint)}
       </p>
     </div>
   )

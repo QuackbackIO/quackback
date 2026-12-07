@@ -41,6 +41,12 @@ vi.mock('@/lib/server/domains/help-center/help-center-translation-api', async (i
   >()),
   listArticleTranslationSummaries: async () => [],
 }))
+vi.mock('@/lib/server/domains/changelog/changelog-translation-api', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/lib/server/domains/changelog/changelog-translation-api')
+  >()),
+  listChangelogTranslationSummaries: async () => [],
+}))
 vi.mock('@/lib/server/config', () => ({
   config: { baseUrl: 'https://example.com' },
   getBaseUrl: () => 'https://example.com',
@@ -665,6 +671,7 @@ describe('get_details', () => {
       title: 'October release',
       contentJson: null,
       content: 'Team-written notes',
+      locale: 'en',
       status: 'published',
       author: { id: 'principal_jane', name: 'Jane Teammate' },
       linkedPosts: [],
@@ -681,6 +688,9 @@ describe('get_details', () => {
         id: changelogId,
         title: 'October release',
         content: 'Team-written notes',
+        language: 'en',
+        fellBack: false,
+        translations: [],
         status: 'published',
         authorName: 'Jane Teammate',
         linkedPosts: [],
@@ -907,6 +917,7 @@ describe('author names of teammates who have left the team', () => {
       title: 'Release',
       contentJson: null,
       content: 'Notes',
+      locale: 'en',
       status: 'draft',
       author: { id: FORMER.principalId, name: FORMER.displayName },
       linkedPosts: [],
@@ -924,6 +935,9 @@ describe('author names of teammates who have left the team', () => {
         id: changelogId,
         title: 'Release',
         content: 'Notes',
+        language: 'en',
+        fellBack: false,
+        translations: [],
         status: 'draft',
         authorName: FORMER.displayName,
         linkedPosts: [],

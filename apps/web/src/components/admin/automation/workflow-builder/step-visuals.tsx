@@ -5,6 +5,7 @@
  * map — these are the flat, single-tint icons used in inspector chrome,
  * distinct from the step cards' per-tone tiles.
  */
+import { useIntl } from 'react-intl'
 import {
   AdjustmentsHorizontalIcon,
   ArrowUturnLeftIcon,
@@ -111,6 +112,7 @@ export function ConfirmDeleteDialog({
   description: string
   onConfirm: () => void
 }) {
+  const intl = useIntl()
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
@@ -119,8 +121,15 @@ export function ConfirmDeleteDialog({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>Delete</AlertDialogAction>
+          <AlertDialogCancel>
+            {intl.formatMessage({ id: 'common.cancel', defaultMessage: 'Cancel' })}
+          </AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>
+            {intl.formatMessage({
+              id: 'admin.automation.workflows.delete',
+              defaultMessage: 'Delete',
+            })}
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

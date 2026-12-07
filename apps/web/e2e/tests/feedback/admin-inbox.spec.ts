@@ -80,8 +80,16 @@ test(
     await expect(row.getByText(`Details of ${titles[20]}`)).toBeVisible()
     await expect(row.getByText('Open', { exact: true })).toBeVisible()
 
-    await admin.getByRole('button', { name: 'Load more' }).click()
-    await expect.poll(() => inboxTitles(admin, marker)).toEqual(newestFirst)
+    // The button sits inside the infinite-scroll sentinel: scrolling it into
+    // view loads the next page and removes it, so it is scrolled to, not clicked.
+    const loadMore = admin.getByRole('button', { name: 'Load more' })
+    await expect(loadMore).toBeVisible()
+    await expect
+      .poll(async () => {
+        await loadMore.scrollIntoViewIfNeeded({ timeout: 1_000 }).catch(() => {})
+        return inboxTitles(admin, marker)
+      })
+      .toEqual(newestFirst)
   }
 )
 

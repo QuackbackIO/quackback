@@ -375,7 +375,7 @@ export function GitHubRepositoryCard({ destination, inboxOff }: GitHubRepository
           variant="ghost"
           size="sm"
           onClick={() => setConfirmRemove(true)}
-          className="ml-auto h-8 gap-1.5 text-xs text-destructive hover:text-destructive"
+          className="ms-auto h-8 gap-1.5 text-xs text-destructive hover:text-destructive"
         >
           <TrashIcon className="h-3.5 w-3.5" />
           <FormattedMessage id="admin.githubRepository.remove" defaultMessage="Remove" />

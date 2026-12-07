@@ -38,6 +38,8 @@ import type { ConditionContext, BlockAnswer, AssistantOutcome } from './conditio
 import { getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
 import { resolveWorkflowVariables } from './workflow-variables'
+import { workflowTranslatesMessages } from './workflow.schemas'
+import { resolveCustomerLanguage } from './workflow-translation-language'
 import { logRunEvent } from './workflow-run-events'
 import { AUTOMATION_PERMISSIONS } from './workflow-actor-permissions'
 import { ensureAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
@@ -194,6 +196,8 @@ export async function runWorkflow(
           subjectPrincipalId,
           state: 'running',
           customerFacing: workflow.class === 'customer_facing',
+          // The live switch, fixed for this run (see WaitCursor.autoTranslate).
+          cursor: workflowTranslatesMessages(workflow) ? { autoTranslate: true } : {},
           // Pin the run to the graph as it exists right now. A resume later
           // walks this snapshot, not whatever the workflow has become by then
           // (see resumeWorkflowRun); it is identical to the live graph at this
@@ -293,13 +297,26 @@ async function runPlanAndSettle(
   // itself already required it), so a failure resolving these is a genuine
   // error, not a normal "nothing to send".
   let deps: ResolvedBlockDeps | undefined
+  const autoTranslate = readCursor(run).autoTranslate === true
   async function ensureDeps(): Promise<ResolvedBlockDeps> {
     if (!deps) {
-      const [variables, assistant] = await Promise.all([
+      const [variables, assistant, customerLanguage] = await Promise.all([
         resolveWorkflowVariables(conversationId),
         ensureAssistantPrincipal(),
+        // The customer's language once per plan, only for a translating run.
+        autoTranslate ? resolveCustomerLanguage(conversationId) : null,
       ])
-      deps = { variables, assistant }
+      deps = {
+        variables,
+        assistant,
+        translation: customerLanguage?.translate
+          ? {
+              workflowId: workflow.id,
+              sourceLocale: customerLanguage.mainLanguage,
+              targetLocale: customerLanguage.locale,
+            }
+          : null,
+      }
     }
     return deps
   }
@@ -455,6 +472,7 @@ async function runPlanAndSettle(
             waitSeq,
             waitStartedAt: new Date().toISOString(),
             ...(watchesRating ? { watchesRating: true } : {}),
+            ...(autoTranslate ? { autoTranslate: true } : {}),
           }
         : {
             waitKind: 'assistant',
@@ -463,6 +481,7 @@ async function runPlanAndSettle(
             waitSeq,
             waitStartedAt: new Date().toISOString(),
             expiresAt,
+            ...(autoTranslate ? { autoTranslate: true } : {}),
           }
     const waiting = await settleRunning(run.id, {
       state: 'waiting',
@@ -496,6 +515,7 @@ async function runPlanAndSettle(
       waitSeconds,
       waitSeq,
       waitStartedAt: new Date().toISOString(),
+      ...(autoTranslate ? { autoTranslate: true } : {}),
     }
     const waiting = await settleRunning(run.id, {
       state: 'waiting',

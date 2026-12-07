@@ -6,6 +6,7 @@
  * tester's stored attributes, so `kept_existing` cannot be shown truthfully.
  */
 
+import { FormattedMessage } from 'react-intl'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { Badge } from '@/components/ui/badge'
 import { getClaimByPath } from '@/lib/shared/oidc-claim-mapping'
@@ -49,7 +50,10 @@ export function AttributeWritesPreview({
     return (
       <div className="space-y-2 rounded-md border border-border/40 bg-muted/20 px-3 py-3">
         <p className="text-xs text-muted-foreground">
-          Run a test sign-in to preview what these mappings would write.
+          <FormattedMessage
+            id="admin.settings.workspace.attributeWritesPreview.runATestSign"
+            defaultMessage="Run a test sign-in to preview what these mappings would write."
+          />
         </p>
         <TestSignInButton registrationId={registrationId} disabled={!canTest} />
       </div>
@@ -82,7 +86,12 @@ export function AttributeWritesPreview({
     <div className="space-y-2 rounded-md border border-border/40 bg-muted/20 px-3 py-3 text-[12.5px]">
       {!hideCaptureChrome && (
         <div>
-          <div className="font-medium">Attribute writes from your last test sign-in</div>
+          <div className="font-medium">
+            <FormattedMessage
+              id="admin.settings.workspace.attributeWritesPreview.attributeWritesFromYour"
+              defaultMessage="Attribute writes from your last test sign-in"
+            />
+          </div>
           <div className="mt-0.5 text-muted-foreground">
             {captureIdentityCaption(capture)} · <TimeAgo date={capture.capturedAt} /> ·{' '}
             <TestSignInButton
@@ -91,12 +100,22 @@ export function AttributeWritesPreview({
               size="sm"
               disabled={!canTest}
             >
-              Re-test
+              <FormattedMessage
+                id="admin.settings.workspace.attributeWritesPreview.reTest"
+                defaultMessage="Re-test"
+              />
             </TestSignInButton>
           </div>
         </div>
       )}
-      {hideCaptureChrome && <div className="font-medium">User attributes</div>}
+      {hideCaptureChrome && (
+        <div className="font-medium">
+          <FormattedMessage
+            id="admin.settings.workspace.attributeWritesPreview.userAttributes"
+            defaultMessage="User attributes"
+          />
+        </div>
+      )}
 
       {plan && (Object.keys(plan.valid).length > 0 || (plan.skips?.length ?? 0) > 0) ? (
         <dl className="grid grid-cols-[6.6em_1fr] gap-x-2.5 gap-y-1 text-[12px]">
@@ -116,14 +135,17 @@ export function AttributeWritesPreview({
                       <>
                         “{String(written)}”
                         {joined && (
-                          <Badge variant="outline" className="ml-1 align-middle">
-                            array joined to text
+                          <Badge variant="outline" className="ms-1 align-middle">
+                            <FormattedMessage
+                              id="admin.settings.workspace.attributeWritesPreview.arrayJoinedToText"
+                              defaultMessage="array joined to text"
+                            />
                           </Badge>
                         )}
                       </>
                     ) : (
                       <span className="text-muted-foreground">
-                        skipped: {skipReason(skip?.reason, raw)}
+                        <SkipReason reason={skip?.reason} raw={raw} />
                       </span>
                     )}
                   </dd>
@@ -132,26 +154,44 @@ export function AttributeWritesPreview({
             })}
         </dl>
       ) : (
-        <p className="text-xs text-muted-foreground">No attribute mappings yet.</p>
+        <p className="text-xs text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.workspace.attributeWritesPreview.noAttributeMappingsYet"
+            defaultMessage="No attribute mappings yet."
+          />
+        </p>
       )}
 
       {stale ? (
-        <p className="text-xs text-warning">Configuration changed since capture. Re-test.</p>
+        <p className="text-xs text-warning">
+          <FormattedMessage
+            id="admin.settings.workspace.attributeWritesPreview.configurationChangedSinceCapture"
+            defaultMessage="Configuration changed since capture. Re-test."
+          />
+        </p>
       ) : (
         <p className="text-xs text-muted-foreground">
-          Assumes the user has no attributes yet. With Overwrite off, someone who already has a
-          value keeps it.
+          <FormattedMessage
+            id="admin.settings.workspace.attributeWritesPreview.assumesTheUserHas"
+            defaultMessage="Assumes the user has no attributes yet. With Overwrite off, someone who already has a value keeps it."
+          />
         </p>
       )}
     </div>
   )
 }
 
-function skipReason(reason: string | undefined, raw: unknown): string {
-  if (reason === 'type_mismatch') {
-    const kind = raw === null ? 'null' : Array.isArray(raw) ? 'array' : typeof raw
-    return `type mismatch (${kind})`
-  }
-  if (reason === 'kept_existing') return 'kept existing'
-  return 'missing claim'
+/** Why a field gets no value. The value's JSON type (`array`, `number`) stays as named. */
+function SkipReason({ reason, raw }: { reason: string | undefined; raw: unknown }) {
+  const kind = raw === null ? 'null' : Array.isArray(raw) ? 'array' : typeof raw
+  return (
+    <FormattedMessage
+      id="admin.settings.workspace.attributeWritesPreview.skipped"
+      defaultMessage="{reason, select, type_mismatch {skipped: type mismatch ({kind})} kept_existing {skipped: kept existing} other {skipped: missing claim}}"
+      values={{
+        reason: reason === 'type_mismatch' || reason === 'kept_existing' ? reason : 'missing',
+        kind,
+      }}
+    />
+  )
 }

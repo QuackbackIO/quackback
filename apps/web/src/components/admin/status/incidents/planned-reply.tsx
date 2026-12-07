@@ -58,6 +58,7 @@ export function PlannedReply({
       </label>
       <Textarea
         id={`reply-${target.id}`}
+        dir="auto"
         value={body}
         onChange={(e) => setBody(e.target.value)}
         readOnly={!canEdit}
