@@ -195,10 +195,11 @@ describe('<MonitorsListView>', () => {
   })
 
   it("colours a manual monitor's status dot with its real status colour", () => {
-    components.ungrouped[0] = c('d', 'Support desk', {
-      checkType: 'manual',
-      status: 'major_outage',
-    })
+    components = {
+      groups: [],
+      ungrouped: [c('d', 'Support desk', { checkType: 'manual', status: 'major_outage' })],
+      planHidden: null,
+    }
     const { container } = renderList()
     const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
     const dot = desk.querySelector('button span.rounded-full') as HTMLElement
