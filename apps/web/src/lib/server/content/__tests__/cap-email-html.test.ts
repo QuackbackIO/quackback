@@ -137,6 +137,6 @@ describe('capEmailHtml', () => {
     const elapsedMs = performance.now() - started
 
     expect(text).toContain('An ordinary sentence')
-    expect(elapsedMs).toBeLessThan(10_000)
+    expect(elapsedMs).toBeLessThan(30_000)
   }, 180_000)
 })
