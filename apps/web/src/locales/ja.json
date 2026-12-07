@@ -9680,6 +9680,7 @@
   "admin.integrationProviders.clickup.selectList": "リストを選択",
   "admin.integrationProviders.clickup.selectSpaceFirst": "先にスペースを選択してください",
   "admin.integrationProviders.clickup.destination": "新しいフィードバックのタスクはこのリストに作成されます。",
+  "admin.integrationProviders.clickup.finishSetup": "設定を完了するには、ステータス同期をオフにしてから再度オンにしてください。",
   "admin.integrationProviders.freshdesk.saveFailed": "認証情報を保存できませんでした",
   "admin.integrationProviders.freshdesk.saved": "認証情報を保存して確認しました！",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdeskのサブドメイン",

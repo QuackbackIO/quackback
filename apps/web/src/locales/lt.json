@@ -9701,6 +9701,7 @@
   "admin.integrationProviders.clickup.selectList": "Pasirinkite sąrašą",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Pirmiausia pasirinkite erdvę",
   "admin.integrationProviders.clickup.destination": "Naujos atsiliepimų užduotys bus kuriamos šiame sąraše.",
+  "admin.integrationProviders.clickup.finishSetup": "Išjunkite ir vėl įjunkite būsenų sinchronizavimą, kad užbaigtumėte sąranką.",
   "admin.integrationProviders.freshdesk.saveFailed": "Nepavyko išsaugoti prisijungimo duomenų",
   "admin.integrationProviders.freshdesk.saved": "Prisijungimo duomenys išsaugoti ir patvirtinti!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk subdomenas",

@@ -9701,6 +9701,7 @@
   "admin.integrationProviders.clickup.selectList": "Επιλέξτε μια λίστα",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Επιλέξτε πρώτα ένα Space",
   "admin.integrationProviders.clickup.destination": "Οι νέες εργασίες feedback θα δημιουργούνται σε αυτή τη λίστα.",
+  "admin.integrationProviders.clickup.finishSetup": "Απενεργοποιήστε και ενεργοποιήστε ξανά τον συγχρονισμό κατάστασης για να ολοκληρώσετε τη ρύθμιση.",
   "admin.integrationProviders.freshdesk.saveFailed": "Δεν ήταν δυνατή η αποθήκευση των διαπιστευτηρίων",
   "admin.integrationProviders.freshdesk.saved": "Τα διαπιστευτήρια αποθηκεύτηκαν και επαληθεύτηκαν!",
   "admin.integrationProviders.freshdesk.subdomain": "Υποτομέας Freshdesk",

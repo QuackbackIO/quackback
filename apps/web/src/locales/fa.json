@@ -9680,6 +9680,7 @@
   "admin.integrationProviders.clickup.selectList": "فهرستی انتخاب کنید",
   "admin.integrationProviders.clickup.selectSpaceFirst": "ابتدا فضایی انتخاب کنید",
   "admin.integrationProviders.clickup.destination": "تسک‌های جدید بازخورد در این فهرست ایجاد می‌شوند.",
+  "admin.integrationProviders.clickup.finishSetup": "برای تکمیل راه‌اندازی، همگام‌سازی وضعیت را خاموش و دوباره روشن کنید.",
   "admin.integrationProviders.freshdesk.saveFailed": "ذخیره اطلاعات اعتبارسنجی ممکن نشد",
   "admin.integrationProviders.freshdesk.saved": "اطلاعات اعتبارسنجی ذخیره و تأیید شد!",
   "admin.integrationProviders.freshdesk.subdomain": "زیردامنه Freshdesk",

@@ -348,7 +348,7 @@ test.describe('the help center in each language it offers', () => {
   )
 
   test(
-    'LANG-HC-4 an address names a language the help center does not offer: not found',
+    'LANG-HC-4 an address names a language the help center does not offer: it opens in the main language',
     { tag: ['@nightly', '@isolated'] },
     async ({ browser, marker }) => {
       const collection = await seedCollection({ name: `Not offered ${marker}` })
@@ -362,12 +362,23 @@ test.describe('the help center in each language it offers', () => {
       })
       await withSettings(hcLanguages({ extra: ['fr'] }), () =>
         asVisitor(browser, 'es-ES', async (page) => {
-          // Spanish has a version, but the help center does not offer Spanish.
+          // Spanish has a version, but the help center does not offer Spanish,
+          // so its address moves to the main language's.
+          const moved = async (path: string) => {
+            const res = await page.request.get(path, { maxRedirects: 0 })
+            return { status: res.status(), location: res.headers()['location'] }
+          }
+          expect(await moved(article.path('es'))).toEqual({
+            status: 301,
+            location: article.path('en'),
+          })
+          expect(await moved('/hc/es')).toEqual({ status: 301, location: '/hc' })
+          // A segment that is not a language is still not found.
+          expect((await moved('/hc/zzz')).status).toBe(404)
+          // Following the move opens the main language's page.
           const res = await page.goto(article.path('es'))
-          expect(res?.status()).toBe(404)
-          expect((await page.goto('/hc/es'))?.status()).toBe(404)
-          // The main language's page still serves it.
-          expect((await page.goto(article.path('en')))?.status()).toBe(200)
+          expect(res?.status()).toBe(200)
+          await expect(page).toHaveURL(new RegExp(`${article.path('en')}$`))
           await expect(page.getByRole('heading', { level: 1, name: article.title })).toBeVisible()
         })
       )

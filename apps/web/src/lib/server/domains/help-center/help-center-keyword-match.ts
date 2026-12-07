@@ -58,15 +58,15 @@ export function textFilterByRowLocale(columns: {
   locale: SQL | unknown
   title: SQL | unknown
   content: SQL | unknown
-  searchVector: SQL | unknown
-  tsQuery: SQL
+  /** The row's search vector matched against the query (help-center-search-vector.ts). */
+  vectorMatch: SQL
   patterns: readonly string[]
 }): SQL {
-  const { locale, title, content, searchVector, tsQuery, patterns } = columns
+  const { locale, title, content, vectorMatch, patterns } = columns
   const bySubstring = isSubstringLocale(locale)
   const substring =
     patterns.length === 0
       ? sql`false`
       : sql`(${anyPattern(title, patterns)} OR ${anyPattern(content, patterns)})`
-  return sql`((NOT ${bySubstring} AND ${searchVector} @@ ${tsQuery}) OR (${bySubstring} AND ${substring}))`
+  return sql`((NOT ${bySubstring} AND ${vectorMatch}) OR (${bySubstring} AND ${substring}))`
 }

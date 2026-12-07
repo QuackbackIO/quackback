@@ -9701,6 +9701,7 @@
   "admin.integrationProviders.clickup.selectList": "Selecciona una llista",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Primer selecciona un espai",
   "admin.integrationProviders.clickup.destination": "Les tasques de les opinions noves es crearan en aquesta llista.",
+  "admin.integrationProviders.clickup.finishSetup": "Desactiva i torna a activar la sincronització d’estats per acabar la configuració.",
   "admin.integrationProviders.freshdesk.saveFailed": "No s’han pogut desar les credencials",
   "admin.integrationProviders.freshdesk.saved": "S’han desat i verificat les credencials!",
   "admin.integrationProviders.freshdesk.subdomain": "Subdomini de Freshdesk",
