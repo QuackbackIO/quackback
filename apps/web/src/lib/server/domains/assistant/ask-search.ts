@@ -57,7 +57,6 @@ import {
 } from '@/lib/server/domains/help-center/help-center-search-vector'
 import { keywordTsQuery, keywordTsQueryWith } from '@/lib/server/domains/posts/post.search'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
 import { hcArticlePath } from '@/lib/shared/help-center-url'
 import type { FeatureFlags } from '@/lib/shared/types/settings'
 import {
@@ -116,13 +115,27 @@ export function articleSearchScope(actor: Actor): { manager: boolean; conditions
   }
 }
 
-export function articleHref(
+/**
+ * Where each found article opens: the editor for help center managers, else
+ * its help center page in the main language, the one every article has.
+ */
+export async function withArticleHrefs<T extends { id: string; urlId: number; slug: string }>(
   manager: boolean,
-  row: { id: string; urlId: number; slug: string }
-): string {
-  return manager
-    ? `/admin/help-center?article=${encodeURIComponent(row.id)}`
-    : hcArticlePath({ locale: DEFAULT_LOCALE, urlId: row.urlId, slug: row.slug })
+  rows: T[]
+): Promise<Array<T & { href: string }>> {
+  if (manager || rows.length === 0) {
+    return rows.map((row) => ({
+      ...row,
+      href: `/admin/help-center?article=${encodeURIComponent(row.id)}`,
+    }))
+  }
+  const { getHelpCenterMainLanguage } =
+    await import('@/lib/server/domains/settings/settings.service')
+  const locale = await getHelpCenterMainLanguage()
+  return rows.map((row) => ({
+    ...row,
+    href: hcArticlePath({ locale, urlId: row.urlId, slug: row.slug }),
+  }))
 }
 
 /** Drafts and scheduled entries need the draft permission; published entries are public. */
@@ -202,7 +215,7 @@ async function searchArticles({ text, tsq, depth, actor }: KindSearch): Promise<
       ...bestFirst(score, sql`${helpCenterArticles.updatedAt}`, sql`${helpCenterArticles.id}`)
     )
     .limit(depth)
-  return rows.map((row) => ({ ...row, href: articleHref(manager, row) }))
+  return withArticleHrefs(manager, rows)
 }
 
 async function searchChangelog({ text, tsq, depth, actor }: KindSearch): Promise<Row[]> {
