@@ -9625,6 +9625,7 @@
   "admin.integrationProviders.clickup.selectList": "Изаберите листу",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Прво изаберите простор",
   "admin.integrationProviders.clickup.destination": "Нови задаци из повратних информација биће прављени на овој листи.",
+  "admin.integrationProviders.clickup.finishSetup": "Искључите и поново укључите синхронизацију статуса да бисте завршили подешавање.",
   "admin.integrationProviders.freshdesk.saveFailed": "Чување акредитива није успело",
   "admin.integrationProviders.freshdesk.saved": "Акредитиви су сачувани и потврђени!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk поддомен",
