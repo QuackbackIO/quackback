@@ -128,6 +128,7 @@ function makeSettingsRow(overrides: Record<string, unknown> = {}) {
 // Import after mocks
 const {
   getHelpCenterConfig,
+  getHelpCenterMainLanguage,
   updateHelpCenterConfig,
   getWorkspaceSettings,
   enableHelpCenterLocale,
@@ -202,6 +203,24 @@ describe('getHelpCenterConfig', () => {
     // Preserved from defaults
     expect(result.seo.structuredDataEnabled).toBe(true)
     expect(result.seo.ogImageKey).toBeNull()
+  })
+})
+
+describe('getHelpCenterMainLanguage', () => {
+  it('reads the stored main language', async () => {
+    mockFindFirst.mockResolvedValue(
+      makeSettingsRow({
+        helpCenterConfig: JSON.stringify({ locales: { default: 'de', additional: ['fr'] } }),
+      })
+    )
+
+    expect(await getHelpCenterMainLanguage()).toBe('de')
+  })
+
+  it('gives English when the settings cannot be read', async () => {
+    mockFindFirst.mockRejectedValue(new Error('db down'))
+
+    expect(await getHelpCenterMainLanguage()).toBe('en')
   })
 })
 

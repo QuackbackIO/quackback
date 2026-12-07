@@ -9677,6 +9677,7 @@
   "admin.integrationProviders.clickup.selectList": "Pumili ng list",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Pumili muna ng space",
   "admin.integrationProviders.clickup.destination": "Gagawin sa list na ito ang mga bagong task mula sa feedback.",
+  "admin.integrationProviders.clickup.finishSetup": "I-off at i-on ulit ang status sync para matapos ang setup.",
   "admin.integrationProviders.freshdesk.saveFailed": "Hindi ma-save ang mga credential",
   "admin.integrationProviders.freshdesk.saved": "Na-save at na-verify ang mga credential!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk subdomain",

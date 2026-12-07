@@ -34,7 +34,7 @@ import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
 import { logger } from '@/lib/server/logger'
 import type { SearchKind, SearchResult } from '@/lib/shared/assistant/ask-search'
 import {
-  articleHref,
+  withArticleHrefs,
   articleSearchScope,
   changelogSearchScope,
   postSearchScope,
@@ -256,7 +256,7 @@ const SEMANTIC_SEARCHERS: Partial<
           .orderBy(...orderBy)
           .limit(search.depth)
     )
-    return rows.map((row) => ({ ...row, href: articleHref(manager, row) }))
+    return withArticleHrefs(manager, rows)
   },
   changelog: (search) =>
     bestByScore(

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { render } from '@react-email/components'
 import { ConversationReplyEmail } from '../templates/conversation-reply'
+import { DEFAULT_LOGO_URL } from '../templates/shared-styles'
 
 describe('ConversationReplyEmail', () => {
   it('renders the body, signature, reply footer, and one-level quote', async () => {
@@ -36,5 +37,23 @@ describe('ConversationReplyEmail', () => {
       <ConversationReplyEmail messagePreview="Your export is ready." agentName="Acme" />
     )
     expect(html.match(/>Acme</g)).toHaveLength(1)
+  })
+
+  it('signs once when both signature lines name the team', async () => {
+    const html = await render(
+      <ConversationReplyEmail
+        messagePreview="We got your email."
+        agentName="Acme"
+        teamName="Acme"
+      />
+    )
+    expect(html.match(/>Acme</g)).toHaveLength(1)
+  })
+
+  it('sits in the branded card with the workspace logo', async () => {
+    const html = await render(
+      <ConversationReplyEmail messagePreview="Your export is ready." agentName="Alex" />
+    )
+    expect(html).toContain(DEFAULT_LOGO_URL)
   })
 })
