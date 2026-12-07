@@ -1,3 +1,4 @@
+import { useIntl } from 'react-intl'
 import { lazy, Suspense, useState } from 'react'
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
 import { UsersLayout } from '@/components/admin/users/users-layout'
@@ -67,6 +68,7 @@ interface UsersContainerProps {
 }
 
 export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
+  const intl = useIntl()
   // URL-based filter state
   const {
     filters,
@@ -155,7 +157,12 @@ export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
   const evaluateSegment = useEvaluateSegment()
 
   // User mutations
-  const removePortalUser = useRemovePortalUser()
+  const removePortalUser = useRemovePortalUser(
+    intl.formatMessage({
+      id: 'admin.people.detail.removeFromPortalFailed',
+      defaultMessage: 'Failed to remove portal user',
+    })
+  )
 
   // Segment dialog state
   const [createOpen, setCreateOpen] = useState(false)
@@ -419,9 +426,19 @@ export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
       <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
-        title={`Delete "${deleteTarget?.name}"?`}
-        description="This will permanently delete the segment and remove all user memberships. This cannot be undone."
-        confirmLabel="Delete"
+        title={intl.formatMessage(
+          { id: 'admin.people.container.deleteTitle', defaultMessage: 'Delete "{name}"?' },
+          { name: deleteTarget?.name ?? '' }
+        )}
+        description={intl.formatMessage({
+          id: 'admin.people.container.deleteDescription',
+          defaultMessage:
+            'This will permanently delete the segment and remove all user memberships. This cannot be undone.',
+        })}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.people.container.delete',
+          defaultMessage: 'Delete',
+        })}
         variant="destructive"
         isPending={deleteSegment.isPending}
         onConfirm={handleDeleteSegment}

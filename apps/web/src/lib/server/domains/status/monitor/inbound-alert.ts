@@ -14,8 +14,8 @@
  * - `inboundAlertExcerpt`: the body as stored with a Down: values under keys
  *   that look secret replaced, then cut to 1 KiB.
  * - `InboundRateBudget`: deliveries a token may make, in memory.
- * - `UnknownTokenLimiter`: lookups of tokens that name no monitor, per client
- *   and per workspace, shared by heartbeat pings and inbound alerts.
+ * - `UnknownTokenLimiter`: tokens that name no monitor, per client, shared by
+ *   heartbeat pings and inbound alerts.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import {
@@ -181,9 +181,7 @@ export function inboundAlertExcerpt(body: unknown): string {
  * Deliveries per token, in this process: a bucket of `capacity` that refills
  * one every `refillMs`. A delivery over the budget is refused, never
  * swallowed, so the sender retries it and an Up right after a Down is not
- * lost. Unknown tokens spend from the same budget, so a flood of guesses
- * costs one read per refill. The oldest buckets are forgotten past
- * `maxEntries`.
+ * lost. The oldest buckets are forgotten past `maxEntries`.
  */
 export class InboundRateBudget {
   private readonly buckets = new Map<string, { tokens: number; at: number }>()
@@ -225,66 +223,33 @@ export class InboundRateBudget {
     return allowed
   }
 
-  /** Give back one delivery spent for `key`, up to the capacity. */
-  give(key: string, now: number): void {
-    const bucket = this.buckets.get(key)
-    if (bucket) {
-      this.buckets.set(key, {
-        tokens: Math.min(this.capacity, this.available(key, now) + 1),
-        at: now,
-      })
-    }
-  }
-
   clear(): void {
     this.buckets.clear()
   }
 }
 
 /**
- * Lookups of tokens that turn out to name no monitor, so a flood of guessed
- * tokens costs a bounded number of reads: a few per client (by its address),
- * and a few per workspace from every client together. A token known to name
- * a monitor is never held back here; its own budget applies. Kept apart from
- * the known tokens' state, so guesses never push a real token's throttle out.
+ * Tokens that name no monitor, per client (by its address): a client that
+ * sends more than a few is answered "slow down" rather than "not found" until
+ * it refills. Shared by heartbeat pings and inbound alerts. It guards no
+ * reads (a token not in `PushTokenSet` is refused without one) and is spent
+ * only by misses, so a token that names a monitor is never held back here.
  */
 export class UnknownTokenLimiter {
   private readonly byClient: InboundRateBudget
-  private readonly byWorkspace: InboundRateBudget
 
   constructor(
-    limits: { perClient: number; perWorkspace: number; refillMs: number } = {
-      perClient: 10,
-      perWorkspace: 60,
-      refillMs: 2_000,
-    }
+    limits: { perClient: number; refillMs: number } = { perClient: 10, refillMs: 2_000 }
   ) {
     this.byClient = new InboundRateBudget(limits.perClient, limits.refillMs)
-    this.byWorkspace = new InboundRateBudget(limits.perWorkspace, limits.refillMs / 10)
   }
 
-  /**
-   * Take a place for one lookup of a token not known to name a monitor, from
-   * the client's and the workspace's budgets, before the lookup runs, so
-   * guesses sent all at once are bounded as well. False when either is spent.
-   */
-  reserve(from: { client: string; workspace: string }, now: number): boolean {
-    if (!this.byClient.has(from.client, now) || !this.byWorkspace.has(from.workspace, now)) {
-      return false
-    }
-    this.byClient.take(from.client, now)
-    this.byWorkspace.take(from.workspace, now)
-    return true
-  }
-
-  /** The lookup found a monitor after all: give its place back. */
-  refund(from: { client: string; workspace: string }, now: number): void {
-    this.byClient.give(from.client, now)
-    this.byWorkspace.give(from.workspace, now)
+  /** Count one token that named no monitor; false when the client is over its budget. */
+  miss(client: string, now: number): boolean {
+    return this.byClient.take(client, now)
   }
 
   clear(): void {
     this.byClient.clear()
-    this.byWorkspace.clear()
   }
 }

@@ -5,6 +5,7 @@
  * one weight and style, or a name the stylesheet cannot hold).
  */
 import { describe, expect, it } from 'vitest'
+import { englishIntl } from '@/test/english-intl'
 import { fontUploadProblem, guessFace, guessFamily } from '../font-upload'
 
 const file = (name: string, size = 1000) => ({ name, size })
@@ -40,7 +41,7 @@ describe('fontUploadProblem', () => {
 
   it('is null for a set it can upload', () => {
     expect(
-      fontUploadProblem('Brand Sans', [
+      fontUploadProblem(englishIntl, 'Brand Sans', [
         face('a.woff2'),
         face('b.woff2', 700),
         face('c.woff2', 400, 'italic'),
@@ -49,30 +50,30 @@ describe('fontUploadProblem', () => {
   })
 
   it('refuses a file that is not a font', () => {
-    expect(fontUploadProblem('Brand', [face('logo.png')])).toBe(
+    expect(fontUploadProblem(englishIntl, 'Brand', [face('logo.png')])).toBe(
       "logo.png isn't a WOFF2, WOFF, TTF or OTF file."
     )
   })
 
   it('refuses a file over its format limit', () => {
-    expect(fontUploadProblem('Brand', [face('a.woff2', 400, 'normal', 500 * 1024)])).toBe(
-      'a.woff2 is over 400 KB.'
-    )
+    expect(
+      fontUploadProblem(englishIntl, 'Brand', [face('a.woff2', 400, 'normal', 500 * 1024)])
+    ).toBe('a.woff2 is over 400 KB.')
   })
 
   it('refuses more than six files', () => {
     const seven = Array.from({ length: 7 }, (_, i) => face(`f${i}.woff2`, (i + 1) * 100))
-    expect(fontUploadProblem('Brand', seven)).toBe('Up to six files per font.')
+    expect(fontUploadProblem(englishIntl, 'Brand', seven)).toBe('Up to six files per font.')
   })
 
   it('refuses two files for the same weight and style', () => {
-    expect(fontUploadProblem('Brand', [face('a.woff2'), face('b.woff2')])).toBe(
+    expect(fontUploadProblem(englishIntl, 'Brand', [face('a.woff2'), face('b.woff2')])).toBe(
       'Two files are set to 400 upright. Give each file its own weight or style.'
     )
   })
 
   it('refuses a name the stylesheet cannot hold', () => {
-    expect(fontUploadProblem('Brand"}', [face('a.woff2')])).toBe(
+    expect(fontUploadProblem(englishIntl, 'Brand"}', [face('a.woff2')])).toBe(
       'Use letters, numbers, spaces, dots, dashes and underscores in the name.'
     )
   })

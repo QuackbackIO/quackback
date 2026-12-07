@@ -34,6 +34,15 @@ vi.mock('@/lib/client/hooks/use-post-vote', () => ({
     handleVote,
   }),
 }))
+vi.mock('@/lib/client/hooks/use-root-context', () => ({
+  usePostTranslationOn: () => false,
+}))
+vi.mock('@/lib/client/hooks/use-post-translations', () => ({
+  useListedPostTitle: (_surface: string, _postId: string, title: string) => ({
+    title,
+    translated: false,
+  }),
+}))
 vi.mock('@/lib/client/hooks/use-ensure-anon-session', () => ({
   useEnsureAnonSession: () => vi.fn(),
 }))

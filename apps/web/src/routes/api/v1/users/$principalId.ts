@@ -12,6 +12,7 @@ import { parseTypeId } from '@/lib/server/domains/api/validation'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PrincipalId } from '@quackback/ids'
 import { readJsonBody } from '@/lib/server/domains/api/request'
+import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 
 const updateUserSchema = z.object({
   name: z.string().min(1).max(200).optional(),
@@ -19,6 +20,7 @@ const updateUserSchema = z.object({
   emailVerified: z.boolean().optional(),
   externalId: z.string().max(255).nullable().optional(),
   attributes: z.record(z.string(), z.unknown()).optional(),
+  language: z.enum(SUPPORTED_LOCALES).nullable().optional(),
 })
 
 export const Route = createFileRoute('/api/v1/users/$principalId')({
@@ -44,7 +46,7 @@ export const Route = createFileRoute('/api/v1/users/$principalId')({
           const user = await getPortalUserDetail(principalId)
 
           if (!user) {
-            return notFoundResponse('Portal user')
+            return notFoundResponse('User')
           }
 
           return successResponse({

@@ -543,6 +543,7 @@ describe("sdk What's new card for visitors known on this device", () => {
     expect(shown()).toBe(true)
     // And an anonymous visitor has their own memory too.
     sdk.dispatch('logout')
+    resolved(null)
     announce(sample())
     expect(shown()).toBe(true)
     sdk.dispatch('destroy')
@@ -572,6 +573,59 @@ describe("sdk What's new card for visitors known on this device", () => {
     // Logging out drops it too.
     sdk.dispatch('logout')
     expect(shown()).toBe(false)
+    sdk.dispatch('destroy')
+  })
+
+  it('drops a card that was in flight when the signed-in visitor logged out', () => {
+    stubFrame()
+    const sdk = createSDK()
+    sdk.dispatch('init', { instanceUrl: ORIGIN, identity: { ssoToken: 'token-a' } })
+    post({ type: 'quackback:ready' })
+    resolved(userA)
+    announce(sample())
+    expect(shown()).toBe(true)
+    const handler = vi.fn()
+    sdk.dispatch('on', 'whats-new', handler)
+    const anonMemory = localStorage.getItem(memoryKey('anon'))
+    sdk.dispatch('logout')
+    // The frame posted this for the signed-in visitor before it handled the logout.
+    announce(sample({ id: 'changelog_2', publishedAt: '2026-11-22T10:00:00.000Z' }))
+    expect(shown()).toBe(false)
+    expect(handler).not.toHaveBeenCalled()
+    expect(localStorage.getItem(memoryKey('anon'))).toBe(anonMemory)
+    // The frame settles as anonymous and sends this visitor's own card.
+    resolved(null)
+    announce(sample({ id: 'changelog_3', publishedAt: '2026-11-24T10:00:00.000Z' }))
+    expect(shown()).toBe(true)
+    expect(handler).toHaveBeenLastCalledWith({ count: 2, entryId: 'changelog_3' })
+    sdk.dispatch('destroy')
+  })
+
+  it('keeps dropping the signed-in visitor card when logout is called twice', () => {
+    stubFrame()
+    const sdk = createSDK()
+    sdk.dispatch('init', { instanceUrl: ORIGIN, identity: { ssoToken: 'token-a' } })
+    post({ type: 'quackback:ready' })
+    resolved(userA)
+    sdk.dispatch('logout')
+    sdk.dispatch('logout')
+    announce(sample({ id: 'changelog_2', publishedAt: '2026-11-22T10:00:00.000Z' }))
+    expect(shown()).toBe(false)
+    sdk.dispatch('destroy')
+  })
+
+  it('shows the card the frame sends after a logout before ready with nobody signed in', () => {
+    stubFrame()
+    const sdk = createSDK()
+    sdk.dispatch('init', { instanceUrl: ORIGIN })
+    sdk.dispatch('logout')
+    post({ type: 'quackback:ready' })
+    // The frame announced for the anonymous visitor before it answered the
+    // logout; that card is already theirs.
+    announce(sample())
+    expect(shown()).toBe(true)
+    resolved(null)
+    expect(shown()).toBe(true)
     sdk.dispatch('destroy')
   })
 

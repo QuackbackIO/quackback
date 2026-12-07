@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useIntl } from 'react-intl'
 import { toast } from 'sonner'
 import {
   approvePostFn,
@@ -40,62 +41,110 @@ function invalidateModerationSurfaces(
 }
 
 export function useApprovePost(postId?: PostId) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => approvePostFn({ data: { postId: id } }),
     onSuccess: (_data, id) => {
-      toast.success('Post approved')
+      toast.success(
+        intl.formatMessage({
+          id: 'portal.moderation.approve.success',
+          defaultMessage: 'Post approved',
+        })
+      )
       invalidateModerationSurfaces(queryClient, (postId ?? id) as PostId)
     },
     onError: (error, id) => {
-      showModerationError(error, 'Failed to approve post')
+      showModerationError(
+        error,
+        intl.formatMessage({
+          id: 'portal.moderation.approve.error',
+          defaultMessage: 'Failed to approve post',
+        })
+      )
       invalidateModerationSurfaces(queryClient, (postId ?? id) as PostId)
     },
   })
 }
 
 export function useRejectPost(postId?: PostId) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: { postId: string; reason?: string }) =>
       rejectPostFn({ data: { postId: vars.postId, reason: vars.reason } }),
     onSuccess: (_data, vars) => {
-      toast.success('Post rejected')
+      toast.success(
+        intl.formatMessage({
+          id: 'portal.moderation.reject.success',
+          defaultMessage: 'Post rejected',
+        })
+      )
       invalidateModerationSurfaces(queryClient, (postId ?? vars.postId) as PostId)
     },
     onError: (error, vars) => {
-      showModerationError(error, 'Failed to reject post')
+      showModerationError(
+        error,
+        intl.formatMessage({
+          id: 'portal.moderation.reject.error',
+          defaultMessage: 'Failed to reject post',
+        })
+      )
       invalidateModerationSurfaces(queryClient, (postId ?? vars.postId) as PostId)
     },
   })
 }
 
 export function useApproveComment(postId?: PostId) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (commentId: string) => approveCommentFn({ data: { commentId } }),
     onSuccess: () => {
-      toast.success('Comment approved')
+      toast.success(
+        intl.formatMessage({
+          id: 'portal.moderation.commentApprove.success',
+          defaultMessage: 'Comment approved',
+        })
+      )
       invalidateModerationSurfaces(queryClient, postId)
     },
     onError: (error) => {
-      showModerationError(error, 'Failed to approve comment')
+      showModerationError(
+        error,
+        intl.formatMessage({
+          id: 'portal.moderation.commentApprove.error',
+          defaultMessage: 'Failed to approve comment',
+        })
+      )
       invalidateModerationSurfaces(queryClient, postId)
     },
   })
 }
 
 export function useRejectComment(postId?: PostId) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: { commentId: string; reason?: string }) =>
       rejectCommentFn({ data: { commentId: vars.commentId, reason: vars.reason } }),
     onSuccess: () => {
-      toast.success('Comment rejected')
+      toast.success(
+        intl.formatMessage({
+          id: 'portal.moderation.commentReject.success',
+          defaultMessage: 'Comment rejected',
+        })
+      )
       invalidateModerationSurfaces(queryClient, postId)
     },
     onError: (error) => {
-      showModerationError(error, 'Failed to reject comment')
+      showModerationError(
+        error,
+        intl.formatMessage({
+          id: 'portal.moderation.commentReject.error',
+          defaultMessage: 'Failed to reject comment',
+        })
+      )
       invalidateModerationSurfaces(queryClient, postId)
     },
   })

@@ -46,6 +46,7 @@ import { ForbiddenError } from '@/lib/shared/errors'
 import { enqueueMembershipSync } from './membership-sync'
 import { publishInboxScopeChanged } from '@/lib/server/realtime/inbox-scope-invalidate'
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
+import { reevaluateSegmentsForNewcomer } from '@/lib/server/domains/segments/segment-person-change'
 
 /** The live db or an open transaction — both expose insert/update/query. */
 export type Executor = Database | Transaction
@@ -410,6 +411,11 @@ export async function setPrincipalRole(
     const { invalidateRecoveryCodesOfFormerHolder } =
       await import('@/lib/server/auth/recovery-codes-status')
     await invalidateRecoveryCodesOfFormerHolder(exec, userId)
+  }
+  // Joining or leaving the team moves a person into or out of every segment's
+  // audience. Runs after the caller's commit.
+  if (target && isTeamMember(target.role) !== isTeamMember(role)) {
+    await reevaluateSegmentsForNewcomer({ principalId: target.id }, 'role_change')
   }
   const type = target?.type ?? current?.type
   const fromRole = target?.role ?? current?.role

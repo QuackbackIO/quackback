@@ -10,13 +10,14 @@ import {
   createRequestBodySchema,
   asSchema,
 } from '../openapi'
+import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 import { TimestampSchema } from './common'
 import { errorResponses } from './errors'
 import { ArticleTranslationSummarySchema } from './help-center'
 
 const MANAGE = 'Requires the help_center.manage permission.'
 const featureOff = { 404: { description: 'Not found, or the help center feature is disabled' } }
-const LANGUAGES = 'en, de, fr, es, ar, ru, pt-br, zh-cn, zh-tw, nl, pl, th, uk'
+const LANGUAGES = SUPPORTED_LOCALES.join(', ')
 
 const articleIdParam = {
   name: 'articleId',

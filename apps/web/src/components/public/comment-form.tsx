@@ -334,6 +334,7 @@ export function CommentForm({
             <DeferredRichTextEditor
               editorKey={editorResetKey}
               value={content}
+              className="typed-field"
               borderless
               toolbarPosition="bottom"
               minHeight="72px"
@@ -398,7 +399,7 @@ export function CommentForm({
                         className="size-1.5 rounded-full shrink-0"
                         style={{ backgroundColor: currentStatus?.color ?? '#94a3b8' }}
                       />
-                      <span>
+                      <span dir="auto">
                         {currentStatus?.name ??
                           intl.formatMessage({
                             id: 'portal.commentForm.noStatus',
@@ -437,7 +438,9 @@ export function CommentForm({
                         className="size-2 rounded-full shrink-0"
                         style={{ backgroundColor: status.color }}
                       />
-                      <span className="flex-1 text-start">{status.name}</span>
+                      <span dir="auto" className="flex-1 text-start">
+                        {status.name}
+                      </span>
                       {isCurrent && !isSelected && (
                         <span className="text-muted-foreground text-xs">
                           <FormattedMessage
@@ -565,6 +568,7 @@ export function CommentForm({
         <DeferredRichTextEditor
           editorKey={editorResetKey}
           value={content}
+          className="typed-field"
           minHeight="80px"
           disabled={isSubmitting}
           features={COMMENT_EDITOR_FEATURES}

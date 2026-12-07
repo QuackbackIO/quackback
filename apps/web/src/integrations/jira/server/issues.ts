@@ -7,7 +7,7 @@ import { integrationFetch } from '@/lib/server/integrations/sync/transport'
  */
 import type { IssueTrackerCapability, ParsedIssueRef } from '@/lib/server/integrations/types'
 import { issueError } from '@/lib/server/integrations/message-utils'
-import { ValidationError } from '@/lib/shared/errors'
+import { ValidationError, withRefusalValues } from '@/lib/shared/errors'
 
 /** Markdown → minimal ADF: one paragraph per blank-line-separated block.
  *  Deliberately lossy (markdown syntax renders literally) — converting GFM to
@@ -95,9 +95,12 @@ export const jiraIssues: IssueTrackerCapability = {
       const configuredHost =
         typeof config.siteUrl === 'string' ? new URL(config.siteUrl).host.toLowerCase() : null
       if (configuredHost && urlMatch[1].toLowerCase() !== configuredHost) {
-        throw new ValidationError(
-          'SITE_MISMATCH',
-          `Issue must belong to the connected Jira site (${configuredHost})`
+        throw withRefusalValues(
+          new ValidationError(
+            'SITE_MISMATCH',
+            `Issue must belong to the connected Jira site (${configuredHost})`
+          ),
+          { host: configuredHost }
         )
       }
       const key = urlMatch[2].toUpperCase()

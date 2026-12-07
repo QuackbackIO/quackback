@@ -3,11 +3,18 @@
  * Import your brand: a website in, the draft filled as one step, a row per
  * result with its own Undo; refusals shown as written; nothing published.
  */
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  renderHook as baseRenderHook,
+  screen,
+} from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { EnglishIntl, englishIntl, renderInEnglish } from '@/test/english-intl'
 import type { BrandImport, SiteNotRead } from '@/lib/shared/theme/brand-import'
 import type { ImportState } from '../import-section'
-import type { ImportRowKey } from '../brand-apply'
+import { rowWords, type ImportRowKey } from '../brand-apply'
 import {
   draftFromLoaded,
   draftPalette,
@@ -16,6 +23,10 @@ import {
   type LoadedPortal,
   type PortalDraft,
 } from '../portal-draft'
+
+/** Hooks render inside an English IntlProvider, as on an English admin page. */
+const renderHook: typeof baseRenderHook = (callback, options) =>
+  baseRenderHook(callback, { wrapper: EnglishIntl, ...options })
 
 const { importFn, track } = vi.hoisted(() => ({ importFn: vi.fn(), track: vi.fn() }))
 vi.mock('@/lib/server/functions/portal-customise', () => ({
@@ -146,7 +157,7 @@ describe('useBrandImport and the brand assets', () => {
         icon: { key: icon.key },
       })
       expect(draftPalette(current(), 'light').primary).toBe('#533afd')
-      expect(importStatusLine(doneState(hook))).toBe('From example.com · 6 applied')
+      expect(importStatusLine(englishIntl, doneState(hook))).toBe('From example.com · 6 applied')
       cleanup()
     }
   })
@@ -193,7 +204,7 @@ describe('useBrandImport and the brand assets', () => {
     })
     const { hook, current, editorUndo } = setup()
     await act(() => hook.result.current.run('example.com'))
-    const line = () => importStatusLine(doneState(hook))
+    const line = () => importStatusLine(englishIntl, doneState(hook))
     const beforeUndo = line()
     act(() => hook.result.current.undoAll())
     expect(line()).toContain('nothing applied')
@@ -265,10 +276,10 @@ describe('useBrandImport and the brand assets', () => {
 
 describe('importSummary', () => {
   it('reads as the closed section shows it', () => {
-    expect(importSummary({ status: 'idle' })).toBe('From your website')
-    expect(importSummary({ status: 'reading', host: 'example.com' })).toBe('Reading…')
+    expect(importSummary(englishIntl, { status: 'idle' })).toBe('From your website')
+    expect(importSummary(englishIntl, { status: 'reading', host: 'example.com' })).toBe('Reading…')
     expect(
-      importSummary({
+      importSummary(englishIntl, {
         status: 'done',
         host: 'example.com',
         brand,
@@ -295,7 +306,7 @@ describe('ImportSection', () => {
     const onUndoAll = vi.fn()
     const onUploadFont = vi.fn()
     const props = { onRun, onUndoRow, onUndoAll, onUploadWide: vi.fn(), onUploadFont }
-    const { rerender } = render(<ImportSection state={{ status: 'idle' }} {...props} />)
+    const { rerender } = renderInEnglish(<ImportSection state={{ status: 'idle' }} {...props} />)
     fireEvent.change(screen.getByLabelText('Your website'), { target: { value: 'example.com' } })
     fireEvent.click(screen.getByRole('button', { name: 'Import' }))
     expect(onRun).toHaveBeenCalledWith('example.com')
@@ -346,10 +357,10 @@ describe('ImportSection', () => {
     )
     // The status region is in the page before its words: a region that arrives
     // already holding them is not announced.
-    const first = renderToString(section)
+    const first = renderToString(<EnglishIntl>{section}</EnglishIntl>)
     expect(first).toContain('role="status"')
     expect(first).not.toContain('Reading')
-    render(section)
+    renderInEnglish(section)
     expect(screen.getByRole('status')).toHaveTextContent('Reading example.com…')
   })
 
@@ -357,7 +368,7 @@ describe('ImportSection', () => {
     const icon = { key: 'logos/n.png', faviconKey: 'favicons/n.png', url: '/n.png' }
     const files = [{ key: 'fonts/s.woff2', weight: 400, style: 'normal' as const }]
     const show = (over: Partial<BrandImport>, undone: ImportRowKey[] = [], onUndoRow = vi.fn()) => {
-      render(
+      renderInEnglish(
         <ImportSection
           state={doneWith({ brand: { ...brand, ...over }, undone })}
           onRun={vi.fn()}
@@ -403,7 +414,7 @@ describe('ImportSection', () => {
 
   describe('a site that could not be read', () => {
     const refused = (notRead: SiteNotRead, onRun = vi.fn()) => {
-      render(
+      renderInEnglish(
         <ImportSection
           state={{ status: 'refused', message: 'fallback words', notRead, input: 'northwind.com' }}
           onRun={onRun}
@@ -464,7 +475,7 @@ describe('ImportSection', () => {
   })
 
   it('asks for the country’s own address when the picker gave none to pick from', () => {
-    render(
+    renderInEnglish(
       <ImportSection
         state={{
           status: 'refused',
@@ -502,7 +513,7 @@ describe('ImportSection', () => {
   })
 
   it('shows a refusal as written', () => {
-    render(
+    renderInEnglish(
       <ImportSection
         state={{ status: 'refused', message: 'Enter a website, like example.com.' }}
         onRun={vi.fn()}
@@ -541,7 +552,9 @@ describe('suggested words', () => {
     importFn.mockResolvedValue({ ok: true, brand: named })
     const { hook, current } = start()
     await act(() => hook.result.current.run('example.com'))
-    expect(hook.result.current.suggestions.map((s) => [s.key, s.text, s.used])).toEqual([
+    expect(
+      hook.result.current.suggestions.map((s) => [s.key, rowWords(englishIntl, s.text), s.used])
+    ).toEqual([
       ['name', 'Northwind, now Acme Corp', false],
       ['welcome', 'Tell us what would make Northwind better for your team.', false],
     ])
@@ -579,7 +592,7 @@ describe('suggested words', () => {
       before: draftFromLoaded(loaded),
       undone: [],
     }
-    render(
+    renderInEnglish(
       <ImportSection
         state={state}
         onRun={vi.fn()}
@@ -587,8 +600,8 @@ describe('suggested words', () => {
         onUploadWide={vi.fn()}
         onUploadFont={vi.fn()}
         suggestions={[
-          { key: 'name', label: 'Name', text: 'Northwind, now Acme Corp', used: false },
-          { key: 'welcome', label: 'Welcome line', text: 'Tell us more.', used: true },
+          { key: 'name', text: { value: 'Northwind, now Acme Corp' }, used: false },
+          { key: 'welcome', text: { value: 'Tell us more.' }, used: true },
         ]}
         onUseSuggestion={onUse}
       />
@@ -607,7 +620,7 @@ describe('suggested words', () => {
   })
 
   it('shows no block when there is nothing to suggest', () => {
-    render(
+    renderInEnglish(
       <ImportSection
         state={{ status: 'idle' }}
         onRun={vi.fn()}
@@ -623,7 +636,7 @@ describe('suggested words', () => {
 
 describe('the website field', () => {
   it('gives a neutral example', () => {
-    render(
+    renderInEnglish(
       <ImportSection
         state={{ status: 'idle' }}
         onRun={vi.fn()}

@@ -1,5 +1,7 @@
 import { OAuthConnectionActions } from '@/components/admin/settings/integrations/oauth-connection-actions'
 import { getTrelloConnectUrl } from '@/integrations/trello/server/functions'
+import { useIntl } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface TrelloConnectionActionsProps {
   integrationId?: string
@@ -10,6 +12,7 @@ export function TrelloConnectionActions({
   integrationId,
   isConnected,
 }: TrelloConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <OAuthConnectionActions
       integrationId={integrationId}
@@ -17,7 +20,7 @@ export function TrelloConnectionActions({
       searchParamKey="trello"
       getConnectUrl={getTrelloConnectUrl}
       displayName="Trello"
-      disconnectDescription="This will remove the Trello integration and stop creating cards for new feedback. You can reconnect at any time."
+      disconnectDescription={disconnectDescription(intl, 'cards', 'Trello')}
     />
   )
 }

@@ -150,7 +150,10 @@ test.describe('import route', () => {
       const viewer = await personApi(playwright, 'noAccess')
       const refused = await postImport(viewer, good, { boardId: board.id })
       expect(refused.status()).toBe(403)
-      expect(await refused.json()).toEqual({ error: 'Only admins can import data' })
+      expect(await refused.json()).toEqual({
+        error: 'Only admins can import data',
+        code: 'NOT_ALLOWED',
+      })
       await viewer.dispose()
 
       expect(await postsTitled(`${marker} never written`)).toHaveLength(0)

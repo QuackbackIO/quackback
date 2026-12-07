@@ -228,7 +228,7 @@ export function PostSubscribers({
                       type="button"
                       onClick={() => handleAdd(person.id as PrincipalId)}
                       disabled={add.isPending}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-foreground/80 transition-colors duration-100 hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-[13px] text-foreground/80 transition-colors duration-100 hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
                     >
                       <Avatar
                         src={person.image}

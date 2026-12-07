@@ -35,6 +35,10 @@ describe('probeRootCause', () => {
     expect(probeRootCause(result('tls', 'CERT_HAS_EXPIRED'))).toBe(
       'Certificate problem (CERT_HAS_EXPIRED)'
     )
+    // A detail holding a replacement pattern is stored as the check reported it.
+    expect(probeRootCause(result('tls', "bad $& and $' cert"))).toBe(
+      "Certificate problem (bad $& and $' cert)"
+    )
     expect(probeRootCause(result('keyword_missing', null))).toBe('Keyword not found')
     expect(probeRootCause(result('keyword_present', null))).toBe('Keyword found')
     expect(probeRootCause(result('blocked_address', 'private'))).toBe(

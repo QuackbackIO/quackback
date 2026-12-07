@@ -53,6 +53,7 @@ import {
   KEYWORD_PASSAGE_SHORTLIST,
   keywordCoverageMet,
   keywordMatch,
+  keywordMatchArms,
   keywordScore,
   keywordScoreFromCount,
   keywordSearch,
@@ -147,15 +148,17 @@ function documentWordHits(search: KeywordSearch | null): SQL {
   const c = assistantKnowledgeChunks
   const d = assistantDocuments
   if (!search) return sql`false`
-  return sql`${c.id} IN (
-    SELECT ${c.id} FROM ${c}
-    WHERE ${c.documentId} IS NOT NULL AND ${keywordMatch(search, sql`to_tsvector('simple', ${c.content})`)}
-    UNION
-    SELECT ${c.id} FROM ${c}
-    WHERE ${c.documentId} IN (
-      SELECT ${d.id} FROM ${d} WHERE ${keywordMatch(search, sql`to_tsvector('simple', ${d.title})`)}
-    )
-  )`
+  // One SELECT per arm, so the full-text arm keeps its index.
+  const selects = [
+    ...keywordMatchArms(search, sql`to_tsvector('simple', ${c.content})`, sql`${c.content}`).map(
+      (arm) => sql`SELECT ${c.id} FROM ${c} WHERE ${c.documentId} IS NOT NULL AND ${arm}`
+    ),
+    ...keywordMatchArms(search, sql`to_tsvector('simple', ${d.title})`, sql`${d.title}`).map(
+      (arm) =>
+        sql`SELECT ${c.id} FROM ${c} WHERE ${c.documentId} IN (SELECT ${d.id} FROM ${d} WHERE ${arm})`
+    ),
+  ]
+  return sql`${c.id} IN (${sql.join(selects, sql` UNION `)})`
 }
 
 /**
@@ -222,14 +225,16 @@ export async function rankDocumentPassages(
   const c = assistantKnowledgeChunks
   const d = assistantDocuments
   const anyWord = documentWordHits(arms.keyword)
-  // Each word is counted from the indexes (one scan per word for the whole
-  // query), so a passage's text is parsed only once, for the density.
-  const matched = keywordWordCount(
-    arms.keyword,
-    (word) => sql`(
-      ${c.id} IN (SELECT ${c.id} FROM ${c} WHERE ${c.documentId} IS NOT NULL AND to_tsvector('simple', ${c.content}) @@ ${word})
-      OR ${c.documentId} IN (SELECT ${d.id} FROM ${d} WHERE to_tsvector('simple', ${d.title}) @@ ${word})
-    )`
+  // Each full-text word is counted from the indexes (one scan per word for
+  // the whole query), so a passage's text is parsed only once, for the
+  // density. A substring word is looked for in the passage and the title.
+  const matched = keywordWordCount(arms.keyword, (word) =>
+    word.kind === 'word'
+      ? sql`(
+          ${c.id} IN (SELECT ${c.id} FROM ${c} WHERE ${c.documentId} IS NOT NULL AND to_tsvector('simple', ${c.content}) @@ ${word.query})
+          OR ${c.documentId} IN (SELECT ${d.id} FROM ${d} WHERE to_tsvector('simple', ${d.title}) @@ ${word.query})
+        )`
+      : sql`(${c.content} LIKE ${word.pattern} OR ${d.title} LIKE ${word.pattern})`
   )
   const keyword = keywordScoreFromCount(
     arms.keyword,
@@ -304,8 +309,9 @@ async function wholeRowQuery(arms: Arms, topK: number): Promise<RetrievedDocumen
   const d = assistantDocuments
   // No index: these rows wait for the startup backfill to split them. The
   // content is capped, as a whole document can pass the tsvector size limit.
-  const text = sql`to_tsvector('simple', ${d.title} || ' ' || left(${d.content}, ${WHOLE_ROW_KEYWORD_CHARS}::int))`
-  const keyword = keywordScore(arms.keyword, text)
+  const plain = sql`${d.title} || ' ' || left(${d.content}, ${WHOLE_ROW_KEYWORD_CHARS}::int)`
+  const text = sql`to_tsvector('simple', ${plain})`
+  const keyword = keywordScore(arms.keyword, text, plain)
   const embedding = sql`${d.embedding}`
   const rowScore = score(arms, keyword, embedding)
 
@@ -326,7 +332,11 @@ async function wholeRowQuery(arms: Arms, topK: number): Promise<RetrievedDocumen
         eq(d.status, 'ready'),
         documentAvailableTo(arms.side),
         sql`NOT EXISTS (SELECT 1 FROM ${assistantKnowledgeChunks} WHERE ${assistantKnowledgeChunks.documentId} = ${d.id})`,
-        matches(arms, sql`(${keywordMatch(arms.keyword, text)} AND ${keyword} > 0)`, embedding)
+        matches(
+          arms,
+          sql`(${keywordMatch(arms.keyword, text, plain)} AND ${keyword} > 0)`,
+          embedding
+        )
       )
     )
     .orderBy(sql`${rowScore} DESC`, sql`${d.updatedAt} DESC`)
@@ -359,7 +369,9 @@ export async function retrieveAssistantDocuments(
   })
   const arms: Arms = {
     side: sideForCeiling(ceiling),
-    keyword: keywordSearch(query),
+    // Substring words are read off every passage's text, unindexed: only
+    // when there is no embedding to find passages by meaning instead.
+    keyword: keywordSearch(query, { substrings: !embedding }),
     vector: embedding ? `[${embedding.join(',')}]` : null,
     minScore: options.minScore ?? DOCUMENTS_SEMANTIC_SIMILARITY_FLOOR,
     shortlist: options.shortlist ?? KNOWLEDGE_SEMANTIC_SHORTLIST,

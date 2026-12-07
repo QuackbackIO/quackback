@@ -60,10 +60,10 @@ const STATUSES = [
   status({ id: 's_closed', name: 'Closed', slug: 'closed', category: 'closed' }),
 ]
 
-function renderPage() {
+function renderPage(locale = 'en', messages: Record<string, string> = {}) {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
   return render(
-    <IntlProvider locale="en" defaultLocale="en">
+    <IntlProvider locale={locale} defaultLocale="en" messages={messages}>
       <QueryClientProvider client={client}>
         <StatusesSettingsPage initialStatuses={STATUSES} />
       </QueryClientProvider>
@@ -128,6 +128,35 @@ describe('StatusesSettingsPage', () => {
     expect(screen.getByText('Delete status?')).toBeInTheDocument()
     const dialog = screen.getByRole('alertdialog')
     expect(within(dialog).getByRole('button', { name: 'Delete status' })).toBeInTheDocument()
+  })
+
+  it('words a refusal for a status posts still use, with their count, in the page language', async () => {
+    const de = (await import('@/locales/de.json')).default as Record<string, string>
+    deleteStatusFn.mockRejectedValue(
+      Object.assign(new Error('server english'), {
+        code: 'CANNOT_DELETE_IN_USE',
+        values: { count: 3 },
+      })
+    )
+    const user = userEvent.setup()
+    renderPage('de', de)
+    await user.click(
+      screen.getByRole('button', {
+        name: de['admin.shell.settingsList.actionsFor']!.replace('{name}', 'Under Review'),
+      })
+    )
+    await user.click(
+      await screen.findByRole('menuitem', { name: de['admin.settings.channels.statusList.delete'] })
+    )
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: de['admin.settings.channels.statusList.deleteConfirm'],
+      })
+    )
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    const line = toastError.mock.calls[0]![0] as string
+    expect(line).toContain('3')
+    expect(line).not.toMatch(/server english|post\(s\)/)
   })
 
   it('saves a roadmap toggle immediately', async () => {

@@ -250,6 +250,25 @@ describe('sendPortalInviteFn — validation (per-email, single)', () => {
     expect(r.results[0]).toMatchObject({ email: 'someone@example.com', ok: false })
     expect(r.results[0].error).toMatch(/pending portal invitation has already been sent/)
   })
+
+  it("carries the app's refusal code with a failed address, so the admin can word it", async () => {
+    hoisted.mockDbQuery.user.findFirst.mockResolvedValue({ id: 'user_1' })
+    hoisted.mockDbQuery.principal.findFirst.mockResolvedValue({ role: 'admin' })
+
+    const result = await sendHandler({ data: { emails: ['admin@acme.com'] } })
+    const r = result as { results: Array<{ ok: boolean; code?: string }> }
+    expect(r.results[0]).toMatchObject({ ok: false, code: 'ALREADY_MEMBER' })
+  })
+
+  it('keeps any other error to its sentence, without a code', async () => {
+    const driverError = Object.assign(new Error('duplicate key value'), { code: '23505' })
+    hoisted.mockDbQuery.user.findFirst.mockRejectedValue(driverError)
+
+    const result = await sendHandler({ data: { emails: ['someone@example.com'] } })
+    const r = result as { results: Array<{ ok: boolean; error?: string; code?: string }> }
+    expect(r.results[0]).toMatchObject({ ok: false, error: 'duplicate key value' })
+    expect(r.results[0]).not.toHaveProperty('code')
+  })
 })
 
 describe('sendPortalInviteFn — success (single)', () => {

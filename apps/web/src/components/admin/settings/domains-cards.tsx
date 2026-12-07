@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import { DOMAIN_VERIFICATION_ANCHOR } from '@/lib/shared/domains-permissions'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Input } from '@/components/ui/input'
@@ -12,8 +13,9 @@ import {
   type DnsRecordRow,
 } from '@/components/shared/dns-record-table'
 import type { CustomDomainInstruction } from '@/lib/server/control-plane/client'
-import { pendingProvenLabel, type ShownProofSource } from '@/lib/shared/domain-proof'
-import { CUSTOM_DOMAINS_UNREADABLE } from '@/lib/shared/custom-domains'
+import type { ShownProofSource } from '@/lib/shared/domain-proof'
+import { DOMAIN_WORDS, pendingProvenText } from '@/components/admin/settings/domain-words'
+import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
 
 /** A hostname, with how its ownership was accepted when a proven zone covered it. */
 type HostnameRow = CustomDomainInstruction & { provenBy?: ShownProofSource | null }
@@ -26,8 +28,18 @@ export function QuackbackUrlCard(props: {
   onPlatformLabelChange: (value: string) => void
   onSubmit: () => void
 }) {
+  const intl = useIntl()
   return (
-    <SettingsCard title="Workspace URL" description="The address customers use for this workspace.">
+    <SettingsCard
+      title={intl.formatMessage({
+        id: 'admin.settings.domains.domainsCards.workspaceUrl',
+        defaultMessage: 'Workspace URL',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.settings.domains.domainsCards.theAddressCustomersUse',
+        defaultMessage: 'The address customers use for this workspace.',
+      })}
+    >
       <form
         className="max-w-xl space-y-5"
         onSubmit={(event) => {
@@ -37,7 +49,10 @@ export function QuackbackUrlCard(props: {
       >
         <div className="space-y-1.5">
           <Label htmlFor="platform-label" className="text-xs text-muted-foreground">
-            Workspace URL
+            <FormattedMessage
+              id="admin.settings.domains.domainsCards.workspaceUrl2"
+              defaultMessage="Workspace URL"
+            />
           </Label>
           <div className="flex h-9 items-center border border-input bg-transparent shadow-xs transition-[color,box-shadow] outline-none focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px] dark:bg-input/30 [border-radius:calc(var(--radius)*0.8)]">
             <Input
@@ -57,12 +72,16 @@ export function QuackbackUrlCard(props: {
         </div>
         {props.error && (
           <p role="alert" className="text-sm text-destructive">
-            {props.error.message || 'Could not save Workspace URL. Try again.'}
+            {props.error.message ||
+              intl.formatMessage({
+                id: 'admin.settings.domains.domainsCards.saveFailed',
+                defaultMessage: 'Could not save Workspace URL. Try again.',
+              })}
           </p>
         )}
         <Button type="submit" disabled={props.pending || !props.platformLabel.trim()}>
           {props.pending && <ArrowPathIcon className="h-4 w-4 animate-spin" />}
-          Save
+          <FormattedMessage id="admin.settings.domains.domainsCards.save" defaultMessage="Save" />
         </Button>
       </form>
     </SettingsCard>
@@ -88,11 +107,14 @@ const READINESS_STATE = {
  * its own state when the operator reports one, else the hostname's overall
  * readiness. A failure is explained once, under the last record not yet found.
  */
-export function hostnameRecords(domain: HostnameRow): DnsRecordRow[] {
+export function hostnameRecords(
+  domain: HostnameRow,
+  intl: IntlShape = ENGLISH_INTL
+): DnsRecordRow[] {
   const failed = domain.readiness === 'failed'
   const records: DnsRecordRow[] = [
     {
-      label: 'Routing',
+      label: intl.formatMessage(DOMAIN_WORDS.routing),
       type: 'CNAME',
       name: domain.hostname,
       value: domain.cnameTarget,
@@ -105,7 +127,7 @@ export function hostnameRecords(domain: HostnameRow): DnsRecordRow[] {
   const provenZone = !reportsOwnership && domain.ownership === 'proven-zone'
   if (!provenZone && isTxtRecord(domain.ownershipProof)) {
     records.push({
-      label: 'Verification',
+      label: intl.formatMessage(DOMAIN_WORDS.verification),
       type: 'TXT',
       name: domain.ownershipProof.name,
       value: domain.ownershipProof.value,
@@ -120,8 +142,10 @@ export function hostnameRecords(domain: HostnameRow): DnsRecordRow[] {
   }
   const unresolved = records.filter((record) => record.state !== 'found').at(-1)
   if (unresolved) {
-    unresolved.problem =
-      "We couldn't confirm these records. Check each name and value, then verify."
+    unresolved.problem = intl.formatMessage({
+      id: 'admin.settings.domains.domainsCards.couldNotConfirm',
+      defaultMessage: "We couldn't confirm these records. Check each name and value, then verify.",
+    })
   }
   return records
 }
@@ -150,11 +174,18 @@ export function DomainsCard(props: {
   /** The page's plan limits notice already offers the upgrade: no box of its own. */
   pausedNoticeShown?: boolean
 }) {
+  const intl = useIntl()
   return (
     <SettingsCard
       id={DOMAIN_VERIFICATION_ANCHOR}
-      title="Domain verification"
-      description="Add a domain here, then choose what it is used for under Custom domains."
+      title={intl.formatMessage({
+        id: 'admin.settings.domains.domainsCards.domainVerification',
+        defaultMessage: 'Domain verification',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.settings.domains.domainsCards.addADomainHere',
+        defaultMessage: 'Add a domain here, then choose what it is used for under Custom domains.',
+      })}
     >
       {!props.entitled ? (
         props.pausedNoticeShown ? null : (
@@ -170,7 +201,10 @@ export function DomainsCard(props: {
         >
           <div className="space-y-1.5">
             <Label htmlFor="custom-hostname" className="text-xs text-muted-foreground">
-              Domain
+              <FormattedMessage
+                id="admin.settings.domains.domainsCards.domain"
+                defaultMessage="Domain"
+              />
             </Label>
             <Input
               id="custom-hostname"
@@ -187,7 +221,10 @@ export function DomainsCard(props: {
             size="sm"
             disabled={props.pending || props.domainsUnavailable || !props.hostname.trim()}
           >
-            Add domain
+            <FormattedMessage
+              id="admin.settings.domains.domainsCards.addDomain"
+              defaultMessage="Add domain"
+            />
           </Button>
         </form>
       )}
@@ -200,7 +237,7 @@ export function DomainsCard(props: {
 
       {props.domainsUnavailable && (
         <p role="alert" className="mt-4 text-sm text-destructive">
-          {CUSTOM_DOMAINS_UNREADABLE}
+          {intl.formatMessage(DOMAIN_WORDS.customDomainsUnreadable)}
         </p>
       )}
 
@@ -215,7 +252,12 @@ export function DomainsCard(props: {
                     <ReadinessBadge readiness={domain.readiness} />
                   </div>
                   {domain.isPrimary && (
-                    <p className="mt-px text-[13px] text-muted-foreground">Primary</p>
+                    <p className="mt-px text-[13px] text-muted-foreground">
+                      <FormattedMessage
+                        id="admin.settings.domains.domainsCards.primary"
+                        defaultMessage="Primary"
+                      />
+                    </p>
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -226,7 +268,10 @@ export function DomainsCard(props: {
                     disabled={props.pending}
                     onClick={() => props.onRefresh(domain.hostname)}
                   >
-                    Verify
+                    <FormattedMessage
+                      id="admin.settings.domains.domainsCards.verify"
+                      defaultMessage="Verify"
+                    />
                   </Button>
                   {domain.readiness === 'ready' &&
                     !domain.isPrimary &&
@@ -238,7 +283,10 @@ export function DomainsCard(props: {
                         disabled={props.pending}
                         onClick={() => props.onMakePrimary(domain.hostname)}
                       >
-                        Make primary
+                        <FormattedMessage
+                          id="admin.settings.domains.domainsCards.makePrimary"
+                          defaultMessage="Make primary"
+                        />
                       </Button>
                     )}
                   <Button
@@ -248,19 +296,24 @@ export function DomainsCard(props: {
                     disabled={props.pending}
                     onClick={() => props.onRemove(domain.hostname)}
                   >
-                    Remove
+                    <FormattedMessage
+                      id="admin.settings.domains.domainsCards.remove"
+                      defaultMessage="Remove"
+                    />
                   </Button>
                 </div>
               </div>
               {domain.readiness !== 'ready' && (
                 <div className="space-y-1">
-                  <DnsRecordTable records={hostnameRecords(domain)} />
+                  <DnsRecordTable records={hostnameRecords(domain, intl)} />
                   {domain.provenBy && (
                     <p className="text-xs text-muted-foreground">
-                      {pendingProvenLabel(domain.provenBy)}
+                      {pendingProvenText(domain.provenBy, intl)}
                     </p>
                   )}
-                  <p className="text-xs text-muted-foreground">{FULL_NAMES_NOTE}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {intl.formatMessage(FULL_NAMES_NOTE)}
+                  </p>
                 </div>
               )}
             </li>

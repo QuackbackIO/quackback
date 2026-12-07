@@ -9,7 +9,7 @@ import crypto from 'crypto'
 import { db, webhooks, eq, and, isNull, sql } from '@/lib/server/db'
 import { createId, type PrincipalId, type WebhookId } from '@quackback/ids'
 import { encryptWebhookSecret } from './encryption'
-import { NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { NotFoundError, ValidationError, withRefusalValues } from '@/lib/shared/errors'
 import { cacheDel, CACHE_KEYS } from '@/lib/server/cache'
 import { isValidWebhookUrl } from '@/lib/server/events/integrations/webhook/constants'
 import { logger } from '@/lib/server/logger'
@@ -56,7 +56,7 @@ export async function createWebhook(
   }
   if (!isValidWebhookUrl(input.url)) {
     throw new ValidationError(
-      'VALIDATION_ERROR',
+      'WEBHOOK_URL_NOT_ALLOWED',
       'Invalid webhook URL: must be HTTPS and cannot target private networks'
     )
   }
@@ -73,9 +73,12 @@ export async function createWebhook(
     .from(webhooks)
     .where(isNull(webhooks.deletedAt))
   if (count >= MAX_WEBHOOKS) {
-    throw new ValidationError(
-      'WEBHOOK_LIMIT_REACHED',
-      `Maximum of ${MAX_WEBHOOKS} webhooks allowed per workspace`
+    throw withRefusalValues(
+      new ValidationError(
+        'WEBHOOK_LIMIT_REACHED',
+        `Maximum of ${MAX_WEBHOOKS} webhooks allowed per workspace`
+      ),
+      { max: MAX_WEBHOOKS }
     )
   }
 
@@ -151,7 +154,7 @@ export async function updateWebhook(id: WebhookId, input: UpdateWebhookInput): P
     }
     if (!isValidWebhookUrl(input.url)) {
       throw new ValidationError(
-        'VALIDATION_ERROR',
+        'WEBHOOK_URL_NOT_ALLOWED',
         'Invalid webhook URL: must be HTTPS and cannot target private networks'
       )
     }

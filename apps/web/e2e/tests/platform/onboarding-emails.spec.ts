@@ -3,7 +3,8 @@
  * the day-two nudge, the welcome's content and its "Stop setup tips" link,
  * and the nudge going out only while the first result has not happened.
  *
- * Journeys: INT-ON-08, INT-ON-09, INT-ON-11, INT-ON-12.
+ * Journeys: INT-ON-08, INT-ON-09, INT-ON-11, INT-ON-12; the language each
+ * email is written in, LANG-EMO-1 and LANG-EMO-2 (Languages plan, P2.2).
  *
  * `@isolated`: the first landing, the owner and the first win live in the
  * workspace setup state, and any portal post elsewhere is a first win that
@@ -23,6 +24,15 @@ import { linksIn, mailTo, waitForMail } from '../../support/mailpit'
 import { callServerFn } from '../../support/server-fns'
 import type { TestTeammate } from '../../support/teammates'
 import { createBoard, runPlatformSweep, withSetupState } from '../../product/platform'
+import { mailText } from '../../support/email-journeys'
+import { supportEnv } from '../../support/env'
+import { bustSettingsCache } from '../../support/isolated-settings'
+import {
+  acceptLanguage,
+  emailWords,
+  expectMailIn,
+  setPersonLanguage,
+} from '../../support/languages-people'
 
 const HOURS = 3_600_000
 
@@ -139,20 +149,24 @@ test(
       const before = Date.now()
       await land(api)
 
-      // Two jobs, deduped per kind and person; the nudge 48 hours after the welcome.
+      // Three jobs, deduped per kind and person: the nudge 48 hours after the
+      // welcome, and the last nudge on day ten.
       const jobs = await jobsFor(owner.principalId)
       expect(jobs.map((j) => j.dedupe_key)).toEqual([
         `onboarding-email:welcome:${owner.principalId}`,
         `onboarding-email:nudge:${owner.principalId}`,
+        `onboarding-email:stalled:${owner.principalId}`,
       ])
       expect(jobs.every((j) => j.max_attempts === 3)).toBe(true)
       const gap = jobs[1].run_at.getTime() - jobs[0].run_at.getTime()
       expect(Math.abs(gap - 48 * HOURS)).toBeLessThan(60_000)
+      const lastGap = jobs[2].run_at.getTime() - jobs[0].run_at.getTime()
+      expect(Math.abs(lastGap - 240 * HOURS)).toBeLessThan(60_000)
       expect(jobs[0].run_at.getTime()).toBeGreaterThanOrEqual(before - 60_000)
 
       // A second landing is not a first landing: nothing more is queued.
       await land(api)
-      expect(await jobsFor(owner.principalId)).toHaveLength(2)
+      expect(await jobsFor(owner.principalId)).toHaveLength(3)
 
       // The welcome: workspace name, the next step, the unsubscribe link.
       await runPlatformSweep(request, 'onboarding-email', { asOf: new Date() })
@@ -224,7 +238,7 @@ test(
 )
 
 test(
-  'INT-ON-12 the nudge is skipped once the first result has happened',
+  'INT-ON-12 the nudge is skipped once every module has its first customer',
   { tag: ['@core', '@isolated'] },
   async ({ marker, newTeammate, playwright, request, people }) => {
     await asFirstLanding(
@@ -234,7 +248,20 @@ test(
         await runPlatformSweep(request, 'onboarding-email', { asOf: new Date() })
         await waitForMail({ to: owner.email, subject: `${workspace} is ready`, timeoutMs: 20_000 })
 
-        // A teammate other than the owner posts on the team board: the first win.
+        // Every other module the suite has on already has its first customer;
+        // feedback (the team board) is the last one waiting.
+        const wonAt = new Date(Date.now() - 60_000).toISOString()
+        await supportDb()`
+          UPDATE settings SET setup_state = jsonb_set(
+            setup_state::jsonb, '{activationMilestones}',
+            coalesce(setup_state::jsonb -> 'activationMilestones', '{}'::jsonb)
+              || jsonb_build_object('firstWins', jsonb_build_object(
+                   'support', ${wonAt}::text, 'helpCenter', ${wonAt}::text,
+                   'status', ${wonAt}::text))
+          )::text`
+        await bustSettingsCache()
+
+        // A teammate other than the owner posts on the team board: the last first win.
         const [status] = await supportDb()<{ id: string }[]>`
           SELECT id FROM post_statuses WHERE is_default LIMIT 1`
         await supportDb()`
@@ -251,3 +278,73 @@ test(
     )
   }
 )
+
+/** The first landing, from a browser that asks for `tag`. */
+async function landFrom(
+  playwright: Parameters<TestTeammate['api']>[0],
+  owner: TestTeammate,
+  tag: string
+): Promise<void> {
+  const api = await playwright.request.newContext({
+    baseURL: supportEnv().baseUrl,
+    storageState: owner.storageState,
+    extraHTTPHeaders: { 'Accept-Language': acceptLanguage(tag) },
+  })
+  try {
+    await land(api)
+  } finally {
+    await api.dispose()
+  }
+}
+
+test(
+  'LANG-EMO-1 an owner with no chosen language gets the welcome in the language detected from the browser they landed from, and the nudge in the one detected when it goes out',
+  { tag: ['@nightly', '@isolated'] },
+  async ({ marker, newTeammate, playwright, request }) => {
+    await asFirstLanding({ marker, newTeammate, playwright }, async ({ owner, workspace }) => {
+      await setPersonLanguage(userUuid(owner), { chosen: null, detected: null })
+      // The landing's session records German as the detected language.
+      await landFrom(playwright, owner, 'de-DE')
+      await runPlatformSweep(request, 'onboarding-email', { asOf: new Date() })
+      const name = owner.name.split(' ')[0]
+      const subject = emailWords('de', 'email.onboarding.ready.subject', { workspace, name })
+      const welcome = await waitForMail({ to: owner.email, subject, timeoutMs: 20_000 })
+      expect(welcome.Subject).toBe(subject)
+      expect(mailText(welcome)).toContain(emailWords('de', 'email.onboarding.unsubscribe'))
+      expect(mailText(welcome)).not.toContain(emailWords('en', 'email.onboarding.unsubscribe'))
+      expectMailIn(welcome, 'de')
+
+      // The nudge, sent by a job two days later, reads the person when it
+      // runs: a French detected since then wins over the landing's German.
+      await setPersonLanguage(userUuid(owner), { detected: 'fr' })
+      await runNudge(request, owner.principalId)
+      const nudgeSubject = emailWords('fr', 'email.onboarding.nudge.subject', { workspace })
+      const nudge = await waitForMail({ to: owner.email, subject: nudgeSubject })
+      expect(nudge.Subject).toBe(nudgeSubject)
+      expect(mailText(nudge)).toContain(emailWords('fr', 'email.onboarding.nudge.heading'))
+      expectMailIn(nudge, 'fr')
+    })
+  }
+)
+
+test(
+  "LANG-EMO-2 an owner's own Arabic wins over the browser they landed from: the welcome reads right to left",
+  { tag: ['@nightly', '@isolated'] },
+  async ({ marker, newTeammate, playwright, request }) => {
+    await asFirstLanding({ marker, newTeammate, playwright }, async ({ owner, workspace }) => {
+      await setPersonLanguage(userUuid(owner), { chosen: 'ar' })
+      await landFrom(playwright, owner, 'fr-FR')
+      await runPlatformSweep(request, 'onboarding-email', { asOf: new Date() })
+      const name = owner.name.split(' ')[0]
+      const subject = emailWords('ar', 'email.onboarding.ready.subject', { workspace, name })
+      const welcome = await waitForMail({ to: owner.email, subject, timeoutMs: 20_000 })
+      expect(welcome.Subject).toBe(subject)
+      expect(mailText(welcome)).toContain(emailWords('ar', 'email.onboarding.unsubscribe'))
+      expectMailIn(welcome, 'ar')
+    })
+  }
+)
+
+function userUuid(person: TestTeammate): string {
+  return toUuid(person.userId as `user_${string}`)
+}

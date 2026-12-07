@@ -1,5 +1,6 @@
 'use client'
 
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -36,6 +37,7 @@ interface SimilarPostsCardProps {
 }
 
 export function SimilarPostsCard({ postId, onNavigateToPost }: SimilarPostsCardProps) {
+  const intl = useIntl()
   const [isOpen, setIsOpen] = useState(true)
   const [pendingId, setPendingId] = useState<string | null>(null)
   const queryClient = useQueryClient()
@@ -57,10 +59,21 @@ export function SimilarPostsCard({ postId, onNavigateToPost }: SimilarPostsCardP
     setPendingId(suggestionId)
     try {
       await acceptSuggestionFn({ data: { id: suggestionId, swapDirection } })
-      toast.success('Posts merged')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.feedback.similarPosts.postsMerged',
+          defaultMessage: 'Posts merged',
+        })
+      )
       invalidateAll()
     } catch (err) {
-      toastError(err, 'Failed to merge')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.feedback.similarPosts.mergeFailed',
+          defaultMessage: 'Failed to merge',
+        })
+      )
     } finally {
       setPendingId(null)
     }
@@ -70,10 +83,21 @@ export function SimilarPostsCard({ postId, onNavigateToPost }: SimilarPostsCardP
     setPendingId(suggestionId)
     try {
       await dismissSuggestionFn({ data: { id: suggestionId } })
-      toast.success('Suggestion dismissed')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.feedback.similarPosts.suggestionDismissed',
+          defaultMessage: 'Suggestion dismissed',
+        })
+      )
       invalidateAll()
     } catch (err) {
-      toastError(err, 'Failed to dismiss')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.feedback.similarPosts.dismissFailed',
+          defaultMessage: 'Failed to dismiss',
+        })
+      )
     } finally {
       setPendingId(null)
     }
@@ -86,10 +110,15 @@ export function SimilarPostsCard({ postId, onNavigateToPost }: SimilarPostsCardP
         <CollapsibleTrigger asChild>
           <button
             type="button"
-            className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-muted/10 transition-colors rounded-t-lg"
+            className="flex w-full items-center gap-2 px-4 py-3 text-start hover:bg-muted/10 transition-colors rounded-t-lg"
           >
             <SparklesIcon className="size-3.5 text-warning shrink-0" />
-            <p className="text-xs font-medium text-muted-foreground/70">Similar posts</p>
+            <p className="text-xs font-medium text-muted-foreground/70">
+              <FormattedMessage
+                id="admin.feedback.similarPosts.similarPosts"
+                defaultMessage="Similar posts"
+              />
+            </p>
             <span className="text-xs tabular-nums text-muted-foreground/50 font-medium">
               {suggestions.length}
             </span>
@@ -133,21 +162,35 @@ export function SimilarPostsCard({ postId, onNavigateToPost }: SimilarPostsCardP
                               size="icon"
                               className="h-7 w-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                               disabled={isPending}
-                              aria-label="Merge"
+                              aria-label={intl.formatMessage({
+                                id: 'admin.feedback.similarPosts.merge',
+                                defaultMessage: 'Merge',
+                              })}
                             >
                               <IconGitMerge className="size-4" strokeWidth={1.5} />
                             </Button>
                           </DropdownMenuTrigger>
                         </TooltipTrigger>
-                        <TooltipContent side="bottom">Merge</TooltipContent>
+                        <TooltipContent side="bottom">
+                          <FormattedMessage
+                            id="admin.feedback.similarPosts.merge2"
+                            defaultMessage="Merge"
+                          />
+                        </TooltipContent>
                         <DropdownMenuContent align="end" className="w-56">
                           <DropdownMenuItem onClick={() => handleAccept(suggestion.id, isSource)}>
-                            <ArrowDownIcon className="size-4 mr-2" />
-                            Merge into this
+                            <ArrowDownIcon className="size-4 me-2" />
+                            <FormattedMessage
+                              id="admin.feedback.similarPosts.mergeIntoThis"
+                              defaultMessage="Merge into this"
+                            />
                           </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => handleAccept(suggestion.id, !isSource)}>
-                            <ArrowUpIcon className="size-4 mr-2" />
-                            Merge into that
+                            <ArrowUpIcon className="size-4 me-2" />
+                            <FormattedMessage
+                              id="admin.feedback.similarPosts.mergeIntoThat"
+                              defaultMessage="Merge into that"
+                            />
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -161,13 +204,21 @@ export function SimilarPostsCard({ postId, onNavigateToPost }: SimilarPostsCardP
                         size="icon"
                         className="h-7 w-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-muted-foreground hover:text-foreground"
                         disabled={isPending}
-                        aria-label="Dismiss"
+                        aria-label={intl.formatMessage({
+                          id: 'admin.feedback.similarPosts.dismiss',
+                          defaultMessage: 'Dismiss',
+                        })}
                         onClick={() => handleDismiss(suggestion.id)}
                       >
                         <XMarkIcon className="size-3.5" />
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent side="bottom">Dismiss</TooltipContent>
+                    <TooltipContent side="bottom">
+                      <FormattedMessage
+                        id="admin.feedback.similarPosts.dismiss2"
+                        defaultMessage="Dismiss"
+                      />
+                    </TooltipContent>
                   </Tooltip>
                 </div>
               )

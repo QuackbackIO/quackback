@@ -67,7 +67,7 @@ describe('getWidgetLocaleFn', () => {
 
   it('takes the browser language, then the main language, without a host locale', async () => {
     await expect(widgetLocale()).resolves.toEqual({ locale: 'fr', chosenLocale: null })
-    hoisted.acceptLanguage = 'ja-JP'
+    hoisted.acceptLanguage = 'eo'
     await expect(widgetLocale()).resolves.toEqual({ locale: 'de', chosenLocale: null })
   })
 
@@ -97,7 +97,7 @@ describe('getPortalLocaleFn', () => {
     hoisted.chosen = 'nl'
     await expect(portalLocale()).resolves.toBe('nl')
     hoisted.chosen = null
-    hoisted.acceptLanguage = 'ja-JP'
+    hoisted.acceptLanguage = 'eo'
     await expect(portalLocale()).resolves.toBe('de')
   })
 })

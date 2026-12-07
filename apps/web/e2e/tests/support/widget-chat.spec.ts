@@ -348,6 +348,8 @@ test.describe('widget chat: the live thread', () => {
 
       const followUp = `${marker} follow-up`
       await visitorType(widget, followUp)
+      // Sent: the composer is empty again, so the text left is the bubble's.
+      await expect(composer(widget)).not.toContainText(followUp, { timeout: 15_000 })
       await expect(widget.getByText(followUp)).toBeVisible({ timeout: 15_000 })
       // Live in the teammate's open thread, no reload.
       await expect(admin.getByText(followUp).first()).toBeVisible({ timeout: 15_000 })

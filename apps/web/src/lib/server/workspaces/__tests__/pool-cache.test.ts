@@ -342,6 +342,25 @@ describe('workspace pool cache', () => {
     expect(ended).toHaveLength(1)
   })
 
+  it('evicts and closes the socket when the database cannot be read at all', async () => {
+    observeError = new Error('connection refused')
+    const cache = await loadCache()
+    await expect(cache.acquireWorkspacePool(descriptor('t1'))).rejects.toThrow(/connection refused/)
+    const stats = cache.getPoolCacheStats()
+    expect(stats.live).toBe(0)
+    expect(stats.refusals).toBe(1)
+    expect(ended).toHaveLength(1)
+  })
+
+  it('closes a direct pool that cannot be verified instead of handing it out', async () => {
+    observeError = new Error('connection refused')
+    const cache = await loadCache()
+    await expect(cache.openWorkspaceDirectPool(descriptor('t1'))).rejects.toThrow(
+      /connection refused/
+    )
+    expect(ended).toHaveLength(1)
+  })
+
   it('refuses a workspace whose SECRET_KEY does not open its canary', async () => {
     // The §3 idea applied to the key. The database can be exactly the right one
     // — the fingerprint here is stubbed to `ok` — and the fleet still must not

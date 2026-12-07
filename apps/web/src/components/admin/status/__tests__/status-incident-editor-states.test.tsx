@@ -6,7 +6,8 @@
  * id at all, rather than an empty modal.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 
 let detail: { data: unknown; isLoading: boolean; isError: boolean; isFetching: boolean }
 const refetch = vi.fn()
@@ -41,7 +42,7 @@ afterEach(cleanup)
 describe('StatusIncidentModal load states', () => {
   it('shows an error with a retry when the detail fails to load', () => {
     detail = { data: undefined, isLoading: false, isError: true, isFetching: false }
-    render(<StatusIncidentModal incidentId={INCIDENT_ID} />)
+    renderInEnglish(<StatusIncidentModal incidentId={INCIDENT_ID} />)
 
     expect(screen.getAllByText("Couldn't load this incident").length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
@@ -50,7 +51,7 @@ describe('StatusIncidentModal load states', () => {
 
   it('shows not found when the incident no longer exists', () => {
     detail = { data: null, isLoading: false, isError: false, isFetching: false }
-    render(<StatusIncidentModal incidentId={INCIDENT_ID} />)
+    renderInEnglish(<StatusIncidentModal incidentId={INCIDENT_ID} />)
 
     expect(screen.getAllByText('Incident not found').length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
@@ -58,7 +59,7 @@ describe('StatusIncidentModal load states', () => {
 
   it('shows not found, not an empty modal, for a link whose id is not an incident id', () => {
     detail = { data: undefined, isLoading: true, isError: false, isFetching: true }
-    render(<StatusIncidentModal incidentId="not-an-id" />)
+    renderInEnglish(<StatusIncidentModal incidentId="not-an-id" />)
 
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(screen.getAllByText('Incident not found').length).toBeGreaterThan(0)

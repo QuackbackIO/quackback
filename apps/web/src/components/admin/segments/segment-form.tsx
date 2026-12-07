@@ -1,5 +1,6 @@
 'use client'
 
+import { useIntl, FormattedMessage } from 'react-intl'
 import React, { useState, useEffect } from 'react'
 import { PlusIcon, XMarkIcon } from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
@@ -34,6 +35,7 @@ import type { FieldOperator } from '@/lib/shared/segment-builtin-fields'
 import { SearchableInput } from '@/components/ui/searchable-input'
 import { fetchSegmentAttributeValuesFn } from '@/lib/server/functions/admin'
 import { CUSTOM_ATTR_PREFIX, COMPANY_ATTR_PREFIX } from './segment-utils'
+import { allowedValueLabel, fieldLabel, operatorLabel } from './segment-rule-words'
 
 // Attributes with DB-backed value typeahead. Matches SEARCHABLE_ATTRIBUTES
 // in segment-attribute-values.ts; kept duplicated here to avoid pulling
@@ -142,6 +144,7 @@ function RuleConditionRow({
   customAttributes?: CustomAttrDef[]
   companyAttributes?: CustomAttrDef[]
 }) {
+  const intl = useIntl()
   const customAttrKey = getCustomAttrKey(condition.attribute)
   const companyAttrKey = getCompanyAttrKey(condition.attribute)
   const customAttrDef = customAttrKey
@@ -207,10 +210,34 @@ function RuleConditionRow({
         <SelectContent>
           {(
             [
-              { group: 'attribute', label: 'Built-in fields' },
-              { group: 'account', label: 'Account' },
-              { group: 'activity', label: 'Activity' },
-              { group: 'company', label: 'Company' },
+              {
+                group: 'attribute',
+                label: intl.formatMessage({
+                  id: 'admin.people.segmentForm.builtInFields',
+                  defaultMessage: 'Built-in fields',
+                }),
+              },
+              {
+                group: 'account',
+                label: intl.formatMessage({
+                  id: 'admin.people.segmentForm.account',
+                  defaultMessage: 'Account',
+                }),
+              },
+              {
+                group: 'activity',
+                label: intl.formatMessage({
+                  id: 'admin.people.segmentForm.activity',
+                  defaultMessage: 'Activity',
+                }),
+              },
+              {
+                group: 'company',
+                label: intl.formatMessage({
+                  id: 'admin.people.segmentForm.company',
+                  defaultMessage: 'Company',
+                }),
+              },
             ] as const
           ).map(({ group, label }, i) => {
             const fields = BUILTIN_FIELDS.filter((f) => f.group === group)
@@ -221,11 +248,16 @@ function RuleConditionRow({
                   <SelectLabel className="px-2 py-1.5">{label}</SelectLabel>
                   {fields.map((field) => (
                     <SelectItem key={field.key} value={field.key}>
-                      {field.label}
+                      {fieldLabel(intl, field)}
                     </SelectItem>
                   ))}
                   {group === 'attribute' && (
-                    <SelectItem value="metadata_key">Custom metadata key</SelectItem>
+                    <SelectItem value="metadata_key">
+                      <FormattedMessage
+                        id="admin.people.segmentForm.metadataKey"
+                        defaultMessage="Custom metadata key"
+                      />
+                    </SelectItem>
                   )}
                 </SelectGroup>
               </React.Fragment>
@@ -235,7 +267,12 @@ function RuleConditionRow({
             <>
               <SelectSeparator />
               <SelectGroup>
-                <SelectLabel className="px-2 py-1.5">Custom attributes</SelectLabel>
+                <SelectLabel className="px-2 py-1.5">
+                  <FormattedMessage
+                    id="admin.people.segmentForm.customAttributes"
+                    defaultMessage="Custom attributes"
+                  />
+                </SelectLabel>
                 {customAttributes.map((attr) => (
                   <SelectItem
                     key={`${CUSTOM_ATTR_PREFIX}${attr.key}`}
@@ -251,7 +288,12 @@ function RuleConditionRow({
             <>
               <SelectSeparator />
               <SelectGroup>
-                <SelectLabel className="px-2 py-1.5">Company attributes</SelectLabel>
+                <SelectLabel className="px-2 py-1.5">
+                  <FormattedMessage
+                    id="admin.people.segmentForm.companyAttributes"
+                    defaultMessage="Company attributes"
+                  />
+                </SelectLabel>
                 {companyAttributes.map((attr) => (
                   <SelectItem
                     key={`${COMPANY_ATTR_PREFIX}${attr.key}`}
@@ -277,7 +319,7 @@ function RuleConditionRow({
         <SelectContent>
           {operators.map((opt) => (
             <SelectItem key={opt.value} value={opt.value}>
-              {opt.label}
+              {operatorLabel(intl, opt.label)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -286,7 +328,10 @@ function RuleConditionRow({
       {condition.attribute === 'metadata_key' && (
         <Input
           className="h-8 text-xs w-[100px] shrink-0"
-          placeholder="key"
+          placeholder={intl.formatMessage({
+            id: 'admin.people.segmentForm.keyPlaceholder',
+            defaultMessage: 'key',
+          })}
           value={condition.metadataKey ?? ''}
           onChange={(e) => onChange({ ...condition, metadataKey: e.target.value })}
         />
@@ -303,7 +348,7 @@ function RuleConditionRow({
           <SelectContent>
             {allowedValues.map((v) => (
               <SelectItem key={v} value={v}>
-                {v}
+                {allowedValueLabel(intl, v)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -318,8 +363,12 @@ function RuleConditionRow({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="true">True</SelectItem>
-            <SelectItem value="false">False</SelectItem>
+            <SelectItem value="true">
+              <FormattedMessage id="admin.people.segmentForm.true" defaultMessage="True" />
+            </SelectItem>
+            <SelectItem value="false">
+              <FormattedMessage id="admin.people.segmentForm.false" defaultMessage="False" />
+            </SelectItem>
           </SelectContent>
         </Select>
       )}
@@ -328,7 +377,10 @@ function RuleConditionRow({
           className="flex-1"
           value={condition.value}
           onChange={(v) => onChange({ ...condition, value: v })}
-          placeholder="Type to search"
+          placeholder={intl.formatMessage({
+            id: 'admin.people.segmentForm.typeToSearch',
+            defaultMessage: 'Type to search',
+          })}
           fetchOptions={async (query) => {
             const res = await fetchSegmentAttributeValuesFn({
               data: {
@@ -340,7 +392,13 @@ function RuleConditionRow({
             })
             return res.values.map((v) => ({
               value: v.value,
-              meta: `${v.count} ${v.count === 1 ? 'person' : 'people'}`,
+              meta: intl.formatMessage(
+                {
+                  id: 'admin.people.segmentForm.peopleCount',
+                  defaultMessage: '{count, plural, one {# person} other {# people}}',
+                },
+                { count: v.count }
+              ),
             }))
           }}
         />
@@ -349,7 +407,14 @@ function RuleConditionRow({
         <Input
           className="h-8 text-xs flex-1"
           type={isNumeric ? 'number' : 'text'}
-          placeholder={isNumeric ? '0' : 'value'}
+          placeholder={
+            isNumeric
+              ? '0'
+              : intl.formatMessage({
+                  id: 'admin.people.segmentForm.valuePlaceholder',
+                  defaultMessage: 'value',
+                })
+          }
           value={condition.value}
           onChange={(e) => onChange({ ...condition, value: e.target.value })}
         />
@@ -363,6 +428,10 @@ function RuleConditionRow({
         size="sm"
         className="h-8 w-8 p-0 shrink-0 text-muted-foreground hover:text-destructive"
         onClick={onRemove}
+        aria-label={intl.formatMessage({
+          id: 'admin.people.segmentForm.removeCondition',
+          defaultMessage: 'Remove condition',
+        })}
       >
         <XMarkIcon className="h-3.5 w-3.5" />
       </Button>
@@ -405,17 +474,31 @@ function RuleBuilder({
     <div className="space-y-3">
       {/* Match type */}
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span>Users must match</span>
+        <span>
+          <FormattedMessage
+            id="admin.people.segmentForm.mustMatch"
+            defaultMessage="Users must match"
+          />
+        </span>
         <Select value={match} onValueChange={(v) => onMatchChange(v as 'all' | 'any')}>
           <SelectTrigger size="sm" className="w-20">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">ALL</SelectItem>
-            <SelectItem value="any">ANY</SelectItem>
+            <SelectItem value="all">
+              <FormattedMessage id="admin.people.segmentForm.matchAll" defaultMessage="ALL" />
+            </SelectItem>
+            <SelectItem value="any">
+              <FormattedMessage id="admin.people.segmentForm.matchAny" defaultMessage="ANY" />
+            </SelectItem>
           </SelectContent>
         </Select>
-        <span>of these conditions:</span>
+        <span>
+          <FormattedMessage
+            id="admin.people.segmentForm.ofTheseConditions"
+            defaultMessage="of these conditions:"
+          />
+        </span>
       </div>
 
       {/* Conditions */}
@@ -433,8 +516,11 @@ function RuleBuilder({
       </div>
 
       <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={handleAdd}>
-        <PlusIcon className="h-3.5 w-3.5 mr-1" />
-        Add condition
+        <PlusIcon className="h-3.5 w-3.5 me-1" />
+        <FormattedMessage
+          id="admin.people.segmentForm.addCondition"
+          defaultMessage="Add condition"
+        />
       </Button>
     </div>
   )
@@ -469,6 +555,7 @@ export function SegmentFormDialog({
   customAttributes,
   companyAttributes,
 }: SegmentFormDialogProps) {
+  const intl = useIntl()
   const isEditing = !!initialValues?.id
 
   const [name, setName] = useState(initialValues?.name ?? '')
@@ -509,7 +596,17 @@ export function SegmentFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{isEditing ? 'Edit segment' : 'Create segment'}</DialogTitle>
+          <DialogTitle>
+            {isEditing
+              ? intl.formatMessage({
+                  id: 'admin.people.segmentForm.editTitle',
+                  defaultMessage: 'Edit segment',
+                })
+              : intl.formatMessage({
+                  id: 'admin.people.segmentForm.createTitle',
+                  defaultMessage: 'Create segment',
+                })}
+          </DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-5">
@@ -522,17 +619,33 @@ export function SegmentFormDialog({
                   type="button"
                   onClick={() => setType(t)}
                   className={cn(
-                    'flex-1 px-4 py-3 rounded-lg border-2 text-left transition-colors',
+                    'flex-1 px-4 py-3 rounded-lg border-2 text-start transition-colors',
                     type === t
                       ? 'border-primary bg-primary/5'
                       : 'border-border hover:border-border/80'
                   )}
                 >
-                  <div className="font-medium text-sm capitalize">{t}</div>
+                  <div className="font-medium text-sm">
+                    {t === 'manual'
+                      ? intl.formatMessage({
+                          id: 'admin.people.segmentForm.manual',
+                          defaultMessage: 'Manual',
+                        })
+                      : intl.formatMessage({
+                          id: 'admin.people.segmentForm.dynamic',
+                          defaultMessage: 'Dynamic',
+                        })}
+                  </div>
                   <div className="text-xs text-muted-foreground mt-0.5">
                     {t === 'manual'
-                      ? 'Manually assign users to this segment'
-                      : 'Auto-populate based on rules'}
+                      ? intl.formatMessage({
+                          id: 'admin.people.segmentForm.manualHint',
+                          defaultMessage: 'Manually assign users to this segment',
+                        })
+                      : intl.formatMessage({
+                          id: 'admin.people.segmentForm.dynamicHint',
+                          defaultMessage: 'Auto-populate based on rules',
+                        })}
                   </div>
                 </button>
               ))}
@@ -541,12 +654,17 @@ export function SegmentFormDialog({
 
           {/* Name */}
           <div className="space-y-1.5">
-            <Label htmlFor="seg-name">Name</Label>
+            <Label htmlFor="seg-name">
+              <FormattedMessage id="admin.people.segmentForm.name" defaultMessage="Name" />
+            </Label>
             <Input
               id="seg-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Enterprise customers"
+              placeholder={intl.formatMessage({
+                id: 'admin.people.segmentForm.namePlaceholder',
+                defaultMessage: 'Enterprise customers',
+              })}
               required
             />
           </div>
@@ -554,27 +672,44 @@ export function SegmentFormDialog({
           {/* Description */}
           <div className="space-y-1.5">
             <Label htmlFor="seg-desc">
-              Description <span className="text-muted-foreground font-normal">(optional)</span>
+              <FormattedMessage
+                id="admin.people.segmentForm.description"
+                defaultMessage="Description <muted>(optional)</muted>"
+                values={{
+                  muted: (chunks) => (
+                    <span className="text-muted-foreground font-normal">{chunks}</span>
+                  ),
+                }}
+              />
             </Label>
             <Input
               id="seg-desc"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="High-activity users with 10+ posts"
+              placeholder={intl.formatMessage({
+                id: 'admin.people.segmentForm.descriptionPlaceholder',
+                defaultMessage: 'High-activity users with 10+ posts',
+              })}
             />
           </div>
 
           {/* Rules (dynamic only) */}
           {type === 'dynamic' && (
             <div className="space-y-2 border border-border/50 rounded-lg p-4 bg-muted/20">
-              <Label className="text-sm font-medium">Rules</Label>
+              <Label className="text-sm font-medium">
+                <FormattedMessage id="admin.people.segmentForm.rules" defaultMessage="Rules" />
+              </Label>
               <p className="text-xs text-muted-foreground">
-                Define conditions to automatically match users. Membership is refreshed when you
-                trigger evaluation.
+                <FormattedMessage
+                  id="admin.people.segmentForm.rulesHint"
+                  defaultMessage="Define conditions to automatically match users. Membership is refreshed when you trigger evaluation."
+                />
               </p>
               <p className="text-xs text-muted-foreground">
-                Heads up: segments only include users in your audience. Your team and admins won't
-                show up here, even if they match the rules.
+                <FormattedMessage
+                  id="admin.people.segmentForm.audienceHint"
+                  defaultMessage="Heads up: segments only include users in your audience. Your team and admins won't show up here, even if they match the rules."
+                />
               </p>
               <RuleBuilder
                 match={ruleMatch}
@@ -594,10 +729,23 @@ export function SegmentFormDialog({
               onClick={() => onOpenChange(false)}
               disabled={isPending}
             >
-              Cancel
+              <FormattedMessage id="admin.people.segmentForm.cancel" defaultMessage="Cancel" />
             </Button>
             <Button type="submit" disabled={!canSubmit || isPending}>
-              {isPending ? 'Saving…' : isEditing ? 'Save changes' : 'Create segment'}
+              {isPending
+                ? intl.formatMessage({
+                    id: 'admin.people.segmentForm.saving',
+                    defaultMessage: 'Saving…',
+                  })
+                : isEditing
+                  ? intl.formatMessage({
+                      id: 'admin.people.segmentForm.saveChanges',
+                      defaultMessage: 'Save changes',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.people.segmentForm.createTitle',
+                      defaultMessage: 'Create segment',
+                    })}
             </Button>
           </DialogFooter>
         </form>

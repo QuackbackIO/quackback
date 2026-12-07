@@ -19,7 +19,7 @@ import { slugify } from '@/lib/shared/utils/slugify'
 import { uniqueHelpCenterSlug } from './help-center.slug'
 import { deleteRedirectRulesForTarget } from './help-center-redirect-rules.service'
 import { cancelPendingAutoTranslations, queueUpkeep } from './help-center-translate-jobs'
-import { nextTextRevision, touchesTranslatedText } from './help-center-translation-versions.service'
+import { nextTextRevision, touchesTranslatedText } from '@/lib/server/translation/text-revision'
 import type {
   HelpCenterArticleWithCategory,
   CreateArticleInput,
@@ -385,7 +385,7 @@ export async function updateArticle(
 
     const [row] = await tx
       .update(helpCenterArticles)
-      .set({ ...updateData, textRevision: nextTextRevision(updateData) })
+      .set({ ...updateData, textRevision: nextTextRevision(helpCenterArticles, updateData) })
       .where(and(eq(helpCenterArticles.id, id), isNull(helpCenterArticles.deletedAt)))
       .returning()
 

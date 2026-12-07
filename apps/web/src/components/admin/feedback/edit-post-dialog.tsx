@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { ModalFooter } from '@/components/shared/modal-footer'
@@ -42,6 +43,7 @@ export function EditPostDialog({
   open,
   onOpenChange,
 }: EditPostDialogProps) {
+  const intl = useIntl()
   const [error, setError] = useState('')
 
   const richMediaEnabled = true
@@ -148,7 +150,15 @@ export function EditPostDialog({
 
       onOpenChange(false)
     } catch (err) {
-      setError(errorText(err, 'Failed to update post'))
+      setError(
+        errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.feedback.editPost.updateFailed',
+            defaultMessage: 'Failed to update post',
+          })
+        )
+      )
     }
   })
 
@@ -167,7 +177,9 @@ export function EditPostDialog({
         className="w-[95vw] max-w-3xl p-0 gap-0 overflow-hidden"
         onKeyDown={handleKeyDown}
       >
-        <DialogTitle className="sr-only">Edit post</DialogTitle>
+        <DialogTitle className="sr-only">
+          <FormattedMessage id="admin.feedback.editPost.editPost" defaultMessage="Edit post" />
+        </DialogTitle>
 
         <Form {...form}>
           <form onSubmit={handleSubmit}>
@@ -185,7 +197,17 @@ export function EditPostDialog({
 
             <ModalFooter
               onCancel={() => onOpenChange(false)}
-              submitLabel={form.formState.isSubmitting ? 'Saving…' : 'Save changes'}
+              submitLabel={
+                form.formState.isSubmitting
+                  ? intl.formatMessage({
+                      id: 'admin.feedback.editPost.saving',
+                      defaultMessage: 'Saving…',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.feedback.editPost.saveChanges',
+                      defaultMessage: 'Save changes',
+                    })
+              }
               isPending={form.formState.isSubmitting}
             />
           </form>

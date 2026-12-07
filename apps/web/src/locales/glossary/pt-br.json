@@ -1,0 +1,94 @@
+[
+  {
+    "en": "posts",
+    "pt-br": "Posts",
+    "note": "Feedback posts (the Posts tab)."
+  },
+  {
+    "en": "board",
+    "pt-br": "Quadro",
+    "note": "Feedback board."
+  },
+  {
+    "en": "roadmap",
+    "pt-br": "Roadmap"
+  },
+  {
+    "en": "changelog",
+    "pt-br": "Changelog",
+    "note": "Product updates page and its entries."
+  },
+  {
+    "en": "feedback",
+    "pt-br": "Feedback"
+  },
+  {
+    "en": "vote (action)",
+    "pt-br": "Votar",
+    "note": "Upvoting a post."
+  },
+  {
+    "en": "votes",
+    "pt-br": "Votos"
+  },
+  {
+    "en": "comments",
+    "pt-br": "Comentários"
+  },
+  {
+    "en": "help center",
+    "pt-br": "Central de Ajuda",
+    "note": "The public help center."
+  },
+  {
+    "en": "article",
+    "pt-br": "Artigo",
+    "note": "Help center article."
+  },
+  {
+    "en": "conversation",
+    "pt-br": "Conversa",
+    "note": "Support conversation in the inbox."
+  },
+  {
+    "en": "ticket",
+    "pt-br": "Ticket",
+    "note": "Support ticket."
+  },
+  {
+    "en": "workspace",
+    "pt-br": "Espaço"
+  },
+  {
+    "en": "teammate",
+    "pt-br": "Colega de equipe",
+    "note": "A member of the support team."
+  },
+  {
+    "en": "portal",
+    "pt-br": "Portal",
+    "note": "The customer-facing feedback site."
+  },
+  {
+    "en": "status",
+    "pt-br": "Status",
+    "note": "A post status."
+  },
+  {
+    "en": "subscribe",
+    "pt-br": "Assinar"
+  },
+  {
+    "en": "merge",
+    "pt-br": "Mesclar",
+    "note": "Merge duplicate posts."
+  },
+  {
+    "en": "settings",
+    "pt-br": "Configurações"
+  },
+  {
+    "en": "customer",
+    "pt-br": "Cliente"
+  }
+]
