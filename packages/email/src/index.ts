@@ -2053,6 +2053,38 @@ const TICKET_MESSAGES = defineEmailMessages({
     defaultMessage: 'The conversation with {title} has passed its {clock} target.',
   },
   breachFact: { id: 'email.ticket.breachFact', defaultMessage: '{Clock} was due {due}' },
+  watcherReason: {
+    id: 'email.ticket.watcherReason',
+    defaultMessage: "You're receiving this because you're watching ticket {ticket}.",
+  },
+  watchedReplyHeading: {
+    id: 'email.ticket.watchedReplyHeading',
+    defaultMessage: "New reply on a ticket you're watching",
+  },
+  watchedResolvedSubject: {
+    id: 'email.ticket.watchedResolvedSubject',
+    defaultMessage: 'Ticket {ticket} was resolved',
+  },
+  watchedResolvedHeading: {
+    id: 'email.ticket.watchedResolvedHeading',
+    defaultMessage: "A ticket you're watching was resolved",
+  },
+  watchedResolvedIntro: {
+    id: 'email.ticket.watchedResolvedIntro',
+    defaultMessage: '{ticket} "{title}" was marked resolved.',
+  },
+  watchedClosedSubject: {
+    id: 'email.ticket.watchedClosedSubject',
+    defaultMessage: 'Ticket {ticket} was closed',
+  },
+  watchedClosedHeading: {
+    id: 'email.ticket.watchedClosedHeading',
+    defaultMessage: "A ticket you're watching was closed",
+  },
+  watchedClosedIntro: {
+    id: 'email.ticket.watchedClosedIntro',
+    defaultMessage: '{ticket} "{title}" was closed.',
+  },
 })
 
 /**
@@ -2069,6 +2101,36 @@ function ticketEventCopy(p: SendTicketEventEmailParams): TicketEmailCopy {
   const viewTicket = t(M.viewTicket)
   const clock = p.clockLabel ?? t(M.clockResponse)
   const sla = { ...words, clock, Clock: capitalize(clock) }
+  // A reply or a close also goes to the teammates who watch the ticket. They
+  // did not open it, so they get their own words and the inbox.
+  // A purpose this version does not know (a job queued by a newer one) keeps the
+  // customer words it always had.
+  if (isEmailPurposeId(p.purpose) && getEmailPurpose(p.purpose).audience === 'team') {
+    const watcher = { ctaLabel: t(M.openInbox), reason: t(M.watcherReason, words) }
+    if (p.kind === 'reply') {
+      return {
+        subject: t(M.replySubject, words),
+        heading: t(M.watchedReplyHeading),
+        intro: t(M.replyIntro, { ...words, name: p.authorName ?? t(M.theTeam) }),
+        ...watcher,
+      }
+    }
+    if (p.kind === 'status_resolved') {
+      return p.closedGeneric
+        ? {
+            subject: t(M.watchedClosedSubject, words),
+            heading: t(M.watchedClosedHeading),
+            intro: t(M.watchedClosedIntro, words),
+            ...watcher,
+          }
+        : {
+            subject: t(M.watchedResolvedSubject, words),
+            heading: t(M.watchedResolvedHeading),
+            intro: t(M.watchedResolvedIntro, words),
+            ...watcher,
+          }
+    }
+  }
   switch (p.kind) {
     case 'created':
       return {
