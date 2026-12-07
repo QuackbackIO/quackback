@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
@@ -33,16 +34,26 @@ export function SsoOffOnPlanNotice() {
     enabled: billingEnabled,
   })
   const planName = billingEnabled ? (context?.currentPlanName ?? null) : null
-  const paused = planName
-    ? `Single sign-on is paused on the ${planName} plan.`
-    : 'Single sign-on is paused.'
-  const comesBack = billingEnabled ? ' It comes back when you upgrade.' : ''
+  const intl = useIntl()
+  const pausedText = intl.formatMessage(
+    {
+      id: 'admin.settings.workspace.ssoUpgradeNotice.paused',
+      defaultMessage:
+        '{named, select, yes {Single sign-on is paused on the {plan} plan.} other {Single sign-on is paused.}} Your team signs in with email links.{billing, select, yes { It comes back when you upgrade.} other {}}',
+    },
+    { named: planName ? 'yes' : 'no', plan: planName ?? '', billing: billingEnabled ? 'yes' : 'no' }
+  )
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border/50 bg-muted/10 p-5">
       <div className="min-w-0 space-y-1 text-sm text-muted-foreground">
-        <p>{`${paused} Your team signs in with email links.${comesBack}`}</p>
+        <p>{pausedText}</p>
         {billingEnabled && !canManageBilling ? (
-          <p>Ask someone who manages billing to upgrade.</p>
+          <p>
+            <FormattedMessage
+              id="admin.settings.workspace.ssoUpgradeNotice.askSomeoneWhoManages"
+              defaultMessage="Ask someone who manages billing to upgrade."
+            />
+          </p>
         ) : null}
       </div>
       {billingEnabled && canManageBilling ? (
@@ -51,7 +62,10 @@ export function SsoOffOnPlanNotice() {
             to="/admin/settings/billing"
             search={{ checkout: undefined, billing_error: undefined }}
           >
-            Upgrade
+            <FormattedMessage
+              id="admin.settings.workspace.ssoUpgradeNotice.upgrade"
+              defaultMessage="Upgrade"
+            />
           </Link>
         </Button>
       ) : null}

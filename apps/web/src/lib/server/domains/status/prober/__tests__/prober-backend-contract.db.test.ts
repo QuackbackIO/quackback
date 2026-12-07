@@ -170,11 +170,15 @@ function contract(name: string, make: MakeBackend) {
     it("loads this source's monitors with their secrets after stamping the fence", async () => {
       await db.db!.insert(statusMonitorSources).values({ id: OTHER, kind: 'probe' })
       const mine = await addMonitor({
-        checkSecretsEnc: encodeCheckSecrets({ headers: [{ name: 'Authorization', value: 'k1' }] }),
+        checkSecretsEnc: encodeCheckSecrets({
+          headers: [{ name: 'Authorization', value: 'mine-secret-1' }],
+        }),
       })
       const theirs = await addMonitor({
         checkSources: [OTHER],
-        checkSecretsEnc: encodeCheckSecrets({ headers: [{ name: 'Authorization', value: 'k2' }] }),
+        checkSecretsEnc: encodeCheckSecrets({
+          headers: [{ name: 'Authorization', value: 'theirs-secret-2' }],
+        }),
       })
       const backend = make('owner-a')
       const { shardCount, grants } = await backend.lease.claim()
@@ -182,12 +186,12 @@ function contract(name: string, make: MakeBackend) {
       expect(loaded).toMatchObject({ workspaceKey: WS, shard: 0, epoch: 1, status: 'ok' })
       expect(loaded.monitors.map((m) => m.componentId)).toEqual([mine])
       expect(JSON.stringify(loaded.monitors)).not.toContain(theirs)
-      expect(JSON.stringify(loaded.monitors)).not.toContain('k2')
+      expect(JSON.stringify(loaded.monitors)).not.toContain('theirs-secret-2')
       expect(loaded.monitors[0].probe).toMatchObject({
         type: 'http',
         request: {
           url: 'https://example.com/health',
-          headers: [{ name: 'Authorization', value: 'k1', secret: true }],
+          headers: [{ name: 'Authorization', value: 'mine-secret-1', secret: true }],
         },
       })
       expect(await fence()).toBe(1)

@@ -8,6 +8,12 @@ const mockPrincipalFindFirst = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: vi.fn(() => (opts: unknown) => ({ options: opts })),
 }))
+vi.mock('@/lib/server/domains/changelog/changelog-translation-api', () => ({
+  parseChangelogLocale: (raw: string) => raw.toLowerCase(),
+  changelogEntriesInLanguage: async () => new Map(),
+  changelogTranslationSummariesFor: async () => new Map(),
+  listChangelogTranslationSummaries: async () => [],
+}))
 vi.mock('@/lib/server/domains/api/auth', () => ({
   withApiKeyAuth: (...args: unknown[]) => mockWithApiKeyAuth(...args),
 }))

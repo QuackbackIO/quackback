@@ -92,6 +92,7 @@ export type {
   ChangelogId,
   ChangelogCategoryId,
   ChangelogSubscriptionId,
+  ChangelogTranslationId,
   StatusComponentId,
   StatusComponentGroupId,
   StatusIncidentId,
@@ -168,6 +169,8 @@ export type {
   WorkflowRunId,
   WorkflowRunEventId,
   WorkflowVersionId,
+  WorkflowBlockTranslationId,
+  PostTranslationId,
   // Feedback aggregation entities
   FeedbackSourceId,
   RawFeedbackItemId,

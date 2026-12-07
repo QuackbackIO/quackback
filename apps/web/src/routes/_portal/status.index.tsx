@@ -238,7 +238,12 @@ function StatusPage() {
                           incident.scheduledEndAt,
                           intl.locale
                         )}
-                        {latestUpdate ? ` · ${latestUpdate.body}` : ''}
+                        {latestUpdate && (
+                          <>
+                            {' · '}
+                            <span>{latestUpdate.body}</span>
+                          </>
+                        )}
                       </p>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         {incident.affectedComponents.map((component) => (

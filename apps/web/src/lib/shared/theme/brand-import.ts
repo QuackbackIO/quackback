@@ -265,7 +265,14 @@ export interface SiteNotRead {
  */
 export type ImportBrandResult =
   | { ok: true; brand: BrandImport }
-  | { ok: false; code: ImportBrandRefusalCode; message: string; notRead?: SiteNotRead }
+  | {
+      ok: false
+      code: ImportBrandRefusalCode
+      message: string
+      notRead?: SiteNotRead
+      /** For RATE_LIMITED: when to try again. */
+      retryIn?: 'minute' | 'day'
+    }
 
 /** The corner radius choices, in rem. */
 export const CORNER_STOPS = [0, 0.25, 0.5, 1] as const

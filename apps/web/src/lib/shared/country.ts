@@ -3,12 +3,24 @@
  * renders a raw country code (analytics breakdowns, the people directory).
  */
 
-const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
+const regionNames = new Map<string, Intl.DisplayNames>()
 
-/** Full English country name for an ISO-3166-1 alpha-2 code, falling back to the code itself. */
-export function countryName(code: string): string {
+function namesIn(locale: string): Intl.DisplayNames {
+  let names = regionNames.get(locale)
+  if (!names) {
+    names = new Intl.DisplayNames([locale, 'en'], { type: 'region' })
+    regionNames.set(locale, names)
+  }
+  return names
+}
+
+/**
+ * Full country name for an ISO-3166-1 alpha-2 code in `locale` (English by
+ * default), falling back to the code itself.
+ */
+export function countryName(code: string, locale = 'en'): string {
   try {
-    return regionNames.of(code.toUpperCase()) ?? code
+    return namesIn(locale).of(code.toUpperCase()) ?? code
   } catch {
     return code
   }

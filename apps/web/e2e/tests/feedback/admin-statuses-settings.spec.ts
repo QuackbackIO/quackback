@@ -327,7 +327,7 @@ test(
     await rowMenu(admin, used.name, 'Delete')
     await confirm.getByRole('button', { name: 'Delete status' }).click()
     await expect(
-      admin.getByText('Cannot delete status. 1 post(s) are using this status. Reassign them first.')
+      admin.getByText('Cannot delete status. 1 post is using this status. Reassign it first.')
     ).toBeVisible()
     const inUse = await callServerFn(api, 'deleteStatusFn', { id: used.id })
     expect(inUse.code).toBe('CANNOT_DELETE_IN_USE')

@@ -130,7 +130,7 @@ export function DomainAccessPicker({
                 : group.description}
             </p>
           </div>
-          <div className="flex gap-1.5 shrink-0 ml-4">
+          <div className="flex gap-1.5 shrink-0 ms-4">
             {group.kind === 'read_write' && (
               <>
                 <AccessChip
@@ -242,7 +242,7 @@ function PickerRows({
               </p>
               <p className="text-xs text-muted-foreground">{words.description(group.domain)}</p>
             </div>
-            <div className="flex gap-1.5 shrink-0 ml-4">
+            <div className="flex gap-1.5 shrink-0 ms-4">
               {chips[group.kind].map(({ chip, label: chipLabel }) => (
                 <AccessChip
                   key={chip}

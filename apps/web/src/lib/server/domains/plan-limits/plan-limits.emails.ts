@@ -29,14 +29,13 @@ import { PLAN_CATALOGUE } from '@/lib/server/domains/settings/cloud/cloud.types'
 import {
   parsePlanLimitsState,
   planLimitsDeadlineDay,
+  PLAN_LIMITS_REMINDER_LEAD_MS,
   type PlanLimitsState,
   type PlanLimitsView,
 } from './plan-limits.rules'
 import type { PlanLimitsEmailKind, PlanLimitsEmailState } from './plan-limits.email-state'
 
 const log = logger.child({ component: 'plan-limits-emails' })
-
-const REMINDER_LEAD_MS = 2 * 24 * 60 * 60 * 1000
 
 /**
  * A date as it reads inline ("Nov 23") and in a heading ("Mon, Nov 23") in the
@@ -66,7 +65,7 @@ export function dueEmailKind(view: PlanLimitsView, now: Date): PlanLimitsEmailKi
   if (!view.enabled || !view.since || !view.graceEndsAt) return null
   if (view.phase === 'enforced') return 'enforced'
   if (view.phase !== 'grace') return null
-  const remindAt = Date.parse(view.graceEndsAt) - REMINDER_LEAD_MS
+  const remindAt = Date.parse(view.graceEndsAt) - PLAN_LIMITS_REMINDER_LEAD_MS
   return now.getTime() >= remindAt ? 'reminder' : 'start'
 }
 

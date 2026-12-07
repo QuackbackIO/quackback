@@ -10,6 +10,7 @@
  * identical value is not a change, so it does not restamp `detailsChangedAt`
  * or invalidate a good connection test.
  */
+import { useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useServerFn } from '@tanstack/react-start'
@@ -33,12 +34,16 @@ export function useProviderSave(provider: IdentityProvider) {
   const upsert = useServerFn(upsertIdentityProviderFn)
   const saveMappingFn = useServerFn(saveIdentityProviderClaimMappingFn)
   const [saving, setSaving] = useState(false)
+  const intl = useIntl()
 
   /** Returns true when the write landed, so a card can clear its drafts.
    *  A null message saves quietly, for the first of two writes behind one Save. */
   const save = async (
     patch: ProviderPatch,
-    successMessage: string | null = 'Saved.',
+    successMessage: string | null = intl.formatMessage({
+      id: 'admin.settings.workspace.useProviderSave.saved',
+      defaultMessage: 'Saved.',
+    }),
     /** Shows a refusal where it belongs. Returns true when it did, so no toast follows. */
     onError?: (err: unknown) => boolean
   ): Promise<boolean> => {
@@ -58,7 +63,13 @@ export function useProviderSave(provider: IdentityProvider) {
       return true
     } catch (err) {
       if (onError?.(err)) return false
-      toastError(err, 'Could not save the identity provider.')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.settings.workspace.useProviderSave.saveFailed',
+          defaultMessage: 'Could not save the identity provider.',
+        })
+      )
       return false
     } finally {
       setSaving(false)
@@ -74,7 +85,10 @@ export function useProviderSave(provider: IdentityProvider) {
       acknowledgeIdentifierChange?: boolean
       acknowledgeAdminRules?: boolean
     },
-    successMessage: string | null = 'Claim mapping saved.',
+    successMessage: string | null = intl.formatMessage({
+      id: 'admin.settings.workspace.useProviderSave.claimMappingSaved',
+      defaultMessage: 'Claim mapping saved.',
+    }),
     /** Shows a refusal where it belongs. Returns true when it did, so no toast follows. */
     onError?: (err: unknown) => boolean
   ): Promise<IdentityProvider | false> => {
@@ -97,7 +111,13 @@ export function useProviderSave(provider: IdentityProvider) {
       return saved ?? (provider as IdentityProvider)
     } catch (err) {
       if (onError?.(err)) return false
-      toastError(err, 'Could not save the identity provider.')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.settings.workspace.useProviderSave.saveFailed',
+          defaultMessage: 'Could not save the identity provider.',
+        })
+      )
       return false
     } finally {
       setSaving(false)

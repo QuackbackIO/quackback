@@ -52,6 +52,9 @@ import {
 } from './helpers'
 import { getSectionOrigins } from '@/lib/server/domains/settings/section-links'
 import { sectionUrl } from '@/lib/shared/section-links'
+import { logger } from '@/lib/server/logger'
+
+const log = logger.child({ component: 'mcp-search' })
 
 // ============================================================================
 // Schemas
@@ -151,7 +154,7 @@ const getDetailsSchema = {
     .string()
     .optional()
     .describe(
-      `Articles only: read the article in this language. The answer's locale says which language the text is in, and fallback is true when the article has no version in it and its own text was returned. ${LOCALE_DESCRIBE}`
+      `Articles and changelog entries: read it in this language. For an article the answer's locale says which language the text is in, and fallback is true when it has no version in it and its own text was returned; a changelog entry answers with language and fellBack the same way (published versions only) and lists its translations. ${LOCALE_DESCRIBE}`
     ),
 }
 
@@ -286,7 +289,7 @@ Examples:
           // scheduled rows. Team-only matches the search gate.
           const roleDenied = requireTeamRole(auth)
           if (roleDenied) return roleDenied
-          return getChangelogDetails(args.id as ChangelogId)
+          return getChangelogDetails(args.id as ChangelogId, args.locale)
         }
         case 'article':
         case 'kb_article': {
@@ -599,13 +602,33 @@ async function getPostDetails(postId: PostId): Promise<CallToolResult> {
   return withAuthorFacts(result, authors)
 }
 
-async function getChangelogDetails(changelogId: ChangelogId): Promise<CallToolResult> {
+async function getChangelogDetails(
+  changelogId: ChangelogId,
+  locale?: string
+): Promise<CallToolResult> {
   const entry = await getChangelogById(changelogId)
+  const { changelogLanguageFields } = await import('./changelog-translations')
+  // Without a language asked for, the entry's own text is the answer and its
+  // versions are extra: a failed read of them leaves them out.
+  const languages = await changelogLanguageFields(entry, locale).catch((err: unknown) => {
+    if (locale) throw err
+    log.warn({ err, changelog_id: changelogId }, 'changelog versions unreadable for get_details')
+    return {
+      title: entry.title,
+      content: null,
+      language: entry.locale,
+      fellBack: false,
+      translations: [],
+    }
+  })
 
   const result = jsonResult({
     id: entry.id,
-    title: entry.title,
-    content: contentJsonToMarkdown(entry.contentJson, entry.content),
+    title: languages.title,
+    content: languages.content ?? contentJsonToMarkdown(entry.contentJson, entry.content),
+    language: languages.language,
+    fellBack: languages.fellBack,
+    translations: languages.translations,
     status: entry.status,
     authorName: entry.author?.name ?? null,
     linkedPosts: entry.linkedPosts.map((p) => ({

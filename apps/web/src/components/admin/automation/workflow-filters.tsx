@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { BoltIcon, TagIcon } from '@heroicons/react/24/outline'
 import { FilterAddButton, FilterChip } from '@/components/shared/filter-chip'
@@ -34,6 +35,7 @@ export function WorkflowFilters({
   onType,
 }: WorkflowFiltersProps) {
   const [open, setOpen] = useState(false)
+  const intl = useIntl()
   const statusLabel = statuses.find((option) => option.id === status)?.label
   const typeLabel = types.find((option) => option.id === type)?.label
 
@@ -42,7 +44,10 @@ export function WorkflowFilters({
       {status !== null && statusLabel && (
         <FilterChip
           icon={TagIcon}
-          label="Status"
+          label={intl.formatMessage({
+            id: 'admin.automation.workflowFilters.status',
+            defaultMessage: 'Status',
+          })}
           value={statusLabel}
           valueId={status}
           options={[...statuses]}
@@ -53,7 +58,10 @@ export function WorkflowFilters({
       {type !== null && typeLabel && (
         <FilterChip
           icon={BoltIcon}
-          label="Type"
+          label={intl.formatMessage({
+            id: 'admin.automation.workflowFilters.type',
+            defaultMessage: 'Type',
+          })}
           value={typeLabel}
           valueId={type}
           options={[...types]}
@@ -71,7 +79,10 @@ export function WorkflowFilters({
               {status === null && (
                 <>
                   <p className="px-2.5 pt-1 pb-0.5 text-xs font-medium text-muted-foreground">
-                    Status
+                    <FormattedMessage
+                      id="admin.automation.workflowFilters.status"
+                      defaultMessage="Status"
+                    />
                   </p>
                   {statuses.map((option) => (
                     <button
@@ -96,7 +107,10 @@ export function WorkflowFilters({
                       status === null && 'mt-1 border-t border-border/50 pt-2'
                     )}
                   >
-                    Type
+                    <FormattedMessage
+                      id="admin.automation.workflowFilters.type"
+                      defaultMessage="Type"
+                    />
                   </p>
                   {types.map((option) => (
                     <button

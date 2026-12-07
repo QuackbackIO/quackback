@@ -36,7 +36,8 @@ import {
   syncInProgress,
   websitesWithActiveSync,
 } from './website-sync-jobs'
-import { WebsiteReadError, canonicalPageUrl, readPage } from './web-page-fetch'
+import { WebsiteReadError, canonicalPageUrl, readPage, seedQueryParams } from './web-page-fetch'
+import { hostAndPath, hostOf, webPageAlreadyAdded, websiteLabel } from './web-page-holder'
 
 export { extractPage, extractPageBlocks, extractLinks, matchesPathFilters } from './web-page-fetch'
 
@@ -117,22 +118,26 @@ export interface AddWebSourceInput {
  * A crawl can take minutes, longer than a request may. An address another
  * website already holds stays with it, and a website that would hold no
  * page of its own is not kept (a crawl's run removes it if it finds none).
- * Returns the seed's page.
+ * A single page another website already holds is refused with
+ * `WebPageAlreadyAddedError`, naming that website. Returns the seed's page.
  */
 export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<AssistantWebSource> {
   let requested: string
+  let requestedParams: string[]
   try {
-    // The seed is one page like any link to it: no query, fragment or trailing slash.
-    requested = canonicalPageUrl(input.url)
+    // The seed is one page like any link to it: its own page-selecting query
+    // is kept; its fragment and trailing slash are not.
+    requestedParams = seedQueryParams(input.url)
+    requested = canonicalPageUrl(input.url, requestedParams)
   } catch {
     throw new ValidationError('VALIDATION_ERROR', 'URL is not valid')
   }
-  const read = await readPage(requested, { redirects: 'any' })
+  const read = await readPage(requested, { redirects: 'any', keepParams: requestedParams })
   if (!read.ok) {
     log.info({ url: requested, reason: read.reason, err: read.error }, 'website not added')
     throw new WebsiteReadError(read.reason, read.error)
   }
-  const seedUrl = canonicalPageUrl(read.page.fetchedUrl)
+  const seedUrl = canonicalPageUrl(read.page.fetchedUrl, seedQueryParams(read.page.fetchedUrl))
   const seed = { ...read.page, url: seedUrl }
 
   const requestedAt = new Date()
@@ -171,7 +176,11 @@ export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<Ass
   if (result && !result.superseded) {
     if (input.crawl) await db.transaction((tx) => claimWebsiteSync(tx, site.id))
     else if (added > 0) await finishWebsiteSync(site.id, requestedAt, true)
-    else await drop()
+    else {
+      // The insert found the page already held: it stays with its holder.
+      await drop()
+      throw await webPageAlreadyAdded(seedUrl)
+    }
   }
 
   const [seedPage] = await db
@@ -286,23 +295,6 @@ export interface WebsiteListItem {
   createdAt: Date
 }
 
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host
-  } catch {
-    return url
-  }
-}
-
-function hostAndPath(url: string): string {
-  try {
-    const parsed = new URL(url)
-    return `${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`
-  } catch {
-    return url
-  }
-}
-
 /** All websites, newest first, with their page counts and failed pages. */
 export async function listWebsites(): Promise<WebsiteListItem[]> {
   const w = assistantWebsites
@@ -350,8 +342,7 @@ export async function listWebsites(): Promise<WebsiteListItem[]> {
     return {
       id: site.id,
       key: site.id,
-      label:
-        site.backfillKey && site.mode === 'site' ? hostOf(site.seedUrl) : hostAndPath(site.seedUrl),
+      label: websiteLabel(site),
       mode: site.mode,
       pageCount,
       pageLimit:

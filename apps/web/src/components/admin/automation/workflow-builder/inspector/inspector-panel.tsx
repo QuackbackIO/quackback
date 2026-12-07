@@ -6,6 +6,7 @@
  * step configuration lives now.
  */
 import type { ComponentType } from 'react'
+import { useIntl, type MessageDescriptor } from 'react-intl'
 import { BoltIcon, ClockIcon, FunnelIcon, PlusIcon, ShareIcon } from '@heroicons/react/24/outline'
 import { ACTION_ICONS, BLOCK_ICONS, GATE_TINT, STEP_TINT, STEP_TILE } from '../step-visuals'
 import type { BuilderSelection } from '../types'
@@ -24,9 +25,10 @@ import { ReplyTimeEditor } from './reply-time-editor'
 import { TicketFormEditor } from './ticket-form-editor'
 import { TriggerEditor } from './trigger-editor'
 import { WaitEditor } from './wait-editor'
+import { CARD_MESSAGES } from '../step-content'
 import {
-  ACTION_LABELS,
-  BLOCK_STEP_LABELS,
+  ACTION_MESSAGES,
+  BLOCK_STEP_MESSAGES,
   describeInsertionContext,
   findStepById,
   type ActionType,
@@ -34,6 +36,46 @@ import {
   type WorkflowClassValue,
   type WorkflowTree,
 } from '../../workflow-graph'
+
+/** The inspector's own words. */
+const I = {
+  json: {
+    id: 'admin.automation.builder.inspector.json',
+    defaultMessage: 'Editing as JSON. Switch to Visual to use the inspector panel.',
+  },
+  nothing: { id: 'admin.automation.builder.inspector.nothing', defaultMessage: 'Nothing to edit.' },
+  select: {
+    id: 'admin.automation.builder.inspector.select',
+    defaultMessage: 'Select a step to edit it, or click a “+” to add one.',
+  },
+  addStep: { id: 'admin.automation.builder.inspector.addStep', defaultMessage: 'Add a step' },
+  startsWorkflow: {
+    id: 'admin.automation.builder.inspector.startsWorkflow',
+    defaultMessage: 'Starts the workflow',
+  },
+  missing: {
+    id: 'admin.automation.builder.inspector.missing',
+    defaultMessage: 'This step no longer exists.',
+  },
+  continueOnly: {
+    id: 'admin.automation.builder.inspector.continueOnly',
+    defaultMessage: 'Continue only if this matches',
+  },
+  continueWhen: {
+    id: 'admin.automation.builder.inspector.continueWhen',
+    defaultMessage: 'Continue when',
+  },
+  branch: { id: 'admin.automation.workflows.branch', defaultMessage: 'Branch' },
+  firstMatch: {
+    id: 'admin.automation.builder.inspector.firstMatch',
+    defaultMessage: 'First matching path runs',
+  },
+  disableHint: {
+    id: 'admin.automation.builder.inspector.disableHint',
+    defaultMessage:
+      'Disables the composer for the block immediately adjacent to this step (a reply-buttons or ask-for-rating step). No effect on its own.',
+  },
+} satisfies Record<string, MessageDescriptor>
 
 export function InspectorPanel({
   mode,
@@ -52,7 +94,7 @@ export function InspectorPanel({
   mode: 'visual' | 'json'
   tree: WorkflowTree | null
   selection: BuilderSelection
-  stepIssues: ReadonlyMap<string, string>
+  stepIssues: ReadonlyMap<string, MessageDescriptor>
   triggerType: string
   onChangeTriggerType: (v: string) => void
   triggerSettings: TriggerSettingsDraft
@@ -62,23 +104,19 @@ export function InspectorPanel({
   onInsert: (kind: TreeStep['kind'], actionType?: ActionType) => void
   onUpdateStep: (updater: (step: TreeStep) => TreeStep) => void
 }) {
-  if (mode === 'json') {
-    return (
-      <InspectorEmpty message="Editing as JSON. Switch to Visual to use the inspector panel." />
-    )
-  }
-  if (!tree) return <InspectorEmpty message="Nothing to edit." />
-  if (!selection) {
-    return <InspectorEmpty message='Select a step to edit it, or click a "+" to add one.' />
-  }
+  const intl = useIntl()
+  const t = (message: MessageDescriptor) => intl.formatMessage(message)
+  if (mode === 'json') return <InspectorEmpty message={t(I.json)} />
+  if (!tree) return <InspectorEmpty message={t(I.nothing)} />
+  if (!selection) return <InspectorEmpty message={t(I.select)} />
   if (selection.kind === 'insert') {
     return (
       <div className="flex flex-1 flex-col overflow-y-auto">
         <InspectorHeader
           icon={PlusIcon}
           tint={STEP_TINT}
-          title="Add a step"
-          subtitle={describeInsertionContext(tree, selection.location, selection.index)}
+          title={t(I.addStep)}
+          subtitle={describeInsertionContext(intl, tree, selection.location, selection.index)}
         />
         <StepPalette onInsert={onInsert} workflowClass={workflowClass} triggerType={triggerType} />
       </div>
@@ -91,8 +129,8 @@ export function InspectorPanel({
         <InspectorHeader
           icon={BoltIcon}
           tint="bg-primary/10 text-primary"
-          title="Trigger"
-          subtitle="Starts the workflow"
+          title={t(CARD_MESSAGES.trigger)}
+          subtitle={t(I.startsWorkflow)}
         />
         <div className="p-3">
           <TriggerEditor
@@ -109,9 +147,10 @@ export function InspectorPanel({
   }
 
   const found = findStepById(tree, selection.id)
-  if (!found) return <InspectorEmpty message="This step no longer exists." />
+  if (!found) return <InspectorEmpty message={t(I.missing)} />
   const { step } = found
-  const issue = stepIssues.get(step.id)
+  const issueMessage = stepIssues.get(step.id)
+  const issue = issueMessage ? t(issueMessage) : undefined
 
   if (step.kind === 'condition') {
     return (
@@ -119,12 +158,12 @@ export function InspectorPanel({
         <InspectorHeader
           icon={FunnelIcon}
           tint={GATE_TINT}
-          title="Condition"
-          subtitle="Continue only if this matches"
+          title={t(CARD_MESSAGES.condition)}
+          subtitle={t(I.continueOnly)}
         />
         <div className="p-3">
           <ConditionEditor
-            subject="Continue when"
+            subject={t(I.continueWhen)}
             condition={step.condition}
             onChange={(condition) =>
               onUpdateStep((s) => (s.kind === 'condition' ? { ...s, condition } : s))
@@ -141,8 +180,8 @@ export function InspectorPanel({
         <InspectorHeader
           icon={ShareIcon}
           tint={GATE_TINT}
-          title="Branch"
-          subtitle="First matching path runs"
+          title={t(I.branch)}
+          subtitle={t(I.firstMatch)}
         />
         <div className="p-3">
           <BranchEditor step={step} onChange={(next) => onUpdateStep(() => next)} />
@@ -154,7 +193,12 @@ export function InspectorPanel({
   if (step.kind === 'wait') {
     return (
       <div className="flex flex-1 flex-col overflow-y-auto">
-        <InspectorHeader icon={ClockIcon} tint={STEP_TINT} title="Wait" subtitle="Action" />
+        <InspectorHeader
+          icon={ClockIcon}
+          tint={STEP_TINT}
+          title={t(CARD_MESSAGES.wait)}
+          subtitle={t(CARD_MESSAGES.action)}
+        />
         <div className="p-3">
           <WaitEditor
             seconds={step.seconds}
@@ -171,8 +215,8 @@ export function InspectorPanel({
       <InspectorHeader
         icon={BLOCK_ICONS[step.kind]}
         tint={STEP_TILE}
-        title={BLOCK_STEP_LABELS[step.kind]}
-        subtitle="Message"
+        title={t(BLOCK_STEP_MESSAGES[step.kind])}
+        subtitle={t(CARD_MESSAGES.message)}
       />
     )
     const body = (
@@ -188,10 +232,7 @@ export function InspectorPanel({
         )}
         {step.kind === 'show_reply_time' && <ReplyTimeEditor />}
         {step.kind === 'disable_composer' && (
-          <p className="text-xs text-muted-foreground">
-            Disables the composer for the block immediately adjacent to this step (a reply-buttons
-            or ask-for-rating step). No effect on its own.
-          </p>
+          <p className="text-xs text-muted-foreground">{t(I.disableHint)}</p>
         )}
         {step.kind === 'let_assistant_answer' && (
           <LetAssistantAnswerEditor step={step} onChange={(next) => onUpdateStep(() => next)} />
@@ -223,8 +264,8 @@ export function InspectorPanel({
       <InspectorHeader
         icon={ACTION_ICONS[step.action.type]}
         tint={STEP_TINT}
-        title={ACTION_LABELS[step.action.type]}
-        subtitle="Action"
+        title={t(ACTION_MESSAGES[step.action.type])}
+        subtitle={t(CARD_MESSAGES.action)}
       />
       <div className="space-y-2.5 p-3">
         {issue && (

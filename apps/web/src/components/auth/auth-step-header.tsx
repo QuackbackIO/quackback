@@ -1,5 +1,6 @@
 import { FormattedMessage } from 'react-intl'
 import type { AuthFormStep } from './email-signin-types'
+import { Written } from '@/components/shared/written'
 
 export interface FormContext {
   step: AuthFormStep
@@ -86,7 +87,7 @@ export function headerForStep(
         <FormattedMessage
           id="portal.auth.team.title"
           defaultMessage="Sign in to {workspace} admin"
-          values={{ workspace }}
+          values={{ workspace: <Written>{workspace}</Written> }}
         />
       ) : (
         <FormattedMessage id="portal.auth.team.titleGeneric" defaultMessage="Team sign-in" />
@@ -95,7 +96,7 @@ export function headerForStep(
         <FormattedMessage
           id="portal.auth.team.description"
           defaultMessage="For the {workspace} team. You will go straight back to the page you opened."
-          values={{ workspace }}
+          values={{ workspace: <Written>{workspace}</Written> }}
         />
       ) : (
         <FormattedMessage
@@ -117,7 +118,7 @@ export function headerForStep(
             <FormattedMessage
               id="portal.auth.private.loginTitle"
               defaultMessage="Sign in to access {workspace}"
-              values={{ workspace }}
+              values={{ workspace: <Written>{workspace}</Written> }}
             />
           ) : (
             <FormattedMessage
@@ -129,7 +130,7 @@ export function headerForStep(
           <FormattedMessage
             id="portal.auth.private.signupTitle"
             defaultMessage="Create your {workspace} account"
-            values={{ workspace }}
+            values={{ workspace: <Written>{workspace}</Written> }}
           />
         ) : (
           <FormattedMessage

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -38,7 +39,7 @@ afterEach(() => {
 function renderCard(from: string | null) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
   client.setQueryData(surfaceSenderQuery('feedback').queryKey, { from })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <FeedbackEmailCard />
     </QueryClientProvider>

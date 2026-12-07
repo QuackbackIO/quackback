@@ -8,6 +8,8 @@
  * change what the customer was asked — same "snapshot, not a live join"
  * rationale as WorkflowBlockAttributeOption's own doc comment.
  */
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { BLOCK_EDITOR_MESSAGES as M } from './block-messages'
 import { useId } from 'react'
 import { Switch } from '@/components/ui/switch'
 import { SettingRow } from '@/components/admin/settings/setting-row'
@@ -29,6 +31,8 @@ export function CollectDataEditor({
   onChange: (step: TreeStep) => void
 }) {
   const { attributes } = useWorkflowEntities()
+  const intl = useIntl()
+  const t = (message: MessageDescriptor) => intl.formatMessage(message)
   const requiredId = useId()
   // The type predicate (not just a boolean filter) narrows fieldType to
   // CollectFieldType here, so every reader below (onChange, the JSX) gets it
@@ -41,16 +45,16 @@ export function CollectDataEditor({
   return (
     <div className="space-y-3">
       <BlockBodyField
-        label="Prompt"
+        label={t(M.prompt)}
         body={step.body}
         onChange={(body) => onChange({ ...step, body })}
-        placeholder="What's your order number?"
+        placeholder={t(M.orderNumber)}
       />
 
-      <Field label="Attribute">
+      <Field label={t(M.attribute)}>
         <EntitySelect
           value={step.attributeKey}
-          placeholder="Choose an attribute"
+          placeholder={t(M.chooseAttribute)}
           items={supported.map((d) => ({ id: d.key, name: d.label }))}
           onChange={(attributeKey) => {
             const def = supported.find((d) => d.key === attributeKey)
@@ -66,21 +70,16 @@ export function CollectDataEditor({
           }}
         />
         {step.attributeKey && !isNeedsSetupRef(step.attributeKey) && !selectedDef && (
-          <p className="mt-1 text-[11px] text-warning">
-            This attribute no longer supports collect_data (its field type changed or it was
-            archived). Choose another.
-          </p>
+          <p className="mt-1 text-[11px] text-warning">{t(M.unsupportedAttribute)}</p>
         )}
         {supported.length === 0 && (
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            No text, number, select, or date attributes yet. Add one under Settings → Conversations.
-          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">{t(M.noCollectAttributes)}</p>
         )}
       </Field>
 
       <SettingRow
-        label="Required"
-        description="The customer must answer to continue."
+        label={t(M.required)}
+        description={t(M.requiredHint)}
         htmlFor={requiredId}
         className="py-2"
         control={

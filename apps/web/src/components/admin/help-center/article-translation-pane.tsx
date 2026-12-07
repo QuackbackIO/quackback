@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useCallback, useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useQuery } from '@tanstack/react-query'
@@ -25,7 +26,7 @@ import { HelpCenterFormFields } from './help-center-form-fields'
 import { ArticleTranslationChangesDialog } from './article-translation-changes-dialog'
 import { LanguageDot, languageName } from './article-language-bar'
 import { translationKey, useLanguageActions } from './article-language-actions'
-import { MissingLanguage, PausedNote, SharedRows } from './article-missing-language'
+import { FailedNote, MissingLanguage, PausedNote, SharedRows } from './article-missing-language'
 import { TranslationStrip } from './article-translation-strip'
 import type { ArticleLanguageEntry } from './article-languages'
 
@@ -139,6 +140,7 @@ function TranslationForm({
   initial: { title: string; description: string; content: string; contentJson: JSONContent | null }
   startedFromSource: boolean
 }) {
+  const intl = useIntl()
   const locale = entry.locale as SupportedLocale
   const own = languageName(ownLocale)
   const actions = useLanguageActions(articleId, locale)
@@ -192,7 +194,14 @@ function TranslationForm({
   }, [dirty, form, saveText])
 
   const handleSubmit = form.handleSubmit((data) =>
-    actions.run('save', () => saveText(data), 'Could not save the translation')
+    actions.run(
+      'save',
+      () => saveText(data),
+      intl.formatMessage({
+        id: 'admin.helpCenter.translationPane.saveFailed',
+        defaultMessage: 'Could not save the translation',
+      })
+    )
   )
   const handleKeyDown = useKeyboardSubmit(handleSubmit)
 
@@ -205,7 +214,10 @@ function TranslationForm({
           data: { articleId, locale, status: status === 'published' ? 'draft' : 'published' },
         })
       },
-      'Could not update the translation status'
+      intl.formatMessage({
+        id: 'admin.helpCenter.translationPane.statusFailed',
+        defaultMessage: 'Could not update the translation status',
+      })
     )
 
   const busy = !!actions.busy
@@ -240,6 +252,11 @@ function TranslationForm({
                 <PausedNote />
               </div>
             ) : null}
+            {entry.autoTranslateFailed ? (
+              <div className="px-4 sm:px-6">
+                <FailedNote />
+              </div>
+            ) : null}
             {actions.notice ? (
               <p className="px-4 pt-3 text-xs text-muted-foreground sm:px-6">{actions.notice}</p>
             ) : null}
@@ -248,11 +265,17 @@ function TranslationForm({
               contentJson={contentJson}
               onContentChange={handleContentChange}
               showDescription
+              locale={locale}
               error={actions.error ?? undefined}
             />
           </div>
           <SidebarContainer className="overflow-y-auto">
-            <SidebarRow label="Status">
+            <SidebarRow
+              label={intl.formatMessage({
+                id: 'admin.helpCenter.articleTranslationPane.status',
+                defaultMessage: 'Status',
+              })}
+            >
               {status ? (
                 <button
                   type="button"
@@ -261,12 +284,23 @@ function TranslationForm({
                   className="flex items-center gap-2 text-sm disabled:opacity-60"
                 >
                   <LanguageDot state={status === 'published' ? 'published' : 'draft'} />
-                  {status === 'published' ? 'Published' : 'Draft'}
+                  {status === 'published'
+                    ? intl.formatMessage({
+                        id: 'admin.helpCenter.articleTranslationPane.published',
+                        defaultMessage: 'Published',
+                      })
+                    : intl.formatMessage({
+                        id: 'admin.helpCenter.articleTranslationPane.draft',
+                        defaultMessage: 'Draft',
+                      })}
                 </button>
               ) : (
                 <span className="flex items-center gap-2 text-sm">
                   <LanguageDot state="missing" />
-                  Not saved yet
+                  <FormattedMessage
+                    id="admin.helpCenter.articleTranslationPane.notSavedYet"
+                    defaultMessage="Not saved yet"
+                  />
                 </span>
               )}
             </SidebarRow>
@@ -274,7 +308,12 @@ function TranslationForm({
             {updatedAt ? (
               <>
                 <SidebarDivider />
-                <SidebarRow label="Translated from">
+                <SidebarRow
+                  label={intl.formatMessage({
+                    id: 'admin.helpCenter.articleTranslationPane.translatedFrom',
+                    defaultMessage: 'Translated from',
+                  })}
+                >
                   <span className="text-sm">{own}</span>
                 </SidebarRow>
                 <SidebarDivider />
@@ -288,11 +327,17 @@ function TranslationForm({
                       actions.run(
                         'delete',
                         () => deleteArticleTranslationFn({ data: { articleId, locale } }),
-                        'Could not delete the translation'
+                        intl.formatMessage({
+                          id: 'admin.helpCenter.translationPane.deleteFailed',
+                          defaultMessage: 'Could not delete the translation',
+                        })
                       )
                     }
                   >
-                    Delete translation
+                    <FormattedMessage
+                      id="admin.helpCenter.articleTranslationPane.deleteTranslation"
+                      defaultMessage="Delete translation"
+                    />
                   </Button>
                 </div>
               </>
@@ -301,7 +346,17 @@ function TranslationForm({
         </div>
         <ModalFooter
           onCancel={onClose}
-          submitLabel={actions.busy === 'save' ? 'Saving…' : 'Save changes'}
+          submitLabel={
+            actions.busy === 'save'
+              ? intl.formatMessage({
+                  id: 'admin.helpCenter.translationPane.saving',
+                  defaultMessage: 'Saving…',
+                })
+              : intl.formatMessage({
+                  id: 'admin.helpCenter.translationPane.saveChanges',
+                  defaultMessage: 'Save changes',
+                })
+          }
           isPending={actions.busy === 'save'}
           submitDisabled={!dirty}
         >
@@ -314,7 +369,15 @@ function TranslationForm({
               disabled={busy}
               onClick={togglePublish}
             >
-              {status === 'published' ? 'Unpublish' : 'Publish'}
+              {status === 'published'
+                ? intl.formatMessage({
+                    id: 'admin.helpCenter.articleTranslationPane.unpublish',
+                    defaultMessage: 'Unpublish',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.helpCenter.articleTranslationPane.publish',
+                    defaultMessage: 'Publish',
+                  })}
             </Button>
           ) : null}
         </ModalFooter>

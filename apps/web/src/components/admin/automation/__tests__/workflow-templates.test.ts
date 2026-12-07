@@ -19,6 +19,7 @@ import {
   WORKFLOW_TEMPLATES,
   assertTemplateRefsAreSentinels,
   templateGalleryChips,
+  TEMPLATE_CHIP_MESSAGES,
   templateNeedsInboxAi,
   templateNeedsQuinn,
   workflowTemplatesByCategory,
@@ -249,7 +250,7 @@ describe('conversational and new primitives', () => {
 
   it('route-by-keywords is the renamed no-AI fallback', () => {
     const t = byId('route-by-keywords')
-    expect(t.title).toBe('Route by keywords')
+    expect(t.title.defaultMessage).toBe('Route by keywords')
     expect(t.payload.triggerType).toBe('conversation.created')
   })
 })
@@ -267,7 +268,7 @@ describe('vip-concierge-lane', () => {
     const audience = t().payload.triggerSettings?.audience as
       { field: string; op: string; value?: unknown } | undefined
     expect(audience).toEqual({ field: 'company.attr.plan', op: 'eq', value: 'enterprise' })
-    expect(t().benefit.toLowerCase()).toContain('adjust')
+    expect(String(t().benefit.defaultMessage).toLowerCase()).toContain('adjust')
   })
 })
 
@@ -276,15 +277,17 @@ describe('templateGalleryChips', () => {
     const front = WORKFLOW_TEMPLATES.find((t) => t.id === 'front-door-triage-bot')!
     expect(templateNeedsQuinn(front)).toBe(true)
     const off = templateGalleryChips(front, { quinnOn: false })
-    expect(off.some((c) => c.label === 'Needs AI agent on')).toBe(true)
+    expect(off.some((c) => c.label.defaultMessage === 'Needs AI agent on')).toBe(true)
     const on = templateGalleryChips(front, { quinnOn: true })
-    expect(on.some((c) => c.label === 'Needs AI agent on')).toBe(false)
+    expect(on.some((c) => c.label.defaultMessage === 'Needs AI agent on')).toBe(false)
   })
 
   it('marks route-by-issue-type as needing 2 options', () => {
     const t = WORKFLOW_TEMPLATES.find((tpl) => tpl.id === 'route-by-issue-type')!
     expect(templateNeedsInboxAi(t)).toBe(true)
     const chips = templateGalleryChips(t, { quinnOn: true })
-    expect(chips.some((c) => c.label === '2 options to pick')).toBe(true)
+    expect(
+      chips.some((c) => c.label === TEMPLATE_CHIP_MESSAGES.options && c.values?.count === 2)
+    ).toBe(true)
   })
 })

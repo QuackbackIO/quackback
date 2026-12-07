@@ -15,7 +15,12 @@ import { jwtVerify, createLocalJWKSet, decodeProtectedHeader, decodeJwt } from '
 import type { JsonValue } from '@/lib/server/audit/log'
 import { explainAuthorizeError, explainTokenError } from './oidc-error-explain'
 import type { IdTokenNonceChoice } from '@/lib/shared/oidc-request'
-import { SSO_TEST_NONCE_NOT_RETURNED_LABEL } from '@/lib/shared/sso-test-keys'
+import {
+  SSO_TEST_NONCE_NOT_RETURNED_LABEL,
+  type SsoTestHintCode,
+  type SsoTestStepCode,
+  type SsoTestValues,
+} from '@/lib/shared/sso-test-keys'
 import {
   DEFAULT_IDENTITY_SOURCES,
   claimMappingFor,
@@ -89,6 +94,9 @@ export interface HandshakeInput {
 export interface DiagnosticStep {
   ok: boolean
   stage: HandshakeStage
+  /** What the step reports, for the admin to word; `label` is its English. */
+  code?: SsoTestStepCode
+  values?: SsoTestValues
   label: string
   detail?: string
   /**
@@ -143,6 +151,9 @@ export type HandshakeResult =
       ok: false
       stage: HandshakeStage
       errorCode?: string
+      /** Why it stopped, for the admin to word; `hint` is its English. */
+      hintCode?: SsoTestHintCode
+      hintValues?: SsoTestValues
       hint: string
       raw?: unknown
       steps: DiagnosticStep[]
@@ -159,6 +170,13 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
       ok: false,
       stage: 'idp-authorize',
       errorCode: input.idpError,
+      hintCode: 'authorize',
+      hintValues: {
+        error: input.idpError,
+        description: input.idpErrorDescription ?? '',
+        scopes: input.requestedScopes?.join(' ') ?? '',
+        prompt: input.requestedPrompt ?? '',
+      },
       hint: explainAuthorizeError(
         input.idpError,
         input.idpErrorDescription,
@@ -173,6 +191,7 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
     return {
       ok: false,
       stage: 'state-validation',
+      hintCode: 'missingStateOrCode',
       hint: 'The IdP redirect did not include a state or code parameter. Check that your authorization-code grant is enabled on the IdP application.',
       steps,
     }
@@ -181,11 +200,17 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
     return {
       ok: false,
       stage: 'state-validation',
+      hintCode: 'stateMismatch',
       hint: 'State mismatch. Possible CSRF, replay, or expired test session. Start the test again.',
       steps,
     }
   }
-  steps.push({ ok: true, stage: 'state-validation', label: 'State validated' })
+  steps.push({
+    ok: true,
+    stage: 'state-validation',
+    code: 'stateValidated',
+    label: 'State validated',
+  })
 
   // Every sub-endpoint we fetch below (token_endpoint, jwks_uri,
   // userinfo_endpoint) is pinned by its own SSRF-safe safeFetch call (validate,
@@ -214,6 +239,8 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
         return {
           ok: false,
           stage: 'discovery-fetch',
+          hintCode: 'discoveryUnsafe',
+          hintValues: { url: input.discoveryUrl, reason: err.reason },
           hint: `Discovery URL (${input.discoveryUrl}) is not safe to fetch (${err.reason}). Use a public IdP URL.`,
           steps,
         }
@@ -221,6 +248,8 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
       return {
         ok: false,
         stage: 'discovery-fetch',
+        hintCode: 'discoveryUnreachable',
+        hintValues: { detail: err instanceof Error ? err.message : '' },
         hint: `Discovery URL could not be reached: ${err instanceof Error ? err.message : 'network error'}. Check the URL, your DNS/firewall, and IdP availability.`,
         steps,
       }
@@ -229,6 +258,8 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
       return {
         ok: false,
         stage: 'discovery-fetch',
+        hintCode: 'discoveryStatus',
+        hintValues: { status: discoveryRes.status },
         hint: `Discovery URL returned ${discoveryRes.status}. Check the URL and IdP availability.`,
         steps,
       }
@@ -239,11 +270,18 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
       return {
         ok: false,
         stage: 'discovery-fetch',
+        hintCode: 'discoveryNotJson',
+        hintValues: { detail: err instanceof Error ? err.message : '' },
         hint: `Discovery URL returned non-JSON response: ${err instanceof Error ? err.message : 'parse error'}. Check that the URL points at a valid OIDC discovery document.`,
         steps,
       }
     }
-    steps.push({ ok: true, stage: 'discovery-fetch', label: 'Discovery doc fetched' })
+    steps.push({
+      ok: true,
+      stage: 'discovery-fetch',
+      code: 'discoveryFetched',
+      label: 'Discovery doc fetched',
+    })
   } else if (input.tokenEndpoint) {
     discovery = {
       issuer: input.issuer ?? '',
@@ -253,11 +291,17 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
       // precedence when they populate userinfoEndpoint.
       userinfo_endpoint: input.userinfoEndpoint,
     }
-    steps.push({ ok: true, stage: 'discovery-fetch', label: 'Using configured endpoints' })
+    steps.push({
+      ok: true,
+      stage: 'discovery-fetch',
+      code: 'configuredEndpoints',
+      label: 'Using configured endpoints',
+    })
   } else {
     return {
       ok: false,
       stage: 'discovery-fetch',
+      hintCode: 'noTokenEndpoint',
       hint: 'Provider has no discovery URL and is missing a token endpoint.',
       steps,
     }
@@ -306,6 +350,8 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
       return {
         ok: false,
         stage: 'token-exchange',
+        hintCode: 'tokenUnsafe',
+        hintValues: { url: discovery.token_endpoint, reason: err.reason },
         hint: `The IdP's token endpoint (${discovery.token_endpoint}) is not safe to fetch (${err.reason}). The discovery document may be misconfigured or hostile.`,
         steps,
       }
@@ -313,6 +359,8 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
     return {
       ok: false,
       stage: 'token-exchange',
+      hintCode: 'tokenUnreachable',
+      hintValues: { detail: err instanceof Error ? err.message : '' },
       hint: `Token endpoint could not be reached: ${err instanceof Error ? err.message : 'network error'}.`,
       steps,
     }
@@ -326,6 +374,12 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
       ok: false,
       stage: 'token-exchange',
       errorCode: errBody.error,
+      hintCode: 'token',
+      hintValues: {
+        error: errBody.error ?? '',
+        description: errBody.error_description ?? '',
+        status: tokenRes.status,
+      },
       hint: explainTokenError(errBody.error, errBody.error_description, tokenRes.status),
       raw: errBody,
       steps,
@@ -344,11 +398,18 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
     return {
       ok: false,
       stage: 'token-exchange',
+      hintCode: 'tokenNotJson',
+      hintValues: { detail: err instanceof Error ? err.message : '' },
       hint: `Token endpoint returned non-JSON success response: ${err instanceof Error ? err.message : 'parse error'}. The IdP responded 2xx but the body could not be parsed as JSON.`,
       steps,
     }
   }
-  steps.push({ ok: true, stage: 'token-exchange', label: 'Token exchange succeeded' })
+  steps.push({
+    ok: true,
+    stage: 'token-exchange',
+    code: 'tokenExchanged',
+    label: 'Token exchange succeeded',
+  })
 
   const hasIdToken = typeof tokens.id_token === 'string' && tokens.id_token.length > 0
 
@@ -364,6 +425,8 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
       return {
         ok: false,
         stage: 'id-token-decode',
+        hintCode: 'idTokenMalformed',
+        hintValues: { detail: err instanceof Error ? err.message : '' },
         hint: `ID token is not a well-formed JWT (cannot decode header): ${err instanceof Error ? err.message : 'decode error'}. The IdP returned an id_token that is not a valid compact JWS.`,
         steps,
       }
@@ -371,6 +434,7 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
     steps.push({
       ok: true,
       stage: 'id-token-decode',
+      code: 'idTokenDecoded',
       label: 'ID token decoded',
       detail: `alg=${header.alg ?? '?'} kid=${header.kid ?? '?'}`,
     })
@@ -379,6 +443,7 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
       return {
         ok: false,
         stage: 'signature-verify',
+        hintCode: 'noJwks',
         hint: 'An ID token was returned but this provider has no JWKS URI / issuer to verify it against.',
         steps,
       }
@@ -394,6 +459,8 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
         return {
           ok: false,
           stage: 'signature-verify',
+          hintCode: 'jwksStatus',
+          hintValues: { status: jwksRes.status },
           hint: `JWKS endpoint returned ${jwksRes.status}. The IdP's jwks_uri must serve the signing key set.`,
           steps,
         }
@@ -411,6 +478,8 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
         return {
           ok: false,
           stage: 'signature-verify',
+          hintCode: 'jwksUnsafe',
+          hintValues: { url: discovery.jwks_uri, reason: err.reason },
           hint: `The IdP's JWKS URI (${discovery.jwks_uri}) is not safe to fetch (${err.reason}). The discovery document may be misconfigured or hostile.`,
           steps,
         }
@@ -418,14 +487,26 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
       return {
         ok: false,
         stage: 'signature-verify',
+        hintCode: 'signatureFailed',
+        hintValues: { detail: err instanceof Error ? err.message : '' },
         hint: `ID token signature verification failed: ${err instanceof Error ? err.message : 'unknown error'}. Likely causes: JWKS rotation, wrong issuer, or 'aud' claim does not include your client_id.`,
         steps,
       }
     }
-    steps.push({ ok: true, stage: 'signature-verify', label: 'Signature verified against JWKS' })
+    steps.push({
+      ok: true,
+      stage: 'signature-verify',
+      code: 'signatureVerified',
+      label: 'Signature verified against JWKS',
+    })
 
     if (input.expectedNonce === undefined) {
-      steps.push({ ok: true, stage: 'claim-check', label: 'Nonce not used for this provider' })
+      steps.push({
+        ok: true,
+        stage: 'claim-check',
+        code: 'nonceNotUsed',
+        label: 'Nonce not used for this provider',
+      })
     } else if (verifiedPayload.nonce === undefined) {
       // Signature, issuer and audience verified, so this is a provider that
       // does not echo the nonce rather than a replayed token. Recording it
@@ -435,6 +516,7 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
       steps.push({
         ok: true,
         stage: 'claim-check',
+        code: 'nonceNotReturned',
         label: SSO_TEST_NONCE_NOT_RETURNED_LABEL,
         detail: "Sign-in won't send one. The signature, issuer and audience are still checked.",
         severity: 'info',
@@ -443,12 +525,13 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
       return {
         ok: false,
         stage: 'claim-check',
+        hintCode: 'nonceMismatch',
         hint: 'Nonce mismatch in ID token. Possible replay attack or IdP not honoring nonce.',
         steps,
       }
     } else {
       idTokenNonce = 'check'
-      steps.push({ ok: true, stage: 'claim-check', label: 'Nonce matched' })
+      steps.push({ ok: true, stage: 'claim-check', code: 'nonceMatched', label: 'Nonce matched' })
     }
   }
 
@@ -480,12 +563,19 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
         steps.push({
           ok: false,
           stage: 'userinfo',
+          code: 'userinfoFailed',
+          values: { status: uiRes.status },
           label: `Userinfo failed (${uiRes.status})`,
         })
         userinfoMemo = { unavailable: 'fetch_failed' }
         return userinfoMemo
       }
-      steps.push({ ok: true, stage: 'userinfo', label: 'Userinfo endpoint reachable' })
+      steps.push({
+        ok: true,
+        stage: 'userinfo',
+        code: 'userinfoReachable',
+        label: 'Userinfo endpoint reachable',
+      })
       const body: unknown = await uiRes.json()
       userinfoMemo =
         body !== null && typeof body === 'object' && !Array.isArray(body)
@@ -496,6 +586,7 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
       steps.push({
         ok: false,
         stage: 'userinfo',
+        code: 'userinfoUnreachable',
         label: 'Userinfo unreachable or unsafe to fetch',
       })
       userinfoMemo = { unavailable: 'fetch_failed' }
@@ -537,6 +628,7 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
     return {
       ok: false,
       stage: 'claim-check',
+      hintCode: 'subjectMismatch',
       hint: "Your IdP's userinfo endpoint reported a different 'sub' than its ID token. OIDC requires these to match, and mixing them could attach the wrong account, so sign-in is refused.",
       steps,
       mappingOutcome,
@@ -549,6 +641,7 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
     return {
       ok: false,
       stage: 'claim-check',
+      hintCode: 'noAccountId',
       hint: "Couldn't resolve an account identifier. The IdP must return a stable subject in the ID token, userinfo, or (when configured) the access token.",
       steps,
       mappingOutcome,
@@ -565,6 +658,8 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
     steps.push({
       ok: true,
       stage: 'claim-check',
+      code: field === 'id' ? 'idResolved' : field === 'email' ? 'emailResolved' : 'nameResolved',
+      values: { source },
       label: `${field === 'id' ? 'Account identifier' : field === 'email' ? 'Email address' : 'Display name'} resolved`,
       detail: source === 'idToken' ? 'from the ID token' : `from ${source}`,
     })
@@ -574,6 +669,8 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
     steps.push({
       ok: true,
       stage: 'claim-check',
+      code: 'avatarResolved',
+      values: { source: bound.provenance.image?.source ?? '' },
       label: 'Avatar resolved',
       detail:
         bound.provenance.image?.source === 'idToken'
@@ -585,6 +682,7 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
       ok: true,
       severity: 'info',
       stage: 'claim-check',
+      code: 'noAvatar',
       label: 'No avatar released',
       detail:
         'The IdP returned no `picture` claim (in the ID token or userinfo). Sign-in works without one; add it to your IdP’s claim/scope mapping to give users an avatar.',
@@ -595,9 +693,10 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
     steps.push({
       ok: false,
       stage: 'claim-check',
+      code: 'subjectMismatchWarning',
       label: 'Subject mismatch between ID token and userinfo',
       detail:
-        'OIDC requires these to agree. Sign-in still works today, but a future release will refuse it — raise this with your IdP.',
+        'OIDC requires these to agree. Sign-in still works today, but a future release will refuse it. Raise this with your IdP.',
     })
   }
 
@@ -605,7 +704,8 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
     return {
       ok: false,
       stage: 'claim-check',
-      hint: "No email address was released, in the ID token or from the userinfo endpoint. Either configure your IdP's claim mapper to release it, or — if this provider has no email addresses to give — enable the placeholder-address option on the provider.",
+      hintCode: 'missingEmail',
+      hint: "No email address was released, in the ID token or from the userinfo endpoint. Either configure your IdP's claim mapper to release it, or, if this provider has no email addresses to give, enable the placeholder-address option on the provider.",
       steps,
       mappingOutcome,
       capture,
@@ -617,7 +717,8 @@ export async function runHandshake(input: HandshakeInput): Promise<HandshakeResu
     steps.push({
       ok: true,
       stage: 'claim-check',
-      label: 'No email released — a placeholder address will be created',
+      code: 'placeholderEmail',
+      label: 'No email released, so a placeholder address will be created',
     })
   }
 
