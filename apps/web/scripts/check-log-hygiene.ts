@@ -51,10 +51,11 @@ const SENSITIVE_WORDS = new Set([
 ])
 
 /**
- * Words that mark a name as describing the value rather than carrying it:
- * `email_masked`, `token_id`, `has_password`, `email_type`, `tokens_used`.
+ * A name describes the value, rather than carrying it, when it ends with one
+ * of these words: `email_masked`, `token_id`, `email_type`, `tokens_used`.
+ * Position matters. `token_id` is an id, while `id_token` is a token.
  */
-const DERIVED_WORDS = new Set([
+const DERIVED_LAST_WORDS = new Set([
   'masked',
   'redacted',
   'hash',
@@ -72,8 +73,6 @@ const DERIVED_WORDS = new Set([
   'length',
   'status',
   'state',
-  'has',
-  'is',
   'present',
   'configured',
   'enabled',
@@ -85,19 +84,29 @@ const DERIVED_WORDS = new Set([
   'ttl',
   'at',
   'reason',
-  'provider',
   'paused',
   'sent',
   'template',
-  // Model usage counters: prompt_tokens, tokens_used, max_tokens.
-  'prompt',
-  'completion',
-  'total',
-  'max',
   'used',
   'usage',
   'budget',
   'limit',
+])
+
+/**
+ * Or when it starts with one of these: `has_password`, `is_token_valid`, and
+ * the model usage counters `prompt_tokens`, `max_tokens`, `total_tokens`.
+ */
+const DERIVED_FIRST_WORDS = new Set([
+  'has',
+  'is',
+  'masked',
+  'hashed',
+  'redacted',
+  'prompt',
+  'completion',
+  'total',
+  'max',
   'estimated',
   'cached',
 ])
@@ -144,7 +153,9 @@ export function words(name: string): string[] {
 }
 
 function saysDerived(name: string): boolean {
-  return words(name).some((w) => DERIVED_WORDS.has(w))
+  const parts = words(name)
+  if (parts.length === 0) return false
+  return DERIVED_FIRST_WORDS.has(parts[0]) || DERIVED_LAST_WORDS.has(parts[parts.length - 1])
 }
 
 export function isSensitiveName(name: string): boolean {

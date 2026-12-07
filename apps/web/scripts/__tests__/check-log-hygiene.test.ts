@@ -26,6 +26,15 @@ describe('isSensitiveName', () => {
     }
   })
 
+  it('reads the marker by position, so a credential named after an id is still one', () => {
+    for (const name of ['idToken', 'id_token', 'provider_token', 'provider_secret', 'typeEmail']) {
+      expect(isSensitiveName(name), name).toBe(true)
+    }
+    for (const name of ['token_id', 'emailType', 'is_token_valid', 'max_tokens', 'tokens_used']) {
+      expect(isSensitiveName(name), name).toBe(false)
+    }
+  })
+
   it('passes a name that only contains a sensitive word as a substring', () => {
     expect(isSensitiveName('tokenizer')).toBe(false)
     expect(isSensitiveName('secretary')).toBe(false)
@@ -45,6 +54,10 @@ describe('findInSource', () => {
   it('reports a field whose name carries a sensitive word', () => {
     expect(fields(`log.info({ userEmail: u.address }, 'x')`)).toEqual(['userEmail'])
     expect(fields(`log.warn({ reset_token: t }, 'x')`)).toEqual(['reset_token'])
+    expect(fields(`log.warn({ id_token: t, provider_secret: s }, 'x')`)).toEqual([
+      'id_token',
+      'provider_secret',
+    ])
   })
 
   it('reports a shorthand field', () => {
