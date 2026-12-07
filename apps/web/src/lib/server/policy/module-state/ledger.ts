@@ -214,6 +214,14 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       "Deliveries for one monitor queued one at a time. Each key is the request's workspaceKey() joined to the monitor id, so a hit only ever waits behind the same monitor's own alert, and it holds only a promise that resolves to nothing.",
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/status.uptime-cache.ts',
+    name: 'entries',
+    category: 'workspace-scoped-key',
+    keyedBy: 'currentWorkspaceNamespace',
+    reason:
+      "Each component's public uptime series, kept for a minute. Each key starts with the request's currentWorkspaceNamespace(), then the window and the component's id and check, so a hit only ever returns the same workspace's own public series. Entries expire after the window and the map is bounded to 10,000.",
+  },
+  {
     file: 'apps/web/src/lib/server/domains/status/prober/prober-coverage.ts',
     name: 'watchTimers',
     category: 'process-lifetime',
