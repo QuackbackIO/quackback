@@ -847,11 +847,13 @@ function CommentItem({
               className="written text-sm mt-1.5 ms-10 text-foreground leading-relaxed"
             />
           )}
-          <PostAttachments
-            attachments={comment.attachments}
-            loadLinks={() => getCommentAttachmentLinksFn({ data: { commentId: comment.id } })}
-            className="mt-2 ms-10"
-          />
+          {!isDeleted && (
+            <PostAttachments
+              attachments={comment.attachments}
+              loadLinks={() => getCommentAttachmentLinksFn({ data: { commentId: comment.id } })}
+              className="mt-2 ms-10"
+            />
+          )}
           {comment.moderationState === 'pending' && (
             <InlineModerationActions
               pending

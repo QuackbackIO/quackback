@@ -117,6 +117,23 @@ describe('comment attachments in the thread', () => {
     }
   })
 
+  it('shows a teammate a deleted comment without its files: nothing serves them', () => {
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlProvider locale="en" messages={{}} onError={() => {}}>
+          <CommentThread
+            postId={'post_01h00000000000000000000000' as PostId}
+            comments={[{ ...base, attachments, deletedAt: new Date() }]}
+            pinnedCommentId={null}
+            allowCommenting
+            isTeamMember
+          />
+        </IntlProvider>
+      </QueryClientProvider>
+    )
+    expect(container.querySelector('[data-post-attachments]')).toBeNull()
+  })
+
   it('opens the viewer on links fetched for that comment', async () => {
     links.mockResolvedValue({
       ok: true,

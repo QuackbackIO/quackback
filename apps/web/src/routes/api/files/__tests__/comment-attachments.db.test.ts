@@ -422,6 +422,11 @@ describe.skipIf(!fixture.available)('files on comments through the API', () => {
     const eleven = Array.from({ length: 11 }, () => ({ fileId: createId('file') }))
     const tooMany = await createCommentVia({ content: 'Many.', attachments: eleven })
     expect(tooMany.status).toBe(400)
+    // Refused for the count, before any file is looked up.
+    expect(JSON.stringify(tooMany.error)).toMatch(/too (many|big)|at most 10|max 10|<=10/i)
+    const ten = eleven.slice(1)
+    const missingTen = await createCommentVia({ content: 'Ten.', attachments: ten })
+    expect(JSON.stringify(missingTen.error)).not.toEqual(JSON.stringify(tooMany.error))
 
     const missing = await createCommentVia({
       content: 'Ghost.',
@@ -521,6 +526,20 @@ describe.skipIf(!fixture.available)('files on comments through the API', () => {
     const detail = await getPublicPostDetail(postId, ANONYMOUS)
     expect(detail!.comments[0]!.deletedAt).not.toBeNull()
     expect(detail!.comments[0]!.attachments).toEqual([])
+  })
+
+  it('leaves a comment held for review, and its files, out of what a visitor reads', async () => {
+    const fileId = await uploadFile('held.txt', 'h')
+    const created = await createCommentVia({ content: 'Held.', attachments: [{ fileId }] })
+    const commentId = created.data.id as PostCommentId
+    await testDb
+      .update(postComments)
+      .set({ moderationState: 'pending' })
+      .where(eq(postComments.id, commentId))
+
+    const detail = await getPublicPostDetail(postId, ANONYMOUS)
+    expect(detail!.comments).toEqual([])
+    expect(JSON.stringify(detail)).not.toContain(fileId)
   })
 
   it('carries the files on comment.created and comment.updated, by stable link', async () => {
