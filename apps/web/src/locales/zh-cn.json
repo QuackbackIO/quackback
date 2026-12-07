@@ -2371,7 +2371,7 @@
   "portal.settings.notifications.type.statusIncident.description": "发布了状态事件或维护窗口",
   "portal.settings.notifications.loadFailed": "加载偏好设置失败",
   "portal.settings.notifications.pauseAll.label": "暂停所有邮件",
-  "portal.settings.notifications.pauseAll.description": "关闭下方所有通知类型的邮件发送。站内通知仍会正常推送。",
+  "portal.settings.notifications.pauseAll.description": "仅停止发送给你的邮件。站内通知仍会正常推送。",
   "portal.settings.notifications.pauseAll.customerDescription": "关闭下方所有通知类型的邮件发送。站内通知仍会正常推送。我们团队的回复仍会发送给你。",
   "portal.settings.notifications.pauseAll.ariaLabel": "暂停所有邮件通知",
   "portal.settings.notifications.saving": "保存中",

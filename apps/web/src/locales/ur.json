@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "اسٹیٹس کا کوئی واقعہ یا دیکھ بھال کا وقفہ پوسٹ ہوتا ہے",
   "portal.settings.notifications.loadFailed": "ترجیحات لوڈ نہیں ہو سکیں",
   "portal.settings.notifications.pauseAll.label": "تمام ای میلز روکیں",
-  "portal.settings.notifications.pauseAll.description": "نیچے دی گئی ہر قسم کی اطلاع کے لیے ای میل بند کریں۔ ایپ میں اطلاعات جاری رہیں گی۔",
+  "portal.settings.notifications.pauseAll.description": "صرف آپ کو ای میل بھیجنا بند کرتا ہے۔ ایپ میں اطلاعات جاری رہیں گی۔",
   "portal.settings.notifications.pauseAll.customerDescription": "نیچے دی گئی ہر قسم کی اطلاع کے لیے ای میل بند کریں۔ ایپ میں اطلاعات جاری رہیں گی۔ ہماری ٹیم کے جوابات پھر بھی آپ تک پہنچیں گے۔",
   "portal.settings.notifications.pauseAll.ariaLabel": "تمام ای میل اطلاعات روکیں",
   "portal.settings.notifications.saving": "محفوظ ہو رہا ہے",

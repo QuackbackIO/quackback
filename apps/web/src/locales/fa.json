@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "یک رخداد یا بازه نگهداری در صفحه وضعیت منتشر می‌شود",
   "portal.settings.notifications.loadFailed": "بارگیری ترجیحات ممکن نشد",
   "portal.settings.notifications.pauseAll.label": "توقف همه ایمیل‌ها",
-  "portal.settings.notifications.pauseAll.description": "ارسال ایمیل را برای همه انواع اعلان زیر خاموش کنید. اعلان‌های درون‌برنامه‌ای همچنان کار می‌کنند.",
+  "portal.settings.notifications.pauseAll.description": "فقط ایمیل‌هایی را که برای شما ارسال می‌شود متوقف می‌کند. اعلان‌های درون‌برنامه‌ای همچنان کار می‌کنند.",
   "portal.settings.notifications.pauseAll.customerDescription": "ارسال ایمیل را برای همه انواع اعلان زیر خاموش کنید. اعلان‌های درون‌برنامه‌ای همچنان کار می‌کنند. پاسخ‌های تیم ما همچنان به دستتان می‌رسد.",
   "portal.settings.notifications.pauseAll.ariaLabel": "توقف همه اعلان‌های ایمیلی",
   "portal.settings.notifications.saving": "در حال ذخیره",

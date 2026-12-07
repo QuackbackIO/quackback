@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Objavljen je incident ali okno vzdrževanja na strani stanja",
   "portal.settings.notifications.loadFailed": "Osebnih nastavitev ni bilo mogoče naložiti",
   "portal.settings.notifications.pauseAll.label": "Začasno ustavi vso e-pošto",
-  "portal.settings.notifications.pauseAll.description": "Izklopite pošiljanje e-pošte za vse spodnje vrste obvestil. Obvestila v aplikaciji še naprej delujejo.",
+  "portal.settings.notifications.pauseAll.description": "Ustavi e-pošto samo za vas. Obvestila v aplikaciji še naprej delujejo.",
   "portal.settings.notifications.pauseAll.customerDescription": "Izklopite pošiljanje e-pošte za vse spodnje vrste obvestil. Obvestila v aplikaciji še naprej delujejo. Odgovori naše ekipe vas bodo še vedno dosegli.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Začasno ustavi vsa e-poštna obvestila",
   "portal.settings.notifications.saving": "Shranjevanje",

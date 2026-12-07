@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "একটি বিভ্রাট বা রক্ষণাবেক্ষণের সময় স্ট্যাটাস পেজে পোস্ট করা হয়",
   "portal.settings.notifications.loadFailed": "পছন্দগুলো লোড করা যায়নি",
   "portal.settings.notifications.pauseAll.label": "সব ইমেল বিরতিতে রাখুন",
-  "portal.settings.notifications.pauseAll.description": "নিচের প্রতিটি বিজ্ঞপ্তির জন্য ইমেল পাঠানো বন্ধ করুন। অ্যাপের ভেতরের বিজ্ঞপ্তি চালু থাকবে।",
+  "portal.settings.notifications.pauseAll.description": "শুধু আপনার কাছে ইমেল পাঠানো বন্ধ করে। অ্যাপের ভেতরের বিজ্ঞপ্তি চালু থাকবে।",
   "portal.settings.notifications.pauseAll.customerDescription": "নিচের প্রতিটি বিজ্ঞপ্তির জন্য ইমেল পাঠানো বন্ধ করুন। অ্যাপের ভেতরের বিজ্ঞপ্তি চালু থাকবে। আমাদের টিমের উত্তর তবুও আপনার কাছে পৌঁছাবে।",
   "portal.settings.notifications.pauseAll.ariaLabel": "সব ইমেল বিজ্ঞপ্তি বিরতিতে রাখুন",
   "portal.settings.notifications.saving": "সংরক্ষণ করা হচ্ছে",

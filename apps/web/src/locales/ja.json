@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "ステータスのインシデントやメンテナンス期間が公開されたとき",
   "portal.settings.notifications.loadFailed": "通知設定を読み込めませんでした",
   "portal.settings.notifications.pauseAll.label": "すべてのメールを一時停止",
-  "portal.settings.notifications.pauseAll.description": "以下のすべての通知タイプについて、メール配信を停止します。アプリ内通知は引き続き届きます。",
+  "portal.settings.notifications.pauseAll.description": "あなた宛てのメールだけを停止します。アプリ内通知は引き続き届きます。",
   "portal.settings.notifications.pauseAll.customerDescription": "以下のすべての通知タイプについて、メール配信を停止します。アプリ内通知は引き続き届きます。チームからの返信も引き続き届きます。",
   "portal.settings.notifications.pauseAll.ariaLabel": "すべてのメール通知を一時停止",
   "portal.settings.notifications.saving": "保存中",

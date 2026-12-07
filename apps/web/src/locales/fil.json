@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "May nai-post na insidente o maintenance window sa status page",
   "portal.settings.notifications.loadFailed": "Hindi ma-load ang mga kagustuhan",
   "portal.settings.notifications.pauseAll.label": "I-pause ang lahat ng email",
-  "portal.settings.notifications.pauseAll.description": "I-off ang pagpapadala ng email para sa bawat uri ng notification sa ibaba. Patuloy na gagana ang mga notification sa app.",
+  "portal.settings.notifications.pauseAll.description": "Ikaw lang ang hindi na padadalhan ng email. Patuloy na gagana ang mga notification sa app.",
   "portal.settings.notifications.pauseAll.customerDescription": "I-off ang pagpapadala ng email para sa bawat uri ng notification sa ibaba. Patuloy na gagana ang mga notification sa app. Matatanggap mo pa rin ang mga sagot mula sa aming team.",
   "portal.settings.notifications.pauseAll.ariaLabel": "I-pause ang lahat ng email notification",
   "portal.settings.notifications.saving": "Sine-save",

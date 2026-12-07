@@ -2371,7 +2371,7 @@
   "portal.settings.notifications.type.statusIncident.description": "發布狀態事件或維護時段時",
   "portal.settings.notifications.loadFailed": "無法載入偏好設定",
   "portal.settings.notifications.pauseAll.label": "暫停所有電子郵件",
-  "portal.settings.notifications.pauseAll.description": "關閉下方所有通知類型的電子郵件寄送。應用程式內通知仍會運作。",
+  "portal.settings.notifications.pauseAll.description": "只停止寄給你的電子郵件。應用程式內通知仍會運作。",
   "portal.settings.notifications.pauseAll.customerDescription": "關閉下方所有通知類型的電子郵件寄送。應用程式內通知仍會運作。我們團隊的回覆仍會寄給你。",
   "portal.settings.notifications.pauseAll.ariaLabel": "暫停所有電子郵件通知",
   "portal.settings.notifications.saving": "儲存中",

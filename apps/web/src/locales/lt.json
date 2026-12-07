@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Paskelbiamas incidentas arba techninės priežiūros langas",
   "portal.settings.notifications.loadFailed": "Nepavyko įkelti nuostatų",
   "portal.settings.notifications.pauseAll.label": "Pristabdyti visus el. laiškus",
-  "portal.settings.notifications.pauseAll.description": "Išjungti el. laiškų siuntimą visiems toliau nurodytiems pranešimų tipams. Pranešimai programoje veiks toliau.",
+  "portal.settings.notifications.pauseAll.description": "Sustabdo el. laiškus tik jums. Pranešimai programoje veiks toliau.",
   "portal.settings.notifications.pauseAll.customerDescription": "Išjungti el. laiškų siuntimą visiems toliau nurodytiems pranešimų tipams. Pranešimai programoje veiks toliau. Mūsų komandos atsakymus vis tiek gausite.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Pristabdyti visus pranešimus el. paštu",
   "portal.settings.notifications.saving": "Išsaugoma",

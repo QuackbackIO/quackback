@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Viene pubblicato un incidente o una finestra di manutenzione",
   "portal.settings.notifications.loadFailed": "Impossibile caricare le preferenze",
   "portal.settings.notifications.pauseAll.label": "Sospendi tutte le email",
-  "portal.settings.notifications.pauseAll.description": "Disattiva l’invio di email per tutti i tipi di notifica qui sotto. Le notifiche nell’app continuano a funzionare.",
+  "portal.settings.notifications.pauseAll.description": "Interrompe solo le email inviate a te. Le notifiche nell’app continuano a funzionare.",
   "portal.settings.notifications.pauseAll.customerDescription": "Disattiva l’invio di email per tutti i tipi di notifica qui sotto. Le notifiche nell’app continuano a funzionare. Le risposte del nostro team ti arrivano comunque.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Sospendi tutte le notifiche email",
   "portal.settings.notifications.saving": "Salvataggio",

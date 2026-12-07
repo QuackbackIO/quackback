@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Postitatakse intsident või hooldusaken",
   "portal.settings.notifications.loadFailed": "Eelistuste laadimine ebaõnnestus",
   "portal.settings.notifications.pauseAll.label": "Peata kõik e-kirjad",
-  "portal.settings.notifications.pauseAll.description": "Lülita välja e-kirjad kõigi allpool olevate teavituste tüüpide kohta. Rakendusesisesed teavitused töötavad edasi.",
+  "portal.settings.notifications.pauseAll.description": "Peatab e-kirjad ainult sulle. Rakendusesisesed teavitused töötavad edasi.",
   "portal.settings.notifications.pauseAll.customerDescription": "Lülita välja e-kirjad kõigi allpool olevate teavituste tüüpide kohta. Rakendusesisesed teavitused töötavad edasi. Meie meeskonna vastused jõuavad sinuni ikka.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Peata kõik e-posti teavitused",
   "portal.settings.notifications.saving": "Salvestamine",

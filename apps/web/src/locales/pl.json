@@ -2371,7 +2371,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Na stronie statusu pojawia się incydent lub zaplanowane prace serwisowe",
   "portal.settings.notifications.loadFailed": "Nie udało się wczytać preferencji",
   "portal.settings.notifications.pauseAll.label": "Wstrzymaj wszystkie e-maile",
-  "portal.settings.notifications.pauseAll.description": "Wyłącz wysyłkę e-maili dla wszystkich typów powiadomień poniżej. Powiadomienia w aplikacji nadal będą działać.",
+  "portal.settings.notifications.pauseAll.description": "Wstrzymuje e-maile tylko do Ciebie. Powiadomienia w aplikacji nadal będą działać.",
   "portal.settings.notifications.pauseAll.customerDescription": "Wyłącz wysyłkę e-maili dla wszystkich typów powiadomień poniżej. Powiadomienia w aplikacji nadal będą działać. Odpowiedzi od naszego zespołu nadal będą do Ciebie docierać.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Wstrzymaj wszystkie powiadomienia e-mail",
   "portal.settings.notifications.saving": "Zapisywanie",

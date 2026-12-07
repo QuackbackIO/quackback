@@ -2371,7 +2371,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Опубликован инцидент или окно обслуживания",
   "portal.settings.notifications.loadFailed": "Не удалось загрузить настройки",
   "portal.settings.notifications.pauseAll.label": "Приостановить всю почту",
-  "portal.settings.notifications.pauseAll.description": "Отключить отправку писем для всех типов уведомлений ниже. Уведомления в приложении продолжат работать.",
+  "portal.settings.notifications.pauseAll.description": "Отключает письма только для вас. Уведомления в приложении продолжат работать.",
   "portal.settings.notifications.pauseAll.customerDescription": "Отключить отправку писем для всех типов уведомлений ниже. Уведомления в приложении продолжат работать. Ответы нашей команды по-прежнему будут приходить.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Приостановить все уведомления по эл. почте",
   "portal.settings.notifications.saving": "Сохранение",

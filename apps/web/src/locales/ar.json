@@ -2371,7 +2371,7 @@
   "portal.settings.notifications.type.statusIncident.description": "نشر حادثة أو نافذة صيانة في صفحة الحالة",
   "portal.settings.notifications.loadFailed": "فشل تحميل التفضيلات",
   "portal.settings.notifications.pauseAll.label": "إيقاف كل رسائل البريد مؤقتًا",
-  "portal.settings.notifications.pauseAll.description": "أوقف إرسال البريد الإلكتروني لكل أنواع الإشعارات أدناه. تظل الإشعارات داخل التطبيق تعمل.",
+  "portal.settings.notifications.pauseAll.description": "يوقف البريد الإلكتروني المُرسل إليك أنت فقط. تظل الإشعارات داخل التطبيق تعمل.",
   "portal.settings.notifications.pauseAll.customerDescription": "أوقف إرسال البريد الإلكتروني لكل أنواع الإشعارات أدناه. تظل الإشعارات داخل التطبيق تعمل. ستظل ردود فريقنا تصلك.",
   "portal.settings.notifications.pauseAll.ariaLabel": "إيقاف كل إشعارات البريد الإلكتروني مؤقتًا",
   "portal.settings.notifications.saving": "جارٍ الحفظ",

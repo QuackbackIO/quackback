@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Insiden status atau jadwal pemeliharaan dikirim",
   "portal.settings.notifications.loadFailed": "Gagal memuat preferensi",
   "portal.settings.notifications.pauseAll.label": "Jeda semua email",
-  "portal.settings.notifications.pauseAll.description": "Nonaktifkan pengiriman email untuk setiap jenis notifikasi di bawah. Notifikasi dalam aplikasi tetap berfungsi.",
+  "portal.settings.notifications.pauseAll.description": "Hanya menghentikan email ke Anda. Notifikasi dalam aplikasi tetap berfungsi.",
   "portal.settings.notifications.pauseAll.customerDescription": "Nonaktifkan pengiriman email untuk setiap jenis notifikasi di bawah. Notifikasi dalam aplikasi tetap berfungsi. Balasan dari tim kami tetap sampai kepada Anda.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Jeda semua notifikasi email",
   "portal.settings.notifications.saving": "Menyimpan",

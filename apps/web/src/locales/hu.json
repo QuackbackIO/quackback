@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Üzemzavar vagy karbantartási időszak kerül közzétételre",
   "portal.settings.notifications.loadFailed": "Nem sikerült betölteni a beállításokat",
   "portal.settings.notifications.pauseAll.label": "Minden e-mail szüneteltetése",
-  "portal.settings.notifications.pauseAll.description": "Kikapcsolja az e-mail-küldést az alábbi összes értesítéstípusnál. Az alkalmazáson belüli értesítések továbbra is működnek.",
+  "portal.settings.notifications.pauseAll.description": "Csak a neked küldött e-maileket állítja le. Az alkalmazáson belüli értesítések továbbra is működnek.",
   "portal.settings.notifications.pauseAll.customerDescription": "Kikapcsolja az e-mail-küldést az alábbi összes értesítéstípusnál. Az alkalmazáson belüli értesítések továbbra is működnek. A csapatunk válaszai továbbra is eljutnak hozzád.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Minden e-mail-értesítés szüneteltetése",
   "portal.settings.notifications.saving": "Mentés",
