@@ -9888,6 +9888,7 @@
   "admin.integrationProviders.clickup.selectList": "Выберите список",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Сначала выберите пространство",
   "admin.integrationProviders.clickup.destination": "Новые задачи из отзывов будут создаваться в этом списке.",
+  "admin.integrationProviders.clickup.finishSetup": "Выключите и снова включите синхронизацию статусов, чтобы завершить настройку.",
   "admin.integrationProviders.freshdesk.saveFailed": "Не удалось сохранить учётные данные",
   "admin.integrationProviders.freshdesk.saved": "Учётные данные сохранены и проверены!",
   "admin.integrationProviders.freshdesk.subdomain": "Поддомен Freshdesk",

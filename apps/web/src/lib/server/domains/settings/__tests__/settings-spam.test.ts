@@ -4,7 +4,7 @@
  * matching. Pure unit test.
  */
 import { describe, it, expect } from 'vitest'
-import { isTrustedSender, parseSpamFilterConfig } from '../settings.spam'
+import { MAX_TRUSTED_SENDERS, isTrustedSender, parseSpamFilterConfig } from '../settings.spam'
 
 describe('isTrustedSender', () => {
   it('matches an exact address, case-insensitively', () => {
@@ -32,6 +32,25 @@ describe('isTrustedSender', () => {
     expect(isTrustedSender('', ['acme.com'])).toBe(false)
     expect(isTrustedSender('jane@acme.com', [])).toBe(false)
   })
+
+  it('matches when any one entry of a longer list matches', () => {
+    const list = ['partner.example', 'jane@acme.com', 'other.example']
+    expect(isTrustedSender('jane@acme.com', list)).toBe(true)
+    expect(isTrustedSender('anyone@other.example', list)).toBe(true)
+    expect(isTrustedSender('john@acme.com', list)).toBe(false)
+  })
+
+  it('ignores whitespace around a stored entry', () => {
+    expect(isTrustedSender('jane@acme.com', [' acme.com '])).toBe(true)
+  })
+
+  it('never matches a sender that is not a whole address', () => {
+    // No local part, no domain, and no @ at all: none of them names a sender,
+    // so a domain entry must not be read out of one.
+    expect(isTrustedSender('@acme.com', ['acme.com'])).toBe(false)
+    expect(isTrustedSender('jane@', ['@'])).toBe(false)
+    expect(isTrustedSender('acme.com', ['acme.com'])).toBe(false)
+  })
 })
 
 describe('parseSpamFilterConfig', () => {
@@ -40,6 +59,7 @@ describe('parseSpamFilterConfig', () => {
     expect(parseSpamFilterConfig(null)).toEqual(defaults)
     expect(parseSpamFilterConfig('not json')).toEqual(defaults)
     expect(parseSpamFilterConfig('{}')).toEqual(defaults)
+    expect(parseSpamFilterConfig('null')).toEqual(defaults)
   })
 
   it('keeps only plausible string entries, normalized', () => {
@@ -48,6 +68,12 @@ describe('parseSpamFilterConfig', () => {
         JSON.stringify({ trustedSenders: [' Jane@ACME.com ', '', 42, 'acme.com', null] })
       )
     ).toEqual({ trustedSenders: ['jane@acme.com', 'acme.com'], aiClassifier: true })
+  })
+
+  it('caps the list at the most entries a workspace may trust', () => {
+    const entries = Array.from({ length: MAX_TRUSTED_SENDERS + 1 }, (_, i) => `d${i}.example`)
+    const parsed = parseSpamFilterConfig(JSON.stringify({ trustedSenders: entries }))
+    expect(parsed.trustedSenders).toEqual(entries.slice(0, MAX_TRUSTED_SENDERS))
   })
 
   it('honours a stored aiClassifier switch independently of the list', () => {

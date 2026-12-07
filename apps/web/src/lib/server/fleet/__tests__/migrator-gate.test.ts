@@ -435,11 +435,12 @@ describe('replayGateVerdict', () => {
       '0358_post_translations',
       '0359_changelog_translations',
       '0360_kb_search_vector_v2',
-      '0361_ticket_due_dates',
-      '0362_ticket_sharing',
-      '0363_integration_destinations',
-      '0364_integration_user_mappings',
-      '0365_message_external_links',
+      '0361_kb_search_vector_v2_trigger',
+      '0362_ticket_due_dates',
+      '0363_ticket_sharing',
+      '0364_integration_destinations',
+      '0365_integration_user_mappings',
+      '0366_message_external_links',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)

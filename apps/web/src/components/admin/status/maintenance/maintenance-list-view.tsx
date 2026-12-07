@@ -177,10 +177,11 @@ function PastRow({ windows }: { windows: StatusMaintenanceWindow[] }) {
   const intl = useIntl()
   const [open, setOpen] = useState(false)
   if (windows.length === 0) return null
-  const last = windows
-    .map((w) => w.lastEndedAt)
-    .filter((d): d is Date => !!d)
-    .sort((a, b) => b.getTime() - a.getTime())[0]
+  // The window that ran last, so the day is read in that window's own timezone.
+  const lastWindow = windows
+    .filter((w) => !!w.lastEndedAt)
+    .sort((a, b) => b.lastEndedAt!.getTime() - a.lastEndedAt!.getTime())[0]
+  const last = lastWindow?.lastEndedAt
   return (
     <section className="rounded-lg border border-border/60 bg-card">
       <button
@@ -204,7 +205,7 @@ function PastRow({ windows }: { windows: StatusMaintenanceWindow[] }) {
           <span className="ms-auto text-muted-foreground">
             {intl.formatMessage(
               { id: 'admin.status.maintenance.list.lastRan', defaultMessage: 'Last ran {day}' },
-              { day: zonedDay(intl, last, windows[0].timezone) }
+              { day: zonedDay(intl, last, lastWindow.timezone) }
             )}
           </span>
         )}

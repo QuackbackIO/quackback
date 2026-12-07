@@ -9704,6 +9704,7 @@
   "admin.integrationProviders.clickup.selectList": "Válassz listát",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Először válassz teret",
   "admin.integrationProviders.clickup.destination": "Az új visszajelzési feladatok ebben a listában jönnek létre.",
+  "admin.integrationProviders.clickup.finishSetup": "Kapcsold ki, majd be az állapotszinkronizálást a beállítás befejezéséhez.",
   "admin.integrationProviders.freshdesk.saveFailed": "Nem sikerült menteni a hitelesítő adatokat",
   "admin.integrationProviders.freshdesk.saved": "A hitelesítő adatok elmentve és ellenőrizve!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk-aldomain",
