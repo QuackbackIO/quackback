@@ -316,6 +316,8 @@ Sticky sessions are not required. Realtime features use PostgreSQL `LISTEN`/`NOT
 
 Run at least one `worker` replica (or use `all`) at all times, or background jobs like email polling, workflow timers, and analytics refresh will not execute. Multiple worker replicas are safe; jobs are processed exactly once via the shared queue tables in PostgreSQL.
 
+Give every replica a health check on `/api/health/ready`, as in the example below. A process starts its background work and uptime checks on its first request, and a `worker` or `prober` gets no other traffic, so without a health check it never starts them.
+
 With Amazon SES, each replica paces its own sends (`EMAIL_SES_MAX_SEND_RATE`, default 10 per second), but the sending quota belongs to the AWS account. With several replicas sending, set `EMAIL_SES_MAX_SEND_RATE` on each to roughly the account quota divided by the number of replicas.
 
 ### Docker Compose Example
@@ -339,6 +341,19 @@ services:
     depends_on:
       - postgres
       - minio
+    healthcheck:
+      # Also starts the process's background work: it starts on the first request.
+      test:
+        [
+          'CMD',
+          'bun',
+          '-e',
+          "fetch('http://localhost:3000/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
     deploy:
       replicas: 3
 
@@ -357,6 +372,19 @@ services:
     depends_on:
       - postgres
       - minio
+    healthcheck:
+      # Also starts the process's background work: it starts on the first request.
+      test:
+        [
+          'CMD',
+          'bun',
+          '-e',
+          "fetch('http://localhost:3000/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
     deploy:
       replicas: 1
 
@@ -371,7 +399,7 @@ Which processes run checks:
 
 - `QUACKBACK_ROLE=all` runs them, so a single container needs nothing more.
 - `QUACKBACK_ROLE=prober` runs only checks: no background workers or sweepers. A check that finds an outage still sends its alerts through a `worker` (or `all`) replica, so keep one running.
-- `QUACKBACK_ROLE=worker` does not run them unless you set `QUACKBACK_PROBER=on`. Use that when you run web and worker replicas and no separate prober, as in the example above. Without it, and with no `prober` replica, nothing checks your monitors: they stay Pending, and a worker logs a warning about every hour while that lasts.
+- `QUACKBACK_ROLE=worker` does not run them unless you set `QUACKBACK_PROBER=on`. Use that when you run web and worker replicas and no separate prober, as in the example above. Without it, and with no `prober` replica, nothing checks your monitors: they stay Pending, and a worker on `auto` logs a warning about every hour while that lasts (once its health check has started it).
 - `QUACKBACK_ROLE=web` never runs them.
 - `QUACKBACK_PROBER=off` stops checks in every process.
 

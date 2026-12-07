@@ -214,6 +214,13 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       "Deliveries for one monitor queued one at a time. Each key is the request's workspaceKey() joined to the monitor id, so a hit only ever waits behind the same monitor's own alert, and it holds only a promise that resolves to nothing.",
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/prober/prober-coverage.ts',
+    name: 'watchTimers',
+    category: 'process-lifetime',
+    reason:
+      'The timers of the watch that warns when no process checks this location. It runs only on a single-database worker, and belongs to the process, not a workspace; a cross-workspace hit returns timer handles, which name no workspace.',
+  },
+  {
     file: 'apps/web/src/lib/server/domains/status/status.ingest-liveness.ts',
     name: 'stampTimer',
     category: 'process-lifetime',

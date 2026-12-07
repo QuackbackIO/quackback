@@ -1,21 +1,25 @@
 /**
- * Says so in the logs when checked monitors exist and no process checks them.
+ * Says so in the logs when this deployment's own location has checked
+ * monitors and no process checks them.
  *
  * A `worker` on `QUACKBACK_PROBER=auto` runs no checks, so a web + worker
  * split with no `prober` replica leaves every HTTP, Keyword, Port and DNS
  * monitor Pending, with no error anywhere. Such a worker
  * (`shouldWatchProberCoverage`) runs this watch: every few minutes it reads
- * whether a checked monitor exists and whether any prober holds a live lease,
- * and warns when the answer is "monitors, no prober" on two reads in a row.
- * One read is not enough: a lease changes hands within 30 seconds, and a
+ * whether a probed monitor is checked from the local source (`builtin`, or
+ * `QUACKBACK_PROBER_SOURCE`) and whether any process holds that source's
+ * lease, and warns when the answer is "monitors, no prober" on two reads in a
+ * row. One read is not enough: a lease changes hands within 30 seconds, and a
  * prober claims one a little after the first monitor is saved.
  *
- * Heartbeat and manual monitors need no prober, so they never count.
+ * A remote location's prober holds its own source's lease, so it never covers
+ * the local one; a monitor checked only from remote locations is not counted.
+ * Heartbeat and manual monitors need no prober, so they never count either.
  */
 import { logger } from '@/lib/server/logger'
-import { canUseCheckedMonitors } from '@/lib/server/domains/settings/tier-enforce'
-import { hasProbedMonitors } from './prober-assignments'
-import { createDatabaseLeaseStore } from './prober-lease'
+import { hasMonitorsCheckedFrom, type LoadAssignmentsDeps } from './prober-assignments'
+import { proberSourceId } from './index'
+import { createDatabaseLeaseStore, type ProberLeaseStore } from './prober-lease'
 
 const log = logger.child({ component: 'status-prober' })
 
@@ -27,9 +31,12 @@ const FIRST_CHECK_MS = 60_000
 const REPEAT_EVERY = 12
 
 export interface ProberCoverageFacts {
-  /** A live, unpaused HTTP, Keyword, Port or DNS monitor exists, and the plan allows them. */
+  /**
+   * A live, unpaused HTTP, Keyword, Port or DNS monitor is checked from the
+   * local source, and the plan allows them.
+   */
   probedMonitors: boolean
-  /** Some prober holds a live lease. */
+  /** Some process holds a live lease for the local source. */
   liveLease: boolean
 }
 
@@ -62,26 +69,48 @@ export function createProberCoverageWatch(deps: ProberCoverageWatchDeps): {
   }
 }
 
-export async function readProberCoverageFacts(): Promise<ProberCoverageFacts> {
-  if (!(await canUseCheckedMonitors())) return { probedMonitors: false, liveLease: false }
-  const [probedMonitors, live] = await Promise.all([
-    hasProbedMonitors(),
-    createDatabaseLeaseStore().liveSourceIds(),
-  ])
-  return { probedMonitors, liveLease: live.size > 0 }
+export interface ReadProberCoverageDeps extends LoadAssignmentsDeps {
+  /** The local source; `QUACKBACK_PROBER_SOURCE` or `builtin` by default. */
+  sourceId?: string
+  leases?: Pick<ProberLeaseStore, 'liveSourceIds'>
 }
 
-/** Start the watch in this process. Single-database deployments only. */
+export async function readProberCoverageFacts(
+  deps: ReadProberCoverageDeps = {}
+): Promise<ProberCoverageFacts> {
+  const sourceId = deps.sourceId ?? proberSourceId()
+  const [probedMonitors, live] = await Promise.all([
+    hasMonitorsCheckedFrom(sourceId, { registry: deps.registry, limits: deps.limits }),
+    (deps.leases ?? createDatabaseLeaseStore()).liveSourceIds(),
+  ])
+  return { probedMonitors, liveLease: live.has(sourceId) }
+}
+
+let watchTimers: Array<ReturnType<typeof setTimeout>> = []
+
+/** Start the watch in this process. Single-database deployments only; a second call does nothing. */
 export function startProberCoverageWatch(): void {
+  if (watchTimers.length > 0) return
+  const sourceId = proberSourceId()
   const watch = createProberCoverageWatch({
-    readFacts: readProberCoverageFacts,
+    readFacts: () => readProberCoverageFacts({ sourceId }),
     warn: () =>
       log.warn(
-        'status monitors are not being checked: no process runs uptime checks. This worker ' +
-          'has QUACKBACK_PROBER=auto, which runs none. Set QUACKBACK_PROBER=on on one worker, ' +
-          'or run a QUACKBACK_ROLE=prober replica.'
+        { sourceId },
+        'status monitors are not being checked: no process runs uptime checks for this ' +
+          'location. This worker has QUACKBACK_PROBER=auto, which runs none. Set ' +
+          'QUACKBACK_PROBER=on on one worker, or run a QUACKBACK_ROLE=prober replica.'
       ),
   })
-  setTimeout(() => void watch.tick(), FIRST_CHECK_MS).unref()
-  setInterval(() => void watch.tick(), COVERAGE_CHECK_MS).unref()
+  const first = setTimeout(() => void watch.tick(), FIRST_CHECK_MS)
+  const every = setInterval(() => void watch.tick(), COVERAGE_CHECK_MS)
+  first.unref?.()
+  every.unref?.()
+  watchTimers = [first, every]
+}
+
+/** Stop the watch, at shutdown. */
+export function stopProberCoverageWatch(): void {
+  for (const timer of watchTimers) clearTimeout(timer)
+  watchTimers = []
 }
