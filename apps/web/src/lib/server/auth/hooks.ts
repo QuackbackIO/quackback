@@ -59,6 +59,7 @@ import {
 } from './signin-device-cookie'
 import { getBaseUrl } from '@/lib/server/config'
 import { isSyntheticAnonEmail } from '@/lib/shared/anonymous-email'
+import { isSafeCallbackUrl } from '@/lib/shared/routing'
 import { readSsoClaims, readSsoClaimsWithProvenance, type ClaimRead } from './read-sso-claims'
 import { applyClaimAttributesAfter } from './apply-claim-attributes'
 import type { ResolvedProfile } from './resolved-claims-stash'
@@ -495,6 +496,96 @@ export async function handleMagicLinkVerifyGate(ctx: {
   }
 }
 
+/**
+ * The address a magic-link token signs in, read without consuming the link.
+ * Null when the row is gone or unreadable: the endpoint reports those itself.
+ */
+async function magicLinkTokenEmail(
+  ctx: {
+    context?: {
+      internalAdapter?: {
+        findVerificationValue?: (identifier: string) => Promise<{ value?: unknown } | null>
+      }
+    }
+  },
+  token: string
+): Promise<string | null> {
+  const { magicLinkIdentifier } = await import('./magic-link-mint')
+  const row = await ctx.context?.internalAdapter?.findVerificationValue?.(
+    magicLinkIdentifier(token)
+  )
+  if (typeof row?.value !== 'string') return null
+  try {
+    const email = (JSON.parse(row.value) as { email?: unknown } | null)?.email
+    return typeof email === 'string' && email ? email.trim().toLowerCase() : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * "Require SSO" at `/magic-link/verify`.
+ *
+ * The send side refuses an address at a domain that requires SSO, but a link
+ * can reach such an address another way: an invitation, or a link mailed
+ * before the domain was set to require SSO. The address travels in the link's
+ * verification row, so it is read from there and held to the same rule as
+ * every other email path (`isHardBound`, with its owner-scoped fail-open). The
+ * row is left in place and expires on its own.
+ *
+ * A refused link lands on the sign-in form with the link's destination
+ * carried, so an invited person signs in with their provider and arrives at
+ * the invitation they were sent.
+ *
+ * Recovery-code links pass (`isRecoveryToken`): they are the way in when the
+ * provider is unavailable.
+ */
+export async function handleMagicLinkVerifySsoGate(ctx: {
+  path?: string
+  query?: Record<string, unknown>
+  context?: Parameters<typeof magicLinkTokenEmail>[0]['context']
+  redirect: (url: string) => Error
+}): Promise<void> {
+  if (ctx.path !== '/magic-link/verify') return
+  const token = ctx.query?.token
+  if (typeof token !== 'string' || !token) return
+  const { isRecoveryToken } = await import('./magic-link-mint')
+  if (isRecoveryToken(token)) return
+
+  const { loadSsoDomains } = await import('./sso-managed-email')
+  const { providers, registered } = await loadSsoDomains()
+  // No domain requires SSO: nothing to hold the address to, so skip the read.
+  if (!providers.some((p) => p.domains.some((d) => d.enforced === true))) return
+
+  const email = await magicLinkTokenEmail(ctx, token)
+  if (!email) return
+  const { isHardBound } = await import('./auth-restrictions')
+  if (!isHardBound('magic-link', email, providers, registered)) return
+
+  const params = new URLSearchParams({ auth: 'signin' })
+  const destination = sameSitePath(ctx.query?.callbackURL)
+  if (destination) params.set('callbackUrl', destination)
+  params.set('error', 'verified_domain_requires_sso')
+  throw ctx.redirect(`/?${params.toString()}`)
+}
+
+/**
+ * The path a link's `callbackURL` names, when it is safe to carry onto the
+ * sign-in form. The links this app mints carry an absolute URL, so only its
+ * path, query and hash are kept and the host is dropped.
+ */
+function sameSitePath(callbackURL: unknown): string | null {
+  if (typeof callbackURL !== 'string' || !callbackURL) return null
+  if (isSafeCallbackUrl(callbackURL)) return callbackURL
+  try {
+    const url = new URL(callbackURL)
+    const path = `${url.pathname}${url.search}${url.hash}`
+    return isSafeCallbackUrl(path) ? path : null
+  } catch {
+    return null
+  }
+}
+
 /** Better Auth HTTP paths a widget-scoped session may call. Everything else
  *  is denied so new BA endpoints stay closed by default. */
 const WIDGET_AUTH_ALLOWLIST = new Set([
@@ -640,6 +731,7 @@ export const hooksBefore = createAuthMiddleware(async (ctx) => {
   handleIdTokenBodyGate(ctx as Parameters<typeof handleIdTokenBodyGate>[0])
   await handleSignInPreCheck(ctx as Parameters<typeof handleSignInPreCheck>[0])
   await handleMagicLinkVerifyGate(ctx as Parameters<typeof handleMagicLinkVerifyGate>[0])
+  await handleMagicLinkVerifySsoGate(ctx as Parameters<typeof handleMagicLinkVerifySsoGate>[0])
   await handleWidgetAccountMutationGate(ctx)
   // Provider sign-in asked for on a section host runs on the primary domain,
   // where its callback and state cookie live (section-sign-in.ts). Last, so
