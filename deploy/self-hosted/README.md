@@ -303,12 +303,12 @@ If you can, serve the status page from its own domain (for example `status.yourc
 
 For deployments with higher load or stricter uptime requirements, run multiple instances:
 
-| Role     | Purpose                                              | Replicas | Notes                                    |
-| -------- | ---------------------------------------------------- | -------- | ---------------------------------------- |
-| `all`    | HTTP, background workers, sweepers and uptime checks | 1        | Default; suitable for single-node setups |
-| `web`    | HTTP only, enqueues but does not consume             | 1+       | Safe to scale horizontally               |
-| `worker` | Background workers and sweepers                      | 1+       | Required for background jobs to run      |
-| `prober` | Uptime checks only                                   | 0+       | See [Uptime checks](#uptime-checks)      |
+| Role     | Purpose                                                                    | Replicas | Notes                                    |
+| -------- | -------------------------------------------------------------------------- | -------- | ---------------------------------------- |
+| `all`    | HTTP, background workers, sweepers and uptime checks                       | 1        | Default; suitable for single-node setups |
+| `web`    | HTTP only, enqueues but does not consume                                   | 1+       | Safe to scale horizontally               |
+| `worker` | Background workers, sweepers, and uptime checks with `QUACKBACK_PROBER=on` | 1+       | Required for background jobs to run      |
+| `prober` | Uptime checks only                                                         | 0+       | See [Uptime checks](#uptime-checks)      |
 
 All replicas must share the same PostgreSQL and S3-compatible storage.
 
@@ -346,6 +346,8 @@ services:
     image: ghcr.io/quackbackio/quackback:latest
     environment:
       QUACKBACK_ROLE: worker
+      # Runs uptime checks. Leave it out if you run a `prober` replica.
+      QUACKBACK_PROBER: 'on'
       SKIP_MIGRATIONS: 'true'
       DATABASE_URL: postgresql://postgres:password@postgres:5432/quackback
       SECRET_KEY: ${SECRET_KEY}
@@ -369,7 +371,7 @@ Which processes run checks:
 
 - `QUACKBACK_ROLE=all` runs them, so a single container needs nothing more.
 - `QUACKBACK_ROLE=prober` runs only checks: no background workers or sweepers. A check that finds an outage still sends its alerts through a `worker` (or `all`) replica, so keep one running.
-- `QUACKBACK_ROLE=worker` does not run them unless you set `QUACKBACK_PROBER=on`. Use that when you run one worker and web replicas and want no separate prober.
+- `QUACKBACK_ROLE=worker` does not run them unless you set `QUACKBACK_PROBER=on`. Use that when you run web and worker replicas and no separate prober, as in the example above. Without it, and with no `prober` replica, nothing checks your monitors: they stay Pending, and a worker logs a warning about every hour while that lasts.
 - `QUACKBACK_ROLE=web` never runs them.
 - `QUACKBACK_PROBER=off` stops checks in every process.
 

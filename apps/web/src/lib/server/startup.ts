@@ -3,7 +3,13 @@
  * Build-time constants are injected via Vite `define`; runtime info is read at call time.
  */
 import { logger } from '@/lib/server/logger'
-import { getProcessRole, isRemoteProber, shouldRunProber, shouldRunWorkers } from './process-role'
+import {
+  getProcessRole,
+  isRemoteProber,
+  shouldRunProber,
+  shouldRunWorkers,
+  shouldWatchProberCoverage,
+} from './process-role'
 import { config } from './config'
 import { logUnusedRedisUrl } from './unused-env'
 
@@ -333,6 +339,16 @@ export function logStartupBanner(): void {
     import('./domains/status/prober')
       .then(({ startProber }) => startProber())
       .catch((err) => log.error({ err }, 'failed to start the prober'))
+  } else if (shouldWatchProberCoverage(config.isPooledTenancy)) {
+    // A web + worker split checks nothing unless a prober replica runs or one
+    // worker opts in, so this worker says so when monitors go unchecked.
+    log.info(
+      'QUACKBACK_PROBER=auto: this worker runs no uptime checks; run a QUACKBACK_ROLE=prober ' +
+        'replica or set QUACKBACK_PROBER=on on one worker'
+    )
+    import('./domains/status/prober/prober-coverage')
+      .then(({ startProberCoverageWatch }) => startProberCoverageWatch())
+      .catch((err) => log.error({ err }, 'failed to start the prober coverage watch'))
   }
 
   if (shouldRunWorkers()) {
