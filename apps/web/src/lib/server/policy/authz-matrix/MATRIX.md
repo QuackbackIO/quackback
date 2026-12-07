@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 860 surfaces
+### Server functions (`requireAuth`) — 873 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -167,6 +167,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/activation.ts`::getActivationBridgeContextFn | settings.manage |
 | `lib/server/functions/activation.ts`::markPublicBoardLinkCopiedFn | board.manage |
 | `lib/server/functions/activation.ts`::markStatusLinkCopiedFn | settings.manage |
+| `lib/server/functions/activation.ts`::markHelpCenterLinkCopiedFn | help_center.manage |
 | `lib/server/functions/activation.ts`::acknowledgeActivationHandoffFn | settings.manage |
 | `lib/server/functions/activity.ts`::fetchActivityForPost | post.view_private |
 | `lib/server/functions/admin-overview.ts`::fetchAdminOverviewFn | END_USER (any authenticated) |
@@ -300,6 +301,14 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/changelog-subscriptions.ts`::getChangelogSubscriptionStatusFn | people.view |
 | `lib/server/functions/changelog-subscriptions.ts`::setChangelogSubscriptionFn | people.manage |
 | `lib/server/functions/changelog-subscriptions.ts`::importChangelogSubscribersFn | changelog.manage |
+| `lib/server/functions/changelog-translations.ts`::getChangelogLanguagesFn | changelog.view_draft |
+| `lib/server/functions/changelog-translations.ts`::getChangelogTranslationFn | changelog.view_draft |
+| `lib/server/functions/changelog-translations.ts`::saveChangelogTranslationFn | changelog.manage |
+| `lib/server/functions/changelog-translations.ts`::setChangelogTranslationStatusFn | changelog.manage |
+| `lib/server/functions/changelog-translations.ts`::deleteChangelogTranslationFn | changelog.manage |
+| `lib/server/functions/changelog-translations.ts`::markChangelogTranslationCurrentFn | changelog.manage |
+| `lib/server/functions/changelog-translations.ts`::translateChangelogEntryFn | changelog.manage |
+| `lib/server/functions/changelog-translations.ts`::previewChangelogEmailAudienceFn | changelog.manage |
 | `lib/server/functions/changelog.ts`::createChangelogFn | changelog.manage |
 | `lib/server/functions/changelog.ts`::updateChangelogFn | changelog.manage |
 | `lib/server/functions/changelog.ts`::deleteChangelogFn | changelog.manage |
@@ -520,6 +529,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/language-settings.ts`::getLanguageSettingsFn | settings.manage |
 | `lib/server/functions/language-settings.ts`::updateLanguageSettingsFn | settings.manage |
 | `lib/server/functions/language-settings.ts`::previewMainLanguageChangeFn | settings.manage |
+| `lib/server/functions/language-settings.ts`::getPostTranslationStatusFn | settings.manage |
 | `lib/server/functions/link-preview.ts`::unfurlLinkFn | END_USER (any authenticated) |
 | `lib/server/functions/macros.ts`::listMacrosFn | conversation.reply |
 | `lib/server/functions/macros.ts`::createMacroFn | conversation.manage |
@@ -546,9 +556,9 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/onboarding-progress.ts`::getOnboardingProgressFn | member.view |
 | `lib/server/functions/onboarding-progress.ts`::markTourSeenFn | member.view |
 | `lib/server/functions/onboarding-progress.ts`::dismissTourOfferFn | member.view |
-| `lib/server/functions/onboarding-progress.ts`::getFirstWinCardFn | member.view |
+| `lib/server/functions/onboarding-progress.ts`::getWinCardFn | member.view |
 | `lib/server/functions/onboarding-progress.ts`::getLaunchWindowOpenFn | member.view |
-| `lib/server/functions/onboarding-progress.ts`::dismissFirstWinFn | member.view |
+| `lib/server/functions/onboarding-progress.ts`::dismissWinCardFn | member.view |
 | `lib/server/functions/onboarding-progress.ts`::getTourContextFn | member.view |
 | `lib/server/functions/onboarding-progress.ts`::hasConversationsFn | conversation.view |
 | `lib/server/functions/onboarding.ts`::saveWorkspaceAndGoalFn | ADMIN-ONLY |
@@ -902,6 +912,9 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/tickets.ts`::listTicketParticipantsFn | ticket.view |
 | `lib/server/functions/tickets.ts`::addTicketParticipantFn | ticket.reply |
 | `lib/server/functions/tickets.ts`::removeTicketParticipantFn | ticket.reply |
+| `lib/server/functions/try-it.ts`::tryFeedbackFn | post.set_status |
+| `lib/server/functions/try-it.ts`::tryMessengerFn | conversation.reply |
+| `lib/server/functions/try-it.ts`::sendTestStatusEmailFn | settings.manage |
 | `lib/server/functions/uploads.ts`::getPresignedUploadUrlFn | post.create |
 | `lib/server/functions/uploads.ts`::getChangelogImageUploadUrlFn | changelog.manage |
 | `lib/server/functions/uploads.ts`::getPostImageUploadUrlFn | post.create |
@@ -970,7 +983,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 178 surfaces
+### Public REST API (`withApiKeyAuth`) — 184 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1003,6 +1016,12 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/boards/$boardId.ts`::DELETE | board.manage |
 | `routes/api/v1/boards/index.ts`::GET | post.view_private |
 | `routes/api/v1/boards/index.ts`::POST | board.manage |
+| `routes/api/v1/changelog/$entryId.translations.$locale.ai-draft.ts`::POST | changelog.manage |
+| `routes/api/v1/changelog/$entryId.translations.$locale.mark-current.ts`::POST | changelog.manage |
+| `routes/api/v1/changelog/$entryId.translations.$locale.ts`::GET | changelog.view_draft |
+| `routes/api/v1/changelog/$entryId.translations.$locale.ts`::PUT | changelog.manage |
+| `routes/api/v1/changelog/$entryId.translations.$locale.ts`::DELETE | changelog.manage |
+| `routes/api/v1/changelog/$entryId.translations.ts`::GET | changelog.view_draft |
 | `routes/api/v1/changelog/$entryId.ts`::GET | changelog.view_draft |
 | `routes/api/v1/changelog/$entryId.ts`::PATCH | changelog.manage |
 | `routes/api/v1/changelog/$entryId.ts`::DELETE | changelog.manage |
@@ -1174,7 +1193,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 3. MCP tools
 
-79 tools. "Team" = requires an admin/member role in addition to the scope.
+81 tools. "Team" = requires an admin/member role in addition to the scope.
 
 | Tool | Scope(s) | Team |
 | --- | --- | :---: |
@@ -1234,6 +1253,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | set_conversation_status | write:chat | ✓ |
 | set_email_footer | write:settings | ✓ |
 | set_email_switch | write:settings | ✓ |
+| set_person_language | write:feedback | ✓ |
 | set_posts_status | write:feedback | ✓ |
 | set_ticket_due_date | write:chat | ✓ |
 | share_post | write:chat | ✓ |
@@ -1241,6 +1261,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | subscribe_post | write:feedback | ✓ |
 | suggest_post | write:chat | ✓ |
 | translate_article | write:article | ✓ |
+| translate_changelog | write:changelog | ✓ |
 | triage_post | write:feedback | ✓ |
 | unlink_ticket | write:chat | ✓ |
 | unmerge_post | write:feedback | ✓ |
@@ -1270,7 +1291,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-273 of 1276 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+278 of 1300 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
@@ -1347,6 +1368,10 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `lib/server/functions/portal.ts`::getCommentsSectionDataFn | server-fn |
 | `lib/server/functions/portal.ts`::getPrincipalIdForUser | server-fn |
 | `lib/server/functions/post-merge.ts`::getPostMergeInfoFn | server-fn |
+| `lib/server/functions/post-translations.ts`::requestPostBodyTranslationFn | server-fn |
+| `lib/server/functions/post-translations.ts`::requestPostTranslationsFn | server-fn |
+| `lib/server/functions/post-translations.ts`::widgetRequestPostBodyTranslationFn | server-fn |
+| `lib/server/functions/post-translations.ts`::widgetRequestPostTranslationsFn | server-fn |
 | `lib/server/functions/powered-by.ts`::getShowPoweredByFn | server-fn |
 | `lib/server/functions/public-cache.ts`::setPublicDocumentCacheHeaders | server-fn |
 | `lib/server/functions/public-posts.ts`::findSimilarPostsFn | server-fn |
@@ -1447,6 +1472,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/api/import/runs.ts`::GET | route |
 | `routes/api/integrations/$type/hooks/$kind.ts`::POST | route |
 | `routes/api/integrations/$type/identify.ts`::POST | route |
+| `routes/api/integrations/$type/webhook.ts`::HEAD | route |
 | `routes/api/integrations/$type/webhook.ts`::POST | route |
 | `routes/api/internal/billing-projection.ts`::POST | route |
 | `routes/api/internal/identity-projection.ts`::POST | route |

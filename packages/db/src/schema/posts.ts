@@ -97,6 +97,10 @@ export const posts = pgTable(
     // (boards.settings.customFields), keyed by field key. Null when the board
     // configures no fields.
     customFieldValues: jsonb('custom_field_values').$type<CustomFieldValues>(),
+    // The language the post is written in, as the AI named it when a reader
+    // first opened it in another language ('und' when it could not tell).
+    // Null until then; cleared when the title or body changes.
+    contentLanguage: text('content_language'),
     // Merge/deduplication: points to the canonical post this was merged into
     canonicalPostId: typeIdColumnNullable('post')('canonical_post_id'),
     mergedAt: timestamp('merged_at', { withTimezone: true }),

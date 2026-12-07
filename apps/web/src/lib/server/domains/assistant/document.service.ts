@@ -56,6 +56,7 @@ import {
   sniffDocumentType,
   type KnowledgeDocumentMimeType,
   type KnowledgeDocumentStatus,
+  type KnowledgeUploadRefusal,
 } from '@/lib/shared/assistant/knowledge-documents'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 
@@ -108,18 +109,24 @@ export const NO_PENDING_REPLACEMENT = {
 /** Bytes per upload part when object storage is not configured. */
 export const DOCUMENT_UPLOAD_PART_BYTES = 4 * 1024 * 1024
 
-/** A refusal the person uploading can act on: a wrong type, an oversize file, a bad ticket. */
+/**
+ * A refusal the person uploading can act on: a wrong type, an oversize file, a
+ * bad ticket. `code` says which, for the admin to word in the teammate's
+ * language; a refusal with no upload meaning (a missing title) has none.
+ */
 export class DocumentIngestError extends Error {
   readonly statusCode: number
-  constructor(message: string, statusCode = 400) {
+  readonly code: KnowledgeUploadRefusal | null
+  constructor(message: string, statusCode = 400, code: KnowledgeUploadRefusal | null = null) {
     super(message)
     this.statusCode = statusCode
+    this.code = code
   }
 }
 
 export class DocumentNotFoundError extends DocumentIngestError {
   constructor() {
-    super('Document not found.', 404)
+    super('Document not found.', 404, 'document_gone')
   }
 }
 
@@ -140,12 +147,12 @@ export function assertDocumentId(id: string): asserts id is AssistantDocumentId 
 /** Refuse a file the job could never read, before anything is stored. */
 export function assertUploadable(input: { mimeType: string; byteSize: number }): void {
   if (!isKnowledgeDocumentMimeType(input.mimeType)) {
-    throw new DocumentIngestError('Upload a PDF or Word document.')
+    throw new DocumentIngestError('Upload a PDF or Word document.', 400, 'unsupported_type')
   }
   if (input.byteSize > KNOWLEDGE_DOCUMENT_MAX_BYTES) {
-    throw new DocumentIngestError('The file is too large. The limit is 50 MB.', 413)
+    throw new DocumentIngestError('The file is too large. The limit is 50 MB.', 413, 'too_large')
   }
-  if (input.byteSize <= 0) throw new DocumentIngestError('The file is empty.')
+  if (input.byteSize <= 0) throw new DocumentIngestError('The file is empty.', 400, 'empty')
 }
 
 export interface StageInput {
@@ -265,7 +272,11 @@ export async function stageAssistantDocument(input: StageInput): Promise<StagedD
         .where(eq(assistantDocumentPendingUploads.storageKey, input.claimPendingKey))
         .returning({ key: assistantDocumentPendingUploads.storageKey })
       if (claimed.length === 0) {
-        throw new DocumentIngestError('This upload was already added, or has expired.', 409)
+        throw new DocumentIngestError(
+          'This upload was already added, or has expired.',
+          409,
+          'upload_incomplete'
+        )
       }
     }
     if (input.replaceId) {
@@ -387,7 +398,11 @@ export async function createAssistantDocumentFromBytes(
   assertUploadable({ mimeType: input.mimeType, byteSize: input.bytes.byteLength })
   const mimeType = input.mimeType as KnowledgeDocumentMimeType
   if (sniffDocumentType(input.bytes) !== mimeType) {
-    throw new DocumentIngestError('The file does not look like a PDF or Word document.')
+    throw new DocumentIngestError(
+      'The file does not look like a PDF or Word document.',
+      400,
+      'unsupported_type'
+    )
   }
 
   if (input.replaceId) assertDocumentId(input.replaceId)

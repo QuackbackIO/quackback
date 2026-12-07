@@ -95,7 +95,8 @@ vi.mock('@/lib/server/domains/assistant/document-signed-upload', () => ({
   },
 }))
 vi.mock('@/lib/server/domains/assistant/web-source.service', async () => {
-  const { WebsiteReadError } = await import('@/lib/server/domains/assistant/web-page-fetch')
+  const { WebsiteReadError, WebPageAlreadyAddedError } =
+    await import('@/lib/server/domains/assistant/web-page-fetch')
   const locked = (id: string, authorize: ((c: Sides) => void) | undefined, what: string) => {
     authorize?.(hoisted.stored[id])
     hoisted.writes.push(`${what} ${id}`)
@@ -108,6 +109,15 @@ vi.mock('@/lib/server/domains/assistant/web-source.service', async () => {
         throw new WebsiteReadError('not_found', new Error('URL returned status 404'))
       }
       if (input.url.endsWith('/broken')) throw new Error('database is down')
+      if (input.url.endsWith('/held')) {
+        throw new WebPageAlreadyAddedError(input.url, {
+          id: 'assistant_website_docs',
+          seedUrl: 'https://example.com/',
+          mode: 'site',
+          label: 'example.com',
+        })
+      }
+      if (input.url.endsWith('/loose')) throw new WebPageAlreadyAddedError(input.url, null)
       hoisted.writes.push(`add ${JSON.stringify(input.availability)}`)
       return { id: 'assistant_web_source_new' }
     },
@@ -327,6 +337,23 @@ describe('web pages', () => {
     await expect(addWebSourceFn({ data: { url: 'https://example.com/missing' } })).resolves.toEqual(
       { ok: false, reason: 'not_found' }
     )
+    await expect(addWebSourceFn({ data: { url: 'https://example.com/held' } })).resolves.toEqual({
+      ok: false,
+      reason: 'already_added',
+      url: 'https://example.com/held',
+      website: {
+        id: 'assistant_website_docs',
+        seedUrl: 'https://example.com/',
+        mode: 'site',
+        label: 'example.com',
+      },
+    })
+    await expect(addWebSourceFn({ data: { url: 'https://example.com/loose' } })).resolves.toEqual({
+      ok: false,
+      reason: 'already_added',
+      url: 'https://example.com/loose',
+      website: null,
+    })
     // Anything but an unreadable address is still a failure, not a refusal.
     await expect(addWebSourceFn({ data: { url: 'https://example.com/broken' } })).rejects.toThrow(
       'database is down'

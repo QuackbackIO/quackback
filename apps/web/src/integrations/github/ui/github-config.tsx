@@ -33,6 +33,9 @@ import { useSetGitHubRepository } from '@/integrations/github/ui/use-github-repo
 import { StatusSyncConfig } from '@/components/admin/settings/integrations/status-sync-config'
 import { TicketStatusSyncConfig } from '@/components/admin/settings/integrations/ticket-status-sync-config'
 import { OnDeleteConfig } from '@/components/admin/settings/integrations/on-delete-config'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
+import { errorText } from '@/lib/client/error-text'
 
 interface EventMapping {
   id: string
@@ -47,17 +50,58 @@ interface GitHubConfigProps {
   enabled: boolean
 }
 
+const WORDS = {
+  eventDescription: {
+    id: 'admin.integrationProviders.github.eventDescription',
+    defaultMessage: 'Automatically create a GitHub issue when new feedback is submitted.',
+  },
+  repositoriesFailed: {
+    id: 'admin.integrationProviders.github.repositoriesFailed',
+    defaultMessage: 'Failed to load repositories. Please try again.',
+  },
+  setUp: { id: 'admin.integrationProviders.github.setUp', defaultMessage: 'Set up' },
+  attention: { id: 'admin.integrationProviders.github.attention', defaultMessage: 'Attention' },
+  on: { id: 'admin.integrationProviders.github.on', defaultMessage: 'On' },
+  off: { id: 'admin.integrationProviders.github.off', defaultMessage: 'Off' },
+  connection: { id: 'admin.integrationProviders.github.connection', defaultMessage: 'Connection' },
+  repository: { id: 'admin.integrationProviders.github.repository', defaultMessage: 'Repository' },
+  loadingRepositories: {
+    id: 'admin.integrationProviders.github.loadingRepositories',
+    defaultMessage: 'Loading repositories…',
+  },
+  selectRepository: {
+    id: 'admin.integrationProviders.github.selectRepository',
+    defaultMessage: 'Select a repository',
+  },
+  destination: {
+    id: 'admin.integrationProviders.github.destination',
+    defaultMessage: 'New feedback issues will be created in this repository.',
+  },
+  feedback: { id: 'admin.integrationProviders.github.feedback', defaultMessage: 'Feedback' },
+  support: { id: 'admin.integrationProviders.github.support', defaultMessage: 'Support' },
+  inbox: { id: 'admin.integrationProviders.github.inbox', defaultMessage: 'Inbox channel' },
+  inboxDescription: {
+    id: 'admin.integrationProviders.github.inboxDescription',
+    defaultMessage: 'Issues and comments as conversations. Managed in Channels.',
+  },
+  ticketSync: {
+    id: 'admin.integrationProviders.github.ticketSync',
+    defaultMessage: 'Sync ticket statuses',
+  },
+  ticketSyncDescription: {
+    id: 'admin.integrationProviders.github.ticketSyncDescription',
+    defaultMessage: 'Update linked issues when ticket status changes.',
+  },
+  open: { id: 'admin.integrationProviders.github.open', defaultMessage: 'Open' },
+  closed: { id: 'admin.integrationProviders.github.closed', defaultMessage: 'Closed' },
+} satisfies Record<string, MessageDescriptor>
+
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: 'Create issue from new feedback',
-    description: 'Automatically create a GitHub issue when new feedback is submitted.',
+    label: PROVIDER_WORDS.createIssueEvent,
+    description: WORDS.eventDescription,
   },
-]
-
-const GITHUB_STATUSES = [
-  { id: 'Open', name: 'Open' },
-  { id: 'Closed', name: 'Closed' },
 ]
 
 export function GitHubConfig({
@@ -66,6 +110,12 @@ export function GitHubConfig({
   initialEventMappings,
   enabled,
 }: GitHubConfigProps) {
+  const intl = useIntl()
+  // GitHub's two issue states, by the names its API reports.
+  const githubStatuses = [
+    { id: 'Open', name: intl.formatMessage(WORDS.open) },
+    { id: 'Closed', name: intl.formatMessage(WORDS.closed) },
+  ]
   const updateMutation = useUpdateIntegration()
   const repositoryMutation = useSetGitHubRepository()
   // The inbox channel's page has its own gate; the link shows only to whom it opens.
@@ -96,11 +146,11 @@ export function GitHubConfig({
       const result = await fetchGitHubReposFn()
       setRepos(result)
     } catch {
-      setRepoError('Failed to load repositories. Please try again.')
+      setRepoError(intl.formatMessage(WORDS.repositoriesFailed))
     } finally {
       setLoadingRepos(false)
     }
-  }, [])
+  }, [intl])
 
   useEffect(() => {
     fetchRepos()
@@ -136,27 +186,27 @@ export function GitHubConfig({
   const inbox = inboxQuery.data
   const inboxAttention = !!inbox?.connected && (!!inbox.lastError || inbox.status !== 'active')
   const inboxBadge = !inbox?.connected
-    ? { label: 'Set up', variant: 'secondary' as const }
+    ? { label: intl.formatMessage(WORDS.setUp), variant: 'secondary' as const }
     : inboxAttention
-      ? { label: 'Attention', variant: 'destructive' as const }
+      ? { label: intl.formatMessage(WORDS.attention), variant: 'destructive' as const }
       : inbox.inboxEnabled
-        ? { label: 'On', variant: 'default' as const }
-        : { label: 'Off', variant: 'secondary' as const }
+        ? { label: intl.formatMessage(WORDS.on), variant: 'default' as const }
+        : { label: intl.formatMessage(WORDS.off), variant: 'secondary' as const }
 
   return (
     <div className="space-y-6">
       <section className="rounded-xl border border-border/50 bg-card shadow-sm overflow-hidden">
         <div className="border-b border-border/50 px-6 py-4">
-          <h2 className="text-base font-semibold">Connection</h2>
+          <h2 className="text-base font-semibold">{intl.formatMessage(WORDS.connection)}</h2>
         </div>
         <div className="space-y-6 p-6">
           <div className="flex items-center justify-between">
             <div>
               <Label htmlFor="enabled-toggle" className="text-base font-medium">
-                Integration enabled
+                {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
               </Label>
               <p className="text-xs text-muted-foreground">
-                Turn off to pause all GitHub issue syncing
+                {intl.formatMessage(PROVIDER_WORDS.pauseIssueSyncing, { name: 'GitHub' })}
               </p>
             </div>
             <Switch
@@ -169,7 +219,7 @@ export function GitHubConfig({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label htmlFor="repo-select">Repository</Label>
+              <Label htmlFor="repo-select">{intl.formatMessage(WORDS.repository)}</Label>
               <Button
                 variant="ghost"
                 size="sm"
@@ -178,7 +228,7 @@ export function GitHubConfig({
                 className="h-8 gap-1.5 text-xs"
               >
                 <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingRepos ? 'animate-spin' : ''}`} />
-                Refresh
+                {intl.formatMessage(PROVIDER_WORDS.refresh)}
               </Button>
             </div>
             {repoError ? (
@@ -193,10 +243,10 @@ export function GitHubConfig({
                   {loadingRepos ? (
                     <div className="flex items-center gap-2">
                       <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                      <span>Loading repositories...</span>
+                      <span>{intl.formatMessage(WORDS.loadingRepositories)}</span>
                     </div>
                   ) : (
-                    <SelectValue placeholder="Select a repository" />
+                    <SelectValue placeholder={intl.formatMessage(WORDS.selectRepository)} />
                   )}
                 </SelectTrigger>
                 <SelectContent>
@@ -211,29 +261,27 @@ export function GitHubConfig({
                 </SelectContent>
               </Select>
             )}
-            <p className="text-xs text-muted-foreground">
-              New feedback issues will be created in this repository.
-            </p>
+            <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
             {selectedRepo && <GitHubRepositoryCard repository={selectedRepo} />}
           </div>
 
           {saving && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <ArrowPathIcon className="h-4 w-4 animate-spin" />
-              <span>Saving...</span>
+              <span>{intl.formatMessage(PROVIDER_WORDS.saving)}</span>
             </div>
           )}
 
           {saveError && (
             <div className="text-sm text-destructive">
-              {saveError.message || 'Failed to save changes'}
+              {errorText(saveError, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
             </div>
           )}
         </div>
       </section>
 
       <div className="space-y-2">
-        <span className={MENU_LABEL}>Feedback</span>
+        <span className={MENU_LABEL}>{intl.formatMessage(WORDS.feedback)}</span>
         <section className="overflow-hidden rounded-xl border border-border/60 bg-card">
           {EVENT_CONFIG.map((event, i) => (
             <div
@@ -242,9 +290,11 @@ export function GitHubConfig({
                 i > 0 ? 'border-t border-border' : ''
               }`}
             >
-              <div className="pr-4">
-                <p className="text-sm font-medium">{event.label}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{event.description}</p>
+              <div className="pe-4">
+                <p className="text-sm font-medium">{intl.formatMessage(event.label)}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {intl.formatMessage(event.description)}
+                </p>
               </div>
               <Switch
                 checked={eventSettings[event.id] ?? false}
@@ -259,7 +309,7 @@ export function GitHubConfig({
               integrationType="github"
               config={initialConfig}
               enabled={integrationEnabled}
-              externalStatuses={GITHUB_STATUSES}
+              externalStatuses={githubStatuses}
             />
             <OnDeleteConfig
               integrationId={integrationId}
@@ -273,7 +323,7 @@ export function GitHubConfig({
 
       {canOpenInboxChannel && (
         <div className="space-y-2">
-          <span className={MENU_LABEL}>Support</span>
+          <span className={MENU_LABEL}>{intl.formatMessage(WORDS.support)}</span>
           <section className="overflow-hidden rounded-xl border border-border/60 bg-card">
             <Link
               to="/admin/settings/channels/github"
@@ -282,9 +332,9 @@ export function GitHubConfig({
               <div className="flex items-center gap-3 min-w-0">
                 <ChatBubbleLeftRightIcon className="size-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0">
-                  <p className="text-sm font-medium">Inbox channel</p>
+                  <p className="text-sm font-medium">{intl.formatMessage(WORDS.inbox)}</p>
                   <p className="text-xs text-muted-foreground">
-                    Issues and comments as conversations. Managed in Channels.
+                    {intl.formatMessage(WORDS.inboxDescription)}
                   </p>
                 </div>
               </div>
@@ -292,19 +342,19 @@ export function GitHubConfig({
                 <Badge size="sm" variant={inboxBadge.variant}>
                   {inboxBadge.label}
                 </Badge>
-                <ChevronRightIcon className="size-3.5 text-muted-foreground" />
+                <ChevronRightIcon className="rtl:-scale-x-100 size-3.5 text-muted-foreground" />
               </div>
             </Link>
             <div className="border-t border-border px-4 py-4">
-              <p className="mb-3 text-sm font-medium">Sync ticket statuses</p>
+              <p className="mb-3 text-sm font-medium">{intl.formatMessage(WORDS.ticketSync)}</p>
               <p className="mb-3 text-xs text-muted-foreground">
-                Update linked issues when ticket status changes.
+                {intl.formatMessage(WORDS.ticketSyncDescription)}
               </p>
               <TicketStatusSyncConfig
                 integrationId={integrationId}
                 config={initialConfig}
                 enabled={integrationEnabled}
-                externalStatuses={GITHUB_STATUSES}
+                externalStatuses={githubStatuses}
               />
             </div>
           </section>

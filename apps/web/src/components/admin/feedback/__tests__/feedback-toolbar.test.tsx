@@ -1,6 +1,7 @@
+import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { InboxFilters } from '@/components/admin/feedback/use-inbox-filters'
 
@@ -15,7 +16,7 @@ afterEach(cleanup)
 
 function renderTable(headerAction?: React.ReactNode, headerFilters?: React.ReactNode) {
   const filters: InboxFilters = { sort: 'newest' }
-  return render(
+  return renderInEnglish(
     <FeedbackTableView
       posts={[]}
       statuses={[]}
@@ -61,7 +62,7 @@ describe('feedback toolbar', () => {
   })
 
   it('labels the create trigger New post', () => {
-    render(
+    renderInEnglish(
       <QueryClientProvider client={new QueryClient()}>
         <CreatePostDialog
           boards={[]}

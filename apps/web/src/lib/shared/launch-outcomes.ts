@@ -13,6 +13,14 @@ const OUTCOMES: Record<string, string> = {
   'publish-changelog': 'Customers see what shipped',
   'connect-messenger': 'Customers reach you from your site',
   'set-up-quinn': 'The AI agent answers customers instantly',
+  'set-up-quinn.answer': 'The AI agent answers customers instantly',
+  'try-feedback': 'See an idea arrive',
+  'try-feedback.posted': 'Customers hear back on their ideas',
+  'try-messenger': 'See a conversation arrive',
+  'try-messenger.sent': 'Customers hear back from you',
+  'share-help-center': 'Customers find answers first',
+  'try-status-email': 'Know what subscribers receive',
+  'try-status-email.noService': 'Know what subscribers receive',
   'help-article': 'Customers answer their own questions',
   'add-status-service': 'Customers see what is running',
   'share-status-page': 'Customers subscribe for updates',
@@ -46,6 +54,22 @@ const WHY: Record<string, string> = {
   'connect-messenger':
     'Customers reach you from any page. Paste one snippet, or send it to whoever runs your site.',
   'help-article': 'Write the answer customers ask for most, then publish it.',
+  'share-help-center':
+    'Link it from your site, app and support emails so customers find answers before they write in.',
+  'try-feedback':
+    'Post a test idea as your test customer and see it arrive on your board. Tests never count as a real customer.',
+  'try-feedback.posted':
+    'Statuses are how customers hear back: everyone who posted or voted is emailed when an idea moves. Give your test idea one, like Planned.',
+  'try-messenger':
+    'Send a test message as your test customer and see it arrive in your inbox. Tests never count as a real customer.',
+  'try-messenger.sent':
+    'Your test message is waiting in your inbox. Reply the way you would to a customer.',
+  'set-up-quinn.answer':
+    'Send a test message and watch the AI agent answer it from your help center and instructions.',
+  'try-status-email':
+    'Send yourself the email subscribers get when you post an incident, with your services and branding. No one else gets it.',
+  'try-status-email.noService':
+    'Add a service first, so the test email shows what your subscribers would see.',
   'share-status-page':
     'Customers subscribe to hear about incidents. Link it from your footer or docs.',
   'first-win.feedback':
@@ -65,4 +89,30 @@ export function launchTaskWhy(task: LaunchTask): MessageDescriptor | null {
   return defaultMessage
     ? { id: `onboarding.task.${key}.why`, defaultMessage }
     : launchTaskOutcome(task)
+}
+
+/**
+ * What a done step's link says: where to see or change what the step made.
+ * Steps whose result has no page of its own (a copied link, a first win) have none.
+ */
+const DONE_LINK: Record<string, string> = {
+  'create-board': 'View boards',
+  'create-board.private': 'View boards',
+  'publish-changelog': 'Open changelog',
+  'connect-messenger': 'View installation',
+  'set-up-quinn': 'Open the AI agent',
+  'set-up-quinn.answer': 'Open the AI agent',
+  'try-feedback': 'Open feedback',
+  'try-messenger': 'Open test conversations',
+  'help-article': 'Open help center',
+  'add-status-service': 'Open status',
+  'invite-team': 'Manage team',
+  'connect-integration': 'Manage integrations',
+}
+
+/** The done step's link text, or null for a step without one. */
+export function launchTaskDoneLink(task: LaunchTask): MessageDescriptor | null {
+  const key = `${task.id}${task.variant ? `.${task.variant}` : ''}`
+  const defaultMessage = DONE_LINK[key]
+  return defaultMessage ? { id: `onboarding.task.${key}.doneLink`, defaultMessage } : null
 }

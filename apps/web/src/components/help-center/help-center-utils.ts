@@ -23,6 +23,8 @@ interface CategoryLikeWithSlug {
   parentId: string | null
   slug: string
   name: string
+  /** The language the name is in. */
+  locale?: string
 }
 
 /**
@@ -34,14 +36,16 @@ export function buildCategoryBreadcrumbs<T extends CategoryLikeWithSlug>(params:
   allCategories: T[]
   categoryId: string
   articleTitle?: string
+  /** The language the article's title is in. */
+  articleLocale?: string
   /** Locale for collection URLs. Defaults to `en`. */
   locale?: string
   /** Label of the root crumb, in the app's language. Defaults to `Help Center`. */
   rootLabel?: string
-}): Array<{ label: string; href?: string }> {
+}): Array<{ label: string; href?: string; locale?: string }> {
   const locale = params.locale ?? 'en'
   const chain = buildAncestorChain(params.allCategories, params.categoryId)
-  const items: Array<{ label: string; href?: string }> = [
+  const items: Array<{ label: string; href?: string; locale?: string }> = [
     { label: params.rootLabel ?? 'Help Center', href: '/hc' },
   ]
 
@@ -56,17 +60,18 @@ export function buildCategoryBreadcrumbs<T extends CategoryLikeWithSlug>(params:
   chain.forEach((cat, index) => {
     const isLast = index === chain.length - 1
     if (isLast && !params.articleTitle) {
-      items.push({ label: cat.name })
+      items.push({ label: cat.name, locale: cat.locale })
     } else {
       items.push({
         label: cat.name,
         href: hcCollectionPath({ locale, urlId: cat.urlId, slug: cat.slug }),
+        locale: cat.locale,
       })
     }
   })
 
   if (params.articleTitle) {
-    items.push({ label: params.articleTitle })
+    items.push({ label: params.articleTitle, locale: params.articleLocale })
   }
 
   return items

@@ -68,3 +68,34 @@ export function isFirstWinInLaunchWindow(
   if (!window || reached === null) return false
   return reached >= Date.parse(window.startsAt) && reached <= Date.parse(window.endsAt)
 }
+
+/**
+ * How long after setup a module's first customer still gets its win card:
+ * past the launch plan's 14 days, so a module whose customer comes later
+ * is still celebrated.
+ */
+export const WIN_CARD_DAYS = 30
+
+const WIN_CARD_MS = WIN_CARD_DAYS * 86_400_000
+
+/** Whether a win card can still show: from setup until day {@link WIN_CARD_DAYS}. */
+export function isWinCardWindowOpen(
+  window: LaunchWindow | null | undefined,
+  now: number | Date = Date.now()
+): boolean {
+  if (!window) return false
+  const time = now instanceof Date ? now.getTime() : now
+  const start = Date.parse(window.startsAt)
+  return time >= start && time <= start + WIN_CARD_MS
+}
+
+/** A module's first customer arrived after setup and in time for its win card. */
+export function isWinInCardWindow(
+  wonAt: string | null | undefined,
+  window: LaunchWindow | null | undefined
+): boolean {
+  const reached = toTime(wonAt)
+  if (!window || reached === null) return false
+  const start = Date.parse(window.startsAt)
+  return reached >= start && reached <= start + WIN_CARD_MS
+}

@@ -21,9 +21,11 @@
  * - help-center.ts   create_article, update_article, delete_article,
  *                    manage_category
  * - help-center-translations.ts translate_article
+ * - changelog-translations.ts translate_changelog
  * - conversations.ts list_conversations, get_conversation,
  *                    reply_to_conversation, suggest_post, share_post,
  *                    set_conversation_status
+ * - people.ts        set_person_language
  * - tickets.ts       list_tickets, get_ticket, create_ticket,
  *                    update_ticket, reply_to_ticket, add_ticket_note,
  *                    link_ticket, unlink_ticket, set_ticket_due_date,
@@ -57,7 +59,9 @@ import { registerChangelogTools } from './changelog'
 import { registerSuggestionTools } from './suggestions'
 import { registerHelpCenterTools } from './help-center'
 import { registerHelpCenterTranslationTools } from './help-center-translations'
+import { registerChangelogTranslationTools } from './changelog-translations'
 import { registerConversationTools } from './conversations'
+import { registerPeopleTools } from './people'
 import { registerTicketTools } from './tickets'
 import { registerFileTools } from './files'
 import { registerWidgetTools } from './widget'
@@ -74,7 +78,9 @@ export function registerTools(server: McpServer, auth: McpAuthContext) {
   registerSuggestionTools(server, auth)
   registerHelpCenterTools(server, auth)
   registerHelpCenterTranslationTools(server, auth)
+  registerChangelogTranslationTools(server, auth)
   registerConversationTools(server, auth)
+  registerPeopleTools(server, auth)
   registerTicketTools(server, auth)
   registerFileTools(server, auth)
   registerWidgetTools(server, auth)

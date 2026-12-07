@@ -80,6 +80,13 @@ describe('<MonitorForm>', () => {
     expect(screen.getByText('Checked every 1 min from this server.')).toBeTruthy()
   })
 
+  it("lets the workspace's own words keep their direction", () => {
+    const { container } = renderForm()
+    for (const id of ['monitor-name', 'monitor-public-name', 'monitor-description']) {
+      expect(container.querySelector(`#${id}`)?.getAttribute('dir'), id).toBe('auto')
+    }
+  })
+
   it('swaps the URL for the ping URL and a grace period on Heartbeat', () => {
     const { container } = renderForm()
     fireEvent.click(tile(container, 'heartbeat'))

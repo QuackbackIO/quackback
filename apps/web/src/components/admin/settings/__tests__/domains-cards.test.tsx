@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/components/admin/upgrade', () => ({
@@ -22,7 +23,7 @@ const PENDING: CustomDomainInstruction = {
 
 describe('domains card', () => {
   it('leaves the upgrade to the plan limits notice when the page shows it', () => {
-    render(
+    renderInEnglish(
       <DomainsCard
         entitled={false}
         pausedNoticeShown
@@ -42,7 +43,7 @@ describe('domains card', () => {
   })
 
   it('locks add on a plan without the entitlement', () => {
-    render(
+    renderInEnglish(
       <DomainsCard
         entitled={false}
         domains={[]}
@@ -62,7 +63,7 @@ describe('domains card', () => {
 
   it('shows DNS instructions and does not print a provider id', () => {
     const refresh = vi.fn()
-    render(
+    renderInEnglish(
       <DomainsCard
         entitled
         domains={[PENDING]}
@@ -89,7 +90,7 @@ describe('domains card', () => {
 
 describe('domains card badges', () => {
   const renderWith = (domains: CustomDomainInstruction[]) =>
-    render(
+    renderInEnglish(
       <DomainsCard
         entitled
         domains={domains}
@@ -122,7 +123,7 @@ describe('domains card badges', () => {
 
 describe('Workspace URL card', () => {
   it('does not prefill a generated host into the URL field', () => {
-    render(
+    renderInEnglish(
       <QuackbackUrlCard
         platformLabel=""
         domainSuffix="quackback.co.uk"
@@ -138,7 +139,7 @@ describe('Workspace URL card', () => {
 
   it('shows the suffix in the field and one save action, not preview or current lines', () => {
     const save = vi.fn()
-    render(
+    renderInEnglish(
       <QuackbackUrlCard
         platformLabel="ws-generated"
         domainSuffix="quackback.co.uk"

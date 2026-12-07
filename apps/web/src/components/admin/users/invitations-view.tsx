@@ -1,3 +1,4 @@
+import { useIntl, FormattedMessage, type MessageDescriptor } from 'react-intl'
 import { useMemo } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowPathIcon, EnvelopeIcon } from '@heroicons/react/24/solid'
@@ -6,36 +7,55 @@ import { NewButton } from '@/components/shared/new-button'
 import { EmptyState } from '@/components/shared/empty-state'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { usePortalInvites } from './use-portal-invites'
+import { inviteActionErrorText } from './invite-words'
 import { InviteRow } from './invite-row'
-import { InvitePeopleDialog } from './invite-people-dialog'
+import { InvitePeopleDialog, InviteSentNotice } from './invite-people-dialog'
 
 type InvitesStatus = 'pending' | 'accepted' | 'expired' | 'all'
 
 const STATUSES: InvitesStatus[] = ['pending', 'accepted', 'expired', 'all']
 
-const STATUS_LABEL: Record<InvitesStatus, string> = {
-  pending: 'Pending',
-  accepted: 'Accepted',
-  expired: 'Expired',
-  all: 'All',
+const STATUS_LABEL: Record<InvitesStatus, MessageDescriptor> = {
+  pending: { id: 'admin.people.invitations.pending', defaultMessage: 'Pending' },
+  accepted: { id: 'admin.people.invitations.accepted', defaultMessage: 'Accepted' },
+  expired: { id: 'admin.people.invitations.expired', defaultMessage: 'Expired' },
+  all: { id: 'admin.people.invitations.all', defaultMessage: 'All' },
 }
 
-const EMPTY_COPY: Record<InvitesStatus, { title: string; body: string }> = {
+const EMPTY_COPY: Record<InvitesStatus, { title: MessageDescriptor; body: MessageDescriptor }> = {
   pending: {
-    title: 'No invitations yet',
-    body: 'Invitations appear here until the recipient signs in.',
+    title: { id: 'admin.people.invitations.emptyTitle', defaultMessage: 'No invitations yet' },
+    body: {
+      id: 'admin.people.invitations.emptyPending',
+      defaultMessage: 'Invitations appear here until the recipient signs in.',
+    },
   },
   accepted: {
-    title: 'No accepted invitations yet',
-    body: 'Accepted invitations move here once the recipient signs in.',
+    title: {
+      id: 'admin.people.invitations.emptyAcceptedTitle',
+      defaultMessage: 'No accepted invitations yet',
+    },
+    body: {
+      id: 'admin.people.invitations.emptyAccepted',
+      defaultMessage: 'Accepted invitations move here once the recipient signs in.',
+    },
   },
   expired: {
-    title: 'No expired invitations',
-    body: 'Pending invitations expire after 30 days and show here to resend.',
+    title: {
+      id: 'admin.people.invitations.emptyExpiredTitle',
+      defaultMessage: 'No expired invitations',
+    },
+    body: {
+      id: 'admin.people.invitations.emptyExpired',
+      defaultMessage: 'Pending invitations expire after 30 days and show here to resend.',
+    },
   },
   all: {
-    title: 'No invitations yet',
-    body: 'Invite users to give them access to your portal.',
+    title: { id: 'admin.people.invitations.emptyTitle', defaultMessage: 'No invitations yet' },
+    body: {
+      id: 'admin.people.invitations.emptyAll',
+      defaultMessage: 'Invite users to give them access to your portal.',
+    },
   },
 }
 
@@ -52,6 +72,7 @@ interface InvitationsViewProps {
  * People filter chips would be meaningless here.
  */
 export function InvitationsView({ status }: InvitationsViewProps) {
+  const intl = useIntl()
   const navigate = useNavigate()
   const portal = usePortalInvites()
 
@@ -77,10 +98,16 @@ export function InvitationsView({ status }: InvitationsViewProps) {
     <div className="flex h-full flex-col">
       <div className="w-full max-w-5xl space-y-4 px-4 pt-4 sm:px-6">
         <PageHeader
-          title="Invitations"
+          title={intl.formatMessage({
+            id: 'admin.people.invitations.title',
+            defaultMessage: 'Invitations',
+          })}
           actions={
             <NewButton noun="user" onClick={portal.openDialog}>
-              Invite users
+              <FormattedMessage
+                id="admin.people.invitations.invite"
+                defaultMessage="Invite users"
+              />
             </NewButton>
           }
         />
@@ -93,9 +120,9 @@ export function InvitationsView({ status }: InvitationsViewProps) {
           <TabsList>
             {STATUSES.map((value) => (
               <TabsTrigger key={value} value={value}>
-                {STATUS_LABEL[value]}
+                {intl.formatMessage(STATUS_LABEL[value])}
                 {value === 'pending' && portal.pendingCount > 0 && (
-                  <span className="ml-1.5 text-xs tabular-nums text-muted-foreground">
+                  <span className="ms-1.5 text-xs tabular-nums text-muted-foreground">
                     {portal.pendingCount}
                   </span>
                 )}
@@ -108,17 +135,20 @@ export function InvitationsView({ status }: InvitationsViewProps) {
       {/* Inline status messages */}
       {(portal.lastSentSummary || portal.actionError || portal.resendConfirm) && (
         <div className="px-4 pt-3 space-y-1 sm:px-6">
-          {portal.lastSentSummary && (
-            <p className="text-xs text-success" role="status">
-              {portal.lastSentSummary}
-            </p>
-          )}
+          {portal.lastSentSummary && <InviteSentNotice sent={portal.lastSentSummary} />}
           {portal.actionError && (
             <p className="text-xs text-destructive" role="alert">
-              {portal.actionError}
+              {inviteActionErrorText(intl, portal.actionError)}
             </p>
           )}
-          {portal.resendConfirm && <p className="text-xs text-muted-foreground">Invite resent.</p>}
+          {portal.resendConfirm && (
+            <p className="text-xs text-muted-foreground">
+              <FormattedMessage
+                id="admin.people.invitations.resent"
+                defaultMessage="Invite resent."
+              />
+            </p>
+          )}
         </div>
       )}
 
@@ -127,17 +157,29 @@ export function InvitationsView({ status }: InvitationsViewProps) {
         {portal.isLoading ? (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" />
-            <span>Loading invites…</span>
+            <span>
+              <FormattedMessage
+                id="admin.people.invitations.loading"
+                defaultMessage="Loading invites…"
+              />
+            </span>
           </div>
         ) : visible.length === 0 ? (
           <EmptyState
             size="compact"
             icon={EnvelopeIcon}
-            title={empty.title}
-            description={empty.body}
+            title={intl.formatMessage(empty.title)}
+            description={intl.formatMessage(empty.body)}
           />
         ) : (
-          <ul className="space-y-1.5" role="list" aria-label="Portal invitations">
+          <ul
+            className="space-y-1.5"
+            role="list"
+            aria-label={intl.formatMessage({
+              id: 'admin.people.invitations.listLabel',
+              defaultMessage: 'Portal invitations',
+            })}
+          >
             {visible.map((inv) => (
               <InviteRow
                 key={inv.id}
