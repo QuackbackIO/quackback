@@ -14,6 +14,7 @@ import '@/lib/shared/intl-calendar-install'
 import { createStart, createCsrfMiddleware } from '@tanstack/react-start'
 import { oauthCorsMiddleware } from '@/lib/server/middleware/oauth-cors'
 import { requestContextMiddleware } from '@/lib/server/middleware/request-context'
+import { securityHeadersMiddleware } from '@/lib/server/middleware/security-headers'
 import { userContentHostMiddleware } from '@/lib/server/middleware/user-content-host'
 import { serverFnLogMiddleware } from '@/lib/server/middleware/server-fn-log'
 import { workspaceContextMiddleware } from '@/lib/server/middleware/workspace-context'
@@ -51,6 +52,8 @@ export const startInstance = createStart(() => {
     // preflight carries no credentials and needs no database.
     // The user-content host (USER_CONTENT_URL) is narrowed to stored-file
     // reads before anything else looks at the request.
+    // The document nonce is opened right after it, so whichever middleware
+    // or route renders a document finds it in the request context.
     // Section hosts (help.acme.com for the help center) are routed once the
     // workspace, and so its settings, is known, and after the paused custom
     // domain, whose decision (the default origin, the paused hosts) they read.
@@ -61,6 +64,7 @@ export const startInstance = createStart(() => {
     requestMiddleware: [
       requestContextMiddleware,
       userContentHostMiddleware,
+      securityHeadersMiddleware,
       oauthCorsMiddleware,
       workspaceContextMiddleware,
       pausedCustomDomainMiddleware,

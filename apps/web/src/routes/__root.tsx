@@ -24,6 +24,7 @@ import {
   SYSTEM_THEME_SCRIPT,
 } from '@/lib/shared/theme'
 import { MinimalDocument } from '@/components/shared/minimal-document'
+import { CSP_NONCE_META_PROPERTY } from '@/lib/shared/csp-nonce'
 import { DefaultErrorPage } from '@/components/shared/error-page'
 import { DocumentHead, DocumentScripts } from '@/components/shared/document-head'
 import { OttHandler } from '@/components/shared/ott-handler'
@@ -308,6 +309,7 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
       ),
   })
   const { lang, dir } = htmlLangDir(locale)
+  const nonce = useRouter().options.ssr?.nonce
 
   // suppressHydrationWarning stays: the inline theme scripts set the class on
   // <html> before React hydrates, and for `system` without the client hint
@@ -324,13 +326,19 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
       suppressHydrationWarning
     >
       <head>
-        {!themeClass && <script dangerouslySetInnerHTML={{ __html: SYSTEM_THEME_SCRIPT }} />}
+        {/* The framework reads the nonce back from this tag when it hydrates,
+            so the scripts it adds later carry the document's nonce too. */}
+        {nonce && <meta property={CSP_NONCE_META_PROPERTY} content={nonce} />}
+        {!themeClass && (
+          <script nonce={nonce} dangerouslySetInnerHTML={{ __html: SYSTEM_THEME_SCRIPT }} />
+        )}
         <DocumentHead />
       </head>
       <body className="min-h-screen bg-background font-sans antialiased">
         <ThemeProvider
           attribute="class"
           {...themeProviderProps}
+          nonce={nonce}
           disableTransitionOnChange
           // Never write the shared theme cookie from a forced-theme document:
           // the widget iframe and the same-origin portal preview iframe would

@@ -6,7 +6,9 @@
 import { describe, it, expect } from 'vitest'
 import {
   SELF_FRAMING_POLICY,
+  analyticsScriptOrigins,
   defaultSecurityHeaders,
+  documentContentPolicy,
   isFramedPath,
   withDefaultHeaders,
 } from '../security-headers'
@@ -63,6 +65,92 @@ describe('defaultSecurityHeaders', () => {
     expect(isFramedPath('/widgets')).toBe(false)
     expect(isFramedPath('/apps-list')).toBe(false)
     expect(isFramedPath('/admin/widget')).toBe(false)
+  })
+
+  it('adds the report-only document policy to a rendered document only', () => {
+    const base = { pathname: '/admin', https: false }
+    const documentPolicy = { nonce: 'abc123' }
+    const document = defaultSecurityHeaders({ ...base, contentType: html, documentPolicy })
+    expect(document['Content-Security-Policy-Report-Only']).toContain("'nonce-abc123'")
+    // The enforced policy stays the framing rule alone.
+    expect(document['Content-Security-Policy']).toBe(SELF_FRAMING_POLICY)
+
+    expect(defaultSecurityHeaders({ ...base, contentType: html })).not.toHaveProperty(
+      'Content-Security-Policy-Report-Only'
+    )
+    expect(
+      defaultSecurityHeaders({ ...base, contentType: 'application/json', documentPolicy })
+    ).not.toHaveProperty('Content-Security-Policy-Report-Only')
+  })
+
+  it('gives an embeddable document the report-only policy without a framing rule', () => {
+    const headers = defaultSecurityHeaders({
+      pathname: '/widget',
+      contentType: html,
+      https: false,
+      documentPolicy: { nonce: 'n' },
+    })
+    expect(headers['Content-Security-Policy-Report-Only']).toContain("'nonce-n'")
+    expect(headers['Content-Security-Policy-Report-Only']).not.toContain('frame-ancestors')
+    expect(headers).not.toHaveProperty('Content-Security-Policy')
+  })
+})
+
+describe('documentContentPolicy', () => {
+  const directive = (policy: string, name: string) =>
+    policy
+      .split('; ')
+      .find((part) => part.startsWith(`${name} `))
+      ?.slice(name.length + 1)
+
+  it('allows scripts from this origin and the nonce, never inline ones', () => {
+    const policy = documentContentPolicy({ nonce: 'r4nd0m' })
+    expect(directive(policy, 'script-src')).toBe("'self' 'nonce-r4nd0m' 'unsafe-eval'")
+    expect(directive(policy, 'default-src')).toBe("'self'")
+    expect(directive(policy, 'object-src')).toBe("'none'")
+    expect(directive(policy, 'base-uri')).toBe("'self'")
+  })
+
+  it('names the configured script and content origins', () => {
+    const policy = documentContentPolicy({
+      nonce: 'n',
+      scriptOrigins: ['https://analytics.example.com'],
+      contentOrigins: ['http://files.acme.example:9000'],
+    })
+    expect(directive(policy, 'script-src')).toBe(
+      "'self' 'nonce-n' 'unsafe-eval' https://analytics.example.com"
+    )
+    expect(directive(policy, 'img-src')).toContain('http://files.acme.example:9000')
+    expect(directive(policy, 'connect-src')).toContain('http://files.acme.example:9000')
+    // A content origin is never a script origin.
+    expect(directive(policy, 'script-src')).not.toContain('files.acme.example')
+  })
+
+  it('sets no framing rule and has no empty directive', () => {
+    const policy = documentContentPolicy({ nonce: 'n' })
+    expect(policy).not.toContain('frame-ancestors')
+    for (const part of policy.split('; ')) expect(part).toMatch(/^[a-z-]+ \S/)
+    expect(policy).not.toMatch(/\s{2,}|\s;/)
+  })
+})
+
+describe('analyticsScriptOrigins', () => {
+  it('is empty without a host', () => {
+    expect(analyticsScriptOrigins(null)).toEqual([])
+    expect(analyticsScriptOrigins('not a url')).toEqual([])
+  })
+
+  it('is the origin of a proxy host', () => {
+    expect(analyticsScriptOrigins('https://t.acme.example/ingest')).toEqual([
+      'https://t.acme.example',
+    ])
+  })
+
+  it('adds the assets twin of a regional host', () => {
+    expect(analyticsScriptOrigins('https://eu.i.analytics.example')).toEqual([
+      'https://eu.i.analytics.example',
+      'https://eu-assets.i.analytics.example',
+    ])
   })
 })
 

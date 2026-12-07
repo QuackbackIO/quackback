@@ -7,8 +7,18 @@ import { describe, it, expect, vi } from 'vitest'
 import zlib from 'node:zlib'
 import { finishResponse } from '../finish-response'
 import { onResponseBodyEnd } from '../response-hooks'
+import { noteDocumentNonce } from '../document-nonce'
 
-vi.mock('@/lib/server/config', () => ({ config: { baseUrl: 'https://acme.example' } }))
+vi.mock('@/lib/server/config', () => ({
+  config: {
+    baseUrl: 'https://acme.example',
+    productAnalytics: null,
+    s3Endpoint: 'http://files.acme.example:9000',
+    s3PublicUrl: undefined,
+    userContentUrl: undefined,
+  },
+  isProduction: () => true,
+}))
 
 const html = '<!doctype html><html><body>' + '<p>hello</p>'.repeat(300) + '</body></html>'
 const htmlResponse = () => new Response(html, { headers: { 'content-type': 'text/html' } })
@@ -36,6 +46,20 @@ describe('finishResponse', () => {
     expect(sent.headers.get('content-security-policy')).toBe('frame-ancestors *')
     expect(sent.headers.get('referrer-policy')).toBe('no-referrer')
     expect(sent.headers.get('x-content-type-options')).toBe('nosniff')
+  })
+
+  it("names a rendered document's nonce in a report-only policy, and only there", async () => {
+    const document = htmlResponse()
+    noteDocumentNonce(document, 'n0nce')
+    const sent = await finishResponse(request('br'), document)
+    const policy = sent.headers.get('content-security-policy-report-only')
+    expect(policy).toContain("script-src 'self' 'nonce-n0nce'")
+    expect(policy).toContain('http://files.acme.example:9000')
+    // Nothing is enforced beyond the framing rule.
+    expect(sent.headers.get('content-security-policy')).toBe("frame-ancestors 'self'")
+
+    const plain = await finishResponse(request(), htmlResponse())
+    expect(plain.headers.has('content-security-policy-report-only')).toBe(false)
   })
 
   it('compresses for a client that accepts it', async () => {
