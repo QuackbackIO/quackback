@@ -10,7 +10,11 @@
  * walk already filled is skipped, so a second run changes nothing.
  *
  * Readers find a row the walk has not reached by the vector its text would
- * have (`help-center-search-vector.ts`).
+ * have (`help-center-search-vector.ts`). For most rows that is the first
+ * search column, read from its index; for a translation in a language that
+ * column indexed with other rules (Polish, Japanese, Thai and more) a search
+ * computes the vector from the whole text on every query. So a first walk
+ * fills only those translations, before the walks over every row.
  */
 import { sql } from 'drizzle-orm'
 import { createId, type KbArticleId, type KbCategoryId, type PrincipalId } from '@quackback/ids'
@@ -21,6 +25,7 @@ import {
   principal,
   type Transaction,
 } from '@/lib/server/db'
+import { LEGACY_SAME_CONFIG } from './help-center-search-vector'
 import type {
   BackfillDb,
   BackfillRange,
@@ -32,13 +37,20 @@ const REQUIRES = '0361_kb_search_vector_v2_trigger'
 
 type VectorTable = 'kb_articles' | 'kb_article_translations'
 
-function fill(table: VectorTable) {
+/**
+ * Fills the unfilled rows of a batch. With `computedOnly`, only the rows a
+ * search would compute the vector of: those in a language the first search
+ * column indexed with other rules.
+ */
+function fill(table: VectorTable, computedOnly: boolean) {
+  const languages = LEGACY_SAME_CONFIG[table].map((locale) => sql`${locale}`)
+  const which = computedOnly ? sql`AND locale NOT IN (${sql.join(languages, sql`, `)})` : sql``
   return async (tx: Transaction, { fromId, toId }: BackfillRange): Promise<void> => {
     await tx.execute(sql`
       UPDATE ${sql.identifier(table)}
       SET search_vector_v2 = kb_search_vector_v2(locale, title, content)
       WHERE id <= ${toId}::uuid AND (${fromId}::uuid IS NULL OR id > ${fromId}::uuid)
-        AND search_vector_v2 IS NULL
+        AND search_vector_v2 IS NULL ${which}
     `)
   }
 }
@@ -109,7 +121,12 @@ function filledIn(table: VectorTable): BackfillWalk['fixture'] {
   }
 }
 
-function backfill(name: string, table: VectorTable, batchSize: number): BatchedBackfill {
+function backfill(
+  name: string,
+  table: VectorTable,
+  batchSize: number,
+  computedOnly = false
+): BatchedBackfill {
   return {
     name,
     requiresMigration: REQUIRES,
@@ -117,10 +134,22 @@ function backfill(name: string, table: VectorTable, batchSize: number): BatchedB
     // A row's text can run to tens of kilobytes.
     batchSize,
     pauseMs: 50,
-    step: fill(table),
+    step: fill(table, computedOnly),
     fixture: filledIn(table),
   }
 }
+
+/**
+ * The translations a search would compute the vector of. Every article stored
+ * before the column is English, which the first search column already indexes
+ * alike, so articles need no such walk.
+ */
+export const helpCenterComputedTranslationSearchVectorBackfill = backfill(
+  'kb-article-translations-search-vector-v2-computed',
+  'kb_article_translations',
+  200,
+  true
+)
 
 export const helpCenterArticleSearchVectorBackfill = backfill(
   'kb-articles-search-vector-v2',

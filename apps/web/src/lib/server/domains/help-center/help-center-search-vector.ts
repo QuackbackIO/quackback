@@ -19,8 +19,10 @@
  * still NULL, empty once the backfill is done). A COALESCE in a match would
  * scan the table on every search.
  *
- * A later release drops `search_vector`; it must keep these reads working for
- * a workspace that upgrades across both releases at once.
+ * A later release drops `search_vector` (with DROP COLUMN IF EXISTS: its
+ * expression differs on a database that ran an earlier 0326, see the 0361
+ * header); it must keep these reads working for a workspace that upgrades
+ * across both releases at once.
  */
 import { sql, type SQL } from 'drizzle-orm'
 import type { helpCenterArticleTranslations, helpCenterArticles } from '@/lib/server/db'

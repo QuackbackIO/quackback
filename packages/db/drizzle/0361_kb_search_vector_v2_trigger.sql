@@ -10,6 +10,17 @@
 -- and makes it the plain column every other database has, without rewriting
 -- the table; on a plain column it does nothing.
 --
+-- Known, accepted difference: such a database also ran an earlier build of
+-- 0326, which dropped and re-added kb_articles.search_vector with a CASE on
+-- locale (ELSE english). It keeps that expression, as the table's last column,
+-- where every other database has the English-only expression in its first
+-- place. Making them alike would rewrite kb_articles, which this fix exists to
+-- avoid. Search reads search_vector only for 'en' rows whose search_vector_v2
+-- is NULL, and both expressions index 'en' alike; on such a database the
+-- earlier 0360 already filled every search_vector_v2. The later migration
+-- that drops search_vector must use DROP COLUMN IF EXISTS, which removes it on
+-- every database whatever its expression or position.
+--
 -- Replay-safe: DROP EXPRESSION IF EXISTS, and CREATE OR REPLACE for the
 -- functions and the triggers.
 ALTER TABLE "kb_articles" ALTER COLUMN "search_vector_v2" DROP EXPRESSION IF EXISTS;
