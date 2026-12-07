@@ -1,3 +1,4 @@
+import { providerFetch } from '@/lib/server/integrations/provider-fetch'
 import { ServiceUnavailableError, ValidationError, withRefusalValues } from '@/lib/shared/errors'
 /**
  * ClickUp space and list listing via REST API.
@@ -14,7 +15,7 @@ export async function resolveClickUpTeamId(
   accessToken: string,
   config: Record<string, unknown>
 ): Promise<string> {
-  const response = await fetch(`${CLICKUP_API}/team`, {
+  const response = await providerFetch(`${CLICKUP_API}/team`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   })
   if (!response.ok) {
