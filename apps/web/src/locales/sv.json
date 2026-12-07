@@ -9625,6 +9625,7 @@
   "admin.integrationProviders.clickup.selectList": "Välj en lista",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Välj ett utrymme först",
   "admin.integrationProviders.clickup.destination": "Nya feedbackuppgifter skapas i den här listan.",
+  "admin.integrationProviders.clickup.finishSetup": "Stäng av och slå på statussynkroniseringen igen för att slutföra konfigurationen.",
   "admin.integrationProviders.freshdesk.saveFailed": "Det gick inte att spara inloggningsuppgifterna",
   "admin.integrationProviders.freshdesk.saved": "Inloggningsuppgifterna sparades och verifierades",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk-underdomän",

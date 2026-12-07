@@ -9625,6 +9625,7 @@
   "admin.integrationProviders.clickup.selectList": "Odaberite popis",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Najprije odaberite prostor",
   "admin.integrationProviders.clickup.destination": "Novi zadaci iz povratnih informacija stvarat će se na ovom popisu.",
+  "admin.integrationProviders.clickup.finishSetup": "Isključite i ponovno uključite sinkronizaciju statusa kako biste dovršili postavljanje.",
   "admin.integrationProviders.freshdesk.saveFailed": "Spremanje vjerodajnica nije uspjelo",
   "admin.integrationProviders.freshdesk.saved": "Vjerodajnice su spremljene i provjerene!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk poddomena",
