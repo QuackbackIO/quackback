@@ -38,4 +38,6 @@ jobs:
       # Log calls keep personal data and credentials out of fields the logger
       # does not remove.
       - name: Log hygiene
+        # Runs when the skip budget fails too, so one push shows both results.
+        if: ${{ !cancelled() }}
         run: bun run --cwd apps/web check:log-hygiene
