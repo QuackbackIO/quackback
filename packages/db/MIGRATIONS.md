@@ -11,6 +11,13 @@ before it, for as long as the scan takes. A self-hosted boot waits at most
 fleet migrator uses); a migration that needs longer stops the boot with a lock
 timeout error, changes nothing, and the next start tries again.
 
+Every path that upgrades a database runs one routine, `upgradeDatabase()` in
+`src/upgrade.ts`: the container's boot migration, the fleet migrator and a
+pooled replica catching a workspace up. The boot holds its mutex in a
+transaction on a second connection, so it is correct through a transaction-mode
+pooler and needs two connections while it runs. See §11 of
+`apps/web/src/lib/server/fleet/FLEET-MIGRATIONS.md`.
+
 ## The rule
 
 `conversations`, `tickets`, `conversation_messages`, `events`, `email_log`,

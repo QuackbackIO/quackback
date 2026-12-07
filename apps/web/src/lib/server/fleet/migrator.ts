@@ -54,6 +54,14 @@
  * migrated with `psql -f` — is healed by replaying the SQL, not by asserting
  * that it ran. A wrong ledger row is worse than a missing one.
  *
+ * ## One routine
+ *
+ * The run itself is `upgradeDatabase()` in `packages/db`, the same routine the
+ * self-hosted boot runs. What this module adds is the fleet's policy on a
+ * ledger that is not an unbroken prefix, decided before the routine is called
+ * because it needs the migration-contract scanner: the replay gate and the gap
+ * heal below. (It was `runMigrations()` when the passages above were written.)
+ *
  * ## Gaps, and the division of labour that used to leave them stuck
  *
  * Drizzle applies every bundled entry above `max(created_at)` and never looks
@@ -79,7 +87,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   DEFAULT_MIGRATE_LOCK_TIMEOUT_MS,
-  runMigrations,
+  upgradeDatabase,
   PooledDsnRefused,
   type MigrationStep,
 } from '@quackback/db/migrate'
@@ -90,8 +98,10 @@ import {
   latestBundledVersion,
   readAppliedLedger,
   tagForVersion,
+  ledgerGapFor,
   truncateAppliedLedger,
   type AppliedLedger,
+  type LedgerGap,
 } from '@quackback/db/schema-version'
 import { verifySchemaPostconditions, type PostconditionReport } from '@quackback/db'
 import { logger } from '@/lib/server/logger'
@@ -115,6 +125,10 @@ import {
   reapExpiredWorkspaceLeases,
   type ClaimedWorkspace,
 } from './schema-state'
+
+// The gap finder lives beside the ledger reader so the self-hosted boot can
+// report a hole too. Re-exported: this module is where its callers look.
+export { ledgerGapFor, type LedgerGap }
 
 const log = logger.child({ component: 'fleet-migrator' })
 
@@ -188,67 +202,6 @@ export interface MigrateWorkspaceOptions {
  */
 export function replaySetFor(applied: AppliedLedger): string[] {
   return BUNDLED_MIGRATIONS.filter((e) => e.when > applied.max).map((e) => e.tag)
-}
-
-export interface LedgerGap {
-  /** Bundled tags at or below the ledger's high-water mark that it does not record. */
-  missing: string[]
-  /**
-   * Journal `when` of the earliest missing entry — the truncation point.
-   *
-   * Deleting every row at or above this value is the *minimal* truncation that
-   * puts the whole gap back inside drizzle's replay window, so it withdraws the
-   * fewest claims that can work.
-   */
-  from: number
-  /**
-   * Bundled tags whose ledger rows the truncation deletes, and which drizzle
-   * therefore replays and rewrites.
-   *
-   * These are the migrations we **know** ran, because their row was there. That
-   * knowledge is what makes them stricter than the rest of the replay set: see
-   * {@link gapHealVerdict}.
-   */
-  rewrites: string[]
-  /**
-   * Rows the truncation would delete that this build does not bundle, so nothing
-   * can rewrite them. Non-empty means healing would permanently forget a
-   * migration that ran — the one case where a truncation stops being recoverable.
-   */
-  unrewritable: number[]
-}
-
-/**
- * The hole in a ledger, if it has one.
- *
- * A ledger is a set, not a counter. `applied.max` says how far the workspace got;
- * it says nothing about what it skipped on the way, and drizzle only ever looks
- * at the maximum. So this asks the question the maximum cannot: *is every
- * bundled migration at or below this ledger's own high-water mark recorded in
- * it?*
- *
- * **An empty ledger is never a gap.** A database that has never been migrated
- * has nothing missing from a prefix it does not have, and treating it as gapped
- * would put provisioning through the heal path — which is the condition most
- * likely to be dropped by someone tightening this later, exactly as it is in
- * {@link replayGateVerdict}.
- */
-export function ledgerGapFor(applied: AppliedLedger): LedgerGap | null {
-  if (applied.count === 0) return null
-  const missing = BUNDLED_MIGRATIONS.filter(
-    (e) => e.when <= applied.max && !applied.versions.has(e.when)
-  )
-  if (missing.length === 0) return null
-
-  const from = missing[0]!.when
-  const bundled = new Set(BUNDLED_MIGRATIONS.map((e) => e.when))
-  const discards = [...applied.versions].filter((v) => v >= from).sort((a, b) => a - b)
-  return {
-    missing: missing.map((e) => e.tag),
-    from,
-    rewrites: discards.filter((v) => bundled.has(v)).map((v) => tagForVersion(v)),
-    unrewritable: discards.filter((v) => !bundled.has(v)),
-  }
 }
 
 export interface MigrationPlan {
@@ -535,7 +488,7 @@ export async function migrateDirect(
   //
   // But a complete ledger is NOT on its own a reason to stop. A run killed in
   // the tail leaves exactly that state with an invalid or absent index, so when
-  // the post-conditions fail the executor runs anyway: `runMigrations` will
+  // the post-conditions fail the executor runs anyway: `upgradeDatabase` will
   // drop the invalid indexes, apply nothing (the ledger is complete), rebuild,
   // and verify. An earlier version of this function returned the violation
   // without healing it, which reported the defect and left it in place.
@@ -601,7 +554,7 @@ export async function migrateDirect(
       )
     }
 
-    const result = await runMigrations(dsn, {
+    const result = await upgradeDatabase(dsn, {
       concurrentIndexes: !options.skipConcurrentIndexes,
       lockTimeoutMs: options.lockTimeoutMs ?? DEFAULT_MIGRATE_LOCK_TIMEOUT_MS,
       onStep: (step) => {

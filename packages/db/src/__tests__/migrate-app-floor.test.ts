@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import postgres from 'postgres'
-import { AppBelowFloorError, runMigrations } from '../migrate-runtime'
+import { AppBelowFloorError, upgradeDatabase } from '../upgrade'
 import { APP_VERSION, raiseMinAppVersion } from '../upgrade-state'
 
 const ADMIN_URL =
@@ -65,7 +65,7 @@ afterAll(async () => {
 
 describe('a database whose floor is above this build', () => {
   it('is refused by the executor before it plans or writes anything', async () => {
-    const err = await runMigrations(dsn, { requireSessionMode: false }).catch((e: unknown) => e)
+    const err = await upgradeDatabase(dsn, { requireSessionMode: false }).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(AppBelowFloorError)
     expect((err as AppBelowFloorError).minAppVersion).toBe(FLOOR)
     expect((err as AppBelowFloorError).buildVersion).toBe(APP_VERSION)
@@ -84,7 +84,7 @@ describe('a database whose floor is above this build', () => {
   }, 60_000)
 
   it('is let through by a build at the floor', async () => {
-    const err = await runMigrations(dsn, {
+    const err = await upgradeDatabase(dsn, {
       requireSessionMode: false,
       appVersion: FLOOR,
       // The check under test is the floor; stop at the first step past it.
