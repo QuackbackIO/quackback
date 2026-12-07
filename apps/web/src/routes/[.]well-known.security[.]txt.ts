@@ -18,6 +18,7 @@ export const Route = createFileRoute('/.well-known/security.txt')({
           headers: {
             'Content-Type': 'text/plain; charset=utf-8',
             'Cache-Control': 'public, max-age=86400',
+            Vary: 'Host',
           },
         })
       },
