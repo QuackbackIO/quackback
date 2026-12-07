@@ -707,6 +707,24 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       import('@/lib/server/events/segment-scheduler').then((m) => m.runSegmentEvaluation),
   },
   {
+    // One person's dynamic segments that were busy when their details changed
+    // (a full evaluation held the segment). A run that finds a segment still
+    // busy throws, so the retry delay is how soon after the full evaluation the
+    // person is settled: short, and flat once it reaches 5 s. 60 attempts
+    // outlast a full evaluation of about 4 minutes.
+    name: 'segment-person-evaluation',
+    concurrency: 2,
+    maxAttempts: 60,
+    backoffMs: (attemptsMade, random) =>
+      Math.floor(Math.min(5_000, 500 * 2 ** Math.max(0, attemptsMade - 1)) * (1 + random() / 2)),
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/segments/segment-person-evaluation-queue').then(
+        (m) => m.runSegmentPersonEvaluation
+      ),
+  },
+  {
     // Thumbnails, counts and text excerpts for uploaded files. Bounded so a burst
     // of uploads cannot starve the other queues of CPU.
     name: 'file-preview',

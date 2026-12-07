@@ -22,6 +22,7 @@ import { createPrincipal } from '@/lib/server/domains/principals/principal.facto
 import { recordAuditEvent, type AuditActor } from '@/lib/server/audit/log'
 import { ValidationError } from '@/lib/shared/errors'
 import { isUniqueViolation } from '@/lib/server/utils'
+import { reevaluateSegmentsForNewcomer } from '@/lib/server/domains/segments/segment-person-change'
 
 export interface CreatePortalUserInput {
   name: string
@@ -90,6 +91,8 @@ export async function createPortalUser(
     }
     throw error
   }
+
+  await reevaluateSegmentsForNewcomer({ principalId }, 'admin_create')
 
   if (emailVerified) {
     await recordAuditEvent({

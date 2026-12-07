@@ -1268,6 +1268,11 @@ async function refreshSsoProfile(
       return
     }
     log.info({ user_id: userId, provider_id: providerId, fields }, 'refreshed sso profile')
+    if (changes.name !== undefined) {
+      const { reevaluateSegmentsForPerson } =
+        await import('@/lib/server/domains/segments/segment-person-change')
+      await reevaluateSegmentsForPerson({ userId }, ['name'], 'sso_profile')
+    }
   }
 
   // Unknown state is left alone rather than overwritten.
@@ -1954,6 +1959,9 @@ export async function handleCountryCapture(ctx: {
       .update(userTable)
       .set({ country })
       .where(eq(userTable.id, userId as UserId))
+    const { reevaluateSegmentsForPerson } =
+      await import('@/lib/server/domains/segments/segment-person-change')
+    await reevaluateSegmentsForPerson({ userId: userId as UserId }, ['country'], 'country_capture')
   } catch (error) {
     log.error({ err: error }, 'country capture failed')
   }
