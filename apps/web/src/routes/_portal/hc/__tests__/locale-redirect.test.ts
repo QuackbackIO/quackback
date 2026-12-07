@@ -80,6 +80,10 @@ describe('/hc/{locale} language check', () => {
     expect(redirectHref(run('/hc/en/articles/1-100%25')).href).toBe('/hc/de/articles/1-100%25')
   })
 
+  it('drops the language segment however it was written', () => {
+    expect(redirectHref(run('/hc/%65n/articles/1-billing')).href).toBe('/hc/de/articles/1-billing')
+  })
+
   it('can be sent as a Location header whatever the address holds', () => {
     const response = redirectResponse(run('/hc/en/articles/1-%E4%BD%A0', '?q=%E4%BD%A0'))
     expect(response.headers.get('Location')).toBe('/hc/de/articles/1-%E4%BD%A0?q=%E4%BD%A0')

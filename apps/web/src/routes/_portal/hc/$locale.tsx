@@ -30,8 +30,10 @@ export const Route = createFileRoute('/_portal/hc/$locale')({
       closestOfferedLocale(params.locale, [defaultLocale, ...additional]) ?? defaultLocale
     // The rest of the address as it arrived, still percent-encoded: the
     // decoded pathname cannot go into a Location header as it is.
-    const encodedPath = location.href.replace(/[?#].*$/, '')
-    const rest = encodedPath.slice(`/hc/${params.locale}`.length).replace(/\/$/, '')
+    const rest = location.href
+      .replace(/[?#].*$/, '')
+      .replace(/^\/hc\/[^/]*/, '')
+      .replace(/\/$/, '')
     throw redirect({
       href: `${localizedHcPath(target, `/hc${rest}`, defaultLocale)}${location.searchStr}`,
       statusCode: 301,
