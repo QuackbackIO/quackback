@@ -157,6 +157,31 @@ export const CONCURRENT_INDEX_SPECS: readonly ConcurrentIndexSpec[] = [
     concurrent: true,
     ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS kb_articles_title_trgm_idx ON kb_articles USING gin (title gin_trgm_ops)',
   },
+  // Help center keyword search (help-center-search-vector.ts). search_vector_v2
+  // is a plain column a startup backfill fills, so on an upgrade it is NULL
+  // when these are built and the builds are quick. The pending indexes hold
+  // the rows the backfill has not reached, so a search finds them by their
+  // computed vector without scanning the table; they are empty once it is done.
+  {
+    name: 'kb_articles_search_vector_v2_idx',
+    concurrent: true,
+    ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS kb_articles_search_vector_v2_idx ON kb_articles USING gin (search_vector_v2)',
+  },
+  {
+    name: 'kb_article_translations_search_vector_v2_idx',
+    concurrent: true,
+    ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS kb_article_translations_search_vector_v2_idx ON kb_article_translations USING gin (search_vector_v2)',
+  },
+  {
+    name: 'kb_articles_search_vector_v2_pending_idx',
+    concurrent: true,
+    ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS kb_articles_search_vector_v2_pending_idx ON kb_articles (id) WHERE search_vector_v2 IS NULL',
+  },
+  {
+    name: 'kb_article_translations_search_vector_v2_pending_idx',
+    concurrent: true,
+    ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS kb_article_translations_search_vector_v2_pending_idx ON kb_article_translations (id) WHERE search_vector_v2 IS NULL',
+  },
   {
     name: 'changelog_entries_title_trgm_idx',
     concurrent: true,
