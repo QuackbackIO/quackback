@@ -17,6 +17,10 @@ import {
 } from '@/lib/server/domains/assistant/availability.backfill'
 import { assistantWebsitesBackfill } from '@/lib/server/domains/assistant/websites.backfill'
 import { assistantWebsitesCrawlCapBackfill } from '@/lib/server/domains/assistant/websites-crawl-cap.backfill'
+import {
+  helpCenterArticleSearchVectorBackfill,
+  helpCenterTranslationSearchVectorBackfill,
+} from '@/lib/server/domains/help-center/help-center-search-vector.backfill'
 
 export const BATCHED_BACKFILLS: readonly BatchedBackfill[] = [
   ticketFirstResponseBackfill,
@@ -26,4 +30,6 @@ export const BATCHED_BACKFILLS: readonly BatchedBackfill[] = [
   assistantGuidanceAvailabilityBackfill,
   assistantWebsitesBackfill,
   assistantWebsitesCrawlCapBackfill,
+  helpCenterArticleSearchVectorBackfill,
+  helpCenterTranslationSearchVectorBackfill,
 ]
