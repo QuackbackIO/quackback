@@ -9677,6 +9677,7 @@
   "admin.integrationProviders.clickup.selectList": "Pilih senarai",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Pilih ruang dahulu",
   "admin.integrationProviders.clickup.destination": "Tugasan maklum balas baharu akan dicipta dalam senarai ini.",
+  "admin.integrationProviders.clickup.finishSetup": "Matikan dan hidupkan semula penyegerakan status untuk melengkapkan persediaan.",
   "admin.integrationProviders.freshdesk.saveFailed": "Gagal menyimpan bukti kelayakan",
   "admin.integrationProviders.freshdesk.saved": "Bukti kelayakan disimpan dan disahkan!",
   "admin.integrationProviders.freshdesk.subdomain": "Subdomain Freshdesk",

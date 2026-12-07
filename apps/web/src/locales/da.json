@@ -9698,6 +9698,7 @@
   "admin.integrationProviders.clickup.selectList": "Vælg en liste",
   "admin.integrationProviders.clickup.selectSpaceFirst": "Vælg først et space",
   "admin.integrationProviders.clickup.destination": "Nye feedbackopgaver oprettes på denne liste.",
+  "admin.integrationProviders.clickup.finishSetup": "Slå statussynkronisering fra og til igen for at fuldføre opsætningen.",
   "admin.integrationProviders.freshdesk.saveFailed": "Loginoplysningerne kunne ikke gemmes",
   "admin.integrationProviders.freshdesk.saved": "Loginoplysningerne er gemt og bekræftet!",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk-underdomæne",

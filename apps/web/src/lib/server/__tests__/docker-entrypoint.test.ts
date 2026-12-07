@@ -82,6 +82,10 @@ if [ "$1" = "/app/fleet-migrator.mjs" ]; then
   echo "QUACKBACK_CONTROL_DATABASE_URL is not set (no control database)" >&2
   exit 2
 fi
+if [ "$1" = "/app/migrate.mjs" ] && [ -z "$DATABASE_URL" ]; then
+  echo "Migration failed: error: DATABASE_URL environment variable is required" >&2
+  exit 1
+fi
 if [ "$1" = "/app/migrate.mjs" ] || [ "$1" = "/app/seed.mjs" ]; then
   exit 0
 fi
@@ -132,10 +136,50 @@ describe('docker-entrypoint.sh migrator role', () => {
 
   it('does not take the migrator path for web, worker, all, or a case typo', async () => {
     for (const role of ['web', 'worker', 'all', 'Migrator', 'MIGRATOR', undefined]) {
-      const result = await runEntrypoint({ QUACKBACK_ROLE: role }, BUN_SHIM)
+      const result = await runEntrypoint(
+        { QUACKBACK_ROLE: role, DATABASE_URL: 'postgres://db/app' },
+        BUN_SHIM
+      )
       expect(result.code, String(role)).toBe(42)
       expect(result.invocations, String(role)).toContain('.output/server/index.mjs')
       expect(result.invocations.join('\n'), String(role)).not.toContain('fleet-migrator.mjs')
+    }
+  })
+})
+
+describe('docker-entrypoint.sh remote prober', () => {
+  // UPTIME-MONITORING.md "Adding a location": a prober in another place has
+  // QUACKBACK_ROLE=prober and QUACKBACK_PROBER_API_URL, and no DATABASE_URL.
+  const REMOTE_PROBER = {
+    QUACKBACK_PROBER_API_URL: 'https://feedback.example.com',
+    QUACKBACK_PROBER_KEY: 'k',
+    DATABASE_URL: undefined,
+  }
+
+  it('starts the server without running migrations', async () => {
+    for (const role of ['prober', ' prober ']) {
+      const result = await runEntrypoint({ ...REMOTE_PROBER, QUACKBACK_ROLE: role }, BUN_SHIM)
+      expect(result.stderr, role).not.toContain('DATABASE_URL environment variable is required')
+      expect(result.invocations, role).toEqual(['.output/server/index.mjs'])
+      expect(result.code, role).toBe(42)
+    }
+  })
+
+  it('still migrates a prober that uses the database, and any other role', async () => {
+    for (const env of [
+      { QUACKBACK_ROLE: 'prober', DATABASE_URL: 'postgres://db/app' },
+      {
+        QUACKBACK_ROLE: 'prober',
+        QUACKBACK_PROBER_API_URL: ' ',
+        DATABASE_URL: 'postgres://db/app',
+      },
+      { ...REMOTE_PROBER, QUACKBACK_ROLE: 'web', DATABASE_URL: 'postgres://db/app' },
+    ]) {
+      const result = await runEntrypoint(env, BUN_SHIM)
+      expect(result.invocations, JSON.stringify(env)).toEqual([
+        '/app/migrate.mjs',
+        '.output/server/index.mjs',
+      ])
     }
   })
 })

@@ -27,7 +27,6 @@ import type { ContentAudience } from './audience'
 import { toHelpCenterAudience } from './audience'
 import { retrieveKbArticles } from './retrieval'
 import { hcArticlePath } from '@/lib/shared/help-center-url'
-import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
 import type { AssistantConfig, AssistantAgentKind } from '@/lib/shared/assistant/config'
 import type { AssistantCitation } from './assistant.toolspec'
 import { ASSISTANT_CITATION_TYPES, type AssistantCitationType } from './citation-types'
@@ -121,11 +120,6 @@ export interface KnowledgeSource {
   ): Promise<RetrievedItem[]>
 }
 
-/** Public help-center path for a retrieved article. */
-function helpArticleUrl(urlId: number, slug: string): string {
-  return hcArticlePath({ locale: DEFAULT_LOCALE, urlId, slug })
-}
-
 /**
  * The knowledge-base source: wraps `retrieveKbArticles` unchanged (its
  * signature is untouched — this only maps its rows onto `RetrievedItem`),
@@ -149,6 +143,11 @@ export const kbKnowledgeSource: KnowledgeSource = {
     // ceiling bypasses the gate and relies on the isPublic/internal flag for
     // the copilot leak gate.
     const articles = await retrieveKbArticles(query, { audience: toHelpCenterAudience(ceiling) })
+    if (articles.length === 0) return []
+    // Lazy, as the optional sources are, to keep this module light.
+    const { getHelpCenterMainLanguage } =
+      await import('@/lib/server/domains/settings/settings.service')
+    const locale = await getHelpCenterMainLanguage()
     return articles.map((a) => ({
       id: a.id,
       sourceType: 'article' as const,
@@ -160,7 +159,7 @@ export const kbKnowledgeSource: KnowledgeSource = {
         type: 'article' as const,
         id: a.id,
         title: a.title,
-        url: helpArticleUrl(a.urlId, a.slug),
+        url: hcArticlePath({ locale, urlId: a.urlId, slug: a.slug }),
         // Public at the 'public' ceiling is guaranteed by the audience filter
         // (isPublic is always true there); on 'team' it distinguishes a
         // team-only article, flagged for the copilot leak gate.
