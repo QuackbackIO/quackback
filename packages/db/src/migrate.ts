@@ -122,6 +122,15 @@ async function main() {
           'restore a backup or ask for help with this list.'
       )
     },
+    onMutexReleaseError: (error) => {
+      const reason = error instanceof Error ? error.message : String(error)
+      console.error(
+        `⚠️  The upgrade finished, but releasing the migration lock reported an error: ${reason}`
+      )
+      console.error(
+        '   Nothing needs doing: the lock ends with its database connection, and startup continues.'
+      )
+    },
     onPending: ({ tags }) => {
       if (tags.length === 0) {
         console.log('   Database schema is up to date')

@@ -882,10 +882,37 @@ is still building.
 
 The holder is idle while the run works. It turns
 `idle_in_transaction_session_timeout` off for itself, sends a trivial statement
-every 20 seconds, and is asked to answer before the heal, the lineage, the index
-builds, the seed and the contract step. If it has gone the run stops with
-`MigrationMutexLost`. It holds no snapshot and no table lock, so a concurrent
-index build does not wait on it.
+every 20 seconds, and is asked to answer before the heal, the lineage, every
+index build, the seed and the contract step. If it has gone the run stops with
+`MigrationMutexLost`: at the next step that asks, or at once when the holder's
+connection closes in the middle of a step. In that case the run closes its work
+connection too, so a lineage transaction still in flight cannot commit with
+nothing guarding it.
+
+Between statements the holder has no snapshot and no table lock, so a concurrent
+index build does not wait on it. During a statement it has a snapshot, and
+`CREATE INDEX CONCURRENTLY` waits for every transaction that had one when the
+build reached its last phase. It waits for the transaction to end, not the
+snapshot: measured, a build started while another session's statement was in
+flight returned when that session's transaction ended, ten seconds after its
+statement had. The holder's transaction ends when the run does, so that wait
+would never end. The keepalive is therefore stopped, and any ping in flight
+waited for, before the heal and before the index builds. During the builds the
+holder is asked to answer only between one build and the next, which is also
+what keeps its connection from idling out. One build that runs longer than a
+pooler's idle limit for an open transaction can still lose the holder; the next
+build is then refused and the next start carries on from there.
+
+The session lock that the fleet takes has its own version of the same hazard.
+The lock lives on one backend, and the database client reopens a dropped
+connection without saying so, on a backend that holds no lock. The run's
+connection therefore has no client-side lifetime limit, and each guarded step
+asks `pg_locks` whether its own backend still holds the lock. If not, the run
+stops with `MigrationMutexLost`.
+
+When the run has finished and only giving the mutex up fails (the holder's
+commit, or the session unlock), the run still succeeds and says so in a warning.
+The lock ends with its connection either way.
 
 A run that finds the mutex taken **polls** for it (`pg_try_advisory_xact_lock`,
 100 ms rising to 1 s), each attempt in its own short transaction. Both halves

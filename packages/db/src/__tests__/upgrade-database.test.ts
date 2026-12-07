@@ -131,7 +131,10 @@ describe('upgradeDatabase without a session-mode requirement', () => {
     expect(result.contracts).toEqual({ specs: 0, ran: [] })
   }, 120_000)
 
-  it('leaves no advisory lock and no session setting behind', async () => {
+  it('leaves no advisory lock behind', async () => {
+    // That no session-level setting is left either is a property of the
+    // statements sent, covered above ('never issues a session-level SET'): the
+    // run's connection is closed by the time anything here could ask it.
     await upgradeDatabase(dsn, { requireSessionMode: false, lockTimeoutMs: 30_000 })
     // pg_locks is cluster-wide, and other suites migrate their own databases.
     const locks = await sql`

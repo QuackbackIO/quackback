@@ -33,7 +33,10 @@
  * **Session** (`requireSessionMode: true`, the default, and what the fleet
  * uses). A session advisory lock on the run's own connection. It is only
  * correct on a direct endpoint, which is why the pooled endpoint is refused
- * first.
+ * first. The lock lives on one backend, and the client reopens a dropped
+ * connection without a word, so the client's own connection lifetime limit is
+ * turned off and each guarded step asks `pg_locks` whether this backend still
+ * holds the lock.
  *
  * Both modes **poll** for the lock (`pg_try_advisory_lock`, 100 ms rising to
  * 1 s) instead of blocking on it. A statement blocked on an advisory lock keeps
@@ -62,13 +65,26 @@
  * it turns `idle_in_transaction_session_timeout` off for itself, it sends a
  * trivial statement every 20 seconds so a pooler's own idle limit does not
  * close it, and the run asks it to answer before each step that must not run
- * unguarded (the heal, the lineage, the index builds, the seed). A holder that
- * has gone stops the run. It holds no snapshot and no table lock, so a
- * concurrent index build does not wait on it. For the same reason a run that
- * finds the mutex taken polls for it rather than blocking on it: a blocked
- * statement keeps its snapshot, and the index build of the run that has the
- * mutex would wait on that snapshot for ever. Each poll is its own short
- * transaction, so a waiting run holds no pooled connection between attempts.
+ * unguarded (the heal, the lineage, every index build, the seed). A holder
+ * that has gone stops the run: at the next step that asks, or, when the
+ * keepalive notices in the middle of a step, at once, by closing the work
+ * connection so that a lineage transaction still in flight cannot commit.
+ *
+ * Between statements the holder has no snapshot and no table lock, so a
+ * concurrent index build does not wait on it. During a statement it does have a
+ * snapshot, and a build that starts then waits for the holder's transaction to
+ * end, which is the end of the run: for ever. So the keepalive is stopped for
+ * the heal and for the index builds, and the holder is asked to answer only
+ * between builds, with the answer waited for before the next build starts.
+ * For the same reason a run that finds the mutex taken polls for it rather
+ * than blocking on it: a blocked statement keeps its snapshot, and the index
+ * build of the run that has the mutex would wait on that snapshot for ever.
+ * Each poll is its own short transaction, so a waiting run holds no pooled
+ * connection between attempts.
+ *
+ * The same key cannot also be taken inside the lineage transaction as a second
+ * guard: advisory locks belong to a session, the holder's session has this
+ * one, and the lineage would wait on it for as long as the holder lives.
  *
  * The cost is one extra connection for the length of the run, which a pooler
  * in front of the database has to be able to give: two server connections for
@@ -125,6 +141,18 @@ export interface UpgradeDatabaseOptions extends RunMigrationsOptions {
    * happens.
    */
   onLedgerGap?: (gap: LedgerGap) => void
+  /**
+   * Called when the run finished and only giving the mutex up failed (the
+   * holder's commit, or the session unlock). The result is still returned: the
+   * lock ends with its connection either way. Worth a warning, not a failure.
+   */
+  onMutexReleaseError?: (error: unknown) => void
+  /**
+   * How often the transaction-mode mutex holder is asked to answer, in
+   * milliseconds. Leave it alone: it is here so a test can see the keepalive
+   * act within a step that takes seconds.
+   */
+  mutexKeepaliveMs?: number
 }
 
 export type UpgradeDatabaseResult = RunMigrationsResult
@@ -137,7 +165,41 @@ const MUTEX_POLL_MAX_MS = 1_000
 
 const LOCK_ARGS = `${MIGRATION_LOCK_NS}, hashtext(current_database())`
 
-/** The mutex holder went away, so the run can no longer be sure it is alone. */
+/**
+ * True when this backend holds the session advisory lock. Asked of `pg_locks`
+ * rather than assumed: postgres.js reconnects without a word when a connection
+ * drops between statements, and the new backend has no lock.
+ */
+const SESSION_LOCK_HELD_SQL = `
+  SELECT EXISTS (
+    SELECT 1 FROM pg_locks l
+    WHERE l.locktype = 'advisory' AND l.granted AND l.pid = pg_backend_pid()
+      AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+      AND l.classid = ${MIGRATION_LOCK_NS}
+      AND l.objid = (hashtext(current_database())::bigint & 4294967295)::oid
+      AND l.objsubid = 2
+  ) AS held`
+
+/**
+ * Throws {@link MigrationMutexLost} unless the backend behind `sql` holds the
+ * session advisory lock. `sql` must be a one-connection client.
+ */
+export async function assertSessionMutexHeld(sql: postgres.Sql): Promise<void> {
+  let held = false
+  try {
+    const [row] = await sql.unsafe<{ held: boolean }[]>(SESSION_LOCK_HELD_SQL)
+    held = row?.held === true
+  } catch (cause) {
+    throw new MigrationMutexLost(cause)
+  }
+  if (!held) {
+    throw new MigrationMutexLost(
+      new Error('this connection no longer holds the migration advisory lock')
+    )
+  }
+}
+
+/** The mutex is gone, so the run can no longer be sure it is alone. */
 export class MigrationMutexLost extends Error {
   constructor(cause: unknown) {
     super(
@@ -150,20 +212,108 @@ export class MigrationMutexLost extends Error {
   }
 }
 
+/** What a run asks of the mutex while it works. */
+export interface MutexGuard {
+  /**
+   * Throws {@link MigrationMutexLost} unless the mutex is still held. When it
+   * returns, the statement it asked with has finished.
+   */
+  assertHeld: () => Promise<void>
+  /**
+   * Run `work` with the keepalive stopped, so the connection that holds the
+   * mutex has no statement in flight unless `work` itself calls `assertHeld`
+   * (and waits for it). For work that waits on other sessions' snapshots: see
+   * {@link mutexKeepalive}.
+   */
+  quietly: <T>(work: () => Promise<T>) => Promise<T>
+}
+
+const UNGUARDED: MutexGuard = { assertHeld: async () => {}, quietly: (work) => work() }
+
+/**
+ * The timer that keeps the transaction-mode mutex holder from idling out.
+ *
+ * It can be stopped, and stopping waits for a ping in flight. That matters for
+ * `CREATE INDEX CONCURRENTLY`, which waits for every transaction that had a
+ * snapshot when the build reached its last phase, and waits for the
+ * **transaction** to end, not the snapshot. A holder caught mid-ping has a
+ * snapshot, and its transaction ends only when the run does, so a build that
+ * started during a ping would wait for ever. Measured: a build started while
+ * another session's statement was in flight returned when that session's
+ * transaction ended, ten seconds after its statement had.
+ *
+ * One ping at a time: a ping that has not answered is not sent again.
+ */
+export function mutexKeepalive(
+  ping: () => Promise<unknown>,
+  intervalMs: number,
+  onLost: (cause: unknown) => void
+): { start: () => void; stop: () => Promise<void> } {
+  let timer: ReturnType<typeof setInterval> | null = null
+  let inFlight: Promise<void> | null = null
+  const fire = () => {
+    if (inFlight) return
+    inFlight = ping()
+      .then(
+        () => {},
+        (cause: unknown) => onLost(cause)
+      )
+      .finally(() => {
+        inFlight = null
+      })
+  }
+  return {
+    start() {
+      if (timer) return
+      timer = setInterval(fire, intervalMs)
+      timer.unref?.()
+    },
+    async stop() {
+      if (timer) clearInterval(timer)
+      timer = null
+      if (inFlight) await inFlight
+    },
+  }
+}
+
+interface TransactionMutexHooks {
+  /**
+   * The keepalive found the holder gone while the body was still working. Must
+   * stop that work for good (close its connection), so that nothing it has in
+   * flight can commit unguarded.
+   */
+  abort: () => Promise<void>
+  /** The body finished, and only giving the mutex up failed. */
+  onReleaseError: (error: unknown) => void
+  keepaliveMs?: number
+}
+
 /**
  * Hold the mutex for the length of `body`, in a transaction on its own
- * connection. `body` gets `assertHeld`, which throws {@link MigrationMutexLost}
- * if the holder no longer answers.
+ * connection. `body` gets a {@link MutexGuard}.
+ *
+ * What a caller sees when something goes wrong:
+ *
+ * - the body threw: the body's own error, whatever the holder's rollback did;
+ * - the holder went away while the body worked: `hooks.abort()` is called and
+ *   {@link MigrationMutexLost} is thrown, whether a step noticed (`assertHeld`)
+ *   or, in the middle of one, the keepalive or the client did;
+ * - the body finished and only the holder's commit failed: the body's result,
+ *   after `hooks.onReleaseError`. The lock ends with the holder's connection
+ *   either way, so there is nothing left to undo and nothing to fail for.
  */
-async function withTransactionMutex<T>(
+export async function withTransactionMutex<T>(
   connectionString: string,
-  body: (assertHeld: () => Promise<void>) => Promise<T>
+  body: (guard: MutexGuard) => Promise<T>,
+  hooks: TransactionMutexHooks
 ): Promise<T> {
-  const holder = postgres(connectionString, { max: 1, onnotice: () => {} })
+  // No lifetime limit: the client must never retire this connection itself.
+  const holder = postgres(connectionString, { max: 1, max_lifetime: null, onnotice: () => {} })
   const NOT_ACQUIRED = Symbol('not-acquired')
   let acquired = false
-  // The body's own failure, so it can be told apart from the holder's.
+  // How the body ended, so its outcome can be told apart from the holder's.
   let bodyError: { error: unknown } | null = null
+  let bodyDone: { value: T } | null = null
   try {
     // Each attempt is its own short transaction, and a failed attempt ends it.
     // Two reasons, both measured rather than assumed:
@@ -187,39 +337,79 @@ async function withTransactionMutex<T>(
         if (!row?.got) return NOT_ACQUIRED
         acquired = true
 
-        let lost: unknown = null
+        let lost: { cause: unknown } | null = null
+        let signalLost!: (error: MigrationMutexLost) => void
+        const whenLost = new Promise<never>((_, reject) => (signalLost = reject))
+        // Observed through the race below; never an unhandled rejection.
+        whenLost.catch(() => {})
+        const markLost = (cause: unknown): MigrationMutexLost => {
+          lost ??= { cause }
+          const error = new MigrationMutexLost(lost.cause)
+          signalLost(error)
+          return error
+        }
+        const keepalive = mutexKeepalive(
+          () => tx.unsafe('SELECT 1'),
+          hooks.keepaliveMs ?? MUTEX_KEEPALIVE_MS,
+          markLost
+        )
         const assertHeld = async () => {
-          if (lost) throw new MigrationMutexLost(lost)
-          await tx.unsafe('SELECT 1').catch((err: unknown) => {
-            lost = err
-            throw new MigrationMutexLost(err)
+          if (lost) throw new MigrationMutexLost(lost.cause)
+          await tx.unsafe('SELECT 1').catch((cause: unknown) => {
+            throw markLost(cause)
           })
         }
-        const keepalive = setInterval(() => {
-          tx.unsafe('SELECT 1').catch((err: unknown) => {
-            lost = err
-          })
-        }, MUTEX_KEEPALIVE_MS)
-        keepalive.unref?.()
+        const guard: MutexGuard = {
+          assertHeld,
+          async quietly(work) {
+            await keepalive.stop()
+            try {
+              return await work()
+            } finally {
+              keepalive.start()
+            }
+          },
+        }
+
+        keepalive.start()
+        const work = body(guard)
+        // If the keepalive wins the race the body is abandoned mid-step; its
+        // own rejection, when the abort reaches it, has nowhere else to go.
+        work.catch(() => {})
         try {
-          return { value: await body(assertHeld) }
+          bodyDone = { value: await Promise.race([work, whenLost]) }
         } catch (error) {
           bodyError = { error }
+          // The holder is gone and the body may still have a statement, or a
+          // whole lineage transaction, in flight. Stop it before reporting.
+          if (lost) await hooks.abort().catch(() => {})
           throw error
         } finally {
-          clearInterval(keepalive)
+          await keepalive.stop()
         }
+        return bodyDone
       })
       if (outcome !== NOT_ACQUIRED) return (outcome as { value: T }).value
       await new Promise((resolve) => setTimeout(resolve, wait))
     }
   } catch (error) {
-    // Before the lock was taken this is an ordinary connection failure. After
-    // it, anything that is not the body's own error came from the holder: its
-    // connection closed under the run, or its commit failed.
-    const fromBody = (bodyError as { error: unknown } | null)?.error === error
-    if (!acquired || fromBody || error instanceof MigrationMutexLost) throw error
-    throw new MigrationMutexLost(error)
+    // Before the lock was taken this is an ordinary connection failure.
+    if (!acquired) throw error
+    // The body's own error wins over whatever the holder's rollback then did.
+    const failed = bodyError as { error: unknown } | null
+    if (failed) throw failed.error
+    // The body finished and the holder's commit failed. The mutex was held
+    // for the whole body (its last step asked), and it is gone now either way.
+    const done = bodyDone as { value: T } | null
+    if (done) {
+      hooks.onReleaseError(error)
+      return done.value
+    }
+    // The holder's connection closed under a body that is still working (the
+    // client ends the transaction the moment its connection goes, without
+    // waiting for the body). Stop that work before reporting.
+    await hooks.abort().catch(() => {})
+    throw error instanceof MigrationMutexLost ? error : new MigrationMutexLost(error)
   } finally {
     await holder.end({ timeout: 5 }).catch(() => {})
   }
@@ -279,17 +469,23 @@ export async function upgradeDatabase(
     onMigration = () => {},
     onIndexBuild = () => {},
     onLedgerGap = () => {},
+    onMutexReleaseError = () => {},
+    mutexKeepaliveMs = MUTEX_KEEPALIVE_MS,
   } = options
 
-  if (lockTimeoutMs !== undefined && !Number.isSafeInteger(lockTimeoutMs)) {
-    throw new Error(`lockTimeoutMs must be an integer number of milliseconds, got ${lockTimeoutMs}`)
+  // Before anything connects, let alone writes: a bad option must not be found
+  // after extensions were created and invalid indexes dropped.
+  if (lockTimeoutMs !== undefined && (!Number.isSafeInteger(lockTimeoutMs) || lockTimeoutMs < 0)) {
+    throw new Error(
+      `lockTimeoutMs must be a non-negative integer number of milliseconds, got ${lockTimeoutMs}`
+    )
   }
 
   if (requireSessionMode) assertSessionModeDsn(connStr)
 
   const steps = async (
     sql: postgres.Sql,
-    assertHeld: () => Promise<void>
+    { assertHeld, quietly }: MutexGuard
   ): Promise<UpgradeDatabaseResult> => {
     onStep('app-floor')
     // Before anything writes, and before anything is even planned: a build
@@ -323,7 +519,7 @@ export async function upgradeDatabase(
 
     onStep('heal-invalid-indexes')
     await assertHeld()
-    const healed = await dropInvalidIndexes(sql)
+    const healed = await quietly(() => dropInvalidIndexes(sql))
 
     onStep('migrate')
     await assertHeld()
@@ -331,8 +527,15 @@ export async function upgradeDatabase(
 
     if (concurrentIndexes) {
       onStep('concurrent-indexes')
-      await assertHeld()
-      await ensureConcurrentIndexes(sql, CONCURRENT_INDEX_SPECS, onIndexBuild)
+      // The builds can run for minutes each, and each waits on other sessions'
+      // snapshots. So the mutex is asked for before every one of them, not once
+      // for the lot, and the keepalive is stopped for the whole step so that the
+      // holder never has a statement in flight when a build starts (see
+      // mutexKeepalive). Asking before each build is what keeps the holder's
+      // connection from idling out in the meantime.
+      await quietly(() =>
+        ensureConcurrentIndexes(sql, CONCURRENT_INDEX_SPECS, onIndexBuild, assertHeld)
+      )
     }
 
     if (seed) {
@@ -364,14 +567,22 @@ export async function upgradeDatabase(
 
   onStep('connect')
   // One connection for the work. In session mode the advisory lock is taken on
-  // it, so every statement has to land on the same backend.
-  const sql = postgres(connStr, { max: 1, onnotice: () => {} })
+  // it, so every statement has to land on the same backend: no lifetime limit,
+  // or the client would retire the connection between two statements of a long
+  // run and carry on, on a new backend that holds no lock.
+  const sql = postgres(connStr, { max: 1, max_lifetime: null, onnotice: () => {} })
   try {
-    if (!lock) return await steps(sql, async () => {})
+    if (!lock) return await steps(sql, UNGUARDED)
 
     onStep('lock')
     if (!requireSessionMode) {
-      return await withTransactionMutex(connStr, (assertHeld) => steps(sql, assertHeld))
+      return await withTransactionMutex(connStr, (guard) => steps(sql, guard), {
+        // Closing the work connection is what stops it: nothing it has in
+        // flight can commit once the socket is gone.
+        abort: () => sql.end({ timeout: 0 }),
+        onReleaseError: onMutexReleaseError,
+        keepaliveMs: mutexKeepaliveMs,
+      })
     }
 
     // Polled for the same reason as the other mode: a statement blocked in
@@ -386,11 +597,22 @@ export async function upgradeDatabase(
       if (row?.got) break
       await new Promise((resolve) => setTimeout(resolve, wait))
     }
-    try {
-      return await steps(sql, async () => {})
-    } finally {
-      await sql.unsafe(`SELECT pg_advisory_unlock(${LOCK_ARGS})`).catch(() => {})
+    // The lock lives on this backend and nowhere else. A connection that
+    // dropped and was reopened still answers, on a backend without it, so each
+    // guarded step asks the catalogue whether this backend holds it.
+    const sessionGuard: MutexGuard = {
+      assertHeld: () => assertSessionMutexHeld(sql),
+      quietly: (work) => work(),
     }
+    let result: UpgradeDatabaseResult
+    try {
+      result = await steps(sql, sessionGuard)
+    } catch (error) {
+      await sql.unsafe(`SELECT pg_advisory_unlock(${LOCK_ARGS})`).catch(() => {})
+      throw error
+    }
+    await sql.unsafe(`SELECT pg_advisory_unlock(${LOCK_ARGS})`).catch(onMutexReleaseError)
+    return result
   } finally {
     await sql.end()
   }

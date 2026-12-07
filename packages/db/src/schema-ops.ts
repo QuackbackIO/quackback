@@ -627,6 +627,9 @@ export async function dropInvalidIndexes(
  * `IF NOT EXISTS` skips an *invalid* index as readily as a valid one, so each
  * spec's index is checked first and dropped when invalid, then built. Returns
  * the names it had to drop and rebuild.
+ *
+ * `beforeEach` runs, and is waited for, before each spec. A rejection stops the
+ * loop before that spec's build starts.
  */
 export interface IndexBuildEvent {
   phase: 'start' | 'done'
@@ -640,10 +643,15 @@ export interface IndexBuildEvent {
 export async function ensureConcurrentIndexes(
   sql: postgres.Sql,
   specs: readonly ConcurrentIndexSpec[] = CONCURRENT_INDEX_SPECS,
-  onBuild: (event: IndexBuildEvent) => void = () => {}
+  onBuild: (event: IndexBuildEvent) => void = () => {},
+  beforeEach: () => Promise<void> = async () => {}
 ): Promise<string[]> {
   const rebuilt: string[] = []
   for (const spec of specs) {
+    // The caller's guard, asked before every spec rather than once for the
+    // list: one build can run for minutes, and whatever made it safe to start
+    // the first (a migration mutex, say) may be gone by the fifth.
+    await beforeEach()
     // Checked per spec as well as swept by dropInvalidIndexes, so a caller that
     // reaches this function without the sweep (or a build killed between the
     // sweep and here) still cannot certify an invalid index.
