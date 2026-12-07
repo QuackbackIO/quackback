@@ -414,9 +414,10 @@ async function verifyWorkspaceDatabase(
     })
     await assertSchemaFloor(workspace.workspaceKey, sql)
     // That this build has served this database: its first boot and the
-    // last-served version. A record, never a gate: a failure is logged and the
-    // pool is handed out all the same.
-    await recordServedVersion(sql).catch((err) =>
+    // last-served version. A record, never a gate, so checkout does not wait
+    // for it: the pool is handed out while its two or three statements run
+    // behind the first request, and a failure is only logged.
+    void recordServedVersion(sql).catch((err) =>
       log.warn(
         { workspaceKey: workspace.workspaceKey, err },
         'could not record the served app version'

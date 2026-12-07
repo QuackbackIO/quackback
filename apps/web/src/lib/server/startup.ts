@@ -12,6 +12,7 @@ import {
 } from './process-role'
 import { config } from './config'
 import { logUnusedRedisUrl } from './unused-env'
+import { markShuttingDown, startAfterFloorCheck } from './upgrade/startup-gate'
 
 const log = logger.child({ component: 'startup' })
 
@@ -89,6 +90,7 @@ function wireGracefulShutdown(): void {
   const shutdown = (signal: string) => {
     if (inProgress) return
     inProgress = true
+    markShuttingDown()
     log.info({ signal }, 'shutdown signal received, draining queues')
 
     // Hard timeout: if any close hangs, force-exit. The deadline starts
@@ -128,18 +130,41 @@ function wireGracefulShutdown(): void {
  * that no longer exists would otherwise report a green history forever while
  * sweeping nothing, which is the one failure mode a cron service really has.
  */
-async function runCronJobAndExit(name: string): Promise<never> {
-  const { isFleetCronJobName, runFleetCronJob, FLEET_CRON_JOBS } =
-    await import('@/lib/server/cron/fleet-jobs')
-  if (!isFleetCronJobName(name)) {
-    log.error(
-      { job: name, known: Object.keys(FLEET_CRON_JOBS) },
-      'QUACKBACK_CRON_JOB names no known job'
-    )
-    process.exit(1)
+export async function runCronJobAndExit(
+  name: string,
+  exit: (code: number) => never = (code) => process.exit(code)
+): Promise<never> {
+  let ok = false
+  try {
+    const { isFleetCronJobName, runFleetCronJob, FLEET_CRON_JOBS } =
+      await import('@/lib/server/cron/fleet-jobs')
+    if (isFleetCronJobName(name)) {
+      ok = await runFleetCronJob(name)
+    } else {
+      log.error(
+        { job: name, known: Object.keys(FLEET_CRON_JOBS) },
+        'QUACKBACK_CRON_JOB names no known job'
+      )
+    }
+  } catch (err) {
+    log.error({ err, job: name }, 'cron job failed')
   }
-  const ok = await runFleetCronJob(name)
-  process.exit(ok ? 0 : 1)
+  // A one-shot job took a lease for its floor check like any other process on
+  // a single-database install. Give it up on every way out, or the row would
+  // go on vouching for a process that has exited until the lease expires.
+  await releaseInstanceLeaseBeforeExit()
+  return exit(ok ? 0 : 1)
+}
+
+/** Never throws: a lease that could not be released expires on its own. */
+async function releaseInstanceLeaseBeforeExit(): Promise<void> {
+  if (config.isPooledTenancy) return
+  try {
+    const { stopInstanceLease } = await import('./upgrade/instance-lease')
+    await stopInstanceLease()
+  } catch (err) {
+    log.debug({ err }, 'could not release the instance lease')
+  }
 }
 
 let emailSettingsInstalled: Promise<void> | null = null
@@ -240,7 +265,7 @@ export function logStartupBanner(): void {
   if (cronJob) {
     // After the floor check, like every other writer below: a one-shot job on
     // a build the database refuses must not run either.
-    void floorChecked.then(() => runCronJobAndExit(cronJob))
+    void startAfterFloorCheck(floorChecked, () => runCronJobAndExit(cronJob))
     return
   }
 
@@ -311,20 +336,22 @@ export function logStartupBanner(): void {
     // Backfills over hot tables and background indexes are jobs. Startup only
     // enqueues them, after the one-time backfills above have committed, and
     // each job's schedule pass enqueues for a workspace that slept through it.
-    floorChecked
-      .then(() =>
-        Promise.all([
-          import('@/lib/server/auth/backfill-custom-oidc-provider'),
-          import('@/lib/server/backfills/upgrade-done'),
-          import('@/lib/server/workspaces/fleet'),
-        ])
-      )
-      .then(([{ runStartupBackfills }, { enqueueUpgradeWork }, { runFleetPass }]) =>
-        runFleetPass('sweep', async () => {
+    startAfterFloorCheck(floorChecked, () =>
+      Promise.all([
+        import('@/lib/server/auth/backfill-custom-oidc-provider'),
+        import('@/lib/server/backfills/upgrade-done'),
+        import('@/lib/server/workspaces/fleet'),
+      ])
+    )
+      .then((loaded) => {
+        // Shutdown began during the floor check: start nothing.
+        if (!loaded) return
+        const [{ runStartupBackfills }, { enqueueUpgradeWork }, { runFleetPass }] = loaded
+        return runFleetPass('sweep', async () => {
           await runStartupBackfills()
           await enqueueUpgradeWork()
         })
-      )
+      })
       .catch((err) => log.error({ err }, 'failed to run startup backfills'))
   }
 
@@ -396,7 +423,7 @@ export function logStartupBanner(): void {
   }
 
   if (shouldRunWorkers()) {
-    void floorChecked.then(() => startBackgroundProcessing())
+    void startAfterFloorCheck(floorChecked, () => startBackgroundProcessing())
   } else if (getProcessRole() === 'prober') {
     log.info(
       'QUACKBACK_ROLE=prober runs monitor checks only; jobs, sweeps and event delivery ' +

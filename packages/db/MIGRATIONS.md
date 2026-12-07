@@ -115,10 +115,12 @@ writes a floor.
 
 - **`server_instances`: instance leases.** A serving process on a single-database
   install upserts one row when it starts (instance id, app version, role,
-  `started_at`, `lease_expires_at`) and renews it every 30 seconds. The lease
-  lasts 90 seconds by the database clock and is deleted at a clean shutdown. A
-  row whose lease has not expired names a build that may still be running
-  queries. Every statement is a single plain row write: no advisory lock and no
+  `started_at`, `lease_expires_at`) and renews it every 30 seconds, one renewal
+  at a time. The lease lasts 90 seconds by the database clock and is deleted at
+  a clean shutdown and when a one-shot cron job (`QUACKBACK_CRON_JOB`) finishes.
+  The delete waits for a renewal in flight, so it is the last statement the
+  process sends for its lease. A row whose lease has not expired names a build
+  that may still be running queries. Every statement is a single plain row write: no advisory lock and no
   session state, so it is safe through a transaction-mode pooler.
 - **`app_version_boots`: first boots.** The first time each app version served
   this database. Written once per version and never moved.
@@ -158,7 +160,8 @@ reads the leases has to take that record into account.
 databases, and a workspace database suspends only at zero connections, so a
 30 second heartbeat into each would keep every idle workspace awake. A pooled
 replica does one floor read per pool, at checkout, on the connection checkout
-has already opened, plus the served-version record. Evidence that no older
+has already opened. The served-version record follows on the same pool
+without holding the checkout. Evidence that no older
 replica is serving a pooled fleet has to come from the control plane's record
 of what each service runs, not from workspace databases.
 

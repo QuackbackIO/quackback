@@ -32,6 +32,15 @@
  * opened. What tells a pooled fleet that no older replica is serving is the
  * control plane's record of which build each service runs, not rows in
  * workspace databases.
+ *
+ * ## One tick at a time, and nothing after the release
+ *
+ * The next tick is armed only when the last one has finished, so a slow
+ * database never has two ticks in flight. Giving the lease up (at shutdown,
+ * after a one-shot cron job, or on a refusal) first stops the loop and waits
+ * for the tick in flight, so the DELETE is the last statement this process
+ * sends for its lease: a renewal that landed after it would bring the row back
+ * for a full lease period, vouching for a process that is gone.
  */
 import { randomUUID } from 'node:crypto'
 import { config } from '@/lib/server/config'
@@ -49,11 +58,17 @@ import {
 } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import { getProcessRole } from '@/lib/server/process-role'
+import { __resetStartupGateForTests, armFirstFloorCheck, isShuttingDown } from './startup-gate'
 
 const log = logger.child({ component: 'instance-lease' })
 
-/** How long a request waits for the first floor check before it goes ahead. */
-const FIRST_CHECK_WAIT_MS = 5_000
+/**
+ * How long giving the lease up waits for a tick that is still in flight. A
+ * database that has stopped answering must not hold shutdown to its hard
+ * limit; past this the release is sent anyway, and the lease expiring says the
+ * same thing a little later.
+ */
+const STOP_WAIT_MS = 5_000
 
 export interface InstanceLeaseDeps {
   reader: UpgradeStateReader
@@ -70,16 +85,18 @@ export interface InstanceLeaseDeps {
   }
 }
 
+export type LeaseTickOutcome = 'ok' | 'refused' | 'failed' | 'stopped'
+
 interface Running {
-  deps: InstanceLeaseDeps
-  timer: ReturnType<typeof setInterval>
+  deps: InstanceLeaseDeps | null
+  /** The wait before the next tick. Null while a tick is in flight. */
+  timer: ReturnType<typeof setTimeout> | null
   /** Set once the served version is on record, so later ticks skip it. */
   served: { recorded: boolean }
-  firstTick: Promise<void>
-  /** `firstTick`, or the wait limit, whichever comes first. Built once. */
-  settled: Promise<void>
-  /** True once `settled` has resolved, so later requests wait on nothing. */
-  isSettled: boolean
+  /** The tick in flight, if any. Never rejects. */
+  inFlight: Promise<LeaseTickOutcome> | null
+  /** Set when the lease is being given up: no tick starts and none writes. */
+  stopped: boolean
 }
 
 let running: Running | null = null
@@ -99,13 +116,19 @@ function defaultDeps(): InstanceLeaseDeps {
 /**
  * One tick: write the lease, read the floor, and on the first success record
  * that this build served.
+ *
+ * `isStopped` is asked before each write. Once it answers true the tick sends
+ * nothing more and returns `'stopped'`: whoever stopped it is about to delete
+ * the lease, and that delete must be the last word.
  */
 export async function leaseTick(
   deps: InstanceLeaseDeps,
-  served: { recorded: boolean } = { recorded: false }
-): Promise<'ok' | 'refused' | 'failed'> {
+  served: { recorded: boolean } = { recorded: false },
+  isStopped: () => boolean = () => false
+): Promise<LeaseTickOutcome> {
   const { reader, instanceId, appVersion, role, ops } = deps
 
+  if (isStopped()) return 'stopped'
   let registered = false
   try {
     registered = await ops.upsertInstanceLease(reader, { instanceId, appVersion, role })
@@ -120,6 +143,9 @@ export async function leaseTick(
     log.warn({ err, instanceId }, 'could not read the app floor; trying again next tick')
     return 'failed'
   }
+  // Shutdown began while this tick was asking. It releases the lease itself,
+  // and the process is on its way out whatever the floor says.
+  if (isStopped()) return 'stopped'
 
   if (!evaluateAppFloor(appVersion, minAppVersion).ok) {
     const refusal = new AppBelowFloorError(appVersion, minAppVersion!)
@@ -128,6 +154,7 @@ export async function leaseTick(
       `REFUSING TO SERVE: ${refusal.message}`
     )
     // A process that is not going to serve must not go on vouching that it is.
+    // This is the tick's last statement: the caller arms no tick after it.
     await ops.releaseInstanceLease(reader, instanceId).catch(() => {})
     deps.exit(1)
     return 'refused'
@@ -145,53 +172,55 @@ export async function leaseTick(
 }
 
 /**
+ * Run one tick, and arm the next only when it has finished. A tick that takes
+ * longer than the renewal period therefore delays the next one instead of
+ * running beside it. A refusal ends the loop: the release it sent stays the
+ * last write even where `exit` returns.
+ */
+async function runTick(state: Running, deps: InstanceLeaseDeps): Promise<void> {
+  if (state.stopped) return
+  state.timer = null
+  const tick = leaseTick(deps, state.served, () => state.stopped).catch((err) => {
+    log.warn({ err }, 'instance lease tick failed')
+    return 'failed' as const
+  })
+  state.inFlight = tick
+  const outcome = await tick
+  state.inFlight = null
+  if (outcome === 'refused') state.stopped = true
+  if (state.stopped) return
+  state.timer = setTimeout(() => void runTick(state, deps), deps.renewMs)
+  // The lease must never be what keeps a draining process alive.
+  state.timer.unref?.()
+}
+
+/**
  * Take the lease and start renewing it. Resolves when the first tick has
  * settled, with no limit, and never rejects: startup chains its background
  * work (backfills, the job worker, the sweeps) on it, so a build below the
  * floor exits before any of that writes. A tick that could not reach the
  * database still resolves: that work needs the database too, and only a
- * verdict stops a server. A no-op under pooled tenancy and when already
- * started.
+ * verdict stops a server. A no-op under pooled tenancy, when already started,
+ * and once shutdown has begun (the shutdown that would release the lease has
+ * already looked for one and found none).
  */
 export async function startInstanceLease(overrides?: InstanceLeaseDeps): Promise<void> {
-  if (config.isPooledTenancy || running) return
+  if (config.isPooledTenancy || running || isShuttingDown()) return
   let resolveFirst!: () => void
-  const firstTick = new Promise<void>((resolve) => (resolveFirst = resolve))
-  const served = { recorded: false }
+  armFirstFloorCheck(new Promise<void>((resolve) => (resolveFirst = resolve)))
   // Claimed before the first await, so a second caller cannot start a second lease.
   const state: Running = {
-    deps: undefined as unknown as InstanceLeaseDeps,
-    timer: undefined as unknown as ReturnType<typeof setInterval>,
-    served,
-    firstTick,
-    settled: Promise.resolve(),
-    isSettled: false,
+    deps: null,
+    timer: null,
+    served: { recorded: false },
+    inFlight: null,
+    stopped: false,
   }
-  // One bounded wait for the whole process, not one timer per request.
-  let limit: ReturnType<typeof setTimeout> | undefined
-  state.settled = Promise.race([
-    firstTick,
-    new Promise<void>((resolve) => {
-      limit = setTimeout(resolve, FIRST_CHECK_WAIT_MS)
-      limit.unref?.()
-    }),
-  ]).then(() => {
-    state.isSettled = true
-    if (limit) clearTimeout(limit)
-  })
   running = state
   try {
     const deps = overrides ?? defaultDeps()
     state.deps = deps
-    const tick = () =>
-      leaseTick(deps, served).catch((err) => {
-        log.warn({ err }, 'instance lease tick failed')
-        return 'failed' as const
-      })
-    state.timer = setInterval(() => void tick(), deps.renewMs)
-    // The lease must never be what keeps a draining process alive.
-    state.timer.unref?.()
-    await tick()
+    await runTick(state, deps)
   } catch (err) {
     log.warn({ err }, 'could not start the instance lease')
   } finally {
@@ -200,30 +229,40 @@ export async function startInstanceLease(overrides?: InstanceLeaseDeps): Promise
 }
 
 /**
- * Resolves once the first floor check has an answer, or after a short limit.
- * The request handler waits on it, so a build below the floor exits before it
- * serves anything, and a database that is slow to answer delays the first
- * requests by seconds rather than holding them.
+ * Stop renewing and give the lease up. Waits (briefly) for a tick in flight
+ * first, so its renewal cannot land after the delete and bring the row back.
+ * Best effort: an expired lease says the same thing later.
  */
-export function instanceLeaseSettled(): Promise<void> {
-  if (!running || running.isSettled) return Promise.resolve()
-  return running.settled
-}
-
-/** Stop renewing and give the lease up. Best effort: an expired lease says the same thing later. */
 export async function stopInstanceLease(): Promise<void> {
   const state = running
   if (!state) return
   running = null
-  if (state.timer) clearInterval(state.timer)
+  state.stopped = true
+  if (state.timer) clearTimeout(state.timer)
+  state.timer = null
+  if (state.inFlight) {
+    let limit: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      state.inFlight,
+      new Promise<void>((resolve) => {
+        limit = setTimeout(resolve, STOP_WAIT_MS)
+        limit.unref?.()
+      }),
+    ])
+    if (limit) clearTimeout(limit)
+  }
   if (!state.deps) return
   await state.deps.ops
     .releaseInstanceLease(state.deps.reader, state.deps.instanceId)
     .catch((err) => log.debug({ err }, 'could not release the instance lease'))
 }
 
-/** Test seam: stop the timer without touching a database. */
+/** Test seam: stop the loop without touching a database. */
 export async function __resetInstanceLeaseForTests(): Promise<void> {
-  if (running?.timer) clearInterval(running.timer)
+  if (running) {
+    running.stopped = true
+    if (running.timer) clearTimeout(running.timer)
+  }
   running = null
+  __resetStartupGateForTests()
 }

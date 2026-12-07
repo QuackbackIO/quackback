@@ -7,7 +7,7 @@ import { finishResponse } from '@/lib/server/finish-response'
 import { withRequestBodyLimit } from '@/lib/server/request-body-limit'
 import { installRuntimeErrorLog } from '@/lib/server/runtime-error-log'
 import { isRemoteProber } from '@/lib/server/process-role'
-import { instanceLeaseSettled } from '@/lib/server/upgrade/instance-lease'
+import { instanceLeaseSettled } from '@/lib/server/upgrade/startup-gate'
 
 // FIRST, and above the warmup below on purpose. A misconfigured process must
 // refuse before it opens a single socket, and the warmup opens several. This

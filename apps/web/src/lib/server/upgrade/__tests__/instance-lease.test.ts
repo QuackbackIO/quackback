@@ -30,12 +30,12 @@ vi.mock('@/lib/server/process-role', () => ({ getProcessRole: () => 'all' }))
 
 import {
   __resetInstanceLeaseForTests,
-  instanceLeaseSettled,
   leaseTick,
   startInstanceLease,
   stopInstanceLease,
   type InstanceLeaseDeps,
 } from '../instance-lease'
+import { instanceLeaseSettled, markShuttingDown } from '../startup-gate'
 
 function makeDeps(over: Partial<InstanceLeaseDeps['ops']> = {}, appVersion = '0.17.0') {
   const calls: string[] = []
@@ -150,6 +150,24 @@ describe('leaseTick', () => {
     expect(await leaseTick(deps)).toBe('ok')
     expect(calls).not.toContain('first-boot')
   })
+  it('writes nothing once it has been stopped', async () => {
+    const { deps, calls } = makeDeps()
+    expect(await leaseTick(deps, { recorded: false }, () => true)).toBe('stopped')
+    expect(calls).toEqual([])
+  })
+
+  it('stopped while it was asking: no refusal, no served-version record', async () => {
+    let stopped = false
+    const { deps, calls, exit } = makeDeps({
+      readMinAppVersion: vi.fn(async () => {
+        stopped = true
+        return '0.18.0'
+      }),
+    })
+    expect(await leaseTick(deps, { recorded: false }, () => stopped)).toBe('stopped')
+    expect(calls).toEqual(['upsert'])
+    expect(exit).not.toHaveBeenCalled()
+  })
 })
 
 describe('startInstanceLease', () => {
@@ -199,6 +217,92 @@ describe('startInstanceLease', () => {
     await vi.advanceTimersByTimeAsync(90_000)
     expect(ops.upsertInstanceLease).toHaveBeenCalledTimes(1)
   })
+  it('runs one tick at a time: a slow database delays the next tick, it does not overlap it', async () => {
+    vi.useFakeTimers()
+    const answers: Array<(ok: boolean) => void> = []
+    const { deps, ops } = makeDeps({
+      upsertInstanceLease: vi.fn(() => new Promise<boolean>((resolve) => answers.push(resolve))),
+    })
+    void startInstanceLease(deps)
+    // Four renewal periods pass while the first upsert is still unanswered.
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(ops.upsertInstanceLease).toHaveBeenCalledTimes(1)
+    answers[0](true)
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(ops.upsertInstanceLease).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(ops.upsertInstanceLease).toHaveBeenCalledTimes(2)
+  })
+
+  it('arms no tick after a refusal, so the release stays the last write', async () => {
+    // `exit` returns here, as it would if the process took a moment to die.
+    vi.useFakeTimers()
+    let floor: string | null = null
+    const { deps, calls, ops } = makeDeps({ readMinAppVersion: vi.fn(async () => floor) })
+    await startInstanceLease(deps)
+    floor = '0.18.0'
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(calls.at(-1)).toBe('release')
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(calls.at(-1)).toBe('release')
+    expect(ops.upsertInstanceLease).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stopInstanceLease waits for the tick in flight, so its renewal cannot follow the delete', async () => {
+    vi.useFakeTimers()
+    const order: string[] = []
+    let answerUpsert!: (ok: boolean) => void
+    const { deps, ops } = makeDeps({
+      upsertInstanceLease: vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            answerUpsert = (ok) => {
+              order.push('upsert landed')
+              resolve(ok)
+            }
+          })
+      ),
+      releaseInstanceLease: vi.fn(async () => {
+        order.push('release')
+      }),
+    })
+    void startInstanceLease(deps)
+    await vi.advanceTimersByTimeAsync(1)
+    const stopping = stopInstanceLease()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(ops.releaseInstanceLease).not.toHaveBeenCalled()
+    answerUpsert(true)
+    await stopping
+    expect(order).toEqual(['upsert landed', 'release'])
+    // The stopped tick wrote nothing further: no served-version record.
+    expect(ops.recordServedVersion).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(ops.upsertInstanceLease).toHaveBeenCalledTimes(1)
+  })
+
+  it('stopInstanceLease does not wait for ever on a database that has stopped answering', async () => {
+    vi.useFakeTimers()
+    const { deps, ops } = makeDeps({
+      upsertInstanceLease: vi.fn(() => new Promise<boolean>(() => {})),
+    })
+    void startInstanceLease(deps)
+    await vi.advanceTimersByTimeAsync(1)
+    let stopped = false
+    void stopInstanceLease().then(() => (stopped = true))
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(stopped).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(stopped).toBe(true)
+    expect(ops.releaseInstanceLease).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes no lease once shutdown has begun: nobody would be left to release it', async () => {
+    markShuttingDown()
+    const { deps, ops } = makeDeps()
+    await startInstanceLease(deps)
+    expect(ops.upsertInstanceLease).not.toHaveBeenCalled()
+  })
 })
 
 describe('instanceLeaseSettled', () => {
@@ -229,7 +333,7 @@ describe('instanceLeaseSettled', () => {
     const before = vi.getTimerCount()
     for (let i = 0; i < 50; i++) await instanceLeaseSettled()
     expect(vi.getTimerCount()).toBe(before)
-    // The renewal interval is the only timer left.
+    // The wait before the next renewal is the only timer left.
     expect(before).toBe(1)
   })
 

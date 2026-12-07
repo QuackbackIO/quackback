@@ -46,6 +46,8 @@ const statements: string[] = []
 let minAppVersion: string | null = null
 let upgradeStateError: Error | null = null
 let recordError: Error | null = null
+/** When set, the served-version record never answers. */
+let recordHangs = false
 let observation: unknown = null
 let observeError: Error | null = null
 
@@ -64,6 +66,7 @@ const postgresFactory = vi.fn((dsn: string, options?: Record<string, unknown>) =
         return stored === null ? [] : [{ value: stored }]
       }
       if (recordError && /INSERT INTO app_version_boots/.test(query)) throw recordError
+      if (recordHangs && /INSERT INTO app_version_boots/.test(query)) await new Promise(() => {})
       if (/INSERT INTO upgrade_state/.test(query)) return [{ key: params[0] }]
       return []
     }),
@@ -145,6 +148,7 @@ describe('workspace pool cache', () => {
     minAppVersion = null
     upgradeStateError = null
     recordError = null
+    recordHangs = false
     observeError = null
     observation = {
       workspaceId: 'w',
@@ -403,6 +407,8 @@ describe('workspace pool cache', () => {
     const cache = await loadCache()
     await cache.acquireWorkspacePool(descriptor('t1'))
     await cache.acquireWorkspacePool(descriptor('t1'))
+    // The record runs behind the checkout; let its statements finish.
+    await new Promise((resolve) => setTimeout(resolve, 0))
     const floorReads = statements.filter((q) => /SELECT value FROM upgrade_state/.test(q))
     // One for the floor and one for the last-served version: per pool, not per
     // acquisition, and nothing that repeats while the pool sits idle.
@@ -415,6 +421,14 @@ describe('workspace pool cache', () => {
   it('hands the pool out when the served version cannot be recorded', async () => {
     // A record, never a gate.
     recordError = new Error('cannot execute INSERT in a read-only transaction')
+    const cache = await loadCache()
+    await expect(cache.acquireWorkspacePool(descriptor('t1'))).resolves.toBeDefined()
+    expect(statements.some((q) => /INSERT INTO app_version_boots/.test(q))).toBe(true)
+  })
+
+  it('does not hold the checkout for the served-version record', async () => {
+    // Its statements run behind the first request rather than in front of it.
+    recordHangs = true
     const cache = await loadCache()
     await expect(cache.acquireWorkspacePool(descriptor('t1'))).resolves.toBeDefined()
     expect(statements.some((q) => /INSERT INTO app_version_boots/.test(q))).toBe(true)
