@@ -204,6 +204,51 @@ export type AuditEventType =
   // redirect URIs.
   | 'oauth.client.discovered'
   | 'oauth.client.refreshed'
+  // Outgoing webhooks. Rows name the destination by host only and never
+  // carry a signing secret.
+  | 'webhook.created'
+  | 'webhook.updated'
+  | 'webhook.deleted'
+  | 'webhook.secret_rotated'
+  // Integrations: a connection made or remade, its settings, its removal, and
+  // the notification destinations under it.
+  | 'integration.connected'
+  | 'integration.updated'
+  | 'integration.disconnected'
+  | 'integration.channel.added'
+  | 'integration.channel.updated'
+  | 'integration.channel.removed'
+  // Stored app credentials for an integration or a sign-in provider. Rows
+  // name the fields that were saved, never their values.
+  | 'platform_credentials.saved'
+  | 'platform_credentials.deleted'
+  | 'auth_provider.credentials.saved'
+  | 'auth_provider.credentials.deleted'
+  // API keys, workspace and personal (metadata.kind says which), and the
+  // switch that allows new personal keys.
+  | 'api_key.created'
+  | 'api_key.updated'
+  | 'api_key.rotated'
+  | 'api_key.revoked'
+  | 'api_key.role_changed'
+  | 'api_key.personal_policy.changed'
+  // Email sending and receiving: addresses, the sending domains behind them,
+  // which address each kind of email sends from, and the inbound route.
+  | 'email.sending_address.added'
+  | 'email.sending_address.renamed'
+  | 'email.sending_address.removed'
+  | 'email.sending_domain.check_restarted'
+  | 'email.sending_domain.removed'
+  | 'email.sender.changed'
+  | 'email.inbound_forwarding.set'
+  | 'email.inbound_forwarding.cleared'
+  | 'email.inbound_trust.changed'
+  // Domains a workspace proves it owns, and the web address of each section.
+  | 'domain.added'
+  | 'domain.verified'
+  | 'domain.removed'
+  | 'section_domain.changed'
+  | 'section_domain.verified'
 
 export type AuditEventOutcome = 'success' | 'failure'
 

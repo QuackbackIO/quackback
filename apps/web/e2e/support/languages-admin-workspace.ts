@@ -30,6 +30,9 @@ export const KEPT_AS_WRITTEN = [
 export const AUDIT_RECORDS = [
   // Who acted, by email, before the dotted codes below can cut it up.
   /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
+  // A domain the workspace settings spec adds and removes, named on the rows
+  // that record it.
+  /\blang[0-9a-z]+-[a-z-]+\.com\b/g,
   /\b[a-z]+(?:[._][a-z]+)+\b/g,
   /\b[a-z_]+_[0-9a-z]{26}\b/g,
   /support e2e (personal|workspace) key \d+/g,
