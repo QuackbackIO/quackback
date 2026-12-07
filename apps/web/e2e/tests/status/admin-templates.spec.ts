@@ -75,14 +75,13 @@ test('STA-A-47 manage incident templates', { tag: '@nightly' }, async ({ asPerso
     componentIds: [svc.id],
     usageCount: 0,
   })
-  const row = ui.locator('div.group', { hasText: `${marker} API down` })
+  const row = ui.locator('[data-template-row]', { hasText: `${marker} API down` })
   await searchList(ui, marker, row, 'Search templates…')
   await expect(row.getByText('Major impact')).toBeVisible()
   await expect(row.getByText('Unused')).toBeVisible()
 
   // Edit.
-  await row.hover()
-  await row.getByRole('button').first().click()
+  await row.getByRole('button', { name: `${marker} API down` }).click()
   const edit = ui.getByRole('dialog', { name: 'Edit template' })
   await edit.getByLabel('Incident title').fill(`${marker} API errors (edited)`)
   await edit.getByRole('button', { name: 'Save changes' }).click()
@@ -103,8 +102,8 @@ test('STA-A-47 manage incident templates', { tag: '@nightly' }, async ({ asPerso
   await openAdmin(ui, '/admin/status?view=templates')
   await searchList(ui, marker, row, 'Search templates…')
   await expect(row.getByText('Used once')).toBeVisible()
-  await row.hover()
-  await row.getByRole('button').nth(1).click()
+  await row.getByRole('button', { name: 'Template actions' }).click()
+  await ui.getByRole('menuitem', { name: 'Delete' }).click()
   const confirm = ui.getByRole('alertdialog').or(ui.getByRole('dialog'))
   await expect(confirm.getByText('Delete template?')).toBeVisible()
   await confirm.getByRole('button', { name: 'Delete' }).click()

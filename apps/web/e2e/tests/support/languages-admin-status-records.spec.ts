@@ -158,7 +158,7 @@ test.describe(
             // The New template form, then its impact choices.
             await openAdminIn(page, '/admin/status?view=templates', locale)
             await page
-              .getByRole('button', { name: words['admin.status.templatesView.newTemplateButton'] })
+              .getByRole('button', { name: words['admin.status.templatesView.newTemplate'] })
               .first()
               .click({ timeout: 15_000 })
             const form = page.getByRole('dialog').first()

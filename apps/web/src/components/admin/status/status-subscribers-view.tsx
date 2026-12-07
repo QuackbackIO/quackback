@@ -1,5 +1,5 @@
 import { FormattedMessage, useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
@@ -8,10 +8,9 @@ import {
   ExclamationCircleIcon,
   UserMinusIcon,
   UsersIcon,
+  XMarkIcon,
 } from '@heroicons/react/24/outline'
-import { Badge } from '@/components/ui/badge'
 import { useFormatNumber } from '@/components/ui/format-number'
-import { AnalyticsStatRow } from '@/components/admin/analytics/analytics-stat-row'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -21,7 +20,9 @@ import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { Spinner } from '@/components/shared/spinner'
 import { EmptyState } from '@/components/shared/empty-state'
 import { NewButton } from '@/components/shared/new-button'
-import { AdminListHeader } from '@/components/admin/admin-list-header'
+import { PageHeader } from '@/components/shared/page-header'
+import { SearchInput } from '@/components/shared/search-input'
+import { EmptyCell, StatusTable, StatusTableHead, StatusTableRow } from './status-table'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { Written } from '@/components/shared/written'
 import {
@@ -227,187 +228,159 @@ export function StatusSubscribersView() {
     }
   }
 
+  const counts = countsQuery.data
+  const pending = counts?.pending ?? 0
+
   return (
     <div className="max-w-5xl w-full flex flex-col flex-1 min-h-0">
-      <AdminListHeader
-        searchValue={searchValue}
-        onSearchChange={setSearchValue}
-        searchPlaceholder={intl.formatMessage({
-          id: 'admin.status.subscribersView.searchPlaceholder',
-          defaultMessage: 'Search subscribers…',
-        })}
-        action={
-          <>
-            <Button variant="outline" size="sm" onClick={handleExport} disabled={exporting}>
-              <ArrowUpTrayIcon className="h-4 w-4" />
-              {exporting
-                ? intl.formatMessage({
-                    id: 'admin.status.subscribersView.exporting',
-                    defaultMessage: 'Exporting…',
-                  })
-                : intl.formatMessage({
-                    id: 'admin.status.subscribersView.exportCsv',
-                    defaultMessage: 'Export CSV',
+      <div className="px-6 pt-4 pb-3">
+        <PageHeader
+          title={intl.formatMessage({
+            id: 'admin.status.nav.subscribers',
+            defaultMessage: 'Subscribers',
+          })}
+          badge={
+            counts && (
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-normal text-muted-foreground">
+                <span>
+                  <FormattedMessage
+                    id="admin.status.subscribersView.active"
+                    defaultMessage="Active"
+                  />{' '}
+                  <span className="tabular-nums text-foreground">
+                    {formatNumber(counts.active)}
+                  </span>
+                </span>
+                <span>
+                  <FormattedMessage
+                    id="admin.status.subscribersView.unsubscribed2"
+                    defaultMessage="Unsubscribed"
+                  />{' '}
+                  <span className="tabular-nums text-foreground">
+                    {formatNumber(counts.unsubscribed)}
+                  </span>
+                </span>
+              </span>
+            )
+          }
+          actions={
+            <>
+              <div className="w-56">
+                <SearchInput
+                  value={searchValue}
+                  onChange={setSearchValue}
+                  placeholder={intl.formatMessage({
+                    id: 'admin.status.subscribersView.searchPlaceholder',
+                    defaultMessage: 'Search subscribers…',
                   })}
-            </Button>
-            <AddSubscribersDialog />
-          </>
-        }
-      />
+                />
+              </div>
+              <Button variant="outline" size="sm" onClick={handleExport} disabled={exporting}>
+                <ArrowUpTrayIcon className="h-4 w-4" />
+                {exporting
+                  ? intl.formatMessage({
+                      id: 'admin.status.subscribersView.exporting',
+                      defaultMessage: 'Exporting…',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.status.subscribersView.exportCsv',
+                      defaultMessage: 'Export CSV',
+                    })}
+              </Button>
+              <AddSubscribersDialog />
+            </>
+          }
+        />
+      </div>
 
-      <div className="p-3 space-y-3">
-        <div className="rounded-xl border border-border/50 bg-card shadow-sm overflow-hidden">
-          <AnalyticsStatRow
-            stats={[
-              {
-                label: intl.formatMessage({
-                  id: 'admin.status.subscribersView.total',
-                  defaultMessage: 'Total',
-                }),
-                value: formatNumber(countsQuery.data?.total ?? 0),
-              },
-              {
-                label: intl.formatMessage({
-                  id: 'admin.status.subscribersView.active',
-                  defaultMessage: 'Active',
-                }),
-                value: formatNumber(countsQuery.data?.active ?? 0),
-              },
-              {
-                label: intl.formatMessage({
-                  id: 'admin.status.subscribersView.unsubscribed2',
-                  defaultMessage: 'Unsubscribed',
-                }),
-                value: formatNumber(countsQuery.data?.unsubscribed ?? 0),
-              },
-              {
-                label: intl.formatMessage({
-                  id: 'admin.status.subscribersView.awaitingConfirmation',
-                  defaultMessage: 'Awaiting confirmation',
-                }),
-                value: formatNumber(countsQuery.data?.pending ?? 0),
-              },
-            ]}
-          />
-        </div>
-
-        <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
-          <TabsList>
-            <TabsTrigger value="subscribers">
-              <FormattedMessage
-                id="admin.status.subscribersView.tabSubscribers"
-                defaultMessage="Subscribers"
-              />
-            </TabsTrigger>
-            <TabsTrigger value="follows">
-              <FormattedMessage
-                id="admin.status.subscribersView.tabFollowing"
-                defaultMessage="Following an incident"
-              />
-            </TabsTrigger>
-            <TabsTrigger value="requests">
-              <FormattedMessage
-                id="admin.status.subscribersView.awaitingConfirmation"
-                defaultMessage="Awaiting confirmation"
-              />
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-
-        {tab === 'follows' ? (
-          <IncidentFollowsList onRemove={setRemoving} search={searchValue} />
-        ) : tab === 'requests' ? (
-          <PendingRequestsList search={searchValue} />
-        ) : isLoading ? (
-          <div className="space-y-2">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-14 w-full rounded-xl" />
-            ))}
-          </div>
-        ) : items.length === 0 ? (
-          <EmptyState
-            icon={UsersIcon}
-            title={
-              searchValue
-                ? intl.formatMessage({
-                    id: 'admin.status.subscribersView.noSubscribersMatchYour',
-                    defaultMessage: 'No subscribers match your search',
-                  })
-                : intl.formatMessage({
-                    id: 'admin.status.subscribersView.noSubscribersYet',
-                    defaultMessage: 'No subscribers yet',
-                  })
-            }
-            className="h-48"
-          />
-        ) : (
-          <div className="overflow-hidden border-y border-t-transparent border-border/50 divide-y divide-border/50">
-            {items.map((sub) => (
-              <div key={sub.id} className="group flex items-center gap-3 px-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <Written as="div" className="text-sm font-medium truncate">
-                    {subscriberName(intl, sub)}
-                  </Written>
-                  {sub.email && sub.displayName && (
-                    <Written as="div" className="text-xs text-muted-foreground truncate">
-                      {sub.email}
-                    </Written>
-                  )}
-                </div>
-                {scopeLabel(intl, sub) && (
-                  <Badge variant="outline" size="sm">
-                    {scopeLabel(intl, sub)}
-                  </Badge>
+      <div className="px-6 pb-8 space-y-3">
+        <StatusTable>
+          <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} variant="line">
+            <TabsList className="h-10 overflow-x-auto border-border/50 px-4">
+              <TabsTrigger value="subscribers">
+                <FormattedMessage
+                  id="admin.status.subscribersView.tabSubscribers"
+                  defaultMessage="Subscribers"
+                />
+              </TabsTrigger>
+              <TabsTrigger value="follows">
+                <FormattedMessage
+                  id="admin.status.subscribersView.tabFollowing"
+                  defaultMessage="Following an incident"
+                />
+              </TabsTrigger>
+              <TabsTrigger value="requests">
+                <FormattedMessage
+                  id="admin.status.subscribersView.awaitingConfirmation"
+                  defaultMessage="Awaiting confirmation"
+                />
+                {pending > 0 && (
+                  <span className="ms-1.5 text-xs font-normal tabular-nums text-muted-foreground">
+                    {formatNumber(pending)}
+                  </span>
                 )}
-                {SOURCE_LABELS[sub.source] && (
-                  <Badge variant="outline" size="sm">
-                    {intl.formatMessage(SOURCE_LABELS[sub.source])}
-                  </Badge>
-                )}
-                <div className="text-xs text-muted-foreground text-end shrink-0 whitespace-nowrap">
-                  {sub.unsubscribedAt ? (
-                    <span>
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+
+          {tab === 'follows' ? (
+            <IncidentFollowsList onRemove={setRemoving} search={searchValue} />
+          ) : tab === 'requests' ? (
+            <PendingRequestsList search={searchValue} />
+          ) : isLoading ? (
+            <ListSkeleton />
+          ) : items.length === 0 ? (
+            <EmptyState
+              icon={UsersIcon}
+              title={
+                searchValue
+                  ? intl.formatMessage({
+                      id: 'admin.status.subscribersView.noSubscribersMatchYour',
+                      defaultMessage: 'No subscribers match your search',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.status.subscribersView.noSubscribersYet',
+                      defaultMessage: 'No subscribers yet',
+                    })
+              }
+              className="h-48"
+            />
+          ) : (
+            <>
+              <SubscriberHead />
+              {items.map((sub) => (
+                <SubscriberRow
+                  key={sub.id}
+                  name={subscriberName(intl, sub)}
+                  secondary={sub.email && sub.displayName ? sub.email : undefined}
+                  gets={scopeLabel(intl, sub) ?? allUpdatesLabel(intl)}
+                  via={
+                    SOURCE_LABELS[sub.source] ? intl.formatMessage(SOURCE_LABELS[sub.source]) : null
+                  }
+                  since={
+                    sub.unsubscribedAt ? (
                       <FormattedMessage
                         id="admin.status.subscribersView.unsubscribed"
                         defaultMessage="Unsubscribed {time}"
                         values={{ time: <TimeAgo date={sub.unsubscribedAt} /> }}
                       />
-                    </span>
-                  ) : (
-                    <span>
-                      <FormattedMessage
-                        id="admin.status.subscribersView.subscribed"
-                        defaultMessage="Subscribed {time}"
-                        values={{ time: <TimeAgo date={sub.createdAt} /> }}
+                    ) : (
+                      <TimeAgo date={sub.createdAt} />
+                    )
+                  }
+                  action={
+                    sub.unsubscribedAt ? undefined : (
+                      <RemoveButton
+                        name={subscriberName(intl, sub)}
+                        onClick={() => setRemoving(sub)}
                       />
-                    </span>
-                  )}
-                </div>
-                {!sub.unsubscribedAt && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-                    title={intl.formatMessage({
-                      id: 'admin.status.subscribersView.removeSubscriber',
-                      defaultMessage: 'Remove subscriber',
-                    })}
-                    aria-label={intl.formatMessage(
-                      {
-                        id: 'admin.status.subscribersView.removeName',
-                        defaultMessage: 'Remove {name}',
-                      },
-                      { name: subscriberName(intl, sub) }
-                    )}
-                    onClick={() => setRemoving(sub)}
-                  >
-                    <UserMinusIcon className="h-4 w-4" />
-                  </Button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+                    )
+                  }
+                />
+              ))}
+            </>
+          )}
+        </StatusTable>
 
         <ConfirmDialog
           open={!!removing}
@@ -461,6 +434,131 @@ export function StatusSubscribersView() {
   )
 }
 
+/**
+ * Subscriber, Gets, Added via, Since and the action slot; below `md` Gets and
+ * Added via drop out. The slot stays on every row, so the right edge does not
+ * move on rows with no action.
+ */
+const SUBSCRIBER_GRID =
+  'grid-cols-[minmax(0,1fr)_fit-content(45%)_2rem] md:grid-cols-[minmax(0,1fr)_9rem_7.5rem_10rem_2rem]'
+
+const ACTION_BUTTON =
+  'h-7 w-7 shrink-0 md:opacity-0 transition-opacity md:group-hover/row:opacity-100 md:focus-visible:opacity-100'
+
+/** Below md the grid has no Gets column, so Gets takes the row under the name. */
+const GETS_CELL =
+  'block min-w-0 truncate text-xs text-muted-foreground max-md:col-start-1 max-md:row-start-2'
+
+function SubscriberHead() {
+  return (
+    <StatusTableHead grid={SUBSCRIBER_GRID} gutter={false}>
+      <FormattedMessage
+        id="admin.status.subscribersView.tabSubscribers"
+        defaultMessage="Subscribers"
+      />
+      <span className="hidden md:block">
+        <FormattedMessage id="admin.status.subscribersView.colGets" defaultMessage="Gets" />
+      </span>
+      <span className="hidden md:block">
+        <FormattedMessage
+          id="admin.status.subscribersView.colAddedVia"
+          defaultMessage="Added via"
+        />
+      </span>
+      <span>
+        <FormattedMessage id="admin.status.subscribersView.colSince" defaultMessage="Since" />
+      </span>
+      <span />
+    </StatusTableHead>
+  )
+}
+
+function SubscriberRow({
+  name,
+  secondary,
+  gets,
+  getsWritten,
+  via,
+  since,
+  action,
+}: {
+  name: string
+  /** The email, under a name. */
+  secondary?: string
+  gets: string
+  /** `gets` is a workspace's own words (an incident title). */
+  getsWritten?: boolean
+  via: string | null
+  since: ReactNode
+  action?: ReactNode
+}) {
+  return (
+    <StatusTableRow grid={SUBSCRIBER_GRID} gutter={false} menu={action} data-subscriber-row="">
+      <div className="min-w-0 max-md:col-start-1 max-md:row-start-1">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <Written className="max-w-[70%] shrink-0 truncate text-sm font-medium">{name}</Written>
+          {secondary && (
+            <Written className="min-w-0 shrink-[4] truncate text-xs text-muted-foreground">
+              {secondary}
+            </Written>
+          )}
+        </div>
+      </div>
+      {/* One element: the second line of the name cell below md, its own column from md. */}
+      {getsWritten ? (
+        <Written className={GETS_CELL}>{gets}</Written>
+      ) : (
+        <span className={GETS_CELL}>{gets}</span>
+      )}
+      <span className="hidden min-w-0 truncate text-xs text-muted-foreground md:block">
+        {via ?? <EmptyCell />}
+      </span>
+      <span className="truncate whitespace-nowrap text-xs text-muted-foreground max-md:col-start-2 max-md:row-start-1">
+        {since}
+      </span>
+    </StatusTableRow>
+  )
+}
+
+function RemoveButton({ name, onClick }: { name: string; onClick: () => void }) {
+  const intl = useIntl()
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className={ACTION_BUTTON}
+      title={intl.formatMessage({
+        id: 'admin.status.subscribersView.removeSubscriber',
+        defaultMessage: 'Remove subscriber',
+      })}
+      aria-label={intl.formatMessage(
+        { id: 'admin.status.subscribersView.removeName', defaultMessage: 'Remove {name}' },
+        { name }
+      )}
+      onClick={onClick}
+    >
+      <UserMinusIcon className="h-4 w-4" />
+    </Button>
+  )
+}
+
+function ListSkeleton() {
+  return (
+    <div className="space-y-2 p-3">
+      {Array.from({ length: 4 }).map((_, i) => (
+        <Skeleton key={i} className="h-8 w-full rounded-lg" />
+      ))}
+    </div>
+  )
+}
+
+function allUpdatesLabel(intl: IntlShape): string {
+  return intl.formatMessage({
+    id: 'admin.status.subscribersView.allUpdates',
+    defaultMessage: 'All updates',
+  })
+}
+
 /** "2 services" for a subscription to chosen services; nothing for the whole page. */
 function scopeLabel(intl: IntlShape, sub: StatusSubscriptionAdmin): string | null {
   if (sub.scope !== 'components') return null
@@ -496,7 +594,7 @@ function IncidentFollowsList({
 }) {
   const intl = useIntl()
   const { data: all, isLoading } = useQuery(statusSubscriberQueries.follows())
-  if (isLoading) return <Skeleton className="h-14 w-full rounded-xl" />
+  if (isLoading) return <ListSkeleton />
   const data = all?.filter((f) => matchesSearch(search, f.displayName, f.email, f.incidentTitle))
   if (!all || all.length === 0 || !data || data.length === 0) {
     return (
@@ -515,48 +613,25 @@ function IncidentFollowsList({
     )
   }
   return (
-    <div className="overflow-hidden border-y border-border/50 divide-y divide-border/50">
+    <>
+      <SubscriberHead />
       {data.map((follow) => (
-        <div key={follow.id} className="group flex items-center gap-3 px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <Written as="div" className="text-sm font-medium truncate">
-              {subscriberName(intl, follow)}
-            </Written>
-            <Written as="div" className="text-xs text-muted-foreground truncate">
-              {follow.incidentTitle}
-            </Written>
-          </div>
-          {SOURCE_LABELS[follow.source] && (
-            <Badge variant="outline" size="sm">
-              {intl.formatMessage(SOURCE_LABELS[follow.source]!)}
-            </Badge>
-          )}
-          <div className="text-xs text-muted-foreground text-end shrink-0 whitespace-nowrap">
-            <FormattedMessage
-              id="admin.status.subscribersView.following"
-              defaultMessage="Following {time}"
-              values={{ time: <TimeAgo date={follow.createdAt} /> }}
-            />
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-            title={intl.formatMessage({
-              id: 'admin.status.subscribersView.removeSubscriber',
-              defaultMessage: 'Remove subscriber',
-            })}
-            aria-label={intl.formatMessage(
-              { id: 'admin.status.subscribersView.removeName', defaultMessage: 'Remove {name}' },
-              { name: subscriberName(intl, follow) }
-            )}
-            onClick={() => onRemove(follow)}
-          >
-            <UserMinusIcon className="h-4 w-4" />
-          </Button>
-        </div>
+        <SubscriberRow
+          key={follow.id}
+          name={subscriberName(intl, follow)}
+          secondary={follow.email && follow.displayName ? follow.email : undefined}
+          gets={follow.incidentTitle ?? ''}
+          getsWritten
+          via={
+            SOURCE_LABELS[follow.source] ? intl.formatMessage(SOURCE_LABELS[follow.source]!) : null
+          }
+          since={<TimeAgo date={follow.createdAt} />}
+          action={
+            <RemoveButton name={subscriberName(intl, follow)} onClick={() => onRemove(follow)} />
+          }
+        />
       ))}
-    </div>
+    </>
   )
 }
 
@@ -565,7 +640,7 @@ function PendingRequestsList({ search }: { search: string }) {
   const intl = useIntl()
   const { data: all, isLoading } = useQuery(statusSubscriberQueries.requests())
   const withdraw = useRemoveStatusSubscriptionRequest()
-  if (isLoading) return <Skeleton className="h-14 w-full rounded-xl" />
+  if (isLoading) return <ListSkeleton />
   const data = all?.filter((r) => matchesSearch(search, r.email, r.incidentTitle))
   if (!all || all.length === 0 || !data || data.length === 0) {
     return (
@@ -606,62 +681,53 @@ function PendingRequestsList({ search }: { search: string }) {
     }
   }
   return (
-    <div className="overflow-hidden border-y border-border/50 divide-y divide-border/50">
+    <>
+      <SubscriberHead />
       {data.map((request) => (
-        <div key={request.id} className="group flex items-center gap-3 px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <Written as="div" className="text-sm font-medium truncate">
-              {request.email}
-            </Written>
-            <div className="text-xs text-muted-foreground truncate">
-              {request.scope === 'incident' ? (
-                <Written>{request.incidentTitle}</Written>
-              ) : request.scope === 'components' ? (
-                intl.formatMessage(
-                  {
-                    id: 'admin.status.subscribersView.servicesCount',
-                    defaultMessage: '{count, plural, one {# service} other {# services}}',
-                  },
-                  { count: request.componentCount }
-                )
-              ) : (
-                intl.formatMessage({
-                  id: 'admin.status.subscribersView.allUpdates',
-                  defaultMessage: 'All updates',
-                })
+        <SubscriberRow
+          key={request.id}
+          name={request.email}
+          gets={
+            request.scope === 'incident'
+              ? (request.incidentTitle ?? '')
+              : request.scope === 'components'
+                ? intl.formatMessage(
+                    {
+                      id: 'admin.status.subscribersView.servicesCount',
+                      defaultMessage: '{count, plural, one {# service} other {# services}}',
+                    },
+                    { count: request.componentCount }
+                  )
+                : allUpdatesLabel(intl)
+          }
+          getsWritten={request.scope === 'incident'}
+          via={null}
+          since={<TimeAgo date={request.createdAt} />}
+          action={
+            <Button
+              variant="ghost"
+              size="icon"
+              className={ACTION_BUTTON}
+              title={intl.formatMessage({
+                id: 'admin.status.subscribersView.withdraw',
+                defaultMessage: 'Withdraw',
+              })}
+              aria-label={intl.formatMessage(
+                {
+                  id: 'admin.status.subscribersView.withdrawLink',
+                  defaultMessage: 'Withdraw the link sent to {email}',
+                },
+                { email: request.email }
               )}
-            </div>
-          </div>
-          <div className="text-xs text-muted-foreground text-end shrink-0 whitespace-nowrap">
-            <FormattedMessage
-              id="admin.status.subscribersView.linkSent"
-              defaultMessage="Link sent {time}"
-              values={{ time: <TimeAgo date={request.createdAt} /> }}
-            />
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-            title={intl.formatMessage({
-              id: 'admin.status.subscribersView.withdraw',
-              defaultMessage: 'Withdraw',
-            })}
-            aria-label={intl.formatMessage(
-              {
-                id: 'admin.status.subscribersView.withdrawLink',
-                defaultMessage: 'Withdraw the link sent to {email}',
-              },
-              { email: request.email }
-            )}
-            disabled={withdraw.isPending}
-            onClick={() => handleWithdraw(request.id, request.email)}
-          >
-            <UserMinusIcon className="h-4 w-4" />
-          </Button>
-        </div>
+              disabled={withdraw.isPending}
+              onClick={() => handleWithdraw(request.id, request.email)}
+            >
+              <XMarkIcon className="h-4 w-4" />
+            </Button>
+          }
+        />
       ))}
-    </div>
+    </>
   )
 }
 
