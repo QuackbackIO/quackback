@@ -815,6 +815,23 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Embeds one help center article again, queued on request over the REST API
+    // (help-center/help-center-reembed.ts). A large help center queues many at
+    // once, so it is capped across the fleet like the other embed work.
+    name: 'help-center-reembed',
+    concurrency: 1,
+    fleetConcurrency: 2,
+    maxAttempts: 3,
+    retryBackoffMs: 30_000,
+    leaseMs: 120_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/help-center/help-center-reembed').then(
+        (m) => m.runHelpCenterReembed
+      ),
+  },
+  {
     // Reads one uploaded knowledge document into text and passages
     // (assistant/document-ingest.ts). Enqueued by the upload or Replace file
     // that wrote the row as `processing`. One at a time per process, across
