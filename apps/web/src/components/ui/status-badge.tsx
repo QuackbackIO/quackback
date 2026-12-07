@@ -28,7 +28,8 @@ export function StatusBadge({ name, color, className }: StatusBadgeProps): React
         style={dotStyles}
         aria-hidden="true"
       />
-      {name}
+      {/* A workspace's status name keeps its own direction. */}
+      <span dir="auto">{name}</span>
     </span>
   )
 }

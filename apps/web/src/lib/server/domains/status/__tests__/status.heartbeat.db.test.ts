@@ -17,7 +17,9 @@ import {
   isNull,
   statusComponents,
   statusIngestLiveness,
+  statusMaintenanceWindows,
   statusMonitorDowntimes,
+  statusMonitorSourceState,
   statusMonitorState,
 } from '@/lib/server/db'
 
@@ -39,7 +41,7 @@ import {
   updateStatusComponent,
   type MonitorWriteDeps,
 } from '../status.monitors'
-import { recordSourceVerdict } from '../status.monitor'
+import { recordSourceVerdict, releaseMaintenanceHold } from '../status.monitor'
 import {
   HEARTBEAT_MISSED_ROOT_CAUSE,
   __resetHeartbeatThrottleForTests,
@@ -50,8 +52,11 @@ import {
 } from '../status.heartbeat'
 import { databaseIngestLiveness, type IngestLivenessStore } from '../status.ingest-liveness'
 import { HEARTBEAT_EPOCH, HEARTBEAT_SOURCE_ID } from '../status.monitor-sources'
+import { generateHeartbeatToken } from '../monitor/heartbeat-token'
 import type { MonitorSourceRegistry } from '../status.monitor-sources'
 
+/** Every statement the suite sends, to count the monitor reads a flood causes. */
+const statements: string[] = []
 const fixture = await createDbTestFixture({
   probe: async (db) => {
     await db
@@ -59,7 +64,10 @@ const fixture = await createDbTestFixture({
       .from(statusIngestLiveness)
       .limit(0)
   },
+  logger: { logQuery: (query) => statements.push(query) },
 })
+/** Statements since the count was reset that read or write a monitor's token row. */
+const monitorReads = () => statements.filter((q) => q.includes('"status_monitor_state"')).length
 
 const registry: MonitorSourceRegistry = {
   listSources: async () => [
@@ -182,46 +190,109 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
   it('refuses malformed and unknown tokens', async () => {
     const { token } = await heartbeat()
     expect(await ping('not-a-token', 0)).toBe('unknown')
+    // Each a read apart, so the set is read again for it.
     expect(await ping(`${token.slice(0, 32)}${'0'.repeat(32)}`, 0)).toBe('unknown')
-    expect(await ping('0'.repeat(64), 0)).toBe('unknown')
+    expect(await ping('0'.repeat(64), 5_000)).toBe('unknown')
   })
 
-  it('a flood of guessed tokens is refused before a lookup, and never pushes out a real one', async () => {
+  it('a flood of guesses from many addresses reads the token set at most once per interval and no monitor', async () => {
     const { token } = await heartbeat()
     expect(await acceptHeartbeatPing(token, at(0), '1.2.3.4')).toBe('accepted')
     const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    statements.length = 0
     const outcomes = new Set<string>()
     for (let i = 0; i < 400; i++) {
       outcomes.add(await acceptHeartbeatPing(guess(i), at(1_000), clientOf(i)))
     }
-    // Every client guessed once, yet the workspace's guesses ran out.
-    expect(outcomes).toEqual(new Set(['unknown', 'limited']))
+    // Inside the interval since the set was read: no read at all, and each
+    // is told to try again, as a token issued elsewhere just now would be.
+    expect(outcomes).toEqual(new Set(['limited']))
+    expect(monitorReads()).toBe(0)
+    const after: string[] = []
+    for (let i = 0; i < 400; i++) {
+      after.push(await acceptHeartbeatPing(guess(400 + i), at(6_000), clientOf(i)))
+    }
+    // One read, and the guess it was read for is the one answered unknown.
+    expect(after[0]).toBe('unknown')
+    expect(new Set(after.slice(1))).toEqual(new Set(['limited']))
+    expect(monitorReads()).toBe(1)
     // The real token is still remembered and keeps its throttle window.
     expect(await acceptHeartbeatPing(token, at(5_000), '1.2.3.4')).toBe('throttled')
     expect(await acceptHeartbeatPing(token, at(10_000), '1.2.3.4')).toBe('accepted')
   })
 
-  it('guesses sent all at once are bounded too: each takes its place before the lookup', async () => {
+  it('guesses sent all at once from many addresses share one read of the token set', async () => {
     const { token } = await heartbeat()
     const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    statements.length = 0
     const outcomes = await Promise.all(
       Array.from({ length: 400 }, (_, i) => acceptHeartbeatPing(guess(i), at(0), clientOf(i)))
     )
-    // Only the workspace's budget of guesses was looked up.
-    expect(outcomes.filter((o) => o === 'unknown').length).toBeLessThanOrEqual(60)
-    expect(outcomes.filter((o) => o === 'limited').length).toBeGreaterThanOrEqual(340)
+    // The first started the read and is answered unknown; the rest joined a
+    // read that started before they arrived, so they are told to try again.
+    expect(outcomes.filter((o) => o === 'unknown')).toHaveLength(1)
+    expect(outcomes.filter((o) => o === 'limited')).toHaveLength(399)
+    expect(monitorReads()).toBe(1)
   })
 
-  it("one client's guesses are refused before a lookup once it has made a few", async () => {
-    const { token } = await heartbeat()
+  it("one client's tokens that name no monitor are answered limited once it has sent a few", async () => {
+    const { id, token } = await heartbeat()
+    expect(await acceptHeartbeatPing(token, at(0), '1.2.3.4')).toBe('accepted')
+    // Rotated here: the old hash stays in the set until it is read again, so
+    // each ping of it is looked up and names no monitor.
+    const { pingUrl } = await rotateHeartbeatPingUrl(id)
     const outcomes: string[] = []
     for (let i = 0; i < 40; i++) {
-      outcomes.push(await acceptHeartbeatPing(i.toString(16).padStart(64, 'f'), at(0), '9.9.9.9'))
+      outcomes.push(await acceptHeartbeatPing(token, at(20_000), '9.9.9.9'))
     }
     expect(outcomes.slice(0, 10).every((o) => o === 'unknown')).toBe(true)
     expect(outcomes.at(-1)).toBe('limited')
-    // Another client's real ping is untouched.
-    expect(await acceptHeartbeatPing(token, at(0), '1.2.3.4')).toBe('accepted')
+    // The same client's valid token is still taken.
+    expect(await acceptHeartbeatPing(tokenOf(pingUrl), at(20_000), '9.9.9.9')).toBe('accepted')
+  })
+
+  it('guesses never refuse a valid token, even from the address that sent them', async () => {
+    const { token } = await heartbeat()
+    const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    for (let i = 0; i < 70; i++) {
+      await acceptHeartbeatPing(guess(i), at(0), clientOf(Math.floor(i / 10)))
+    }
+    expect(await acceptHeartbeatPing(guess(999), at(0), clientOf(0))).toBe('limited')
+    // The real job's first ping, from a guesser's address and a clean one.
+    expect(await acceptHeartbeatPing(token, at(0), clientOf(0))).toBe('accepted')
+    const other = await heartbeat()
+    expect(await acceptHeartbeatPing(other.token, at(0), '1.2.3.4')).toBe('accepted')
+  })
+
+  it('a token issued by another process is taken after one read; the one it replaced is refused', async () => {
+    const { id, token } = await heartbeat()
+    expect(await acceptHeartbeatPing(token, at(0))).toBe('accepted')
+    // Another process rotates the token.
+    const issued = generateHeartbeatToken(id)
+    await testDb
+      .update(statusMonitorState)
+      .set({ heartbeatTokenHash: issued.hash })
+      .where(eq(statusMonitorState.componentId, id))
+    statements.length = 0
+    expect(await acceptHeartbeatPing(issued.token, at(6_000))).toBe('accepted')
+    // One read of the set, then the ping's own write.
+    expect(monitorReads()).toBe(2)
+    expect(await acceptHeartbeatPing(token, at(20_000))).toBe('unknown')
+  })
+
+  it('a token issued elsewhere since the last read is told to try again, never that it does not exist', async () => {
+    const { id, token } = await heartbeat()
+    expect(await acceptHeartbeatPing(token, at(0))).toBe('accepted')
+    const issued = generateHeartbeatToken(id)
+    await testDb
+      .update(statusMonitorState)
+      .set({ heartbeatTokenHash: issued.hash })
+      .where(eq(statusMonitorState.componentId, id))
+    statements.length = 0
+    // Inside the interval since the set was read: no read, and no 404.
+    expect(await acceptHeartbeatPing(issued.token, at(1_000))).toBe('limited')
+    expect(monitorReads()).toBe(0)
+    expect(await acceptHeartbeatPing(issued.token, at(5_000))).toBe('accepted')
   })
 
   it('a 1-minute heartbeat pinged every minute never goes Down', async () => {
@@ -297,6 +368,112 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
     })
     expect(result).toEqual({ written: false, reason: 'stale_ping' })
     expect((await state(id)).state).toBe('up')
+  })
+
+  describe('a miss while a maintenance window runs', () => {
+    /** A silent one-off window over the monitor, running now (maintenance holds use the real clock). */
+    async function runningWindow(id: StatusComponentId) {
+      const start = new Date(Date.now() - 5 * MINUTE)
+      const [row] = await testDb
+        .insert(statusMaintenanceWindows)
+        .values({
+          title: 'Backup server patching',
+          componentIds: [id],
+          postOnStatusPage: false,
+          startsOn: start.toISOString().slice(0, 10),
+          startTime: start.toISOString().slice(11, 16),
+          durationMinutes: 30,
+          occurrenceStartAt: start,
+          occurrenceEndAt: new Date(start.getTime() + 30 * MINUTE),
+        })
+        .returning({ id: statusMaintenanceWindows.id })
+      return row.id
+    }
+
+    async function endWindow(windowId: string) {
+      await testDb
+        .update(statusMaintenanceWindows)
+        .set({ occurrenceEndAt: new Date(Date.now() - MINUTE) })
+        .where(eq(statusMaintenanceWindows.id, windowId as never))
+    }
+
+    it('a ping during the hold clears it, so the window ending opens no Down', async () => {
+      const { id, token } = await heartbeat({ intervalSeconds: 60 })
+      await ping(token, 0)
+      const windowId = await runningWindow(id)
+
+      // The miss is confirmed but held: the monitor stays Up and is marked.
+      expect(await sweep(2 * MINUTE)).toEqual({ down: 0, held: 0 })
+      expect((await state(id)).state).toBe('up')
+      expect((await state(id)).maintenanceHeldAt).toBeInstanceOf(Date)
+
+      // The job recovers and pings while the window still runs.
+      expect(await ping(token, 3 * MINUTE)).toBe('accepted')
+      expect((await state(id)).maintenanceHeldAt).toBeNull()
+
+      await endWindow(windowId)
+      expect(await releaseMaintenanceHold(id)).toBe('none')
+      expect((await state(id)).state).toBe('up')
+      expect(await openDowntime(id)).toBeUndefined()
+      expect(await sweep(3 * MINUTE + 30_000)).toEqual({ down: 0, held: 0 })
+    })
+
+    it('a ping after the window ends, before the hold is released, opens no Down', async () => {
+      const { id, token } = await heartbeat({ intervalSeconds: 60 })
+      await ping(token, 0)
+      const windowId = await runningWindow(id)
+      expect(await sweep(2 * MINUTE)).toEqual({ down: 0, held: 0 })
+      expect((await state(id)).maintenanceHeldAt).toBeInstanceOf(Date)
+
+      await endWindow(windowId)
+      expect(await ping(token, 3 * MINUTE)).toBe('accepted')
+      expect(await releaseMaintenanceHold(id)).toBe('none')
+      expect((await state(id)).state).toBe('up')
+      expect(await openDowntime(id)).toBeUndefined()
+    })
+
+    it('a ping stored but not yet recorded as Up when the hold is released opens no Down', async () => {
+      const { id, token } = await heartbeat({ intervalSeconds: 60 })
+      await ping(token, 0)
+      const windowId = await runningWindow(id)
+      expect(await sweep(2 * MINUTE)).toEqual({ down: 0, held: 0 })
+      const heldAt = (await state(id)).maintenanceHeldAt
+      expect(heldAt).toBeInstanceOf(Date)
+
+      await endWindow(windowId)
+      // The ping's row update has landed; its Up verdict has not been recorded yet.
+      await testDb
+        .update(statusMonitorState)
+        .set({ lastPingAt: new Date(heldAt!.getTime() + 1_000) })
+        .where(eq(statusMonitorState.componentId, id))
+      expect(await releaseMaintenanceHold(id)).toBe('cleared')
+      expect((await state(id)).state).toBe('up')
+      expect((await state(id)).maintenanceHeldAt).toBeNull()
+      expect(await openDowntime(id)).toBeUndefined()
+      const [source] = await testDb
+        .select({ verdict: statusMonitorSourceState.verdict })
+        .from(statusMonitorSourceState)
+        .where(
+          and(
+            eq(statusMonitorSourceState.componentId, id),
+            eq(statusMonitorSourceState.sourceId, HEARTBEAT_SOURCE_ID)
+          )
+        )
+      expect(source.verdict).toBe('up')
+    })
+
+    it('a heartbeat still missing when the window ends goes Down', async () => {
+      const { id, token } = await heartbeat({ intervalSeconds: 60 })
+      await ping(token, 0)
+      const windowId = await runningWindow(id)
+      expect(await sweep(2 * MINUTE)).toEqual({ down: 0, held: 0 })
+      expect((await state(id)).maintenanceHeldAt).toBeInstanceOf(Date)
+
+      await endWindow(windowId)
+      expect(await releaseMaintenanceHold(id)).toBe('opened')
+      expect((await state(id)).state).toBe('down')
+      expect((await openDowntime(id)).rootCause).toBe(HEARTBEAT_MISSED_ROOT_CAUSE)
+    })
   })
 
   it('a monitor that has never pinged stays Pending', async () => {

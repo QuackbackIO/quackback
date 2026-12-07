@@ -18,7 +18,8 @@ const identifyUserSchema = z.object({
   externalId: z.string().max(255).optional(),
   attributes: z.record(z.string(), z.unknown()).optional(),
   // The person's language in the caller's app: recorded as their detected
-  // language when Quackback has it. An API key never sets the chosen one.
+  // language when Quackback has it. Identify never sets the chosen one; the
+  // update (PATCH) sets it on purpose.
   language: z.string().max(64).optional(),
 })
 

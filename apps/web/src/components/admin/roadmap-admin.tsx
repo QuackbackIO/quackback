@@ -38,24 +38,35 @@ import { roadmapPostsKeys } from '@/lib/client/hooks/use-roadmap-posts-query'
 import { Route } from '@/routes/admin/roadmap'
 import type { RoadmapViewPost, RoadmapPostsListResult } from '@/lib/shared/types'
 import { Link } from '@tanstack/react-router'
-import { FormattedMessage, useIntl } from 'react-intl'
+import { FormattedMessage, defineMessages, useIntl } from 'react-intl'
+import { roadmapBucketLabel } from './roadmap/roadmap-labels'
 import { Button } from '@/components/ui/button'
 import { NewButton } from '@/components/shared/new-button'
+import { usePageLocale } from '@/components/ui/local-date'
 import type { PostStatusId, PostId, RoadmapId } from '@quackback/ids'
 
-/** The words this page shows in English only (no admin catalogue yet). */
-const messages = {
-  moveFailed: 'Could not move the post. Try again.',
-  undoFailed: 'Could not undo the move. Try again.',
-  movedOn: 'This post has moved on since',
-  etaFailed: 'Could not update the ETA. Try again.',
-} as const
+const messages = defineMessages({
+  undoFailed: {
+    id: 'admin.roadmap.admin.undoFailed',
+    defaultMessage: 'Could not undo the move. Try again.',
+  },
+  movedOn: { id: 'admin.roadmap.admin.movedOn', defaultMessage: 'This post has moved on since' },
+})
 
 /**
  * Renders into document.body once mounted. The board renders on the server
  * when its roadmaps arrive with the page, and there is no body to portal into
  * there; the drag overlay only matters once someone drags.
  */
+/** A roadmap bucket's month in `locale`, e.g. "Oct 2026" in English. */
+function formatEtaMonth(month: string | Date, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(month))
+}
+
 function BodyPortal({ children }: { children: ReactNode }) {
   const [body, setBody] = useState<HTMLElement | null>(null)
   useEffect(() => setBody(document.body), [])
@@ -63,6 +74,10 @@ function BodyPortal({ children }: { children: ReactNode }) {
 }
 
 export function RoadmapAdmin() {
+  // The page's language, not the hydration-aware formatter: an ETA month is
+  // a UTC calendar month, the same on the server and in the browser, so the
+  // board needs no second render after hydration.
+  const locale = usePageLocale()
   const navigate = useNavigate({ from: Route.fullPath })
   const search = Route.useSearch()
 
@@ -189,6 +204,7 @@ export function RoadmapAdmin() {
           onSuccess: (result) => {
             const held = result.heldNotice
             showHeldStatusToast({
+              intl,
               postId,
               statusName: statuses.find((s) => s.id === targetStatusId)?.name ?? result.newStatus,
               followers: held?.followers ?? 0,
@@ -225,9 +241,11 @@ export function RoadmapAdmin() {
                         onSettled: () => invalidateRoadmapForStatus(queryClient, targetStatusId),
                         onError: (err) =>
                           toast.error(
-                            (err as { code?: unknown }).code === 'STATUS_MOVED_ON'
-                              ? messages.movedOn
-                              : messages.undoFailed
+                            intl.formatMessage(
+                              (err as { code?: unknown }).code === 'STATUS_MOVED_ON'
+                                ? messages.movedOn
+                                : messages.undoFailed
+                            )
                           ),
                       }
                     )
@@ -238,7 +256,12 @@ export function RoadmapAdmin() {
           onError: () => {
             // Restore the two column caches we hand-moved above.
             restoreColumns()
-            toast.error(messages.moveFailed)
+            toast.error(
+              intl.formatMessage({
+                id: 'admin.roadmap.admin.couldNotMoveThe',
+                defaultMessage: 'Could not move the post. Try again.',
+              })
+            )
           },
         }
       )
@@ -248,7 +271,15 @@ export function RoadmapAdmin() {
       if (bucket && (bucket.targetMonth ?? null) !== currentEta) {
         setEta.mutate(
           { postId: active.id as PostId, eta: bucket.targetMonth },
-          { onError: () => toast.error(messages.etaFailed) }
+          {
+            onError: () =>
+              toast.error(
+                intl.formatMessage({
+                  id: 'admin.roadmap.admin.couldNotUpdateThe',
+                  defaultMessage: 'Could not update the ETA. Try again.',
+                })
+              ),
+          }
         )
       }
     }
@@ -283,6 +314,7 @@ export function RoadmapAdmin() {
             <div className="border-b border-border/50">
               <div className="px-4 pt-3.5 sm:px-6">
                 <PageHeader
+                  written
                   title={selectedRoadmap.name}
                   description={selectedRoadmap.description ?? undefined}
                 />
@@ -333,15 +365,22 @@ export function RoadmapAdmin() {
                         roadmapId={selectedRoadmapId as RoadmapId}
                         columnId={bucket.id}
                         bucketId={bucket.id}
-                        title={bucket.label}
+                        title={roadmapBucketLabel(bucket, intl)}
                         subtitle={
                           bucket.targetMonth
-                            ? `Sets ETA to ${new Intl.DateTimeFormat('en-US', {
-                                month: 'short',
-                                year: 'numeric',
-                                timeZone: 'UTC',
-                              }).format(new Date(bucket.targetMonth))}`
-                            : 'Clears ETA'
+                            ? intl.formatMessage(
+                                {
+                                  id: 'admin.roadmap.admin.setsEta',
+                                  defaultMessage: 'Sets ETA to {month}',
+                                },
+                                {
+                                  month: formatEtaMonth(bucket.targetMonth, locale),
+                                }
+                              )
+                            : intl.formatMessage({
+                                id: 'admin.roadmap.admin.clearsEta',
+                                defaultMessage: 'Clears ETA',
+                              })
                         }
                         color={bucket.noEta ? '#6b7280' : '#3b82f6'}
                         filters={filters}
@@ -377,7 +416,13 @@ export function RoadmapAdmin() {
                 }
               />
             ) : (
-              <EmptyState icon={MapIcon} title="No roadmap selected" />
+              <EmptyState
+                icon={MapIcon}
+                title={intl.formatMessage({
+                  id: 'admin.roadmap.admin.noRoadmapSelected',
+                  defaultMessage: 'No roadmap selected',
+                })}
+              />
             )}
           </div>
         )}

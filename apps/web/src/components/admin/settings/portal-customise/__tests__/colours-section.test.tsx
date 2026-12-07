@@ -5,7 +5,8 @@
  */
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { expandTheme, unbrandedTheme } from '@/lib/shared/theme/expand'
 import { contrastRatio } from '@/lib/shared/theme/colour-setters'
 import { ColoursSection } from '../colours-section'
@@ -18,7 +19,7 @@ const dark = { ...unbrandedTheme('dark'), primary: '#533afd' }
 function renderSection(over: Partial<Parameters<typeof ColoursSection>[0]> = {}) {
   const setColour = vi.fn()
   const setThemeMode = vi.fn()
-  render(
+  renderInEnglish(
     <ColoursSection
       themeMode="light"
       light={light}

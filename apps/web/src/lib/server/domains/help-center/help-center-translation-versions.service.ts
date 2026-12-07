@@ -19,7 +19,6 @@ import {
   and,
   isNull,
   isNotNull,
-  or,
   sql,
   helpCenterArticles,
   helpCenterArticleTranslations,
@@ -27,65 +26,13 @@ import {
   type TranslationCheckResult,
   type TranslationSourceText,
 } from '@/lib/server/db'
-import type { SQL } from 'drizzle-orm'
 import type { KbArticleId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import type { HelpCenterArticleTranslation, TranslationStatus } from './help-center.types'
 import { announceTranslationUpdated } from './help-center-translation-events'
+import { sourceTextOf } from '@/lib/server/translation/text-revision'
 
 export type { TranslationCheckResult, TranslationSourceText }
-
-/** The text of an article a translation is made from. */
-export function sourceTextOf(article: {
-  title: string
-  description: string | null
-  content: string
-}): TranslationSourceText {
-  return {
-    title: article.title,
-    description: article.description ?? null,
-    content: article.content,
-  }
-}
-
-/**
- * The article's text revision after an update that writes `next`: one more
- * when the title, description or body really changes, else the same. The
- * editor sends every field on each save, so a save that moves the article or
- * changes its audience leaves its translations current. Compared in the
- * UPDATE itself, against the row as it is.
- */
-export function nextTextRevision(next: {
-  title?: string
-  description?: string | null
-  content?: string
-}): SQL {
-  const t = helpCenterArticles
-  const changes = [
-    next.title !== undefined ? sql`${t.title} IS DISTINCT FROM ${next.title}` : null,
-    next.description !== undefined
-      ? sql`${t.description} IS DISTINCT FROM ${next.description}`
-      : null,
-    next.content !== undefined ? sql`${t.content} IS DISTINCT FROM ${next.content}` : null,
-  ].filter((c): c is SQL => c !== null)
-  if (changes.length === 0) return sql`${t.textRevision}`
-  return sql`CASE WHEN ${or(...changes)} THEN ${t.textRevision} + 1 ELSE ${t.textRevision} END`
-}
-
-/** True when an article update writes any of the text translations are made from. */
-export function touchesTranslatedText(input: {
-  title?: unknown
-  description?: unknown
-  content?: unknown
-  contentJson?: unknown
-}): boolean {
-  return (
-    input.title !== undefined ||
-    input.description !== undefined ||
-    input.content !== undefined ||
-    input.contentJson !== undefined
-  )
-}
 
 /** The revision and text of an article, or null when there is no live article. */
 export async function getArticleSource(
@@ -149,6 +96,8 @@ export interface ArticleTranslationOverview {
   draftCheck: TranslationCheckResult | null
   /** Auto-translation is waiting for AI allowance before it runs. */
   autoTranslatePaused: boolean
+  /** The latest automatic AI translation at the article's current text failed. */
+  autoTranslateFailed: boolean
 }
 
 type TranslationRow = HelpCenterArticleTranslation
@@ -158,7 +107,8 @@ export function overviewOf(
   locale: string,
   row: TranslationRow | undefined,
   articleRevision: number,
-  paused: boolean
+  paused: boolean,
+  failed = false
 ): ArticleTranslationOverview {
   if (!row) {
     return {
@@ -170,6 +120,7 @@ export function overviewOf(
       pendingUpdate: null,
       draftCheck: null,
       autoTranslatePaused: paused,
+      autoTranslateFailed: failed,
     }
   }
   const hasPending = row.pendingTitle !== null && row.pendingSourceRevision !== null
@@ -189,6 +140,7 @@ export function overviewOf(
       : null,
     draftCheck: hasPending ? null : row.checkResult,
     autoTranslatePaused: paused,
+    autoTranslateFailed: failed,
   }
 }
 
@@ -196,7 +148,8 @@ export function overviewOf(
 export async function getArticleTranslationOverview(
   articleId: KbArticleId,
   locales: readonly string[],
-  pausedLocales: readonly string[] = []
+  pausedLocales: readonly string[] = [],
+  failedLocales: readonly string[] = []
 ): Promise<ArticleTranslationOverview[]> {
   const [source, rows] = await Promise.all([
     getArticleSource(articleId),
@@ -207,8 +160,15 @@ export async function getArticleTranslationOverview(
   if (!source) throw new NotFoundError('ARTICLE_NOT_FOUND', `Article ${articleId} not found`)
   const byLocale = new Map(rows.map((r) => [r.locale, r]))
   const paused = new Set(pausedLocales)
+  const failed = new Set(failedLocales)
   return locales.map((locale) =>
-    overviewOf(locale, byLocale.get(locale), source.revision, paused.has(locale))
+    overviewOf(
+      locale,
+      byLocale.get(locale),
+      source.revision,
+      paused.has(locale),
+      failed.has(locale)
+    )
   )
 }
 

@@ -1,5 +1,7 @@
 import { OAuthConnectionActions } from '@/components/admin/settings/integrations/oauth-connection-actions'
 import { getJiraConnectUrl } from '@/integrations/jira/server/functions'
+import { useIntl } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface JiraConnectionActionsProps {
   integrationId?: string
@@ -7,6 +9,7 @@ interface JiraConnectionActionsProps {
 }
 
 export function JiraConnectionActions({ integrationId, isConnected }: JiraConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <OAuthConnectionActions
       integrationId={integrationId}
@@ -14,7 +17,7 @@ export function JiraConnectionActions({ integrationId, isConnected }: JiraConnec
       searchParamKey="jira"
       getConnectUrl={getJiraConnectUrl}
       displayName="Jira"
-      disconnectDescription="This will remove the Jira integration and stop all issue syncing. You can reconnect at any time."
+      disconnectDescription={disconnectDescription(intl, 'issueSyncing', 'Jira')}
     />
   )
 }

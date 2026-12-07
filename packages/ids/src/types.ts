@@ -58,6 +58,9 @@ export type ChangelogCategoryId = TypeId<'changelog_category'>
 /** Changelog subscription ID - e.g., changelog_sub_01h455vb4pex5vsknk084sn02q */
 export type ChangelogSubscriptionId = TypeId<'changelog_sub'>
 
+/** A changelog entry's version in one more language - e.g., changelog_translation_01h455vb4pex5vsknk084sn02q */
+export type ChangelogTranslationId = TypeId<'changelog_translation'>
+
 /** Status page component ID - e.g., status_component_01h455vb4pex5vsknk084sn02q */
 export type StatusComponentId = TypeId<'status_component'>
 
@@ -316,6 +319,9 @@ export type WorkflowRunEventId = TypeId<'workflow_run_event'>
 /** Workflow version (history/rollback) ID (§4.6) - e.g., workflow_version_01h455vb4pex5vsknk084sn02q */
 export type WorkflowVersionId = TypeId<'workflow_version'>
 
+/** A workflow message translated into one language - e.g., workflow_block_translation_01h455vb4pex5vsknk084sn02q */
+export type WorkflowBlockTranslationId = TypeId<'workflow_block_translation'>
+
 /** Team ID - e.g., team_01h455vb4pex5vsknk084sn02q */
 export type TeamId = TypeId<'team'>
 
@@ -330,6 +336,9 @@ export type ConversationViewId = TypeId<'conversation_view'>
 
 /** Saved feedback-inbox view ID - e.g., post_view_01h455vb4pex5vsknk084sn02q */
 export type PostViewId = TypeId<'post_view'>
+
+/** A feedback post translated into one reader language - e.g., post_translation_01h455vb4pex5vsknk084sn02q */
+export type PostTranslationId = TypeId<'post_translation'>
 
 // ============================================
 // Feedback Aggregation Entity IDs
@@ -513,11 +522,13 @@ export interface EntityIdMap {
   workflow_run: WorkflowRunId
   workflow_run_event: WorkflowRunEventId
   workflow_version: WorkflowVersionId
+  workflow_block_translation: WorkflowBlockTranslationId
   team: TeamId
   team_member: TeamMemberId
   macro: MacroId
   conversation_view: ConversationViewId
   post_view: PostViewId
+  post_translation: PostTranslationId
   conversation_attribute: ConversationAttributeId
   feedback_source: FeedbackSourceId
   raw_feedback: RawFeedbackItemId
@@ -531,6 +542,7 @@ export interface EntityIdMap {
   changelog: ChangelogId
   changelog_category: ChangelogCategoryId
   changelog_sub: ChangelogSubscriptionId
+  changelog_translation: ChangelogTranslationId
   status_component: StatusComponentId
   status_group: StatusComponentGroupId
   status_incident: StatusIncidentId

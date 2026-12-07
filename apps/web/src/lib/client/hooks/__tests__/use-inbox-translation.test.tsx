@@ -451,6 +451,36 @@ describe('useInboxTranslation — translationFor (per-message display)', () => {
     expect(hoisted.translateConversationMessagesFn).not.toHaveBeenCalled()
   })
 
+  it('offers the original of a rich workflow message even with translation off', () => {
+    const message = agentMessage({
+      contentJson: { type: 'doc', content: [{ type: 'paragraph' }] },
+      translatedFrom: {
+        originalContent: 'How can we help?\n[Billing]',
+        sourceLocale: 'en',
+        targetLocale: 'fr',
+      },
+    })
+    const { result } = renderHook(
+      () =>
+        useInboxTranslation({
+          enabledFlag: true,
+          conversationId,
+          translationState: {
+            enabled: false,
+            detectedCustomerLanguage: null,
+            suggestionDismissed: false,
+          },
+          messages: [message],
+          onChanged: vi.fn(),
+        }),
+      { wrapper }
+    )
+
+    const display = result.current.translationFor(message)!
+    expect(display.label).toBe('Translated to French')
+    expect(display.originalContent).toBe('How can we help?\n[Billing]')
+  })
+
   it('returns undefined for an untranslated outgoing reply', () => {
     const { result } = renderHook(
       () =>

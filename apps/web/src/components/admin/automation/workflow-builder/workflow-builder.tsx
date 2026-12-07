@@ -7,6 +7,7 @@
  * canvas is the visual editor for that tree. All editing state lives in
  * useWorkflowBuilder; this component just wires it to the panels.
  */
+import { useIntl } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Loader2 } from 'lucide-react'
@@ -24,6 +25,7 @@ import { VersionHistorySheet } from './version-history-sheet'
 import type { FrequencyCap, GraphCondition, SendWindow } from '../workflow-graph'
 
 export function WorkflowBuilder({ workflowId }: { workflowId: string }) {
+  const intl = useIntl()
   const { data: workflow, isLoading } = useQuery(workflowDetailQuery(workflowId))
 
   if (isLoading) {
@@ -37,9 +39,19 @@ export function WorkflowBuilder({ workflowId }: { workflowId: string }) {
   if (!workflow) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-        <p className="text-sm text-muted-foreground">This workflow doesn&apos;t exist anymore.</p>
+        <p className="text-sm text-muted-foreground">
+          {intl.formatMessage({
+            id: 'admin.automation.builder.missing',
+            defaultMessage: 'This workflow doesn’t exist anymore.',
+          })}
+        </p>
         <Button variant="outline" size="sm" asChild>
-          <Link to="/admin/settings/workflows">Back to workflows</Link>
+          <Link to="/admin/settings/workflows">
+            {intl.formatMessage({
+              id: 'admin.automation.builder.topBar.backToWorkflows',
+              defaultMessage: 'Back to workflows',
+            })}
+          </Link>
         </Button>
       </div>
     )
@@ -113,7 +125,7 @@ function WorkflowBuilderShell({ workflow }: { workflow: WorkflowDTO }) {
           <JsonPanel draft={b.graphDraft} onChange={b.changeGraphDraft} error={b.toggleError} />
         )}
 
-        <aside className="flex w-80 shrink-0 flex-col overflow-hidden border-l border-border/50 bg-background">
+        <aside className="flex w-80 shrink-0 flex-col overflow-hidden border-s border-border/50 bg-background">
           <InspectorPanel
             mode={b.graphDraft.mode}
             tree={b.graphDraft.mode === 'visual' ? b.graphDraft.tree : null}

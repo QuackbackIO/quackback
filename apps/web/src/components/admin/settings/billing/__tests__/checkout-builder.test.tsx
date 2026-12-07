@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { BillingCatalogue } from '@/lib/server/control-plane/client'
 import type { BillingProjectionOverview } from '@/lib/server/domains/billing/projection-overview'
@@ -101,7 +102,7 @@ function renderBuilder(
   selection: Partial<CheckoutSelection> = {}
 ) {
   const onChange = vi.fn()
-  render(
+  renderInEnglish(
     <CheckoutBuilder
       overview={overview}
       catalogue={catalogue}

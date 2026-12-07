@@ -10,12 +10,13 @@
  * read tool that could be denied would quietly hollow out answer quality.
  */
 import { useState } from 'react'
-import { useIntl } from 'react-intl'
+import { useIntl, type MessageDescriptor } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { SegmentedControl } from '@/components/shared/segmented-control'
+import { BUILTIN_TOOL_MESSAGES } from './builtin-tool-messages'
 import { PolicyDial } from '@/components/admin/automation/connectors/policy-dial'
 import { assistantQueries } from '@/lib/client/queries/assistant'
 import { useUpdateAssistantToolRules } from '@/lib/client/mutations/assistant'
@@ -43,9 +44,12 @@ function roleDefault(agent: TenantEditableAgent): AssistantToolRule {
   return agent === 'copilot' ? 'ask' : 'allow'
 }
 
-const AGENT_OPTIONS: ReadonlyArray<{ value: TenantEditableAgent; label: string }> = [
-  { value: 'agent', label: 'Agent' },
-  { value: 'copilot', label: 'Copilot' },
+const AGENT_OPTIONS: ReadonlyArray<{ value: TenantEditableAgent; label: MessageDescriptor }> = [
+  { value: 'agent', label: { id: 'admin.automation.builtinTools.agent', defaultMessage: 'Agent' } },
+  {
+    value: 'copilot',
+    label: { id: 'admin.automation.builtinTools.copilot', defaultMessage: 'Copilot' },
+  },
 ]
 
 export function BuiltInToolsCard() {
@@ -122,7 +126,10 @@ export function BuiltInToolsCard() {
               id: 'automation.builtinTools.agent',
               defaultMessage: 'Agent',
             })}
-            options={AGENT_OPTIONS}
+            options={AGENT_OPTIONS.map((option) => ({
+              value: option.value,
+              label: intl.formatMessage(option.label),
+            }))}
             value={agent}
             onChange={setAgent}
           />
@@ -132,15 +139,17 @@ export function BuiltInToolsCard() {
       <SettingRows>
         {writeTools.map((tool) => {
           const effective = rules[tool.name] ?? roleDefault(agent)
+          const worded = BUILTIN_TOOL_MESSAGES[tool.name]
+          const label = worded ? intl.formatMessage(worded.label) : tool.label
           return (
             <SettingRow
               key={tool.name}
-              label={tool.label}
-              description={tool.description}
+              label={label}
+              description={worded ? intl.formatMessage(worded.description) : tool.description}
               control={
                 <PolicyDial
                   value={RULE_TO_DIAL[effective]}
-                  labelledBy={tool.label}
+                  labelledBy={label}
                   onChange={(next) =>
                     save((current) => ({ ...current, [tool.name]: DIAL_TO_RULE[next] }))
                   }

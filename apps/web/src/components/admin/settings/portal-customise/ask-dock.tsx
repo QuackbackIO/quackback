@@ -1,4 +1,11 @@
 import {
+  defineMessages,
+  FormattedMessage,
+  useIntl,
+  type IntlShape,
+  type MessageDescriptor,
+} from 'react-intl'
+import {
   memo,
   useEffect,
   useLayoutEffect,
@@ -20,6 +27,7 @@ import {
   answerLocally,
   ASK_REPLIES,
   type AskPage,
+  type AskReplyCode,
   type PortalAskResponse,
 } from '@/lib/shared/portal-customise/ask'
 import { applyDraftPatch, summariseDraftForAsk } from './ask-draft'
@@ -43,9 +51,6 @@ interface Message {
   /** An import this request started: its reply follows the import. */
   importHost?: string
 }
-
-/** The reply to a request whose change the draft already has. */
-const NOTHING_CHANGED = 'It already looks that way.'
 
 interface AskDockProps {
   getDraft: () => PortalDraft
@@ -96,6 +101,7 @@ export const AskDock = memo(function AskDock({
   onChatOpenChange,
   onOpenSection,
 }: AskDockProps) {
+  const intl = useIntl()
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
@@ -116,7 +122,7 @@ export const AskDock = memo(function AskDock({
   useEffect(() => {
     if (!notice || noticed.current === notice.id) return
     noticed.current = notice.id
-    const summary = summariseChange(notice.before, notice.after)
+    const summary = summariseChange(intl, notice.before, notice.after)
     if (summary.lines.length === 0) return
     setMessages((all) =>
       [
@@ -147,7 +153,12 @@ export const AskDock = memo(function AskDock({
         answerLocally(text, draft) ??
         (await askPortalCustomiseFn({ data: { request: text, draft, page } }))
     } catch {
-      answer = { outcome: 'refused', handled: 'refused', reply: ASK_REPLIES.notUnderstood }
+      answer = {
+        outcome: 'refused',
+        handled: 'refused',
+        code: 'notUnderstood',
+        reply: ASK_REPLIES.notUnderstood,
+      }
     } finally {
       setBusy(false)
     }
@@ -157,10 +168,17 @@ export const AskDock = memo(function AskDock({
         // The reply is what the patch did to the draft, never what was said about it.
         const before = getDraft()
         const after = applyDraftPatch(before, answer.patch)
-        const summary = summariseChange(before, after)
+        const summary = summariseChange(intl, before, after)
         if (summary.lines.length === 0) {
           // No step to take back: an Undo here would undo something older.
-          say({ from: 'ask', text: NOTHING_CHANGED })
+          say({
+            from: 'ask',
+            // The reply to a request whose change the draft already has.
+            text: intl.formatMessage({
+              id: 'admin.settings.portal.askDock.nothingChanged',
+              defaultMessage: 'It already looks that way.',
+            }),
+          })
           return
         }
         update(() => after)
@@ -170,14 +188,14 @@ export const AskDock = memo(function AskDock({
       }
       case 'undo':
         undo()
-        say({ from: 'ask', text: answer.reply })
+        say({ from: 'ask', text: askReplyText(intl, answer.code) })
         return
       case 'import':
         onImport(answer.host)
         say({ from: 'ask', text: answer.reply, importHost: answer.host })
         return
       default:
-        say({ from: 'ask', text: answer.reply })
+        say({ from: 'ask', text: askReplyText(intl, answer.code) })
     }
   }
 
@@ -218,15 +236,21 @@ export const AskDock = memo(function AskDock({
               className="gap-1 px-2 text-muted-foreground"
               onClick={() => setOpen(false)}
             >
-              <ChevronLeftIcon className="size-4" aria-hidden="true" />
-              Sections
+              <ChevronLeftIcon className="rtl:-scale-x-100 size-4" aria-hidden="true" />
+              <FormattedMessage
+                id="admin.settings.portal.askDock.sections"
+                defaultMessage="Sections"
+              />
             </Button>
           </div>
           <div
             ref={log}
             role="log"
             aria-live="polite"
-            aria-label="Chat"
+            aria-label={intl.formatMessage({
+              id: 'admin.settings.portal.askDock.chat',
+              defaultMessage: 'Chat',
+            })}
             className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-4 py-3 text-xs"
           >
             {messages.map((message) =>
@@ -275,9 +299,12 @@ export const AskDock = memo(function AskDock({
             onClick={() => setOpen(true)}
             className="flex w-full items-center gap-1 rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
-            Show chat
+            <FormattedMessage
+              id="admin.settings.portal.askDock.showChat"
+              defaultMessage="Show chat"
+            />
             <span className="tabular-nums">· {messages.length}</span>
-            <ChevronRightIcon className="ms-auto size-4" aria-hidden="true" />
+            <ChevronRightIcon className="rtl:-scale-x-100 ms-auto size-4" aria-hidden="true" />
           </button>
         ) : null}
         <form
@@ -287,8 +314,14 @@ export const AskDock = memo(function AskDock({
           <SparklesIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <input
             data-bare-field
-            aria-label="Ask for a change"
-            placeholder="Ask for a change"
+            aria-label={intl.formatMessage({
+              id: 'admin.settings.portal.askDock.askForAChange',
+              defaultMessage: 'Ask for a change',
+            })}
+            placeholder={intl.formatMessage({
+              id: 'admin.settings.portal.askDock.askForAChange2',
+              defaultMessage: 'Ask for a change',
+            })}
             autoComplete="off"
             maxLength={500}
             value={value}
@@ -298,7 +331,10 @@ export const AskDock = memo(function AskDock({
           <Button
             type="submit"
             size="icon-sm"
-            aria-label="Send"
+            aria-label={intl.formatMessage({
+              id: 'admin.settings.portal.askDock.send',
+              defaultMessage: 'Send',
+            })}
             disabled={busy || !value.trim()}
             className="size-7"
           >
@@ -332,7 +368,10 @@ function Thinking() {
           />
         ))}
       </span>
-      Working on it…
+      <FormattedMessage
+        id="admin.settings.portal.askDock.workingOnIt"
+        defaultMessage="Working on it…"
+      />
     </div>
   )
 }
@@ -365,7 +404,7 @@ function ChangeReply({
               <LineMark line={line} />
               <span className="min-w-0 flex-1">{line.text}</span>
               <ChevronRightIcon
-                className="size-3.5 shrink-0 text-muted-foreground opacity-0 group-hover/line:opacity-100 group-focus-visible/line:opacity-100"
+                className="rtl:-scale-x-100 size-3.5 shrink-0 text-muted-foreground opacity-0 group-hover/line:opacity-100 group-focus-visible/line:opacity-100"
                 aria-hidden="true"
               />
             </button>
@@ -379,10 +418,12 @@ function ChangeReply({
       ))}
       {canUndo ? (
         <Button variant="outline" size="sm" className="h-6 px-2 text-xs" onClick={onUndo}>
-          Undo
+          <FormattedMessage id="admin.settings.portal.askDock.undo" defaultMessage="Undo" />
         </Button>
       ) : undone ? (
-        <p className="text-muted-foreground">Undone.</p>
+        <p className="text-muted-foreground">
+          <FormattedMessage id="admin.settings.portal.askDock.undone" defaultMessage="Undone." />
+        </p>
       ) : null}
     </ReplyCard>
   )
@@ -402,7 +443,13 @@ function ImportReply({
   if (brief?.status === 'reading') {
     return (
       <ReplyCard>
-        <p className="text-muted-foreground">Reading {brief.host}…</p>
+        <p className="text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.portal.askDock.reading"
+            defaultMessage="Reading {host}…"
+            values={{ host: brief.host }}
+          />
+        </p>
       </ReplyCard>
     )
   }
@@ -412,16 +459,30 @@ function ImportReply({
       <ReplyCard>
         <p>{brief.line}</p>
         <Button variant="outline" size="sm" className="h-6 px-2 text-xs" onClick={onSee}>
-          Open Import
+          <FormattedMessage
+            id="admin.settings.portal.askDock.openImport"
+            defaultMessage="Open Import"
+          />
         </Button>
       </ReplyCard>
     )
   }
   return (
     <ReplyCard>
-      <p>{brief?.line ?? `Imported ${host}.`}</p>
+      <p>
+        {brief?.line ?? (
+          <FormattedMessage
+            id="admin.settings.portal.askDock.imported"
+            defaultMessage="Imported {host}."
+            values={{ host }}
+          />
+        )}
+      </p>
       <Button variant="outline" size="sm" className="h-6 px-2 text-xs" onClick={onSee}>
-        See what was imported
+        <FormattedMessage
+          id="admin.settings.portal.askDock.seeWhatWasImported"
+          defaultMessage="See what was imported"
+        />
       </Button>
     </ReplyCard>
   )
@@ -454,4 +515,76 @@ function LineMark({ line }: { line: ChangeLine }) {
       )}
     </span>
   )
+}
+
+/** The fixed replies, by code: the English matches `ASK_REPLIES` and the local refusals. */
+const ASK_REPLY_WORDS = defineMessages({
+  outOfReach: {
+    id: 'admin.settings.portal.askDock.reply.outOfReach',
+    defaultMessage:
+      "I can't do that one. I can match a website, and change colours, fonts, cards, corners, buttons, the header, tabs and the welcome message.",
+  },
+  poweredBy: {
+    id: 'admin.settings.portal.askDock.reply.poweredBy',
+    defaultMessage: 'Powered by depends on your plan.',
+  },
+  layout: {
+    id: 'admin.settings.portal.askDock.reply.layout',
+    defaultMessage: "That isn't a setting. Your own CSS rules can do it, on the Business plan.",
+  },
+  notUnderstood: {
+    id: 'admin.settings.portal.askDock.reply.notUnderstood',
+    defaultMessage: "I couldn't work that one out. Try saying it another way.",
+  },
+  aiOff: {
+    id: 'admin.settings.portal.askDock.reply.aiOff',
+    defaultMessage:
+      "Ask isn't available here. You can still change everything in the sections above.",
+  },
+  allowanceUsed: {
+    id: 'admin.settings.portal.askDock.reply.allowanceUsed',
+    defaultMessage:
+      'Ask has used up its AI allowance for now. You can still change everything in the sections above.',
+  },
+  undone: {
+    id: 'admin.settings.portal.askDock.reply.undone',
+    defaultMessage: 'Undone.',
+  },
+  feedbackAlwaysOn: {
+    id: 'admin.settings.portal.askDock.reply.feedbackAlwaysOn',
+    defaultMessage: 'Feedback is always on.',
+  },
+  noLogo: {
+    id: 'admin.settings.portal.askDock.reply.noLogo',
+    defaultMessage: 'Upload a logo first, then the header can show it.',
+  },
+  buttonsSquare: {
+    id: 'admin.settings.portal.askDock.reply.buttonsSquare',
+    defaultMessage: 'Buttons are already square.',
+  },
+  buttonsRound: {
+    id: 'admin.settings.portal.askDock.reply.buttonsRound',
+    defaultMessage: 'Buttons are already fully rounded.',
+  },
+  cornersSquare: {
+    id: 'admin.settings.portal.askDock.reply.cornersSquare',
+    defaultMessage: 'Corners are already square.',
+  },
+  cornersRound: {
+    id: 'admin.settings.portal.askDock.reply.cornersRound',
+    defaultMessage: 'Corners are already as round as they go.',
+  },
+  tryInMinute: {
+    id: 'admin.settings.portal.askDock.reply.tryInMinute',
+    defaultMessage: 'Try again in a minute.',
+  },
+  tryTomorrow: {
+    id: 'admin.settings.portal.askDock.reply.tryTomorrow',
+    defaultMessage: 'Try again tomorrow.',
+  },
+}) satisfies Record<AskReplyCode, MessageDescriptor>
+
+/** A fixed reply, by its code, in the page's language. */
+export function askReplyText(intl: IntlShape, code: AskReplyCode): string {
+  return intl.formatMessage(ASK_REPLY_WORDS[code])
 }

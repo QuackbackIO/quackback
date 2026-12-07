@@ -133,7 +133,7 @@ export function GitHubIssueAutoUpdate({
             {open ? (
               <ChevronDownIcon className="size-3.5" />
             ) : (
-              <ChevronRightIcon className="size-3.5" />
+              <ChevronRightIcon className="size-3.5 rtl:-scale-x-100" />
             )}
             <FormattedMessage
               id="admin.githubRepository.autoUpdate.mapping"

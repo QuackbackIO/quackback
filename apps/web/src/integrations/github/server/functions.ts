@@ -364,7 +364,7 @@ export const findGitHubUserFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }): Promise<GitHubAccount> => {
     const { requireAuth } = await import('@/lib/server/functions/auth-helpers')
     const { db, integrations, eq } = await import('@/lib/server/db')
-    const { NotFoundError } = await import('@/lib/shared/errors')
+    const { NotFoundError, withRefusalValues } = await import('@/lib/shared/errors')
     await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
     const integration = await db.query.integrations.findFirst({
       where: eq(integrations.integrationType, 'github'),
@@ -377,6 +377,11 @@ export const findGitHubUserFn = createServerFn({ method: 'POST' })
     const found = await withIntegrationReadAuth(integration.id, ({ accessToken }) =>
       getGitHubUser(accessToken, login)
     )
-    if (!found) throw new NotFoundError('GITHUB_USER_NOT_FOUND', `GitHub has no user @${login}`)
+    if (!found) {
+      throw withRefusalValues(
+        new NotFoundError('GITHUB_USER_NOT_FOUND', `GitHub has no user @${login}`),
+        { login }
+      )
+    }
     return { id: found.id, login: found.login, name: found.name, avatarUrl: found.avatarUrl }
   })

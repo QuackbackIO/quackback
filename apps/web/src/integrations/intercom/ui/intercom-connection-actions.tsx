@@ -1,5 +1,7 @@
 import { OAuthConnectionActions } from '@/components/admin/settings/integrations/oauth-connection-actions'
 import { getIntercomConnectUrl } from '@/integrations/intercom/server/functions'
+import { useIntl } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface IntercomConnectionActionsProps {
   integrationId?: string
@@ -10,6 +12,7 @@ export function IntercomConnectionActions({
   integrationId,
   isConnected,
 }: IntercomConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <OAuthConnectionActions
       integrationId={integrationId}
@@ -17,7 +20,7 @@ export function IntercomConnectionActions({
       searchParamKey="intercom"
       getConnectUrl={getIntercomConnectUrl}
       displayName="Intercom"
-      disconnectDescription="This will remove the Intercom integration and stop syncing customer data. You can reconnect at any time."
+      disconnectDescription={disconnectDescription(intl, 'customerData', 'Intercom')}
     />
   )
 }

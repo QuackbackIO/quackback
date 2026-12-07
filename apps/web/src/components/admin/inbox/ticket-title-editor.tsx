@@ -53,6 +53,7 @@ export function TicketTitleEditor({
     return (
       <input
         autoFocus
+        dir="auto"
         aria-label={renameLabel}
         value={draft}
         maxLength={MAX_TITLE_LENGTH}
@@ -79,9 +80,9 @@ export function TicketTitleEditor({
       title={renameLabel}
       aria-label={renameLabel}
       onClick={() => setDraft(ticket.title)}
-      className="group flex max-w-full min-w-0 items-center gap-1 rounded-md text-left"
+      className="group flex max-w-full min-w-0 items-center gap-1 rounded-md text-start"
     >
-      <span className="truncate text-sm font-semibold">{shown}</span>
+      <span dir="auto" className="truncate text-sm font-semibold">{shown}</span>
       <PencilSquareIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
     </button>
   )

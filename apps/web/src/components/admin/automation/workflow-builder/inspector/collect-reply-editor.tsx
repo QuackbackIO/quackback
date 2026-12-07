@@ -6,6 +6,8 @@
  * attributes client-side (writing a raw reply into a number/select/date slot
  * would never validate at the attribute writer).
  */
+import { useIntl } from 'react-intl'
+import { BLOCK_EDITOR_MESSAGES as M } from './block-messages'
 import { useWorkflowEntities } from '../entities'
 import { BlockBodyField } from './block-body-field'
 import { EntitySelect, Field } from './shared'
@@ -18,35 +20,34 @@ export function CollectReplyEditor({
   step: Extract<TreeStep, { kind: 'collect_reply' }>
   onChange: (step: TreeStep) => void
 }) {
+  const intl = useIntl()
   const { attributes } = useWorkflowEntities()
   const textAttributes = attributes.filter((d) => d.fieldType === 'text')
 
   return (
     <div className="space-y-3">
       <BlockBodyField
-        label="Prompt"
+        label={intl.formatMessage(M.prompt)}
         body={step.body}
         onChange={(body) => onChange({ ...step, body })}
-        placeholder="Anything else we should know?"
+        placeholder={intl.formatMessage(M.anythingElse)}
       />
 
-      <Field label="Save reply to">
+      <Field label={intl.formatMessage(M.saveReplyTo)}>
         <EntitySelect
           value={step.attributeKey}
-          placeholder="Choose a text attribute"
+          placeholder={intl.formatMessage(M.chooseTextAttribute)}
           items={textAttributes.map((d) => ({ id: d.key, name: d.label }))}
           onChange={(attributeKey) => onChange({ ...step, attributeKey })}
         />
         {textAttributes.length === 0 && (
           <p className="mt-1 text-[11px] text-muted-foreground">
-            No text attributes yet. Add one under Settings → Conversations.
+            {intl.formatMessage(M.noTextAttributes)}
           </p>
         )}
       </Field>
 
-      <p className="text-xs text-muted-foreground">
-        Leaves the composer enabled; any reply that doesn&rsquo;t match resumes as an interrupt.
-      </p>
+      <p className="text-xs text-muted-foreground">{intl.formatMessage(M.collectReplyHint)}</p>
     </div>
   )
 }

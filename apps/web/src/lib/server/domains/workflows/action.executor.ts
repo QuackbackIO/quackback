@@ -97,6 +97,7 @@ import type {
   TicketStatusId,
   TicketTypeId,
   IntegrationId,
+  WorkflowId,
 } from '@quackback/ids'
 import type {
   StatusIncidentStatus,
@@ -105,6 +106,7 @@ import type {
   WorkflowBlockButtonOption,
   WorkflowBlockAttributeOption,
   Principal,
+  TranslatedFromMetadata,
 } from '@/lib/server/db'
 import {
   db,
@@ -136,6 +138,7 @@ import {
 } from '@/lib/server/domains/conversation/csat-request.service'
 import { resolveWorkflowVariables, type WorkflowVariables } from './workflow-variables'
 import { logRunEvent } from './workflow-run-events'
+import { translateBlockForSend } from './workflow-translation'
 import { interpolateTiptapContent } from '@/lib/shared/workflows/interpolate'
 import { tiptapJsonToText } from '@/lib/server/markdown-tiptap'
 import { logger } from '@/lib/server/logger'
@@ -187,6 +190,17 @@ const LINKED_TICKET_LOOKUP_ACTOR: Actor = boundedServiceActor(new Set())
 export interface ResolvedBlockDeps {
   variables: WorkflowVariables
   assistant: Principal
+  /** Set when the run translates its messages and the customer reads another
+   *  language than the main one (workflow-translation-language.ts). */
+  translation?: BlockTranslationTarget | null
+}
+
+/** The language a translating run sends its blocks in. */
+export interface BlockTranslationTarget {
+  workflowId: WorkflowId
+  /** The main language: the language blocks are written in. */
+  sourceLocale: string
+  targetLocale: string
 }
 
 /** What an action runs against: the target conversation + the acting principal
@@ -467,6 +481,9 @@ async function sendBlock(
   const assistantConfig = await getAssistantRuntimeConfig()
 
   let resolvedBody: TiptapContent | null = null
+  // The block as sent: the authored one, or its translation.
+  let sent: BlockSendSpec = block
+  let translatedFrom: TranslatedFromMetadata | undefined
   let replyTimeResolved: { status: 'online' | 'away'; replyTime: ReplyTime } | null = null
   let content: string
   if (block.kind === 'replyTime') {
@@ -492,8 +509,33 @@ async function sendBlock(
     content = resolved.content
   } else {
     const variables = resolvedDeps?.variables ?? (await resolveWorkflowVariables(conversationId))
-    resolvedBody = interpolateTiptapContent(block.body, variables)
-    content = blockFallbackContent(resolvedBody, block)
+    // A translating run sends the block in the customer's language; on any
+    // failure translateBlockForSend answers null and the original goes out.
+    const target = resolvedDeps?.translation
+    const translated = target
+      ? await translateBlockForSend({
+          workflowId: target.workflowId,
+          nodeId,
+          block,
+          sourceLocale: target.sourceLocale,
+          targetLocale: target.targetLocale,
+        })
+      : null
+    sent = translated ?? block
+    resolvedBody = interpolateTiptapContent(sent.body, variables)
+    content = blockFallbackContent(resolvedBody, sent)
+    if (translated && target) {
+      // Teammates read the original beside the translation (message-bubble's
+      // "translated from"); the visitor's copy of a message never carries it.
+      translatedFrom = {
+        originalContent: blockFallbackContent(
+          interpolateTiptapContent(block.body, variables),
+          block
+        ),
+        sourceLocale: target.sourceLocale,
+        targetLocale: target.targetLocale,
+      }
+    }
   }
 
   const blockAuthor = {
@@ -507,7 +549,10 @@ async function sendBlock(
     // send path) — same as Quinn's normal (non-handover) answer.
     waiting: false,
     contentJson: block.kind === 'replyTime' ? null : resolvedBody,
-    metadata: { block: buildBlockPayload(block, { runId, nodeId }, replyTimeResolved) },
+    metadata: {
+      block: buildBlockPayload(sent, { runId, nodeId }, replyTimeResolved),
+      ...(translatedFrom ? { translatedFrom } : {}),
+    },
   }
   const messageDTO =
     block.kind === 'csat'

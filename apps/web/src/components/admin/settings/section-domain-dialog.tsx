@@ -15,6 +15,7 @@
  * - After Save the dialog stays open on the DNS record to add, with Verify in
  *   place, until the hostname is verified or the admin is done.
  */
+import { FormattedMessage, defineMessages, useIntl, type IntlShape } from 'react-intl'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -49,18 +50,18 @@ import {
   type DnsRecordRow,
 } from '@/components/shared/dns-record-table'
 import { StateBadge, type BadgeState } from '@/components/shared/state-badge'
+import {
+  DOMAIN_WORDS,
+  sectionNotAnswering,
+  usedForName,
+  sectionDomainRefusalText,
+} from '@/components/admin/settings/domain-words'
 import { errorText } from '@/lib/client/error-text'
 import { setSectionDomainFn, verifySectionDomainFn } from '@/lib/server/functions/section-domains'
 import { mutateCloudCustomDomainFn } from '@/lib/server/functions/cloud-identity'
-import {
-  CUSTOM_DOMAINS_UNREADABLE,
-  usedForLabel,
-  type CustomDomainUsedFor,
-  type PortalSection,
-} from '@/lib/shared/custom-domains'
+import { type CustomDomainUsedFor, type PortalSection } from '@/lib/shared/custom-domains'
 import {
   normalizeHost,
-  notAnsweringNote,
   PORTAL_SECTIONS,
   sectionDomainState,
   sectionOfHost,
@@ -79,21 +80,36 @@ const DEFAULT_PREFIX: Record<PortalSection, string> = {
   status: 'status',
 }
 
-const NOT_A_NAME = 'Use letters, numbers and hyphens, like help or status.'
+const SECTION_WORDS = defineMessages({
+  notAName: {
+    id: 'admin.settings.domains.sectionDomainDialog.notAName',
+    defaultMessage: 'Use letters, numbers and hyphens, like help or status.',
+  },
+  anotherDomain: {
+    id: 'admin.settings.domains.sectionDomainDialog.anotherDomain',
+    defaultMessage: 'Another domain',
+  },
+  pendingNote: {
+    id: 'admin.settings.domains.sectionDomainDialog.pendingNote',
+    defaultMessage: 'Not verified yet. DNS changes can take a while to show.',
+  },
+  verifiedNote: {
+    id: 'admin.settings.domains.sectionDomainDialog.verifiedNote',
+    defaultMessage: 'Verified.',
+  },
+  noRecordCloud: {
+    id: 'admin.settings.domains.sectionDomainDialog.noRecordCloud',
+    defaultMessage: "Couldn't load the DNS record. Find it under Domain verification.",
+  },
+  noRecordSelfHosted: {
+    id: 'admin.settings.domains.sectionDomainDialog.noRecordSelfHosted',
+    defaultMessage: "Couldn't load the DNS record. Find it on the Custom domains card.",
+  },
+})
 
 /** The choice that reveals the free hostname field. */
 const OTHER = 'other'
-const ANOTHER_DOMAIN = 'Another domain'
 const VERIFIED = 'verified:'
-
-/** What a Verify found, in the words the Custom domains card uses. */
-const PENDING_NOTE = 'Not verified yet. DNS changes can take a while to show.'
-const VERIFIED_NOTE = 'Verified.'
-/** Where the record is when it cannot be shown here: Cloud keeps it under Domain verification. */
-const NO_RECORD = {
-  cloud: "Couldn't load the DNS record. Find it under Domain verification.",
-  selfHosted: "Couldn't load the DNS record. Find it on the Custom domains card.",
-}
 
 /** A hostname's state as a badge: the card's badges, and Verified once it is. */
 const STATE_BADGE: Record<SectionDomainState, BadgeState> = {
@@ -142,6 +158,7 @@ export interface SectionDomainDialogProps {
 }
 
 export function SectionDomainDialog(props: SectionDomainDialogProps) {
+  const intl = useIntl()
   // Opened from a row's Change: that row already has a domain.
   const changing =
     props.initial === 'portal' || (props.initial !== null && !!props.map[props.initial])
@@ -150,7 +167,17 @@ export function SectionDomainDialog(props: SectionDomainDialogProps) {
       {/* The body scrolls between a fixed title and fixed actions, so Save is always in reach. */}
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{changing ? 'Change custom domain' : 'Add custom domain'}</DialogTitle>
+          <DialogTitle>
+            {changing
+              ? intl.formatMessage({
+                  id: 'admin.settings.domains.sectionDomainDialog.changeCustomDomain',
+                  defaultMessage: 'Change custom domain',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.domains.sectionDomainDialog.addCustomDomain',
+                  defaultMessage: 'Add custom domain',
+                })}
+          </DialogTitle>
         </DialogHeader>
         {props.open && (
           <SectionDomainForm key={props.initial ?? ''} {...props} changing={changing} />
@@ -319,11 +346,14 @@ async function readRecords(
   return load(hostname).catch(() => null)
 }
 
-function outcomeOf(entry: SectionDomain): string {
+/** What a Verify found, in the words the Custom domains card uses. */
+function outcomeOf(intl: IntlShape, entry: SectionDomain): string {
   const state = sectionDomainState(entry)
-  if (state === 'verified') return VERIFIED_NOTE
-  if (state === 'not-answering') return notAnsweringNote(entry) ?? PENDING_NOTE
-  return PENDING_NOTE
+  if (state === 'verified') return intl.formatMessage(SECTION_WORDS.verifiedNote)
+  if (state === 'not-answering') {
+    return sectionNotAnswering(intl, entry) ?? intl.formatMessage(SECTION_WORDS.pendingNote)
+  }
+  return intl.formatMessage(SECTION_WORDS.pendingNote)
 }
 
 /** What is said under a field: an error it points at, or a quiet note. */
@@ -367,6 +397,7 @@ function SectionDomainForm({
   onAddDomain,
   onAddVerifiedDomain,
 }: SectionDomainDialogProps & { changing: boolean }) {
+  const intl = useIntl()
   const [usedFor, setUsedFor] = useState<CustomDomainUsedFor | null>(initial)
   const [typed, setTyped] = useState(() =>
     initial && initial !== 'portal' ? startValue(initial, map, primaryHost, suffix) : ''
@@ -489,7 +520,7 @@ function SectionDomainForm({
     }
     const hostname = sectionHostname()
     if (!hostname) {
-      setError(NOT_A_NAME)
+      setError(intl.formatMessage(SECTION_WORDS.notAName))
       return
     }
     setError(null)
@@ -498,7 +529,7 @@ function SectionDomainForm({
       return
     }
     setSaving(true)
-    const label = usedForLabel(usedFor)
+    const label = usedForName(intl, usedFor)
     let wasAdded = added.has(hostname)
     try {
       // Cloud: a hostname the control plane does not route yet is added as a custom domain first.
@@ -507,7 +538,15 @@ function SectionDomainForm({
         try {
           await mutateCloudCustomDomainFn({ data: { action: 'add', hostname } })
         } catch (err) {
-          setError(errorText(err, "Couldn't add the custom domain."))
+          setError(
+            errorText(
+              err,
+              intl.formatMessage({
+                id: 'admin.settings.domains.sectionDomainDialog.addFailed',
+                defaultMessage: "Couldn't add the custom domain.",
+              })
+            )
+          )
           return
         }
         wasAdded = true
@@ -522,18 +561,42 @@ function SectionDomainForm({
         // Added, but the section step did not answer: the add stands, so Save again only sets it.
         if (wasAdded) {
           setMessage({
-            text: `${hostname} is added. Select Save to use it for ${label}.`,
+            text: intl.formatMessage(
+              {
+                id: 'admin.settings.domains.sectionDomainDialog.addedSelectSave',
+                defaultMessage: '{hostname} is added. Select Save to use it for {section}.',
+              },
+              { hostname, section: label }
+            ),
             tone: 'note',
           })
         } else {
-          setError(errorText(err, "Couldn't save the custom domain."))
+          setError(
+            errorText(
+              err,
+              intl.formatMessage({
+                id: 'admin.settings.domains.sectionDomainDialog.saveFailed',
+                defaultMessage: "Couldn't save the custom domain.",
+              })
+            )
+          )
         }
         return
       }
       if (!result.ok) {
-        // A refusal comes back as a value whose words are written for this dialog.
-        const { message: refusal } = result
-        setError(wasAdded ? `${hostname} was added. ${refusal}` : refusal)
+        // A refusal comes back as a value with a code this page words.
+        const refusal = sectionDomainRefusalText(intl, result, hostname)
+        setError(
+          wasAdded
+            ? intl.formatMessage(
+                {
+                  id: 'admin.settings.domains.sectionDomainDialog.wasAdded',
+                  defaultMessage: '{hostname} was added. {refusal}',
+                },
+                { hostname, refusal }
+              )
+            : refusal
+        )
         return
       }
       onSaved()
@@ -564,11 +627,20 @@ function SectionDomainForm({
 
   const tiles = [
     ...(cloud
-      ? [{ value: 'portal' as const, title: usedForLabel('portal'), description: 'Primary domain' }]
+      ? [
+          {
+            value: 'portal' as const,
+            title: usedForName(intl, 'portal'),
+            description: intl.formatMessage({
+              id: 'admin.settings.domains.sectionDomainDialog.primaryDomain',
+              defaultMessage: 'Primary domain',
+            }),
+          },
+        ]
       : []),
     ...sections.map((value) => ({
       value,
-      title: usedForLabel(value),
+      title: usedForName(intl, value),
       description: map[value]?.hostname,
       // Its row's Change edits a domain a section has already.
       disabled: !!map[value],
@@ -580,9 +652,15 @@ function SectionDomainForm({
       value: option.value,
       // The tile picks the domain; the field under it picks the name.
       title: option.domain ?? option.hostname,
-      description: readySet.has(option.hostname) && !option.domain ? 'Ready' : undefined,
+      description:
+        readySet.has(option.hostname) && !option.domain
+          ? intl.formatMessage({
+              id: 'admin.settings.domains.sectionDomainDialog.ready',
+              defaultMessage: 'Ready',
+            })
+          : undefined,
     })),
-    { value: OTHER, title: ANOTHER_DOMAIN },
+    { value: OTHER, title: intl.formatMessage(SECTION_WORDS.anotherDomain) },
   ]
   const asSelect = choiceItems.length > MAX_DOMAIN_TILES
   const single = options.length === 1 && !!options[0].domain
@@ -608,7 +686,13 @@ function SectionDomainForm({
         id="section-domain-prefix"
         value={prefixValue}
         suffix={`.${domain}`}
-        label={`Name in front of ${domain}`}
+        label={intl.formatMessage(
+          {
+            id: 'admin.settings.domains.sectionDomainDialog.nameInFront',
+            defaultMessage: 'Name in front of {domain}',
+          },
+          { domain }
+        )}
         disabled={saving}
         invalid={invalid}
         onChange={(value) => {
@@ -629,7 +713,13 @@ function SectionDomainForm({
             id="section-domain-hostname"
             value={typed}
             suffix={`.${suffix}`}
-            label={`Name in front of ${suffix}`}
+            label={intl.formatMessage(
+              {
+                id: 'admin.settings.domains.sectionDomainDialog.nameInFront',
+                defaultMessage: 'Name in front of {domain}',
+              },
+              { domain: suffix }
+            )}
             disabled={saving}
             invalid={invalid}
             onChange={(value) => {
@@ -640,7 +730,19 @@ function SectionDomainForm({
         ) : (
           <Input
             id="section-domain-hostname"
-            aria-label={named === 'labelled' ? undefined : named}
+            aria-label={
+              named === 'labelled'
+                ? undefined
+                : named === 'Domain'
+                  ? intl.formatMessage({
+                      id: 'admin.settings.domains.sectionDomainDialog.domain',
+                      defaultMessage: 'Domain',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.settings.domains.sectionDomainDialog.hostname',
+                      defaultMessage: 'Hostname',
+                    })
+            }
             aria-labelledby={named === 'labelled' ? DOMAIN_HEADING : undefined}
             value={typed}
             placeholder={`${DEFAULT_PREFIX[section]}.example.com`}
@@ -667,7 +769,10 @@ function SectionDomainForm({
 
   const heading = (
     <p id={DOMAIN_HEADING} className="text-sm font-medium">
-      Domain
+      <FormattedMessage
+        id="admin.settings.domains.sectionDomainDialog.domain"
+        defaultMessage="Domain"
+      />
     </p>
   )
 
@@ -695,12 +800,21 @@ function SectionDomainForm({
         {chosen === OTHER ? (
           <>
             {freeField('labelled')}
-            {textLink(`Use ${only.hostname}`, () => pickChoice(only.value))}
+            {textLink(
+              intl.formatMessage(
+                {
+                  id: 'admin.settings.domains.sectionDomainDialog.useHostname',
+                  defaultMessage: 'Use {hostname}',
+                },
+                { hostname: only.hostname }
+              ),
+              () => pickChoice(only.value)
+            )}
           </>
         ) : (
           <>
             {prefixField(only.domain ?? '')}
-            {textLink(ANOTHER_DOMAIN, () => pickChoice(OTHER))}
+            {textLink(intl.formatMessage(SECTION_WORDS.anotherDomain), () => pickChoice(OTHER))}
           </>
         )}
       </div>
@@ -721,7 +835,12 @@ function SectionDomainForm({
           <>
             <Select value={chosen || null} onValueChange={(next) => pickChoice(String(next))}>
               <SelectTrigger aria-labelledby={DOMAIN_HEADING} className="w-full" disabled={saving}>
-                <SelectValue placeholder="Choose a domain" />
+                <SelectValue
+                  placeholder={intl.formatMessage({
+                    id: 'admin.settings.domains.sectionDomainDialog.chooseADomain',
+                    defaultMessage: 'Choose a domain',
+                  })}
+                />
               </SelectTrigger>
               <SelectContent>
                 {choiceItems.map((item) => (
@@ -761,7 +880,13 @@ function SectionDomainForm({
             onAddVerifiedDomain?.(section)
           }}
         />
-        {textLink('Type a domain', () => pickChoice(OTHER))}
+        {textLink(
+          intl.formatMessage({
+            id: 'admin.settings.domains.sectionDomainDialog.typeADomain',
+            defaultMessage: 'Type a domain',
+          }),
+          () => pickChoice(OTHER)
+        )}
       </div>
     )
   } else if (section) {
@@ -781,7 +906,7 @@ function SectionDomainForm({
       >
         {unreadable && (
           <p role="alert" className="text-sm text-destructive">
-            {CUSTOM_DOMAINS_UNREADABLE}
+            {intl.formatMessage(DOMAIN_WORDS.customDomainsUnreadable)}
           </p>
         )}
         {changing && initial ? (
@@ -789,13 +914,21 @@ function SectionDomainForm({
             data-slot="used-for-detail"
             className="flex items-center justify-between gap-4 text-sm"
           >
-            <span className="text-muted-foreground">Used for</span>
-            <span className="font-medium">{usedForLabel(initial)}</span>
+            <span className="text-muted-foreground">
+              <FormattedMessage
+                id="admin.settings.domains.sectionDomainDialog.usedFor"
+                defaultMessage="Used for"
+              />
+            </span>
+            <span className="font-medium">{usedForName(intl, initial)}</span>
           </div>
         ) : (
           <div className="space-y-2">
             <p id={USED_FOR_HEADING} className="text-sm font-medium">
-              Used for
+              <FormattedMessage
+                id="admin.settings.domains.sectionDomainDialog.usedFor2"
+                defaultMessage="Used for"
+              />
             </p>
             <div data-slot="used-for-tiles">
               <VisibilityTiles
@@ -827,13 +960,24 @@ function SectionDomainForm({
                 />
               </>
             ) : (
-              <p className="text-[13px] text-muted-foreground">No custom domains ready yet.</p>
+              <p className="text-[13px] text-muted-foreground">
+                <FormattedMessage
+                  id="admin.settings.domains.sectionDomainDialog.noCustomDomainsReady"
+                  defaultMessage="No custom domains ready yet."
+                />
+              </p>
             )}
             {onAddDomain &&
-              textLink('Add domain', () => {
-                onClose()
-                onAddDomain()
-              })}
+              textLink(
+                intl.formatMessage({
+                  id: 'admin.settings.domains.sectionDomainDialog.addDomain',
+                  defaultMessage: 'Add domain',
+                }),
+                () => {
+                  onClose()
+                  onAddDomain()
+                }
+              )}
           </div>
         )}
 
@@ -841,12 +985,23 @@ function SectionDomainForm({
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
-          Cancel
+          <FormattedMessage
+            id="admin.settings.domains.sectionDomainDialog.cancel"
+            defaultMessage="Cancel"
+          />
         </Button>
         {/* Nothing to save while the empty state asks for a domain first. */}
         {usedFor && !showingEmptyState && (
           <Button type="submit" disabled={saving || !canSave}>
-            {showRecord ? 'Show DNS record' : 'Save'}
+            {showRecord
+              ? intl.formatMessage({
+                  id: 'admin.settings.domains.sectionDomainDialog.showDnsRecord',
+                  defaultMessage: 'Show DNS record',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.domains.sectionDomainDialog.save',
+                  defaultMessage: 'Save',
+                })}
           </Button>
         )}
       </DialogFooter>
@@ -876,6 +1031,7 @@ function PointDns({
   onChecked: () => void
   onDone: () => void
 }) {
+  const intl = useIntl()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const verifyRef = useRef<HTMLButtonElement>(null)
@@ -886,11 +1042,10 @@ function PointDns({
     cloud
       ? (step.cloudRecords ?? [])
       : primaryHost
-        ? [cnameRecord(step.entry, primaryHost, step.check)]
+        ? [cnameRecord(step.entry, primaryHost, step.check, intl)]
         : [],
     step.zone
   )
-  const where = step.zone ? `where you manage DNS for ${step.zone}` : 'at your DNS host'
 
   // The next thing to do: Verify, once the record is in; Done, once it is verified.
   useEffect(() => {
@@ -909,8 +1064,7 @@ function PointDns({
       }
       const result = await verifySectionDomainFn({ data: { section: step.section } })
       if (!result.ok) {
-        const { message: refusal } = result
-        setError(refusal)
+        setError(sectionDomainRefusalText(intl, result, step.hostname))
         return
       }
       const entry = result.sectionDomains[step.section] ?? step.entry
@@ -922,11 +1076,19 @@ function PointDns({
         entry,
         check: result.status ?? undefined,
         cloudRecords,
-        outcome: outcomeOf(entry),
+        outcome: outcomeOf(intl, entry),
       })
       onChecked()
     } catch (err) {
-      setError(errorText(err, "Couldn't verify the custom domain."))
+      setError(
+        errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.settings.domains.sectionDomainDialog.verifyFailed',
+            defaultMessage: "Couldn't verify the custom domain.",
+          })
+        )
+      )
     } finally {
       setBusy(false)
     }
@@ -948,16 +1110,34 @@ function PointDns({
         {verified ? null : records.length > 0 ? (
           <>
             <p className="text-sm">
-              {records.length > 1
-                ? `Add these records ${where}, then select Verify.`
-                : `Add this record ${where}, then select Verify.`}
+              {step.zone
+                ? intl.formatMessage(
+                    {
+                      id: 'admin.settings.domains.sectionDomainDialog.addRecordsZone',
+                      defaultMessage:
+                        '{count, plural, one {Add this record where you manage DNS for {zone}, then select Verify.} other {Add these records where you manage DNS for {zone}, then select Verify.}}',
+                    },
+                    { count: records.length, zone: step.zone }
+                  )
+                : intl.formatMessage(
+                    {
+                      id: 'admin.settings.domains.sectionDomainDialog.addRecordsHost',
+                      defaultMessage:
+                        '{count, plural, one {Add this record at your DNS host, then select Verify.} other {Add these records at your DNS host, then select Verify.}}',
+                    },
+                    { count: records.length }
+                  )}
             </p>
             <DnsRecordTable records={records} hideLabels={records.length === 1} />
-            {!step.zone && <p className="text-xs text-muted-foreground">{FULL_NAMES_NOTE}</p>}
+            {!step.zone && (
+              <p className="text-xs text-muted-foreground">{intl.formatMessage(FULL_NAMES_NOTE)}</p>
+            )}
           </>
         ) : (
           <p className="text-sm text-muted-foreground">
-            {cloud ? NO_RECORD.cloud : NO_RECORD.selfHosted}
+            {intl.formatMessage(
+              cloud ? SECTION_WORDS.noRecordCloud : SECTION_WORDS.noRecordSelfHosted
+            )}
           </p>
         )}
         {/* Always mounted, so a result is announced; once verified the badge says it on screen. */}
@@ -983,7 +1163,15 @@ function PointDns({
           onClick={onDone}
           disabled={busy}
         >
-          {verified ? 'Done' : 'Verify later'}
+          {verified
+            ? intl.formatMessage({
+                id: 'admin.settings.domains.sectionDomainDialog.done',
+                defaultMessage: 'Done',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.domains.sectionDomainDialog.verifyLater',
+                defaultMessage: 'Verify later',
+              })}
         </Button>
         {!verified && (
           <Button
@@ -993,7 +1181,15 @@ function PointDns({
             disabled={busy}
             aria-busy={busy || undefined}
           >
-            {busy ? 'Verifying…' : 'Verify'}
+            {busy
+              ? intl.formatMessage({
+                  id: 'admin.settings.domains.sectionDomainDialog.verifying',
+                  defaultMessage: 'Verifying…',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.domains.sectionDomainDialog.verify',
+                  defaultMessage: 'Verify',
+                })}
           </Button>
         )}
       </DialogFooter>

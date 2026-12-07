@@ -13,7 +13,13 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { toast } from 'sonner'
-import { ArrowPathIcon, PlusIcon, SparklesIcon, TrashIcon } from '@heroicons/react/24/solid'
+import {
+  ArrowPathIcon,
+  ArrowRightIcon,
+  PlusIcon,
+  SparklesIcon,
+  TrashIcon,
+} from '@heroicons/react/24/solid'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -35,6 +41,7 @@ import {
   type GitHubPersonSuggestion,
 } from '@/integrations/github/server/functions'
 import type { IntegrationUserMappingSummary } from '@/lib/server/functions/integration-user-mappings'
+import { errorText } from '@/lib/client/error-text'
 
 const INTEGRATION_TYPE = 'github'
 
@@ -102,12 +109,13 @@ export function GitHubPeople({ disabled }: { disabled?: boolean }) {
 
   const saveFailed = (error: unknown) =>
     toast.error(
-      error instanceof Error && error.message
-        ? error.message
-        : intl.formatMessage({
-            id: 'admin.githubPeople.saveFailed',
-            defaultMessage: 'Could not save the match',
-          })
+      errorText(
+        error,
+        intl.formatMessage({
+          id: 'admin.githubPeople.saveFailed',
+          defaultMessage: 'Could not save the match',
+        })
+      )
     )
 
   const match = (
@@ -231,10 +239,17 @@ export function GitHubPeople({ disabled }: { disabled?: boolean }) {
                     name={suggestion.account.login}
                     className="size-6"
                   />
-                  <span className="min-w-0 truncate">
-                    <span className="font-mono text-xs">@{suggestion.account.login}</span>
-                    {' → '}
-                    {suggestion.teammateName || suggestion.teammateEmail}
+                  <span className="flex min-w-0 items-center gap-1">
+                    <span dir="ltr" className="font-mono text-xs">
+                      @{suggestion.account.login}
+                    </span>
+                    <ArrowRightIcon
+                      className="size-3 shrink-0 text-muted-foreground rtl:-scale-x-100"
+                      aria-hidden
+                    />
+                    <span dir="auto" className="truncate">
+                      {suggestion.teammateName || suggestion.teammateEmail}
+                    </span>
                   </span>
                   <span className="shrink-0 text-xs text-muted-foreground">
                     {reasonLabel(suggestion.reason)}
@@ -242,7 +257,7 @@ export function GitHubPeople({ disabled }: { disabled?: boolean }) {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="ml-auto h-7 text-xs"
+                    className="ms-auto h-7 text-xs"
                     disabled={pending}
                     onClick={() => accept(suggestion)}
                     aria-label={intl.formatMessage(
@@ -269,10 +284,10 @@ export function GitHubPeople({ disabled }: { disabled?: boolean }) {
         <table className="w-full border-t border-border text-sm">
           <thead>
             <tr className="border-b border-border/50 text-xs text-muted-foreground">
-              <th className="px-4 py-2 text-left font-medium">
+              <th className="px-4 py-2 text-start font-medium">
                 <FormattedMessage id="admin.githubPeople.account" defaultMessage="GitHub account" />
               </th>
-              <th className="px-4 py-2 text-left font-medium">
+              <th className="px-4 py-2 text-start font-medium">
                 <FormattedMessage id="admin.githubPeople.teammate" defaultMessage="Teammate" />
               </th>
               <th className="w-10 px-4 py-2" />
@@ -288,7 +303,9 @@ export function GitHubPeople({ disabled }: { disabled?: boolean }) {
                       name={mapping.externalLogin}
                       className="size-6"
                     />
-                    <span className="truncate font-mono text-xs">@{mapping.externalLogin}</span>
+                    <span dir="ltr" className="truncate font-mono text-xs">
+                      @{mapping.externalLogin}
+                    </span>
                     {mapping.externalDisplayName && (
                       <span className="truncate text-xs text-muted-foreground">
                         {mapping.externalDisplayName}
