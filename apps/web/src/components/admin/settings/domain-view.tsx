@@ -6,6 +6,7 @@
  * The domain itself is removed only once no use holds it. A viewer sees only
  * the uses whose permission they hold.
  */
+import { FormattedMessage, defineMessages, useIntl, type IntlShape } from 'react-intl'
 import { lazy, Suspense, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -16,7 +17,7 @@ import {
   type UseLink,
 } from '@/lib/shared/domains-permissions'
 import { DOMAIN_USE_ORDER } from '@/lib/shared/domain-uses'
-import { verifiedThroughLabel } from '@/lib/shared/domain-proof'
+import { DOMAIN_WORDS, verifiedThroughText } from '@/components/admin/settings/domain-words'
 import { DomainSetupPanel } from '@/components/admin/channels/domain-setup-panel'
 import { errorText } from '@/lib/client/error-text'
 import { domainPhase } from '@/components/admin/channels/sending-domain-view'
@@ -55,7 +56,7 @@ import { mutateCloudCustomDomainFn } from '@/lib/server/functions/cloud-identity
 import type { SectionDomainsView } from '@/lib/server/functions/section-domains'
 import type { PortalSection } from '@/lib/shared/custom-domains'
 import {
-  USE_COPY,
+  domainUseCopy,
   customDomainLine,
   type DomainRow,
   type DomainUseStatus,
@@ -68,10 +69,21 @@ const SectionDomainDialog = lazy(() =>
 )
 
 /** The name of the page a use is set up on, as its link reads. */
-function pageName(use: DomainUse): string {
-  if (use === 'email') return 'Email settings'
-  if (use === 'signIn') return 'Sign-in settings'
-  return 'Custom domains'
+function pageName(intl: IntlShape, use: DomainUse): string {
+  if (use === 'email')
+    return intl.formatMessage({
+      id: 'admin.settings.domains.domainView.emailSettings',
+      defaultMessage: 'Email settings',
+    })
+  if (use === 'signIn')
+    return intl.formatMessage({
+      id: 'admin.settings.domains.domainView.signInSettings',
+      defaultMessage: 'Sign-in settings',
+    })
+  return intl.formatMessage({
+    id: 'admin.settings.domains.domainView.customDomains',
+    defaultMessage: 'Custom domains',
+  })
 }
 
 function LinkButton({ link, children }: { link: UseLink; children: string }) {
@@ -127,11 +139,20 @@ function useDomainAction(onChanged: () => void) {
   return { busy, error, setError, run }
 }
 
-const CHECK_FAILED: Record<Extract<DomainOwnershipResult, { ok: false }>['reason'], string> = {
-  'no-record': "We couldn't find the record yet.",
-  mismatch: 'The record has a different value. Replace it with the value above.',
-  'lookup-failed': "Couldn't look up the record. Try again in a moment.",
-}
+const CHECK_FAILED = defineMessages({
+  'no-record': {
+    id: 'admin.settings.domains.domainView.noRecord',
+    defaultMessage: "We couldn't find the record yet.",
+  },
+  mismatch: {
+    id: 'admin.settings.domains.domainView.mismatch',
+    defaultMessage: 'The record has a different value. Replace it with the value above.',
+  },
+  'lookup-failed': {
+    id: 'admin.settings.domains.domainView.lookupFailed',
+    defaultMessage: "Couldn't look up the record. Try again in a moment.",
+  },
+}) satisfies Record<Extract<DomainOwnershipResult, { ok: false }>['reason'], unknown>
 
 /** Whether the workspace controls the domain, and the one record that proves it. */
 function OwnershipCard({
@@ -145,44 +166,66 @@ function OwnershipCard({
   onChanged: () => void
   onRemoved: () => void
 }) {
+  const intl = useIntl()
   const { busy, error, setError, run } = useDomainAction(onChanged)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const verified = domain.status === 'verified' || domain.provenBy !== null
 
   const check = () =>
-    run(async () => {
-      const result = await checkDomainOwnershipFn({ data: { name: domain.name } })
-      if (result.ok) return
-      setError(CHECK_FAILED[result.reason])
-      return false
-    }, "Couldn't check the record.")
+    run(
+      async () => {
+        const result = await checkDomainOwnershipFn({ data: { name: domain.name } })
+        if (result.ok) return
+        setError(intl.formatMessage(CHECK_FAILED[result.reason]))
+        return false
+      },
+      intl.formatMessage({
+        id: 'admin.settings.domains.domainView.checkFailed',
+        defaultMessage: "Couldn't check the record.",
+      })
+    )
 
   const addRecord = () =>
-    run(() => addDomainFn({ data: { name: domain.name } }), "Couldn't add the record.")
+    run(
+      () => addDomainFn({ data: { name: domain.name } }),
+      intl.formatMessage({
+        id: 'admin.settings.domains.domainView.addRecordFailed',
+        defaultMessage: "Couldn't add the record.",
+      })
+    )
 
   const remove = () =>
-    run(async () => {
-      await removeDomainFn({ data: { name: domain.name } })
-      onRemoved()
-      return false
-    }, "Couldn't remove the domain.")
+    run(
+      async () => {
+        await removeDomainFn({ data: { name: domain.name } })
+        onRemoved()
+        return false
+      },
+      intl.formatMessage({
+        id: 'admin.settings.domains.domainView.removeFailed',
+        defaultMessage: "Couldn't remove the domain.",
+      })
+    )
 
   return (
     <SettingsCard
-      title="Domain verification"
+      title={intl.formatMessage({
+        id: 'admin.settings.domains.domainView.domainVerification',
+        defaultMessage: 'Domain verification',
+      })}
       action={verified ? null : <StateBadge state="pending" />}
       flush
     >
       <div className="space-y-3 px-4 py-3 sm:px-6">
         {domain.provenBy ? (
           <p className="text-[13px] text-muted-foreground">
-            {verifiedThroughLabel(domain.provenBy)}
+            {verifiedThroughText(domain.provenBy, intl)}
           </p>
         ) : domain.record ? (
           <DnsRecordTable
             records={[
               {
-                label: 'Verification',
+                label: intl.formatMessage(DOMAIN_WORDS.verification),
                 type: 'TXT',
                 name: domain.record.host,
                 value: domain.record.value,
@@ -191,18 +234,29 @@ function OwnershipCard({
             ]}
           />
         ) : (
-          <p className="text-[13px] text-muted-foreground">Not verified yet.</p>
+          <p className="text-[13px] text-muted-foreground">
+            <FormattedMessage
+              id="admin.settings.domains.domainView.notVerifiedYet"
+              defaultMessage="Not verified yet."
+            />
+          </p>
         )}
         {canManage && (!verified || (domain.added && !domain.inUse)) && (
           <div className="flex flex-wrap items-center justify-end gap-2">
             {!verified &&
               (domain.record ? (
                 <Button size="sm" variant="outline" disabled={busy} onClick={check}>
-                  Check now
+                  <FormattedMessage
+                    id="admin.settings.domains.domainView.checkNow"
+                    defaultMessage="Check now"
+                  />
                 </Button>
               ) : (
                 <Button size="sm" variant="outline" disabled={busy} onClick={addRecord}>
-                  Verify domain
+                  <FormattedMessage
+                    id="admin.settings.domains.domainView.verifyDomain"
+                    defaultMessage="Verify domain"
+                  />
                 </Button>
               ))}
             {domain.added && !domain.inUse && (
@@ -212,7 +266,10 @@ function OwnershipCard({
                 disabled={busy}
                 onClick={() => setConfirmRemove(true)}
               >
-                Remove domain
+                <FormattedMessage
+                  id="admin.settings.domains.domainView.removeDomain"
+                  defaultMessage="Remove domain"
+                />
               </Button>
             )}
           </div>
@@ -222,9 +279,18 @@ function OwnershipCard({
       <ConfirmDialog
         open={confirmRemove}
         onOpenChange={setConfirmRemove}
-        title={`Remove ${domain.name}?`}
-        description="Its verification record can be deleted afterwards."
-        confirmLabel="Remove domain"
+        title={intl.formatMessage(
+          { id: 'admin.settings.domains.domainView.removeTitle', defaultMessage: 'Remove {name}?' },
+          { name: domain.name }
+        )}
+        description={intl.formatMessage({
+          id: 'admin.settings.domains.domainView.itsVerificationRecordCan',
+          defaultMessage: 'Its verification record can be deleted afterwards.',
+        })}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.settings.domains.domainView.removeDomain2',
+          defaultMessage: 'Remove domain',
+        })}
         variant="destructive"
         isPending={busy}
         onConfirm={() => {
@@ -277,6 +343,7 @@ function UsesCard({
   sending: ReturnType<typeof useSendingDomain>
   onChanged: () => void
 }) {
+  const intl = useIntl()
   const [domainTarget, setDomainTarget] = useState<DomainRemoval | null>(null)
   const [other, setOther] = useState<SignInRemoval | null>(null)
   const [addressDialog, setAddressDialog] = useState<SendingAddressDialogTarget | null>(null)
@@ -288,14 +355,23 @@ function UsesCard({
   const navigate = useNavigate()
 
   const removeSignIn = (target: SignInRemoval) =>
-    run(() => removeVerifiedDomainFn({ data: { id: target.id } }), "Couldn't remove it.")
+    run(
+      () => removeVerifiedDomainFn({ data: { id: target.id } }),
+      intl.formatMessage({
+        id: 'admin.settings.domains.domainView.removeItFailed',
+        defaultMessage: "Couldn't remove it.",
+      })
+    )
 
   /** The hostname typed in Add custom domain on Cloud: a custom domain for the portal. */
   const addWebAddress = (hostname: string) => {
     setWebDialog(null)
     void run(
       () => mutateCloudCustomDomainFn({ data: { action: 'add', hostname } }),
-      "Couldn't add the custom domain."
+      intl.formatMessage({
+        id: 'admin.settings.domains.domainView.addCustomDomainFailed',
+        defaultMessage: "Couldn't add the custom domain.",
+      })
     )
   }
 
@@ -306,28 +382,34 @@ function UsesCard({
     email: () => setAddressDialog({ kind: 'add', domain: name }),
     customDomain: () => addCustomDomain('feedback'),
     signIn: () =>
-      void run(async () => {
-        const providers = await queryClient.fetchQuery(settingsQueries.identityProviders())
-        const only = providers.length === 1 ? providers[0] : undefined
-        if (only) return addProviderDomainFn({ data: { providerId: only.id, name } })
-        // With no identity provider or a choice of them, Sign-in settings picks one.
-        const link = links.signIn!
-        await navigate({ to: link.to, search: link.search, hash: link.hash })
-        return false
-      }, "Couldn't add the domain to sign-in."),
+      void run(
+        async () => {
+          const providers = await queryClient.fetchQuery(settingsQueries.identityProviders())
+          const only = providers.length === 1 ? providers[0] : undefined
+          if (only) return addProviderDomainFn({ data: { providerId: only.id, name } })
+          // With no identity provider or a choice of them, Sign-in settings picks one.
+          const link = links.signIn!
+          await navigate({ to: link.to, search: link.search, hash: link.hash })
+          return false
+        },
+        intl.formatMessage({
+          id: 'admin.settings.domains.domainView.addSignInFailed',
+          defaultMessage: "Couldn't add the domain to sign-in.",
+        })
+      ),
   }
 
   /** Set up for a use that is not on, when the viewer may set it up. */
   const setUpControl = (use: DomainUse) =>
     links[use] ? (
       <Button variant="outline" size="sm" disabled={busy} onClick={setUp[use]}>
-        Set up
+        <FormattedMessage id="admin.settings.domains.domainView.setUp" defaultMessage="Set up" />
       </Button>
     ) : undefined
 
   const removeButton = (onClick: () => void) => (
     <Button variant="outline" size="sm" disabled={busy} onClick={onClick}>
-      Remove
+      <FormattedMessage id="admin.settings.domains.domainView.remove" defaultMessage="Remove" />
     </Button>
   )
 
@@ -348,12 +430,15 @@ function UsesCard({
 
   const meta = (status: DomainUseStatus) => {
     if (status.use === 'email' && data && domain && addresses.length === 0) {
-      return 'No address uses this domain'
+      return intl.formatMessage({
+        id: 'admin.settings.domains.domainView.noAddress',
+        defaultMessage: 'No address uses this domain',
+      })
     }
     if (status.addresses?.length) {
       return status.addresses.map((a) => (
         <span key={a.hostname} className="block">
-          {customDomainLine(a, '')}
+          {customDomainLine(a, '', intl)}
         </span>
       ))
     }
@@ -361,7 +446,13 @@ function UsesCard({
   }
 
   return (
-    <SettingsCard title="Used for" flush>
+    <SettingsCard
+      title={intl.formatMessage({
+        id: 'admin.settings.domains.domainView.usedFor',
+        defaultMessage: 'Used for',
+      })}
+      flush
+    >
       <SettingsList>
         {DOMAIN_USE_ORDER.filter((use) => visibleUses.includes(use)).map((use) => {
           const link = links[use]
@@ -370,8 +461,8 @@ function UsesCard({
             return (
               <SettingsListRow
                 key={use}
-                title={USE_COPY[use].title}
-                meta={USE_COPY[use].description}
+                title={domainUseCopy(intl)[use].title}
+                meta={domainUseCopy(intl)[use].description}
                 wrapMeta
                 trailing={setUpControl(use)}
               />
@@ -380,7 +471,7 @@ function UsesCard({
           return (
             <SettingsListRow
               key={use}
-              title={USE_COPY[use].title}
+              title={domainUseCopy(intl)[use].title}
               meta={meta(status)}
               wrapMeta
               stackTrailing
@@ -394,10 +485,15 @@ function UsesCard({
                       disabled={busy}
                       onClick={() => addCustomDomain('')}
                     >
-                      Add custom domain
+                      <FormattedMessage
+                        id="admin.settings.domains.domainView.addCustomDomain"
+                        defaultMessage="Add custom domain"
+                      />
                     </Button>
                   )}
-                  {use !== 'email' && link && <LinkButton link={link}>{pageName(use)}</LinkButton>}
+                  {use !== 'email' && link && (
+                    <LinkButton link={link}>{pageName(intl, use)}</LinkButton>
+                  )}
                   {removal(status)}
                 </>
               }
@@ -430,9 +526,21 @@ function UsesCard({
       <ConfirmDialog
         open={other !== null}
         onOpenChange={(open) => !open && setOther(null)}
-        title={`Stop using ${name} for sign-in?`}
-        description="People at this domain no longer sign in with SSO."
-        confirmLabel="Remove"
+        title={intl.formatMessage(
+          {
+            id: 'admin.settings.domains.domainView.stopSignInTitle',
+            defaultMessage: 'Stop using {name} for sign-in?',
+          },
+          { name }
+        )}
+        description={intl.formatMessage({
+          id: 'admin.settings.domains.domainView.peopleAtThisDomain',
+          defaultMessage: 'People at this domain no longer sign in with SSO.',
+        })}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.settings.domains.domainView.remove2',
+          defaultMessage: 'Remove',
+        })}
         variant="destructive"
         isPending={busy}
         onConfirm={() => {
@@ -476,11 +584,18 @@ function EmailRecordsCard({
   domain: SendingDomainDTO
   onChanged: () => void
 }) {
+  const intl = useIntl()
   const restart = useRestartSendingDomainChecks()
   const [error, setError] = useState<string | null>(null)
   const phase = domainPhase(domain)
   return (
-    <SettingsCard title="Email records" flush>
+    <SettingsCard
+      title={intl.formatMessage({
+        id: 'admin.settings.domains.domainView.emailRecords',
+        defaultMessage: 'Email records',
+      })}
+      flush
+    >
       <DomainSetupPanel
         hideName
         domain={domain}
@@ -490,7 +605,16 @@ function EmailRecordsCard({
           setError(null)
           restart.mutate(domain.id, {
             onSuccess: onChanged,
-            onError: (e) => setError(errorText(e, "Couldn't check the records.")),
+            onError: (e) =>
+              setError(
+                errorText(
+                  e,
+                  intl.formatMessage({
+                    id: 'admin.settings.domains.domainView.checkRecordsFailed',
+                    defaultMessage: "Couldn't check the records.",
+                  })
+                )
+              ),
           })
         }}
       />
@@ -507,12 +631,19 @@ function SendingAddressesCard({
   sending: ReturnType<typeof useSendingDomain>
   onChanged: () => void
 }) {
+  const intl = useIntl()
   const [target, setTarget] = useState<AddressRemoval | null>(null)
   const [error, setError] = useState<string | null>(null)
   const { data, domain, addresses } = sending
   if (!data || !domain || addresses.length === 0) return null
   return (
-    <SettingsCard title="Sending addresses" flush>
+    <SettingsCard
+      title={intl.formatMessage({
+        id: 'admin.settings.domains.domainView.sendingAddresses',
+        defaultMessage: 'Sending addresses',
+      })}
+      flush
+    >
       <SettingsList>
         {addresses.map((a) => (
           <SettingsListRow
@@ -529,6 +660,7 @@ function SendingAddressesCard({
                     // Removing the last address on a domain removes the domain too.
                     alsoDomain: addresses.length === 1 ? domain.domain : null,
                     note: removalNote(
+                      intl,
                       a.id,
                       sending.view.senders,
                       sending.view.platformFrom,
@@ -537,7 +669,10 @@ function SendingAddressesCard({
                   })
                 }
               >
-                Remove
+                <FormattedMessage
+                  id="admin.settings.domains.domainView.remove3"
+                  defaultMessage="Remove"
+                />
               </Button>
             }
           />

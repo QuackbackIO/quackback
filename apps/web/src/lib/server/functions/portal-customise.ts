@@ -59,8 +59,9 @@ function importRefusal(err: unknown): ImportBrandResult | null {
   if (!(err instanceof DomainException) || !REFUSALS.has(err.code)) return null
   const code = err.code as ImportBrandRefusalCode
   if (err instanceof RateLimitError) {
-    const message = err.retryAfter <= 60 ? 'Try again in a minute.' : 'Try again tomorrow.'
-    return { ok: false, code, message }
+    const retryIn = err.retryAfter <= 60 ? 'minute' : 'day'
+    const message = retryIn === 'minute' ? 'Try again in a minute.' : 'Try again tomorrow.'
+    return { ok: false, code, message, retryIn }
   }
   // What the site showed in its own page's place, for the editor to say in its own words.
   const shown = err as { reason?: unknown; host?: unknown; candidates?: unknown }

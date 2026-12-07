@@ -1,3 +1,4 @@
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { useState } from 'react'
 import { PlusIcon, XMarkIcon } from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
@@ -58,6 +59,7 @@ export function FilterChip({
   internal = false,
   tooltip,
 }: FilterChipProps) {
+  const intl = useOptionalIntl()
   const [open, setOpen] = useState(false)
   const hasOptions = options && options.length > 0 && onChange
 
@@ -88,9 +90,10 @@ export function FilterChip({
       >
         {label}
       </span>
+      {/* The value is a name someone wrote: it reads in its own direction. */}
       <span
         className={cn(
-          'font-medium',
+          'written font-medium',
           internal ? 'text-amber-800 dark:text-amber-400' : 'text-foreground'
         )}
       >
@@ -158,7 +161,7 @@ export function FilterChip({
                       style={{ backgroundColor: option.color }}
                     />
                   )}
-                  {option.label}
+                  <span className="written">{option.label}</span>
                 </button>
               ))}
             </div>
@@ -172,12 +175,15 @@ export function FilterChip({
           type="button"
           onClick={onRemove}
           className={cn(
-            'ml-0.5 p-0.5 rounded-full',
+            'ms-0.5 p-0.5 rounded-full',
             'hover:bg-foreground/10',
             'text-muted-foreground hover:text-foreground',
             'transition-colors'
           )}
-          aria-label={`Remove ${label} ${value} filter`}
+          aria-label={intl.formatMessage(
+            { id: 'ui.filterChip.remove', defaultMessage: 'Remove {label} {value} filter' },
+            { label, value }
+          )}
         >
           <XMarkIcon className="h-2.5 w-2.5" />
         </button>
@@ -206,6 +212,7 @@ export function FilterAddButton({
   children,
   ...props
 }: React.ComponentProps<typeof Button>) {
+  const intl = useOptionalIntl()
   return (
     <Button
       type="button"
@@ -215,7 +222,8 @@ export function FilterAddButton({
       {...props}
     >
       <PlusIcon className="size-3.5" aria-hidden />
-      {children ?? 'Filter'}
+      {children ??
+        intl.formatMessage({ id: 'admin.shell.filterAdd.filter', defaultMessage: 'Filter' })}
     </Button>
   )
 }

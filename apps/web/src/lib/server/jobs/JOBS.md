@@ -445,7 +445,7 @@ went stale the moment a queue moved.
 | `status-maintenance-window-sweep` | `* * * * *`    | 1           | 1        | 60s   |
 | `status-monitor-retention`        | `25 * * * *`   | 1           | 3        | 60s   |
 | `status-heartbeat-sweep`          | `* * * * *`    | 1           | 3        | 60s   |
-| `monitor-registry-sync`           | —              | 1           | 5        | 60s   |
+| `monitor-registry-sync`           | —              | 1           | 9        | 60s   |
 | `status-linked-replies`           | —              | 1           | 3        | 300s  |
 | `workflow-sweep`                  | `*/5 * * * *`  | 1           | 3        | 60s   |
 | `workflow-retention`              | `0 4 * * *`    | 1           | 3        | 60s   |
@@ -470,6 +470,7 @@ went stale the moment a queue moved.
 | `event-reactions`                 | —              | 1           | 3        | 60s   |
 | `event-summaries`                 | —              | 2           | 3        | 60s   |
 | `segment-evaluation`              | dynamic        | 2           | 3        | 60s   |
+| `segment-person-evaluation`       | —              | 2           | 60       | 60s   |
 | `file-preview`                    | —              | 2           | 2        | 120s  |
 | `file-retention`                  | `40 4 * * *`   | 1           | 3        | 60s   |
 | `staged-upload-sweep`             | `50 4 * * *`   | 1           | 3        | 60s   |

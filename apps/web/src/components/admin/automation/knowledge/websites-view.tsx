@@ -108,6 +108,52 @@ function failureLabel(intl: IntlShape, reason: WebsiteFailureReason): string {
   }
 }
 
+/** An add refused because another website already holds the page. */
+type AlreadyAdded = Extract<
+  Awaited<ReturnType<typeof addWebSourceFn>>,
+  { ok: false; reason: 'already_added' }
+>
+
+/** A page address as the list names it: host and path, no trailing slash. */
+function pageLabel(url: string): string {
+  try {
+    const parsed = new URL(url)
+    return `${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`
+  } catch {
+    return url
+  }
+}
+
+/** Where a page that is already added lives, and where to change who uses it. */
+function alreadyAddedLabel(intl: IntlShape, { url, website }: AlreadyAdded): string {
+  const page = pageLabel(url)
+  if (website?.mode === 'site') {
+    return intl.formatMessage(
+      {
+        id: 'automation.knowledge.websites.alreadyInSite',
+        defaultMessage: '{page} is already part of {site}. Change who uses it there.',
+      },
+      { page, site: website.label }
+    )
+  }
+  if (website) {
+    return intl.formatMessage(
+      {
+        id: 'automation.knowledge.websites.alreadyAddedPage',
+        defaultMessage: '{page} is already added. Change who uses it in the list.',
+      },
+      { page }
+    )
+  }
+  return intl.formatMessage(
+    {
+      id: 'automation.knowledge.websites.alreadyAdded',
+      defaultMessage: '{page} is already added.',
+    },
+    { page }
+  )
+}
+
 /**
  * A website's page count and last sync. A website whose last crawl stopped
  * at its cap says so, so a missing page is not a mystery.
@@ -530,6 +576,8 @@ function AddWebsiteDialog({
   const [error, setError] = useState<'address' | 'failed' | null>(null)
   /** Why the address could not be read, when the server could say. */
   const [failure, setFailure] = useState<WebsiteFailureReason | null>(null)
+  /** The page another website already holds, when the add was refused for that. */
+  const [holder, setHolder] = useState<AlreadyAdded | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -540,6 +588,7 @@ function AddWebsiteDialog({
     setAvailability({ agent: newAvailability.agent, copilot: newAvailability.copilot })
     setError(null)
     setFailure(null)
+    setHolder(null)
   }, [open, newAvailability.agent, newAvailability.copilot])
 
   const locked = lockedSides(held, null, availability)
@@ -553,6 +602,7 @@ function AddWebsiteDialog({
     setSaving(true)
     setError(null)
     setFailure(null)
+    setHolder(null)
     try {
       const crawl = scope === 'site'
       const includePaths = crawl ? pathPrefixesToGlobs(only) : []
@@ -568,7 +618,8 @@ function AddWebsiteDialog({
       })
       if (!result.ok) {
         setError('failed')
-        setFailure(result.reason)
+        if (result.reason === 'already_added') setHolder(result)
+        else setFailure(result.reason)
         return
       }
       await onAdded()
@@ -722,12 +773,14 @@ function AddWebsiteDialog({
           </p>
           {error === 'failed' && (
             <p role="alert" className="text-sm text-destructive">
-              {failure && failure !== 'error'
-                ? failureLabel(intl, failure)
-                : intl.formatMessage({
-                    id: 'automation.knowledge.websites.addError',
-                    defaultMessage: "Couldn't read this address.",
-                  })}
+              {holder
+                ? alreadyAddedLabel(intl, holder)
+                : failure && failure !== 'error'
+                  ? failureLabel(intl, failure)
+                  : intl.formatMessage({
+                      id: 'automation.knowledge.websites.addError',
+                      defaultMessage: "Couldn't read this address.",
+                    })}
             </p>
           )}
           <DialogFooter>

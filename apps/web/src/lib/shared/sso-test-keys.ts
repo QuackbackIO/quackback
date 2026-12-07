@@ -54,3 +54,61 @@ export function isSsoTestCallbackPath(pathname: string): boolean {
  * saved, so both sides name it here.
  */
 export const SSO_TEST_NONCE_NOT_RETURNED_LABEL = 'Provider does not return the nonce'
+
+/**
+ * What a Test sign-in step reports, as a code the admin words in the
+ * teammate's language. The server keeps its English `label` beside it for the
+ * popup page and for results stored before codes existed.
+ */
+export type SsoTestStepCode =
+  | 'stateValidated'
+  | 'discoveryFetched'
+  | 'configuredEndpoints'
+  | 'tokenExchanged'
+  | 'idTokenDecoded'
+  | 'signatureVerified'
+  | 'nonceNotUsed'
+  | 'nonceNotReturned'
+  | 'nonceNotSaved'
+  | 'nonceMatched'
+  | 'userinfoFailed'
+  | 'userinfoReachable'
+  | 'userinfoUnreachable'
+  | 'idResolved'
+  | 'emailResolved'
+  | 'nameResolved'
+  | 'avatarResolved'
+  | 'noAvatar'
+  | 'subjectMismatchWarning'
+  | 'placeholderEmail'
+
+/**
+ * Why a Test sign-in stopped, as a code the admin words. `authorize` and
+ * `token` carry the provider's OAuth error code in their values, and the
+ * admin words the codes it knows.
+ */
+export type SsoTestHintCode =
+  | 'authorize'
+  | 'missingStateOrCode'
+  | 'stateMismatch'
+  | 'discoveryUnsafe'
+  | 'discoveryUnreachable'
+  | 'discoveryStatus'
+  | 'discoveryNotJson'
+  | 'noTokenEndpoint'
+  | 'tokenUnsafe'
+  | 'tokenUnreachable'
+  | 'token'
+  | 'tokenNotJson'
+  | 'idTokenMalformed'
+  | 'noJwks'
+  | 'jwksStatus'
+  | 'jwksUnsafe'
+  | 'signatureFailed'
+  | 'nonceMismatch'
+  | 'subjectMismatch'
+  | 'noAccountId'
+  | 'missingEmail'
+
+/** Values a step or a hint names: a URL, a status, a provider's own words. */
+export type SsoTestValues = Record<string, string | number>

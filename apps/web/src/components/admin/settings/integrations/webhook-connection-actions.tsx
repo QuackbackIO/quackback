@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { ArrowPathIcon, CheckCircleIcon, ExclamationCircleIcon } from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
@@ -36,6 +37,7 @@ export function WebhookConnectionActions({
   urlPlaceholder,
   helpText,
 }: WebhookConnectionActionsProps) {
+  const intl = useIntl()
   const deleteMutation = useDeleteIntegration()
   const [url, setUrl] = useState(webhookUrl || '')
   const [saving, setSaving] = useState(false)
@@ -55,7 +57,15 @@ export function WebhookConnectionActions({
       const timer = setTimeout(() => setShowSuccess(false), 3000)
       return () => clearTimeout(timer)
     } catch (err) {
-      setError(errorText(err, 'Failed to save webhook URL'))
+      setError(
+        errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.settings.integrations.webhookConnectionActions.saveFailed',
+            defaultMessage: 'Failed to save webhook URL',
+          })
+        )
+      )
     } finally {
       setSaving(false)
     }
@@ -79,19 +89,34 @@ export function WebhookConnectionActions({
         >
           {disconnecting ? (
             <>
-              <ArrowPathIcon className="mr-2 h-4 w-4 animate-spin" />
-              Disconnecting…
+              <ArrowPathIcon className="me-2 h-4 w-4 animate-spin" />
+              <FormattedMessage
+                id="admin.settings.integrations.webhookConnectionActions.disconnecting"
+                defaultMessage="Disconnecting…"
+              />
             </>
           ) : (
-            'Disconnect'
+            intl.formatMessage({
+              id: 'admin.settings.integrations.oauthConnectionActions.disconnect',
+              defaultMessage: 'Disconnect',
+            })
           )}
         </Button>
         <ConfirmDialog
           open={disconnectDialogOpen}
           onOpenChange={setDisconnectDialogOpen}
-          title={`Disconnect ${displayName}?`}
+          title={intl.formatMessage(
+            {
+              id: 'admin.settings.integrations.oauthConnectionActions.disconnectTitle',
+              defaultMessage: 'Disconnect {name}?',
+            },
+            { name: displayName }
+          )}
           description={disconnectDescription}
-          confirmLabel="Disconnect"
+          confirmLabel={intl.formatMessage({
+            id: 'admin.settings.integrations.webhookConnectionActions.disconnect',
+            defaultMessage: 'Disconnect',
+          })}
           isPending={disconnecting}
           onConfirm={handleDisconnect}
         />
@@ -104,7 +129,12 @@ export function WebhookConnectionActions({
       {showSuccess && (
         <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-sm text-success">
           <CheckCircleIcon className="h-4 w-4" />
-          <span>Webhook saved and verified.</span>
+          <span>
+            <FormattedMessage
+              id="admin.settings.integrations.webhookConnectionActions.webhookSavedAndVerified"
+              defaultMessage="Webhook saved and verified."
+            />
+          </span>
         </div>
       )}
 
@@ -132,11 +162,17 @@ export function WebhookConnectionActions({
           <Button onClick={handleSave} disabled={saving || !url.trim()}>
             {saving ? (
               <>
-                <ArrowPathIcon className="mr-2 h-4 w-4 animate-spin" />
-                Saving…
+                <ArrowPathIcon className="me-2 h-4 w-4 animate-spin" />
+                <FormattedMessage
+                  id="admin.settings.integrations.webhookConnectionActions.saving"
+                  defaultMessage="Saving…"
+                />
               </>
             ) : (
-              'Save'
+              intl.formatMessage({
+                id: 'admin.settings.integrations.webhookConnectionActions.save',
+                defaultMessage: 'Save',
+              })
             )}
           </Button>
         </div>

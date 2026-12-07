@@ -3,6 +3,7 @@
  * guessed from its name, the family from the first file, and what is wrong
  * with the set. Plain functions; the dialog holds the state.
  */
+import type { IntlShape } from 'react-intl'
 import {
   FONT_FAMILY_NAME,
   FONT_FORMATS,
@@ -10,6 +11,7 @@ import {
   fontExtension,
   sizeLabel,
 } from '@/lib/shared/theme/font-uploads'
+import type { FontUploadResult } from '@/lib/server/functions/uploads'
 
 export type FontStyle = 'normal' | 'italic'
 
@@ -47,29 +49,89 @@ export function guessFamily(name: string): string {
   return base.replace(/([a-z])([A-Z])/g, '$1 $2').trim()
 }
 
-const STYLE_NAMES: Record<FontStyle, string> = { normal: 'upright', italic: 'italic' }
-
 const maxBytesOf = (name: string) => FONT_FORMATS[fontExtension(name) ?? 'woff2'].maxBytes
 
 /** What is wrong with the files and name before anything uploads, or null. */
 export function fontUploadProblem(
+  intl: IntlShape,
   family: string,
   files: ReadonlyArray<PendingFontFile<{ name: string; size: number }>>
 ): string | null {
-  if (files.length > FONT_UPLOADS.maxFiles) return 'Up to six files per font.'
+  if (files.length > FONT_UPLOADS.maxFiles)
+    return intl.formatMessage({
+      id: 'admin.settings.portal.fontUpload.tooMany',
+      defaultMessage: 'Up to six files per font.',
+    })
   const wrong = files.find(({ file }) => !fontExtension(file.name))
-  if (wrong) return `${wrong.file.name} isn't a WOFF2, WOFF, TTF or OTF file.`
+  if (wrong)
+    return intl.formatMessage(
+      {
+        id: 'admin.settings.portal.fontUpload.wrongType',
+        defaultMessage: "{file} isn't a WOFF2, WOFF, TTF or OTF file.",
+      },
+      { file: wrong.file.name }
+    )
   const large = files.find(({ file }) => file.size > maxBytesOf(file.name))
-  if (large) return `${large.file.name} is over ${sizeLabel(maxBytesOf(large.file.name))}.`
+  if (large)
+    return intl.formatMessage(
+      { id: 'admin.settings.portal.fontUpload.tooLarge', defaultMessage: '{file} is over {size}.' },
+      { file: large.file.name, size: sizeLabel(maxBytesOf(large.file.name)) }
+    )
   const seen = new Set<string>()
   for (const { weight, style } of files) {
-    const face = `${weight} ${STYLE_NAMES[style]}`
+    const face = `${weight} ${style}`
     if (seen.has(face))
-      return `Two files are set to ${face}. Give each file its own weight or style.`
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.portal.fontUpload.sameFace',
+          defaultMessage:
+            'Two files are set to {weight} {style, select, italic {italic} other {upright}}. Give each file its own weight or style.',
+        },
+        { weight, style }
+      )
     seen.add(face)
   }
   const name = family.trim()
   if (name && (name.length > 64 || !FONT_FAMILY_NAME.test(name)))
-    return 'Use letters, numbers, spaces, dots, dashes and underscores in the name.'
+    return intl.formatMessage({
+      id: 'admin.settings.portal.fontUpload.badName',
+      defaultMessage: 'Use letters, numbers, spaces, dots, dashes and underscores in the name.',
+    })
   return null
+}
+
+/** A refused upload's code, as the server sends it. */
+export type FontUploadRefusal = Extract<FontUploadResult, { ok: false }>['code']
+
+/** Why the server refused a font file, in the page's language. */
+export function fontUploadRefusal(intl: IntlShape, code: FontUploadRefusal, file: string): string {
+  switch (code) {
+    case 'NOT_A_FONT':
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.portal.fontUpload.wrongType',
+          defaultMessage: "{file} isn't a WOFF2, WOFF, TTF or OTF file.",
+        },
+        { file }
+      )
+    case 'TOO_LARGE':
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.portal.fontUpload.tooLarge',
+          defaultMessage: '{file} is over {size}.',
+        },
+        { file, size: sizeLabel(maxBytesOf(file)) }
+      )
+    case 'STORAGE_UNAVAILABLE':
+      return intl.formatMessage({
+        id: 'admin.settings.portal.fontUpload.noStorage',
+        defaultMessage: 'Uploading fonts needs file storage.',
+      })
+    default:
+      return intl.formatMessage({
+        id: 'admin.settings.portal.fontUpload.tooManyWaiting',
+        defaultMessage:
+          'Too many uploads are waiting to be published. Publish your changes or try again tomorrow.',
+      })
+  }
 }

@@ -36,6 +36,7 @@ import type {
 import type { EvaluationSchedule, SegmentRules, SegmentWeightConfig } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import { parseCron } from '@/lib/server/jobs/cron'
+import { segmentSyncLockKey } from './segment-sync-lock'
 
 const log = logger.child({ component: 'segments' })
 
@@ -272,6 +273,9 @@ export async function deleteSegment(segmentId: SegmentId): Promise<void> {
     .catch((err) => log.error({ err }, 'failed to remove segment evaluation schedule'))
 
   await db.transaction(async (tx) => {
+    // Shut out evaluations of this segment: one still open would write a
+    // membership after the delete below, or deadlock with it.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${segmentSyncLockKey(segmentId)})`)
     await tx.delete(userSegments).where(eq(userSegments.segmentId, segmentId))
     await tx.update(segments).set({ deletedAt: new Date() }).where(eq(segments.id, segmentId))
   })
@@ -286,13 +290,13 @@ export async function deleteSegment(segmentId: SegmentId): Promise<void> {
  * Assign users to a manual segment (bulk). Idempotent under the source-
  * priority guard: existing rows with a stickier source (manual=manual) stay
  * untouched, but a row currently held by sso/widget/dynamic is *promoted*
- * to manual so a later SSO-claim drop can't silently revoke the admin's
- * assignment.
+ * to manual so a later widget-claim drop or re-evaluation can't silently
+ * revoke the admin's assignment.
  *
  * Routes through `addMember` so audit, priority, and source provenance
- * stay consistent with the four ingestion paths. The previous
- * `onConflictDoNothing` insert left sso-sourced rows reachable by
- * `reconcileSsoMemberships` deletion — see segment-membership.service.ts.
+ * stay consistent with the ingestion paths. The previous
+ * `onConflictDoNothing` insert left a widget- or dynamic-sourced row
+ * reachable by its source's removal: see segment-membership.service.ts.
  */
 export async function assignUsersToSegment(
   segmentId: SegmentId,

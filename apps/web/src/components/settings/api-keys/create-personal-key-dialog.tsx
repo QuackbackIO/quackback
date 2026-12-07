@@ -163,6 +163,8 @@ export function CreatePersonalKeyDialog({
                 onChange={(e) => setName(e.target.value)}
                 disabled={busy}
                 autoFocus
+                dir="auto"
+                className="typed-field"
               />
             </div>
             <div className="space-y-2">

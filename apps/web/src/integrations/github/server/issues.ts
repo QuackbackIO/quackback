@@ -6,7 +6,7 @@ import { integrationFetch } from '@/lib/server/integrations/sync/transport'
  */
 import type { IssueTrackerCapability, ParsedIssueRef } from '@/lib/server/integrations/types'
 import { issueError } from '@/lib/server/integrations/message-utils'
-import { ValidationError } from '@/lib/shared/errors'
+import { ValidationError, withRefusalValues } from '@/lib/shared/errors'
 import { buildGitHubTicketIssue } from '@/integrations/github/server/ticket-issue'
 import { githubIssueComments } from '@/integrations/github/server/ticket-comment'
 
@@ -74,9 +74,13 @@ export const githubIssues: IssueTrackerCapability = {
     if (destinations?.length) {
       const match = destinations.find((d) => d.externalId.toLowerCase() === issueRepo.toLowerCase())
       if (!match) {
-        throw new ValidationError(
-          'REPO_MISMATCH',
-          `Issue must belong to a connected repository (${destinations.map((d) => d.externalId).join(', ')})`
+        const connected = destinations.map((d) => d.externalId).join(', ')
+        throw withRefusalValues(
+          new ValidationError(
+            'REPO_MISMATCH',
+            `Issue must belong to a connected repository (${connected})`
+          ),
+          { repository: connected }
         )
       }
       destinationId = match.id
@@ -86,9 +90,12 @@ export const githubIssues: IssueTrackerCapability = {
           ? config.channelId
           : null
       if (configuredRepo && configuredRepo.toLowerCase() !== issueRepo.toLowerCase()) {
-        throw new ValidationError(
-          'REPO_MISMATCH',
-          `Issue must belong to the connected repository (${configuredRepo})`
+        throw withRefusalValues(
+          new ValidationError(
+            'REPO_MISMATCH',
+            `Issue must belong to the connected repository (${configuredRepo})`
+          ),
+          { repository: configuredRepo }
         )
       }
     }

@@ -84,7 +84,8 @@ export async function openWidgetAs(
   }
   await page.goto('/widget')
   await expect(async () => {
-    await page.getByRole('button', { name: 'Messages', exact: true }).click()
+    // "Messages", or "1 unread Messages" once the unread count has loaded.
+    await page.getByRole('button', { name: /^(\d+ unread )?Messages$/ }).click()
     if (openText) {
       await page.getByText(openText).first().click({ timeout: 2_000 })
     }

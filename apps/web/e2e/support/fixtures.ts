@@ -15,6 +15,9 @@
  *                 sink channels (the stand-ins are shared by every worker)
  * - `customerEmail` a fresh customer address on a domain nobody receives
  * - `newTeammate` a teammate (own role, teams, session) only this test uses
+ * - (auto) every browser context a test opened is closed when it ends, so a
+ *   helper's context cannot outlive its test and hold live streams that count
+ *   against loopback's per-address cap
  */
 import { readFileSync } from 'node:fs'
 import { test as base, expect, type Page } from '@playwright/test'
@@ -37,6 +40,7 @@ interface SupportFixtures {
   marker: string
   customerEmail: string
   asPerson: (name: SupportPersonName) => Promise<Page>
+  closeStrayContexts: void
   /** A teammate only this test uses (teammates.ts); closes their pages after. */
   newTeammate: (opts: Omit<CreateTeammateOptions, 'marker'>) => Promise<TestTeammate>
 }
@@ -47,6 +51,12 @@ interface SupportWorkerFixtures {
 }
 
 export const test = base.extend<SupportFixtures, SupportWorkerFixtures>({
+  // Local only: E2E_RECORD_VIDEO=1 films the built-in page as well as asPerson's windows.
+  video: process.env.E2E_RECORD_VIDEO ? { mode: 'on', size: { width: 1600, height: 1000 } } : 'off',
+  launchOptions: [
+    process.env.E2E_RECORD_VIDEO ? { slowMo: Number(process.env.E2E_SLOW_MO ?? 1200) } : {},
+    { scope: 'worker', option: true },
+  ],
   people: [
     async ({}, use) => {
       await use(JSON.parse(readFileSync(SEEDED_PEOPLE_FILE, 'utf8')) as SeededPeople)
@@ -73,14 +83,36 @@ export const test = base.extend<SupportFixtures, SupportWorkerFixtures>({
     await use(`e2e-${slug}-${Date.now().toString(36)}-${testInfo.workerIndex}${testInfo.retry}`)
   },
 
+  // Contexts open before the test (a describe's beforeAll) are left alone.
+  closeStrayContexts: [
+    async ({ browser }, use) => {
+      const before = new Set(browser.contexts())
+      await use()
+      for (const context of browser.contexts()) {
+        if (!before.has(context)) await context.close().catch(() => {})
+      }
+    },
+    { auto: true },
+  ],
+
   customerEmail: async ({ marker }, use) => {
     await use(`${marker}@customers.example`)
   },
 
-  asPerson: async ({ browser }, use) => {
+  asPerson: async ({ browser }, use, testInfo) => {
     const contexts: Awaited<ReturnType<typeof browser.newContext>>[] = []
     await use(async (name) => {
-      const context = await browser.newContext({ storageState: personStatePath(name) })
+      const context = await browser.newContext({
+        storageState: personStatePath(name),
+        ...(process.env.E2E_RECORD_VIDEO
+          ? {
+              recordVideo: {
+                dir: testInfo.outputPath('video'),
+                size: { width: 1600, height: 1000 },
+              },
+            }
+          : {}),
+      })
       contexts.push(context)
       return context.newPage()
     })

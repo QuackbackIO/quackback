@@ -18,6 +18,7 @@ import {
   type DomainAccessLevels,
 } from '@/lib/shared/api-key-scopes'
 import { ApiKeyRevealDialog } from './api-key-reveal-dialog'
+import { adminScopeWords } from './admin-scope-words'
 import { ADMIN_KEY_MESSAGES, refusalText } from './key-messages'
 import { WorkspaceKeyRolePicker } from './workspace-key-role-picker'
 import { workspaceKeyRolesQuery } from './workspace-key-roles-query'
@@ -126,6 +127,7 @@ export function CreateWorkspaceKeyPage() {
                   onChange={setLevels}
                   disabled={busy}
                   flagHighImpact
+                  words={adminScopeWords(intl)}
                 />
               </div>
               <p className="text-xs text-muted-foreground">{intl.formatMessage(m.accessHint)}</p>

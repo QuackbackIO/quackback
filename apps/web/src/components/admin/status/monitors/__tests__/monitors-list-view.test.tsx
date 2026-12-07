@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
+import de from '@/locales/de.json'
 
 let components: unknown
 let health: unknown
@@ -135,6 +136,21 @@ describe('<MonitorsListView>', () => {
     expect(container.querySelector('[data-monitor-counts]')?.textContent).toBe(
       '3 Up1 Down1 Paused1 Manual'
     )
+  })
+
+  it("words a down checked monitor's stored cause in the teammate's language", () => {
+    health = {
+      ...(health as object),
+      monitors: [h('a', 'down', { lastError: 'Timed out' }), h('w', 'up')],
+    }
+    const { container } = render(
+      <IntlProvider locale="de" defaultLocale="en" messages={de} onError={() => {}}>
+        <MonitorsListView />
+      </IntlProvider>
+    )
+    const row = container.querySelector('[data-monitor-row="API"]') as HTMLElement
+    expect(row.textContent).toContain(de['admin.status.monitors.cause.timeout'])
+    expect(row.textContent).not.toContain('Timed out')
   })
 
   it('pins the Down monitor above the table with its posting deadline', () => {

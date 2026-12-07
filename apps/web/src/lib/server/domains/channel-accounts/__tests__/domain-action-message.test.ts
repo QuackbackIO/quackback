@@ -11,7 +11,7 @@ import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import { ChannelAddressInUseError, SendingDomainInUseError } from '../channel-account.service'
 import { SendingDomainRefusedError } from '../sending-identity'
 import { SendingIdentityRefusedError } from '../outbound-identity'
-import { domainActionMessage } from '../domain-action-message'
+import { domainActionFailure, domainActionMessage } from '../domain-action-message'
 
 const NOT_SET_UP =
   "Custom sending domains aren't set up correctly on this server. Nothing was added."
@@ -96,6 +96,29 @@ describe('domainActionMessage', () => {
     for (const action of ['address', 'verify', 'remove', 'test'] as const) {
       expect(domainActionMessage(err, action)).not.toMatch(/log/i)
       expect(domainActionMessage(err, action)).not.toContain('10.0.0.1')
+    }
+  })
+})
+
+describe('domainActionFailure', () => {
+  it('names the setup, the provider or anything else, with who to ask, for the page to word', () => {
+    const setup = new SesIdentityConfigError('EMAIL_SES_IDENTITY_ACCESS_KEY_ID is required')
+    expect(domainActionFailure(setup, 'verify')).toEqual({
+      action: 'verify',
+      reason: 'setup',
+      ask: 'admin',
+    })
+    const throttled = new SesIdentityError('SES throttled', 429, 'TooManyRequestsException', true)
+    expect(domainActionFailure(throttled, 'address').reason).toBe('unreachable')
+    expect(domainActionFailure(new Error('boom'), 'test').reason).toBe('failed')
+  })
+
+  it('asks support on a shared server', () => {
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    try {
+      expect(domainActionFailure(new Error('boom'), 'remove').ask).toBe('support')
+    } finally {
+      vi.unstubAllEnvs()
     }
   })
 })

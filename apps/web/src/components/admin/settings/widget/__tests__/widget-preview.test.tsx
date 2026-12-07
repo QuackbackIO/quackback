@@ -13,7 +13,8 @@
  *     the preview honours it like the SDK would, but only from its own origin.
  */
 import { describe, it, expect, beforeEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { screen, fireEvent, act } from '@testing-library/react'
+import { renderInEnglish as render } from '@/test/english-intl'
 import { createIntl } from 'react-intl'
 import { WidgetPreview } from '../widget-preview'
 import { buildPreviewScene, type PreviewMoment } from '../preview-scene'
@@ -257,6 +258,28 @@ describe('WidgetPreview', () => {
       await flush()
       expect(shown(whatsNewCard())).toBe(false)
       expect(launcher().getAttribute('aria-label')).toBe('Open help, new updates')
+    })
+
+    it('draws the cards dark with the Dark preview, and white again in light', async () => {
+      const white = /^(#ffffff|rgb\(255, 255, 255\))$/
+      const { rerender } = render(
+        <WidgetPreview position="bottom-right" open={false} theme="dark" scene={scene('reply')} />
+      )
+      await flush()
+      expect(shown(replyCard())).toBe(true)
+      expect(replyCard()?.style.backgroundColor).not.toMatch(white)
+
+      rerender(
+        <WidgetPreview position="bottom-right" open={false} theme="dark" scene={scene('update')} />
+      )
+      await flush()
+      expect(whatsNewCard()?.style.backgroundColor).not.toMatch(white)
+
+      rerender(
+        <WidgetPreview position="bottom-right" open={false} theme="light" scene={scene('update')} />
+      )
+      await flush()
+      expect(whatsNewCard()?.style.backgroundColor).toMatch(white)
     })
 
     it('shows one card at a time when the moment changes', async () => {

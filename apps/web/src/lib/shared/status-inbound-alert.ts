@@ -18,7 +18,9 @@
  * - `timestampHeader`, with signing on, makes every delivery carry its send
  *   time (Unix seconds) in that header, signed with the body (`<time>.<body>`).
  *   One sent more than `INBOUND_TIMESTAMP_TOLERANCE_SECONDS` from now is
- *   refused, so an old alert sent again does nothing.
+ *   refused, so an old alert sent again is accepted only within that
+ *   tolerance. Without a timestamp, a signed alert sent again is accepted at
+ *   any time.
  * - `staleMinutes`: a Not posted incident posts with no person only while
  *   the last Down alert is at most this old (the sender is still alerting).
  *

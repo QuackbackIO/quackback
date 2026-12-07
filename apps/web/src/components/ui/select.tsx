@@ -1,3 +1,4 @@
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import * as React from 'react'
 import { Select as SelectPrimitive } from '@base-ui/react/select'
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, XMarkIcon } from '@heroicons/react/24/solid'
@@ -186,7 +187,7 @@ const SelectValue = React.memo(function SelectValue({
     <SelectPrimitive.Value
       data-slot="select-value"
       placeholder={placeholder}
-      className={cn('flex flex-1 text-left', className)}
+      className={cn('flex flex-1 text-start', className)}
       {...props}
     >
       {(value: string | null) => {
@@ -216,6 +217,7 @@ function SelectTrigger({
   size?: 'xs' | 'sm' | 'default'
   onClear?: () => void
 }) {
+  const intl = useOptionalIntl()
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
@@ -230,7 +232,7 @@ function SelectTrigger({
       {onClear ? (
         <span
           role="button"
-          aria-label="Clear"
+          aria-label={intl.formatMessage({ id: 'ui.select.clear', defaultMessage: 'Clear' })}
           tabIndex={0}
           className="pointer-events-auto opacity-40 hover:opacity-100 transition-opacity"
           onPointerDown={(e) => e.stopPropagation()}
@@ -328,14 +330,14 @@ function SelectItem({ className, children, value, ...props }: SelectPrimitive.It
       data-slot="select-item"
       value={value}
       className={cn(
-        "focus:bg-accent focus:text-foreground [&_svg:not([class*='text-'])]:text-muted-foreground relative flex w-full cursor-default items-center gap-2 rounded-field py-2 pr-8 pl-2.5 text-[14px] outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+        "focus:bg-accent focus:text-foreground [&_svg:not([class*='text-'])]:text-muted-foreground relative flex w-full cursor-default items-center gap-2 rounded-field py-2 pe-8 ps-2.5 text-[14px] outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
         className
       )}
       {...props}
     >
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
       <SelectPrimitive.ItemIndicator
-        render={<span className="absolute right-2 flex size-3.5 items-center justify-center" />}
+        render={<span className="absolute end-2 flex size-3.5 items-center justify-center" />}
       >
         <CheckIcon className="size-4" />
       </SelectPrimitive.ItemIndicator>

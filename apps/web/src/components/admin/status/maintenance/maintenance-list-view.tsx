@@ -16,6 +16,7 @@ import { EyeSlashIcon, GlobeAltIcon } from '@heroicons/react/16/solid'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader } from '@/components/shared/page-header'
+import { Written } from '@/components/shared/written'
 import { cn } from '@/lib/shared/utils'
 import { IMPACT_STYLE } from '@/components/portal/status/status-colors'
 import {
@@ -87,7 +88,7 @@ function WindowRow({ window: w }: { window: StatusMaintenanceWindow }) {
       <DateTile at={w.occurrenceStartAt ?? w.lastEndedAt} timeZone={w.timezone} />
       <div className="min-w-0 flex-1 space-y-1">
         <p className="flex items-center gap-2 text-sm font-semibold">
-          <span className="truncate">{w.title}</span>
+          <Written className="truncate">{w.title}</Written>
           {w.state === 'paused' && (
             <span className="rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">
               {intl.formatMessage({
@@ -123,7 +124,9 @@ function UnownedRow({ item }: { item: StatusUnownedMaintenance }) {
     <li className="flex items-start gap-3 px-4 py-3">
       <DateTile at={item.scheduledStartAt} timeZone={timeZone} />
       <div className="min-w-0 flex-1 space-y-1">
-        <p className="truncate text-sm font-semibold">{item.title}</p>
+        <Written as="p" className="truncate text-sm font-semibold">
+          {item.title}
+        </Written>
         <p className="text-xs text-muted-foreground">
           {[
             ...(item.scheduledStartAt ? [zonedTime(intl, item.scheduledStartAt, timeZone)] : []),
@@ -184,10 +187,13 @@ function PastRow({ windows }: { windows: StatusMaintenanceWindow[] }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-xs"
+        className="flex w-full items-center gap-2 px-4 py-2.5 text-start text-xs"
       >
         <ChevronRightIcon
-          className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-90')}
+          className={cn(
+            'rtl:-scale-x-100 h-3.5 w-3.5 transition-transform',
+            open && 'rotate-90 rtl:-rotate-90'
+          )}
           aria-hidden
         />
         <span className="font-semibold">
@@ -195,7 +201,7 @@ function PastRow({ windows }: { windows: StatusMaintenanceWindow[] }) {
         </span>
         <span className="tabular-nums text-muted-foreground">{windows.length}</span>
         {last && (
-          <span className="ml-auto text-muted-foreground">
+          <span className="ms-auto text-muted-foreground">
             {intl.formatMessage(
               { id: 'admin.status.maintenance.list.lastRan', defaultMessage: 'Last ran {day}' },
               { day: zonedDay(intl, last, windows[0].timezone) }

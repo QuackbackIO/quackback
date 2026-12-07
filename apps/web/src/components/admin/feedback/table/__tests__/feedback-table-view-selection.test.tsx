@@ -6,12 +6,13 @@
  * acting on posts the list no longer shows.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { PostId } from '@quackback/ids'
 import type { PostListItem, PostStatusEntity } from '@/lib/shared/db-types'
 import type { InboxFilters } from '@/components/admin/feedback/use-inbox-filters'
+import { renderInEnglish } from '@/test/english-intl'
 
 vi.mock('@/components/public/post-card', () => ({
   PostCard: ({ id, title, onClick }: { id: string; title: string; onClick: () => void }) => (
@@ -80,7 +81,7 @@ function reach(title: string) {
 
 describe('FeedbackTableView selection', () => {
   it('gives every row a named select box that Tab reaches before the post', async () => {
-    render(table({ sort: 'newest' }))
+    renderInEnglish(table({ sort: 'newest' }))
     expect(screen.getAllByRole('checkbox').map((b) => b.getAttribute('aria-label'))).toEqual([
       'Select Alpha',
       'Select Beta',
@@ -97,7 +98,7 @@ describe('FeedbackTableView selection', () => {
   })
 
   it('shows every checkbox and the bulk bar once a post is selected', async () => {
-    render(table({ sort: 'newest' }))
+    renderInEnglish(table({ sort: 'newest' }))
     fireEvent.click(reach('Alpha'))
 
     expect(screen.getByRole('checkbox', { name: 'Select Alpha' })).toBeChecked()
@@ -107,7 +108,7 @@ describe('FeedbackTableView selection', () => {
   })
 
   it('clears the selection when the filters, search or board change', async () => {
-    const { rerender } = render(table({ sort: 'newest' }))
+    const { rerender } = renderInEnglish(table({ sort: 'newest' }))
     fireEvent.click(reach('Alpha'))
     await screen.findByRole('toolbar', { name: 'Bulk actions' }, { timeout: 10_000 })
 

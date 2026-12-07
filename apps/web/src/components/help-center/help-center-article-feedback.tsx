@@ -146,7 +146,8 @@ export function HelpCenterArticleFeedback({
             onChange={(event) => setReason(event.target.value)}
             maxLength={ARTICLE_FEEDBACK_REASON_MAX_LENGTH}
             rows={3}
-            className="mt-2 text-sm"
+            dir="auto"
+            className="typed-field mt-2 text-sm"
             placeholder={intl.formatMessage({
               id: 'portal.hc.articleFeedback.reasonPlaceholder',
               defaultMessage: 'Optional, but it tells us what to fix.',

@@ -1209,10 +1209,15 @@ test.describe('auto-acknowledgement', () => {
       expect(header(headers, 'References')).toContain(cold.messageId)
       const ackId = header(headers, 'Message-ID')!
       expect(ackId).not.toBe(cold.messageId)
-      const [recorded] = await supportDb()<{ conversation_id: string }[]>`
-        SELECT conversation_id FROM conversation_outbound_emails
-        WHERE message_id IN (${bareMessageId(ackId)}, ${ackId}, ${bareMessageId(ackId).toLowerCase()})`
-      expect(recorded?.conversation_id).toBe(cold.row.id)
+      // The id is recorded just after the send returns, so the mail can reach
+      // Mailpit first.
+      const recorded = await pollFor('the ack Message-ID to be recorded', async () => {
+        const [row] = await supportDb()<{ conversation_id: string }[]>`
+          SELECT conversation_id FROM conversation_outbound_emails
+          WHERE message_id IN (${bareMessageId(ackId)}, ${ackId}, ${bareMessageId(ackId).toLowerCase()})`
+        return row ?? null
+      })
+      expect(recorded.conversation_id).toBe(cold.row.id)
 
       // A reply on the thread is never acked: after it, an agent reply arrives
       // and there is still exactly one ack.

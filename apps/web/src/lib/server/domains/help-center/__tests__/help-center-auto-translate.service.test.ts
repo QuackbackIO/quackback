@@ -54,6 +54,9 @@ vi.mock('../help-center-translation-versions.service', () => ({
   writePendingTranslationUpdate: (...args: unknown[]) => mockWritePending(...args),
 }))
 vi.mock('../help-center-translations.service', () => ({
+  getArticleLocale: async () => 'en',
+  translatableLocales: (l: { default: string; additional: string[] }, own: string | null) =>
+    [l.default, ...l.additional].filter((x) => x !== own),
   getArticleTranslation: (...args: unknown[]) => mockGetArticleTranslation(...args),
   writeGuardedArticleTranslation: (...args: unknown[]) => mockWriteTranslation(...args),
 }))
@@ -180,7 +183,10 @@ describe('buildTranslationPrompt', () => {
 describe('translateArticleForLocale', () => {
   it('pauses before calling the model when the AI allowance is used up', async () => {
     budget.exhausted = true
-    mockGetHelpCenterConfig.mockResolvedValue({ autoTranslate: { protectedTerms: [] } })
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['de'], chrome: {} },
+    })
     mockGetArticleById.mockResolvedValue({ title: 'Refunds', description: null, content: 'x' })
     mockChat.mockResolvedValue({ title: 'T', content: 'C' })
 
@@ -194,7 +200,7 @@ describe('translateArticleForLocale', () => {
   it('stops translating into a language the plan holds back, and only that one', async () => {
     heldCap.cap = 2
     mockGetHelpCenterConfig.mockResolvedValue({
-      autoTranslate: { protectedTerms: [] },
+      autoTranslate: { enabled: true, protectedTerms: [] },
       locales: { default: 'en', additional: ['fr', 'de'], chrome: {} },
     })
     mockGetArticleById.mockResolvedValue({ title: 'Refunds', description: null, content: 'x' })
@@ -212,7 +218,10 @@ describe('translateArticleForLocale', () => {
   })
 
   it('translates normally while allowance remains', async () => {
-    mockGetHelpCenterConfig.mockResolvedValue({ autoTranslate: { protectedTerms: [] } })
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['de'], chrome: {} },
+    })
     mockGetArticleById.mockResolvedValue({ title: 'Refunds', description: null, content: 'x' })
     mockChat.mockResolvedValue({ title: 'T', content: 'C' })
 
@@ -236,7 +245,10 @@ describe('translateArticleForLocale', () => {
 
   it('writes a draft translation from the AI response', async () => {
     mockGetChatModel.mockReturnValue('gpt-test')
-    mockGetHelpCenterConfig.mockResolvedValue({ autoTranslate: { protectedTerms: ['Quackback'] } })
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: ['Quackback'] },
+      locales: { default: 'en', additional: ['de'], chrome: {} },
+    })
     mockGetArticleById.mockResolvedValue({
       title: 'Refunds',
       description: 'How to get one',
@@ -263,7 +275,10 @@ describe('translateArticleForLocale', () => {
   })
 
   it('leaves a translation that is current with the article, without calling the AI', async () => {
-    mockGetHelpCenterConfig.mockResolvedValue({ autoTranslate: { protectedTerms: [] } })
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['de'], chrome: {} },
+    })
     mockGetArticleById.mockResolvedValue({ title: 'Refunds', description: null, content: 'x' })
     mockGetArticleTranslation.mockResolvedValue({
       status: 'published',
@@ -284,7 +299,10 @@ describe('translateArticleForLocale', () => {
   })
 
   it('gives a translation behind its article a waiting update, never touching its live text', async () => {
-    mockGetHelpCenterConfig.mockResolvedValue({ autoTranslate: { protectedTerms: [] } })
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['de'], chrome: {} },
+    })
     mockGetArticleById.mockResolvedValue({
       title: 'Refunds',
       description: 'How to get one',
@@ -319,7 +337,10 @@ describe('translateArticleForLocale', () => {
   })
 
   it('leaves an update already waiting for this version, unless a person asks again after a failed check', async () => {
-    mockGetHelpCenterConfig.mockResolvedValue({ autoTranslate: { protectedTerms: [] } })
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['de'], chrome: {} },
+    })
     mockGetArticleById.mockResolvedValue({ title: 'Refunds', description: null, content: 'x' })
     const waiting = {
       status: 'published',
@@ -352,7 +373,10 @@ describe('translateArticleForLocale', () => {
   })
 
   it('never sends code or link targets to the model, and puts them back', async () => {
-    mockGetHelpCenterConfig.mockResolvedValue({ autoTranslate: { protectedTerms: [] } })
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['de'], chrome: {} },
+    })
     mockGetArticleById.mockResolvedValue({
       title: 'Export',
       description: null,
@@ -405,7 +429,10 @@ describe('translateArticleForLocale', () => {
   })
 
   it('stores a translation that lost a link with a failed check, as a draft only', async () => {
-    mockGetHelpCenterConfig.mockResolvedValue({ autoTranslate: { protectedTerms: [] } })
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['de'], chrome: {} },
+    })
     mockGetArticleById.mockResolvedValue({
       title: 'Export',
       description: null,
@@ -425,8 +452,74 @@ describe('translateArticleForLocale', () => {
     expect(mockWriteTranslation.mock.calls[0][0].checkResult.ok).toBe(false)
   })
 
+  it('cuts a written address that runs on into Chinese words back to the address', async () => {
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['zh-cn'], chrome: {} },
+    })
+    mockGetArticleById.mockResolvedValue({
+      title: 'Help',
+      description: null,
+      content: 'Visit https://example.com/help to get help.',
+    })
+    // Chinese puts the next word right after the address, with no space.
+    mockChat.mockResolvedValue({
+      title: '帮助',
+      content: '访问 https://example.com/help获取帮助。',
+    })
+
+    const outcome = await runArticleTranslation('article_1' as KbArticleId, 'zh-cn')
+
+    expect(outcome).toEqual({ kind: 'draft', check: { ok: true, problems: [] } })
+    const written = mockWriteTranslation.mock.calls[0][0]
+    const texts = written.contentJson.content[0].content as Array<{
+      text: string
+      marks?: Array<{ type: string; attrs?: { href?: string } }>
+    }>
+    const linked = texts.filter((t) => t.marks?.some((m) => m.type === 'link'))
+    expect(linked.map((t) => [t.text, t.marks?.[0]?.attrs?.href])).toEqual([
+      ['https://example.com/help', 'https://example.com/help'],
+    ])
+    expect(texts.map((t) => t.text).join('')).toBe('访问 https://example.com/help获取帮助。')
+    // The stored Markdown reads back the same: the words stay out of the link.
+    const { markdownToTiptapJson } = await import('@/lib/server/markdown-tiptap')
+    const reread = JSON.stringify(markdownToTiptapJson(written.content))
+    expect(reread).not.toContain('"href":"https://example.com/help获取帮助')
+  })
+
+  it('fails the check for a link that runs on into words and cannot be cut', async () => {
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['zh-cn'], chrome: {} },
+    })
+    // The address is written as text, not a link, in the source.
+    mockGetArticleById.mockResolvedValue({
+      title: 'Help',
+      description: null,
+      content: '',
+      contentJson: {
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'Visit www.example.com today.' }] },
+        ],
+      },
+    })
+    // No path closes the host, so the address cannot be told from the words.
+    mockChat.mockResolvedValue({ title: '帮助', content: '今天访问 www.example.com获取帮助。' })
+
+    const outcome = await runArticleTranslation('article_1' as KbArticleId, 'zh-cn')
+
+    expect(outcome).toMatchObject({ kind: 'draft', check: { ok: false } })
+    expect(outcome.kind === 'draft' && outcome.check.problems).toEqual([
+      { code: 'link_missing', detail: expect.stringContaining('www.example.com获取帮助') },
+    ])
+  })
+
   it('keeps a version a person saved while the AI call ran', async () => {
-    mockGetHelpCenterConfig.mockResolvedValue({ autoTranslate: { protectedTerms: [] } })
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['de'], chrome: {} },
+    })
     mockGetArticleById.mockResolvedValue({ title: 'Refunds', description: null, content: 'Hi.' })
     mockChat.mockResolvedValue({ title: 'Erstattung', description: '', content: 'Hallo.' })
     mockWriteTranslation.mockResolvedValue(false)
@@ -442,7 +535,10 @@ describe('translateArticleForLocale', () => {
     // With outputSchema, chat() validates and rejects on a non-conforming
     // response; the surrounding try/catch logs and returns without writing.
     mockGetChatModel.mockReturnValue('gpt-test')
-    mockGetHelpCenterConfig.mockResolvedValue({ autoTranslate: { protectedTerms: [] } })
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['de'], chrome: {} },
+    })
     mockGetArticleById.mockResolvedValue({ title: 'Refunds', description: null, content: 'x' })
     mockChat.mockRejectedValue(new Error('response did not match schema'))
 
@@ -454,7 +550,10 @@ describe('translateArticleForLocale', () => {
 
   it('does not throw and does not write when the AI response is incomplete', async () => {
     mockGetChatModel.mockReturnValue('gpt-test')
-    mockGetHelpCenterConfig.mockResolvedValue({ autoTranslate: { protectedTerms: [] } })
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['de'], chrome: {} },
+    })
     mockGetArticleById.mockResolvedValue({ title: 'Refunds', description: null, content: 'x' })
     mockChat.mockResolvedValue({ title: '', content: '' })
 
@@ -541,12 +640,15 @@ describe('queueTranslationUpkeep', () => {
 
 // The plan gate reads isFeatureLive: the plan's own answer without plan billing, kept
 // live through the plan limits grace, off after it.
-describe('AI article translation and the plan limits pause', () => {
+describe('AI translation and the plan limits pause', () => {
   beforeEach(() => setFeatureState('tierOff'))
 
   it.each(FEATURE_STATES)('translates in the %s state only while live', async (state) => {
     setFeatureState(state, 'aiArticleTranslation')
-    mockGetHelpCenterConfig.mockResolvedValue({ autoTranslate: { protectedTerms: [] } })
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['de'], chrome: {} },
+    })
     mockGetArticleById.mockResolvedValue({ title: 'Refunds', description: null, content: 'x' })
     mockChat.mockResolvedValue({ title: 'T', content: 'C' })
 

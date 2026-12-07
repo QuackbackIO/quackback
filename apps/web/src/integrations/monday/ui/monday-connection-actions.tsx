@@ -1,5 +1,7 @@
 import { OAuthConnectionActions } from '@/components/admin/settings/integrations/oauth-connection-actions'
 import { getMondayConnectUrl } from '@/integrations/monday/server/functions'
+import { useIntl } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface MondayConnectionActionsProps {
   integrationId?: string
@@ -10,6 +12,7 @@ export function MondayConnectionActions({
   integrationId,
   isConnected,
 }: MondayConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <OAuthConnectionActions
       integrationId={integrationId}
@@ -17,7 +20,7 @@ export function MondayConnectionActions({
       searchParamKey="monday"
       getConnectUrl={getMondayConnectUrl}
       displayName="Monday.com"
-      disconnectDescription="This will remove the Monday.com integration and stop all synchronization. You can reconnect at any time."
+      disconnectDescription={disconnectDescription(intl, 'synchronization', 'Monday.com')}
     />
   )
 }
