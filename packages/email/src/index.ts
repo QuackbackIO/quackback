@@ -1748,10 +1748,11 @@ export async function sendConversationMessageEmail(
         bodyHtml,
         messagePreview,
         agentName: senderName,
-        // A team-voiced signature that already is the workspace name says it once.
-        teamName: senderIsTeam && senderName === workspaceName ? undefined : workspaceName,
+        // The template says the workspace name once when the signature already is it.
+        teamName: workspaceName,
         viewUrl: ctaUrl,
         quotedPrevious,
+        logoUrl,
         i18n,
       })
     : ConversationMessageEmail({
@@ -1859,7 +1860,6 @@ export async function sendConversationAutoAckEmail(params: {
       bodyHtml: `<p>${escapeHtml(ack)}</p>`,
       messagePreview: ack,
       agentName: params.workspaceName,
-      teamName: params.workspaceName,
     }),
     replyTo: params.replyTo,
     from: params.from,

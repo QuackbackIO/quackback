@@ -9651,6 +9651,7 @@
   "admin.integrationProviders.clickup.selectList": "فہرست منتخب کریں",
   "admin.integrationProviders.clickup.selectSpaceFirst": "پہلے اسپیس منتخب کریں",
   "admin.integrationProviders.clickup.destination": "فیڈبیک کے نئے ٹاسک اس فہرست میں بنائے جائیں گے۔",
+  "admin.integrationProviders.clickup.finishSetup": "سیٹ اپ مکمل کرنے کے لیے اسٹیٹس کی ہم آہنگی بند کر کے دوبارہ آن کریں۔",
   "admin.integrationProviders.freshdesk.saveFailed": "اسناد محفوظ نہیں ہو سکیں",
   "admin.integrationProviders.freshdesk.saved": "اسناد محفوظ ہو گئیں اور ان کی تصدیق ہو گئی",
   "admin.integrationProviders.freshdesk.subdomain": "Freshdesk سب ڈومین",

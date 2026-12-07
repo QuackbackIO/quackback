@@ -18,6 +18,9 @@ services:
       dockerfile: Dockerfile
     container_name: quackback-db
     restart: unless-stopped
+    # Docker gives a container 64 MB of shared memory. A parallel index build
+    # asks for up to maintenance_work_mem of it and fails without more room.
+    shm_size: 256mb
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: password

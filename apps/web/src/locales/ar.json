@@ -9734,6 +9734,7 @@
   "admin.integrationProviders.clickup.selectList": "اختر قائمة",
   "admin.integrationProviders.clickup.selectSpaceFirst": "اختر مساحة أولًا",
   "admin.integrationProviders.clickup.destination": "ستُنشأ مهام الملاحظات الجديدة في هذه القائمة.",
+  "admin.integrationProviders.clickup.finishSetup": "أوقف مزامنة الحالة ثم شغّلها لإكمال الإعداد.",
   "admin.integrationProviders.freshdesk.saveFailed": "تعذّر حفظ بيانات الاعتماد",
   "admin.integrationProviders.freshdesk.saved": "تم حفظ بيانات الاعتماد والتحقق منها!",
   "admin.integrationProviders.freshdesk.subdomain": "النطاق الفرعي في Freshdesk",
