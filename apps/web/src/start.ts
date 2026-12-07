@@ -15,6 +15,7 @@ import { createStart, createCsrfMiddleware } from '@tanstack/react-start'
 import { oauthCorsMiddleware } from '@/lib/server/middleware/oauth-cors'
 import { requestContextMiddleware } from '@/lib/server/middleware/request-context'
 import { databaseUnavailableMiddleware } from '@/lib/server/middleware/database-unavailable'
+import { securityHeadersMiddleware } from '@/lib/server/middleware/security-headers'
 import { userContentHostMiddleware } from '@/lib/server/middleware/user-content-host'
 import { serverFnLogMiddleware } from '@/lib/server/middleware/server-fn-log'
 import { workspaceContextMiddleware } from '@/lib/server/middleware/workspace-context'
@@ -54,6 +55,8 @@ export const startInstance = createStart(() => {
     // reads before anything else looks at the request.
     // Around everything after it, a failure caused by a restarting database
     // is noted for the server entry, which answers it 503.
+    // The document nonce is opened next, so whichever middleware
+    // or route renders a document finds it in the request context.
     // Section hosts (help.acme.com for the help center) are routed once the
     // workspace, and so its settings, is known, and after the paused custom
     // domain, whose decision (the default origin, the paused hosts) they read.
@@ -65,6 +68,7 @@ export const startInstance = createStart(() => {
       requestContextMiddleware,
       userContentHostMiddleware,
       databaseUnavailableMiddleware,
+      securityHeadersMiddleware,
       oauthCorsMiddleware,
       workspaceContextMiddleware,
       pausedCustomDomainMiddleware,
