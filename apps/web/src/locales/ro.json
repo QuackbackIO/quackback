@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Copiat",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Copierea a eșuat. Selectați textul și copiați-l manual.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Verifică identitatea utilizatorilor conectați. Păstrați-l privat și folosiți-l doar pe server.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Unele tokenuri de identitate recente nu aveau expirare sau aveau una la mai mult de o zi. Setați expirarea la câteva minute în viitor, în secunde.",
   "admin.settings.widget.signingSecret.hideLabel": "Ascundeți secretul de semnare",
   "admin.settings.widget.signingSecret.revealLabel": "Afișați secretul de semnare",
   "admin.settings.widget.signingSecret.hide": "Ascundeți",

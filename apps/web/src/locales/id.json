@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Disalin",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Gagal menyalin. Pilih teksnya dan salin secara manual.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Memverifikasi identitas pengguna yang masuk. Jaga kerahasiaannya dan simpan hanya di sisi server.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Beberapa token identitas terbaru tidak memiliki masa berlaku, atau masa berlakunya lebih dari sehari. Atur masa berlaku beberapa menit ke depan, dalam detik.",
   "admin.settings.widget.signingSecret.hideLabel": "Sembunyikan secret penandatanganan",
   "admin.settings.widget.signingSecret.revealLabel": "Tampilkan secret penandatanganan",
   "admin.settings.widget.signingSecret.hide": "Sembunyikan",

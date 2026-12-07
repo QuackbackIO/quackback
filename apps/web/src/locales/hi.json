@@ -8312,6 +8312,7 @@
   "admin.settings.widget.signingSecret.copied": "कॉपी किया गया",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "कॉपी नहीं हो सका। टेक्स्ट चुनें और उसे खुद कॉपी करें।",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "साइन इन किए हुए उपयोगकर्ताओं की पहचान की पुष्टि करता है। इसे निजी रखें और सिर्फ़ सर्वर पर इस्तेमाल करें।",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "हाल के कुछ पहचान टोकन में समाप्ति समय नहीं था, या वह एक दिन से ज़्यादा आगे का था। समाप्ति कुछ मिनट आगे की रखें, सेकंड में।",
   "admin.settings.widget.signingSecret.hideLabel": "साइनिंग सीक्रेट छिपाएं",
   "admin.settings.widget.signingSecret.revealLabel": "साइनिंग सीक्रेट दिखाएं",
   "admin.settings.widget.signingSecret.hide": "छिपाएं",

@@ -8312,6 +8312,7 @@
   "admin.settings.widget.signingSecret.copied": "কপি করা হয়েছে",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "কপি করা যায়নি। লেখাটি সিলেক্ট করে নিজে কপি করুন।",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "সাইন ইন করা ব্যবহারকারীদের পরিচয় যাচাই করে। এটি গোপন রাখুন এবং শুধু সার্ভারে ব্যবহার করুন।",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "সাম্প্রতিক কিছু পরিচয় টোকেনে মেয়াদ শেষের সময় ছিল না, অথবা তা এক দিনের বেশি পরে ছিল। মেয়াদ কয়েক মিনিট পরে সেট করুন, সেকেন্ডে।",
   "admin.settings.widget.signingSecret.hideLabel": "সাইনিং সিক্রেট লুকান",
   "admin.settings.widget.signingSecret.revealLabel": "সাইনিং সিক্রেট দেখান",
   "admin.settings.widget.signingSecret.hide": "লুকান",

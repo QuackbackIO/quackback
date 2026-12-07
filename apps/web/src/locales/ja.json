@@ -8312,6 +8312,7 @@
   "admin.settings.widget.signingSecret.copied": "コピーしました",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "コピーできませんでした。テキストを選択して手動でコピーしてください。",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "ログイン中のユーザーの本人確認に使います。公開せず、サーバー側だけで保管してください。",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "最近のIDトークンの一部に、有効期限がないもの、または1日より先のものがありました。有効期限は数分後に、秒単位で設定してください。",
   "admin.settings.widget.signingSecret.hideLabel": "署名シークレットを隠す",
   "admin.settings.widget.signingSecret.revealLabel": "署名シークレットを表示",
   "admin.settings.widget.signingSecret.hide": "隠す",

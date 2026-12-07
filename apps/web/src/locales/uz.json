@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Nusxa olindi",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Nusxa olib boʻlmadi. Matnni belgilang va qoʻlda nusxalang.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Tizimga kirgan foydalanuvchilarning shaxsini tasdiqlaydi. Uni maxfiy saqlang va faqat serverda ishlating.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Yaqinda kelgan ayrim identifikatsiya tokenlarida amal qilish muddati yoʻq edi yoki u bir kundan koʻproq keyin tugardi. Muddatni bir necha daqiqa keyinga, soniyalarda belgilang.",
   "admin.settings.widget.signingSecret.hideLabel": "Imzo kalitini yashirish",
   "admin.settings.widget.signingSecret.revealLabel": "Imzo kalitini koʻrsatish",
   "admin.settings.widget.signingSecret.hide": "Yashirish",

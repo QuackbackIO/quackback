@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Kopyalandı",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Kopyalanamadı. Metni seçip elle kopyalayın.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Giriş yapmış kullanıcıların kimliğini doğrular. Gizli tutun ve yalnızca sunucu tarafında kullanın.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Son kimlik belirteçlerinden bazılarının sona erme süresi yoktu ya da bir günden daha ilerideydi. Sona erme süresini birkaç dakika sonrasına, saniye cinsinden ayarlayın.",
   "admin.settings.widget.signingSecret.hideLabel": "İmzalama gizli anahtarını gizle",
   "admin.settings.widget.signingSecret.revealLabel": "İmzalama gizli anahtarını göster",
   "admin.settings.widget.signingSecret.hide": "Gizle",

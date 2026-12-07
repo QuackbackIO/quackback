@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Másolva",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "A másolás nem sikerült. Jelöld ki a szöveget, és másold ki kézzel.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Ellenőrzi a bejelentkezett felhasználók személyazonosságát. Tartsd titokban, és csak a szerveren használd.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Néhány közelmúltbeli azonosító tokennek nem volt lejárata, vagy több mint egy nap múlva járt volna le. Állítsa a lejáratot néhány perccel későbbre, másodpercben.",
   "admin.settings.widget.signingSecret.hideLabel": "Aláírási titkos kulcs elrejtése",
   "admin.settings.widget.signingSecret.revealLabel": "Aláírási titkos kulcs megjelenítése",
   "admin.settings.widget.signingSecret.hide": "Elrejtés",

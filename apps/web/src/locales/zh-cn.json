@@ -8321,6 +8321,7 @@
   "admin.settings.widget.signingSecret.copied": "已复制",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "复制失败。请选中文本后手动复制。",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "用于验证已登录用户的身份。请妥善保密，仅在服务器端使用。",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "最近的一些身份令牌没有过期时间，或过期时间在一天之后。请将过期时间设为几分钟后，单位为秒。",
   "admin.settings.widget.signingSecret.hideLabel": "隐藏签名密钥",
   "admin.settings.widget.signingSecret.revealLabel": "显示签名密钥",
   "admin.settings.widget.signingSecret.hide": "隐藏",

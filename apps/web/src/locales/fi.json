@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Kopioitu",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Kopiointi epäonnistui. Valitse teksti ja kopioi se itse.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Vahvistaa kirjautuneiden käyttäjien henkilöllisyyden. Pidä se salassa ja vain palvelimella.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Joillakin viimeaikaisilla tunnistetunnuksilla ei ollut vanhenemisaikaa, tai se oli yli vuorokauden päässä. Aseta vanheneminen muutaman minuutin päähän, sekunteina.",
   "admin.settings.widget.signingSecret.hideLabel": "Piilota allekirjoitussalaisuus",
   "admin.settings.widget.signingSecret.revealLabel": "Näytä allekirjoitussalaisuus",
   "admin.settings.widget.signingSecret.hide": "Piilota",

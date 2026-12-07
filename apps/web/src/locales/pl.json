@@ -8321,6 +8321,7 @@
   "admin.settings.widget.signingSecret.copied": "Skopiowano",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Nie udało się skopiować. Zaznacz tekst i skopiuj go ręcznie.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Potwierdza tożsamość zalogowanych użytkowników. Trzymaj go w tajemnicy i tylko na serwerze.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Niektóre ostatnie tokeny tożsamości nie miały czasu wygaśnięcia albo wygasały za ponad dobę. Ustaw wygaśnięcie na kilka minut do przodu, w sekundach.",
   "admin.settings.widget.signingSecret.hideLabel": "Ukryj sekret podpisu",
   "admin.settings.widget.signingSecret.revealLabel": "Pokaż sekret podpisu",
   "admin.settings.widget.signingSecret.hide": "Ukryj",

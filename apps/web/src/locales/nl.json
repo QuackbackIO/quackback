@@ -8321,6 +8321,7 @@
   "admin.settings.widget.signingSecret.copied": "Gekopieerd",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Kopiëren mislukt. Selecteer de tekst en kopieer hem zelf.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Controleert de identiteit van aangemelde gebruikers. Houd het geheim en alleen op de server.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Sommige recente identiteitstokens hadden geen vervaltijd, of een die meer dan een dag later lag. Stel de vervaltijd in op een paar minuten vooruit, in seconden.",
   "admin.settings.widget.signingSecret.hideLabel": "Ondertekeningsgeheim verbergen",
   "admin.settings.widget.signingSecret.revealLabel": "Ondertekeningsgeheim tonen",
   "admin.settings.widget.signingSecret.hide": "Verbergen",

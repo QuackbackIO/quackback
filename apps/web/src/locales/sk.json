@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Skopírované",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Kopírovanie zlyhalo. Označte text a skopírujte ho ručne.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Overuje identitu prihlásených používateľov. Uchovávajte ho v tajnosti a iba na serveri.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Niektoré nedávne tokeny identity nemali čas vypršania, alebo ho mali o viac ako deň. Nastavte vypršanie o niekoľko minút, v sekundách.",
   "admin.settings.widget.signingSecret.hideLabel": "Skryť podpisový tajný kľúč",
   "admin.settings.widget.signingSecret.revealLabel": "Zobraziť podpisový tajný kľúč",
   "admin.settings.widget.signingSecret.hide": "Skryť",

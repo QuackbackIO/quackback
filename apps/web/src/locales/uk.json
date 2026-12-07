@@ -8321,6 +8321,7 @@
   "admin.settings.widget.signingSecret.copied": "Скопійовано",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Не вдалося скопіювати. Виділіть текст і скопіюйте його вручну.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Підтверджує особу користувачів, що увійшли. Тримайте його в таємниці й лише на сервері.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Деякі нещодавні токени ідентифікації не мали терміну дії, або він спливав більш ніж через добу. Задайте термін дії на кілька хвилин уперед, у секундах.",
   "admin.settings.widget.signingSecret.hideLabel": "Сховати секрет підпису",
   "admin.settings.widget.signingSecret.revealLabel": "Показати секрет підпису",
   "admin.settings.widget.signingSecret.hide": "Сховати",

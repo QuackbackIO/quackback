@@ -8312,6 +8312,7 @@
   "admin.settings.widget.signingSecret.copied": "복사됨",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "복사하지 못했어요. 텍스트를 선택해서 직접 복사해 주세요.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "로그인한 사용자의 신원을 인증해요. 외부에 공개하지 말고 서버에서만 사용해 주세요.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "최근 일부 ID 토큰에 만료 시간이 없거나 하루보다 더 먼 시간으로 되어 있었습니다. 만료 시간을 몇 분 뒤로, 초 단위로 설정하세요.",
   "admin.settings.widget.signingSecret.hideLabel": "서명 시크릿 숨기기",
   "admin.settings.widget.signingSecret.revealLabel": "서명 시크릿 보기",
   "admin.settings.widget.signingSecret.hide": "숨기기",

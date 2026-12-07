@@ -8321,6 +8321,7 @@
   "admin.settings.widget.signingSecret.copied": "Kopiert",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Kopieren fehlgeschlagen. Markiere den Text und kopiere ihn von Hand.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Bestätigt die Identität angemeldeter Nutzer. Halte es geheim und nur auf dem Server.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Einige aktuelle Identitätstoken hatten kein Ablaufdatum oder eines, das mehr als einen Tag entfernt lag. Setze den Ablauf auf wenige Minuten in der Zukunft, in Sekunden.",
   "admin.settings.widget.signingSecret.hideLabel": "Signaturgeheimnis ausblenden",
   "admin.settings.widget.signingSecret.revealLabel": "Signaturgeheimnis anzeigen",
   "admin.settings.widget.signingSecret.hide": "Ausblenden",

@@ -85,7 +85,10 @@ vi.mock('@/lib/server/auth/identify-merge', () => ({
 }))
 
 vi.mock('@/lib/server/widget/identity-token', () => ({
-  verifyHS256JWT: (...args: unknown[]) => mockVerifyJWT(...args),
+  verifyWidgetIdentityToken: (...args: unknown[]) => {
+    const payload = mockVerifyJWT(...args)
+    return payload ? { payload, expiry: 'ok' } : null
+  },
 }))
 
 vi.mock('@/lib/server/domains/users/user.attributes', () => ({

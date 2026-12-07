@@ -8312,6 +8312,7 @@
   "admin.settings.widget.signingSecret.copied": "کاپی ہو گیا",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "کاپی نہیں ہو سکا۔ متن منتخب کر کے خود کاپی کریں۔",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "سائن ان صارفین کی شناخت کی تصدیق کرتا ہے۔ اسے نجی اور صرف سرور پر رکھیں۔",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "حالیہ کچھ شناختی ٹوکنز میں میعاد ختم ہونے کا وقت نہیں تھا، یا وہ ایک دن سے زیادہ آگے کا تھا۔ میعاد چند منٹ آگے کی رکھیں، سیکنڈ میں۔",
   "admin.settings.widget.signingSecret.hideLabel": "سائننگ سیکرٹ چھپائیں",
   "admin.settings.widget.signingSecret.revealLabel": "سائننگ سیکرٹ دکھائیں",
   "admin.settings.widget.signingSecret.hide": "چھپائیں",

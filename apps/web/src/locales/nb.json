@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Kopiert",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Kopieringen mislyktes. Merk teksten og kopier den manuelt.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Verifiserer identiteten til innloggede brukere. Hold den privat og bare på serveren.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Noen nylige identitetstokener hadde ingen utløpstid, eller en som lå mer enn et døgn frem. Sett utløpet noen få minutter frem, i sekunder.",
   "admin.settings.widget.signingSecret.hideLabel": "Skjul signeringshemmeligheten",
   "admin.settings.widget.signingSecret.revealLabel": "Vis signeringshemmeligheten",
   "admin.settings.widget.signingSecret.hide": "Skjul",

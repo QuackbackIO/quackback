@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Kopeeritud",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Kopeerimine ebaõnnestus. Vali tekst ja kopeeri see käsitsi.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Kinnitab sisselogitud kasutajate identiteedi. Hoia see privaatsena ja ainult serveri poolel.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Mõnel hiljutisel identiteeditõendil puudus aegumisaeg või oli see rohkem kui päeva kaugusel. Määrake aegumine mõne minuti pärast, sekundites.",
   "admin.settings.widget.signingSecret.hideLabel": "Peida allkirjastamise saladus",
   "admin.settings.widget.signingSecret.revealLabel": "Näita allkirjastamise saladust",
   "admin.settings.widget.signingSecret.hide": "Peida",

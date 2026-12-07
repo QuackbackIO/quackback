@@ -8321,6 +8321,7 @@
   "admin.settings.widget.signingSecret.copied": "คัดลอกแล้ว",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "คัดลอกไม่สำเร็จ เลือกข้อความแล้วคัดลอกเอง",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "ยืนยันตัวตนของผู้ใช้ที่ลงชื่อเข้าใช้ เก็บเป็นความลับและใช้ฝั่งเซิร์ฟเวอร์เท่านั้น",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "โทเค็นระบุตัวตนล่าสุดบางรายการไม่มีเวลาหมดอายุ หรือหมดอายุในอีกมากกว่าหนึ่งวัน ตั้งเวลาหมดอายุไว้อีกไม่กี่นาทีข้างหน้า โดยใช้หน่วยวินาที",
   "admin.settings.widget.signingSecret.hideLabel": "ซ่อนข้อมูลลับสำหรับลงนาม",
   "admin.settings.widget.signingSecret.revealLabel": "แสดงข้อมูลลับสำหรับลงนาม",
   "admin.settings.widget.signingSecret.hide": "ซ่อน",
