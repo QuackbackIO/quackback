@@ -9803,6 +9803,7 @@
   "admin.integrationProviders.clickup.selectList": "เลือกลิสต์",
   "admin.integrationProviders.clickup.selectSpaceFirst": "เลือกสเปซก่อน",
   "admin.integrationProviders.clickup.destination": "งานจากความคิดเห็นใหม่จะถูกสร้างในลิสต์นี้",
+  "admin.integrationProviders.clickup.finishSetup": "ปิดแล้วเปิดซิงก์สถานะใหม่เพื่อตั้งค่าให้เสร็จ",
   "admin.integrationProviders.freshdesk.saveFailed": "บันทึกข้อมูลรับรองไม่สำเร็จ",
   "admin.integrationProviders.freshdesk.saved": "บันทึกและยืนยันข้อมูลรับรองแล้ว!",
   "admin.integrationProviders.freshdesk.subdomain": "โดเมนย่อย Freshdesk",
