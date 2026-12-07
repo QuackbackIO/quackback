@@ -62,10 +62,9 @@ export async function requestEmailSignin(opts: {
    */
   linkOrigin?: string
 }): Promise<void> {
-  // "Require SSO", in front of the mint. The link minted below is redeemed at
-  // `/magic-link/verify`, whose address travels inside the token, so the
-  // hook layer that enforces this for every other email path never sees it.
-  // Same rule and same owner-scoped fail-open as `hooks.before`.
+  // "Require SSO", in front of the mint, so nothing is mailed that the verify
+  // side (`handleMagicLinkVerifySsoGate`) would refuse. Same rule and same
+  // owner-scoped fail-open as `hooks.before`.
   const { loadSsoDomains } = await import('./sso-managed-email')
   const { isHardBound } = await import('./auth-restrictions')
   const { providers, registered } = await loadSsoDomains()

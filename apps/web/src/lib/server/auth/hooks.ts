@@ -534,7 +534,7 @@ async function magicLinkTokenEmail(
  * row is left in place and expires on its own.
  *
  * A refused link lands on the sign-in form with the link's destination
- * carried, so an invited person signs in with their provider and arrives at
+ * carried, so an invited person who signs in with their provider arrives at
  * the invitation they were sent.
  *
  * Recovery-code links pass (`isRecoveryToken`): they are the way in when the
