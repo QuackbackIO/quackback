@@ -38,10 +38,10 @@ function runEntrypoint(
 
   const childEnv: NodeJS.ProcessEnv = {
     ...process.env,
-    ...env,
-    PATH: `${bin}:${process.env.PATH}`,
     SKIP_MIGRATIONS: undefined,
     SEED_DATABASE: undefined,
+    ...env,
+    PATH: `${bin}:${process.env.PATH}`,
   }
   for (const [k, v] of Object.entries(childEnv)) {
     if (v === undefined) delete childEnv[k]
@@ -181,5 +181,44 @@ describe('docker-entrypoint.sh remote prober', () => {
         '.output/server/index.mjs',
       ])
     }
+  })
+})
+
+describe('docker-entrypoint.sh seeding', () => {
+  /** The seed as it answers on a production install without the opt-in. */
+  const REFUSING_SEED_SHIM = BUN_SHIM.replace(
+    'if [ "$1" = "/app/migrate.mjs" ] || [ "$1" = "/app/seed.mjs" ]; then',
+    `if [ "$1" = "/app/seed.mjs" ]; then
+  echo "Refusing to seed: NODE_ENV is production." >&2
+  exit 1
+fi
+if [ "$1" = "/app/migrate.mjs" ]; then`
+  )
+
+  it('does not run the seed unless asked', async () => {
+    const result = await runEntrypoint({}, BUN_SHIM)
+
+    expect(result.code).toBe(42)
+    expect(result.invocations).toEqual(['/app/migrate.mjs', '.output/server/index.mjs'])
+  })
+
+  it('seeds after migrating and before the server when asked', async () => {
+    const result = await runEntrypoint({ SEED_DATABASE: 'true' }, BUN_SHIM)
+
+    expect(result.code).toBe(42)
+    expect(result.invocations).toEqual([
+      '/app/migrate.mjs',
+      '/app/seed.mjs',
+      '.output/server/index.mjs',
+    ])
+  })
+
+  it('stops the start, server unbound, when the seed refuses', async () => {
+    const result = await runEntrypoint({ SEED_DATABASE: 'true' }, REFUSING_SEED_SHIM)
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('Refusing to seed')
+    expect(result.invocations).toEqual(['/app/migrate.mjs', '/app/seed.mjs'])
+    expect(result.stderr).not.toContain('SERVER_STARTED')
   })
 })

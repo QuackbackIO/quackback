@@ -5,11 +5,18 @@
 #
 # Features:
 #   - Auto-runs migrations on startup (like Grafana, Metabase)
-#   - Optional database seeding with SEED_DATABASE=true
+#   - Optional demo data with SEED_DATABASE=true. The seed creates sample
+#     content and a demo admin with a publicly known password, so it is never
+#     for a real install. This image runs with NODE_ENV=production, where the
+#     seed refuses to run unless SEED_ALLOW_PRODUCTION=true is also set.
 #
 # Example:
 #   docker build -t quackback -f apps/web/Dockerfile .
-#   docker run -e DATABASE_URL=... -e SEED_DATABASE=true quackback
+#   docker run -e DATABASE_URL=... quackback
+#
+# Throwaway demo only:
+#   docker run -e DATABASE_URL=... -e SEED_DATABASE=true \
+#     -e SEED_ALLOW_PRODUCTION=true quackback
 # ============================================================================
 
 # Base image with Bun
