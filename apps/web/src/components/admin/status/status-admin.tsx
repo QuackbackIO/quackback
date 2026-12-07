@@ -22,8 +22,7 @@ import {
   statusSubscriberQueries,
 } from '@/lib/client/queries/status'
 import { MaintenanceListView } from './maintenance/maintenance-list-view'
-import { IncidentsHistoryView } from './incidents/incidents-history-view'
-import { IncidentsOpenView } from './incidents/incidents-open-view'
+import { IncidentsView } from './incidents/incidents-view'
 import { StatusIncidentModal } from './status-incident-editor'
 import { StatusOverviewView } from './status-overview-view'
 import { StatusTemplatesView } from './status-templates-view'
@@ -226,46 +225,6 @@ function StatusFilterNav({ view, access }: { view: StatusAdminView; access: Stat
   )
 }
 
-/** Open and History over the incident list. */
-function IncidentTabs({ view }: { view: 'open' | 'all' }) {
-  const intl = useIntl()
-  const navigate = useNavigate({ from: Route.fullPath })
-  const tabs = [
-    {
-      view: 'open' as const,
-      label: intl.formatMessage({ id: 'admin.status.incidents.tabOpen', defaultMessage: 'Open' }),
-    },
-    {
-      view: 'all' as const,
-      label: intl.formatMessage({
-        id: 'admin.status.incidents.tabHistory',
-        defaultMessage: 'History',
-      }),
-    },
-  ]
-  return (
-    <div role="tablist" className="flex gap-4 px-6 pt-3 text-sm">
-      {tabs.map((tab) => (
-        <button
-          key={tab.view}
-          type="button"
-          role="tab"
-          aria-selected={view === tab.view}
-          onClick={() => void navigate({ to: '/admin/status', search: { view: tab.view } })}
-          className={cn(
-            'border-b-2 pb-1.5 transition-colors',
-            view === tab.view
-              ? 'border-foreground font-medium text-foreground'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          )}
-        >
-          {tab.label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
 /** The views on `/admin/status` itself, picked by the `view` search param. */
 export function StatusAdminViews() {
   const search = Route.useSearch()
@@ -276,19 +235,9 @@ export function StatusAdminViews() {
   return (
     <>
       {view === 'overview' && <StatusOverviewView />}
-      {view === 'open' && (
-        <div className="flex flex-col flex-1 min-h-0">
-          <IncidentTabs view="open" />
-          <IncidentsOpenView />
-        </div>
-      )}
+      {/* One page for both: `all` scrolls it to Past incidents. */}
+      {(view === 'open' || view === 'all') && <IncidentsView view={view} />}
       {view === 'maintenance' && <MaintenanceListView />}
-      {view === 'all' && (
-        <div className="flex flex-col flex-1 min-h-0">
-          <IncidentTabs view="all" />
-          <IncidentsHistoryView />
-        </div>
-      )}
       {view === 'templates' && <StatusTemplatesView />}
       {view === 'subscribers' && <StatusSubscribersView />}
     </>

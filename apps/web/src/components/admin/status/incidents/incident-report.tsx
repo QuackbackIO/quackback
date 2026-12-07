@@ -136,8 +136,8 @@ function ReportBody({
           },
           {
             label: intl.formatMessage({
-              id: 'admin.status.incidents.tabHistory',
-              defaultMessage: 'History',
+              id: 'admin.status.incidents.past',
+              defaultMessage: 'Past incidents',
             }),
             to: '/admin/status',
             search: { view: 'all' },

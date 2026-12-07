@@ -21,7 +21,7 @@ import { Spinner } from '@/components/shared/spinner'
 import { EmptyState } from '@/components/shared/empty-state'
 import { NewButton } from '@/components/shared/new-button'
 import { PageHeader } from '@/components/shared/page-header'
-import { SearchInput } from '@/components/shared/search-input'
+import { SearchInput, useDebouncedSearch } from '@/components/shared/search-input'
 import { EmptyCell, StatusTable, StatusTableHead, StatusTableRow } from './status-table'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { Written } from '@/components/shared/written'
@@ -36,7 +36,6 @@ import {
 } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
-import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
 import { statusSubscriberQueries, type StatusSubscriptionAdmin } from '@/lib/client/queries/status'
 import {
   useAddStatusSubscriber,
