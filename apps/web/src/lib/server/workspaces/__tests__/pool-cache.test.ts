@@ -40,6 +40,12 @@ async function defaultObservation(sql: { dsn?: string }) {
 }
 
 const ended: string[] = []
+/** Raw statements checkout ran, in order. */
+const statements: string[] = []
+/** What `upgrade_state.min_app_version` holds in the stubbed database. */
+let minAppVersion: string | null = null
+let upgradeStateError: Error | null = null
+let recordError: Error | null = null
 let observation: unknown = null
 let observeError: Error | null = null
 
@@ -48,6 +54,19 @@ const postgresFactory = vi.fn((dsn: string, options?: Record<string, unknown>) =
   void options
   return {
     dsn,
+    // The upgrade-state statements, the only raw ones checkout issues on this
+    // handle: the app-floor read, then the served-version record.
+    unsafe: vi.fn(async (query: string, params: unknown[] = []) => {
+      statements.push(query.replace(/\s+/g, ' ').trim())
+      if (/SELECT value FROM upgrade_state/.test(query)) {
+        if (upgradeStateError) throw upgradeStateError
+        const stored = params[0] === 'min_app_version' ? minAppVersion : null
+        return stored === null ? [] : [{ value: stored }]
+      }
+      if (recordError && /INSERT INTO app_version_boots/.test(query)) throw recordError
+      if (/INSERT INTO upgrade_state/.test(query)) return [{ key: params[0] }]
+      return []
+    }),
     end: vi.fn(async () => {
       ended.push(dsn)
     }),
@@ -122,6 +141,10 @@ describe('workspace pool cache', () => {
     vi.resetModules()
     vi.clearAllMocks()
     ended.length = 0
+    statements.length = 0
+    minAppVersion = null
+    upgradeStateError = null
+    recordError = null
     observeError = null
     observation = {
       workspaceId: 'w',
@@ -340,6 +363,61 @@ describe('workspace pool cache', () => {
     expect(stats.evictedByReason.refused).toBe(1)
     // And the socket is closed, not leaked.
     expect(ended).toHaveLength(1)
+  })
+
+  it('refuses a workspace whose app floor is above this build, before migrating it', async () => {
+    // A build older than the database allows must not catch the schema up, seed
+    // or serve. The refusal carries its own code, so it is never reported as a
+    // fingerprint or a connection failure.
+    minAppVersion = '999.0.0'
+    const cache = await loadCache()
+    const { ensureWorkspaceSchemaCurrent } =
+      await import('@/lib/server/fleet/ensure-schema-current')
+
+    const err = await cache.acquireWorkspacePool(descriptor('t1')).catch((e: unknown) => e)
+    expect((err as { code?: string }).code).toBe('app_below_floor')
+    expect((err as Error).message).toMatch(/needs Quackback 999\.0\.0 or newer/)
+    expect((err as Error).message).toMatch(/restore a backup/)
+    expect(ensureWorkspaceSchemaCurrent).not.toHaveBeenCalled()
+    expect(cache.getPoolCacheStats().live).toBe(0)
+    expect(ended).toHaveLength(1)
+  })
+
+  it('does not call an unanswered floor read a refusal by this build', async () => {
+    // Only a verdict refuses as `app_below_floor`. A read that failed is an
+    // ordinary checkout failure and is reported as one.
+    upgradeStateError = new Error('connection terminated')
+    const cache = await loadCache()
+    const err = await cache.acquireWorkspacePool(descriptor('t1')).catch((e: unknown) => e)
+    expect((err as Error).message).toBe('connection terminated')
+    expect((err as { code?: string }).code).toBeUndefined()
+  })
+
+  it('serves a workspace whose app floor this build meets', async () => {
+    minAppVersion = '0.0.1'
+    const cache = await loadCache()
+    await expect(cache.acquireWorkspacePool(descriptor('t1'))).resolves.toBeDefined()
+  })
+
+  it('reads the floor once per pool, and records the served version after the schema checks', async () => {
+    const cache = await loadCache()
+    await cache.acquireWorkspacePool(descriptor('t1'))
+    await cache.acquireWorkspacePool(descriptor('t1'))
+    const floorReads = statements.filter((q) => /SELECT value FROM upgrade_state/.test(q))
+    // One for the floor and one for the last-served version: per pool, not per
+    // acquisition, and nothing that repeats while the pool sits idle.
+    expect(floorReads).toHaveLength(2)
+    expect(statements[0]).toMatch(/SELECT value FROM upgrade_state/)
+    expect(statements.some((q) => /INSERT INTO app_version_boots/.test(q))).toBe(true)
+    expect(statements.some((q) => /server_instances/.test(q))).toBe(false)
+  })
+
+  it('hands the pool out when the served version cannot be recorded', async () => {
+    // A record, never a gate.
+    recordError = new Error('cannot execute INSERT in a read-only transaction')
+    const cache = await loadCache()
+    await expect(cache.acquireWorkspacePool(descriptor('t1'))).resolves.toBeDefined()
+    expect(statements.some((q) => /INSERT INTO app_version_boots/.test(q))).toBe(true)
   })
 
   it('evicts and closes the socket when the database cannot be read at all', async () => {

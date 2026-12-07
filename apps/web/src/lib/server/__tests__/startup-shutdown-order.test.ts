@@ -4,7 +4,9 @@
  * stops, so a transition it commits while settling still wakes the worker.
  * Ingest liveness stops stamping before the rest drains, so a process on its
  * way out stops vouching for heartbeat pings. The prober coverage watch stops
- * with the prober, so a worker on its way out reads nothing more.
+ * with the prober, so a worker on its way out reads nothing more. The instance
+ * lease is given up last: the process is visible to an upgrade for as long as
+ * it can still run a query.
  */
 import { describe, expect, it, vi } from 'vitest'
 
@@ -40,9 +42,14 @@ vi.mock('../realtime/pubsub', () => ({
     order.push('pubsub')
   },
 }))
+vi.mock('../upgrade/instance-lease', () => ({
+  stopInstanceLease: async () => {
+    order.push('instance-lease')
+  },
+}))
 
 describe('shutdown order', () => {
-  it('stops the prober and its coverage watch first, then ingest stamps, the wake publisher, the job worker and pub/sub', async () => {
+  it('stops the prober and its coverage watch first, then ingest stamps, the wake publisher, the job worker, pub/sub and the lease', async () => {
     const { shutdownSteps } = await import('../startup')
     const steps = shutdownSteps()
     expect(steps.map((s) => s.name)).toEqual([
@@ -52,6 +59,7 @@ describe('shutdown order', () => {
       'job-wake-publisher',
       'job-worker',
       'pubsub',
+      'instance-lease',
     ])
     for (const step of steps) await step.run()
     expect(order).toEqual([
@@ -61,6 +69,7 @@ describe('shutdown order', () => {
       'job-wake-publisher',
       'job-worker',
       'pubsub',
+      'instance-lease',
     ])
   })
 })

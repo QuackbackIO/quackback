@@ -27,7 +27,9 @@ let _shutdownWired = false
  * Ingest liveness stops stamping next, so a process on its way out stops
  * vouching for heartbeat pings. The job-wake publisher stops after it, so a
  * transition the prober commits while settling still wakes the worker. Then the job worker
- * drains: a job left mid-flight is not lost (its lease lapses and the reaper
+ * drains (and the instance lease is given up after everything else, so the
+ * process stays visible to an upgrade for as long as it can still run a
+ * query): a job left mid-flight is not lost (its lease lapses and the reaper
  * adjudicates it, which for a no-retry job means terminal rather than a
  * second run), but draining avoids abandoning work seconds from finishing.
  * The conversation pub/sub subscriber is a separate long-lived socket and
@@ -64,6 +66,11 @@ export function shutdownSteps(): Array<{ name: string; run: () => Promise<void> 
     {
       name: 'pubsub',
       run: () => import('./realtime/pubsub').then(({ closeSubscriber }) => closeSubscriber()),
+    },
+    {
+      name: 'instance-lease',
+      run: () =>
+        import('./upgrade/instance-lease').then(({ stopInstanceLease }) => stopInstanceLease()),
     },
   ]
 }
@@ -216,6 +223,22 @@ export function logStartupBanner(): void {
     return
   }
 
+  // This process's lease on the database and its app-floor check: a build older
+  // than the database allows exits here rather than serving. Single-database
+  // installs only; a pooled replica checks the floor per workspace at pool
+  // checkout and takes no lease (see upgrade/instance-lease.ts for why).
+  //
+  // `floorChecked` resolves when the first check has an answer. The work below
+  // that writes to the database (startup backfills, the job worker, the
+  // sweeps) starts after it, so a build the database refuses exits before any
+  // of it runs. It never rejects, and a check that could not reach the
+  // database still resolves: only a verdict stops a server.
+  const floorChecked: Promise<void> = config.isPooledTenancy
+    ? Promise.resolve()
+    : import('./upgrade/instance-lease')
+        .then(({ startInstanceLease }) => startInstanceLease())
+        .catch((err) => log.error({ err }, 'failed to start the instance lease'))
+
   // Surface a mail domain that names no domain, for the same reason as the AI
   // check below: the failure is otherwise entirely silent. Every reader treats
   // an unusable value as absent, which is the safe behaviour — nothing is minted
@@ -283,11 +306,14 @@ export function logStartupBanner(): void {
     // Backfills over hot tables and background indexes are jobs. Startup only
     // enqueues them, after the one-time backfills above have committed, and
     // each job's schedule pass enqueues for a workspace that slept through it.
-    Promise.all([
-      import('@/lib/server/auth/backfill-custom-oidc-provider'),
-      import('@/lib/server/backfills/upgrade-done'),
-      import('@/lib/server/workspaces/fleet'),
-    ])
+    floorChecked
+      .then(() =>
+        Promise.all([
+          import('@/lib/server/auth/backfill-custom-oidc-provider'),
+          import('@/lib/server/backfills/upgrade-done'),
+          import('@/lib/server/workspaces/fleet'),
+        ])
+      )
       .then(([{ runStartupBackfills }, { enqueueUpgradeWork }, { runFleetPass }]) =>
         runFleetPass('sweep', async () => {
           await runStartupBackfills()
@@ -365,7 +391,7 @@ export function logStartupBanner(): void {
   }
 
   if (shouldRunWorkers()) {
-    startBackgroundProcessing()
+    void floorChecked.then(() => startBackgroundProcessing())
   } else if (getProcessRole() === 'prober') {
     log.info(
       'QUACKBACK_ROLE=prober runs monitor checks only; jobs, sweeps and event delivery ' +
