@@ -20,6 +20,9 @@ import {
 import { durationLabel } from '../monitors/monitor-labels'
 import { NotPostedActions } from '../incidents/not-posted-actions'
 import type { OverviewDecision } from './overview-model'
+import { dotLine, writtenName } from '../written-parts'
+import { rootCauseText } from '../root-cause-text'
+import { Written } from '@/components/shared/written'
 
 export function DecisionCard({
   decision,
@@ -64,11 +67,11 @@ export function DecisionCard({
             />
             {intl.formatMessage(
               { id: 'admin.status.overview.isDown', defaultMessage: '{name} is down' },
-              { name: decision.name }
+              { name: writtenName(decision.name) }
             )}
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {[
+            {dotLine([
               intl.formatMessage(
                 {
                   id: 'admin.status.overview.downFor',
@@ -79,7 +82,7 @@ export function DecisionCard({
                   time: time(startedAt),
                 }
               ),
-              decision.rootCause,
+              decision.rootCause && rootCauseText(intl, decision.rootCause),
               intl.formatMessage({
                 id: 'admin.status.overview.notPosted',
                 defaultMessage: 'Not posted',
@@ -90,15 +93,13 @@ export function DecisionCard({
                     { id: 'admin.status.incidents.alsoDown', defaultMessage: 'Also down: {names}' },
                     {
                       names: intl.formatList(
-                        decision.monitors.filter((m) => m !== decision.name),
+                        decision.monitors.filter((m) => m !== decision.name).map(writtenName),
                         { type: 'conjunction' }
                       ),
                     }
                   )
                 : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
+            ])}
           </p>
         </div>
         {deadline !== null && (
@@ -153,7 +154,7 @@ export function DecisionCard({
           </div>
         </div>
         <ArrowRightIcon
-          className="hidden h-4 w-4 self-center text-muted-foreground/60 md:block md:mt-6"
+          className="rtl:-scale-x-100 hidden h-4 w-4 self-center text-muted-foreground/60 md:block md:mt-6"
           aria-hidden="true"
         />
         <div className="min-w-0">
@@ -164,10 +165,16 @@ export function DecisionCard({
             })}
           </p>
           <div data-after-post="" className="rounded-lg border border-border px-3 py-2.5">
-            <p className="text-sm font-semibold">{preview.title}</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground line-clamp-3">
+            {/* The post is the workspace's words, in its own direction. */}
+            <Written as="p" className="text-sm font-semibold">
+              {preview.title}
+            </Written>
+            <Written
+              as="p"
+              className="mt-1 text-xs leading-relaxed text-muted-foreground line-clamp-3"
+            >
               {preview.body}
-            </p>
+            </Written>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span
                 className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-medium"

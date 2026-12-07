@@ -41,8 +41,15 @@ export interface InboundWebhookHandler {
   /**
    * Verify the webhook signature/authenticity.
    * Returns `true` if valid, or a `Response` for handshake challenges or auth failures.
+   * `context.config` is the stored integration config, for adapters whose signature
+   * covers registration details (Trello signs over the callback URL it was given).
    */
-  verifySignature(request: Request, body: string, secret: string): Promise<true | Response>
+  verifySignature(
+    request: Request,
+    body: string,
+    secret: string,
+    context?: { config: Record<string, unknown> }
+  ): Promise<true | Response>
 
   /**
    * Runs in the durable worker. Return null for irrelevant events, an array

@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { cn } from '@/lib/shared/utils'
 
 export interface SegmentItem {
@@ -29,8 +30,9 @@ export function SegmentMultiSelect({
   value,
   onChange,
   disabled,
-  ariaLabel = 'Segment allowlist',
+  ariaLabel,
 }: SegmentMultiSelectProps) {
+  const intl = useIntl()
   const selected = new Set(value)
 
   function toggle(id: string) {
@@ -40,7 +42,17 @@ export function SegmentMultiSelect({
   }
 
   return (
-    <ul className="space-y-1.5" role="list" aria-label={ariaLabel}>
+    <ul
+      className="space-y-1.5"
+      role="list"
+      aria-label={
+        ariaLabel ??
+        intl.formatMessage({
+          id: 'admin.shell.segmentMultiSelect.label',
+          defaultMessage: 'Segment allowlist',
+        })
+      }
+    >
       {segments.map((seg) => {
         const checked = selected.has(seg.id)
         return (
@@ -61,10 +73,16 @@ export function SegmentMultiSelect({
                 disabled={disabled}
                 className="h-3.5 w-3.5 rounded border-border accent-primary"
               />
-              <span className="flex-1 text-sm">{seg.name}</span>
+              <span className="flex-1 text-sm" dir="auto">
+                {seg.name}
+              </span>
               {seg.memberCount !== undefined && (
                 <span className="text-xs text-muted-foreground">
-                  {seg.memberCount} member{seg.memberCount === 1 ? '' : 's'}
+                  <FormattedMessage
+                    id="admin.shell.segmentMultiSelect.members"
+                    defaultMessage={'{count, plural, one {# member} other {# members}}'}
+                    values={{ count: seg.memberCount }}
+                  />
                 </span>
               )}
             </label>

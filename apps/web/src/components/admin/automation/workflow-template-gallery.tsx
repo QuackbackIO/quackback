@@ -19,6 +19,7 @@ import {
   templateGalleryChips,
   workflowTemplateCategoryCount,
   workflowTemplatesByCategory,
+  TEMPLATE_CHIP_MESSAGES,
   type TemplateGalleryChip,
   type WorkflowTemplate,
   type WorkflowTemplateCategory,
@@ -78,13 +79,13 @@ export function WorkflowTemplateGallery({
                   type="button"
                   onClick={() => setCategory(c.key)}
                   className={cn(
-                    'flex items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[13px] font-medium transition-colors',
+                    'flex items-center justify-between rounded-md px-2.5 py-1.5 text-start text-[13px] font-medium transition-colors',
                     selected
                       ? 'bg-muted text-foreground'
                       : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                   )}
                 >
-                  {intl.formatMessage({ id: c.labelId, defaultMessage: c.label })}
+                  {intl.formatMessage(c.label)}
                   <span className="text-[11px] font-medium text-muted-foreground">{count}</span>
                 </button>
               )
@@ -118,7 +119,7 @@ export function WorkflowTemplateGallery({
 
 function chipClass(chip: TemplateGalleryChip): string {
   const highlighted =
-    (chip.kind === 'class' && chip.label === 'Customer facing') ||
+    (chip.kind === 'class' && chip.label === TEMPLATE_CHIP_MESSAGES.customerFacing) ||
     chip.kind === 'prereq' ||
     chip.kind === 'setup'
   return `border-transparent ${highlighted ? STEP_TILE : 'bg-muted text-muted-foreground'}`
@@ -133,32 +134,35 @@ function TemplateCard({
   chips: TemplateGalleryChip[]
   onSelect: (template: WorkflowTemplate) => void
 }) {
+  const intl = useIntl()
   const Icon = template.icon
 
   return (
     <button
       type="button"
       onClick={() => onSelect(template)}
-      className="flex flex-col rounded-[11px] border bg-card px-3 py-2.5 text-left transition-colors hover:border-primary/40 hover:shadow-sm"
+      className="flex flex-col rounded-[11px] border bg-card px-3 py-2.5 text-start transition-colors hover:border-primary/40 hover:shadow-sm"
     >
       <div className="flex items-center gap-2">
         <span className={cn('grid size-[26px] shrink-0 place-items-center rounded-lg', STEP_TILE)}>
           <Icon className="size-3.5" />
         </span>
-        <span className="text-[13px] font-semibold leading-tight">{template.title}</span>
+        <span className="text-[13px] font-semibold leading-tight">
+          {intl.formatMessage(template.title)}
+        </span>
       </div>
       <p className="mt-1.5 mb-2 text-[11px] leading-snug text-muted-foreground">
-        {template.benefit}
+        {intl.formatMessage(template.benefit)}
       </p>
       <div className="mt-auto flex flex-wrap gap-1">
         {chips.map((chip) => (
           <Badge
-            key={`${chip.kind}-${chip.label}`}
+            key={`${chip.kind}-${chip.label.id}`}
             size="sm"
             variant="outline"
-            className={cn('', chipClass(chip))}
+            className={cn('max-w-full whitespace-normal text-start', chipClass(chip))}
           >
-            {chip.label}
+            {intl.formatMessage(chip.label, chip.values)}
           </Badge>
         ))}
       </div>

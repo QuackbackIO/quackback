@@ -30,6 +30,31 @@ import {
   validateInputAttributes,
   metadataMergeSql,
 } from './user.attributes'
+import { personLanguageOf } from './person-language'
+import {
+  reevaluateSegmentsForNewcomer,
+  reevaluateSegmentsForPerson,
+} from '@/lib/server/domains/segments/segment-person-change'
+import {
+  changedMetadataFields,
+  type PersonField,
+} from '@/lib/server/domains/segments/segment-person-fields'
+
+/** The segment-readable fields an update of a user row changes. */
+function changedPersonFields(
+  updates: Record<string, unknown>,
+  storedMetadata: string | null,
+  metadataUpdates: Record<string, unknown>,
+  metadataRemovals: string[]
+): PersonField[] {
+  const fields: PersonField[] = []
+  if ('name' in updates) fields.push('name')
+  if ('emailVerified' in updates) fields.push('email_verified')
+  if ('metadata' in updates) {
+    fields.push(...changedMetadataFields(storedMetadata, metadataUpdates, metadataRemovals))
+  }
+  return fields
+}
 
 /**
  * Identify (create or update) a portal user by email.
@@ -94,6 +119,11 @@ export async function identifyPortalUser(
     if (Object.keys(userUpdates).length > 0) {
       userUpdates.updatedAt = new Date()
       await db.update(user).set(userUpdates).where(eq(user.id, record.id))
+      await reevaluateSegmentsForPerson(
+        { userId: record.id },
+        changedPersonFields(userUpdates, record.metadata, metadataUpdates, metadataRemovals),
+        'identify'
+      )
     }
 
     // Sync principal displayName and avatarUrl if changed (portal-user only)
@@ -195,6 +225,12 @@ export async function identifyPortalUser(
     principalRecord = inserted
     created = true
   }
+  if (created) {
+    await reevaluateSegmentsForNewcomer(
+      { principalId: principalRecord.id as PrincipalId },
+      'identify'
+    )
+  }
 
   return {
     principalId: principalRecord.id as PrincipalId,
@@ -206,7 +242,11 @@ export async function identifyPortalUser(
     externalId: extractExternalId(userRecord.metadata ?? null),
     attributes: parseUserAttributes(userRecord.metadata ?? null),
     createdAt: userRecord.createdAt,
-    language: { chosen: userRecord.preferredLanguage, detected: userRecord.detectedLocale },
+    language: personLanguageOf({
+      chosen: userRecord.preferredLanguage,
+      detected: userRecord.detectedLocale,
+      identityProvider: userRecord.locale,
+    }),
     created,
     emailVerifiedAsserted,
   }
@@ -233,7 +273,7 @@ export async function updatePortalUser(
 
   if (principalRecord.length === 0 || !principalRecord[0].userId) {
     throw new NotFoundError(
-      'MEMBER_NOT_FOUND',
+      'USER_NOT_FOUND',
       `Portal user with principal ID ${principalId} not found`
     )
   }
@@ -247,7 +287,7 @@ export async function updatePortalUser(
     columns: USER_COLUMNS,
   })
   if (!userRecord) {
-    throw new NotFoundError('MEMBER_NOT_FOUND', 'User record not found')
+    throw new NotFoundError('USER_NOT_FOUND', 'User record not found')
   }
 
   const userUpdates: Record<string, unknown> = {}
@@ -255,6 +295,9 @@ export async function updatePortalUser(
   if (input.image !== undefined && input.image !== userRecord.image) userUpdates.image = input.image
   if (input.emailVerified !== undefined && input.emailVerified !== userRecord.emailVerified) {
     userUpdates.emailVerified = input.emailVerified
+  }
+  if (input.language !== undefined && input.language !== userRecord.preferredLanguage) {
+    userUpdates.preferredLanguage = input.language
   }
   // Merge attributes and externalId into metadata
   const metadataUpdates = { ...validAttrs }
@@ -273,6 +316,11 @@ export async function updatePortalUser(
   if (Object.keys(userUpdates).length > 0) {
     userUpdates.updatedAt = new Date()
     await db.update(user).set(userUpdates).where(eq(user.id, userId))
+    await reevaluateSegmentsForPerson(
+      { principalId },
+      changedPersonFields(userUpdates, userRecord.metadata, metadataUpdates, metadataRemovals),
+      'api_update'
+    )
   }
 
   const principalUpdates: { displayName?: string; avatarUrl?: string | null } = {}
@@ -299,6 +347,10 @@ export async function updatePortalUser(
     externalId: extractExternalId(updated.metadata ?? null),
     attributes: parseUserAttributes(updated.metadata ?? null),
     createdAt: updated.createdAt,
-    language: { chosen: updated.preferredLanguage, detected: updated.detectedLocale },
+    language: personLanguageOf({
+      chosen: updated.preferredLanguage,
+      detected: updated.detectedLocale,
+      identityProvider: updated.locale,
+    }),
   }
 }

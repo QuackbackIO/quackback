@@ -1,5 +1,6 @@
 'use client'
 
+import { FormattedMessage } from 'react-intl'
 import { useState } from 'react'
 import { SparklesIcon, ChevronDownIcon } from '@heroicons/react/24/solid'
 import { cn } from '@/lib/shared/utils'
@@ -26,10 +27,17 @@ export function AiSummaryCard({ summaryJson, summaryUpdatedAt }: AiSummaryCardPr
       <div className="border border-border/30 rounded-lg bg-muted/5">
         <div className="flex items-center gap-2 px-4 py-3">
           <SparklesIcon className="size-3.5 text-warning shrink-0" />
-          <p className="text-xs font-medium text-muted-foreground/70">AI Summary</p>
+          <p className="text-xs font-medium text-muted-foreground/70">
+            <FormattedMessage id="admin.feedback.aiSummary.aiSummary" defaultMessage="AI Summary" />
+          </p>
         </div>
         <div className="px-4 pb-3">
-          <p className="text-sm text-muted-foreground italic">Summary is being generated…</p>
+          <p className="text-sm text-muted-foreground italic">
+            <FormattedMessage
+              id="admin.feedback.aiSummary.summaryIsBeingGenerated"
+              defaultMessage="Summary is being generated…"
+            />
+          </p>
         </div>
       </div>
     )
@@ -42,14 +50,23 @@ export function AiSummaryCard({ summaryJson, summaryUpdatedAt }: AiSummaryCardPr
         <CollapsibleTrigger asChild>
           <button
             type="button"
-            className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-muted/10 transition-colors rounded-t-lg"
+            className="flex w-full items-center gap-2 px-4 py-3 text-start hover:bg-muted/10 transition-colors rounded-t-lg"
           >
             <SparklesIcon className="size-3.5 text-warning shrink-0" />
-            <p className="text-xs font-medium text-muted-foreground/70">AI Summary</p>
+            <p className="text-xs font-medium text-muted-foreground/70">
+              <FormattedMessage
+                id="admin.feedback.aiSummary.aiSummary"
+                defaultMessage="AI Summary"
+              />
+            </p>
             <div className="flex-1" />
             {summaryUpdatedAt && (
               <span className="text-xs text-muted-foreground">
-                Updated <TimeAgo date={summaryUpdatedAt} locale="en" />
+                <FormattedMessage
+                  id="admin.feedback.aiSummary.updated"
+                  defaultMessage="Updated {time}"
+                  values={{ time: <TimeAgo date={summaryUpdatedAt} /> }}
+                />
               </span>
             )}
             <ChevronDownIcon
@@ -73,7 +90,7 @@ export function AiSummaryCard({ summaryJson, summaryUpdatedAt }: AiSummaryCardPr
                 {summaryJson.keyQuotes.map((quote, i) => (
                   <p
                     key={i}
-                    className="text-sm italic text-muted-foreground border-l-2 border-border/60 pl-3"
+                    className="text-sm italic text-muted-foreground border-s-2 border-border/60 ps-3"
                   >
                     &ldquo;{quote}&rdquo;
                   </p>
@@ -84,7 +101,12 @@ export function AiSummaryCard({ summaryJson, summaryUpdatedAt }: AiSummaryCardPr
             {/* Next steps */}
             {summaryJson.nextSteps.length > 0 && (
               <div>
-                <span className="text-xs font-medium text-muted-foreground">Next Steps:</span>
+                <span className="text-xs font-medium text-muted-foreground">
+                  <FormattedMessage
+                    id="admin.feedback.aiSummary.nextSteps"
+                    defaultMessage="Next Steps:"
+                  />
+                </span>
                 <ul className="mt-1 space-y-0.5">
                   {summaryJson.nextSteps.map((step, i) => (
                     <li key={i} className="text-xs text-foreground/70 flex gap-1.5">

@@ -5,8 +5,9 @@
  * page or a chooser shows uses a word the glossary keeps from users, in
  * either phase, with or without billing rights, with or without a plan name.
  */
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
@@ -38,7 +39,7 @@ afterEach(() => {
 const BILLING: PermissionKey[] = [PERMISSIONS.BILLING_MANAGE]
 
 function mount(limits: PlanLimitsPage, permissions: PermissionKey[] = BILLING) {
-  render(
+  renderInEnglish(
     <QueryClientProvider client={new QueryClient()}>
       <PlanLimitsView limits={limits} permissions={new Set(permissions)} catalogue={null} />
     </QueryClientProvider>

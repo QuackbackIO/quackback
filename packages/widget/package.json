@@ -36,6 +36,7 @@
   ],
   "scripts": {
     "build": "tsup && tsc --emitDeclarationOnly",
+    "check:size": "bun scripts/check-sdk-size.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"

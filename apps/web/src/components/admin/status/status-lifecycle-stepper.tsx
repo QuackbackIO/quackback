@@ -7,11 +7,13 @@
  * status the next update posts as. This replaces the old status dropdown
  * buried in the "Post update" form, which hid resolving behind a select.
  */
+import { useIntl } from 'react-intl'
 import { CheckIcon } from '@heroicons/react/24/solid'
 import { cn } from '@/lib/shared/utils'
+import { useLocalDateFormatter } from '@/components/ui/local-date'
 import {
   LIFECYCLE_COLORS,
-  LIFECYCLE_LABELS,
+  lifecycleLabel,
   isTerminalLifecycle,
   lifecycleValuesForKind,
   type StatusIncidentKind,
@@ -33,12 +35,18 @@ interface StatusLifecycleStepperProps {
   canReopen?: boolean
 }
 
-function shortTime(iso: string): string {
+/** When a stage was reached: the time on the same day, else the date, in the page's language. */
+function ShortTime({ iso }: { iso: string }) {
+  const format = useLocalDateFormatter()
   const d = new Date(iso)
   const sameDay = d.toDateString() === new Date().toDateString()
-  return sameDay
-    ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return (
+    <>
+      {sameDay
+        ? format(d, { hour: '2-digit', minute: '2-digit' })
+        : format(d, { month: 'short', day: 'numeric' })}
+    </>
+  )
 }
 
 export function StatusLifecycleStepper({
@@ -50,6 +58,7 @@ export function StatusLifecycleStepper({
   disabled,
   canReopen = true,
 }: StatusLifecycleStepperProps) {
+  const intl = useIntl()
   const stages = lifecycleValuesForKind(kind)
   const currentIndex = stages.indexOf(current)
   const closed = !canReopen && isTerminalLifecycle(current)
@@ -57,7 +66,14 @@ export function StatusLifecycleStepper({
   const reopening = isTerminalLifecycle(current) && stages.indexOf(target) < currentIndex
 
   return (
-    <div className="flex items-start" role="radiogroup" aria-label="Lifecycle stage">
+    <div
+      className="flex items-start"
+      role="radiogroup"
+      aria-label={intl.formatMessage({
+        id: 'admin.status.lifecycleStepper.lifecycleStage',
+        defaultMessage: 'Lifecycle stage',
+      })}
+    >
       {stages.map((stage, i) => {
         const isDone = i < currentIndex
         const isCurrent = i === currentIndex
@@ -83,7 +99,7 @@ export function StatusLifecycleStepper({
               <span
                 aria-hidden="true"
                 className={cn(
-                  'absolute top-3 left-[calc(50%+16px)] right-[calc(-50%+16px)] h-0.5 rounded-full',
+                  'absolute top-3 start-[calc(50%+16px)] end-[calc(-50%+16px)] h-0.5 rounded-full',
                   isDone ? 'bg-success/15' : 'bg-border'
                 )}
               />
@@ -116,17 +132,26 @@ export function StatusLifecycleStepper({
                 isCurrent || isTarget ? 'text-foreground font-semibold' : 'text-muted-foreground'
               )}
             >
-              {LIFECYCLE_LABELS[stage]}
+              {lifecycleLabel(intl, stage)}
             </span>
 
             <span className="text-[11px] leading-none text-muted-foreground/70 h-3">
               {isCurrent
-                ? 'current'
+                ? intl.formatMessage({
+                    id: 'admin.status.lifecycleStepper.current',
+                    defaultMessage: 'current',
+                  })
                 : isTarget
                   ? reopening
-                    ? 'reopens here'
-                    : 'next update posts here'
-                  : (isDone && reachedAt?.[stage] && shortTime(reachedAt[stage])) || ' '}
+                    ? intl.formatMessage({
+                        id: 'admin.status.lifecycleStepper.reopensHere',
+                        defaultMessage: 'reopens here',
+                      })
+                    : intl.formatMessage({
+                        id: 'admin.status.lifecycleStepper.nextUpdateHere',
+                        defaultMessage: 'next update posts here',
+                      })
+                  : (isDone && reachedAt?.[stage] && <ShortTime iso={reachedAt[stage]} />) || ' '}
             </span>
           </button>
         )

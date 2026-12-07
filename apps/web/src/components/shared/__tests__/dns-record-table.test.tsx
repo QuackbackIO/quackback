@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DnsRecordTable, txtParts } from '../dns-record-table'
 
@@ -8,7 +9,7 @@ afterEach(cleanup)
 
 describe('<DnsRecordTable>', () => {
   it('shows each record with its state and says how to fix only the broken one', () => {
-    render(
+    renderInEnglish(
       <DnsRecordTable
         records={[
           {
@@ -52,7 +53,7 @@ describe('<DnsRecordTable>', () => {
 
 describe('<DnsRecordTable> in a narrow space', () => {
   it('names each cell, since the header row is not shown above a stacked record', () => {
-    render(
+    renderInEnglish(
       <DnsRecordTable
         records={[
           {
@@ -80,7 +81,7 @@ describe('<DnsRecordTable> in a narrow space', () => {
 
 describe('<DnsRecordTable> layout', () => {
   it('keeps a name on one line and lets a long value wrap anywhere', () => {
-    render(
+    renderInEnglish(
       <DnsRecordTable
         records={[
           {
@@ -115,7 +116,7 @@ describe('<DnsRecordTable> a value longer than one TXT string', () => {
   it('shows the whole value, copies it whole, and offers it as parts once', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
-    render(
+    renderInEnglish(
       <DnsRecordTable
         records={[
           { label: 'DKIM', type: 'TXT', name: 'qb1._domainkey', value: LONG, state: 'waiting' },
@@ -144,7 +145,7 @@ describe('<DnsRecordTable> a value longer than one TXT string', () => {
 
 describe('<DnsRecordTable> one record alone', () => {
   it('can leave out the record label, keeping its state for screen readers', () => {
-    render(
+    renderInEnglish(
       <DnsRecordTable
         hideLabels
         records={[
@@ -172,7 +173,7 @@ describe('<DnsRecordTable> one record alone', () => {
     ['found', 'Found'],
     ['problem', 'Needs a fix'],
   ] as const)('shows a %s record its icon with the word, never a bare icon', (state, word) => {
-    render(
+    renderInEnglish(
       <DnsRecordTable
         hideLabels
         records={[

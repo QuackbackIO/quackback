@@ -17,7 +17,7 @@ import {
 } from '@/lib/server/local-cache'
 import { memoizePerRequest } from '@/lib/server/request-memo'
 import { ValidationError, NotFoundError } from '@/lib/shared/errors'
-import { normalizeLocale } from '@/lib/shared/i18n'
+import { normalizeLocale, type SupportedLocale } from '@/lib/shared/i18n'
 import { httpsUrl } from '@/lib/shared/schemas/auth'
 import {
   assistantConfigSchema,
@@ -89,6 +89,7 @@ import { withCurrentStorageReadTokens } from '@/lib/server/content/storage-read-
 import { logSettingsReadError } from './settings-log'
 import { getTierLimits } from './tier-limits.service'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
+import { EntitlementRequiredError } from '@/lib/server/errors/entitlement-error'
 
 const log = logger.child({ component: 'settings' })
 
@@ -819,12 +820,48 @@ export function parseLanguageConfig(
   helpCenterDefault?: string | null
 ): LanguageConfig {
   const stored = parseJsonOrNull<Partial<LanguageConfig>>(raw) ?? {}
+  const mainLanguage =
+    normalizeLocale(stored.mainLanguage ?? '') ??
+    normalizeLocale(helpCenterDefault ?? '') ??
+    DEFAULT_LANGUAGE_CONFIG.mainLanguage
   return {
-    mainLanguage:
-      normalizeLocale(stored.mainLanguage ?? '') ??
-      normalizeLocale(helpCenterDefault ?? '') ??
-      DEFAULT_LANGUAGE_CONFIG.mainLanguage,
+    mainLanguage,
+    translatePosts: stored.translatePosts === true,
+    changelogLanguages: changelogLanguagesOf(stored.changelogLanguages),
   }
+}
+
+/** A stored changelog language list, keeping supported languages once each. */
+function changelogLanguagesOf(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const kept = raw
+    .map((locale) => (typeof locale === 'string' ? normalizeLocale(locale) : null))
+    .filter((locale): locale is SupportedLocale => locale !== null)
+  return [...new Set(kept)]
+}
+
+/**
+ * Refuses a changelog language list that repeats a language or names the
+ * main language, which every entry offers already.
+ */
+function assertChangelogLanguages(list: readonly string[], mainLanguage: string): string[] {
+  const normalized = list.map((locale) => {
+    const supported = normalizeLocale(locale)
+    if (!supported)
+      throw new ValidationError('UNSUPPORTED_LANGUAGE', `"${locale}" is not supported`)
+    return supported
+  })
+  if (new Set(normalized).size !== normalized.length)
+    throw new ValidationError(
+      'CHANGELOG_LANGUAGE_DUPLICATE',
+      'Each changelog language can be listed once'
+    )
+  if (normalized.includes(mainLanguage as SupportedLocale))
+    throw new ValidationError(
+      'CHANGELOG_LANGUAGE_IS_MAIN',
+      'The main language is always offered; it cannot also be a changelog language'
+    )
+  return normalized
 }
 
 export async function getLanguageConfig(
@@ -855,7 +892,9 @@ export async function getMainLanguage(): Promise<string> {
 }
 
 /**
- * Change the main language. The help center's content
+ * Change the main language or the changelog's languages. A new main language
+ * leaves the changelog's list, as every entry offers it. Changelog entries
+ * keep the language they are written in. The help center's content
  * and settings move to the new main language in the same locked write (see
  * help-center-main-language.service): each item with a version in the new
  * language swaps to it, and the rest is relabelled, or kept in its own
@@ -878,8 +917,19 @@ export async function updateLanguageConfig(
     const { next, swappedArticleIds } = await writeLockedSettings(options, async (tx, org) => {
       const helpCenter = parseJsonConfig(org.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
       const existing = parseLanguageConfig(org.languageConfig, helpCenter.locales?.default)
+      if (input.translatePosts === true && !existing.translatePosts) {
+        const { assertPostTranslationCanTurnOn } = await import('./post-translation-setting')
+        assertPostTranslationCanTurnOn(org.cloud ?? null)
+      }
+      const nextMain = mainLanguage ?? existing.mainLanguage
       const next: LanguageConfig = {
-        mainLanguage: mainLanguage ?? existing.mainLanguage,
+        ...existing,
+        mainLanguage: nextMain,
+        translatePosts: input.translatePosts ?? existing.translatePosts,
+        changelogLanguages:
+          input.changelogLanguages !== undefined
+            ? assertChangelogLanguages(input.changelogLanguages, nextMain)
+            : existing.changelogLanguages.filter((locale) => locale !== nextMain),
       }
       const locales = { ...DEFAULT_HELP_CENTER_LOCALES_CONFIG, ...helpCenter.locales }
       const current = { ...helpCenter, locales: { ...locales, default: existing.mainLanguage } }
@@ -906,7 +956,7 @@ export async function updateLanguageConfig(
     afterSettingsCommit(options.executor, () => refreshArticleEmbeddings(swappedArticleIds))
     return next
   } catch (error) {
-    if (error instanceof ValidationError) throw error
+    if (error instanceof ValidationError || error instanceof EntitlementRequiredError) throw error
     log.error({ err: error }, 'update language config failed')
     wrapDbError('update language config', error)
   }
@@ -979,6 +1029,7 @@ export async function enableHelpCenterLocale(input: {
       if (enabled >= limit) {
         throw new TierLimitError({
           limit: 'maxHelpCenterLocales',
+          code: 'HC_LOCALE_LIMIT',
           current: enabled,
           max: limit,
           message: `You've reached your plan's help center languages limit (${limit}). Upgrade to add more.`,

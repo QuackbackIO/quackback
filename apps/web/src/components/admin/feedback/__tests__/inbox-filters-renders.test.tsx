@@ -1,3 +1,4 @@
+import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 /**
  * The inbox renders again for each update to its post list (a page loading,
@@ -6,7 +7,7 @@
  * its own filters do.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { InboxFilters } from '@/components/admin/feedback/use-inbox-filters'
@@ -50,7 +51,7 @@ function Inbox() {
 describe('InboxFiltersPanel renders', () => {
   it('renders for its filters, not for the list beside it', () => {
     const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } })
-    render(
+    renderInEnglish(
       <QueryClientProvider client={client}>
         <Inbox />
       </QueryClientProvider>

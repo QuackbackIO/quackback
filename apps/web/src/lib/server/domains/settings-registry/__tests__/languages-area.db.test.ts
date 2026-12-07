@@ -3,7 +3,7 @@
  * their page labels and fit the plan, the main language is never also an
  * extra one, a new main language that is an extra language swaps in (and is
  * not undone by a receipt), and the help center fields also need the help
- * center permission.
+ * center permission, in a dry run and in a settings proposal alike.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId } from '@quackback/ids'
@@ -12,6 +12,11 @@ import { principal, settings, user } from '@/lib/server/db'
 import { ALL_PERMISSIONS, PERMISSIONS } from '@/lib/shared/permissions'
 import type { Actor } from '@/lib/server/policy/types'
 
+const ai = vi.hoisted(() => ({ model: 'gpt-test' as string | null }))
+vi.mock('@/lib/server/domains/ai/translate-call', async (original) => ({
+  ...(await original<typeof import('@/lib/server/domains/ai/translate-call')>()),
+  translationModelFor: () => ai.model,
+}))
 vi.mock('@/lib/server/config-file/managed-guard', () => ({
   assertNotManaged: async () => undefined,
 }))
@@ -24,6 +29,7 @@ vi.mock('@/lib/server/domains/settings/settings.helpers', async (original) => ({
   invalidateSettingsCache: async () => undefined,
 }))
 
+import { prepareSettingsChanges } from '@/lib/server/domains/assistant/settings-proposals.service'
 import {
   changeSettingsArea,
   readSettingsArea,
@@ -78,7 +84,7 @@ async function change(patch: Record<string, unknown>, who: SettingsCaller = call
 }
 
 describe('the languages settings area', () => {
-  it('reads the main language, extra languages, labels, auto-translate and glossary', async () => {
+  it('reads the main language, extra languages, labels, auto-translate, glossary and post translation', async () => {
     const read = await readSettingsArea(actor, 'languages')
     expect(read.value).toEqual({
       mainLanguage: 'en',
@@ -86,6 +92,58 @@ describe('the languages settings area', () => {
       pageLabels: [],
       autoTranslate: false,
       glossary: [],
+      translatePosts: false,
+      changelogLanguages: [],
+    })
+  })
+
+  it("sets the changelog's languages with the settings permission alone, and undoes it", async () => {
+    const settingsOnly: SettingsCaller = {
+      actor: {
+        ...actor,
+        permissions: new Set(ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.HELP_CENTER_MANAGE)),
+      },
+    }
+    const result = await change({ changelogLanguages: ['de', 'fr'] }, settingsOnly)
+    expect(result.status).toBe('applied')
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      changelogLanguages: ['de', 'fr'],
+      extraLanguages: [],
+    })
+    if (result.status !== 'applied') return
+    await undoSettingsReceipt(settingsOnly, result.receipt.id)
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      changelogLanguages: [],
+    })
+    await expect(change({ changelogLanguages: ['en'] })).rejects.toMatchObject({
+      code: 'CHANGELOG_LANGUAGE_IS_MAIN',
+    })
+  })
+
+  it('turns feedback post translation on with an AI model, and undoes it', async () => {
+    const result = await change({ translatePosts: true })
+    expect(result.status).toBe('applied')
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      translatePosts: true,
+    })
+    if (result.status !== 'applied') return
+    await undoSettingsReceipt(caller, result.receipt.id)
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      translatePosts: false,
+    })
+  })
+
+  it('refuses to turn feedback post translation on without an AI model', async () => {
+    ai.model = null
+    try {
+      await expect(change({ translatePosts: true })).rejects.toMatchObject({
+        code: 'AI_NOT_CONFIGURED',
+      })
+    } finally {
+      ai.model = 'gpt-test'
+    }
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      translatePosts: false,
     })
   })
 
@@ -255,6 +313,26 @@ describe('the languages settings area', () => {
     await expect(
       changeSettingsArea(caller, 'languages', { patch: { glossary: ['Acme'] }, dryRun: true })
     ).resolves.toMatchObject({ status: 'dry_run' })
+  })
+
+  it('a settings proposal touching a help center field asks for the help center permission up front', async () => {
+    const settingsOnly: Actor = {
+      ...actor,
+      permissions: new Set(ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.HELP_CENTER_MANAGE)),
+    }
+    await expect(
+      prepareSettingsChanges(settingsOnly, [{ area: 'languages', patch: { glossary: ['Acme'] } }])
+    ).rejects.toMatchObject({ code: 'SETTINGS_PERMISSION_REQUIRED' })
+    // The same proposal mixed with a field the teammate may change is refused whole.
+    await expect(
+      prepareSettingsChanges(settingsOnly, [
+        { area: 'languages', patch: { mainLanguage: 'de', autoTranslate: true } },
+      ])
+    ).rejects.toMatchObject({ code: 'SETTINGS_PERMISSION_REQUIRED' })
+    const allowed = await prepareSettingsChanges(settingsOnly, [
+      { area: 'languages', patch: { mainLanguage: 'de' } },
+    ])
+    expect(allowed.changes.map((c) => c.id)).toEqual(['languages.mainLanguage'])
   })
 
   it('needs the help center permission to undo a help center field, as to change it', async () => {

@@ -264,7 +264,9 @@ describe('DocumentsView upload', () => {
   })
 
   it('keeps a failed upload with Retry, which sends the same file again', async () => {
-    upload.mockResolvedValueOnce({ ok: false, error: null }).mockResolvedValueOnce({ ok: true })
+    upload
+      .mockResolvedValueOnce({ ok: false, error: null, code: null })
+      .mockResolvedValueOnce({ ok: true })
     renderView()
     await screen.findByText('Drop PDF or Word files here')
     const file = new File(['%PDF-'], 'Retry me.pdf', { type: PDF })
@@ -277,10 +279,15 @@ describe('DocumentsView upload', () => {
 
   it('shows the server refusal in plain words, with Remove only when a retry cannot help', async () => {
     upload
-      .mockResolvedValueOnce({ ok: false, error: 'Upload a PDF or Word document.' })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: 'Upload a PDF or Word document.',
+        code: 'unsupported_type',
+      })
       .mockResolvedValueOnce({
         ok: false,
         error: 'This upload has expired. Upload the file again.',
+        code: 'upload_incomplete',
       })
     renderView()
     await screen.findByText('Drop PDF or Word files here')
@@ -298,7 +305,7 @@ describe('DocumentsView upload', () => {
 
   it('says when the document being replaced is gone, without Retry', async () => {
     state.docs = [doc({})]
-    upload.mockResolvedValue({ ok: false, error: 'Document not found.' })
+    upload.mockResolvedValue({ ok: false, error: 'Document not found.', code: 'document_gone' })
     renderView()
     await screen.findByText('Admin guide v4.2')
     const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
@@ -323,7 +330,7 @@ describe('DocumentsView upload', () => {
 
   it('does not upload again on Retry when the first attempt landed after all', async () => {
     state.docs = [doc({ id: 'd0', title: 'Older doc' })]
-    upload.mockResolvedValueOnce({ ok: false, error: null })
+    upload.mockResolvedValueOnce({ ok: false, error: null, code: null })
     renderView()
     await screen.findByText('Older doc')
     const file = new File(['%PDF-'], 'Lost answer.pdf', { type: PDF })

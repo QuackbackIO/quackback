@@ -25,6 +25,7 @@ export const USER_COLUMNS = {
   createdAt: true,
   preferredLanguage: true,
   detectedLocale: true,
+  locale: true,
 } as const
 
 // ============================================

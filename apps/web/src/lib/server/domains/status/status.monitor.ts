@@ -44,7 +44,7 @@ import { componentReadFilter } from '@/lib/server/policy/status'
 import { evaluateQuorum } from './status.quorum'
 import { enqueueMonitorRegistrySync } from './status-monitor-registry-sync-queue'
 import { goDown, goUp, type MonitorRow } from './status.monitor-downtime'
-import { isHeldByMaintenance } from './status.maintenance-hold'
+import { isHeldByMaintenance, pingedSinceHold, storeHeartbeatUp } from './status.maintenance-hold'
 import {
   assignedSourceIds,
   countsUpVote,
@@ -352,7 +352,8 @@ async function setMaintenanceHeld(
  * mode, as if the Down were confirmed at this moment. Sources write only when
  * their verdict flips, so nothing else would re-send it. The quorum is read
  * from the stored verdicts; a monitor that recovered, was paused, deleted or
- * edited since, or is already Down, only has its mark cleared.
+ * edited since, or is already Down, only has its mark cleared. A heartbeat
+ * with a ping stored after the hold counts as recovered.
  */
 export async function releaseMaintenanceHold(
   componentId: StatusComponentId,
@@ -377,6 +378,14 @@ export async function releaseMaintenanceHold(
       return 'cleared'
     }
     const push = pushSourceOf(monitor.checkType)
+    // A heartbeat pinged since the miss was held has recovered, even while
+    // the ping's own Up verdict is still on its way: its Up is stored here
+    // in place of the held Down, so no Down opens.
+    if (push && pingedSinceHold(push, state.lastPingAt, state.maintenanceHeldAt)) {
+      await storeHeartbeatUp(tx, componentId, now)
+      await setMaintenanceHeld(tx, componentId, null)
+      return 'cleared'
+    }
     const assigned = push ? [push] : assignedSourceIds(monitor.checkSources, sources, maxLocations)
     const stored = await tx
       .select({

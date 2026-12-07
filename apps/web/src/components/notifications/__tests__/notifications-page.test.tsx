@@ -122,6 +122,16 @@ describe('notifications page', () => {
     expect(screen.getByRole('tab', { name: 'Unread 2' })).toBeInTheDocument()
   })
 
+  it('groups the unread count the way the page language does', () => {
+    pageData = { ...page, unreadCount: 1262 }
+    baseRender(
+      <IntlProvider locale="de" defaultLocale="en" messages={en} onError={() => {}}>
+        <NotificationsPage />
+      </IntlProvider>
+    )
+    expect(screen.getByRole('tab', { name: /^Unread 1\.262$/ })).toBeInTheDocument()
+  })
+
   it('shows no count on the Unread tab when nothing is unread', () => {
     pageData = { ...page, unreadCount: 0 }
     render(<NotificationsPage />)

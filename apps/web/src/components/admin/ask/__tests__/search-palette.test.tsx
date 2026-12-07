@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   pathname: '/admin',
   navigations: [] as string[],
   searches: [] as string[],
+  launchPlan: false,
 }))
 vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({
@@ -25,6 +26,9 @@ vi.mock('@/lib/client/hooks/use-root-context', () => ({
   useFeatureFlags: () => ({ feedback: true }),
   useBillingEnabled: () => false,
   useCloudEnabled: () => false,
+}))
+vi.mock('@/components/onboarding/launch-plan-dock', () => ({
+  useLaunchPlanShownInSidebar: () => state.launchPlan,
 }))
 vi.mock('@/lib/server/functions/ask-search', () => ({
   searchWorkspaceFn: async ({ data }: { data: { query: string } }) => {
@@ -79,8 +83,24 @@ beforeEach(() => {
   state.pathname = '/admin'
   state.navigations = []
   state.searches = []
+  state.launchPlan = false
 })
 afterEach(cleanup)
+
+it('offers the Launch plan page only while the plan shows', async () => {
+  mount()
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+  const input = await screen.findByRole('combobox', { name: 'Search Quackback' })
+  fireEvent.change(input, { target: { value: 'launch plan' } })
+  await waitFor(() => expect(screen.queryByRole('option', { name: /Launch plan/ })).toBeNull())
+  cleanup()
+  state.launchPlan = true
+  mount()
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+  const again = await screen.findByRole('combobox', { name: 'Search Quackback' })
+  fireEvent.change(again, { target: { value: 'launch plan' } })
+  expect(await screen.findByRole('option', { name: /Launch plan/ })).toBeTruthy()
+})
 
 it('searches pages and records of every kind with no AI and never asks Copilot', async () => {
   mount()

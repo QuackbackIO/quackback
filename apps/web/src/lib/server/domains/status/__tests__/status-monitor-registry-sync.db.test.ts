@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
   pooled: false,
   workspaceKey: null as string | null,
   written: [] as Array<[string, unknown]>,
+  /** Runs inside the next write, before it lands: another replica's work in between. */
+  beforeNextWrite: null as null | (() => Promise<void>),
 }))
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -32,6 +34,9 @@ vi.mock('@/lib/server/workspaces/workspace-context', async (importOriginal) => (
 vi.mock('../prober/prober-registry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../prober/prober-registry')>()),
   writeWorkspaceMonitoring: async (key: string, counts: unknown) => {
+    const interleave = state.beforeNextWrite
+    state.beforeNextWrite = null
+    await interleave?.()
     state.written.push([key, counts])
   },
 }))
@@ -72,6 +77,7 @@ describe.skipIf(!fixture.available)('monitoring index sync (real Postgres)', () 
     state.pooled = false
     state.workspaceKey = null
     state.written.length = 0
+    state.beforeNextWrite = null
   })
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
@@ -121,6 +127,45 @@ describe.skipIf(!fixture.available)('monitoring index sync (real Postgres)', () 
     expect(state.written).toEqual([
       ['ws_acme', { checkedCount: 1, heartbeatCount: 0, minIntervalSeconds: 120 }],
     ])
+  })
+
+  it('leaves the index on the latest counts when an older count is written last', async () => {
+    await testDb.delete(statusComponents)
+    const monitor = await addMonitor({ intervalSeconds: 60, pausedAt: new Date() })
+    state.pooled = true
+    state.workspaceKey = 'ws_acme'
+    // This job has counted the paused monitor (0 checked). Before its write
+    // lands, the monitor resumes and another replica's job counts and writes 1.
+    state.beforeNextWrite = async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ pausedAt: null })
+        .where(eq(statusComponents.id, monitor))
+      await runMonitorRegistrySync()
+    }
+    await runMonitorRegistrySync()
+    expect(state.written.at(-1)).toEqual([
+      'ws_acme',
+      { checkedCount: 1, heartbeatCount: 0, minIntervalSeconds: 60 },
+    ])
+  })
+
+  it('fails the attempt for a retry when the counts change after every write', async () => {
+    await testDb.delete(statusComponents)
+    const monitor = await addMonitor({ intervalSeconds: 60 })
+    state.pooled = true
+    state.workspaceKey = 'ws_acme'
+    let interval = 60
+    const edit = async () => {
+      interval += 1
+      await testDb
+        .update(statusComponents)
+        .set({ intervalSeconds: interval })
+        .where(eq(statusComponents.id, monitor))
+      state.beforeNextWrite = edit
+    }
+    state.beforeNextWrite = edit
+    await expect(runMonitorRegistrySync()).rejects.toThrow('kept changing')
   })
 
   it('does nothing on a single database', async () => {

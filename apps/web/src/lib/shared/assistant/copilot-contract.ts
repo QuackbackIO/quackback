@@ -9,6 +9,8 @@
  * new fields, never as silent shape changes.
  */
 
+import { LANGUAGE_LIST } from '../languages'
+
 /** One prior turn in a copilot thread, as sent on the request body: a teammate
  *  question or one of Copilot's own past answers. Shared by the route's request
  *  schema (validated at runtime by the zod literals) and the sidebar's history
@@ -164,21 +166,11 @@ export type TransformKind = (typeof TRANSFORM_KINDS)[number]
  * prompt unambiguous; `label` is the native name the menu displays, so a
  * teammate recognizes the target at a glance regardless of their UI locale.
  */
-export const TRANSLATE_LANGUAGES = [
-  { value: 'English', label: 'English' },
-  { value: 'Arabic', label: 'العربية' },
-  { value: 'Chinese (Simplified)', label: '简体中文' },
-  { value: 'Chinese (Traditional)', label: '繁體中文' },
-  { value: 'Dutch', label: 'Nederlands' },
-  { value: 'French', label: 'Français' },
-  { value: 'German', label: 'Deutsch' },
-  { value: 'Polish', label: 'Polski' },
-  { value: 'Portuguese (Brazilian)', label: 'Português (Brasil)' },
-  { value: 'Russian', label: 'Русский' },
-  { value: 'Spanish', label: 'Español' },
-  { value: 'Thai', label: 'ภาษาไทย' },
-  { value: 'Ukrainian', label: 'Українська' },
-] as const
+export const TRANSLATE_LANGUAGES: ReadonlyArray<{ value: string; label: string }> = [
+  ...LANGUAGE_LIST,
+]
+  .sort((a, b) => (a.code === 'en' ? -1 : b.code === 'en' ? 1 : a.english.localeCompare(b.english)))
+  .map((language) => ({ value: language.english, label: language.own }))
 
 /** The completed rewrite (RUN_FINISHED.result). */
 export interface TransformFinalPayload {

@@ -8,6 +8,7 @@
  * they follow.
  */
 import { useEffect, useId, useState } from 'react'
+import { useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ArrowRightIcon } from '@heroicons/react/16/solid'
@@ -32,42 +33,91 @@ import {
 import { STATUS_CHANGE_MAX_POSTS, STATUS_CHANGE_TOO_MANY } from '@/lib/shared/status-change-limit'
 import type { ChangeStatusDialogProps } from './change-status-dialog'
 
-/**
- * Every word the dialog shows, in one place, so moving them into the admin
- * message catalogue later is mechanical.
- */
 const messages = {
-  title: 'Change status',
-  bulkTitle: (count: number) => `Change status of ${count} ${count === 1 ? 'post' : 'posts'}`,
-  noStatus: 'No status',
-  mixedStatuses: 'Mixed statuses',
-  to: 'to',
-  commentLabel: 'Comment (optional)',
-  commentHelper: 'Posted on the post as your comment.',
-  bulkCommentHelper: 'Posted on each post as your comment.',
-  notify: (count: number) => `Notify ${count} ${count === 1 ? 'follower' : 'followers'}`,
-  notifyCountUnknown: 'Notify followers',
-  notifyHelper:
-    'One email and one in-app notice, with the new status and your comment. Untick to change status quietly.',
-  bulkNotifyHelper:
-    'Each person gets one email and one in-app notice per post they follow, with the new status and your comment. Untick to change status quietly.',
-  noFollowers: 'No followers to notify',
-  alreadyThere: (count: number, status: string) =>
-    count === 1
-      ? `1 post is already ${status} and stays as it is.`
-      : `${count} posts are already ${status} and stay as they are.`,
-  cancel: 'Cancel',
-  confirm: 'Change status',
-  bulkConfirm: (count: number) => `Change ${count} ${count === 1 ? 'post' : 'posts'}`,
-  bulkPending: (count: number) => `Changing ${count} ${count === 1 ? 'post' : 'posts'}…`,
-  failed: (changed: number, total: number) => `Changed ${changed} of ${total} posts. Not changed:`,
-  bulkDone: (count: number) => `Changed ${count} ${count === 1 ? 'post' : 'posts'}`,
-  close: 'Close',
-  outcomeUnknown:
-    "Couldn't confirm the change. It may have gone through: check the list before trying again.",
-  singleError: 'Could not change the status. Try again.',
-  unknownError: 'Unknown error',
-} as const
+  title: { id: 'admin.feedback.changeStatus.title', defaultMessage: 'Change status' },
+  bulkTitle: {
+    id: 'admin.feedback.changeStatus.bulkTitle',
+    defaultMessage: 'Change status of {count, plural, one {# post} other {# posts}}',
+  },
+  noStatus: { id: 'admin.feedback.changeStatus.noStatus', defaultMessage: 'No status' },
+  mixedStatuses: {
+    id: 'admin.feedback.changeStatus.mixedStatuses',
+    defaultMessage: 'Mixed statuses',
+  },
+  to: { id: 'admin.feedback.changeStatus.to', defaultMessage: 'to' },
+  commentLabel: {
+    id: 'admin.feedback.changeStatus.commentLabel',
+    defaultMessage: 'Comment (optional)',
+  },
+  commentHelper: {
+    id: 'admin.feedback.changeStatus.commentHelper',
+    defaultMessage: 'Posted on the post as your comment.',
+  },
+  bulkCommentHelper: {
+    id: 'admin.feedback.changeStatus.bulkCommentHelper',
+    defaultMessage: 'Posted on each post as your comment.',
+  },
+  notify: {
+    id: 'admin.feedback.changeStatus.notify',
+    defaultMessage: 'Notify {count, plural, one {# follower} other {# followers}}',
+  },
+  notifyCountUnknown: {
+    id: 'admin.feedback.changeStatus.notifyCountUnknown',
+    defaultMessage: 'Notify followers',
+  },
+  notifyHelper: {
+    id: 'admin.feedback.changeStatus.notifyHelper',
+    defaultMessage:
+      'One email and one in-app notice, with the new status and your comment. Untick to change status quietly.',
+  },
+  bulkNotifyHelper: {
+    id: 'admin.feedback.changeStatus.bulkNotifyHelper',
+    defaultMessage:
+      'Each person gets one email and one in-app notice per post they follow, with the new status and your comment. Untick to change status quietly.',
+  },
+  noFollowers: {
+    id: 'admin.feedback.changeStatus.noFollowers',
+    defaultMessage: 'No followers to notify',
+  },
+  alreadyThere: {
+    id: 'admin.feedback.changeStatus.alreadyThere',
+    defaultMessage:
+      '{count, plural, one {# post is already {status} and stays as it is.} other {# posts are already {status} and stay as they are.}}',
+  },
+  cancel: { id: 'admin.feedback.changeStatus.cancel', defaultMessage: 'Cancel' },
+  confirm: { id: 'admin.feedback.changeStatus.confirm', defaultMessage: 'Change status' },
+  bulkConfirm: {
+    id: 'admin.feedback.changeStatus.bulkConfirm',
+    defaultMessage: 'Change {count, plural, one {# post} other {# posts}}',
+  },
+  bulkPending: {
+    id: 'admin.feedback.changeStatus.bulkPending',
+    defaultMessage: 'Changing {count, plural, one {# post} other {# posts}}…',
+  },
+  failed: {
+    id: 'admin.feedback.changeStatus.failed',
+    defaultMessage:
+      'Changed {changed} of {total, plural, one {# post} other {# posts}}. Not changed:',
+  },
+  bulkDone: {
+    id: 'admin.feedback.changeStatus.bulkDone',
+    defaultMessage: 'Changed {count, plural, one {# post} other {# posts}}',
+  },
+  close: { id: 'admin.feedback.changeStatus.close', defaultMessage: 'Close' },
+  outcomeUnknown: {
+    id: 'admin.feedback.changeStatus.outcomeUnknown',
+    defaultMessage:
+      "Couldn't confirm the change. It may have gone through: check the list before trying again.",
+  },
+  singleError: {
+    id: 'admin.feedback.changeStatus.singleError',
+    defaultMessage: 'Could not change the status. Try again.',
+  },
+  unknownError: {
+    id: 'admin.feedback.changeStatus.unknownError',
+    defaultMessage: 'Unknown error',
+  },
+} satisfies Record<string, MessageDescriptor>
 
 /**
  * A typed refusal from the server (below 500): nothing was changed. Anything
@@ -79,8 +129,10 @@ function isRefusal(err: unknown): boolean {
   return typeof status === 'number' && status < 500
 }
 
-function reasonOf(err: unknown): string {
-  return err instanceof Error && err.message ? err.message : messages.unknownError
+function reasonOf(err: unknown, intl: IntlShape): string {
+  return err instanceof Error && err.message
+    ? err.message
+    : intl.formatMessage(messages.unknownError)
 }
 
 type ContentProps = ChangeStatusDialogProps & { onBusyChange: (busy: boolean) => void }
@@ -106,6 +158,7 @@ function ChangeStatusForm({
   // The posts as they were when the dialog opened: the change itself moves
   // their status (optimistically), which must not redraw the dialog as it closes.
   const [posts] = useState(postsAtOpen)
+  const intl = useIntl()
   const ids = useId()
   const [comment, setComment] = useState('')
   const [notify, setNotify] = useState(true)
@@ -148,7 +201,7 @@ function ChangeStatusForm({
   const refused = tooMany
     ? STATUS_CHANGE_TOO_MANY
     : followers.error
-      ? reasonOf(followers.error)
+      ? reasonOf(followers.error, intl)
       : null
 
   const statusById = new Map(statuses.map((s) => [s.id as string, s]))
@@ -175,7 +228,7 @@ function ChangeStatusForm({
         )
         close()
       } catch {
-        setError(messages.singleError)
+        setError(intl.formatMessage(messages.singleError))
       }
       return
     }
@@ -187,11 +240,14 @@ function ChangeStatusForm({
         setOutcomeUnknown(true)
         return
       }
-      summary = { succeeded: [], failed: targetIds.map((id) => ({ id, reason: reasonOf(err) })) }
+      summary = {
+        succeeded: [],
+        failed: targetIds.map((id) => ({ id, reason: reasonOf(err, intl) })),
+      }
     }
     onDone?.(summary, { comment: !!options.comment, notifySubscribers: notify })
     if (summary.failed.length === 0) {
-      toast.success(messages.bulkDone(summary.succeeded.length))
+      toast.success(intl.formatMessage(messages.bulkDone, { count: summary.succeeded.length }))
       close()
       return
     }
@@ -207,11 +263,13 @@ function ChangeStatusForm({
     return (
       <>
         <DialogHeader>
-          <DialogTitle>{messages.bulkTitle(targets.length)}</DialogTitle>
-          <DialogDescription>{messages.outcomeUnknown}</DialogDescription>
+          <DialogTitle>
+            {intl.formatMessage(messages.bulkTitle, { count: targets.length })}
+          </DialogTitle>
+          <DialogDescription>{intl.formatMessage(messages.outcomeUnknown)}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button onClick={close}>{messages.close}</Button>
+          <Button onClick={close}>{intl.formatMessage(messages.close)}</Button>
         </DialogFooter>
       </>
     )
@@ -221,8 +279,15 @@ function ChangeStatusForm({
     return (
       <>
         <DialogHeader>
-          <DialogTitle>{messages.bulkTitle(failures.total)}</DialogTitle>
-          <DialogDescription>{messages.failed(failures.changed, failures.total)}</DialogDescription>
+          <DialogTitle>
+            {intl.formatMessage(messages.bulkTitle, { count: failures.total })}
+          </DialogTitle>
+          <DialogDescription>
+            {intl.formatMessage(messages.failed, {
+              changed: failures.changed,
+              total: failures.total,
+            })}
+          </DialogDescription>
         </DialogHeader>
         <ul className="max-h-60 space-y-2 overflow-y-auto text-sm">
           {failures.items.map((f, i) => (
@@ -233,7 +298,7 @@ function ChangeStatusForm({
           ))}
         </ul>
         <DialogFooter>
-          <Button onClick={close}>{messages.close}</Button>
+          <Button onClick={close}>{intl.formatMessage(messages.close)}</Button>
         </DialogFooter>
       </>
     )
@@ -246,27 +311,41 @@ function ChangeStatusForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{isBulk ? messages.bulkTitle(posts.length) : messages.title}</DialogTitle>
+        <DialogTitle>
+          {isBulk
+            ? intl.formatMessage(messages.bulkTitle, { count: posts.length })
+            : intl.formatMessage(messages.title)}
+        </DialogTitle>
         <DialogDescription render={<div />} className="flex flex-wrap items-center gap-2 pt-1">
           <StatusChip
-            name={from ? from.name : isBulk ? messages.mixedStatuses : messages.noStatus}
+            name={
+              from
+                ? from.name
+                : intl.formatMessage(isBulk ? messages.mixedStatuses : messages.noStatus)
+            }
             color={from?.color}
           />
-          <ArrowRightIcon className="size-4 text-muted-foreground" aria-hidden="true" />
-          <span className="sr-only">{messages.to}</span>
-          <StatusChip name={to?.name ?? messages.noStatus} color={to?.color} />
+          <ArrowRightIcon
+            className="size-4 text-muted-foreground rtl:-scale-x-100"
+            aria-hidden="true"
+          />
+          <span className="sr-only">{intl.formatMessage(messages.to)}</span>
+          <StatusChip name={to?.name ?? intl.formatMessage(messages.noStatus)} color={to?.color} />
         </DialogDescription>
       </DialogHeader>
 
       <div className="space-y-4">
         {unchanged > 0 && isBulk ? (
           <p className="text-muted-foreground text-sm">
-            {messages.alreadyThere(unchanged, to?.name ?? '')}
+            {intl.formatMessage(messages.alreadyThere, {
+              count: unchanged,
+              status: to?.name ?? '',
+            })}
           </p>
         ) : null}
 
         <div className="space-y-1.5">
-          <Label htmlFor={commentId}>{messages.commentLabel}</Label>
+          <Label htmlFor={commentId}>{intl.formatMessage(messages.commentLabel)}</Label>
           <Textarea
             id={commentId}
             value={comment}
@@ -278,12 +357,14 @@ function ChangeStatusForm({
             className="min-h-20"
           />
           <p id={`${commentId}-help`} className="text-muted-foreground text-xs">
-            {isBulk ? messages.bulkCommentHelper : messages.commentHelper}
+            {intl.formatMessage(isBulk ? messages.bulkCommentHelper : messages.commentHelper)}
           </p>
         </div>
 
         {followerCount === 0 ? (
-          <p className="text-muted-foreground text-sm">{messages.noFollowers}</p>
+          <p className="text-muted-foreground text-sm">
+            {intl.formatMessage(messages.noFollowers)}
+          </p>
         ) : (
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
@@ -297,12 +378,12 @@ function ChangeStatusForm({
               />
               <Label htmlFor={notifyId} className="font-normal">
                 {followerCount === null
-                  ? messages.notifyCountUnknown
-                  : messages.notify(followerCount)}
+                  ? intl.formatMessage(messages.notifyCountUnknown)
+                  : intl.formatMessage(messages.notify, { count: followerCount })}
               </Label>
             </div>
-            <p id={notifyHelpId} className="text-muted-foreground pl-6 text-xs">
-              {isBulk ? messages.bulkNotifyHelper : messages.notifyHelper}
+            <p id={notifyHelpId} className="text-muted-foreground ps-6 text-xs">
+              {intl.formatMessage(isBulk ? messages.bulkNotifyHelper : messages.notifyHelper)}
             </p>
           </div>
         )}
@@ -316,7 +397,7 @@ function ChangeStatusForm({
 
       <DialogFooter>
         <Button variant="outline" onClick={close} disabled={pending}>
-          {messages.cancel}
+          {intl.formatMessage(messages.cancel)}
         </Button>
         <Button
           onClick={confirm}
@@ -325,9 +406,9 @@ function ChangeStatusForm({
         >
           {isBulk
             ? bulk.isPending
-              ? messages.bulkPending(targets.length)
-              : messages.bulkConfirm(targets.length)
-            : messages.confirm}
+              ? intl.formatMessage(messages.bulkPending, { count: targets.length })
+              : intl.formatMessage(messages.bulkConfirm, { count: targets.length })
+            : intl.formatMessage(messages.confirm)}
         </Button>
       </DialogFooter>
     </>

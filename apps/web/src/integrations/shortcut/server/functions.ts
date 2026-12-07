@@ -4,7 +4,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { ValidationError } from '@/lib/shared/errors'
+import { ValidationError, withRefusalValues } from '@/lib/shared/errors'
 
 export interface ShortcutProject {
   id: string
@@ -34,9 +34,12 @@ export const saveShortcutTokenFn = createServerFn({ method: 'POST' })
           'Invalid API token. Please check your Shortcut API token and try again.'
         )
       }
-      throw new ValidationError(
-        'CONNECTION_TEST_FAILED',
-        `Failed to validate Shortcut token: HTTP ${response.status}`
+      throw withRefusalValues(
+        new ValidationError(
+          'CONNECTION_TEST_FAILED',
+          `Failed to validate Shortcut token: HTTP ${response.status}`
+        ),
+        { status: response.status }
       )
     }
 

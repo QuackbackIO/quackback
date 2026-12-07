@@ -84,7 +84,10 @@ export const savePlatformCredentialsFn = createServerFn({ method: 'POST' })
       if (!value) continue
       const verdict = await checkUrlSafety(value)
       if (!verdict.safe) {
-        throw new ValidationError('VALIDATION_ERROR', `${field.label} must be a valid public URL`)
+        throw new ValidationError(
+          'CREDENTIAL_URL_NOT_PUBLIC',
+          `${field.label} must be a valid public URL`
+        )
       }
     }
 
