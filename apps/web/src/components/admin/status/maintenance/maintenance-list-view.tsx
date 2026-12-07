@@ -1,229 +1,327 @@
 /**
- * The Maintenance page: what is under maintenance now (one quiet line when
- * nothing is), the windows coming up with when, how long, how often and on
- * how many monitors, and whether visitors will see them, and past windows
- * folded into one row.
+ * The Maintenance page: one table of windows, In progress, Upcoming and Past
+ * (folded), each section with its count. A row reads when the window runs,
+ * its title and how often it repeats, how long it lasts and how many monitors
+ * it holds. "Not on status page" shows only on the windows visitors will not
+ * see.
  *
  * A maintenance incident no window owns (scheduled through the incidents API)
  * lists here too and opens in the incident editor.
  */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useIntl, type IntlShape } from 'react-intl'
-import { ChevronRightIcon } from '@heroicons/react/20/solid'
-import { EyeSlashIcon, GlobeAltIcon } from '@heroicons/react/16/solid'
-import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { PageHeader } from '@/components/shared/page-header'
-import { Written } from '@/components/shared/written'
+import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { cn } from '@/lib/shared/utils'
 import { IMPACT_STYLE } from '@/components/portal/status/status-colors'
+import { toastError } from '@/lib/client/error-notice'
 import {
   statusMaintenanceQueries,
   type StatusMaintenanceWindow,
   type StatusUnownedMaintenance,
 } from '@/lib/client/queries/status'
+import {
+  useDeleteStatusMaintenanceWindow,
+  useSetStatusMaintenanceWindowPaused,
+} from '@/lib/client/mutations/status'
+import {
+  StatusTable,
+  StatusTableHead,
+  StatusTableMenu,
+  StatusTableRow,
+  StatusTableSection,
+  EmptyCell,
+} from '../status-table'
 import { repeatSummary, windowLength, zonedDay, zonedTime } from './maintenance-labels'
+import { ScheduleMaintenanceButton } from './schedule-maintenance-button'
 
-function DateTile({ at, timeZone }: { at: Date | null; timeZone: string }) {
+/** Gutter, When, Window, then Length and Monitors from `md` up, then the menu. */
+const MAINTENANCE_GRID =
+  'grid-cols-[2.25rem_5.5rem_minmax(0,1fr)_2rem] md:grid-cols-[2.25rem_7.5rem_minmax(0,1fr)_6.5rem_5.5rem_2rem]'
+
+function monitorsLabel(intl: IntlShape, count: number) {
+  return intl.formatMessage(
+    {
+      id: 'admin.status.maintenance.list.monitors',
+      defaultMessage: '{count, plural, one {# monitor} other {# monitors}}',
+    },
+    { count }
+  )
+}
+
+function saveFailedLine(intl: IntlShape) {
+  return intl.formatMessage({
+    id: 'admin.status.maintenance.saveFailed',
+    defaultMessage: 'The window could not be saved',
+  })
+}
+
+function actionsLabel(intl: IntlShape) {
+  return intl.formatMessage({ id: 'admin.shell.homeActions.actions', defaultMessage: 'Actions' })
+}
+
+function editLabel(intl: IntlShape) {
+  return intl.formatMessage({ id: 'admin.status.maintenance.list.edit', defaultMessage: 'Edit' })
+}
+
+/** The When cell: the day, then the start time, both in the window's timezone; a dash with no date. */
+function WhenCell({
+  day,
+  start,
+  timeZone,
+}: {
+  day: Date | null
+  start: Date | null
+  timeZone: string
+}) {
   const intl = useIntl()
-  if (!at) return <div className="h-14 w-12 shrink-0 rounded-md border border-border/60" />
+  if (!day) {
+    return (
+      <span data-when-cell="" className="text-sm">
+        <EmptyCell />
+      </span>
+    )
+  }
   return (
-    <div className="flex h-14 w-12 shrink-0 flex-col items-center justify-center rounded-md border border-border/60 bg-background leading-none">
-      <span className={cn('text-[11px] font-semibold', IMPACT_STYLE.maintenance.text)}>
-        {intl.formatDate(at, { weekday: 'short', timeZone })}
+    <div data-when-cell="" className="flex min-w-0 flex-col">
+      <span className={cn('truncate text-sm font-medium', IMPACT_STYLE.maintenance.text)}>
+        {zonedDay(intl, day, timeZone)}
       </span>
-      <span className="mt-1 text-base font-semibold tabular-nums">
-        {intl.formatDate(at, { day: 'numeric', timeZone })}
-      </span>
-      <span className="mt-0.5 text-[11px] text-muted-foreground">
-        {intl.formatDate(at, { month: 'short', timeZone })}
-      </span>
+      {start && (
+        <span className="truncate text-xs tabular-nums text-muted-foreground">
+          {zonedTime(intl, start, timeZone)}
+        </span>
+      )}
     </div>
   )
 }
 
-function PostedLine({ posted }: { posted: boolean }) {
+/**
+ * The Window cell: the title, then how often it repeats. "Paused" and "Not
+ * on status page" sit beside the title as pills from `md` up; below it, where
+ * Length and Monitors are hidden too, the second line carries all of them so
+ * the title keeps the first line to itself.
+ */
+function WindowCell({
+  title,
+  flags = [],
+  repeat,
+  length,
+  monitors,
+}: {
+  title: ReactNode
+  flags?: string[]
+  repeat: string | null
+  length: string | null
+  monitors: number
+}) {
   const intl = useIntl()
-  return posted ? (
-    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <GlobeAltIcon className="h-3.5 w-3.5" aria-hidden />
-      {intl.formatMessage({
-        id: 'admin.status.maintenance.list.posted',
-        defaultMessage: 'Posted on status page',
-      })}
-    </p>
-  ) : (
-    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <EyeSlashIcon className="h-3.5 w-3.5" aria-hidden />
-      {intl.formatMessage({
-        id: 'admin.status.maintenance.list.notPosted',
-        defaultMessage: 'Not on status page · silences checks and alerts only',
-      })}
-    </p>
+  const small = [
+    ...flags,
+    ...(repeat ? [repeat] : []),
+    ...(length ? [length] : []),
+    monitorsLabel(intl, monitors),
+  ]
+  return (
+    <div data-window-cell="" className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 items-center gap-2">
+        {title}
+        {flags.map((flag) => (
+          <span
+            key={flag}
+            data-window-flag=""
+            className="hidden shrink-0 rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground md:inline"
+          >
+            {flag}
+          </span>
+        ))}
+      </div>
+      {repeat && (
+        <p data-window-repeat="" className="hidden truncate text-xs text-muted-foreground md:block">
+          {repeat}
+        </p>
+      )}
+      <p data-window-small-line="" className="truncate text-xs text-muted-foreground md:hidden">
+        {small.join(' · ')}
+      </p>
+    </div>
   )
 }
 
-function windowMeta(intl: IntlShape, w: StatusMaintenanceWindow): string {
-  const parts = [
-    ...(w.occurrenceStartAt ? [zonedTime(intl, w.occurrenceStartAt, w.timezone)] : []),
-    windowLength(intl, w.durationMinutes),
-    repeatSummary(intl, w),
-    intl.formatMessage(
-      {
-        id: 'admin.status.maintenance.list.monitors',
-        defaultMessage: '{count, plural, one {# monitor} other {# monitors}}',
-      },
-      { count: w.monitors.length }
-    ),
-  ]
-  return parts.join(' · ')
-}
-
-function WindowRow({ window: w }: { window: StatusMaintenanceWindow }) {
+function LengthCell({ minutes }: { minutes: number | null }) {
   const intl = useIntl()
   return (
-    <li data-maintenance-window={w.id} className="flex items-start gap-3 px-4 py-3">
-      <DateTile at={w.occurrenceStartAt ?? w.lastEndedAt} timeZone={w.timezone} />
-      <div className="min-w-0 flex-1 space-y-1">
-        <p className="flex items-center gap-2 text-sm font-semibold">
-          <Written className="truncate">{w.title}</Written>
-          {w.state === 'paused' && (
-            <span className="rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">
-              {intl.formatMessage({
-                id: 'admin.status.maintenance.list.paused',
-                defaultMessage: 'Paused',
-              })}
-            </span>
+    <span className="hidden truncate text-sm tabular-nums text-muted-foreground md:block">
+      {minutes === null ? <EmptyCell /> : windowLength(intl, minutes)}
+    </span>
+  )
+}
+
+function MonitorsCell({ count }: { count: number }) {
+  const intl = useIntl()
+  return (
+    <span className="hidden text-sm tabular-nums text-muted-foreground md:block">
+      {intl.formatNumber(count)}
+    </span>
+  )
+}
+
+const TITLE_LINK = 'min-w-0 shrink truncate text-sm font-medium hover:underline'
+
+function WindowRow({
+  window: w,
+  onDelete,
+}: {
+  window: StatusMaintenanceWindow
+  onDelete: (w: StatusMaintenanceWindow) => void
+}) {
+  const intl = useIntl()
+  const pause = useSetStatusMaintenanceWindowPaused()
+  return (
+    <StatusTableRow
+      grid={MAINTENANCE_GRID}
+      data-maintenance-window={w.id}
+      menu={
+        <StatusTableMenu label={actionsLabel(intl)}>
+          <DropdownMenuItem asChild>
+            <Link to="/admin/status/maintenance/$windowId" params={{ windowId: w.id }}>
+              {editLabel(intl)}
+            </Link>
+          </DropdownMenuItem>
+          {w.state !== 'past' && (
+            <DropdownMenuItem
+              disabled={pause.isPending}
+              onClick={() =>
+                pause.mutate(
+                  { id: w.id, paused: !w.pausedAt },
+                  { onError: (error) => toastError(error, saveFailedLine(intl)) }
+                )
+              }
+            >
+              {w.pausedAt
+                ? intl.formatMessage({
+                    id: 'admin.status.maintenance.resume',
+                    defaultMessage: 'Resume',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.status.maintenance.pause',
+                    defaultMessage: 'Pause',
+                  })}
+            </DropdownMenuItem>
           )}
-        </p>
-        <p className="text-xs text-muted-foreground">{windowMeta(intl, w)}</p>
-        <PostedLine posted={w.postOnStatusPage} />
-      </div>
-      <Link
-        to="/admin/status/maintenance/$windowId"
-        params={{ windowId: w.id }}
-        aria-label={intl.formatMessage(
-          { id: 'admin.status.maintenance.list.editNamed', defaultMessage: 'Edit {title}' },
-          { title: w.title }
-        )}
-        className="text-xs text-muted-foreground hover:text-foreground"
-      >
-        {intl.formatMessage({ id: 'admin.status.maintenance.list.edit', defaultMessage: 'Edit' })}
-      </Link>
-    </li>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            className="text-destructive focus:text-destructive"
+            onClick={() => onDelete(w)}
+          >
+            {intl.formatMessage({
+              id: 'admin.status.maintenance.delete',
+              defaultMessage: 'Delete',
+            })}
+          </DropdownMenuItem>
+        </StatusTableMenu>
+      }
+    >
+      <WhenCell
+        day={w.occurrenceStartAt ?? w.lastEndedAt}
+        start={w.occurrenceStartAt}
+        timeZone={w.timezone}
+      />
+      <WindowCell
+        title={
+          <Link
+            to="/admin/status/maintenance/$windowId"
+            params={{ windowId: w.id }}
+            dir="auto"
+            title={w.title}
+            className={TITLE_LINK}
+          >
+            {w.title}
+          </Link>
+        }
+        flags={[
+          ...(w.state === 'paused'
+            ? [
+                intl.formatMessage({
+                  id: 'admin.status.maintenance.list.paused',
+                  defaultMessage: 'Paused',
+                }),
+              ]
+            : []),
+          ...(w.postOnStatusPage
+            ? []
+            : [
+                intl.formatMessage({
+                  id: 'admin.status.maintenance.list.notPosted',
+                  defaultMessage: 'Not on status page',
+                }),
+              ]),
+        ]}
+        repeat={repeatSummary(intl, w)}
+        length={windowLength(intl, w.durationMinutes)}
+        monitors={w.monitors.length}
+      />
+      <LengthCell minutes={w.durationMinutes} />
+      <MonitorsCell count={w.monitors.length} />
+    </StatusTableRow>
   )
 }
 
 /** A maintenance incident no window owns: it opens in the incident editor. */
 function UnownedRow({ item }: { item: StatusUnownedMaintenance }) {
   const intl = useIntl()
-  const timeZone = 'UTC'
+  const minutes =
+    item.scheduledStartAt && item.scheduledEndAt
+      ? Math.round((item.scheduledEndAt.getTime() - item.scheduledStartAt.getTime()) / 60_000)
+      : null
+  const search = { view: 'maintenance', incident: item.incidentId } as const
   return (
-    <li className="flex items-start gap-3 px-4 py-3">
-      <DateTile at={item.scheduledStartAt} timeZone={timeZone} />
-      <div className="min-w-0 flex-1 space-y-1">
-        <Written as="p" className="truncate text-sm font-semibold">
-          {item.title}
-        </Written>
-        <p className="text-xs text-muted-foreground">
-          {[
-            ...(item.scheduledStartAt ? [zonedTime(intl, item.scheduledStartAt, timeZone)] : []),
-            ...(item.scheduledStartAt && item.scheduledEndAt
-              ? [
-                  windowLength(
-                    intl,
-                    Math.round(
-                      (item.scheduledEndAt.getTime() - item.scheduledStartAt.getTime()) / 60_000
-                    )
-                  ),
-                ]
-              : []),
-            intl.formatMessage(
-              {
-                id: 'admin.status.maintenance.list.monitors',
-                defaultMessage: '{count, plural, one {# monitor} other {# monitors}}',
-              },
-              { count: item.monitorCount }
-            ),
-          ].join(' · ')}
-        </p>
-        <PostedLine posted />
-      </div>
-      <Link
-        to="/admin/status"
-        search={{ view: 'maintenance', incident: item.incidentId }}
-        className="text-xs text-muted-foreground hover:text-foreground"
-      >
-        {intl.formatMessage({ id: 'admin.status.maintenance.list.edit', defaultMessage: 'Edit' })}
-      </Link>
-    </li>
-  )
-}
-
-function SectionLabel({ label, count }: { label: string; count?: number }) {
-  return (
-    <h2 className="flex items-center gap-2 text-xs font-semibold">
-      {label}
-      {count !== undefined && (
-        <span className="font-normal tabular-nums text-muted-foreground">{count}</span>
-      )}
-    </h2>
-  )
-}
-
-function PastRow({ windows }: { windows: StatusMaintenanceWindow[] }) {
-  const intl = useIntl()
-  const [open, setOpen] = useState(false)
-  if (windows.length === 0) return null
-  // The window that ran last, so the day is read in that window's own timezone.
-  const lastWindow = windows
-    .filter((w) => !!w.lastEndedAt)
-    .sort((a, b) => b.lastEndedAt!.getTime() - a.lastEndedAt!.getTime())[0]
-  const last = lastWindow?.lastEndedAt
-  return (
-    <section className="rounded-lg border border-border/60 bg-card">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2 px-4 py-2.5 text-start text-xs"
-      >
-        <ChevronRightIcon
-          className={cn(
-            'rtl:-scale-x-100 h-3.5 w-3.5 transition-transform',
-            open && 'rotate-90 rtl:-rotate-90'
-          )}
-          aria-hidden
-        />
-        <span className="font-semibold">
-          {intl.formatMessage({ id: 'admin.status.maintenance.list.past', defaultMessage: 'Past' })}
-        </span>
-        <span className="tabular-nums text-muted-foreground">{windows.length}</span>
-        {last && (
-          <span className="ms-auto text-muted-foreground">
-            {intl.formatMessage(
-              { id: 'admin.status.maintenance.list.lastRan', defaultMessage: 'Last ran {day}' },
-              { day: zonedDay(intl, last, lastWindow.timezone) }
-            )}
-          </span>
-        )}
-      </button>
-      {open && (
-        <ul className="divide-y divide-border/50 border-t border-border/50">
-          {windows.map((w) => (
-            <WindowRow key={w.id} window={w} />
-          ))}
-        </ul>
-      )}
-    </section>
+    <StatusTableRow
+      grid={MAINTENANCE_GRID}
+      data-maintenance-incident={item.incidentId}
+      menu={
+        <StatusTableMenu label={actionsLabel(intl)}>
+          <DropdownMenuItem asChild>
+            <Link to="/admin/status" search={search}>
+              {editLabel(intl)}
+            </Link>
+          </DropdownMenuItem>
+        </StatusTableMenu>
+      }
+    >
+      <WhenCell day={item.scheduledStartAt} start={item.scheduledStartAt} timeZone="UTC" />
+      <WindowCell
+        title={
+          <Link
+            to="/admin/status"
+            search={search}
+            dir="auto"
+            title={item.title}
+            className={TITLE_LINK}
+          >
+            {item.title}
+          </Link>
+        }
+        repeat={null}
+        length={minutes === null ? null : windowLength(intl, minutes)}
+        monitors={item.monitorCount}
+      />
+      <LengthCell minutes={minutes} />
+      <MonitorsCell count={item.monitorCount} />
+    </StatusTableRow>
   )
 }
 
 export function MaintenanceListView() {
   const intl = useIntl()
   const { data, isLoading } = useQuery(statusMaintenanceQueries.list())
+  const [pastOpen, setPastOpen] = useState(false)
+  const [deleting, setDeleting] = useState<StatusMaintenanceWindow | null>(null)
+  const remove = useDeleteStatusMaintenanceWindow()
 
   const windows = data?.windows ?? []
   const unowned = data?.unowned ?? []
@@ -232,7 +330,11 @@ export function MaintenanceListView() {
   const upcoming = windows.filter((w) => w.state === 'upcoming' || w.state === 'paused')
   const upcomingUnowned = unowned.filter((u) => u.status === 'scheduled')
   const past = windows.filter((w) => w.state === 'past')
-  const upcomingCount = upcoming.length + upcomingUnowned.length
+  // The window that ran last, so the day is read in that window's own timezone.
+  const lastWindow = past
+    .filter((w) => !!w.lastEndedAt)
+    .sort((a, b) => b.lastEndedAt!.getTime() - a.lastEndedAt!.getTime())[0]
+  const last = lastWindow?.lastEndedAt
 
   return (
     <div className="max-w-5xl w-full flex flex-col gap-5 px-6 pt-4 pb-10">
@@ -241,89 +343,133 @@ export function MaintenanceListView() {
           id: 'admin.status.maintenance.title',
           defaultMessage: 'Maintenance',
         })}
-        actions={
-          <Button size="sm" asChild>
-            <Link to="/admin/status/maintenance/new">
-              {intl.formatMessage({
-                id: 'admin.status.maintenance.new',
-                defaultMessage: 'New maintenance window',
-              })}
-            </Link>
-          </Button>
-        }
+        actions={<ScheduleMaintenanceButton variant="default" />}
       />
 
       {isLoading ? (
         <Skeleton className="h-40 w-full" />
       ) : (
-        <>
-          <section className="space-y-2 border-b border-border/50 pb-4">
-            {running.length + runningUnowned.length === 0 ? (
-              <p className="flex items-baseline gap-2 text-xs">
-                <span className="font-semibold">
-                  {intl.formatMessage({
-                    id: 'admin.status.maintenance.list.inProgress',
-                    defaultMessage: 'In progress',
-                  })}
-                </span>
-                <span className="text-muted-foreground">
-                  {intl.formatMessage({
-                    id: 'admin.status.maintenance.list.noneInProgress',
-                    defaultMessage: 'None right now. Monitors are checking as normal.',
-                  })}
-                </span>
-              </p>
-            ) : (
-              <>
-                <SectionLabel
-                  label={intl.formatMessage({
-                    id: 'admin.status.maintenance.list.inProgress',
-                    defaultMessage: 'In progress',
-                  })}
-                  count={running.length + runningUnowned.length}
-                />
-                <ul className="divide-y divide-border/50 rounded-lg border border-border/60 bg-card">
-                  {running.map((w) => (
-                    <WindowRow key={w.id} window={w} />
-                  ))}
-                  {runningUnowned.map((u) => (
-                    <UnownedRow key={u.incidentId} item={u} />
-                  ))}
-                </ul>
-              </>
-            )}
-          </section>
-
-          <section className="space-y-2">
-            <SectionLabel
-              label={intl.formatMessage({
-                id: 'admin.status.maintenance.list.upcoming',
-                defaultMessage: 'Upcoming',
+        <StatusTable data-maintenance-table="">
+          <StatusTableHead grid={MAINTENANCE_GRID}>
+            <span className="truncate">
+              {intl.formatMessage({ id: 'admin.status.maintenance.date', defaultMessage: 'Date' })}
+            </span>
+            <span className="truncate">
+              {intl.formatMessage({
+                id: 'admin.status.incidentEditor.window',
+                defaultMessage: 'Window',
               })}
-              count={upcomingCount}
-            />
-            {upcomingCount === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                {intl.formatMessage({
-                  id: 'admin.status.maintenance.list.noneUpcoming',
-                  defaultMessage: 'Nothing scheduled.',
-                })}
-              </p>
-            ) : (
-              <ul className="divide-y divide-border/50 rounded-lg border border-border/60 bg-card">
-                {upcoming.map((w) => (
-                  <WindowRow key={w.id} window={w} />
-                ))}
-                {upcomingUnowned.map((u) => (
-                  <UnownedRow key={u.incidentId} item={u} />
-                ))}
-              </ul>
-            )}
-          </section>
+            </span>
+            <span className="hidden truncate md:block">
+              {intl.formatMessage({
+                id: 'admin.status.incidents.summary.duration',
+                defaultMessage: 'Duration',
+              })}
+            </span>
+            <span className="hidden truncate md:block">
+              {intl.formatMessage({
+                id: 'admin.status.overview.monitors',
+                defaultMessage: 'Monitors',
+              })}
+            </span>
+            <span />
+          </StatusTableHead>
 
-          <PastRow windows={past} />
-        </>
+          <StatusTableSection
+            grid={MAINTENANCE_GRID}
+            data-maintenance-section="in-progress"
+            label={intl.formatMessage({
+              id: 'admin.status.maintenance.list.inProgress',
+              defaultMessage: 'In progress',
+            })}
+            count={intl.formatNumber(running.length + runningUnowned.length)}
+          />
+          {running.map((w) => (
+            <WindowRow key={w.id} window={w} onDelete={setDeleting} />
+          ))}
+          {runningUnowned.map((u) => (
+            <UnownedRow key={u.incidentId} item={u} />
+          ))}
+
+          <StatusTableSection
+            grid={MAINTENANCE_GRID}
+            data-maintenance-section="upcoming"
+            label={intl.formatMessage({
+              id: 'admin.status.maintenance.list.upcoming',
+              defaultMessage: 'Upcoming',
+            })}
+            count={intl.formatNumber(upcoming.length + upcomingUnowned.length)}
+          />
+          {upcoming.map((w) => (
+            <WindowRow key={w.id} window={w} onDelete={setDeleting} />
+          ))}
+          {upcomingUnowned.map((u) => (
+            <UnownedRow key={u.incidentId} item={u} />
+          ))}
+
+          {past.length > 0 && (
+            <>
+              <StatusTableSection
+                grid={MAINTENANCE_GRID}
+                data-maintenance-section="past"
+                label={intl.formatMessage({
+                  id: 'admin.status.maintenance.list.past',
+                  defaultMessage: 'Past',
+                })}
+                count={intl.formatNumber(past.length)}
+                folded={!pastOpen}
+                onToggle={() => setPastOpen((open) => !open)}
+                summary={
+                  <span className="col-start-3 col-end-[-2] truncate text-xs text-muted-foreground">
+                    {last &&
+                      intl.formatMessage(
+                        {
+                          id: 'admin.status.maintenance.list.lastRan',
+                          defaultMessage: 'Last ran {day}',
+                        },
+                        { day: zonedDay(intl, last, lastWindow.timezone) }
+                      )}
+                  </span>
+                }
+              />
+              {pastOpen &&
+                past.map((w) => <WindowRow key={w.id} window={w} onDelete={setDeleting} />)}
+            </>
+          )}
+        </StatusTable>
       )}
+
+      <ConfirmDialog
+        open={!!deleting}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null)
+        }}
+        variant="destructive"
+        title={intl.formatMessage({
+          id: 'admin.status.maintenance.deleteTitle',
+          defaultMessage: 'Delete this maintenance window?',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.status.maintenance.deleteDescription',
+          defaultMessage:
+            'Its checks are no longer held, and an upcoming or running window comes off the status page.',
+        })}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.status.maintenance.delete',
+          defaultMessage: 'Delete',
+        })}
+        isPending={remove.isPending}
+        onConfirm={async () => {
+          if (!deleting) return
+          try {
+            await remove.mutateAsync(deleting.id)
+          } catch (error) {
+            toastError(error, saveFailedLine(intl))
+          } finally {
+            setDeleting(null)
+          }
+        }}
+      />
     </div>
   )
 }
