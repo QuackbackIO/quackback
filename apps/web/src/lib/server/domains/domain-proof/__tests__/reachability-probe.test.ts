@@ -44,8 +44,10 @@ vi.mock('@/lib/server/dns/resolver', () => ({
 
 const { probeCustomDomain } = await import('../reachability-probe')
 
-type Reply = 'ok' | 'unreachable' | 'error-page'
+type Reply = 'ok' | 'unreachable' | 'error-page' | 'redirect'
 let reply: Reply = 'ok'
+/** Where a `redirect` reply points: a server that answers 200 to anyone. */
+const REDIRECT_TARGET = 'https://elsewhere.example/api/health'
 /** The host the answer says this server saw; undefined sends no such header. */
 let seenHost: string | undefined
 const fetched: string[] = []
@@ -56,9 +58,19 @@ beforeEach(() => {
   reply = 'ok'
   seenHost = undefined
   fetched.length = 0
-  vi.stubGlobal('fetch', async (url: string) => {
+  // Redirects behave as fetch's do: followed unless the caller asks otherwise,
+  // handed back as they are under `manual`, an error under `error`.
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     fetched.push(url)
     if (reply === 'unreachable') throw new TypeError('fetch failed')
+    if (reply === 'redirect') {
+      if (init?.redirect === 'error') throw new TypeError('unexpected redirect')
+      if (init?.redirect === 'manual') {
+        return new Response(null, { status: 302, headers: { location: REDIRECT_TARGET } })
+      }
+      fetched.push(REDIRECT_TARGET)
+      return new Response('{}', { status: 200 })
+    }
     return new Response('{}', {
       status: reply === 'ok' ? 200 : 502,
       headers: seenHost === undefined ? {} : { 'x-quackback-host': seenHost },
@@ -112,6 +124,31 @@ describe('probeCustomDomain', () => {
       primaryOrigin: 'https://feedback.acme.com',
     })
     expect(status).toEqual({ dnsResolved: true, instanceReachable: false, verified: false })
+  })
+
+  it('does not follow a redirect: one request, and the hostname is not verified', async () => {
+    set('A', 'help.acme.com', ['203.0.113.7'])
+    reply = 'redirect'
+
+    const probe = await probeCustomDomain('help.acme.com')
+
+    expect(fetched).toEqual(['https://help.acme.com/api/health'])
+    expect(probe.status).toEqual({ dnsResolved: true, instanceReachable: false, verified: false })
+    expect(probe.instance).toBe('other')
+  })
+
+  it('does not take a redirect as silence, so a shared address cannot vouch for it', async () => {
+    set('A', 'help.acme.com', ['203.0.113.7'])
+    set('A', 'feedback.acme.com', ['203.0.113.7'])
+    reply = 'redirect'
+
+    const probe = await probeCustomDomain('help.acme.com', {
+      primaryOrigin: 'https://feedback.acme.com',
+    })
+
+    expect(fetched).toEqual(['https://help.acme.com/api/health'])
+    expect(probe.status.verified).toBe(false)
+    expect(probe.status.sharesPrimaryAddress).toBeUndefined()
   })
 
   it('says what DNS said and what answered, so a miss can be told apart', async () => {

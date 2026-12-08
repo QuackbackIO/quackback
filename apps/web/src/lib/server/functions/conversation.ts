@@ -1453,9 +1453,26 @@ const convertSchema = z.object({
   content: z.string().max(10000).optional(),
   asUpvoteOfPostId: z.string().optional(),
   sourceMessageContent: z.string().max(10000).optional(),
+  // Checked against the conversation's files and the cap by the service, which
+  // answers with a refusal the dialog can word.
+  fileIds: z.array(z.string()).max(50).optional(),
 })
 
-/** Create a feedback post from a conversation (create new, or upvote existing). */
+/** The files a post made from this conversation may take, for the dialog's ticks. */
+export const listConversationFilesForPostFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ conversationId: z.string() }))
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.POST_CREATE })
+    const actor = await policyActorFromAuth(ctx)
+    const { postableConversationFiles } =
+      await import('@/lib/server/domains/conversation/conversation.convert')
+    return await postableConversationFiles(data.conversationId as ConversationId, actor)
+  })
+
+/**
+ * Create a feedback post from a conversation (create new, or upvote existing).
+ * A file it may not take comes back as a refusal value.
+ */
 export const createPostFromConversationFn = createServerFn({ method: 'POST' })
   .validator(convertSchema)
   .handler(async ({ data }) => {
@@ -1463,17 +1480,21 @@ export const createPostFromConversationFn = createServerFn({ method: 'POST' })
     const actor = await policyActorFromAuth(ctx)
     const { createPostFromConversation } =
       await import('@/lib/server/domains/conversation/conversation.convert')
+    const { withAttachmentRefusals } = await import('@/lib/server/domains/files/files.refusal')
     const agent = agentFromCtx(ctx)
-    return await createPostFromConversation(
-      {
-        conversationId: data.conversationId as ConversationId,
-        boardId: data.boardId as BoardId,
-        title: data.title,
-        content: data.content,
-        asUpvoteOfPostId: data.asUpvoteOfPostId as PostId | undefined,
-        sourceMessageContent: data.sourceMessageContent,
-      },
-      { agentActor: actor, agentPrincipalId: ctx.principal.id, agent }
+    return await withAttachmentRefusals(() =>
+      createPostFromConversation(
+        {
+          conversationId: data.conversationId as ConversationId,
+          boardId: data.boardId as BoardId,
+          title: data.title,
+          content: data.content,
+          asUpvoteOfPostId: data.asUpvoteOfPostId as PostId | undefined,
+          sourceMessageContent: data.sourceMessageContent,
+          fileIds: data.fileIds,
+        },
+        { agentActor: actor, agentPrincipalId: ctx.principal.id, agent }
+      )
     )
   })
 

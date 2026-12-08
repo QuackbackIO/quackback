@@ -52,6 +52,12 @@ export function formatBadgeCount(n: number): string {
 /**
  * Strip markdown formatting and truncate to a plain text preview.
  * Removes headings, bold, italic, links, images, lists, and collapses whitespace.
+ *
+ * This runs on text people wrote, for every card that shows a preview, so the
+ * time each pass takes stays proportional to the length of the text. Link and
+ * image text and targets have a length bound, and list indentation stays on
+ * its own line, so an unclosed opener or a blank line costs a bounded amount
+ * of scanning whatever follows it.
  */
 export function stripMarkdownPreview(text: string, maxLength = 150): string {
   const plain = text
@@ -60,10 +66,10 @@ export function stripMarkdownPreview(text: string, maxLength = 150): string {
     .replace(/\*(.*?)\*/g, '$1')
     .replace(/`(.*?)`/g, '$1')
     // Images before links, or `![alt](url)` would become `!alt`.
-    .replace(/!\[.*?\]\(.+?\)/g, '')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/^\s*[-*+]\s+/gm, '')
-    .replace(/^\s*\d+\.\s+/gm, '')
+    .replace(/!\[(?:[^\]\n]|\](?!\()){0,1000}\]\([^)\n]{1,2000}\)/g, '')
+    .replace(/\[([^\]]{1,1000})\]\([^)]{1,2000}\)/g, '$1')
+    .replace(/^[^\S\n]*[-*+]\s+/gm, '')
+    .replace(/^[^\S\n]*\d+\.\s+/gm, '')
     .replace(/\n+/g, ' ')
     .trim()
   if (plain.length <= maxLength) return plain

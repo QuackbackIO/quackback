@@ -24,7 +24,7 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import postgres from 'postgres'
 import * as schema from '../src/schema'
-import { runMigrations } from '../src/migrate-runtime'
+import { upgradeDatabase } from '../src/upgrade'
 
 /**
  * drizzle-kit 0.31's programmatic pushSchema has two blockers for this use
@@ -476,7 +476,7 @@ async function main(): Promise<number> {
     // exist only through it (no migration builds them), and every booted
     // database has run it. The post-condition sweep is off: it is verified
     // separately by schema operations.
-    await runMigrations(scratchUrl(), { verify: false })
+    await upgradeDatabase(scratchUrl(), { verify: false })
 
     console.log('Diffing live schema against the Drizzle TS schema...')
     // pushSchema reads `.rows` off execute() results, but the postgres-js

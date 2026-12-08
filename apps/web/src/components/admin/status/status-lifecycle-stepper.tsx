@@ -100,7 +100,7 @@ export function StatusLifecycleStepper({
                 aria-hidden="true"
                 className={cn(
                   'absolute top-3 start-[calc(50%+16px)] end-[calc(-50%+16px)] h-0.5 rounded-full',
-                  isDone ? 'bg-success/15' : 'bg-border'
+                  isDone ? 'bg-foreground/20' : 'bg-border'
                 )}
               />
             )}
@@ -111,16 +111,17 @@ export function StatusLifecycleStepper({
                 'bg-card text-muted-foreground border-border',
                 (isDone || isCurrent) && 'text-white',
                 isTarget && 'ring-2 ring-ring/40',
+                // The radio's own outline is off; its circle shows keyboard focus.
+                'ring-offset-2 ring-offset-background group-focus-visible:ring-2 group-focus-visible:ring-ring',
                 !stageDisabled && 'group-hover:border-foreground/40'
               )}
+              // Each stage in its own colour, the same ramp as the timeline.
               style={
-                isDone
-                  ? { backgroundColor: '#10b981', borderColor: '#10b981' }
-                  : isCurrent
-                    ? { backgroundColor: color, borderColor: color }
-                    : isTarget
-                      ? { borderColor: color, color }
-                      : undefined
+                isDone || isCurrent
+                  ? { backgroundColor: color, borderColor: color }
+                  : isTarget
+                    ? { borderColor: color, color }
+                    : undefined
               }
             >
               {isDone || isCurrent ? <CheckIcon className="h-3.5 w-3.5" /> : i + 1}

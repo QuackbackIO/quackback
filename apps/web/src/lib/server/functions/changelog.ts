@@ -66,7 +66,9 @@ export const createChangelogFn = createServerFn({ method: 'POST' })
       {
         title: data.title,
         content: data.content,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : null,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : null,
         linkedPostIds: (data.linkedPostIds ?? []) as PostId[],
         categoryIds: data.categoryIds as ChangelogCategoryId[] | undefined,
         publishState: data.publishState as PublishState,
@@ -107,7 +109,9 @@ export const updateChangelogFn = createServerFn({ method: 'POST' })
       {
         title: data.title,
         content: data.content,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : undefined,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : undefined,
         linkedPostIds: data.linkedPostIds as PostId[] | undefined,
         categoryIds: data.categoryIds as ChangelogCategoryId[] | undefined,
         publishState: data.publishState as PublishState | undefined,

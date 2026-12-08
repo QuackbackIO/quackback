@@ -14,7 +14,7 @@ const log = logger.child({ component: 'import' })
 const MAX_FILE_SIZE = 10 * 1024 * 1024 // 10MB
 // Content-Length covers the whole multipart body (boundaries + fields), so
 // allow a little framing slack; the post-parse file-size check is authoritative.
-const MAX_REQUEST_SIZE = MAX_FILE_SIZE + 64 * 1024
+export const MAX_REQUEST_SIZE = MAX_FILE_SIZE + 64 * 1024
 const MAX_ROWS = 10000
 
 /**

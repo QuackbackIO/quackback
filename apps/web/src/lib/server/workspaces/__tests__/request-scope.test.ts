@@ -422,6 +422,33 @@ describe('resolveWorkspaceAndContinue', () => {
     expect(silentLog.error).not.toHaveBeenCalled()
   })
 
+  it('an app-floor refusal says this build is too old, not that the database is wrong', async () => {
+    // The database is the right one and it is healthy. A newer build has
+    // removed something this one reads, so this replica must be rolled forward:
+    // loud, because it should not happen once old replicas are gone, and never
+    // the fingerprint alarm.
+    acquireScopeForHost.mockResolvedValue({
+      kind: 'refused',
+      workspaceKey: 'inst_a',
+      code: 'app_below_floor',
+      detail: 'this database needs Quackback 0.18.0 or newer, and this build is 0.17.0',
+    })
+    const res = (await serve('t1.localhost')) as Response
+    expect(res.status).toBe(503)
+    expect(res.headers.get('retry-after')).toBe('30')
+    const body = await res.text()
+    expect(body).toContain('being updated')
+    expect(body).not.toContain('0.18.0')
+    expect(silentLog.error).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'app_below_floor' }),
+      expect.stringContaining('older than this workspace database allows')
+    )
+    expect(silentLog.error).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining('fingerprint')
+    )
+  })
+
   it('a fingerprint refusal carries no Retry-After and is logged at error', async () => {
     // The control for the case above: if both produced the same response, the
     // assertion that they differ would be satisfied by neither being right.

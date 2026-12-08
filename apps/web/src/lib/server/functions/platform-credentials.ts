@@ -97,6 +97,14 @@ export const savePlatformCredentialsFn = createServerFn({ method: 'POST' })
       principalId: auth.principal.id,
     })
 
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'platform_credentials.saved',
+      target: { type: 'integration_credentials', id: data.integrationType },
+      // Which fields were saved, never what they hold.
+      metadata: { integrationType: data.integrationType, fields: Object.keys(cleaned).sort() },
+    })
+
     return { success: true }
   })
 
@@ -107,9 +115,16 @@ export const deletePlatformCredentialsFn = createServerFn({ method: 'POST' })
   .validator(deletePlatformCredentialsSchema)
   .handler(async ({ data }) => {
     log.debug({ integration_type: data.integrationType }, 'delete platform credentials')
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
     await deletePlatformCredentials(data.integrationType)
+
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'platform_credentials.deleted',
+      target: { type: 'integration_credentials', id: data.integrationType },
+      metadata: { integrationType: data.integrationType },
+    })
 
     return { success: true }
   })

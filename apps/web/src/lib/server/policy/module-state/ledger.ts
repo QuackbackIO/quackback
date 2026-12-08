@@ -1257,6 +1257,26 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'cross-replica-deduped by withSweepLock; this only stops a second timer in the same process.',
   },
   {
+    file: 'apps/web/src/lib/server/upgrade/instance-lease.ts',
+    name: 'running',
+    category: 'process-lifetime',
+    reason:
+      "This process's lease on the database: its instance id, the wait before its next renewal and " +
+      'the tick in flight. Never started under pooled tenancy (startInstanceLease returns before ' +
+      'setting it), so it only ever exists in a single-database process; a cross-workspace hit ' +
+      'returns a timer and a random instance id, which name no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/upgrade/startup-gate.ts',
+    name: 'gate',
+    category: 'process-lifetime',
+    reason:
+      'Two facts about the process, not about any workspace: whether its first app-floor check has ' +
+      'an answer (a promise and a flag, armed only by the single-database instance lease) and ' +
+      'whether shutdown has begun. A cross-workspace hit returns a settled promise or a boolean, ' +
+      'which name no workspace.',
+  },
+  {
     file: 'apps/web/src/lib/server/startup.ts',
     name: '_logged',
     category: 'process-lifetime',
