@@ -127,3 +127,14 @@ export function PortalOwnerAttachmentsField(props: OwnerAttachmentsFieldProps) {
   const { upload } = usePortalFileUpload()
   return <OwnerAttachmentsTray upload={upload} {...props} />
 }
+
+// The tray and upload hook share one chunk with the conversation composers'
+// editor presets. This chunk reaches that whole chunk, presets included, so
+// the bundler keeps it in one piece: reaching only part of it would split the
+// presets into a chunk of their own, one more request on every page with a
+// conversation composer.
+export {
+  CONVERSATION_EDITOR_FEATURES,
+  CONVERSATION_NOTE_FEATURES,
+  VISITOR_CONVERSATION_FEATURES,
+} from '@/components/conversation/conversation-editor-features'

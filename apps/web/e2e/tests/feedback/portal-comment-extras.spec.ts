@@ -426,13 +426,17 @@ test.describe('portal comment extras', () => {
       await writeComment(cass.page, text)
       const row = await waitForComment(post.uuid, text)
       await expect(
-        commentEl(cass.page, row.typeId).getByLabel(new RegExp(`Open ${name}`))
+        commentEl(cass.page, row.typeId)
+          .getByLabel(new RegExp(`Open ${name}`))
+          .first()
       ).toBeVisible()
 
       // A reload shows it from the server, not the composer's copy.
       await cass.page.reload()
       await expect(
-        commentEl(cass.page, row.typeId).getByLabel(new RegExp(`Open ${name}`))
+        commentEl(cass.page, row.typeId)
+          .getByLabel(new RegExp(`Open ${name}`))
+          .first()
       ).toBeVisible()
     }
   )
