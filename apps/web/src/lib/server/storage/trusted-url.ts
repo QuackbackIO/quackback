@@ -1,6 +1,6 @@
 import { config } from '@/lib/server/config'
 import { isStoredAssetPath, storedAssetKeyFromSrc, trustedStorageHosts } from './asset-url'
-import { PIPELINE_FILES_PREFIX } from '@/lib/shared/files/file-types'
+import { PIPELINE_FILES_PREFIX, isPipelineStorageKey } from '@/lib/shared/files/file-types'
 
 export { PIPELINE_FILES_PREFIX }
 
@@ -59,7 +59,8 @@ function publicBucketKey(url: string): string | null {
 }
 
 /**
- * Whether a URL names an object the file pipeline stored, on the storage
+ * Whether a URL names an object the file pipeline stored (staged under
+ * `files/`, or owned by a post or comment under `attachments/`), on the storage
  * route of any host or under the public bucket URL. Those files are attached
  * by id, whose row says who may attach them, and are never inline: a bare URL
  * to one would be re-signed on every read, past its link's expiry and
@@ -68,7 +69,7 @@ function publicBucketKey(url: string): string | null {
 export function namesPipelineFile(url: string): boolean {
   if (typeof url !== 'string' || url.length === 0) return false
   const key = storedAssetKeyFromSrc(url) ?? publicBucketKey(url)
-  return key !== null && key.split('/', 1)[0] === PIPELINE_FILES_PREFIX
+  return isPipelineStorageKey(key)
 }
 
 /**

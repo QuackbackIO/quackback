@@ -355,6 +355,21 @@ export function formatBytes(bytes: number): string {
  */
 export const PIPELINE_FILES_PREFIX = 'files'
 
+/**
+ * Object-storage prefix a file moves to when a post or a comment takes it.
+ * Private, read through expiring links, like `PIPELINE_FILES_PREFIX`. A
+ * separate prefix because a build from before posts could own files removes
+ * any `files/` row no message carries: it never looks under this one.
+ */
+export const OWNED_FILES_PREFIX = 'attachments'
+
+/** Whether a storage key names an object the file pipeline stored, staged or owned. */
+export function isPipelineStorageKey(key: string | null | undefined): key is string {
+  if (typeof key !== 'string') return false
+  const prefix = key.split('/', 1)[0]
+  return prefix === PIPELINE_FILES_PREFIX || prefix === OWNED_FILES_PREFIX
+}
+
 /** Image formats most browsers cannot draw; the preview job derives a copy that they can. */
 const UNDRAWABLE_IMAGE_TYPES = new Set(['image/tiff', 'image/heic', 'image/heif'])
 const UNDRAWABLE_IMAGE_EXTENSIONS = new Set(['tif', 'tiff', 'heic', 'heif'])

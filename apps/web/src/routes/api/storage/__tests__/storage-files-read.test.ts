@@ -40,7 +40,7 @@ const { handleStorageGet } = await import('../$')
 const DAY = 86_400_000
 const NOW = Date.UTC(2026, 9, 1, 9, 30)
 const FILE_KEY = 'files/2026/10/0b5c3f43-8d0a-4c4e-9a59-2f1d1f6c1a11-report.pdf'
-const LEGACY_KEY = 'attachments/2026/08/contract.pdf'
+const LEGACY_KEY = 'contracts/2026/08/contract.pdf'
 
 const get = (path: string) =>
   handleStorageGet({ request: new Request(`https://app.example.com${path}`) })

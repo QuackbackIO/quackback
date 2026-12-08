@@ -103,6 +103,13 @@ describe('namesPipelineFile', () => {
     expect(namesPipelineFile('https://cdn.example.com/files/a.pdf')).toBe(false)
   })
 
+  it('matches a file a post or comment owns, which is no more a bare URL than a staged one', () => {
+    expect(namesPipelineFile('/api/storage/attachments/2026/12/a.txt?read=x&exp=1')).toBe(true)
+    expect(namesPipelineFile('https://old.example.com/api/storage/attachments/a.txt')).toBe(true)
+    expect(namesPipelineFile('/api/storage/attachments-old/a.txt')).toBe(false)
+    expect(namesPipelineFile('/api/storage/post-media/attachments/a.png')).toBe(false)
+  })
+
   it('matches a pipeline key under the public bucket URL', () => {
     mockConfig.s3PublicUrl = 'https://minio.example.com/app-bucket'
     expect(namesPipelineFile('https://minio.example.com/app-bucket/files/2026/10/a.pdf')).toBe(true)

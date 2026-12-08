@@ -7,7 +7,16 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vites
 import { zipSync, strToU8 } from 'fflate'
 import * as mupdf from 'mupdf'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { conversationMessages, conversations, eq, files, principal } from '@/lib/server/db'
+import {
+  boards,
+  conversationMessages,
+  conversations,
+  eq,
+  files,
+  postComments,
+  posts,
+  principal,
+} from '@/lib/server/db'
 import type { ConversationAttachment, FilePreviewMeta } from '@/lib/server/db'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import type { FileId, PrincipalId } from '@quackback/ids'
@@ -461,6 +470,74 @@ describe.skipIf(!fixture.available)('file-preview job (real DB, rolled back)', (
     const visitorEvent = published.find((p) => p.channel === 'conversation')
     expect(visitorEvent).toMatchObject({ kind: 'message_edited' })
     expect(visitorEvent?.message?.id).toBe(first.id)
+  })
+
+  it('copies the preview onto the post or comment that owns the file', async () => {
+    const author = await newPrincipal()
+    const [board] = await testDb
+      .insert(boards)
+      .values({ name: 'Bugs', slug: `bugs-${Math.random().toString(36).slice(2)}` })
+      .returning()
+    const [post] = await testDb
+      .insert(posts)
+      .values({ boardId: board!.id, title: 'Crash', content: '', principalId: author })
+      .returning()
+    const [comment] = await testDb
+      .insert(postComments)
+      .values({ postId: post!.id, principalId: author, content: 'Same' })
+      .returning()
+    const onPost = await storedFile({
+      name: 'diag.txt',
+      contentType: 'text/plain',
+      family: 'text',
+      bytes: textBytes('first line\nsecond line\n'),
+    })
+    const onComment = await storedFile({
+      name: 'log.txt',
+      contentType: 'text/plain',
+      family: 'text',
+      bytes: textBytes('one\n'),
+    })
+    const other = await storedFile({
+      name: 'other.txt',
+      contentType: 'text/plain',
+      family: 'text',
+      bytes: textBytes('other'),
+    })
+    await testDb
+      .update(files)
+      .set({ postId: post!.id, attachedAt: new Date() })
+      .where(eq(files.id, onPost.id))
+    await testDb
+      .update(files)
+      .set({ commentId: comment!.id, attachedAt: new Date() })
+      .where(eq(files.id, onComment.id))
+    await testDb
+      .update(posts)
+      .set({ attachments: [attachmentFor(onPost), attachmentFor(other)] })
+      .where(eq(posts.id, post!.id))
+    await testDb
+      .update(postComments)
+      .set({ attachments: [attachmentFor(onComment)] })
+      .where(eq(postComments.id, comment!.id))
+
+    await previewFileAndPublish(onPost.id)
+    await previewFileAndPublish(onComment.id)
+
+    const [postAfter] = await testDb.select().from(posts).where(eq(posts.id, post!.id))
+    const [commentAfter] = await testDb
+      .select()
+      .from(postComments)
+      .where(eq(postComments.id, comment!.id))
+    expect(postAfter!.attachments).toEqual([
+      { ...attachmentFor(onPost), preview: { lines: 2, text: 'first line\nsecond line' } },
+      attachmentFor(other),
+    ])
+    expect(commentAfter!.attachments).toEqual([
+      { ...attachmentFor(onComment), preview: { lines: 1, text: 'one' } },
+    ])
+    // Nothing to tell an open conversation: no message carries these files.
+    expect(published).toEqual([])
   })
 
   it('does not publish when the file is not attached yet', async () => {

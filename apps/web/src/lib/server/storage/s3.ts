@@ -94,7 +94,7 @@ import {
   sniffVideoMime,
 } from '@/lib/server/content/magic-bytes'
 import { resolveVideoMimeType } from '@/lib/shared/storage-config'
-import { PIPELINE_FILES_PREFIX } from '@/lib/shared/files/file-types'
+import { OWNED_FILES_PREFIX, PIPELINE_FILES_PREFIX } from '@/lib/shared/files/file-types'
 import {
   getCurrentWorkspace,
   getWorkspaceStorageCredential,
@@ -375,13 +375,30 @@ interface ListObjectsInput {
   MaxKeys?: number
 }
 
-/** CopyObject input; used only by {@link openLegacyRelocationBucket}. */
+/** CopyObject input. */
 interface CopyObjectInput {
   Bucket: string
   Key: string
   CopySource: string
   MetadataDirective: 'COPY'
   IfNoneMatch?: '*'
+}
+
+/**
+ * `<bucket>/<key>` as CopyObject's CopySource wants it: URL-encoded per
+ * segment so the separators survive and every other reserved character is
+ * escaped.
+ */
+function copySource(bucket: string, objectName: string): string {
+  return [bucket, ...objectName.split('/')].map((segment) => encodeURIComponent(segment)).join('/')
+}
+
+/** The object a copy was asked to read is not there. */
+export class StorageObjectMissingError extends Error {
+  constructor(key: string, options?: { cause?: unknown }) {
+    super(`Stored object not found: ${key}`, options)
+    this.name = 'StorageObjectMissingError'
+  }
 }
 
 /** Typed subset of @aws-sdk/s3-request-presigner exports used by this module. */
@@ -525,6 +542,12 @@ export interface WorkspaceStorage {
     downloadName?: string,
     contentType?: string
   ): Promise<string>
+  /**
+   * Server-side copy inside this workspace's namespace, keeping the stored
+   * Content-Type. Throws {@link StorageObjectMissingError} when `fromKey` is
+   * not there.
+   */
+  copy(fromKey: string, toKey: string): Promise<void>
   /** `signal` aborts the request, so a caller can bound how long a delete may hang. */
   remove(key: string, options?: { signal?: AbortSignal }): Promise<void>
 }
@@ -640,6 +663,26 @@ function workspaceStorage(selfReportedWorkspaceId: WorkspaceId): WorkspaceStorag
         ...(contentType ? { ResponseContentType: contentType } : {}),
       })
       return getSignedUrl(client, command, { expiresIn })
+    },
+
+    async copy(fromKey, toKey) {
+      const from = objectName(fromKey)
+      const Key = objectName(toKey)
+      const client = await getS3Client(connection)
+      const { CopyObjectCommand } = await getS3Module()
+      try {
+        await client.send(
+          new CopyObjectCommand({
+            Bucket: connection.bucket,
+            Key,
+            CopySource: copySource(connection.bucket, from),
+            MetadataDirective: 'COPY',
+          })
+        )
+      } catch (err) {
+        if (s3StatusCode(err) === 404) throw new StorageObjectMissingError(fromKey, { cause: err })
+        throw err
+      }
     },
 
     async remove(key, options) {
@@ -780,11 +823,7 @@ export async function openLegacyRelocationBucket(): Promise<LegacyRelocationBuck
     async copyIfAbsent(fromKey, toKey) {
       const client = await getS3Client(connection)
       const { CopyObjectCommand } = await getS3Module()
-      // CopySource is `<bucket>/<key>`, URL-encoded per segment so the
-      // separators survive and every other reserved character is escaped.
-      const source = [connection.bucket, ...fromKey.split('/')]
-        .map((segment) => encodeURIComponent(segment))
-        .join('/')
+      const source = copySource(connection.bucket, fromKey)
       const send = (conditional: boolean) =>
         client.send(
           new CopyObjectCommand({
@@ -1030,11 +1069,12 @@ function storageReadSig(secret: string, key: string): string {
 
 /**
  * Prefixes whose read capability expires. `PIPELINE_FILES_PREFIX` is the file
- * pipeline's prefix. Nothing written before the pipeline lives there, so no
+ * pipeline's prefix and `OWNED_FILES_PREFIX` is where a file a post or comment
+ * took lives. Nothing written before the pipeline lives under either, so no
  * stored link depends on a token that never expires; every other prefix keeps
  * that token, because stored content embeds it.
  */
-const EXPIRING_READ_PREFIXES = new Set([PIPELINE_FILES_PREFIX])
+const EXPIRING_READ_PREFIXES = new Set([PIPELINE_FILES_PREFIX, OWNED_FILES_PREFIX])
 
 /** Whether a key's read link is `?read=<hmac>&exp=<ms>` rather than `?read=<hmac>`. */
 export function hasExpiringReadToken(key: string): boolean {
@@ -1534,6 +1574,19 @@ export interface S3ObjectResult {
 export async function getS3Object(key: string, range?: string): Promise<S3ObjectResult> {
   const storage = await currentWorkspaceStorage()
   return storage.get(key, range)
+}
+
+// ============================================================================
+// Copy Operations
+// ============================================================================
+
+/**
+ * Copy an object to another key in the current workspace, server-side.
+ * Throws {@link StorageObjectMissingError} when the source is not there.
+ */
+export async function copyObject(fromKey: string, toKey: string): Promise<void> {
+  const storage = await currentWorkspaceStorage()
+  await storage.copy(fromKey, toKey)
 }
 
 // ============================================================================
