@@ -525,13 +525,64 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
     expect(after).toHaveLength(before.length)
   })
 
-  it('a whole site whose seed a single page holds is kept: its crawl may find more', async () => {
-    serve({ [`${HOST}/a`]: page('A', 'Alpha text.', ['/b']), [`${HOST}/b`]: page('B', 'Beta.') })
-    await addWebSourceFromUrl({ url: `${HOST}/a`, availability: BOTH })
-    const before = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
-    await addWebSourceFromUrl({ url: `${HOST}/a`, crawl: true, availability: BOTH })
-    const after = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
-    expect(after).toHaveLength(before.length + 1)
+  describe('a whole site whose seed another website holds', () => {
+    const urls = async () => (await testDb.select().from(assistantWebSources)).map((p) => p.url)
+
+    it('is kept when the holder skips the path the new site reads', async () => {
+      serve({
+        [`${HOST}/`]: page('Home', 'Welcome.', ['/docs']),
+        [`${HOST}/docs`]: page('Docs', 'Docs index.', ['/docs/x']),
+        [`${HOST}/docs/x`]: page('X', 'Deep page.'),
+      })
+      await addWebSourceFromUrl({
+        url: `${HOST}/`,
+        crawl: true,
+        availability: BOTH,
+        excludePaths: ['/docs/*'],
+      })
+      expect(await urls()).not.toContain(`${HOST}/docs/x`)
+
+      await addWebSourceFromUrl({ url: `${HOST}/docs`, crawl: true, availability: BOTH })
+
+      expect(await urls()).toContain(`${HOST}/docs/x`)
+    })
+
+    it('is kept when the holder only refreshes the pages it has', async () => {
+      const id = await addSite()
+      await testDb
+        .update(assistantWebsites)
+        .set({ refreshOnly: true })
+        .where(eq(assistantWebsites.id, id))
+      served[`${HOST}/`] = page('Home', 'Welcome home.', ['/a', '/b', '/new'])
+      served[`${HOST}/new`] = page('New', 'Fresh page.')
+
+      await addWebSourceFromUrl({ url: `${HOST}/`, crawl: true, availability: BOTH })
+
+      expect(await urls()).toContain(`${HOST}/new`)
+    })
+
+    it('is kept when the holder stopped at its page cap', async () => {
+      serve({
+        [`${HOST}/`]: page('Home', 'Welcome.', ['/a', '/b']),
+        [`${HOST}/a`]: page('A', 'Alpha.'),
+        [`${HOST}/b`]: page('B', 'Beta.'),
+      })
+      await addWebSourceFromUrl({ url: `${HOST}/`, crawl: true, availability: BOTH, maxPages: 2 })
+      expect(await urls()).not.toContain(`${HOST}/b`)
+
+      await addWebSourceFromUrl({ url: `${HOST}/`, crawl: true, availability: BOTH })
+
+      expect(await urls()).toContain(`${HOST}/b`)
+    })
+
+    it('is kept when a single page holds the seed: its crawl may find more', async () => {
+      serve({ [`${HOST}/a`]: page('A', 'Alpha text.', ['/b']), [`${HOST}/b`]: page('B', 'Beta.') })
+      await addWebSourceFromUrl({ url: `${HOST}/a`, availability: BOTH })
+      const before = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
+      await addWebSourceFromUrl({ url: `${HOST}/a`, crawl: true, availability: BOTH })
+      const after = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
+      expect(after).toHaveLength(before.length + 1)
+    })
   })
 
   it('an unreadable seed stores nothing, website included', async () => {
