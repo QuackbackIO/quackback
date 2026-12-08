@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { EASE, usePresence } from './widget-presence'
 import {
   ArrowLeftIcon,
@@ -564,6 +564,7 @@ function UserAvatarPopover({
   const [open, setOpen] = useState(false)
   const popoverRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
+  const panelId = useId()
 
   useEffect(() => {
     if (!open) return
@@ -573,7 +574,10 @@ function UserAvatarPopover({
       }
     }
     // Escape closes just the menu: preventDefault tells the shell's Escape
-    // handler the key was spent, so the panel stays open.
+    // handler the key was spent, so the panel stays open. The shell checks
+    // that flag in a microtask, which a real key press runs right after its
+    // capture listener, so this must claim the key earlier in the dispatch:
+    // on window, in the capture phase.
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key !== 'Escape') return
       e.preventDefault()
@@ -581,10 +585,10 @@ function UserAvatarPopover({
       buttonRef.current?.focus()
     }
     document.addEventListener('mousedown', handleClick)
-    document.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('keydown', handleKeyDown, true)
     return () => {
       document.removeEventListener('mousedown', handleClick)
-      document.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('keydown', handleKeyDown, true)
     }
   }, [open])
 
@@ -594,8 +598,8 @@ function UserAvatarPopover({
         ref={buttonRef}
         type="button"
         onClick={() => setOpen(!open)}
-        aria-haspopup="dialog"
         aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
         className="flex h-8 w-8 items-center justify-center rounded-full hover:ring-2 hover:ring-primary/20 transition-all"
         aria-label={intl.formatMessage({
           id: 'widget.shell.aria.userMenu',
@@ -607,11 +611,7 @@ function UserAvatarPopover({
 
       {open && (
         <div
-          role="dialog"
-          aria-label={intl.formatMessage({
-            id: 'widget.shell.aria.userMenu',
-            defaultMessage: 'User menu',
-          })}
+          id={panelId}
           className="absolute end-0 top-full mt-1.5 z-50 w-56 rounded-lg border border-border bg-card shadow-lg"
         >
           <div className="px-3 py-3">

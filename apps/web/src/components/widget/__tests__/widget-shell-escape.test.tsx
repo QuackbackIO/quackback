@@ -103,14 +103,24 @@ describe('WidgetShell Escape', () => {
     auth.user = { name: 'Ada', email: 'ada@example.com', avatarUrl: null }
     renderWithField()
     const button = screen.getByRole('button', { name: 'User menu' })
-    expect(button.getAttribute('aria-haspopup')).toBe('dialog')
+    expect(button.hasAttribute('aria-haspopup')).toBe(false)
     expect(button.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(button)
     expect(button.getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getByRole('dialog', { name: 'User menu' })).toBeTruthy()
+    const panelId = button.getAttribute('aria-controls') ?? ''
+    expect(document.getElementById(panelId)).toBeTruthy()
 
+    // A real key press runs microtasks after each listener, so the menu must
+    // have claimed the key before the shell's document capture listener ends.
+    let claimedInCapture: boolean | null = null
+    const probe = (e: KeyboardEvent) => {
+      claimedInCapture = e.defaultPrevented
+    }
+    document.addEventListener('keydown', probe, true)
     await pressEscape(button)
-    expect(screen.queryByRole('dialog')).toBeNull()
+    document.removeEventListener('keydown', probe, true)
+    expect(claimedInCapture).toBe(true)
+    expect(document.getElementById(panelId)).toBeNull()
     expect(button.getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(button)
     expect(auth.closeWidget).not.toHaveBeenCalled()
