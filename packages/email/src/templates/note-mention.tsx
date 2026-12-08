@@ -28,7 +28,7 @@ export const MENTION_MESSAGES = defineEmailMessages({
   cta: { id: 'email.mention.openConversation', defaultMessage: 'Open conversation' },
   reason: {
     id: 'email.mention.reason',
-    defaultMessage: 'You received this email because you were mentioned in {workspace}.',
+    defaultMessage: "You're receiving this because you were mentioned in {workspace}.",
   },
   postSubject: {
     id: 'email.mention.postSubject',

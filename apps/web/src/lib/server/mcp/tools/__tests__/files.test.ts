@@ -84,6 +84,51 @@ describe('file MCP tools', () => {
     expect(parse(out)).toEqual({ fileId: 'file_1', name: 'invoice.pdf' })
   })
 
+  it('takes an upload from a teammate who holds only the feedback write scope', async () => {
+    mockStoreFile.mockResolvedValue({ id: 'file_2', name: 'trace.txt' })
+    const feedbackOnly = { ...teamAuth, scopes: ['read:feedback', 'write:feedback'] }
+    const out = await collect(feedbackOnly as McpAuthContext).get('upload_file')!({
+      name: 'trace.txt',
+      contentBase64: Buffer.from('x').toString('base64'),
+    })
+    expect(out.isError).not.toBe(true)
+    expect(parse(out)).toEqual({ fileId: 'file_2', name: 'trace.txt' })
+  })
+
+  it('refuses a caller with neither write scope, a portal user, and a teammate who can write nothing a file attaches to', async () => {
+    const upload = { name: 'a.txt', contentBase64: Buffer.from('x').toString('base64') }
+    const readOnly = { ...teamAuth, scopes: ['read:feedback', 'read:chat'] } as McpAuthContext
+    const refusedScope = await collect(readOnly).get('upload_file')!(upload)
+    expect(refusedScope.isError).toBe(true)
+    expect((refusedScope.content[0] as { text: string }).text).toContain('write:feedback')
+
+    const portal = { ...teamAuth, role: 'user', scopes: ['write:feedback'] } as McpAuthContext
+    expect((await collect(portal).get('upload_file')!(upload)).isError).toBe(true)
+
+    // post.create rides write:feedback: holding it with only write:chat uploads nothing.
+    const mismatched = {
+      ...teamAuth,
+      scopes: ['write:chat'],
+      permissions: new Set(['post.create']),
+    } as unknown as McpAuthContext
+    expect((await collect(mismatched).get('upload_file')!(upload)).isError).toBe(true)
+    const matched = {
+      ...teamAuth,
+      scopes: ['write:feedback'],
+      permissions: new Set(['post.create']),
+    } as unknown as McpAuthContext
+    mockStoreFile.mockResolvedValue({ id: 'file_3', name: 'a.txt' })
+    expect((await collect(matched).get('upload_file')!(upload)).isError).not.toBe(true)
+    expect(mockStoreFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('says a file can be attached to posts and comments', () => {
+    const description = collectDescriptions(teamAuth).get('upload_file')!
+    expect(description).toContain('create_post')
+    expect(description).toContain('add_comment')
+    expect(description).toContain('update_comment')
+  })
+
   it('never uses an em dash in the upload_file description (public MCP docs)', () => {
     const description = collectDescriptions(teamAuth).get('upload_file')!
     expect(description).not.toContain('—')

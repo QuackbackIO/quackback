@@ -315,7 +315,9 @@ export async function discoverMarkers(handle: WorkspaceHandle): Promise<Workspac
       if (settings.slug) ids.workspaceSlug = settings.slug
       // Scanned like any other marker — a signing secret in a response body is
       // among the worst findings available — but held in `sensitive` so it is
-      // redacted in hits and never serialized into the report.
+      // redacted in hits and never serialized into the report. The stored
+      // value is the marker in either form: the secret itself, or its sealed
+      // form, which has no more business in a response body than the secret.
       if (settings.widget_secret) sensitive.widgetSecret = settings.widget_secret
     }
     const [assistant] = await handle.db.query<{ id: string }>(ASSISTANT_PRINCIPAL_SQL)

@@ -1,7 +1,9 @@
 /**
- * The migration executor, callable from anywhere that holds a connection
- * string — the CLI entrypoint, a provisioning path, or the fleet migrator role
- * (SAAS-HOSTING-STACK.md §10.3).
+ * The parts of the migration executor: its options and result, the lineage
+ * planner and drizzle's `migrate()` with progress. The routine that runs them
+ * in order is `upgradeDatabase()` in `upgrade.ts`, callable from anywhere that
+ * holds a connection string — the CLI entrypoint, a provisioning path, or the
+ * fleet migrator role (SAAS-HOSTING-STACK.md §10.3).
  *
  * ## What this used to be, and what it was missing
  *
@@ -66,34 +68,24 @@ import path from 'node:path'
 import { readMigrationFiles, type MigrationMeta } from 'drizzle-orm/migrator'
 import { PgDialect } from 'drizzle-orm/pg-core'
 import { drizzle } from 'drizzle-orm/postgres-js'
-import postgres from 'postgres'
-import * as schema from './schema'
-import { seedSystemData } from './seed-system'
-import {
-  MIGRATION_LOCK_NS,
-  assertMigrationPreflight,
-  dropInvalidIndexes,
-  ensureConcurrentIndexes,
-  ensureExtensions,
-  verifySchemaPostconditions,
-  CONCURRENT_INDEX_SPECS,
-  type IndexBuildEvent,
-  type InvalidIndex,
-  type PostconditionReport,
-} from './schema-ops'
-import { MIGRATIONS_DIR } from './schema-version'
+import type postgres from 'postgres'
+import type { IndexBuildEvent, InvalidIndex, PostconditionReport } from './schema-ops'
+import { MIGRATIONS_DIR, type LedgerGap } from './schema-version'
 
 export { MigrationPreflightError } from './schema-ops'
+export { AppBelowFloorError } from './upgrade-state'
 
 // The same directory the replay-safety preflight reads, deliberately shared
 // rather than re-derived: a run that executes files the plan did not read is
 // the failure `MIGRATIONS_DIR` exists to prevent, and two copies of the same
 // expression drift the moment one of them learns something the other does not.
-const MIGRATIONS_FOLDER = MIGRATIONS_DIR
+export const MIGRATIONS_FOLDER = MIGRATIONS_DIR
 
 export type MigrationStep =
   | 'connect'
   | 'lock'
+  | 'app-floor'
+  | 'ledger'
   | 'requirements'
   | 'extensions'
   | 'heal-invalid-indexes'
@@ -101,11 +93,13 @@ export type MigrationStep =
   | 'concurrent-indexes'
   | 'seed'
   | 'verify'
+  | 'contracts'
 
 export interface RunMigrationsOptions {
   /**
-   * Take the session-level advisory lock, so concurrent replicas racing to
-   * migrate the same database serialise instead of colliding. Default true.
+   * Take the migration mutex, so concurrent replicas racing to migrate the same
+   * database serialise instead of colliding. Default true. How it is held
+   * depends on `requireSessionMode`; see `upgrade.ts`.
    */
   lock?: boolean
   /** Build the concurrent indexes after migrating. Default true. */
@@ -135,6 +129,11 @@ export interface RunMigrationsOptions {
    * the table lock it needs **fails fast instead of waiting**. Unset means no
    * timeout. Both entrypoints pass {@link DEFAULT_MIGRATE_LOCK_TIMEOUT_MS}.
    *
+   * It is set with `SET LOCAL` as the first statement of the lineage
+   * transaction, so it ends with that transaction and never reaches the index
+   * builds that follow. A session-level `SET` would outlive the run on a
+   * pooled server connection and apply to whichever client got it next.
+   *
    * The hazard is specific and was hit against the live fleet. `0250_job_queue`
    * contains `DROP TRIGGER IF EXISTS job_queue_wake_trg ON job_queue`, which
    * needs ACCESS EXCLUSIVE on `job_queue` — a table the worker tier's poller
@@ -152,6 +151,12 @@ export interface RunMigrationsOptions {
    * workspace whose worker never goes quiet.
    */
   lockTimeoutMs?: number
+  /**
+   * The version this build calls itself, checked against the database's
+   * `min_app_version` before anything is written. Defaults to this build's own;
+   * only a test has a reason to pass another.
+   */
+  appVersion?: string
   /** Progress callback, so a reconciler can report which step a kill landed in. */
   onStep?: (step: MigrationStep) => void
   /** Called once before the migration transaction opens, with what it will run. */
@@ -225,6 +230,22 @@ export interface RunMigrationsResult {
   unhealable: InvalidIndex[]
   /** Null when `verify: false`. Never derived from the migration ledger. */
   postconditions: PostconditionReport | null
+  /**
+   * A hole in the ledger as it was read under the mutex, before the lineage
+   * ran: bundled migrations at or below its high-water mark that it does not
+   * record. Reported, never repaired here. Null on an unbroken or empty ledger.
+   */
+  ledgerGap: LedgerGap | null
+  /** What the contract step did. Nothing, until contract specs exist. */
+  contracts: ContractsReport
+}
+
+/** The outcome of the contract step of {@link RunMigrationsResult}. */
+export interface ContractsReport {
+  /** Contract specs this build carries. */
+  specs: number
+  /** Names of the contracts this run applied. */
+  ran: string[]
 }
 
 export class PooledDsnRefused extends Error {
@@ -262,114 +283,6 @@ export function assertSessionModeDsn(connectionString: string): void {
   }
   if (host.includes('-pooler.') || host.startsWith('-pooler') || host.endsWith('-pooler')) {
     throw new PooledDsnRefused(host)
-  }
-}
-
-/**
- * Run database migrations programmatically.
- *
- * @param connectionString - Optional connection string. Defaults to DATABASE_URL env var.
- */
-export async function runMigrations(
-  connectionString?: string,
-  options: RunMigrationsOptions = {}
-): Promise<RunMigrationsResult> {
-  const connStr = connectionString || process.env.DATABASE_URL
-
-  if (!connStr) {
-    throw new Error('DATABASE_URL environment variable is required')
-  }
-
-  const {
-    lock = true,
-    concurrentIndexes = true,
-    seed = true,
-    verify = true,
-    requireSessionMode = true,
-    migrationsFolder = MIGRATIONS_FOLDER,
-    lockTimeoutMs,
-    onStep = () => {},
-    onPending = () => {},
-    onMigration = () => {},
-    onIndexBuild = () => {},
-  } = options
-
-  if (lockTimeoutMs !== undefined && !Number.isSafeInteger(lockTimeoutMs)) {
-    throw new Error(`lockTimeoutMs must be an integer number of milliseconds, got ${lockTimeoutMs}`)
-  }
-
-  if (requireSessionMode) assertSessionModeDsn(connStr)
-
-  onStep('connect')
-  // One connection: the advisory lock is session-scoped, so every statement in
-  // this run has to land on the same backend.
-  const sql = postgres(connStr, { max: 1, onnotice: () => {} })
-  const database = drizzle(sql, { schema })
-
-  let locked = false
-  try {
-    if (lock) {
-      onStep('lock')
-      await sql`SELECT pg_advisory_lock(${MIGRATION_LOCK_NS}, hashtext(current_database()))`
-      locked = true
-    }
-
-    onStep('requirements')
-    // Before anything writes: a server that cannot finish this run is told so
-    // by name here, instead of failing minutes into the transaction. Only what
-    // this run will exercise is required (see PreflightNeeds).
-    const plan = await planMigrations(sql, migrationsFolder)
-    await assertMigrationPreflight(sql, {
-      migrationsPending: plan.pending.length > 0,
-      extensions: plan.pending.length > 0 || concurrentIndexes,
-      tempTables: plan.usesTempTables,
-    })
-
-    onStep('extensions')
-    await ensureExtensions(sql)
-
-    onStep('heal-invalid-indexes')
-    const healed = await dropInvalidIndexes(sql)
-
-    onStep('migrate')
-    // Scoped to the lineage rather than set for the whole run: the concurrent
-    // index step that follows waits on old snapshots rather than on locks, and a
-    // timeout there would abort a build that was making progress.
-    if (lockTimeoutMs !== undefined) {
-      await sql.unsafe(`SET lock_timeout = ${lockTimeoutMs}`)
-    }
-    try {
-      await migrateWithProgress(sql, plan, migrationsFolder, onPending, onMigration)
-    } finally {
-      if (lockTimeoutMs !== undefined) await sql.unsafe(`SET lock_timeout = 0`).catch(() => {})
-    }
-
-    if (concurrentIndexes) {
-      onStep('concurrent-indexes')
-      await ensureConcurrentIndexes(sql, CONCURRENT_INDEX_SPECS, onIndexBuild)
-    }
-
-    if (seed) {
-      onStep('seed')
-      // Seed the reference data every workspace needs (statuses, roles,
-      // permissions). Idempotent — re-running on a seeded workspace is a no-op.
-      await seedSystemData(database)
-    }
-
-    let postconditions: PostconditionReport | null = null
-    if (verify) {
-      onStep('verify')
-      postconditions = await verifySchemaPostconditions(sql)
-    }
-
-    return { healed: healed.dropped, unhealable: healed.skipped, postconditions }
-  } finally {
-    if (locked) {
-      await sql`SELECT pg_advisory_unlock(${MIGRATION_LOCK_NS}, hashtext(current_database()))`.catch(
-        () => {}
-      )
-    }
-    await sql.end()
   }
 }
 
@@ -424,6 +337,34 @@ export async function planMigrations(
 }
 
 /**
+ * Bound every lock wait in the lineage transaction, without session state.
+ *
+ * Returns the migration list with `SET LOCAL lock_timeout` prepended to the
+ * first pending migration's statements. Drizzle runs a migration's statements
+ * in order inside its one transaction, so the setting is in force for every
+ * statement of the lineage and is undone by the commit or the rollback. The
+ * migration's hash and timestamp are untouched, so its ledger row is the same.
+ *
+ * With nothing pending the list is returned as it is: no statement runs, so
+ * there is nothing to bound.
+ */
+export function withLineageLockTimeout(
+  migrations: MigrationMeta[],
+  isPending: (m: MigrationMeta) => boolean,
+  lockTimeoutMs: number | undefined
+): MigrationMeta[] {
+  if (lockTimeoutMs === undefined) return migrations
+  if (!Number.isSafeInteger(lockTimeoutMs) || lockTimeoutMs < 0) {
+    throw new Error(`lockTimeoutMs must be an integer number of milliseconds, got ${lockTimeoutMs}`)
+  }
+  const first = migrations.findIndex(isPending)
+  if (first === -1) return migrations
+  return migrations.map((m, i) =>
+    i === first ? { ...m, sql: [`SET LOCAL lock_timeout = ${lockTimeoutMs}`, ...m.sql] } : m
+  )
+}
+
+/**
  * drizzle's `migrate()`, with progress.
  *
  * `migrate()` is `readMigrationFiles()` followed by `PgDialect.migrate()`, and
@@ -433,21 +374,23 @@ export async function planMigrations(
  * advanced sees every migration start and finish without re-implementing the
  * migrator: the statements, the ledger and the transaction stay drizzle's.
  */
-async function migrateWithProgress(
+export async function migrateWithProgress(
   sql: postgres.Sql,
   plan: MigrationPlan,
   migrationsFolder: string,
   onPending: (pending: PendingMigrations) => void,
-  onMigration: (event: MigrationProgress) => void
+  onMigration: (event: MigrationProgress) => void,
+  lockTimeoutMs?: number
 ): Promise<void> {
   const { migrations, pending, isPending, tagOf } = plan
   onPending({ tags: pending.map(tagOf) })
 
   const tracked = [...migrations]
+  const timed = withLineageLockTimeout(migrations, isPending, lockTimeoutMs)
   Object.defineProperty(tracked, Symbol.iterator, {
     value: function* () {
       let index = 0
-      for (const migration of migrations) {
+      for (const migration of timed) {
         if (!isPending(migration)) {
           yield migration
           continue
@@ -462,8 +405,8 @@ async function migrateWithProgress(
     },
   })
 
-  // A handle on the same connection, because the advisory lock needs this exact
-  // backend. The cast is drizzle's own: its migrator passes the session through
+  // A handle on the same connection the rest of the run uses. The cast is
+  // drizzle's own: its migrator passes the session through
   // untyped generics the same way.
   const session = drizzle(sql)._.session as unknown as Parameters<PgDialect['migrate']>[1]
   await new PgDialect().migrate(tracked, session, { migrationsFolder })

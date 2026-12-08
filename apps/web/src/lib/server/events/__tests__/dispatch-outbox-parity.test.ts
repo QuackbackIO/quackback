@@ -185,7 +185,12 @@ const cases: Array<{ type: string; run: () => Promise<void> }> = [
   {
     type: 'comment.updated',
     run: () =>
-      d.dispatchCommentUpdated(actor(), { id: createId('post_comment'), content: 'hi' }, postRef()),
+      d.dispatchCommentUpdated(
+        actor(),
+        { id: createId('post_comment'), content: 'hi' },
+        postRef(),
+        ['content']
+      ),
   },
   {
     type: 'comment.deleted',

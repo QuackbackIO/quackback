@@ -226,6 +226,15 @@ export async function buildDeferredIndex(spec: ConcurrentIndexSpec): Promise<voi
         )
       }
     })
+    // An index another session is still building is left to that session.
+    // Failing here retries this row later, when that build should be done.
+    const [row] = await direct.unsafe<{ indisvalid: boolean }[]>(
+      `SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass($1)`,
+      [spec.name]
+    )
+    if (!row?.indisvalid) {
+      throw new Error(`${spec.name} is still being built by another session`)
+    }
   } finally {
     await direct.end({ timeout: 5 }).catch(() => {})
   }

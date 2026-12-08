@@ -11,7 +11,7 @@
  * routed immediately. This runs once per pool, after identity checks, and is a
  * no-op when the ledger already records every bundled migration.
  *
- * Catch-up goes through {@link migrateDirect}, not raw `runMigrations`. Drizzle
+ * Catch-up goes through {@link migrateDirect}, not raw `upgradeDatabase`. Drizzle
  * only applies a suffix above the ledger high-water mark, so a hole below the
  * tip would otherwise 503-loop on every checkout. `migrateDirect` is the
  * gap-aware planner that can truncate and replay, or refuse a mutating replay.

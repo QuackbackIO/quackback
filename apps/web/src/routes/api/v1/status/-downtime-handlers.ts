@@ -20,6 +20,7 @@ import {
   successResponse,
 } from '@/lib/server/domains/api/responses'
 import { readJsonBody } from '@/lib/server/domains/api/request'
+import { isStorableDate } from '@/lib/server/domains/api/date-input'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type {
@@ -98,7 +99,11 @@ export async function listDowntimesHandler(request: Request, monitorId: string) 
 }
 
 const notifySchema = z.object({ notifySubscribers: z.boolean().optional() })
-const snoozeSchema = z.object({ until: z.iso.datetime({ offset: true }) })
+const snoozeSchema = z.object({
+  until: z.iso.datetime({ offset: true }).refine((value) => isStorableDate(new Date(value)), {
+    message: 'Date must be between the years 0100 and 9999',
+  }),
+})
 
 async function parseBody<T>(request: Request, schema: z.ZodType<T>): Promise<T | Response> {
   // No body reads as {}; a body that is not JSON is refused (readJsonBody throws a 400).

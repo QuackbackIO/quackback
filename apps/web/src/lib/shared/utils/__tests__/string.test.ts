@@ -409,3 +409,63 @@ describe('stripMarkdownPreview', () => {
     expect(stripMarkdownPreview('See [the docs](https://x.test/docs).')).toBe('See the docs.')
   })
 })
+
+describe('stripMarkdownPreview on ordinary markdown', () => {
+  it.each([
+    ['# Title\n\nSome **bold** and *italic* and `code`.', 'Title Some bold and italic and code.'],
+    [
+      'Steps:\n\n- one\n- two\n  - nested\n* star\n+ plus\n\n1. first\n2. second\n   3. indented',
+      'Steps: one two nested star plus first second indented',
+    ],
+    [
+      'See [the docs](https://x.test/docs) and [more](/relative "Title").',
+      'See the docs and more.',
+    ],
+    ['![alt with spaces](https://x.test/a.png "A title") trailing', 'trailing'],
+    [
+      'Line one\n\n\nLine two\n\n   - spaced bullet\n\n\n\n1. numbered after gaps',
+      'Line one Line two spaced bullet numbered after gaps',
+    ],
+    ['Image then link: ![a](u1)[b](u2)', 'Image then link: b'],
+    ['## Heading ##\n> quote\n---\n-\nfoo', 'Heading ## > quote --- foo'],
+    [
+      '[not a link] (https://x.test) and ![] () and [x]()',
+      '[not a link] (https://x.test) and ![] () and [x]()',
+    ],
+    ['Mixed ![a]b](https://x.test/c.png) alt bracket', 'Mixed  alt bracket'],
+    ['  - leading spaces\n\t- leading tab\n \t 2. mixed', 'leading spaces leading tab mixed'],
+    ['Multi\nline [label\nacross](https://x.test) link', 'Multi line label across link'],
+    ['Multi\nline ![label\nacross](https://x.test) image', 'Multi line !label across image'],
+    ['- ', ''],
+    ['1. ', ''],
+    ['![](x)', ''],
+  ])('%j', (markdown, plain) => {
+    expect(stripMarkdownPreview(markdown, Infinity)).toBe(plain)
+  })
+})
+
+describe('stripMarkdownPreview scan time on long input', () => {
+  // A preview is rendered for every card on a board, so the time to scan a
+  // text has to stay proportional to its length whatever it is made of.
+  const BUDGET_MS = 5_000
+  const repeatTo = (unit: string, length: number) => unit.repeat(Math.floor(length / unit.length))
+
+  it.each([
+    // The length of the longest post.
+    ['unclosed image targets', '![](', 10_000],
+    ['unclosed image labels', '![', 60_000],
+    ['unclosed link labels', '[[', 60_000],
+    ['blank lines', '\n', 60_000],
+    ['indented blank lines', '\n\t', 60_000],
+  ])('scans %s within the budget', (_name, unit, length) => {
+    const text = `a${repeatTo(unit, length)}a`
+    const started = performance.now()
+    stripMarkdownPreview(text, Infinity)
+    expect(performance.now() - started).toBeLessThan(BUDGET_MS)
+  })
+
+  it('leaves text with no closed link or list marker as it was, less the line breaks', () => {
+    expect(stripMarkdownPreview(`a${'\n'.repeat(1_000)}a`, Infinity)).toBe('a a')
+    expect(stripMarkdownPreview('[['.repeat(1_000), Infinity)).toBe('[['.repeat(1_000))
+  })
+})

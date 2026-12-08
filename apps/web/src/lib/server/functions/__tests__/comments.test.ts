@@ -33,7 +33,6 @@ const mockCanPinComment = vi.fn()
 vi.mock('@/lib/server/domains/comments/comment.service', () => ({
   createComment: vi.fn(),
   deleteComment: vi.fn(),
-  updateComment: vi.fn(),
 }))
 
 vi.mock('@/lib/server/domains/comments/comment.reactions', () => ({

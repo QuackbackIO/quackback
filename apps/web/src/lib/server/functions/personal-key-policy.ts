@@ -19,8 +19,14 @@ export const setPersonalKeyPolicyFn = createServerFn({ method: 'POST' })
   .validator(z.object({ enabled: z.boolean() }))
   .handler(async ({ data }) => {
     log.info({ enabled: data.enabled }, 'set personal api key policy')
-    await requireAuth({ permission: PERMISSIONS.API_KEY_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.API_KEY_MANAGE })
     const { updateDeveloperConfig } = await import('@/lib/server/domains/settings/settings.service')
     await updateDeveloperConfig({ personalApiKeysEnabled: data.enabled })
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'api_key.personal_policy.changed',
+      target: { type: 'settings' },
+      after: { personalApiKeysEnabled: data.enabled },
+    })
     return { enabled: data.enabled }
   })

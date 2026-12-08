@@ -435,6 +435,9 @@ describe('replayGateVerdict', () => {
       '0358_post_translations',
       '0359_changelog_translations',
       '0360_kb_search_vector_v2',
+      '0361_kb_search_vector_v2_trigger',
+      '0362_upgrade_state',
+      '0363_post_comment_attachments',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)

@@ -3,6 +3,7 @@ import { EmailLayout, NotificationFooter, feedbackFooterReason } from './email-l
 import { typography, colors } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
 import { AccentColumn, BrandButton } from './brand'
+import { FileLinks, type EmailFileLink } from './file-links'
 
 export const NEW_COMMENT_MESSAGES = defineEmailMessages({
   subject: { id: 'email.newComment.subject', defaultMessage: 'New comment on "{post}"' },
@@ -40,6 +41,8 @@ interface NewCommentEmailProps {
   logoUrl?: string
   /** The reader wrote the post. Everyone else follows it (voted, commented or subscribed). */
   isPostAuthor?: boolean
+  /** The comment's files, linked by their stable links. */
+  attachments?: readonly EmailFileLink[]
   i18n?: EmailLocale
 }
 
@@ -54,6 +57,7 @@ export function NewCommentEmail({
   preferencesUrl,
   logoUrl,
   isPostAuthor = false,
+  attachments,
   i18n = ENGLISH_EMAIL,
 }: NewCommentEmailProps) {
   const { t } = i18n
@@ -113,6 +117,8 @@ export function NewCommentEmail({
           </Text>
         </Column>
       </Row>
+
+      <FileLinks files={attachments} i18n={i18n} />
 
       {/* CTA Button */}
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>

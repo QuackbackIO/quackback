@@ -157,6 +157,31 @@ export const CONCURRENT_INDEX_SPECS: readonly ConcurrentIndexSpec[] = [
     concurrent: true,
     ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS kb_articles_title_trgm_idx ON kb_articles USING gin (title gin_trgm_ops)',
   },
+  // Help center keyword search (help-center-search-vector.ts). search_vector_v2
+  // is a plain column a startup backfill fills, so on an upgrade it is NULL
+  // when these are built and the builds are quick. The pending indexes hold
+  // the rows the backfill has not reached, so a search finds them by their
+  // computed vector without scanning the table; they are empty once it is done.
+  {
+    name: 'kb_articles_search_vector_v2_idx',
+    concurrent: true,
+    ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS kb_articles_search_vector_v2_idx ON kb_articles USING gin (search_vector_v2)',
+  },
+  {
+    name: 'kb_article_translations_search_vector_v2_idx',
+    concurrent: true,
+    ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS kb_article_translations_search_vector_v2_idx ON kb_article_translations USING gin (search_vector_v2)',
+  },
+  {
+    name: 'kb_articles_search_vector_v2_pending_idx',
+    concurrent: true,
+    ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS kb_articles_search_vector_v2_pending_idx ON kb_articles (id) WHERE search_vector_v2 IS NULL',
+  },
+  {
+    name: 'kb_article_translations_search_vector_v2_pending_idx',
+    concurrent: true,
+    ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS kb_article_translations_search_vector_v2_pending_idx ON kb_article_translations (id) WHERE search_vector_v2 IS NULL',
+  },
   {
     name: 'changelog_entries_title_trgm_idx',
     concurrent: true,
@@ -467,6 +492,13 @@ export interface InvalidIndex {
   isReady: boolean
   /** True when a constraint owns this index, so `DROP INDEX` would be refused. */
   constraintBacked: boolean
+  /**
+   * True while a `CREATE INDEX CONCURRENTLY` in another session is still
+   * building it. A build in progress is invalid in the catalogue until its last
+   * phase commits, exactly like a killed one; only the progress view tells them
+   * apart.
+   */
+  building: boolean
 }
 
 /**
@@ -480,14 +512,23 @@ export interface InvalidIndex {
  */
 export async function listInvalidIndexes(sql: postgres.Sql): Promise<InvalidIndex[]> {
   const rows = await sql.unsafe<
-    { schema: string; name: string; table: string; isready: boolean; constraint_backed: boolean }[]
+    {
+      schema: string
+      name: string
+      table: string
+      isready: boolean
+      constraint_backed: boolean
+      building: boolean
+    }[]
   >(`
     SELECT n.nspname                    AS schema,
            ic.relname                   AS name,
            tc.relname                   AS table,
            i.indisready                 AS isready,
            EXISTS (SELECT 1 FROM pg_constraint con WHERE con.conindid = i.indexrelid)
-                                        AS constraint_backed
+                                        AS constraint_backed,
+           EXISTS (SELECT 1 FROM pg_stat_progress_create_index p WHERE p.index_relid = i.indexrelid)
+                                        AS building
       FROM pg_index i
       JOIN pg_class ic     ON ic.oid = i.indexrelid
       JOIN pg_class tc     ON tc.oid = i.indrelid
@@ -502,6 +543,7 @@ export async function listInvalidIndexes(sql: postgres.Sql): Promise<InvalidInde
     table: r.table,
     isReady: r.isready,
     constraintBacked: r.constraint_backed,
+    building: r.building,
   }))
 }
 
@@ -509,7 +551,18 @@ export interface DropInvalidResult {
   dropped: InvalidIndex[]
   /** Constraint-backed invalid indexes, which `DROP INDEX` cannot remove. */
   skipped: InvalidIndex[]
+  /**
+   * Left for the next run: another session is still building the index, or the
+   * table was busy past the lock timeout.
+   */
+  busy: InvalidIndex[]
 }
+
+/** How long the heal waits for a table lock before leaving that index for the next run. */
+export const HEAL_LOCK_TIMEOUT_MS = 2_000
+
+/** `lock_not_available` (a lock timeout) and `deadlock_detected`. */
+const BUSY_SQLSTATES = new Set(['55P03', '40P01'])
 
 /**
  * Drop invalid, non-constraint indexes so the build that follows actually
@@ -526,22 +579,46 @@ export interface DropInvalidResult {
  * refuses them ("cannot drop index ... because constraint ... requires it"), and
  * an invalid one there means a failed `ALTER TABLE ... ADD CONSTRAINT ... USING
  * INDEX` — a different repair, and not one to guess at automatically.
+ *
+ * An index another session is still building is left alone. A background
+ * build, a second replica or the boot before a restart can be part way through
+ * one, and it reads as invalid until it finishes: dropping it would throw away
+ * the build, and waiting on its table lock would stall every read of the table.
+ * Each drop also gives up after `lockTimeoutMs` (a busy table, or a build that
+ * started after the list was read) and leaves that index for the next run.
  */
-export async function dropInvalidIndexes(sql: postgres.Sql): Promise<DropInvalidResult> {
+export async function dropInvalidIndexes(
+  sql: postgres.Sql,
+  { lockTimeoutMs = HEAL_LOCK_TIMEOUT_MS }: { lockTimeoutMs?: number } = {}
+): Promise<DropInvalidResult> {
   const invalid = await listInvalidIndexes(sql)
   const dropped: InvalidIndex[] = []
   const skipped: InvalidIndex[] = []
+  const busy: InvalidIndex[] = []
   for (const idx of invalid) {
     if (idx.constraintBacked) {
       skipped.push(idx)
       continue
     }
-    // Quoted identifiers: these names come from the catalogue, not from input,
-    // but an unquoted mixed-case or reserved name would still fail to resolve.
-    await sql.unsafe(`DROP INDEX IF EXISTS "${idx.schema}"."${idx.name}"`)
-    dropped.push(idx)
+    if (idx.building) {
+      busy.push(idx)
+      continue
+    }
+    try {
+      await sql.begin(async (tx) => {
+        await tx.unsafe(`SET LOCAL lock_timeout = ${Math.trunc(lockTimeoutMs)}`)
+        // Quoted identifiers: these names come from the catalogue, not from input,
+        // but an unquoted mixed-case or reserved name would still fail to resolve.
+        await tx.unsafe(`DROP INDEX IF EXISTS "${idx.schema}"."${idx.name}"`)
+      })
+      dropped.push(idx)
+    } catch (err) {
+      const code = (err as { code?: unknown }).code
+      if (typeof code !== 'string' || !BUSY_SQLSTATES.has(code)) throw err
+      busy.push(idx)
+    }
   }
-  return { dropped, skipped }
+  return { dropped, skipped, busy }
 }
 
 /**
@@ -550,6 +627,9 @@ export async function dropInvalidIndexes(sql: postgres.Sql): Promise<DropInvalid
  * `IF NOT EXISTS` skips an *invalid* index as readily as a valid one, so each
  * spec's index is checked first and dropped when invalid, then built. Returns
  * the names it had to drop and rebuild.
+ *
+ * `beforeEach` runs, and is waited for, before each spec. A rejection stops the
+ * loop before that spec's build starts.
  */
 export interface IndexBuildEvent {
   phase: 'start' | 'done'
@@ -563,15 +643,24 @@ export interface IndexBuildEvent {
 export async function ensureConcurrentIndexes(
   sql: postgres.Sql,
   specs: readonly ConcurrentIndexSpec[] = CONCURRENT_INDEX_SPECS,
-  onBuild: (event: IndexBuildEvent) => void = () => {}
+  onBuild: (event: IndexBuildEvent) => void = () => {},
+  beforeEach: () => Promise<void> = async () => {}
 ): Promise<string[]> {
   const rebuilt: string[] = []
   for (const spec of specs) {
+    // The caller's guard, asked before every spec rather than once for the
+    // list: one build can run for minutes, and whatever made it safe to start
+    // the first (a migration mutex, say) may be gone by the fifth.
+    await beforeEach()
     // Checked per spec as well as swept by dropInvalidIndexes, so a caller that
     // reaches this function without the sweep (or a build killed between the
     // sweep and here) still cannot certify an invalid index.
-    const [existing] = await sql.unsafe<{ indisvalid: boolean }[]>(
-      `SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass($1)`,
+    const [existing] = await sql.unsafe<{ indisvalid: boolean; building: boolean }[]>(
+      `SELECT i.indisvalid,
+              EXISTS (SELECT 1 FROM pg_stat_progress_create_index p WHERE p.index_relid = i.indexrelid)
+                AS building
+         FROM pg_index i
+        WHERE i.indexrelid = to_regclass($1)`,
       [spec.name]
     )
     // A valid index is left alone and reported as nothing: the build below is
@@ -580,6 +669,10 @@ export async function ensureConcurrentIndexes(
       await sql.unsafe(spec.ddl)
       continue
     }
+    // Another session is still building it (a reclaimed job's first run, say).
+    // Dropping it would throw that build away; a later pass picks it up if the
+    // build fails.
+    if (existing?.building) continue
     const reason = existing ? 'invalid' : 'missing'
     onBuild({ phase: 'start', name: spec.name, reason })
     const started = performance.now()

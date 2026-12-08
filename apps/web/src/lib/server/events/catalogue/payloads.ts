@@ -27,6 +27,23 @@ const moderationDecision = z.looseObject({
   submittedAt: z.string().optional(),
 })
 export const postRef = z.object({ id, title: z.string(), boardId: id, boardSlug: z.string() })
+/**
+ * The files a post or a comment carries (EventAttachment). `url` is the
+ * stable link, never a storage link. Absent on events stored before posts and
+ * comments carried files.
+ */
+const ownerAttachments = z
+  .array(
+    z.object({
+      fileId: id,
+      name: z.string(),
+      contentType: z.string(),
+      size: z.number(),
+      family: z.string(),
+      url: z.string(),
+    })
+  )
+  .optional()
 export const postData = z.object({
   id,
   title: z.string(),
@@ -36,6 +53,7 @@ export const postData = z.object({
   authorEmail: nullableStr,
   authorName: nullableStr,
   voteCount: z.number(),
+  attachments: ownerAttachments,
 })
 export const commentData = z.object({
   id,
@@ -43,6 +61,7 @@ export const commentData = z.object({
   authorEmail: nullableStr,
   authorName: nullableStr,
   isPrivate: z.boolean().optional(),
+  attachments: ownerAttachments,
 })
 export const conversationRef = z.object({
   id,
@@ -93,7 +112,10 @@ export const P = {
     comment: z.object({ id, authorName: z.string(), excerpt: z.string() }).optional(),
     followersToldSeparately: z.boolean().optional(),
   }),
-  'post.updated': z.looseObject({ post: postRef, changedFields: z.array(z.string()) }),
+  'post.updated': z.looseObject({
+    post: postRef.extend({ attachments: ownerAttachments }),
+    changedFields: z.array(z.string()),
+  }),
   'post.deleted': z.looseObject({ post: postRef, deletedBy: nullableStr }),
   'post.restored': z.looseObject({ post: postRef }),
   'post.merged': z.looseObject({ duplicatePost: postRef, canonicalPost: postRef }),
@@ -133,7 +155,11 @@ export const P = {
     notifySubscribers: z.boolean().optional(),
     postedWithStatusChange: z.boolean().optional(),
   }),
-  'comment.updated': z.looseObject({ comment: commentData, post: postRef }),
+  'comment.updated': z.looseObject({
+    comment: commentData,
+    post: postRef,
+    changedFields: z.array(z.string()).optional(),
+  }),
   'comment.deleted': z.looseObject({
     comment: z.looseObject({ id, isPrivate: z.boolean().optional() }),
     post: postRef,

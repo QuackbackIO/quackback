@@ -1,5 +1,6 @@
 /**
- * Files attached to conversation and ticket messages.
+ * Files attached to conversation and ticket messages. Posts and comments take
+ * files through `files.attach.ts`.
  *
  * Every entry point (the agent composer, the widget, the portal, inbound email
  * and the public API) stores bytes through `storeFile`, which decides the type
@@ -25,7 +26,7 @@ import type { ConversationAttachment, FilePreviewMeta, FileRecord } from '@/lib/
 import { sniffFile, isRefusedFromUnverifiedSender } from '@/lib/server/content/file-sniff'
 import { generateStorageKey, uploadObject, getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { isTrustedAttachmentUrl, namesPipelineFile } from '@/lib/server/storage/trusted-url'
-import { toUserContentUrl } from '@/lib/server/storage/asset-url'
+import { storedAssetKeyFromSrc, toUserContentUrl } from '@/lib/server/storage/asset-url'
 import {
   familyFor,
   maxBytesForFamily,
@@ -169,7 +170,7 @@ async function queueFilePreview(fileId: FileId): Promise<void> {
  * upload) or is removing. The code lets a client say what to do: attach it
  * again.
  */
-function fileExpiredError(): ValidationError {
+export function fileExpiredError(): ValidationError {
   return new ValidationError('FILE_EXPIRED', 'This file is no longer available. Attach it again.')
 }
 
@@ -281,6 +282,10 @@ export async function resolveAttachments(
  * row, so either the sweep claimed it before this read (and the send fails
  * with `FILE_EXPIRED`) or it waits for this transaction and finds the file
  * linked or referenced.
+ *
+ * A post or comment may have taken a file between the send reading its row
+ * and this link (`files.attach.ts` moves a staged file's objects). The row
+ * read here says where the file is now, and the message is pointed there.
  */
 export async function linkFilesToMessage(
   executor: Transaction | typeof db,
@@ -290,7 +295,7 @@ export async function linkFilesToMessage(
   const ids = [...new Set(attachments.map((a) => a.fileId).filter((id): id is string => !!id))]
   if (ids.length === 0) return
   const live = await executor
-    .select({ id: files.id })
+    .select({ id: files.id, storageKey: files.storageKey })
     .from(files)
     .where(and(inArray(files.id, ids as FileId[]), isNull(files.deletedAt)))
     .for('no key update')
@@ -307,12 +312,23 @@ export async function linkFilesToMessage(
   // message takes the row's current preview here. Linking locks the row, so a
   // job that writes later finds the message and patches it itself.
   const fresh = new Map(linked.map((r) => [r.id as string, r]))
+  const keys = new Map(live.map((r) => [r.id as string, r.storageKey]))
   let changed = false
   const next = attachments.map((a) => {
+    let out = a
+    const key = a.fileId ? keys.get(a.fileId) : undefined
+    if (key && storedAssetKeyFromSrc(a.url) !== key) {
+      const url = getPublicUrlOrNull(key)
+      if (url) {
+        changed = true
+        out = { ...out, url }
+      }
+    }
     const row = a.fileId ? fresh.get(a.fileId) : undefined
-    if (!row || JSON.stringify(row.meta ?? {}) === JSON.stringify(a.preview ?? {})) return a
+    if (!row || JSON.stringify(previewOf(row.meta ?? {})) === JSON.stringify(a.preview ?? {}))
+      return out
     changed = true
-    return withFilePreview(a, row.family, row.meta ?? {})
+    return withFilePreview(out, row.family, row.meta ?? {})
   })
   if (changed) {
     await executor
@@ -329,11 +345,18 @@ export function withFilePreview(
   meta: FilePreviewMeta
 ): ConversationAttachment {
   const { preview: _stale, ...rest } = attachment
+  const preview = previewOf(meta)
   return {
     ...rest,
     family: family as FileFamily,
-    ...(Object.keys(meta).length > 0 ? { preview: meta } : {}),
+    ...(Object.keys(preview).length > 0 ? { preview } : {}),
   }
+}
+
+/** What of a file's meta a reader sees: everything but the server's own records. */
+function previewOf(meta: FilePreviewMeta): FilePreviewMeta {
+  const { promoted: _promoted, ...preview } = meta
+  return preview
 }
 
 /** Count a viewer open, so usage by format is measurable. */

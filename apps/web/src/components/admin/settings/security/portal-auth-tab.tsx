@@ -2,7 +2,7 @@ import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { useState, useTransition, useRef } from 'react'
 import { Link, useRouter } from '@tanstack/react-router'
 import { ArrowPathIcon, ArrowRightIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/solid'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -14,6 +14,7 @@ import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { updatePortalAccessFn } from '@/lib/server/functions/portal-access'
 import { updatePortalConfigFn } from '@/lib/server/functions/settings'
 import { listSegmentsFn } from '@/lib/server/functions/admin'
+import { settingsQueries } from '@/lib/client/queries/settings'
 import { InvitePeopleDialog, InviteSentNotice } from '@/components/admin/users/invite-people-dialog'
 import { AreaMessages } from '@/components/shared/area-messages'
 import { usePortalInvites } from '@/components/admin/users/use-portal-invites'
@@ -140,6 +141,14 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
     portalConfig.features?.allowAnonymous ?? true
   )
 
+  // The page's loader reads the portal config from the query cache, and these
+  // controls seed from it when the tab mounts again, so every save marks it
+  // stale. Returned from each onSuccess so the save stays pending until the
+  // refetch settles, as in `lib/client/mutations/settings.ts`.
+  const queryClient = useQueryClient()
+  const refreshPortalConfig = () =>
+    queryClient.invalidateQueries({ queryKey: settingsQueries.portalConfig().queryKey })
+
   // Each save is an autosave mutation: the header shows its status and a
   // failure reverts the control and shows the one toast.
   const anonMutation = useMutation({
@@ -152,9 +161,11 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
       return { previous }
     },
     onSuccess: () => {
+      const refreshed = refreshPortalConfig()
       startTransition(() => {
         router.invalidate()
       })
+      return refreshed
     },
     onError: (_error, _next, context) => {
       if (context) setAllowAnonymous(context.previous)
@@ -171,9 +182,11 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
       return { previous }
     },
     onSuccess: () => {
+      const refreshed = refreshPortalConfig()
       startTransition(() => {
         router.invalidate()
       })
+      return refreshed
     },
     onError: (_error, _next, context) => {
       if (context) setOpenSignup(context.previous)
@@ -214,9 +227,11 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
       return { previous }
     },
     onSuccess: () => {
+      const refreshed = refreshPortalConfig()
       startTransition(() => {
         router.invalidate()
       })
+      return refreshed
     },
     onError: (_error, _next, context) => {
       // Revert all fields on error

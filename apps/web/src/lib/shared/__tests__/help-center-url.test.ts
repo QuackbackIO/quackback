@@ -9,6 +9,7 @@ import {
   hcPathLocale,
   hcArticlePath,
   hcCollectionPath,
+  hcLocationHref,
 } from '../help-center-url'
 
 describe('formatHcIdSlug / parseHcIdSlug', () => {
@@ -305,5 +306,21 @@ describe('hcPathLocale', () => {
     expect(hcPathLocale('/hc/eo/articles/1')).toBeNull()
     expect(hcPathLocale('/roadmap')).toBeNull()
     expect(hcPathLocale('/hcx/fr')).toBeNull()
+  })
+})
+
+describe('hcLocationHref', () => {
+  it('percent-encodes letters outside ASCII and spaces, so the path fits a Location header', () => {
+    expect(hcLocationHref('/hc/de/articles/133-使い方')).toBe(
+      '/hc/de/articles/133-%E4%BD%BF%E3%81%84%E6%96%B9'
+    )
+    expect(hcLocationHref('/hc/de/articles/1-rückgabe')).toBe('/hc/de/articles/1-r%C3%BCckgabe')
+    expect(hcLocationHref('/hc/de/articles/1-a b')).toBe('/hc/de/articles/1-a%20b')
+    expect(() => new Headers({ Location: hcLocationHref('/hc/de/articles/1-你好') })).not.toThrow()
+  })
+
+  it('leaves an ASCII path as it is', () => {
+    expect(hcLocationHref('/hc/en/articles/1-billing')).toBe('/hc/en/articles/1-billing')
+    expect(hcLocationHref('/hc/en/articles/1-100%')).toBe('/hc/en/articles/1-100%')
   })
 })

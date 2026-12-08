@@ -15,6 +15,7 @@ import {
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId, parseOptionalTypeId } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import { isFeatureEnabled } from '@/lib/server/domains/settings/settings.service'
 import {
   getArticleById,
@@ -39,7 +40,7 @@ const updateArticleBody = z.object({
   content: z.string().min(1).optional(),
   slug: z.string().max(200).optional(),
   description: z.string().max(300).optional(),
-  publishedAt: z.string().datetime().nullable().optional(),
+  publishedAt: apiDateTime().nullable().optional(),
   authorId: z.string().optional(),
 })
 
@@ -121,7 +122,7 @@ export const Route = createFileRoute('/api/v1/help-center/articles/$articleId')(
         if (!(await isFeatureEnabled('helpCenter'))) return notFoundResponse('Knowledge base')
 
         try {
-          await withApiKeyAuth(request, { permission: PERMISSIONS.HELP_CENTER_MANAGE })
+          const auth = await withApiKeyAuth(request, { permission: PERMISSIONS.HELP_CENTER_MANAGE })
 
           const articleId = parseTypeId<KbArticleId>(params.articleId, 'article', 'article ID')
 
@@ -159,7 +160,12 @@ export const Route = createFileRoute('/api/v1/help-center/articles/$articleId')(
           // never leaves the article in a partially-published state.
           let currentArticle = null
           if (hasUpdates) {
-            currentArticle = await updateArticle(articleId, updateData, authorPrincipalId)
+            currentArticle = await updateArticle(
+              articleId,
+              updateData,
+              authorPrincipalId,
+              auth.principalId
+            )
           }
 
           // Only change publish state after all validation passes

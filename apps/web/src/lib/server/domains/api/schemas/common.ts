@@ -55,8 +55,9 @@ export const HexColorSchema = z
     example: '#3b82f6',
   })
 
-// Slug schema
-export const SlugSchema = z.string().min(1).max(100).meta({
+// Slug schema, as returned. A stored slug can be longer than the limit on one
+// a caller sends, because a suffix is added when the slug is already taken.
+export const SlugSchema = z.string().min(1).meta({
   description: 'URL-friendly identifier',
   example: 'feature-requests',
 })

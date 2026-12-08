@@ -214,6 +214,21 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       "Deliveries for one monitor queued one at a time. Each key is the request's workspaceKey() joined to the monitor id, so a hit only ever waits behind the same monitor's own alert, and it holds only a promise that resolves to nothing.",
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/status.uptime-cache.ts',
+    name: 'entries',
+    category: 'workspace-scoped-key',
+    keyedBy: 'currentWorkspaceNamespace',
+    reason:
+      "Each component's public uptime series, kept for a minute. Each key starts with the request's currentWorkspaceNamespace(), then the window and the component's id and check, so a hit only ever returns the same workspace's own public series. Entries expire after the window and the map is bounded to 10,000.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/prober-coverage.ts',
+    name: 'watchTimers',
+    category: 'process-lifetime',
+    reason:
+      'The timers of the watch that warns when no process checks this location. It runs only on a single-database worker, and belongs to the process, not a workspace; a cross-workspace hit returns timer handles, which name no workspace.',
+  },
+  {
     file: 'apps/web/src/lib/server/domains/status/status.ingest-liveness.ts',
     name: 'stampTimer',
     category: 'process-lifetime',
@@ -1240,6 +1255,26 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'Once-per-process latch so startTelemetry() from the worker boot path and from bootstrap.ts ' +
       'on the first page cannot arm two hourly intervals. The ping itself is already ' +
       'cross-replica-deduped by withSweepLock; this only stops a second timer in the same process.',
+  },
+  {
+    file: 'apps/web/src/lib/server/upgrade/instance-lease.ts',
+    name: 'running',
+    category: 'process-lifetime',
+    reason:
+      "This process's lease on the database: its instance id, the wait before its next renewal and " +
+      'the tick in flight. Never started under pooled tenancy (startInstanceLease returns before ' +
+      'setting it), so it only ever exists in a single-database process; a cross-workspace hit ' +
+      'returns a timer and a random instance id, which name no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/upgrade/startup-gate.ts',
+    name: 'gate',
+    category: 'process-lifetime',
+    reason:
+      'Two facts about the process, not about any workspace: whether its first app-floor check has ' +
+      'an answer (a promise and a flag, armed only by the single-database instance lease) and ' +
+      'whether shutdown has begun. A cross-workspace hit returns a settled promise or a boolean, ' +
+      'which name no workspace.',
   },
   {
     file: 'apps/web/src/lib/server/startup.ts',

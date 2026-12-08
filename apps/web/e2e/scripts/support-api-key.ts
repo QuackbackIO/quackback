@@ -6,7 +6,7 @@
  *   creatorEmail  teammate who creates the key (required)
  *   kind          'personal' (default) | 'workspace'
  *   roleKey       workspace keys: the role the key holds (default 'admin')
- *   scopes        e.g. ['read:chat']; omitted = the service default
+ *   scopes        e.g. ['read:chat']; omitted = full access (NULL scopes)
  *   legacy        true: store NULL scopes (a pre-scopes full-access key)
  *   expiresAt     ISO time
  *   name          key name (default "support e2e <kind> key <time>")
@@ -16,6 +16,7 @@
  */
 import { db, eq, principal, user, roles, apiKeys } from '@/lib/server/db'
 import { createApiKey } from '@/lib/server/domains/api-keys/api-key.service'
+import { API_KEY_SCOPES } from '@/lib/shared/api-key-scopes'
 import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
 import type { RoleId } from '@quackback/ids'
 
@@ -51,18 +52,22 @@ try {
     roleId = role.id as RoleId
   }
 
+  // The service refuses a workspace key without scopes, so a full-access one is
+  // created with every scope and then stored the way a pre-scopes key is.
+  const fullAccess = args.legacy || (kind === 'workspace' && !args.scopes)
+  const scopes = args.scopes ?? (kind === 'workspace' ? API_KEY_SCOPES : undefined)
   const result = await createApiKey(
     {
       name: args.name ?? `support e2e ${kind} key ${Date.now()}`,
       kind,
       ...(roleId ? { roleId } : {}),
-      ...(args.scopes ? { scopes: args.scopes } : {}),
+      ...(scopes ? { scopes } : {}),
       expiresAt: args.expiresAt ? new Date(args.expiresAt) : null,
     } as Parameters<typeof createApiKey>[0],
     creator.id,
     kind === 'workspace' ? { permissions: ALL_PERMISSIONS, role: 'admin' } : undefined
   )
-  if (args.legacy) {
+  if (fullAccess) {
     await db.update(apiKeys).set({ scopes: null }).where(eq(apiKeys.id, result.apiKey.id))
   }
   process.stdout.write(

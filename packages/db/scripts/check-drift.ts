@@ -24,7 +24,7 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import postgres from 'postgres'
 import * as schema from '../src/schema'
-import { runMigrations } from '../src/migrate-runtime'
+import { upgradeDatabase } from '../src/upgrade'
 
 /**
  * drizzle-kit 0.31's programmatic pushSchema has two blockers for this use
@@ -115,9 +115,13 @@ const EXEMPTIONS: { reason: string; pattern: RegExp; optional?: boolean }[] = [
   {
     // 0360 adds search_vector_v2 beside the help center's first search
     // columns, which stay one release so a server on the previous release
-    // keeps reading them during a rollout; 0361 drops them. The TS schema
-    // declares only search_vector_v2.
-    reason: 'kb search_vector stays one release beside search_vector_v2 (0360); 0361 drops it',
+    // keeps reading them during a rollout; a later migration drops them. The
+    // TS schema declares only search_vector_v2. A database that ran an
+    // earlier build of 0326 keeps another expression on kb_articles'
+    // search_vector; matching by name hides that, on purpose (MIGRATIONS.md,
+    // "Known schema differences").
+    reason:
+      'kb search_vector stays one release beside search_vector_v2 (0360); a later release drops it',
     pattern:
       /^(?:DROP INDEX "kb_(?:articles|article_translations)_search_vector_idx"|ALTER TABLE "kb_(?:articles|article_translations)" DROP COLUMN "search_vector")/,
   },
@@ -438,7 +442,7 @@ async function main(): Promise<number> {
     // exist only through it (no migration builds them), and every booted
     // database has run it. The post-condition sweep is off: it is verified
     // separately by schema operations.
-    await runMigrations(scratchUrl(), { verify: false })
+    await upgradeDatabase(scratchUrl(), { verify: false })
 
     console.log('Diffing live schema against the Drizzle TS schema...')
     // pushSchema reads `.rows` off execute() results, but the postgres-js

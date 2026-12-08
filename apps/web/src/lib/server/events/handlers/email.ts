@@ -339,9 +339,16 @@ async function deliverEmail(
         postUrl: cfg.postUrl,
         previousStatus: cfg.previousStatus!,
         newStatus: cfg.newStatus!,
-        // The comment the teammate posted with the change, when there is one.
-        ...(cfg.commentPreview
-          ? { comment: { authorName: cfg.commenterName ?? '', text: cfg.commentPreview } }
+        // The comment the teammate posted with the change, when there is one:
+        // its text, its files, or both.
+        ...(cfg.commentPreview || cfg.attachments?.length
+          ? {
+              comment: {
+                authorName: cfg.commenterName ?? '',
+                text: cfg.commentPreview ?? '',
+                attachments: cfg.attachments,
+              },
+            }
           : {}),
         isPostAuthor: cfg.isPostAuthor === true,
         workspaceName: cfg.workspaceName,
@@ -360,6 +367,7 @@ async function deliverEmail(
         commentPreview: cfg.commentPreview!,
         isTeamMember: cfg.isTeamMember ?? false,
         isPostAuthor: cfg.isPostAuthor === true,
+        attachments: cfg.attachments,
         workspaceName: cfg.workspaceName,
         unsubscribeUrl,
         preferencesUrl: cfg.preferencesUrl,
@@ -378,6 +386,7 @@ async function deliverEmail(
         postTitle: data.postTitle,
         excerpt: data.excerpt,
         postUrl: data.postUrl,
+        attachments: cfg.attachments,
         workspaceName: cfg.workspaceName,
         unsubscribeUrl,
         preferencesUrl: cfg.preferencesUrl,
@@ -397,6 +406,7 @@ async function deliverEmail(
         postTitle: event.data.postTitle,
         excerpt: event.data.excerpt,
         postUrl: cfg.postUrl,
+        attachments: cfg.attachments,
         workspaceName: cfg.workspaceName,
         unsubscribeUrl,
         preferencesUrl: cfg.preferencesUrl,

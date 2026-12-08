@@ -761,6 +761,21 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   // enforces the permission for each field the PATCH touches (title/content ->
   // post.edit, statusId -> post.set_status, tagIds -> post.set_tags,
   // ownerPrincipalId -> post.set_owner). No single static permission covers it.
+  'routes/api/v1/files/index.ts::POST': DYNAMIC_PERMISSION(
+    [
+      PERMISSIONS.CONVERSATION_REPLY,
+      PERMISSIONS.TICKET_CREATE,
+      PERMISSIONS.POST_CREATE,
+      PERMISSIONS.POST_EDIT,
+      PERMISSIONS.COMMENT_MODERATE,
+      PERMISSIONS.COMMENT_EDIT,
+    ],
+    'upload a file to attach: assertApiWriteAccess takes any one permission that writes something a file can be attached to, with the scope that carries it'
+  ),
+  'lib/server/domains/files/files.owner-route.ts::resolveFileReader': {
+    intent: 'PUBLIC_DATA',
+    why: 'stable link to a file on a post or comment: any valid key reads what a signed-out visitor could (assertPostViewable as the anonymous actor, behind the portal gate); a key holding post.view_private, permission and scope, reads as its team. Also answers sessions and no credentials at all',
+  },
   'routes/api/v1/posts/$postId.ts::PATCH': DYNAMIC_PERMISSION(
     [
       PERMISSIONS.POST_EDIT,

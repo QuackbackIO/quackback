@@ -66,6 +66,20 @@ describe('replaceOptimisticInTree', () => {
     expect(result[0].id).toBe('comment_real456')
   })
 
+  it("carries the server comment's files onto it, so an edit right away keeps them", () => {
+    const comments: TestComment[] = [
+      { id: 'comment_temp1', parentId: null, content: 'hello', replies: [] },
+    ]
+    const files = [{ fileId: 'file_1', name: 'log.txt' }]
+    const result = replaceOptimisticInTree(comments, 'comment_temp', null, 'hello', {
+      id: 'comment_real1' as PostCommentId,
+      createdAt: new Date('2025-01-01'),
+      attachments: files,
+    })
+
+    expect(result[0]).toMatchObject({ id: 'comment_real1', attachments: files })
+  })
+
   it('replaces optimistic comment in nested replies', () => {
     const comments: TestComment[] = [
       {
