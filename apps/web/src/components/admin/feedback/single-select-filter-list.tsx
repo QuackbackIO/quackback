@@ -3,6 +3,7 @@ import { memo } from 'react'
 import { ChatBubbleLeftIcon } from '@heroicons/react/16/solid'
 import { cn } from '@/lib/shared/utils'
 import { MENU_ICON, MENU_ROW } from '@/components/ui/menu'
+import { OwnDirection } from '@/components/ui/own-direction'
 
 type RowIcon = React.ComponentType<{ className?: string }>
 
@@ -70,8 +71,8 @@ export function FilterList<T extends { id: string; name: string; icon?: RowIcon 
             ) : (
               <>
                 {item.icon && <item.icon className={MENU_ICON} aria-hidden="true" />}
-                <span dir="auto" className="min-w-0 flex-1 truncate text-start">
-                  {item.name}
+                <span className="min-w-0 flex-1 text-start">
+                  <OwnDirection>{item.name}</OwnDirection>
                 </span>
               </>
             )}
