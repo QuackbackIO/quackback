@@ -7,7 +7,6 @@
  * Agent-facing functions are gated to team roles and re-checked independently
  * of the admin route guard.
  */
-import { resolveWidgetAssistant } from '@/lib/shared/widget/assistant-presence'
 import { z } from 'zod'
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
 import { isValidTypeId } from '@quackback/ids'
@@ -49,6 +48,7 @@ import {
 import { officeHoursSnapshot } from '@/lib/shared/office-hours'
 import type { ConversationPresence } from '@/lib/shared/conversation/presence'
 import { realEmail } from '@/lib/shared/anonymous-email'
+import { resolveWidgetAssistant } from '@/lib/shared/widget/assistant-presence'
 import { inboxChannelFilterSchema } from '@/lib/shared/channels/inbox-filter'
 import { AGENT_CONVERSATION_PANELS } from '@/lib/shared/conversation/agent-panels'
 import {
