@@ -6,7 +6,7 @@
  * and sends only the ones ticked.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
 import type { ConversationId } from '@quackback/ids'
@@ -209,6 +209,9 @@ describe('ConvertToPostDialog', () => {
     rerender(dialog(client, true))
 
     await waitFor(() => expect(fetchBoardsFn).toHaveBeenCalledTimes(1))
-    expect(await screen.findByText('Ideas')).toBeInTheDocument()
+    // The board's name shows in the picker's trigger once the list loads. Base
+    // UI's Select can also render the chosen value outside the trigger (it
+    // did in CI), so the name is looked for inside the trigger only.
+    expect(await within(screen.getByRole('combobox')).findByText('Ideas')).toBeInTheDocument()
   })
 })
