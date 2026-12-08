@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   ArrowUturnLeftIcon,
@@ -18,7 +18,6 @@ import {
   widgetGetCommentAttachmentLinksFn,
   widgetRemoveReactionFn,
 } from '@/lib/server/functions/widget/comments'
-import { PostAttachments } from '@/components/shared/files/post-attachments'
 import { getWidgetAuthHeaders } from '@/lib/client/widget-auth'
 import { widgetQueryKeys } from '@/lib/client/hooks/use-widget-vote'
 import { useWidgetAuth } from './widget-auth-provider'
@@ -29,6 +28,13 @@ import { COMMENT_EDITOR_FEATURES } from '@/components/public/comment-editor-feat
 import type { PublicCommentView } from '@/lib/client/queries/portal-detail'
 import type { CommentReactionCount } from '@/lib/shared'
 import type { TiptapContent } from '@/lib/shared/db-types'
+
+// The file cards load only for a comment that has files.
+const PostAttachments = lazy(() =>
+  import('@/components/shared/files/post-attachments').then((m) => ({
+    default: m.PostAttachments,
+  }))
+)
 
 const MAX_WIDGET_DEPTH = 2
 
@@ -301,18 +307,22 @@ function WidgetCommentItem({
           contentJson={comment.contentJson ?? null}
           className="written text-xs text-foreground/90 mt-1 ms-7 leading-relaxed"
         />
-        <PostAttachments
-          attachments={comment.attachments}
-          loadLinks={() =>
-            widgetGetCommentAttachmentLinksFn({
-              data: { commentId: comment.id },
-              headers: getWidgetAuthHeaders(),
-            })
-          }
-          drawFromLinks
-          compact
-          className="mt-1.5 ms-7"
-        />
+        {comment.attachments?.length ? (
+          <Suspense fallback={null}>
+            <PostAttachments
+              attachments={comment.attachments}
+              loadLinks={() =>
+                widgetGetCommentAttachmentLinksFn({
+                  data: { commentId: comment.id },
+                  headers: getWidgetAuthHeaders(),
+                })
+              }
+              drawFromLinks
+              compact
+              className="mt-1.5 ms-7"
+            />
+          </Suspense>
+        ) : null}
 
         {/* Actions row: collapse, reactions, emoji picker, reply */}
         <div className="flex items-center gap-1 mt-1.5 ms-7">

@@ -45,8 +45,14 @@ import { InlineModerationActions } from '@/components/shared/inline-moderation-a
 import { useApproveComment, useRejectComment } from '@/lib/client/mutations/moderation'
 import { useOpenedOnce } from '@/lib/client/hooks/use-opened-once'
 import { errorText } from '@/lib/client/error-text'
-import { PostAttachments } from '@/components/shared/files/post-attachments'
 import { getCommentAttachmentLinksFn } from '@/lib/server/functions/post-attachments'
+
+// The file cards load only for a comment that has files.
+const PostAttachments = lazy(() =>
+  import('@/components/shared/files/post-attachments').then((m) => ({
+    default: m.PostAttachments,
+  }))
+)
 
 // Asked only when someone deletes a comment, so it loads on first use.
 const LazyConfirmDialog = lazy(() =>
@@ -847,13 +853,15 @@ function CommentItem({
               className="written text-sm mt-1.5 ms-10 text-foreground leading-relaxed"
             />
           )}
-          {!isDeleted && (
-            <PostAttachments
-              attachments={comment.attachments}
-              loadLinks={() => getCommentAttachmentLinksFn({ data: { commentId: comment.id } })}
-              className="mt-2 ms-10"
-            />
-          )}
+          {!isDeleted && comment.attachments?.length ? (
+            <Suspense fallback={null}>
+              <PostAttachments
+                attachments={comment.attachments}
+                loadLinks={() => getCommentAttachmentLinksFn({ data: { commentId: comment.id } })}
+                className="mt-2 ms-10"
+              />
+            </Suspense>
+          ) : null}
           {comment.moderationState === 'pending' && (
             <InlineModerationActions
               pending

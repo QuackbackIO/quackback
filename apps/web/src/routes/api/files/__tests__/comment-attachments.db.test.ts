@@ -528,7 +528,7 @@ describe.skipIf(!fixture.available)('files on comments through the API', () => {
     expect(detail!.comments[0]!.attachments).toEqual([])
   })
 
-  it('leaves a comment held for review, and its files, out of what a visitor reads', async () => {
+  it('keeps the files of a comment held for review from a visitor: the thread, the viewer links, the stable link', async () => {
     const fileId = await uploadFile('held.txt', 'h')
     const created = await createCommentVia({ content: 'Held.', attachments: [{ fileId }] })
     const commentId = created.data.id as PostCommentId
@@ -540,6 +540,20 @@ describe.skipIf(!fixture.available)('files on comments through the API', () => {
     const detail = await getPublicPostDetail(postId, ANONYMOUS)
     expect(detail!.comments).toEqual([])
     expect(JSON.stringify(detail)).not.toContain(fileId)
+
+    // Neither the viewer's links nor the stable link serve them to a visitor.
+    reader.actor = null
+    const { ownerAttachmentLinksForRequest } =
+      await import('@/lib/server/domains/files/files.owner-route')
+    expect(await ownerAttachmentLinksForRequest({ commentId }, 'session')).toEqual({
+      ok: false,
+      code: 'NOT_FOUND',
+    })
+    const res = await handlers(CommentFileRoute).GET!({
+      request: new Request(`${ORIGIN}/api/files/comment/${commentId}/${fileId}`),
+      params: { commentId, fileId },
+    })
+    expect(res.status).toBe(404)
   })
 
   it('carries the files on comment.created and comment.updated, by stable link', async () => {

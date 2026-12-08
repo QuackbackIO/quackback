@@ -99,9 +99,10 @@ afterEach(() => {
 })
 
 describe('comment attachments in the thread', () => {
-  it("lists a comment's files, drawn from their stable links", () => {
+  it("lists a comment's files, drawn from their stable links", async () => {
     const { container } = renderThread([{ ...base, attachments }])
-    expect(screen.getByRole('button', { name: 'Open screen.png' })).toBeInTheDocument()
+    // The cards are their own chunk, loaded for a comment that has files.
+    expect(await screen.findByRole('button', { name: 'Open screen.png' })).toBeInTheDocument()
     expect(container.querySelector('[data-post-attachments] img')).toHaveAttribute(
       'src',
       `${STABLE}?v=thumb`
@@ -117,13 +118,16 @@ describe('comment attachments in the thread', () => {
     }
   })
 
-  it('shows a teammate a deleted comment without its files: nothing serves them', () => {
+  it('shows a teammate a deleted comment without its files: nothing serves them', async () => {
     const { container } = render(
       <QueryClientProvider client={new QueryClient()}>
         <IntlProvider locale="en" messages={{}} onError={() => {}}>
           <CommentThread
             postId={'post_01h00000000000000000000000' as PostId}
-            comments={[{ ...base, attachments, deletedAt: new Date() }]}
+            comments={[
+              { ...base, attachments, deletedAt: new Date() },
+              { ...base, id: 'comment_2' as PostCommentId, attachments },
+            ]}
             pinnedCommentId={null}
             allowCommenting
             isTeamMember
@@ -131,7 +135,9 @@ describe('comment attachments in the thread', () => {
         </IntlProvider>
       </QueryClientProvider>
     )
-    expect(container.querySelector('[data-post-attachments]')).toBeNull()
+    // The live comment's cards have loaded, so the deleted one's would have too.
+    await screen.findByRole('button', { name: 'Open screen.png' })
+    expect(container.querySelectorAll('[data-post-attachments]')).toHaveLength(1)
   })
 
   it('opens the viewer on links fetched for that comment', async () => {
@@ -140,7 +146,7 @@ describe('comment attachments in the thread', () => {
       attachments: [{ fileId: 'file_png', url: '/api/storage/attachments/b.png?read=fresh&exp=1' }],
     })
     renderThread([{ ...base, attachments }])
-    fireEvent.click(screen.getByRole('button', { name: 'Open screen.png' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open screen.png' }))
     await waitFor(() => expect(opened).toHaveBeenCalledTimes(1))
     expect(links).toHaveBeenCalledWith({ data: { commentId: 'comment_1' } })
     expect(opened.mock.calls[0]![0][0]!.url).toBe('/api/storage/attachments/b.png?read=fresh&exp=1')
