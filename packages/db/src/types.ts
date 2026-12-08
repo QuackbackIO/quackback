@@ -929,6 +929,12 @@ export interface FilePreviewMeta {
   renditionKey?: string
   /** An Office file that carries a VBA project. */
   macro?: boolean
+  /**
+   * Public copies made to show the file inline in content, by content prefix
+   * (`post-images` -> key), so showing it again reuses the copy. Never sent to
+   * a client: `withFilePreview` leaves it out.
+   */
+  promoted?: Record<string, string>
 }
 
 // A source the AI assistant grounded a message in (conversation_messages.citations).

@@ -325,7 +325,8 @@ export async function linkFilesToMessage(
       }
     }
     const row = a.fileId ? fresh.get(a.fileId) : undefined
-    if (!row || JSON.stringify(row.meta ?? {}) === JSON.stringify(a.preview ?? {})) return out
+    if (!row || JSON.stringify(previewOf(row.meta ?? {})) === JSON.stringify(a.preview ?? {}))
+      return out
     changed = true
     return withFilePreview(out, row.family, row.meta ?? {})
   })
@@ -344,11 +345,18 @@ export function withFilePreview(
   meta: FilePreviewMeta
 ): ConversationAttachment {
   const { preview: _stale, ...rest } = attachment
+  const preview = previewOf(meta)
   return {
     ...rest,
     family: family as FileFamily,
-    ...(Object.keys(meta).length > 0 ? { preview: meta } : {}),
+    ...(Object.keys(preview).length > 0 ? { preview } : {}),
   }
+}
+
+/** What of a file's meta a reader sees: everything but the server's own records. */
+function previewOf(meta: FilePreviewMeta): FilePreviewMeta {
+  const { promoted: _promoted, ...preview } = meta
+  return preview
 }
 
 /** Count a viewer open, so usage by format is measurable. */

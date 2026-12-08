@@ -183,6 +183,19 @@ function isStaged(row: FileRecord): boolean {
 }
 
 /**
+ * Whether a sender may take a file into something new: their own upload, or,
+ * for a sender who may attach any file, a staged one. A file on a message,
+ * another post or a comment is as private as that place is, and being allowed
+ * to attach any file says nothing about being allowed to read it there.
+ */
+export function senderMayUseFile(row: FileRecord, sender: AttachmentSender): boolean {
+  // A sender with no identity owns no upload, including one whose uploader
+  // was never recorded.
+  const ownUpload = !!sender.principalId && row.uploadedById === sender.principalId
+  return ownUpload || (isStaged(row) && sender.canAttachAnyFile)
+}
+
+/**
  * Where a derived object goes when its original moves to `toKey`. The preview
  * job writes `<storage key>.<suffix>`, and the copy keeps that suffix.
  */
@@ -227,32 +240,39 @@ async function copyToOwnedPrefix(row: FileRecord, made: string[]): Promise<Map<s
   return moved
 }
 
+/** File families the workspace's hold on images covers: pictures and videos alike. */
+const HELD_MEDIA_FAMILIES = ['image', 'video'] as const
+
 /**
- * Whether any of the files a submission names is an image, for the workspace's
- * hold on images. One read and no copy, so it can run before the decision to
- * hold; a file that does not exist or may not be attached counts for nothing
- * here and is refused by `prepareAttachments`.
+ * Whether any of the files a submission names is an image or a video, for the
+ * workspace's hold on images. One read and no copy, so it can run before the
+ * decision to hold; a file that does not exist or may not be attached counts
+ * for nothing here and is refused by `prepareAttachments`.
  */
-export async function namesImageFile(
+export async function namesHeldMediaFile(
   requested: ReadonlyArray<{ fileId: string }> | null | undefined
 ): Promise<boolean> {
   const ids = (requested ?? [])
     .map((entry) => entry?.fileId)
     .filter((id): id is FileId => typeof id === 'string' && isValidTypeId(id, 'file'))
   if (ids.length === 0) return false
-  const [image] = await db
+  const [media] = await db
     .select({ id: files.id })
     .from(files)
-    .where(and(inArray(files.id, ids), eq(files.family, 'image')))
+    .where(and(inArray(files.id, ids), inArray(files.family, [...HELD_MEDIA_FAMILIES])))
     .limit(1)
-  return !!image
+  return !!media
 }
 
-/** Whether a stored attachment list carries an image. */
-export function carriesImageFile(
+/** Whether a stored attachment list carries an image or a video. */
+export function carriesHeldMediaFile(
   stored: readonly ConversationAttachment[] | null | undefined
 ): boolean {
-  return (stored ?? []).some((a) => (a.family ?? familyFor(a.name, a.contentType)) === 'image')
+  return (stored ?? []).some((a) =>
+    (HELD_MEDIA_FAMILIES as readonly string[]).includes(
+      a.family ?? familyFor(a.name, a.contentType)
+    )
+  )
 }
 
 /**
@@ -296,15 +316,10 @@ export async function prepareAttachments(
     const row = byId.get(id)
     if (!row) throw invalidAttachment()
     if (owner && ownerOf(row, owner) && !row.deletedAt) continue
-    // A sender with no identity owns no upload, including one whose uploader
-    // was never recorded.
-    const ownUpload = !!sender.principalId && row.uploadedById === sender.principalId
-    // A file on a message, another post or a comment is as private as that
-    // place is. Being allowed to attach any file says nothing about being
-    // allowed to read it there, so it covers staged files only. The answer is
-    // the one an unknown id gets, whatever state the file is in.
-    const anyFile = isStaged(row) ? sender.canAttachAnyFile : options.copyFilesOwnedElsewhere
-    if (!ownUpload && !anyFile) throw invalidAttachment()
+    // A refusal is the answer an unknown id gets, whatever state the file is in.
+    const allowed =
+      senderMayUseFile(row, sender) || (!isStaged(row) && !!options.copyFilesOwnedElsewhere)
+    if (!allowed) throw invalidAttachment()
     // Only the sender who may attach it learns that it is gone.
     if (row.deletedAt) throw fileExpiredError()
     toTake.push(row)

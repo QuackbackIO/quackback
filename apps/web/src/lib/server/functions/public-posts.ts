@@ -289,7 +289,9 @@ export const userEditPostFn = createServerFn({ method: 'POST' })
       role: ctx.principal.role,
     }
 
-    const sanitizedContentJson = contentJson ? sanitizeTiptapContent(contentJson) : undefined
+    const sanitizedContentJson = contentJson
+      ? sanitizeTiptapContent(contentJson, { keepPipelineMedia: true })
+      : undefined
     const result = await userEditPost(
       postId,
       { title, content, contentJson: sanitizedContentJson },
@@ -495,7 +497,9 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
         boardId,
         title,
         content,
-        contentJson: contentJson ? sanitizeTiptapContent(contentJson) : undefined,
+        contentJson: contentJson
+          ? sanitizeTiptapContent(contentJson, { keepPipelineMedia: true })
+          : undefined,
         statusId: defaultStatus?.id,
         widgetMetadata: metadata,
         customFields,

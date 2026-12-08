@@ -14,8 +14,12 @@ const mockConfig = {
 
 vi.mock('@/lib/server/config', () => ({ config: mockConfig }))
 
-const { isTrustedAttachmentUrl, namesPipelineFile, PIPELINE_FILES_PREFIX } =
-  await import('@/lib/server/storage/trusted-url')
+const {
+  isTrustedAttachmentUrl,
+  isTrustedInlineMediaUrl,
+  namesPipelineFile,
+  PIPELINE_FILES_PREFIX,
+} = await import('@/lib/server/storage/trusted-url')
 const { withWorkspace } = await import('@/lib/server/__tests__/workspace-scope')
 
 beforeEach(() => {
@@ -116,5 +120,31 @@ describe('namesPipelineFile', () => {
     expect(namesPipelineFile('https://minio.example.com/app-bucket/files%2F2026/a.pdf')).toBe(true)
     expect(namesPipelineFile('https://minio.example.com/app-bucket/chat-images/a.png')).toBe(false)
     expect(namesPipelineFile('https://minio.example.com/other-bucket/files/a.pdf')).toBe(false)
+  })
+})
+
+describe('keys with an empty path segment', () => {
+  // `/api/storage//files/<key>` names the key `/files/<key>`: no prefix, so
+  // neither a pipeline file nor any public prefix, and never inline media.
+  const shapes = [
+    '/api/storage//files/2026/12/a.png',
+    '/api/storage/files//2026/12/a.png',
+    '/api/storage/%2Ffiles/2026/12/a.png',
+    'https://app.example.com/api/storage//files/2026/12/a.png?read=x',
+  ]
+
+  it('are neither trusted attachments nor inline media', () => {
+    for (const url of shapes) {
+      expect(isTrustedAttachmentUrl(url), url).toBe(false)
+      expect(isTrustedInlineMediaUrl(url), url).toBe(false)
+    }
+  })
+
+  it('are refused under the public bucket URL too', () => {
+    mockConfig.s3PublicUrl = 'https://minio.example.com/app-bucket'
+    expect(isTrustedInlineMediaUrl('https://minio.example.com/app-bucket//files/a.png')).toBe(false)
+    expect(isTrustedInlineMediaUrl('https://minio.example.com/app-bucket/post-images/a.png')).toBe(
+      true
+    )
   })
 })

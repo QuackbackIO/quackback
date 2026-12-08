@@ -477,7 +477,9 @@ export const createPostFn = createServerFn({ method: 'POST' })
       {
         title: data.title,
         content: data.content,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : undefined,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : undefined,
         boardId: data.boardId as BoardId,
         statusId: data.statusId as PostStatusId | undefined,
         tagIds: data.tagIds as PostTagId[] | undefined,
@@ -506,7 +508,9 @@ export const updatePostFn = createServerFn({ method: 'POST' })
       {
         title: data.title,
         content: data.content,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : undefined,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : undefined,
         pinned: data.pinned,
       },
       {
@@ -672,7 +676,9 @@ export const changePostStatusFn = createServerFn({ method: 'POST' })
           ? {
               content: data.comment,
               contentJson: data.commentJson
-                ? sanitizeTiptapContent(data.commentJson as TiptapContent)
+                ? sanitizeTiptapContent(data.commentJson as TiptapContent, {
+                    keepPipelineMedia: true,
+                  })
                 : undefined,
               author: {
                 principalId: auth.principal.id,

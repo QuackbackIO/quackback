@@ -191,12 +191,24 @@ export const Route = createFileRoute('/api/v1/posts/$postId')({
           const attachments = parsed.data.attachments
           // Files count as a field to check: a file that cannot be attached
           // refuses the request before the comment is posted and emailed.
-          if ((statusId && comment) || attachments) await assertPostUpdateValid(postId, update)
+          // The key takes files, whoever the post is written for. A team key may
+          // use any staged file, as a teammate's reply may.
+          const sender = { principalId: auth.principalId, canAttachAnyFile: true }
+          if ((statusId && comment) || attachments || update.content !== undefined) {
+            await assertPostUpdateValid(postId, update, sender)
+          }
+          // The status comment's body too, as the comment will check it: a file
+          // it can't keep refuses the request before the other fields are written.
+          if (statusId && comment) {
+            const { checkInlineFiles } = await import('@/lib/server/domains/files/files.inline')
+            const { markdownToTiptapJson } = await import('@/lib/server/markdown-tiptap')
+            await checkInlineFiles(markdownToTiptapJson(comment), {
+              contentType: 'comment',
+              sender: { principalId: auth.principalId, canAttachAnyFile: false },
+            })
+          }
           const preparedAttachments = attachments
-            ? await postService.preparePostAttachments(postId, attachments, {
-                principalId: auth.principalId,
-                canAttachAnyFile: true,
-              })
+            ? await postService.preparePostAttachments(postId, attachments, sender)
             : undefined
           const commented = statusId && comment ? { statusId, comment } : null
           const otherFields =
@@ -208,6 +220,7 @@ export const Route = createFileRoute('/api/v1/posts/$postId')({
           const writeFields = () =>
             updatePost(postId, { ...update, statusId: commented ? undefined : statusId }, actor, {
               notifySubscribers: parsed.data.notifySubscribers,
+              attachmentSender: sender,
               preparedAttachments,
             }).catch(async (err) => {
               // The copies made above belong to nothing if this write failed.

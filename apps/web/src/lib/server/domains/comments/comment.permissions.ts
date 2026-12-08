@@ -52,8 +52,8 @@ import type { CommentPermissionCheckResult } from './comment.types'
 import { logger } from '@/lib/server/logger'
 import {
   attachFilesToComment,
-  carriesImageFile,
-  namesImageFile,
+  carriesHeldMediaFile,
+  namesHeldMediaFile,
   prepareAttachments,
 } from '@/lib/server/domains/files/files.attach'
 import { publishedAttachments } from '@/lib/server/domains/files/files.links'
@@ -205,17 +205,37 @@ export async function userEditComment(
   commentId: PostCommentId,
   content: string,
   actor: CommentActor,
-  options?: {
-    contentJson?: TiptapContent | null
-    /**
-     * The comment's whole set of files: files it already carries stay, new
-     * ones are taken, the rest are dropped. `[]` clears; omitted leaves them
-     * alone.
-     */
-    attachments?: ReadonlyArray<{ fileId: string }>
-    /** Who is attaching them. Defaults to the actor's own uploads. */
-    attachmentSender?: AttachmentSender
+  options?: UserEditCommentOptions
+): Promise<PostComment> {
+  // A refusal anywhere before the edit is written deletes the copies made of
+  // uploads its body shows; after it is written, discard does nothing.
+  const inline: { copies: { discard(): Promise<void> } | null } = { copies: null }
+  try {
+    return await writeCommentEdit(commentId, content, actor, options, inline)
+  } catch (err) {
+    await inline.copies?.discard()
+    throw err
   }
+}
+
+interface UserEditCommentOptions {
+  contentJson?: TiptapContent | null
+  /**
+   * The comment's whole set of files: files it already carries stay, new
+   * ones are taken, the rest are dropped. `[]` clears; omitted leaves them
+   * alone.
+   */
+  attachments?: ReadonlyArray<{ fileId: string }>
+  /** Who is attaching them. Defaults to the actor's own uploads. */
+  attachmentSender?: AttachmentSender
+}
+
+async function writeCommentEdit(
+  commentId: PostCommentId,
+  content: string,
+  actor: CommentActor,
+  options: UserEditCommentOptions | undefined,
+  inline: { copies: { discard(): Promise<void> } | null }
 ): Promise<PostComment> {
   log.debug({ comment_id: commentId }, 'user edit comment')
   // Check permission first
@@ -245,12 +265,20 @@ export async function userEditComment(
 
   const trimmed = content.trim()
   const authorIsTeamMember = roleIsTeamMember(actor.role)
+  // Who takes files into the comment, inline or attached.
+  const sender = options?.attachmentSender ?? {
+    principalId: actor.principalId,
+    canAttachAnyFile: false,
+  }
   const prepared = await prepareCommentContent({
     content: trimmed,
     contentJson: options?.contentJson,
     authorIsTeamMember,
     principalId: actor.principalId,
+    sender,
+    previous: existingComment.contentJson,
   })
+  inline.copies = prepared.inlineCopies
 
   const portalConfig = await getPortalConfig()
   // The files the comment will carry: the set sent, or the ones it has. An
@@ -259,8 +287,8 @@ export async function userEditComment(
     !authorIsTeamMember &&
     !!portalConfig.moderationDefault?.holdImages &&
     (options?.attachments
-      ? await namesImageFile(options.attachments)
-      : carriesImageFile(existingComment.attachments))
+      ? await namesHeldMediaFile(options.attachments)
+      : carriesHeldMediaFile(existingComment.attachments))
   const holdReason = authorIsTeamMember
     ? null
     : contentHoldReason(
@@ -276,11 +304,7 @@ export async function userEditComment(
   // Files are checked and copied last, once nothing else can refuse the edit,
   // and before the transaction: a copy is a storage call.
   const preparedAttachments = options?.attachments
-    ? await prepareAttachments(
-        options.attachments,
-        options.attachmentSender ?? { principalId: actor.principalId, canAttachAnyFile: false },
-        { commentId }
-      )
+    ? await prepareAttachments(options.attachments, sender, { commentId })
     : null
 
   const updatedComment = await db
@@ -338,6 +362,7 @@ export async function userEditComment(
       await preparedAttachments?.discard()
       throw err
     })
+  await prepared.inlineCopies.committed()
 
   if (wasPublished && nextModerationState === 'pending') {
     await recordAuditEvent({

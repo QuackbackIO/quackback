@@ -29,6 +29,7 @@ import {
   postVotes,
   principal as principalTable,
   type Post,
+  type TiptapContent,
 } from '@/lib/server/db'
 import { sql, isNull, or, desc } from 'drizzle-orm'
 import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
@@ -47,6 +48,7 @@ import { isTeamMember } from '@/lib/shared/roles'
 import { recordAuditEvent } from '@/lib/server/audit/log'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { rehostExternalImages } from '@/lib/server/content/rehost-images'
+import { checkInlineFiles, promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { subscribeToPost } from '@/lib/server/domains/subscriptions/subscription.service'
 import type { CreatePostInput, UpdatePostInput, CreatePostResult } from './post.types'
 import { createActivity } from '@/lib/server/domains/activity/activity.service'
@@ -70,7 +72,7 @@ import { assertBoardOpen } from '@/lib/server/domains/plan-limits/plan-limits.bo
 import { takeOverHeldStatusNotice } from './post.status-hold'
 import {
   attachFilesToPost,
-  namesImageFile,
+  namesHeldMediaFile,
   prepareAttachments,
   type PreparedAttachments,
 } from '@/lib/server/domains/files/files.attach'
@@ -138,6 +140,11 @@ export async function createPost(
      * their own uploads.
      */
     attachmentSender?: AttachmentSender
+    /**
+     * Strip file URLs the body can't keep instead of refusing the post: for
+     * text carried over from elsewhere (a conversation turned into a post).
+     */
+    unusableFiles?: 'refuse' | 'strip'
   }
 ): Promise<CreatePostResult> {
   log.info({ board_id: input.boardId }, 'create post')
@@ -269,115 +276,123 @@ export async function createPost(
   }
 
   // Create post, add tags, and auto-upvote in a single transaction
-  const parsedContentJson = input.contentJson ?? markdownToTiptapJson(content)
-  const contentJson = await rehostExternalImages(parsedContentJson, {
+  // Who takes files into the post, inline or attached.
+  const sender = options?.attachmentSender ?? {
+    principalId: author.actor?.principalId ?? author.principalId,
+    canAttachAnyFile: false,
+  }
+  // Uploaded files the body names are checked (and shown ones copied) before
+  // any attachment is taken, so a refused body takes nothing.
+  const promoted = await promoteInlineFiles(input.contentJson ?? markdownToTiptapJson(content), {
     contentType: 'post',
-    principalId: author.principalId,
+    sender,
+    unusable: options?.unusableFiles,
   })
+  // The rest of the write runs inside: a refusal from here on (an attachment,
+  // the board recheck) deletes the copies the promotion made.
+  const post = await promoted.run(async (parsedContentJson) => {
+    const contentJson = await rehostExternalImages(parsedContentJson, {
+      contentType: 'post',
+      principalId: author.principalId,
+    })
 
-  // Files are checked and copied last of all, once nothing else can refuse the
-  // post, and before the transaction: a copy is a storage call.
-  const preparedAttachments = input.attachments?.length
-    ? await prepareAttachments(
-        input.attachments,
-        options?.attachmentSender ?? {
-          principalId: author.actor?.principalId ?? author.principalId,
-          canAttachAnyFile: false,
-        },
-        null
-      )
-    : null
+    // Files are checked and copied last of all, once nothing else can refuse the
+    // post, and before the transaction: a copy is a storage call.
+    const preparedAttachments = input.attachments?.length
+      ? await prepareAttachments(input.attachments, sender, null)
+      : null
 
-  // An attached image is held as an inline one is. Read here: the decision is
-  // made under the board lock below.
-  const attachesImage =
-    !!portalConfig.moderationDefault?.holdImages && (await namesImageFile(input.attachments))
+    // An attached image or video is held as an inline one is. Read here: the decision is
+    // made under the board lock below.
+    const attachesImage =
+      !!portalConfig.moderationDefault?.holdImages && (await namesHeldMediaFile(input.attachments))
 
-  const post = await db
-    .transaction(async (tx) => {
-      // Re-fetch the board (with its access matrix) under a row lock to close the
-      // TOCTOU between the precheck above and the insert. Two races are covered:
-      // (1) an admin soft-deletes the board — the insert would otherwise land the
-      // post under a deleted board (no FK violation; only deletedAt is set); and
-      // (2) an admin tightens the submit tier or flips moderation while the
-      // network-bound rehostExternalImages call above runs. SELECT ... FOR UPDATE
-      // serializes board writes for the transaction, so re-running canCreatePost
-      // against the locked access is decisive, and moderationState is derived
-      // from it rather than the stale precheck.
-      const [lockedBoard] = await tx
-        .select({ access: boards.access })
-        .from(boards)
-        .where(and(eq(boards.id, input.boardId), isNull(boards.deletedAt)))
-        .for('update')
-      if (!lockedBoard) {
-        throw new NotFoundError('BOARD_NOT_FOUND', `Board with ID ${input.boardId} not found`)
-      }
-      const lockedActor = createActor.testFeedback
-        ? await resolveTestFeedbackActor(createActor, tx)
-        : createActor
-      const lockedDecision = canCreatePost(
-        lockedActor,
-        { access: lockedBoard.access },
-        portalConfig.moderationDefault.requireApproval
-      )
-      if (!lockedDecision.allowed) {
-        throw new ValidationError('POST_CREATE_DENIED', lockedDecision.reason)
-      }
-      moderationState = lockedDecision.requiresApproval ? 'pending' : 'published'
-      const actor = lockedActor
-      holdReason = isTeamActor(actor)
-        ? null
-        : contentHoldReason(
-            portalConfig.moderationDefault,
+    return db
+      .transaction(async (tx) => {
+        // Re-fetch the board (with its access matrix) under a row lock to close the
+        // TOCTOU between the precheck above and the insert. Two races are covered:
+        // (1) an admin soft-deletes the board — the insert would otherwise land the
+        // post under a deleted board (no FK violation; only deletedAt is set); and
+        // (2) an admin tightens the submit tier or flips moderation while the
+        // network-bound rehostExternalImages call above runs. SELECT ... FOR UPDATE
+        // serializes board writes for the transaction, so re-running canCreatePost
+        // against the locked access is decisive, and moderationState is derived
+        // from it rather than the stale precheck.
+        const [lockedBoard] = await tx
+          .select({ access: boards.access })
+          .from(boards)
+          .where(and(eq(boards.id, input.boardId), isNull(boards.deletedAt)))
+          .for('update')
+        if (!lockedBoard) {
+          throw new NotFoundError('BOARD_NOT_FOUND', `Board with ID ${input.boardId} not found`)
+        }
+        const lockedActor = createActor.testFeedback
+          ? await resolveTestFeedbackActor(createActor, tx)
+          : createActor
+        const lockedDecision = canCreatePost(
+          lockedActor,
+          { access: lockedBoard.access },
+          portalConfig.moderationDefault.requireApproval
+        )
+        if (!lockedDecision.allowed) {
+          throw new ValidationError('POST_CREATE_DENIED', lockedDecision.reason)
+        }
+        moderationState = lockedDecision.requiresApproval ? 'pending' : 'published'
+        const actor = lockedActor
+        holdReason = isTeamActor(actor)
+          ? null
+          : contentHoldReason(
+              portalConfig.moderationDefault,
+              contentJson,
+              `${title}\n${content}`,
+              attachesImage
+            )
+        if (holdReason) moderationState = 'pending'
+
+        const [newPost] = await tx
+          .insert(posts)
+          .values({
+            boardId: input.boardId,
+            title,
+            // Store the markdown projection of the canonical contentJson so every
+            // consumer of the `content` column (webhooks, notifications) sees images.
+            content: projectContentJsonToMarkdown(contentJson, content),
             contentJson,
-            `${title}\n${content}`,
-            attachesImage
-          )
-      if (holdReason) moderationState = 'pending'
+            statusId,
+            principalId: author.principalId,
+            widgetMetadata: input.widgetMetadata ?? null,
+            customFieldValues,
+            trackedByPrincipalId: input.trackedByPrincipalId ?? null,
+            voteCount: 1,
+            moderationState,
+            ...(input.createdAt && { createdAt: input.createdAt }),
+          })
+          .returning()
 
-      const [newPost] = await tx
-        .insert(posts)
-        .values({
-          boardId: input.boardId,
-          title,
-          // Store the markdown projection of the canonical contentJson so every
-          // consumer of the `content` column (webhooks, notifications) sees images.
-          content: projectContentJsonToMarkdown(contentJson, content),
-          contentJson,
-          statusId,
+        // Add tags if provided
+        if (input.tagIds && input.tagIds.length > 0) {
+          await tx
+            .insert(postTagAssignments)
+            .values(input.tagIds.map((tagId) => ({ postId: newPost.id, tagId })))
+        }
+
+        // Auto-upvote by the author
+        await tx.insert(postVotes).values({
+          id: createId('post_vote'),
+          postId: newPost.id,
           principalId: author.principalId,
-          widgetMetadata: input.widgetMetadata ?? null,
-          customFieldValues,
-          trackedByPrincipalId: input.trackedByPrincipalId ?? null,
-          voteCount: 1,
-          moderationState,
-          ...(input.createdAt && { createdAt: input.createdAt }),
         })
-        .returning()
 
-      // Add tags if provided
-      if (input.tagIds && input.tagIds.length > 0) {
-        await tx
-          .insert(postTagAssignments)
-          .values(input.tagIds.map((tagId) => ({ postId: newPost.id, tagId })))
-      }
-
-      // Auto-upvote by the author
-      await tx.insert(postVotes).values({
-        id: createId('post_vote'),
-        postId: newPost.id,
-        principalId: author.principalId,
+        if (!preparedAttachments) return newPost
+        const attachments = await attachFilesToPost(tx, preparedAttachments, newPost.id)
+        return { ...newPost, attachments }
       })
-
-      if (!preparedAttachments) return newPost
-      const attachments = await attachFilesToPost(tx, preparedAttachments, newPost.id)
-      return { ...newPost, attachments }
-    })
-    .catch(async (err) => {
-      // The copies made for this post belong to nothing now.
-      await preparedAttachments?.discard()
-      throw err
-    })
+      .catch(async (err) => {
+        // The copies made for this post belong to nothing now.
+        await preparedAttachments?.discard()
+        throw err
+      })
+  })
 
   if (moderationState === 'pending') {
     await recordAuditEvent({
@@ -454,8 +469,24 @@ export async function createPost(
  * something else first (a status change with a comment, which emails
  * followers) runs this before, so a refused request writes and sends nothing.
  */
-export async function assertPostUpdateValid(id: PostId, input: UpdatePostInput): Promise<void> {
-  await checkPostUpdate(id, input)
+export async function assertPostUpdateValid(
+  id: PostId,
+  input: UpdatePostInput,
+  sender?: AttachmentSender
+): Promise<void> {
+  const { existingPost } = await checkPostUpdate(id, input)
+  if (sender && (input.contentJson !== undefined || input.content !== undefined)) {
+    await checkInlineFiles(postBodyOf(input), {
+      contentType: 'post',
+      sender,
+      previous: existingPost.contentJson,
+    })
+  }
+}
+
+/** The document an update's body describes. */
+function postBodyOf(input: UpdatePostInput): TiptapContent {
+  return input.contentJson ?? markdownToTiptapJson((input.content ?? '').trim())
 }
 
 /** {@link assertPostUpdateValid}, returning what it read for updatePost. */
@@ -593,86 +624,96 @@ export async function updatePost(
   // New words may be in another language; post translation names it again.
   if (input.title !== undefined || input.contentJson !== undefined || input.content !== undefined)
     updateData.contentLanguage = null
-  if (input.contentJson !== undefined || input.content !== undefined) {
-    const parsed = input.contentJson ?? markdownToTiptapJson((input.content ?? '').trim())
-    const contentJson = await rehostExternalImages(parsed, {
-      contentType: 'post',
-      principalId: existingPost.principalId,
-    })
-    updateData.contentJson = contentJson
-    updateData.content = projectContentJsonToMarkdown(
-      contentJson,
-      (input.content ?? existingPost.content).trim()
-    )
+  // Who takes files into the post, inline or attached.
+  const sender = options.attachmentSender ?? {
+    principalId: actor.principalId,
+    canAttachAnyFile: false,
   }
-  if (input.statusId !== undefined) updateData.statusId = input.statusId
-  if (input.ownerPrincipalId !== undefined) updateData.ownerPrincipalId = input.ownerPrincipalId
-  if (input.eta !== undefined) {
-    // ETAs are month-granular; truncate to the first of the UTC month here so
-    // the invariant holds no matter which caller supplies the timestamp.
-    updateData.eta = input.eta ? startOfUtcMonth(input.eta) : null
-  }
-  if (input.pinned !== undefined) {
-    updateData.pinnedAt = input.pinned ? new Date() : null
-  }
+  const bodySent = input.contentJson !== undefined || input.content !== undefined
+  const promoted = await promoteInlineFiles(bodySent ? postBodyOf(input) : null, {
+    contentType: 'post',
+    sender,
+    previous: existingPost.contentJson,
+  })
+  // The rest of the write runs inside: a refusal from here on deletes the
+  // copies the promotion made.
+  const updated = await promoted.run(async (parsed) => {
+    if (bodySent) {
+      const contentJson = await rehostExternalImages(parsed!, {
+        contentType: 'post',
+        principalId: existingPost.principalId,
+      })
+      updateData.contentJson = contentJson
+      updateData.content = projectContentJsonToMarkdown(
+        contentJson,
+        (input.content ?? existingPost.content).trim()
+      )
+    }
+    if (input.statusId !== undefined) updateData.statusId = input.statusId
+    if (input.ownerPrincipalId !== undefined) updateData.ownerPrincipalId = input.ownerPrincipalId
+    if (input.eta !== undefined) {
+      // ETAs are month-granular; truncate to the first of the UTC month here so
+      // the invariant holds no matter which caller supplies the timestamp.
+      updateData.eta = input.eta ? startOfUtcMonth(input.eta) : null
+    }
+    if (input.pinned !== undefined) {
+      updateData.pinnedAt = input.pinned ? new Date() : null
+    }
 
-  // Prepared here, so discarded here if the write fails.
-  const ownPrepared =
-    !options.preparedAttachments && input.attachments !== undefined
-      ? await preparePostAttachments(
-          id,
-          input.attachments,
-          options.attachmentSender ?? { principalId: actor.principalId, canAttachAnyFile: false }
-        )
-      : null
-  const preparedAttachments = options.preparedAttachments ?? ownPrepared
+    // Prepared here, so discarded here if the write fails.
+    const ownPrepared =
+      !options.preparedAttachments && input.attachments !== undefined
+        ? await preparePostAttachments(id, input.attachments, sender)
+        : null
+    const preparedAttachments = options.preparedAttachments ?? ownPrepared
 
-  // Update the post row and replace its tags together: a failed tag insert
-  // must never leave the post with its old tags deleted.
-  const updated = await db
-    .transaction(async (tx) => {
-      let row = existingPost
-      if (Object.keys(updateData).length > 0) {
-        const [result] = await tx
-          .update(posts)
-          .set(updateData)
-          .where(and(eq(posts.id, id), isNull(posts.deletedAt)))
-          .returning()
-        if (!result) {
-          throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${id} not found`)
+    // Update the post row and replace its tags together: a failed tag insert
+    // must never leave the post with its old tags deleted.
+    return db
+      .transaction(async (tx) => {
+        let row = existingPost
+        if (Object.keys(updateData).length > 0) {
+          const [result] = await tx
+            .update(posts)
+            .set(updateData)
+            .where(and(eq(posts.id, id), isNull(posts.deletedAt)))
+            .returning()
+          if (!result) {
+            throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${id} not found`)
+          }
+          row = result
         }
-        row = result
-      }
-      if (input.tagIds !== undefined) {
-        await tx.delete(postTagAssignments).where(eq(postTagAssignments.postId, id))
-        if (input.tagIds.length > 0) {
-          await tx
-            .insert(postTagAssignments)
-            .values(input.tagIds.map((tagId) => ({ postId: id, tagId })))
+        if (input.tagIds !== undefined) {
+          await tx.delete(postTagAssignments).where(eq(postTagAssignments.postId, id))
+          if (input.tagIds.length > 0) {
+            await tx
+              .insert(postTagAssignments)
+              .values(input.tagIds.map((tagId) => ({ postId: id, tagId })))
+          }
         }
-      }
-      if (preparedAttachments) {
-        const attachments = await attachFilesToPost(tx, preparedAttachments, id)
-        row = { ...row, attachments: attachments.length > 0 ? attachments : null }
-      }
-      // A status change inside a held notice's window (a roadmap drag moments
-      // ago) takes it over in this transaction, under the row lock the update
-      // took, so followers are told once (post.status-hold.ts).
-      const tookOver =
-        statusChanged && newStatus
-          ? await takeOverHeldStatusNotice(
-              id,
-              newStatus.id,
-              options.notifySubscribers !== false,
-              tx
-            )
-          : false
-      return { row, tookOver }
-    })
-    .catch(async (err) => {
-      await ownPrepared?.discard()
-      throw err
-    })
+        if (preparedAttachments) {
+          const attachments = await attachFilesToPost(tx, preparedAttachments, id)
+          row = { ...row, attachments: attachments.length > 0 ? attachments : null }
+        }
+        // A status change inside a held notice's window (a roadmap drag moments
+        // ago) takes it over in this transaction, under the row lock the update
+        // took, so followers are told once (post.status-hold.ts).
+        const tookOver =
+          statusChanged && newStatus
+            ? await takeOverHeldStatusNotice(
+                id,
+                newStatus.id,
+                options.notifySubscribers !== false,
+                tx
+              )
+            : false
+        return { row, tookOver }
+      })
+      .catch(async (err) => {
+        await ownPrepared?.discard()
+        throw err
+      })
+  })
   const updatedPost = updated.row
 
   // Regenerate embedding (and cascade to merge check) if title or content changed
@@ -820,7 +861,8 @@ export async function updatePost(
   )
     changedFields.push('owner')
   // The set was sent, so it was rewritten; re-sending the same set says so too.
-  if (preparedAttachments) changedFields.push('attachments')
+  if (options.preparedAttachments || input.attachments !== undefined)
+    changedFields.push('attachments')
 
   if (changedFields.length > 0) {
     dispatchPostUpdated(
