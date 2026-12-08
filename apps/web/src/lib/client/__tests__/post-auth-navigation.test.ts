@@ -34,6 +34,20 @@ describe('navigateAfterAuth', () => {
     expect(clientNavigate).not.toHaveBeenCalled()
   })
 
+  it('full-navigates to a comment file link too', () => {
+    navigateAfterAuth('/api/files/comment/comment_1/file_1', vi.fn())
+    expect(assignSpy).toHaveBeenCalledWith('/api/files/comment/comment_1/file_1')
+  })
+
+  it('does not full-navigate to any other server route', () => {
+    for (const callbackUrl of ['/api/export', '/api/anything', '/api/files/other/x']) {
+      const clientNavigate = vi.fn()
+      navigateAfterAuth(callbackUrl, clientNavigate)
+      expect(assignSpy).not.toHaveBeenCalled()
+      expect(clientNavigate).toHaveBeenCalled()
+    }
+  })
+
   it('keeps the deep link hash the redirect to sign-in carried along', () => {
     window.history.replaceState(null, '', '/?auth=signin#comments')
     navigateAfterAuth('/admin/feedback?status=open', vi.fn())

@@ -227,7 +227,7 @@ export async function serveOwnerFile(
       pass.set('download', '1')
       pass.set('filename', link.name)
     }
-    if (url.searchParams.has('proxy')) pass.set('proxy', '1')
+    if (url.searchParams.get('proxy') === '1') pass.set('proxy', '1')
     // A minted storage link always carries its read token, so it has a query.
     const location = pass.size > 0 ? `${link.url}&${pass}` : link.url
 

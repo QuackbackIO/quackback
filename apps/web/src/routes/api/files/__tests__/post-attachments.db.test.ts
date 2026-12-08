@@ -810,6 +810,11 @@ describe.skipIf(!fixture.available)('files on posts through the API', () => {
     expect(download.searchParams.get('filename')).toBe('notes.txt')
     const proxied = new URL((await openStable(`${url}?proxy=1`)).headers.get('Location')!, ORIGIN)
     expect(proxied.searchParams.get('proxy')).toBe('1')
+    // Only proxy=1 asks for the stream, as the sign-in return path keeps only proxy=1.
+    for (const query of ['proxy=0', 'proxy', 'proxy=true']) {
+      const plain = new URL((await openStable(`${url}?${query}`)).headers.get('Location')!, ORIGIN)
+      expect(plain.searchParams.has('proxy')).toBe(false)
+    }
   })
 
   it('serves a comment file under the comment rules', async () => {
