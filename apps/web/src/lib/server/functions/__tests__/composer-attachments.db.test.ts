@@ -182,6 +182,15 @@ const postState = async (id: PostId) =>
 
 const fileRow = async (id: FileId) => (await testDb.select().from(files).where(eq(files.id, id)))[0]
 
+// Outside the skip below: in CI a database that is missing, or lacks the
+// columns, fails here instead of quietly skipping every test in this file.
+it.skipIf(!process.env.CI && !fixture.available)(
+  'runs against a database that has the attachment columns',
+  () => {
+    expect(fixture.available).toBe(true)
+  }
+)
+
 describe.skipIf(!fixture.available)('attachments from the portal and widget composers', () => {
   beforeEach(async () => {
     await fixture.begin()
