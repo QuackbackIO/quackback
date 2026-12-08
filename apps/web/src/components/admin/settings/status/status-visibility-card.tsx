@@ -67,6 +67,7 @@ export function StatusVisibilityCard({ settings, onChange, disabled }: StatusVis
           value={settings.audience}
           onChange={(audience) => onChange({ audience })}
           options={options}
+          threeAcross
           disabled={disabled}
         />
         {settings.audience === 'segments' &&

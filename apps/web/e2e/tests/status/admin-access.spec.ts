@@ -61,9 +61,9 @@ test(
     const ui = await asPerson('admin')
     await openAdmin(ui, '/admin/status')
     await expect(ui.getByRole('button', { name: 'Overview', exact: true })).toBeVisible()
-    // The summary line names checked monitors once the workspace has any
-    // (the monitor journeys make some while this runs).
-    const summary = /^Visitors currently see|status page shows/
+    // The Visitors card, or a decision card while a monitor journey running
+    // alongside has an unposted outage: both say what visitors currently see.
+    const summary = /^Visitors currently see/
     await expect(ui.getByText(summary).first()).toBeVisible()
 
     const contributor = await asPerson('contributor')
@@ -230,7 +230,7 @@ test(
 
     const ui = await asPerson('admin')
     await openAdmin(ui, '/admin/settings/status')
-    for (const title of ['Page', 'Visibility', 'Notifications', 'Danger zone']) {
+    for (const title of ['Page', 'Visibility', 'Emails', 'Clear incident history']) {
       await expect(ui.getByText(title, { exact: true }).first(), title).toBeVisible()
     }
     await expect(ui.getByText(/Sent from/).first()).toBeVisible()

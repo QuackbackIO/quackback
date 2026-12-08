@@ -613,6 +613,19 @@ export {
   type ConcurrentIndexSpec,
 } from '@quackback/db/schema-ops'
 
+// Instance leases, the served-version record and the app floor.
+export {
+  APP_VERSION,
+  AppBelowFloorError,
+  INSTANCE_LEASE_RENEW_SECONDS,
+  evaluateAppFloor,
+  readMinAppVersion,
+  recordServedVersion,
+  releaseInstanceLease,
+  upsertInstanceLease,
+  type UpgradeStateReader,
+} from '@quackback/db/upgrade-state'
+
 // Re-export schema types not covered by @quackback/db/types
 export type {
   AssistantInvolvementSource,

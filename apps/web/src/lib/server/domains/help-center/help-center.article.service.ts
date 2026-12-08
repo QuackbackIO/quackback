@@ -15,6 +15,7 @@ import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { isTeamMember } from '@/lib/shared/roles'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { rehostExternalImages } from '@/lib/server/content/rehost-images'
+import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { slugify } from '@/lib/shared/utils/slugify'
 import { uniqueHelpCenterSlug } from './help-center.slug'
 import { deleteRedirectRulesForTarget } from './help-center-redirect-rules.service'
@@ -290,35 +291,43 @@ export async function createArticle(
     findArticleSlugConflict
   )
 
-  const parsedContentJson = input.contentJson ?? markdownToTiptapJson(content)
-  const contentJson = await rehostExternalImages(parsedContentJson, {
+  // Only the team writes articles: any staged upload may be shown.
+  const promoted = await promoteInlineFiles(input.contentJson ?? markdownToTiptapJson(content), {
     contentType: 'help-center',
-    principalId,
+    sender: { principalId, canAttachAnyFile: true },
   })
-  // No category picked (a first article in an empty help center): file it
-  // under General rather than refusing the save.
-  const chosen = input.categoryId?.trim() as KbCategoryId | undefined
-  if (chosen) await assertLiveCategory(chosen)
-  const { getMainLanguage } = await import('@/lib/server/domains/settings/settings.service')
-  const mainLanguage = await getMainLanguage()
-  const categoryId = chosen || (await ensureDefaultHelpCategory(db, mainLanguage))
-  const [article] = await db
-    .insert(helpCenterArticles)
-    .values({
-      categoryId,
-      locale: mainLanguage,
-      title,
-      // Store the markdown projection of the canonical contentJson so the
-      // article list endpoint (which omits contentJson) still serves images.
-      content: projectContentJsonToMarkdown(contentJson, content),
-      contentJson,
-      slug,
-      principalId: effectivePrincipalId,
-      position: input.position ?? null,
-      description: input.description?.trim() || null,
-      segmentIds: input.segmentIds ?? [],
+  // The rest of the write runs inside: its failure deletes the copies made.
+  const article = await promoted.run(async (parsedContentJson) => {
+    const contentJson = await rehostExternalImages(parsedContentJson, {
+      contentType: 'help-center',
+      principalId,
     })
-    .returning()
+    // No category picked (a first article in an empty help center): file it
+    // under General rather than refusing the save.
+    const chosen = input.categoryId?.trim() as KbCategoryId | undefined
+    if (chosen) await assertLiveCategory(chosen)
+    const { getMainLanguage } = await import('@/lib/server/domains/settings/settings.service')
+    const mainLanguage = await getMainLanguage()
+    const categoryId = chosen || (await ensureDefaultHelpCategory(db, mainLanguage))
+    const [inserted] = await db
+      .insert(helpCenterArticles)
+      .values({
+        categoryId,
+        locale: mainLanguage,
+        title,
+        // Store the markdown projection of the canonical contentJson so the
+        // article list endpoint (which omits contentJson) still serves images.
+        content: projectContentJsonToMarkdown(contentJson, content),
+        contentJson,
+        slug,
+        principalId: effectivePrincipalId,
+        position: input.position ?? null,
+        description: input.description?.trim() || null,
+        segmentIds: input.segmentIds ?? [],
+      })
+      .returning()
+    return inserted
+  })
 
   const resolved = await resolveArticleWithCategory(article)
 
@@ -333,66 +342,85 @@ export async function createArticle(
 export async function updateArticle(
   id: KbArticleId,
   input: UpdateArticleInput,
-  authorPrincipalId?: PrincipalId
+  authorPrincipalId?: PrincipalId,
+  /** Who is writing, for the uploads the body may show (as `createArticle`'s caller). */
+  writerPrincipalId?: PrincipalId
 ): Promise<HelpCenterArticleWithCategory> {
   const updateData: Partial<typeof helpCenterArticles.$inferInsert> = { updatedAt: new Date() }
   if (input.title !== undefined) updateData.title = input.title.trim()
-  if (input.content !== undefined || input.contentJson !== undefined) {
-    const parsed = input.contentJson ?? markdownToTiptapJson((input.content ?? '').trim())
-    const contentJson = await rehostExternalImages(parsed, {
-      contentType: 'help-center',
-    })
-    updateData.contentJson = contentJson
-    updateData.content = projectContentJsonToMarkdown(contentJson, input.content?.trim() ?? '')
-  }
-  if (input.categoryId !== undefined) {
-    await assertLiveCategory(input.categoryId as KbCategoryId)
-    updateData.categoryId = input.categoryId as KbCategoryId
-  }
-  if (input.slug !== undefined)
-    updateData.slug = await uniqueHelpCenterSlug(
-      input.slug.trim(),
-      FALLBACK_ARTICLE_SLUG,
-      findArticleSlugConflict,
-      id
-    )
-  if (input.position !== undefined) updateData.position = input.position
-  if (input.description !== undefined) updateData.description = input.description?.trim() || null
-  if (input.segmentIds !== undefined) updateData.segmentIds = input.segmentIds
-  const updated = await db.transaction(async (tx) => {
-    if (authorPrincipalId !== undefined) {
-      const author = await tx.query.principal.findFirst({
-        where: eq(principal.id, authorPrincipalId),
-        columns: { id: true, role: true, type: true },
+  const bodySent = input.content !== undefined || input.contentJson !== undefined
+  const existing = bodySent
+    ? await db.query.helpCenterArticles.findFirst({
+        where: eq(helpCenterArticles.id, id),
+        columns: { contentJson: true },
       })
-      if (!author) throw new ValidationError('VALIDATION_ERROR', 'Author not found')
-      if (author.type !== 'user')
-        throw new ValidationError('VALIDATION_ERROR', 'Author must be a team member')
-      if (!isTeamMember(author.role)) {
-        // Allow re-asserting a former human team member who already owns the article.
-        // Both reads are inside the transaction so a concurrent author reassignment
-        // cannot slip between the role check and the ownership check.
-        const existing = await tx.query.helpCenterArticles.findFirst({
-          where: eq(helpCenterArticles.id, id),
-          columns: { principalId: true },
-        })
-        if (existing?.principalId !== authorPrincipalId) {
-          throw new ValidationError('VALIDATION_ERROR', 'Author must be a team member')
-        }
-      }
-      updateData.principalId = authorPrincipalId
+    : undefined
+  // Only the team writes articles: any staged upload may be shown.
+  const promoted = await promoteInlineFiles(
+    bodySent ? (input.contentJson ?? markdownToTiptapJson((input.content ?? '').trim())) : null,
+    {
+      contentType: 'help-center',
+      sender: { principalId: writerPrincipalId ?? null, canAttachAnyFile: true },
+      previous: existing?.contentJson,
     }
+  )
+  // The rest of the write runs inside: its failure deletes the copies made.
+  const updated = await promoted.run(async (parsed) => {
+    if (bodySent) {
+      const contentJson = await rehostExternalImages(parsed!, {
+        contentType: 'help-center',
+      })
+      updateData.contentJson = contentJson
+      updateData.content = projectContentJsonToMarkdown(contentJson, input.content?.trim() ?? '')
+    }
+    if (input.categoryId !== undefined) {
+      await assertLiveCategory(input.categoryId as KbCategoryId)
+      updateData.categoryId = input.categoryId as KbCategoryId
+    }
+    if (input.slug !== undefined)
+      updateData.slug = await uniqueHelpCenterSlug(
+        input.slug.trim(),
+        FALLBACK_ARTICLE_SLUG,
+        findArticleSlugConflict,
+        id
+      )
+    if (input.position !== undefined) updateData.position = input.position
+    if (input.description !== undefined) updateData.description = input.description?.trim() || null
+    if (input.segmentIds !== undefined) updateData.segmentIds = input.segmentIds
+    return db.transaction(async (tx) => {
+      if (authorPrincipalId !== undefined) {
+        const author = await tx.query.principal.findFirst({
+          where: eq(principal.id, authorPrincipalId),
+          columns: { id: true, role: true, type: true },
+        })
+        if (!author) throw new ValidationError('VALIDATION_ERROR', 'Author not found')
+        if (author.type !== 'user')
+          throw new ValidationError('VALIDATION_ERROR', 'Author must be a team member')
+        if (!isTeamMember(author.role)) {
+          // Allow re-asserting a former human team member who already owns the article.
+          // Both reads are inside the transaction so a concurrent author reassignment
+          // cannot slip between the role check and the ownership check.
+          const existing = await tx.query.helpCenterArticles.findFirst({
+            where: eq(helpCenterArticles.id, id),
+            columns: { principalId: true },
+          })
+          if (existing?.principalId !== authorPrincipalId) {
+            throw new ValidationError('VALIDATION_ERROR', 'Author must be a team member')
+          }
+        }
+        updateData.principalId = authorPrincipalId
+      }
 
-    const [row] = await tx
-      .update(helpCenterArticles)
-      .set({ ...updateData, textRevision: nextTextRevision(helpCenterArticles, updateData) })
-      .where(and(eq(helpCenterArticles.id, id), isNull(helpCenterArticles.deletedAt)))
-      .returning()
+      const [row] = await tx
+        .update(helpCenterArticles)
+        .set({ ...updateData, textRevision: nextTextRevision(helpCenterArticles, updateData) })
+        .where(and(eq(helpCenterArticles.id, id), isNull(helpCenterArticles.deletedAt)))
+        .returning()
 
-    return row
+      if (!row) throw new NotFoundError('ARTICLE_NOT_FOUND', `Article ${id} not found`)
+      return row
+    })
   })
-
-  if (!updated) throw new NotFoundError('ARTICLE_NOT_FOUND', `Article ${id} not found`)
 
   const resolved = await resolveArticleWithCategory(updated)
 

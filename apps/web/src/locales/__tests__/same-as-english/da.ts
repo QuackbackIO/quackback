@@ -19,6 +19,7 @@ export const DA: readonly string[] = [
   'System',
   'Top',
   'Status',
+  'Integration',
   'Tags',
   'single sign-on',
   'Status:',

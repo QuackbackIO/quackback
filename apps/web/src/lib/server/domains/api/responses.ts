@@ -4,6 +4,7 @@
  * Provides consistent response formatting for the public REST API.
  * All responses include security headers (X-Content-Type-Options, Cache-Control).
  */
+import { InvalidTypeIdError } from '@quackback/ids'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import { logger } from '@/lib/server/logger'
 import { getLogContext } from '@/lib/server/log-context'
@@ -208,6 +209,38 @@ function unmappedNotFoundMessage(message: string): string {
 }
 
 /**
+ * Whether the database refused a value as one it cannot hold: SQLSTATE class
+ * 22 (data exception), such as a null character in text, a number outside its
+ * column's range or a date out of range. The driver's error sits under the
+ * query builder's, and sometimes under a service's own wrapper, so the cause
+ * chain is searched a few levels deep.
+ */
+export function isUnstorableValueError(error: unknown): boolean {
+  let current = error
+  for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth++) {
+    const { code, severity } = current as { code?: unknown; severity?: unknown }
+    if (typeof code === 'string' && typeof severity === 'string' && /^22[0-9A-Z]{3}$/.test(code)) {
+      return true
+    }
+    current = (current as { cause?: unknown }).cause
+  }
+  return false
+}
+
+/**
+ * Whether a value that is not an ID reached an ID column: the column refuses
+ * it before any query is sent. Searched as deep as an unstorable value is.
+ */
+export function isMalformedIdError(error: unknown): boolean {
+  let current = error
+  for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth++) {
+    if (current instanceof InvalidTypeIdError) return true
+    current = (current as { cause?: unknown }).cause
+  }
+  return false
+}
+
+/**
  * Handle domain errors and convert to appropriate API responses
  */
 export function handleDomainError(error: unknown): Response {
@@ -219,6 +252,22 @@ export function handleDomainError(error: unknown): Response {
   // RateLimitError next — retryAfter isn't accessible through the generic code-string path
   if (error && typeof error === 'object' && 'retryAfter' in error) {
     return rateLimitedResponse((error as { retryAfter: number }).retryAfter)
+  }
+
+  // A value the database cannot hold is the caller's to correct. Logged, since
+  // a schema that let it through is worth tightening.
+  if (isUnstorableValueError(error)) {
+    log.warn({ err: error }, 'request value refused by the database')
+    return validationErrorResponse(
+      'The request contains a value that cannot be stored, such as a null character or a number out of range'
+    )
+  }
+
+  // The same for an ID no route checked: the caller's to correct, and logged
+  // so the route can refuse it by name before it does any work.
+  if (isMalformedIdError(error)) {
+    log.warn({ err: error }, 'malformed id refused by an id column')
+    return validationErrorResponse('The request contains a value that is not a valid ID')
   }
 
   if (error && typeof error === 'object' && 'code' in error) {
@@ -240,6 +289,8 @@ export function handleDomainError(error: unknown): Response {
 
       // Clients branch on this one: the assignee is not a teammate.
       case 'INVALID_ASSIGNEE':
+      // And on this one: an uploaded file is gone, so upload it again.
+      case 'FILE_EXPIRED':
         return errorResponse(domainError.code, domainError.message, 400)
 
       case 'DUPLICATE_SLUG':

@@ -67,13 +67,13 @@ async function authHandler() {
   return getAuth()
 }
 
-async function insertUser(): Promise<string> {
+async function insertUser(emailVerified = true): Promise<string> {
   const email = `invitee-${Math.random().toString(36).slice(2, 10)}@example.com`
   await testDb.insert(user).values({
     id: createId('user') as UserId,
     name: 'Invitee',
     email,
-    emailVerified: true,
+    emailVerified,
   })
   return email
 }
@@ -107,6 +107,24 @@ describe.skipIf(!fixture.available)('magic-link mint against the real Better-Aut
     const location = res.headers.get('location') ?? ''
     expect(location, `verify redirected to ${location}`).not.toContain('error=')
     expect(res.headers.get('set-cookie') ?? '').toContain('better-auth.session_token=')
+  })
+
+  it("signing in with a minted link verifies the recipient's address", async () => {
+    // Accepting a team invitation requires a verified session; the emailed
+    // link is what provides it, for a person whose address was not verified.
+    const email = await insertUser(false)
+    const { token } = await mint(email)
+
+    const auth = await authHandler()
+    const res = await auth.handler(verifyRequest(token))
+
+    expect(res.headers.get('location') ?? '').not.toContain('error=')
+    expect(res.headers.get('set-cookie') ?? '').toContain('better-auth.session_token=')
+    const [row] = await testDb
+      .select({ emailVerified: user.emailVerified })
+      .from(user)
+      .where(eq(user.email, email))
+    expect(row?.emailVerified).toBe(true)
   })
 
   it('stores the row under the prefixed identifier with the strict record shape', async () => {

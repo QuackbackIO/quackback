@@ -128,7 +128,7 @@ export const setGitHubInboxEnabledFn = createServerFn({ method: 'POST' })
       githubInboxEnableDeniedReason,
     } = await import('@/lib/server/domains/channel-accounts/github-connection')
 
-    await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
     const integration = await db.query.integrations.findFirst({
       where: eq(integrations.integrationType, 'github'),
     })
@@ -161,6 +161,16 @@ export const setGitHubInboxEnabledFn = createServerFn({ method: 'POST' })
     } catch {
       // lastError is already recorded; the switch still persists.
     }
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.updated',
+      target: { type: 'integration', id: integration?.id ?? null },
+      metadata: {
+        integrationType: 'github',
+        changed: ['inboxEnabled'],
+        inboxEnabled: data.enabled,
+      },
+    })
     return { ok: true }
   })
 
@@ -196,8 +206,17 @@ export const setGitHubRepositoryFn = createServerFn({ method: 'POST' })
     const { requireAuth } = await import('@/lib/server/functions/auth-helpers')
     const { setGitHubRepository } = await import('@/integrations/github/server/repository')
 
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
     await setGitHubRepository(data.repository)
+    const { getActiveGitHubIntegration } =
+      await import('@/lib/server/domains/channel-accounts/github-connection')
+    const integration = await getActiveGitHubIntegration()
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.updated',
+      target: { type: 'integration', id: integration?.id ?? null },
+      metadata: { integrationType: 'github', changed: ['repository'], repository: data.repository },
+    })
     return { ok: true }
   })
 

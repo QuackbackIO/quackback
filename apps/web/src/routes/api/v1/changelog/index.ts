@@ -11,6 +11,7 @@ import { createChangelog } from '@/lib/server/domains/changelog/changelog.servic
 import { listChangelogs } from '@/lib/server/domains/changelog/changelog.query'
 import { publishedAtToPublishState } from '@/lib/shared/schemas/changelog'
 import { parseTypeIdArray } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import { db, principal, eq } from '@/lib/server/db'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PostId } from '@quackback/ids'
@@ -26,7 +27,7 @@ import { parseCursor, parseLimit, readJsonBody } from '@/lib/server/domains/api/
 const createChangelogSchema = z.object({
   title: z.string().min(1, 'Title is required').max(200),
   content: z.string().min(1, 'Content is required'),
-  publishedAt: z.string().datetime().optional(),
+  publishedAt: apiDateTime().optional(),
   linkedPostIds: z.array(z.string()).optional(),
   announceOnLauncher: z.boolean().optional(),
 })

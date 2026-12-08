@@ -18,7 +18,11 @@ import {
   safePositiveInt,
   sanitizeOrderedListStart,
 } from '@/lib/shared/utils/sanitize'
-import { namesPipelineFile, isTrustedInlineMediaUrl } from '@/lib/server/storage/trusted-url'
+import {
+  isTrustedAttachmentUrl,
+  isTrustedInlineMediaUrl,
+  namesPipelineFile,
+} from '@/lib/server/storage/trusted-url'
 import { normalizeVideoMimeType } from '@/lib/shared/storage-config'
 
 function isExtraTrustedImageHost(rawSrc: string, extraHosts: string[] | undefined): boolean {
@@ -129,6 +133,18 @@ export interface SanitizeTiptapOptions {
   /** Extra hostnames (or parent domains) allowed when image restriction is on.
    *  GitHub ingest uses this for `*.githubusercontent.com` user-content images. */
   extraTrustedImageHosts?: string[]
+  /**
+   * Keep an image or video src that names one of this workspace's uploaded
+   * files instead of clearing it. Only for content whose write goes on to
+   * `promoteInlineFiles`, which copies the file into public content storage
+   * or refuses the write: a silent strip would lose the image with no word.
+   */
+  keepPipelineMedia?: boolean
+}
+
+/** An own-host uploaded-file src the caller's write will promote or refuse. */
+function keptPipelineSrc(rawSrc: string, opts: SanitizeTiptapOptions | undefined): boolean {
+  return !!opts?.keepPipelineMedia && namesPipelineFile(rawSrc) && isTrustedAttachmentUrl(rawSrc)
 }
 
 /**
@@ -167,12 +183,14 @@ function sanitizeAttrs(
     case 'image':
     case 'resizableImage': {
       const rawSrc = String(attrs.src ?? '')
+      const kept = keptPipelineSrc(rawSrc, opts)
       // Pipeline files are attachments, attached by id, never inline.
-      if (namesPipelineFile(rawSrc)) return { src: '', alt: '' }
+      if (namesPipelineFile(rawSrc) && !kept) return { src: '', alt: '' }
       // Untrusted senders may only reference our own upload pipeline — mirror
       // the chatImage guard below. Clearing (not dropping) keeps the node
       // shape intact so the serializer renders nothing.
       if (
+        !kept &&
         opts?.restrictImagesToTrustedOrigins &&
         !isTrustedInlineMediaUrl(rawSrc) &&
         !isExtraTrustedImageHost(rawSrc, opts.extraTrustedImageHosts)
@@ -202,7 +220,9 @@ function sanitizeAttrs(
       // pixel that fires against an agent's browser. An untrusted/empty/unsafe
       // src clears both attrs so the serializer renders nothing.
       const rawSrc = String(attrs.src ?? '')
-      if (!isTrustedInlineMediaUrl(rawSrc)) return { src: '', alt: '' }
+      if (!isTrustedInlineMediaUrl(rawSrc) && !keptPipelineSrc(rawSrc, opts)) {
+        return { src: '', alt: '' }
+      }
       const src = sanitizeImageUrl(rawSrc)
       if (!src) return { src: '', alt: '' }
       return { src, alt: String(attrs.alt ?? '').slice(0, 500) }
@@ -213,7 +233,7 @@ function sanitizeAttrs(
       // Native video is always an upload, never a remote embed. Keeping it on
       // the workspace's storage origin prevents a post from becoming a hidden
       // third-party tracking request.
-      if (!isTrustedInlineMediaUrl(rawSrc)) {
+      if (!isTrustedInlineMediaUrl(rawSrc) && !keptPipelineSrc(rawSrc, opts)) {
         return { src: '', mimeType: '', title: '' }
       }
       const src = sanitizeMediaUrl(rawSrc)
