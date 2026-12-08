@@ -2,7 +2,7 @@
  * Report an incident — the fast path: title, what's happening, affected
  * services. Impact is derived from the worst affected service and shown as
  * a read-only note (pin it later in the editor if needed); the notify line
- * states exactly what one email at publish means.
+ * states which emails go out by default.
  *
  * Backfill is an explicit MODE ("Log a past incident instead") that
  * reframes the whole dialog, not a toggle that silently rewires the form:
@@ -179,7 +179,7 @@ export function ReportIncidentDialog({
                 })
               : intl.formatMessage({
                   id: 'admin.status.reportIncidentDialog.publishesToYourStatus',
-                  defaultMessage: 'Publishes to your status page and emails subscribers once.',
+                  defaultMessage: 'Publishes to your status page and emails subscribers.',
                 })}
           </DialogDescription>
         </DialogHeader>
@@ -341,7 +341,7 @@ export function ReportIncidentDialog({
                 <span className="block text-xs text-muted-foreground">
                   <FormattedMessage
                     id="admin.status.reportIncidentDialog.oneEmailAtPublish"
-                    defaultMessage="Subscribers are emailed when it publishes. Updates and the resolve can email them too."
+                    defaultMessage="One email at publish and one when it is resolved. Other updates email only if you choose."
                   />
                 </span>
               </span>
