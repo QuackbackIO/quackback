@@ -54,11 +54,11 @@ export const MODERATION_DECISION_MESSAGES = defineEmailMessages({
   },
   commentReason: {
     id: 'email.moderation.commentReason',
-    defaultMessage: 'You received this email because you wrote this comment on {workspace}.',
+    defaultMessage: "You're receiving this because you wrote this comment on {workspace}.",
   },
   postReason: {
     id: 'email.moderation.postReason',
-    defaultMessage: 'You received this email because you wrote this post on {workspace}.',
+    defaultMessage: "You're receiving this because you wrote this post on {workspace}.",
   },
   viewComment: { id: 'email.moderation.viewComment', defaultMessage: 'View comment' },
   viewPost: { id: 'email.moderation.viewPost', defaultMessage: 'View post' },

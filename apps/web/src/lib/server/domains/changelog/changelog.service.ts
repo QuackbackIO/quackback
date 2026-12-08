@@ -30,6 +30,7 @@ import type { ChangelogId, PrincipalId, PostId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { rehostExternalImages } from '@/lib/server/content/rehost-images'
+import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { contentJsonForClient } from '@/lib/server/content/storage-read-urls'
 import { resignStoredAssetUrl } from '@/lib/server/storage/s3'
 import { changelogBodyHtml } from './changelog-email-body'
@@ -111,44 +112,54 @@ export async function createChangelog(
       : null
 
   // Create the changelog entry
-  const parsedContentJson = jsonHasContent ? sourceJson : markdownToTiptapJson(markdown)
-  const contentJson = await rehostExternalImages(parsedContentJson, {
-    contentType: 'changelog',
-    principalId: author.principalId,
-  })
-
-  // The language the entry is written in, read before the transaction: a
-  // settings read inside it would take a second pooled connection.
-  const locale = await getMainLanguage()
-
-  // The entry, its links and its labels are written together: a failed link
-  // write leaves no half-made entry behind.
-  const entry = await db.transaction(async (tx) => {
-    const [created] = await tx
-      .insert(changelogEntries)
-      .values({
-        title,
-        // Store the markdown projection of the canonical contentJson so every
-        // consumer of the `content` column (webhooks, notifications) sees images.
-        content: projectContentJsonToMarkdown(contentJson, markdown),
-        contentJson,
-        principalId: author.principalId,
-        locale,
-        publishedAt,
-        ...(displayDate != null && { displayDate }),
-        ...(input.featuredImageUrl != null && { featuredImageUrl: input.featuredImageUrl }),
-        ...(input.segmentIds != null && { segmentIds: input.segmentIds }),
-        ...(input.announceOnLauncher != null && { announceOnLauncher: input.announceOnLauncher }),
-      })
-      .returning()
-
-    if (input.linkedPostIds && input.linkedPostIds.length > 0) {
-      await linkPostsToChangelog(tx, created.id, input.linkedPostIds)
+  // Only the team writes changelog entries: any staged upload may be shown.
+  const promoted = await promoteInlineFiles(
+    jsonHasContent ? sourceJson : markdownToTiptapJson(markdown),
+    {
+      contentType: 'changelog',
+      sender: { principalId: author.principalId, canAttachAnyFile: true },
     }
-    if (input.categoryIds && input.categoryIds.length > 0) {
-      await setEntryCategories(created.id, input.categoryIds, tx)
-    }
-    return created
+  )
+  // The rest of the write runs inside: its failure deletes the copies made.
+  const entry = await promoted.run(async (parsedContentJson) => {
+    const contentJson = await rehostExternalImages(parsedContentJson, {
+      contentType: 'changelog',
+      principalId: author.principalId,
+    })
+
+    // The language the entry is written in, read before the transaction: a
+    // settings read inside it would take a second pooled connection.
+    const locale = await getMainLanguage()
+
+    // The entry, its links and its labels are written together: a failed link
+    // write leaves no half-made entry behind.
+    return db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(changelogEntries)
+        .values({
+          title,
+          // Store the markdown projection of the canonical contentJson so every
+          // consumer of the `content` column (webhooks, notifications) sees images.
+          content: projectContentJsonToMarkdown(contentJson, markdown),
+          contentJson,
+          principalId: author.principalId,
+          locale,
+          publishedAt,
+          ...(displayDate != null && { displayDate }),
+          ...(input.featuredImageUrl != null && { featuredImageUrl: input.featuredImageUrl }),
+          ...(input.segmentIds != null && { segmentIds: input.segmentIds }),
+          ...(input.announceOnLauncher != null && { announceOnLauncher: input.announceOnLauncher }),
+        })
+        .returning()
+
+      if (input.linkedPostIds && input.linkedPostIds.length > 0) {
+        await linkPostsToChangelog(tx, created.id, input.linkedPostIds)
+      }
+      if (input.categoryIds && input.categoryIds.length > 0) {
+        await setEntryCategories(created.id, input.categoryIds, tx)
+      }
+      return created
+    })
   })
 
   // Dispatch event or schedule delayed job based on publish state. `notify`
@@ -225,83 +236,94 @@ export async function updateChangelog(
   }
 
   if (input.title !== undefined) updateData.title = input.title.trim()
-  if (bodySent) {
-    const parsed = jsonHasContent ? input.contentJson! : markdownToTiptapJson(markdown)
-    const contentJson = await rehostExternalImages(parsed, {
+  // Only the team writes changelog entries: any staged upload may be shown.
+  const promoted = await promoteInlineFiles(
+    bodySent ? (jsonHasContent ? input.contentJson! : markdownToTiptapJson(markdown)) : null,
+    {
       contentType: 'changelog',
-      principalId: existing.principalId ?? undefined,
-    })
-    updateData.contentJson = contentJson
-    updateData.content = projectContentJsonToMarkdown(
-      contentJson,
-      (input.content ?? existing.content).trim()
-    )
-  }
+      sender: { principalId: publisher?.principalId ?? null, canAttachAnyFile: true },
+      previous: existing.contentJson,
+    }
+  )
+  // The rest of the write runs inside: its failure deletes the copies made.
+  await promoted.run(async (parsed) => {
+    if (bodySent) {
+      const contentJson = await rehostExternalImages(parsed!, {
+        contentType: 'changelog',
+        principalId: existing.principalId ?? undefined,
+      })
+      updateData.contentJson = contentJson
+      updateData.content = projectContentJsonToMarkdown(
+        contentJson,
+        (input.content ?? existing.content).trim()
+      )
+    }
 
-  // A `published` state without an explicit date on an entry that is already
-  // live keeps the entry's date; only a draft or scheduled entry is stamped now.
-  const nextPublishedAt =
-    input.publishState === undefined
-      ? existing.publishedAt
-      : input.publishState.type === 'published' &&
-          !input.publishState.publishAt &&
-          existing.publishedAt &&
-          existing.publishedAt <= new Date()
+    // A `published` state without an explicit date on an entry that is already
+    // live keeps the entry's date; only a draft or scheduled entry is stamped now.
+    const nextPublishedAt =
+      input.publishState === undefined
         ? existing.publishedAt
-        : getPublishedAtFromState(input.publishState)
+        : input.publishState.type === 'published' &&
+            !input.publishState.publishAt &&
+            existing.publishedAt &&
+            existing.publishedAt <= new Date()
+          ? existing.publishedAt
+          : getPublishedAtFromState(input.publishState)
 
-  if (input.displayDate !== undefined) {
-    const publishedAtRef = nextPublishedAt
-    // Clearing the override (null) is always allowed, so a stale display date
-    // on a draft or scheduled entry can be removed.
-    if (input.displayDate !== null) validateDisplayDate(publishedAtRef, input.displayDate)
-    updateData.displayDate = normalizeDisplayDate(input.displayDate, publishedAtRef)
-  }
+    if (input.displayDate !== undefined) {
+      const publishedAtRef = nextPublishedAt
+      // Clearing the override (null) is always allowed, so a stale display date
+      // on a draft or scheduled entry can be removed.
+      if (input.displayDate !== null) validateDisplayDate(publishedAtRef, input.displayDate)
+      updateData.displayDate = normalizeDisplayDate(input.displayDate, publishedAtRef)
+    }
 
-  // Versions in other languages made from the old text now need an update.
-  if (updateData.title !== undefined || updateData.content !== undefined) {
-    updateData.textRevision = nextTextRevision(changelogEntries, {
-      title: updateData.title as string | undefined,
-      content: updateData.content as string | undefined,
-    })
-  }
+    // Versions in other languages made from the old text now need an update.
+    if (updateData.title !== undefined || updateData.content !== undefined) {
+      updateData.textRevision = nextTextRevision(changelogEntries, {
+        title: updateData.title as string | undefined,
+        content: updateData.content as string | undefined,
+      })
+    }
 
-  // Handle publish state change
-  if (input.publishState !== undefined) {
-    updateData.publishedAt = nextPublishedAt
-  }
+    // Handle publish state change
+    if (input.publishState !== undefined) {
+      updateData.publishedAt = nextPublishedAt
+    }
 
-  // featuredImageUrl: undefined leaves it, null clears it, a string replaces it.
-  if (input.featuredImageUrl !== undefined) {
-    updateData.featuredImageUrl = input.featuredImageUrl
-  }
+    // featuredImageUrl: undefined leaves it, null clears it, a string replaces it.
+    if (input.featuredImageUrl !== undefined) {
+      updateData.featuredImageUrl = input.featuredImageUrl
+    }
 
-  // segmentIds: undefined leaves the targeting untouched; a provided list
-  // (including []) replaces it wholesale.
-  if (input.segmentIds !== undefined) {
-    updateData.segmentIds = input.segmentIds
-  }
+    // segmentIds: undefined leaves the targeting untouched; a provided list
+    // (including []) replaces it wholesale.
+    if (input.segmentIds !== undefined) {
+      updateData.segmentIds = input.segmentIds
+    }
 
-  // announceOnLauncher: undefined leaves the choice untouched.
-  if (input.announceOnLauncher !== undefined) {
-    updateData.announceOnLauncher = input.announceOnLauncher
-  }
+    // announceOnLauncher: undefined leaves the choice untouched.
+    if (input.announceOnLauncher !== undefined) {
+      updateData.announceOnLauncher = input.announceOnLauncher
+    }
 
-  // The entry, its links and its labels change together: replacing the links
-  // never leaves an entry with its old links deleted and the new ones unsaved.
-  await db.transaction(async (tx) => {
-    await tx.update(changelogEntries).set(updateData).where(eq(changelogEntries.id, id))
+    // The entry, its links and its labels change together: replacing the links
+    // never leaves an entry with its old links deleted and the new ones unsaved.
+    await db.transaction(async (tx) => {
+      await tx.update(changelogEntries).set(updateData).where(eq(changelogEntries.id, id))
 
-    // Linked posts and labels are replaced in full when provided.
-    if (input.linkedPostIds !== undefined) {
-      await tx.delete(changelogEntryPosts).where(eq(changelogEntryPosts.changelogEntryId, id))
-      if (input.linkedPostIds.length > 0) {
-        await linkPostsToChangelog(tx, id, input.linkedPostIds)
+      // Linked posts and labels are replaced in full when provided.
+      if (input.linkedPostIds !== undefined) {
+        await tx.delete(changelogEntryPosts).where(eq(changelogEntryPosts.changelogEntryId, id))
+        if (input.linkedPostIds.length > 0) {
+          await linkPostsToChangelog(tx, id, input.linkedPostIds)
+        }
       }
-    }
-    if (input.categoryIds !== undefined) {
-      await setEntryCategories(id, input.categoryIds, tx)
-    }
+      if (input.categoryIds !== undefined) {
+        await setEntryCategories(id, input.categoryIds, tx)
+      }
+    })
   })
 
   // Handle event dispatch / scheduling when publish state changes

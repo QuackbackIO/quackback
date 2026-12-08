@@ -35,7 +35,9 @@ export const Route = createFileRoute(
       PUT: async ({ request, params }) => {
         if (!(await isFeatureEnabled('helpCenter'))) return notFoundResponse('Knowledge base')
         try {
-          await withApiKeyAuth(request, { permission: PERMISSIONS.HELP_CENTER_MANAGE })
+          const auth = await withApiKeyAuth(request, {
+            permission: PERMISSIONS.HELP_CENTER_MANAGE,
+          })
           const articleId = parseTypeId<KbArticleId>(params.articleId, 'article', 'article ID')
           const locale = parseTranslationLocale(params.locale)
           const parsed = putBody.safeParse(await readJsonBody(request))
@@ -44,7 +46,9 @@ export const Route = createFileRoute(
               errors: parsed.error.flatten().fieldErrors,
             })
           }
-          return successResponse(await writeArticleTranslation(articleId, locale, parsed.data))
+          return successResponse(
+            await writeArticleTranslation(articleId, locale, parsed.data, auth.principalId)
+          )
         } catch (error) {
           return handleDomainError(error)
         }

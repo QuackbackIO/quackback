@@ -17,7 +17,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
-import { ForbiddenErrorSchema } from './errors'
+import { ForbiddenErrorSchema, errorResponses } from './errors'
 
 const RoadmapBaseFilterSchema = z.object({
   statusIds: z.array(TypeIdSchema).optional(),
@@ -34,6 +34,8 @@ const RoadmapColumnSchema = z.object({
   icon: z.string().nullable(),
   color: z.string(),
   position: z.number(),
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
 })
 
 // Roadmap schema
@@ -169,6 +171,7 @@ registerPath('/roadmaps', {
       },
     },
     responses: {
+      ...errorResponses(409),
       201: {
         description: 'Roadmap created',
         content: {

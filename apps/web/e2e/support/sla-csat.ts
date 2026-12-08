@@ -287,6 +287,18 @@ export async function restAs(
     const made = await fnOk<{ plainTextKey: string }>(admin, 'createApiKeyFn', {
       name: `support e2e workspace key ${Date.now()}`,
       roleId: fromUuid('role', role.id),
+      // Every scope: the suite uses this key as a full-access one.
+      scopes: [
+        'read:feedback',
+        'write:feedback',
+        'write:changelog',
+        'read:article',
+        'write:article',
+        'read:chat',
+        'write:chat',
+        'read:settings',
+        'write:settings',
+      ],
     })
     await admin.dispose()
     key = made.plainTextKey
