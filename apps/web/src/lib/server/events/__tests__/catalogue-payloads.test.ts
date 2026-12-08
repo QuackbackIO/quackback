@@ -60,6 +60,19 @@ describe('catalogue payloads (WO-5)', () => {
       expect(parsed, type).toMatchObject({ comment: { attachments } })
       expect(() => def.payload.parse({ comment: { id: 'c', content: 'hi' }, post })).not.toThrow()
     }
+    // Both update events say what changed and carry the files.
+    expect(
+      getEventDefinition('comment.updated')!.payload.parse({
+        comment: { id: 'c', content: 'hi', attachments },
+        post,
+        changedFields: ['attachments'],
+      })
+    ).toMatchObject({ changedFields: ['attachments'] })
+    const updated = getEventDefinition('post.updated')!
+    expect(
+      updated.payload.parse({ post: { ...post, attachments }, changedFields: ['attachments'] })
+    ).toMatchObject({ post: { attachments }, changedFields: ['attachments'] })
+    expect(() => updated.payload.parse({ post, changedFields: ['title'] })).not.toThrow()
     const created = getEventDefinition('post.created')!
     const data = { ...post, content: 'c', voteCount: 1 }
     expect(created.payload.parse({ post: { ...data, attachments } })).toMatchObject({

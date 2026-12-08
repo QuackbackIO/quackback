@@ -127,6 +127,19 @@ export function ownerAttachmentsForApi(
   }))
 }
 
+/**
+ * The files a post or a comment names in an update event: none while it is
+ * held for review, as its created event waits for approval too.
+ */
+export function publishedAttachments(
+  owner: AttachmentOwner,
+  row: { attachments: readonly StoredAttachment[] | null; moderationState: string }
+): { attachments?: ApiAttachment[] } {
+  return row.moderationState === 'published'
+    ? { attachments: ownerAttachmentsForApi(owner, row.attachments) }
+    : {}
+}
+
 function notFound(): NotFoundError {
   return new NotFoundError('FILE_NOT_FOUND', 'File not found')
 }

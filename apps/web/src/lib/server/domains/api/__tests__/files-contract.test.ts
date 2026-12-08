@@ -41,6 +41,13 @@ describe('files OpenAPI contract', () => {
     expect(paths['/files'].post.responses).toHaveProperty('403')
   })
 
+  it('names every permission the upload takes', async () => {
+    const { FILE_UPLOAD_PERMISSIONS } = await import('@/lib/shared/files/upload-permissions')
+    for (const permission of FILE_UPLOAD_PERMISSIONS) {
+      expect(paths['/files'].post.description).toContain(permission)
+    }
+  })
+
   it('has one Attachment component, with the fields a read returns and no expiry', () => {
     const attachment = components.schemas.Attachment
     expect(Object.keys(attachment.properties).sort()).toEqual([

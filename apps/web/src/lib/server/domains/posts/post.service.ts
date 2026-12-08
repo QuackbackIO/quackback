@@ -70,10 +70,12 @@ import { assertBoardOpen } from '@/lib/server/domains/plan-limits/plan-limits.bo
 import { takeOverHeldStatusNotice } from './post.status-hold'
 import {
   attachFilesToPost,
+  namesImageFile,
   prepareAttachments,
   type PreparedAttachments,
 } from '@/lib/server/domains/files/files.attach'
 import type { AttachmentSender } from '@/lib/server/domains/files/files.service'
+import { publishedAttachments } from '@/lib/server/domains/files/files.links'
 
 const log = logger.child({ component: 'posts' })
 
@@ -286,6 +288,11 @@ export async function createPost(
       )
     : null
 
+  // An attached image is held as an inline one is. Read here: the decision is
+  // made under the board lock below.
+  const attachesImage =
+    !!portalConfig.moderationDefault?.holdImages && (await namesImageFile(input.attachments))
+
   const post = await db
     .transaction(async (tx) => {
       // Re-fetch the board (with its access matrix) under a row lock to close the
@@ -320,7 +327,12 @@ export async function createPost(
       const actor = lockedActor
       holdReason = isTeamActor(actor)
         ? null
-        : contentHoldReason(portalConfig.moderationDefault, contentJson, `${title}\n${content}`)
+        : contentHoldReason(
+            portalConfig.moderationDefault,
+            contentJson,
+            `${title}\n${content}`,
+            attachesImage
+          )
       if (holdReason) moderationState = 'pending'
 
       const [newPost] = await tx
@@ -818,6 +830,7 @@ export async function updatePost(
         title: updatedPost.title,
         boardId: board.id,
         boardSlug: board.slug,
+        ...publishedAttachments({ postId: updatedPost.id }, updatedPost),
       },
       changedFields
     )

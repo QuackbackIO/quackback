@@ -112,7 +112,10 @@ export const P = {
     comment: z.object({ id, authorName: z.string(), excerpt: z.string() }).optional(),
     followersToldSeparately: z.boolean().optional(),
   }),
-  'post.updated': z.looseObject({ post: postRef, changedFields: z.array(z.string()) }),
+  'post.updated': z.looseObject({
+    post: postRef.extend({ attachments: ownerAttachments }),
+    changedFields: z.array(z.string()),
+  }),
   'post.deleted': z.looseObject({ post: postRef, deletedBy: nullableStr }),
   'post.restored': z.looseObject({ post: postRef }),
   'post.merged': z.looseObject({ duplicatePost: postRef, canonicalPost: postRef }),
@@ -152,7 +155,11 @@ export const P = {
     notifySubscribers: z.boolean().optional(),
     postedWithStatusChange: z.boolean().optional(),
   }),
-  'comment.updated': z.looseObject({ comment: commentData, post: postRef }),
+  'comment.updated': z.looseObject({
+    comment: commentData,
+    post: postRef,
+    changedFields: z.array(z.string()).optional(),
+  }),
   'comment.deleted': z.looseObject({
     comment: z.looseObject({ id, isPrivate: z.boolean().optional() }),
     post: postRef,

@@ -572,6 +572,7 @@ test.describe('post events', () => {
               title: `Renamed ${marker}`,
               boardId: board.id,
               boardSlug: board.slug,
+              attachments: [],
             })
             // Only the assignment sends post.owner_assigned; the unassignment does not.
             await new Promise((r) => setTimeout(r, 1_500))
@@ -1171,6 +1172,7 @@ test.describe('more feedback events', () => {
               expect(data(d)).toEqual({
                 comment: { id, content, isPrivate: false, attachments: [] },
                 post: postRef,
+                changedFields: ['content'],
               })
             }
           },

@@ -264,7 +264,12 @@ export interface EventCommentMentionedData extends EventPostMentionedData {
 }
 
 export interface PostUpdatedPayload {
-  post: EventPostRef
+  /**
+   * The post, with the files it carries after the update. No files are named
+   * while the post is held for review, or on events from before posts carried
+   * files.
+   */
+  post: EventPostRef & { attachments?: EventAttachment[] }
   /** Any of 'title', 'content', 'tags', 'owner', 'attachments'. */
   changedFields: string[]
 }
@@ -352,8 +357,14 @@ export interface PostUnmergedPayload {
 }
 
 export interface CommentUpdatedPayload {
+  /**
+   * The comment, with the files it carries after the update. No files are
+   * named while the comment is held for review.
+   */
   comment: EventCommentData
   post: EventPostRef
+  /** Any of 'content', 'attachments'. Absent on events from before it was sent. */
+  changedFields?: string[]
 }
 
 export interface CommentDeletedPayload {

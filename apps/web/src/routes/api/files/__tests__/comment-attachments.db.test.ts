@@ -62,8 +62,16 @@ vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal)
   const actual =
     await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()
   const { DEFAULT_PORTAL_CONFIG } = await import('@/lib/server/domains/settings/settings.types')
-  return { ...actual, getPortalConfig: async () => DEFAULT_PORTAL_CONFIG }
+  return {
+    ...actual,
+    getPortalConfig: async () => ({
+      ...DEFAULT_PORTAL_CONFIG,
+      moderationDefault: { ...DEFAULT_PORTAL_CONFIG.moderationDefault, ...portal.moderation },
+    }),
+  }
 })
+/** What the workspace holds for review; each test starts with nothing held. */
+const portal = vi.hoisted(() => ({ moderation: {} as Record<string, unknown> }))
 /** Every event dispatched, as its catalogue schema leaves it for the outbox. */
 const events = vi.hoisted(() => ({ sent: [] as Array<{ type: string; data: unknown }> }))
 vi.mock('@/lib/server/events/process', () => ({
@@ -183,12 +191,21 @@ const json = (token: string) => ({
   Authorization: `Bearer ${token}`,
 })
 
-async function uploadFile(name: string, body: string, token = adminToken) {
+/** A real one-pixel PNG: the upload reads what a file is from its bytes. */
+const PNG = Uint8Array.from(
+  atob(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+  ),
+  (c) => c.charCodeAt(0)
+)
+const uploadImage = (name: string) => uploadFile(name, PNG)
+
+async function uploadFile(name: string, body: string | Uint8Array, token = adminToken) {
   const res = await handlers(FilesRoute).POST!({
     request: new Request(`${ORIGIN}/api/v1/files?name=${encodeURIComponent(name)}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
-      body: new TextEncoder().encode(body),
+      body: (typeof body === 'string' ? new TextEncoder().encode(body) : body) as BodyInit,
     }),
     params: {},
   })
@@ -215,6 +232,8 @@ async function answer(res: Response): Promise<Answer> {
   const body = (await res.json()) as { data: ApiComment; error?: Answer['error'] }
   return { status: res.status, data: body.data, error: body.error }
 }
+
+const answerOf = (res: Response) => answer(res)
 
 async function createCommentVia(body: Record<string, unknown>, token = adminToken) {
   return answer(
@@ -292,6 +311,8 @@ const eventsOf = (type: string) => events.sent.filter((e) => e.type === type).ma
 beforeEach(async () => {
   await fixture.begin()
   bucket.clear()
+  copies.length = 0
+  portal.moderation = {}
   events.sent.length = 0
   reader.actor = null
   reader.portal = { granted: true }
@@ -328,9 +349,276 @@ afterEach(async () => {
 })
 afterAll(() => fixture.close())
 
-describe.skipIf(!fixture.available)('files on comments through the API', () => {
-  it('runs against a database that has the attachment columns', () => {
+// Outside the skip below: in CI a database that is missing, or lacks the
+// columns, fails here instead of quietly skipping every test in this file.
+it.skipIf(!process.env.CI && !fixture.available)(
+  'runs against a database that has the attachment columns',
+  () => {
     expect(fixture.available).toBe(true)
+  }
+)
+
+const TEAM_ONLY = { ...DEFAULT_BOARD_ACCESS, view: 'team' as const }
+const asUser = (principalId: PrincipalId): Actor => ({
+  principalId,
+  role: 'user',
+  principalType: 'user',
+  segmentIds: new Set(),
+  permissions: new Set(),
+})
+const stateOf = async (commentId: string) =>
+  (
+    await testDb
+      .select({ state: postComments.moderationState })
+      .from(postComments)
+      .where(eq(postComments.id, commentId as PostCommentId))
+  )[0]?.state
+
+describe.skipIf(!fixture.available)('files on comments through the API', () => {
+  it('holds a customer comment that attaches an image when images are held, as an inline image is', async () => {
+    const customer = await seedUser('user')
+    const image = await uploadImage('shot.png')
+    const text = await uploadFile('log.txt', 'text')
+    const by = { authorPrincipalId: customer.principalId }
+
+    // Nothing held: an image publishes.
+    const free = await createCommentVia({
+      content: 'One.',
+      ...by,
+      attachments: [{ fileId: image }],
+    })
+    expect(free.status).toBe(201)
+    expect(await stateOf(free.data.id)).toBe('published')
+
+    portal.moderation = { holdImages: true }
+    const image2 = await uploadImage('shot2.png')
+    const held = await createCommentVia({
+      content: 'Two.',
+      ...by,
+      attachments: [{ fileId: text }, { fileId: image2 }],
+    })
+    expect(held.status).toBe(201)
+    expect(await stateOf(held.data.id)).toBe('pending')
+    expect(eventsOf('comment.created')).toHaveLength(1)
+
+    // A file that is no image is not held, and a teammate's image is not either.
+    const text2 = await uploadFile('log2.txt', 'text')
+    const plain = await createCommentVia({
+      content: 'Three.',
+      ...by,
+      attachments: [{ fileId: text2 }],
+    })
+    expect(await stateOf(plain.data.id)).toBe('published')
+    const image3 = await uploadImage('shot3.png')
+    const team = await createCommentVia({ content: 'Four.', attachments: [{ fileId: image3 }] })
+    expect(await stateOf(team.data.id)).toBe('published')
+  })
+
+  it('holds a published customer comment again when its author edits an image onto it', async () => {
+    const customer = await seedUser('user')
+    const created = await createCommentVia({
+      content: 'Plain.',
+      authorPrincipalId: customer.principalId,
+    })
+    const commentId = created.data.id as PostCommentId
+    expect(await stateOf(commentId)).toBe('published')
+    portal.moderation = { holdImages: true }
+    events.sent.length = 0
+
+    const { userEditComment } = await import('@/lib/server/domains/comments/comment.permissions')
+    const image = await uploadImage('shot.png')
+    const sender = { principalId: adminPrincipalId, canAttachAnyFile: true }
+    const editor = { principalId: customer.principalId, role: 'user' as const }
+    await userEditComment(commentId, 'Plain.', editor, {
+      attachments: [{ fileId: image }],
+      attachmentSender: sender,
+    })
+    expect(await stateOf(commentId)).toBe('pending')
+    // Held: the event says the files changed, and names none of them.
+    await vi.waitFor(() => expect(eventsOf('comment.updated')).toHaveLength(1))
+    const [event] = eventsOf('comment.updated') as Array<{
+      comment: Record<string, unknown>
+      changedFields: string[]
+    }>
+    expect(event!.changedFields).toEqual(['attachments'])
+    expect(event!.comment).not.toHaveProperty('attachments')
+    expect(JSON.stringify(event)).not.toContain(image)
+
+    // The image it already carries holds it on a later edit too, as an inline one would.
+    await testDb
+      .update(postComments)
+      .set({ moderationState: 'published' })
+      .where(eq(postComments.id, commentId))
+    await userEditComment(commentId, 'Still plain.', editor)
+    expect(await stateOf(commentId)).toBe('pending')
+  })
+
+  it('holds a customer post that attaches an image when images are held', async () => {
+    const customer = await seedUser('user')
+    portal.moderation = { holdImages: true }
+    const { createPost } = await import('@/lib/server/domains/posts/post.service')
+    const { posts } = await import('@/lib/server/db')
+    const make = async (name: string) => {
+      const fileId = name.endsWith('.png') ? await uploadImage(name) : await uploadFile(name, 'x')
+      const post = await createPost(
+        { boardId: board, title: `With ${name}`, content: '', attachments: [{ fileId }] } as never,
+        {
+          principalId: customer.principalId,
+          userId: customer.userId,
+          name: 'Cass',
+          email: 'cass@acme.test',
+          actor: asUser(customer.principalId),
+        } as never,
+        { attachmentSender: { principalId: adminPrincipalId, canAttachAnyFile: true } }
+      )
+      const [row] = await testDb
+        .select({ state: posts.moderationState })
+        .from(posts)
+        .where(eq(posts.id, post.id))
+      return row!.state
+    }
+    expect(await make('shot.png')).toBe('pending')
+    expect(await make('log.txt')).toBe('published')
+  })
+
+  it('checks the status a comment names before it copies any file', async () => {
+    const fileId = await uploadFile('a.txt', 'a')
+    const { createComment } = await import('@/lib/server/domains/comments/comment.service')
+    const teamActor: Actor = {
+      principalId: adminPrincipalId,
+      role: 'admin',
+      principalType: 'user',
+      segmentIds: new Set(),
+      permissions: new Set(['post.set_status', 'comment.create'] as never),
+    }
+    copies.length = 0
+    await expect(
+      createComment(
+        {
+          postId,
+          content: 'Done.',
+          statusId: createId('post_status') as PostStatusId,
+          attachments: [{ fileId }],
+        } as never,
+        {
+          principalId: adminPrincipalId,
+          role: 'admin',
+          name: 'Mate',
+          email: 'm@acme.test',
+        } as never,
+        teamActor,
+        { attachmentSender: { principalId: adminPrincipalId, canAttachAnyFile: true } }
+      )
+    ).rejects.toMatchObject({ code: 'STATUS_NOT_FOUND' })
+    expect(copies).toEqual([])
+  })
+
+  it('serves a comment file by stable link only to a reader who may see the comment', async () => {
+    const customer = await seedUser('user')
+    const stranger = await seedUser('user')
+
+    // A team-only board: nobody but the team.
+    const teamBoard = createId('board') as BoardId
+    await testDb
+      .insert(boards)
+      .values({ id: teamBoard, name: 'Internal', slug: String(teamBoard), access: TEAM_ONLY })
+    const teamPost = await handlers(PostsRoute).POST!({
+      request: new Request(`${ORIGIN}/api/v1/posts`, {
+        method: 'POST',
+        headers: json(adminToken),
+        body: JSON.stringify({ boardId: teamBoard, title: 'Internal' }),
+      }),
+      params: {},
+    })
+    const teamPostId = ((await teamPost.json()) as { data: { id: PostId } }).data.id
+    const onTeamBoard = answerOf(
+      await handlers(PostCommentsRoute).POST!({
+        request: new Request(`${ORIGIN}/api/v1/posts/${teamPostId}/comments`, {
+          method: 'POST',
+          headers: json(adminToken),
+          body: JSON.stringify({
+            content: 'Internal.',
+            attachments: [{ fileId: await uploadFile('i.txt', 'i') }],
+          }),
+        }),
+        params: { postId: teamPostId },
+      })
+    )
+    const teamUrl = (await onTeamBoard).data.attachments[0]!.url
+    expect((await openStable(teamUrl)).status).toBe(404)
+    reader.actor = asUser(stranger.principalId)
+    expect((await openStable(teamUrl)).status).toBe(404)
+    reader.actor = null
+    expect((await openStable(teamUrl, adminToken)).status).toBe(302)
+
+    // A private comment on a public board: the team only.
+    const note = await createCommentVia({
+      content: 'Note.',
+      isPrivate: true,
+      attachments: [{ fileId: await uploadFile('n.txt', 'n') }],
+    })
+    const noteUrl = note.data.attachments[0]!.url
+    expect((await openStable(noteUrl)).status).toBe(404)
+    reader.actor = asUser(stranger.principalId)
+    expect((await openStable(noteUrl)).status).toBe(404)
+    reader.actor = null
+    expect((await openStable(noteUrl, adminToken)).status).toBe(302)
+
+    // A comment held for review: its author and the team.
+    const mine = await createCommentVia({
+      content: 'Mine.',
+      authorPrincipalId: customer.principalId,
+      attachments: [{ fileId: await uploadFile('m.txt', 'm') }],
+    })
+    await testDb
+      .update(postComments)
+      .set({ moderationState: 'pending' })
+      .where(eq(postComments.id, mine.data.id as PostCommentId))
+    const mineUrl = mine.data.attachments[0]!.url
+    reader.actor = asUser(customer.principalId)
+    expect((await openStable(mineUrl)).status).toBe(302)
+    reader.actor = asUser(stranger.principalId)
+    expect((await openStable(mineUrl)).status).toBe(404)
+  })
+
+  it('sends post.updated and comment.updated in one shape: the files and what changed', async () => {
+    const a = await uploadFile('a.txt', 'a')
+    const created = await createCommentVia({ content: 'One.', attachments: [{ fileId: a }] })
+    const commentId = created.data.id
+    const file = { fileId: a, url: `/api/files/comment/${commentId}/${a}` }
+    events.sent.length = 0
+
+    await patchComment(commentId, { content: 'Two.' })
+    await patchComment(commentId, { content: 'Two.', attachments: [{ fileId: a }] })
+    await patchComment(commentId, { content: 'Three.', attachments: [] })
+    await vi.waitFor(() =>
+      expect(eventsOf('comment.updated')).toMatchObject([
+        { comment: { attachments: [file] }, changedFields: ['content'] },
+        { comment: { attachments: [file] }, changedFields: ['attachments'] },
+        { comment: { attachments: [] }, changedFields: ['content', 'attachments'] },
+      ])
+    )
+
+    const b = await uploadFile('b.txt', 'b')
+    const { Route: PostRoute } = await import('../../v1/posts/$postId')
+    const patchPost = (body: Record<string, unknown>) =>
+      handlers(PostRoute).PATCH!({
+        request: new Request(`${ORIGIN}/api/v1/posts/${postId}`, {
+          method: 'PATCH',
+          headers: json(adminToken),
+          body: JSON.stringify(body),
+        }),
+        params: { postId },
+      })
+    expect((await patchPost({ attachments: [{ fileId: b }] })).status).toBe(200)
+    expect((await patchPost({ title: 'Renamed' })).status).toBe(200)
+    const postFile = { fileId: b, url: `/api/files/post/${postId}/${b}` }
+    await vi.waitFor(() =>
+      expect(eventsOf('post.updated')).toMatchObject([
+        { post: { attachments: [postFile] }, changedFields: ['attachments'] },
+        { post: { title: 'Renamed', attachments: [postFile] }, changedFields: ['title'] },
+      ])
+    )
   })
 
   it('attaches on create and returns the files on every read of the comment', async () => {

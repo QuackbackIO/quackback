@@ -82,6 +82,7 @@ import {
   StorageObjectMissingError,
 } from '@/lib/server/storage/s3'
 import {
+  familyFor,
   isPipelineStorageKey,
   MAX_OWNER_ATTACHMENTS,
   OWNED_FILES_PREFIX,
@@ -224,6 +225,34 @@ async function copyToOwnedPrefix(row: FileRecord, made: string[]): Promise<Map<s
     })
   )
   return moved
+}
+
+/**
+ * Whether any of the files a submission names is an image, for the workspace's
+ * hold on images. One read and no copy, so it can run before the decision to
+ * hold; a file that does not exist or may not be attached counts for nothing
+ * here and is refused by `prepareAttachments`.
+ */
+export async function namesImageFile(
+  requested: ReadonlyArray<{ fileId: string }> | null | undefined
+): Promise<boolean> {
+  const ids = (requested ?? [])
+    .map((entry) => entry?.fileId)
+    .filter((id): id is FileId => typeof id === 'string' && isValidTypeId(id, 'file'))
+  if (ids.length === 0) return false
+  const [image] = await db
+    .select({ id: files.id })
+    .from(files)
+    .where(and(inArray(files.id, ids), eq(files.family, 'image')))
+    .limit(1)
+  return !!image
+}
+
+/** Whether a stored attachment list carries an image. */
+export function carriesImageFile(
+  stored: readonly ConversationAttachment[] | null | undefined
+): boolean {
+  return (stored ?? []).some((a) => (a.family ?? familyFor(a.name, a.contentType)) === 'image')
 }
 
 /**

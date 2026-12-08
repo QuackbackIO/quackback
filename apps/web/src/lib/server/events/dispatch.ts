@@ -305,7 +305,7 @@ export async function dispatchPostOwnerAssigned(
 
 export async function dispatchPostUpdated(
   actor: EventActor,
-  post: EventPostRef,
+  post: EventPostRef & { attachments?: EventAttachment[] },
   changedFields: string[]
 ): Promise<void> {
   await dispatchEvent({
@@ -363,12 +363,13 @@ export type CommentUpdatedInput = CommentCreatedInput
 export async function dispatchCommentUpdated(
   actor: EventActor,
   comment: CommentUpdatedInput,
-  post: CommentPostInput
+  post: CommentPostInput,
+  changedFields: string[]
 ): Promise<void> {
   await dispatchEvent({
     ...eventEnvelope(actor),
     type: 'comment.updated',
-    data: { comment, post },
+    data: { comment, post, changedFields },
   })
 }
 

@@ -414,6 +414,19 @@ export function attachedFiles(
   return ownerAttachmentsForApi(owner, stored).map(({ fileId, url }) => ({ fileId, url }))
 }
 
+/**
+ * The files a post or comment carries, as a read names them: what each is and
+ * its stable link. Not its name, which is its uploader's text.
+ */
+export function readableFiles(
+  owner: AttachmentOwner,
+  stored: readonly ConversationAttachment[] | null | undefined
+): Array<{ fileId: string; url: string; contentType: string; size: number; family: string }> {
+  return ownerAttachmentsForApi(owner, stored).map(
+    ({ fileId, url, contentType, size, family }) => ({ fileId, url, contentType, size, family })
+  )
+}
+
 // ============================================================================
 // Policy actors
 // ============================================================================

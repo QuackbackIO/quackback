@@ -22,7 +22,6 @@ import { NotFoundError, ValidationError, ForbiddenError } from '@/lib/shared/err
 import { isTeamMember, Role } from '@/lib/shared/roles'
 import { subscribeToPost } from '@/lib/server/domains/subscriptions/subscription.service'
 import {
-  dispatchCommentUpdated,
   dispatchCommentDeleted,
   dispatchPostStatusChanged,
   buildEventActor,
@@ -36,7 +35,7 @@ import {
 } from '@/lib/server/domains/posts/post.status-hold'
 import { prepareCommentContent } from './comment-content'
 import { contentHoldReason } from '@/lib/server/content/content-holds'
-import type { CreateCommentInput, CreateCommentResult, UpdateCommentInput } from './comment.types'
+import type { CreateCommentInput, CreateCommentResult } from './comment.types'
 import { canCreateComment, canViewPost } from '@/lib/server/policy/posts'
 import type { Actor } from '@/lib/server/policy/types'
 import { can } from '@/lib/server/policy/authorize'
@@ -48,7 +47,11 @@ import { logger } from '@/lib/server/logger'
 import { adjustCanonicalCommentCount } from '@/lib/server/domains/posts/post.merge-ids'
 import { isTestCustomer, notTestPrincipal } from '@/lib/server/test-data'
 import { assertBoardOpen } from '@/lib/server/domains/plan-limits/plan-limits.board-guard'
-import { attachFilesToComment, prepareAttachments } from '@/lib/server/domains/files/files.attach'
+import {
+  attachFilesToComment,
+  namesImageFile,
+  prepareAttachments,
+} from '@/lib/server/domains/files/files.attach'
 import type { AttachmentSender } from '@/lib/server/domains/files/files.service'
 
 const log = logger.child({ component: 'comments' })
@@ -205,7 +208,13 @@ export async function createComment(
   })
   const holdReason = authorIsTeamMember
     ? null
-    : contentHoldReason(portalConfig.moderationDefault, contentJson, storedContent)
+    : contentHoldReason(
+        portalConfig.moderationDefault,
+        contentJson,
+        storedContent,
+        // An attached image is held as an inline one is.
+        !!portalConfig.moderationDefault?.holdImages && (await namesImageFile(input.attachments))
+      )
   const initialModerationState: ModerationState =
     decision.requiresApproval || holdReason ? 'pending' : 'published'
 
@@ -234,6 +243,22 @@ export async function createComment(
     asStatusComment && !options?.skipDispatch && initialModerationState === 'published'
   const taken: { held: HeldStatusNotice | null } = { held: null }
 
+  // The status the comment moves the post to, and the one it leaves. Read
+  // before any file is copied: an unknown status refuses the comment.
+  const statusMove = shouldChangeStatus
+    ? await Promise.all([
+        db.query.postStatuses.findFirst({
+          where: eq(postStatuses.id, input.statusId as PostStatusId),
+        }),
+        post.statusId
+          ? db.query.postStatuses.findFirst({ where: eq(postStatuses.id, post.statusId) })
+          : null,
+      ])
+    : null
+  if (statusMove && !statusMove[0]) {
+    throw new NotFoundError('STATUS_NOT_FOUND', `Status with ID ${input.statusId} not found`)
+  }
+
   // Files are checked and copied last of all, once nothing else can refuse the
   // comment, and before the transaction: a copy is a storage call.
   const preparedAttachments = input.attachments?.length
@@ -252,21 +277,9 @@ export async function createComment(
       : inserted
 
   try {
-    if (shouldChangeStatus) {
-      // Fetch new status and current post status in parallel
-      const [newStatus, prevStatus] = await Promise.all([
-        db.query.postStatuses.findFirst({
-          where: eq(postStatuses.id, input.statusId as PostStatusId),
-        }),
-        post.statusId
-          ? db.query.postStatuses.findFirst({ where: eq(postStatuses.id, post.statusId) })
-          : null,
-      ])
-
-      if (!newStatus) {
-        throw new NotFoundError('STATUS_NOT_FOUND', `Status with ID ${input.statusId} not found`)
-      }
-
+    const newStatus = statusMove?.[0]
+    const prevStatus = statusMove?.[1]
+    if (newStatus) {
       previousStatusName = prevStatus?.name ?? 'Open'
       newStatusName = newStatus.name
 
@@ -507,93 +520,6 @@ export async function createComment(
   }
 
   return { comment, post: { id: post.id, title: post.title, boardSlug: board.slug } }
-}
-
-export async function updateComment(
-  id: PostCommentId,
-  input: UpdateCommentInput,
-  actor: { principalId: PrincipalId; role: Role; userId?: UserId }
-): Promise<PostComment> {
-  log.info({ comment_id: id }, 'update comment')
-  // Get existing comment with post and board in single query
-  const existingComment = await db.query.postComments.findFirst({
-    where: eq(postComments.id, id),
-    with: {
-      post: {
-        with: { board: true },
-      },
-    },
-  })
-  if (!existingComment) {
-    throw new NotFoundError('COMMENT_NOT_FOUND', `Comment with ID ${id} not found`)
-  }
-  if (!existingComment.post || !existingComment.post.board) {
-    throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${existingComment.postId} not found`)
-  }
-
-  // Authorization check - user must be comment author or team member
-  const isAuthor = existingComment.principalId === actor.principalId
-
-  if (!isAuthor && !isTeamMember(actor.role)) {
-    throw new ForbiddenError('UNAUTHORIZED', 'You are not authorized to update this comment')
-  }
-
-  // Validate input
-  if (input.content !== undefined) {
-    if (!input.content.trim()) {
-      throw new ValidationError('VALIDATION_ERROR', 'Content cannot be empty')
-    }
-    if (input.content.length > 5000) {
-      throw new ValidationError('VALIDATION_ERROR', 'Content must be 5,000 characters or less')
-    }
-  }
-
-  // Build update data. contentJson-only updates still go through sanitize +
-  // rehost so a caller cannot persist hostile image srcs (the sanitizer is
-  // the only gate; the zod schema is z.unknown()).
-  const updateData: Partial<PostComment> = {}
-  if (input.content !== undefined || input.contentJson !== undefined) {
-    const trimmed = (input.content ?? existingComment.content).trim()
-    const prepared = await prepareCommentContent({
-      content: trimmed,
-      contentJson: input.contentJson ?? undefined,
-      authorIsTeamMember: isTeamMember(actor.role),
-      principalId: actor.principalId,
-    })
-    updateData.content = prepared.content
-    updateData.contentJson = prepared.contentJson
-  }
-
-  // Update the comment
-  const [updatedComment] = await db
-    .update(postComments)
-    .set(updateData)
-    .where(eq(postComments.id, id))
-    .returning()
-
-  if (!updatedComment) {
-    throw new NotFoundError('COMMENT_NOT_FOUND', `Comment with ID ${id} not found`)
-  }
-
-  // Dispatch comment.updated event for webhooks and integrations
-  const post = existingComment.post
-  const board = post.board
-  dispatchCommentUpdated(
-    buildEventActor({ principalId: actor.principalId, userId: actor.userId }),
-    {
-      id: updatedComment.id,
-      content: updatedComment.content,
-      isPrivate: updatedComment.isPrivate ?? undefined,
-    },
-    {
-      id: post.id,
-      title: post.title,
-      boardId: board.id,
-      boardSlug: board.slug,
-    }
-  )
-
-  return updatedComment
 }
 
 /**

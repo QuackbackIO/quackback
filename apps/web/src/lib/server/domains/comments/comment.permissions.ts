@@ -50,8 +50,13 @@ import { contentHoldReason } from '@/lib/server/content/content-holds'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import type { CommentPermissionCheckResult } from './comment.types'
 import { logger } from '@/lib/server/logger'
-import { attachFilesToComment, prepareAttachments } from '@/lib/server/domains/files/files.attach'
-import { ownerAttachmentsForApi } from '@/lib/server/domains/files/files.links'
+import {
+  attachFilesToComment,
+  carriesImageFile,
+  namesImageFile,
+  prepareAttachments,
+} from '@/lib/server/domains/files/files.attach'
+import { publishedAttachments } from '@/lib/server/domains/files/files.links'
 import type { AttachmentSender } from '@/lib/server/domains/files/files.service'
 
 const log = logger.child({ component: 'comment-permissions' })
@@ -248,9 +253,22 @@ export async function userEditComment(
   })
 
   const portalConfig = await getPortalConfig()
+  // The files the comment will carry: the set sent, or the ones it has. An
+  // image among them is held as an inline one is.
+  const attachesImage =
+    !authorIsTeamMember &&
+    !!portalConfig.moderationDefault?.holdImages &&
+    (options?.attachments
+      ? await namesImageFile(options.attachments)
+      : carriesImageFile(existingComment.attachments))
   const holdReason = authorIsTeamMember
     ? null
-    : contentHoldReason(portalConfig.moderationDefault, prepared.contentJson, prepared.content)
+    : contentHoldReason(
+        portalConfig.moderationDefault,
+        prepared.contentJson,
+        prepared.content,
+        attachesImage
+      )
   const wasPublished = existingComment.moderationState === 'published'
   const nextModerationState =
     holdReason && wasPublished ? ('pending' as const) : existingComment.moderationState
@@ -335,20 +353,30 @@ export async function userEditComment(
     })
   }
 
+  const changedFields: string[] = []
+  if (
+    updatedComment.content !== existingComment.content ||
+    JSON.stringify(updatedComment.contentJson) !== JSON.stringify(existingComment.contentJson)
+  )
+    changedFields.push('content')
+  // The set was sent, so it was rewritten; re-sending the same set says so too.
+  if (preparedAttachments) changedFields.push('attachments')
+
   dispatchCommentUpdated(
     buildEventActor({ principalId: actor.principalId }),
     {
       id: updatedComment.id,
       content: updatedComment.content,
       isPrivate: updatedComment.isPrivate ?? undefined,
-      attachments: ownerAttachmentsForApi({ commentId }, updatedComment.attachments),
+      ...publishedAttachments({ commentId }, updatedComment),
     },
     {
       id: existingComment.post.id,
       title: existingComment.post.title,
       boardId: existingComment.post.board.id,
       boardSlug: existingComment.post.board.slug,
-    }
+    },
+    changedFields
   )
 
   return updatedComment
