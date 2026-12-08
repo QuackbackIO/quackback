@@ -91,9 +91,9 @@ const fixture = await createDbTestFixture({
 
 const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
-async function seedUser(email: string): Promise<UserId> {
+async function seedUser(email: string, emailVerified = true): Promise<UserId> {
   const userId = createId('user') as UserId
-  await testDb.insert(user).values({ id: userId, name: 'Teammate', email })
+  await testDb.insert(user).values({ id: userId, name: 'Teammate', email, emailVerified })
   return userId
 }
 
@@ -136,6 +136,8 @@ async function projectMaxTeamSeats(maxTeamSeats: number): Promise<void> {
   invalidateTierLimitsCache()
 }
 
+afterAll(() => fixture.close())
+
 describe.skipIf(!fixture.available)('acceptInvitationFn seat backstop', () => {
   beforeEach(async () => {
     await fixture.begin()
@@ -146,7 +148,6 @@ describe.skipIf(!fixture.available)('acceptInvitationFn seat backstop', () => {
     enforced.keys.clear()
     return fixture.rollback()
   })
-  afterAll(() => fixture.close())
 
   async function acceptCustomRoleInvite(): Promise<{ inviteeId: UserId; roleId: RoleId }> {
     const before = await countSeatUsage()
@@ -172,7 +173,13 @@ describe.skipIf(!fixture.available)('acceptInvitationFn seat backstop', () => {
     })
     hoisted.getSession.mockResolvedValue({
       session: { id: 'sess_1' },
-      user: { id: inviteeId, email, name: 'Invitee', createdAt: new Date().toISOString() },
+      user: {
+        id: inviteeId,
+        email,
+        name: 'Invitee',
+        emailVerified: true,
+        createdAt: new Date().toISOString(),
+      },
     })
     await acceptInvitationFn({ data: { invitationId } })
     return { inviteeId, roleId }
@@ -220,7 +227,13 @@ describe.skipIf(!fixture.available)('acceptInvitationFn seat backstop', () => {
 
     hoisted.getSession.mockResolvedValue({
       session: { id: 'sess_1' },
-      user: { id: inviteeId, email, name: 'Invitee', createdAt: new Date().toISOString() },
+      user: {
+        id: inviteeId,
+        email,
+        name: 'Invitee',
+        emailVerified: true,
+        createdAt: new Date().toISOString(),
+      },
     })
 
     await expect(acceptInvitationFn({ data: { invitationId } })).rejects.toBeInstanceOf(
@@ -237,5 +250,83 @@ describe.skipIf(!fixture.available)('acceptInvitationFn seat backstop', () => {
       where: eq(principal.userId, inviteeId),
     })
     expect(seated).toBeUndefined()
+  })
+})
+
+describe.skipIf(!fixture.available)('acceptInvitationFn verified email', () => {
+  beforeEach(async () => {
+    await fixture.begin()
+    hoisted.getSession.mockReset()
+    invalidateTierLimitsCache()
+  })
+  afterEach(() => fixture.rollback())
+
+  /** A portal user with a pending team invite for their address, signed in. */
+  async function invitedPortalUser(emailVerified: boolean) {
+    const before = await countSeatUsage()
+    const inviterId = await seedMember(`inviter-${suffix()}@acme.test`)
+    await projectMaxTeamSeats(before.members + 5)
+    const email = `invitee-${suffix()}@acme.test`
+    const inviteeId = await seedUser(email, emailVerified)
+    const principalId = createId('principal') as PrincipalId
+    await testDb.insert(principal).values({
+      id: principalId,
+      userId: inviteeId,
+      role: 'user',
+      type: 'user',
+      createdAt: new Date(),
+    })
+    const invitationId = createId('invite')
+    await testDb.insert(invitation).values({
+      id: invitationId,
+      email,
+      status: 'pending',
+      kind: 'team',
+      role: 'admin',
+      expiresAt: new Date(Date.now() + 86_400_000),
+      createdAt: new Date(),
+      inviterId,
+    })
+    hoisted.getSession.mockResolvedValue({
+      session: { id: 'sess_1' },
+      user: {
+        id: inviteeId,
+        email,
+        name: 'Invitee',
+        emailVerified,
+        createdAt: new Date().toISOString(),
+      },
+    })
+    return { invitationId, principalId }
+  }
+
+  async function standing(ids: { invitationId: string; principalId: PrincipalId }) {
+    const [invite] = await testDb
+      .select({ status: invitation.status })
+      .from(invitation)
+      .where(eq(invitation.id, ids.invitationId as never))
+    const [person] = await testDb
+      .select({ role: principal.role })
+      .from(principal)
+      .where(eq(principal.id, ids.principalId))
+    return { invite: invite?.status, role: person?.role }
+  }
+
+  it('refuses a matching but unverified session: the invite stays pending and no role is written', async () => {
+    const ids = await invitedPortalUser(false)
+
+    const result = await acceptInvitationFn({ data: { invitationId: ids.invitationId } })
+
+    expect(result).toMatchObject({ ok: false, code: 'EMAIL_NOT_VERIFIED' })
+    expect(await standing(ids)).toEqual({ invite: 'pending', role: 'user' })
+  })
+
+  it('accepts a verified session with the same rows', async () => {
+    const ids = await invitedPortalUser(true)
+
+    const result = await acceptInvitationFn({ data: { invitationId: ids.invitationId } })
+
+    expect(result).toMatchObject({ ok: true })
+    expect(await standing(ids)).toEqual({ invite: 'accepted', role: 'admin' })
   })
 })

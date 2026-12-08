@@ -74,9 +74,12 @@ test(
 
       const ui = await asPerson('contributor')
       await openAdmin(ui, '/admin/status?view=overview')
-      // The one summary line: monitors and what the status page shows, or with
-      // no checked monitors, what visitors currently see.
-      await expect(ui.getByText(/status page shows|Visitors currently see/)).toBeVisible()
+      // The Visitors card: what visitors currently see, and the public page.
+      await expect(ui.getByText('Visitors currently see').first()).toBeVisible()
+      await expect(ui.getByRole('link', { name: /View public page/ })).toHaveAttribute(
+        'href',
+        '/status'
+      )
       for (const [card, title] of [
         ['Open incidents', `${marker} open one`],
         ['Maintenance in progress', `${marker} running`],

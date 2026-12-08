@@ -12,11 +12,14 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PostCommentId } from '@quackback/ids'
 import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { readJsonBody } from '@/lib/server/domains/api/request'
+import { ownerAttachmentsForApi } from '@/lib/server/domains/files/files.links'
+import { writeAttachmentsSchema } from '../-write-validation'
 
 // Input validation schema
 const updateCommentSchema = z.object({
   content: z.string().min(1).max(5000),
   contentJson: z.unknown().nullable().optional(),
+  attachments: writeAttachmentsSchema.optional(),
 })
 
 export const Route = createFileRoute('/api/v1/comments/$commentId')({
@@ -51,6 +54,7 @@ export const Route = createFileRoute('/api/v1/comments/$commentId')({
             principalId: comment.principalId,
             isTeamMember: comment.isTeamMember,
             isPrivate: comment.isPrivate,
+            attachments: ownerAttachmentsForApi({ commentId: comment.id }, comment.attachments),
             createdAt: comment.createdAt.toISOString(),
             deletedAt: comment.deletedAt?.toISOString() ?? null,
           })
@@ -99,6 +103,9 @@ export const Route = createFileRoute('/api/v1/comments/$commentId')({
             {
               contentJson: (parsed.data.contentJson ?? undefined) as
                 import('@/lib/shared/db-types').TiptapContent | undefined,
+              attachments: parsed.data.attachments,
+              // A team key may attach any staged file, as a teammate's reply may.
+              attachmentSender: { principalId: auth.principalId, canAttachAnyFile: true },
             }
           )
 
@@ -117,6 +124,7 @@ export const Route = createFileRoute('/api/v1/comments/$commentId')({
             principalId: result.principalId,
             isTeamMember: result.isTeamMember,
             isPrivate: result.isPrivate,
+            attachments: ownerAttachmentsForApi({ commentId: result.id }, result.attachments),
             createdAt: result.createdAt.toISOString(),
           })
         } catch (error) {

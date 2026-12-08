@@ -206,16 +206,23 @@ export type ReportEntry =
       authorName: string | null
       /** Written by the monitor (auto-post, auto-resolve, reopen), not a person. */
       auto: boolean
-      emailed: boolean
+      /** What became of the email: the publishing update says how it was
+       *  published, a later one only whether it was emailed. */
+      email: UpdateEmail | null
     }
+
+export type UpdateEmail = 'emailed' | 'published' | 'published_not_emailed' | 'backfilled'
 
 /**
  * A posted incident's timeline: public updates with the monitor's internal
- * events between them, oldest first. At the same moment an internal event
- * reads before the update it led to.
+ * events between them, newest first. At the same moment an update reads above
+ * the internal event that led to it.
  */
 export function reportTimeline(
-  incident: Pick<StatusIncidentAdmin, 'updates'>,
+  incident: Pick<
+    StatusIncidentAdmin,
+    'updates' | 'backfilled' | 'notifySubscribers' | 'notifiedAt'
+  >,
   downtimes: StatusReportDowntime[],
   authorNames: Record<string, string>,
   links?: LinkActivity | null
@@ -228,6 +235,10 @@ export function reportTimeline(
     ),
     ...linkEntries(links).map((entry) => ({ type: 'internal' as const, at: entry.at, entry })),
   ]
+  const publishing = incident.updates.reduce<(typeof incident.updates)[number] | null>(
+    (first, u) => (!first || Date.parse(u.createdAt) < Date.parse(first.createdAt) ? u : first),
+    null
+  )
   const updates: ReportEntry[] = incident.updates.map((u) => ({
     type: 'public' as const,
     at: u.createdAt,
@@ -236,13 +247,24 @@ export function reportTimeline(
     authorName: u.createdBy ? (authorNames[u.createdBy] ?? null) : null,
     // A monitor incident's update with no author was written by the monitor.
     auto: u.createdBy === null && downtimes.length > 0,
-    emailed: u.notifiedAt !== null,
+    email: u === publishing ? publishEmail(incident) : u.notifiedAt ? 'emailed' : null,
   }))
   return [...internal, ...updates].sort((a, b) => {
-    const diff = Date.parse(a.at) - Date.parse(b.at)
+    const diff = Date.parse(b.at) - Date.parse(a.at)
     if (diff !== 0) return diff
-    return a.type === b.type ? 0 : a.type === 'internal' ? -1 : 1
+    return a.type === b.type ? 0 : a.type === 'public' ? -1 : 1
   })
+}
+
+/** How the incident was published. A row published with "Email subscribers"
+ *  off is stamped notified_at too, without a send: the publisher's choice,
+ *  not the stamp, says whether it was emailed. */
+function publishEmail(
+  incident: Pick<StatusIncidentAdmin, 'backfilled' | 'notifySubscribers' | 'notifiedAt'>
+): UpdateEmail | null {
+  if (incident.backfilled) return 'backfilled'
+  if (!incident.notifySubscribers) return 'published_not_emailed'
+  return incident.notifiedAt ? 'published' : null
 }
 
 // ============================================================================

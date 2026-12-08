@@ -7,6 +7,7 @@
  * else's personal key. The managers' list names each key's creator (marked
  * once they have left) and each workspace key's role.
  */
+import { API_KEY_SCOPES } from '@/lib/shared/api-key-scopes'
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { createId, type PrincipalId, type RoleId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
@@ -101,7 +102,12 @@ describe.skipIf(!fixture.available)('changing a key within its kind and owner', 
     const mine = await createApiKey({ name: 'Mine' }, me)
     await createApiKey({ name: 'Theirs' }, other)
     await createApiKey(
-      { name: 'Workspace', kind: 'workspace', roleId: await systemRoleId(SYSTEM_ROLES.MANAGER) },
+      {
+        name: 'Workspace',
+        kind: 'workspace',
+        scopes: API_KEY_SCOPES,
+        roleId: await systemRoleId(SYSTEM_ROLES.MANAGER),
+      },
       me,
       ADMIN_GRANTER
     )
@@ -115,7 +121,12 @@ describe.skipIf(!fixture.available)('changing a key within its kind and owner', 
     const other = await seedTeammate('member')
     const theirs = await createApiKey({ name: 'Theirs' }, other)
     const workspace = await createApiKey(
-      { name: 'Workspace', kind: 'workspace', roleId: await systemRoleId(SYSTEM_ROLES.MANAGER) },
+      {
+        name: 'Workspace',
+        kind: 'workspace',
+        scopes: API_KEY_SCOPES,
+        roleId: await systemRoleId(SYSTEM_ROLES.MANAGER),
+      },
       me,
       ADMIN_GRANTER
     )
@@ -167,12 +178,22 @@ describe.skipIf(!fixture.available)('the key managers’ list', () => {
 
     const personal = await createApiKey({ name: 'Inbox triage' }, ana)
     const owner = await createApiKey(
-      { name: 'Order export', kind: 'workspace', roleId: await systemRoleId(SYSTEM_ROLES.OWNER) },
+      {
+        name: 'Order export',
+        kind: 'workspace',
+        scopes: API_KEY_SCOPES,
+        roleId: await systemRoleId(SYSTEM_ROLES.OWNER),
+      },
       ben,
       ADMIN_GRANTER
     )
     const manager = await createApiKey(
-      { name: 'Reports', kind: 'workspace', roleId: await systemRoleId(SYSTEM_ROLES.MANAGER) },
+      {
+        name: 'Reports',
+        kind: 'workspace',
+        scopes: API_KEY_SCOPES,
+        roleId: await systemRoleId(SYSTEM_ROLES.MANAGER),
+      },
       ben,
       ADMIN_GRANTER
     )
@@ -180,18 +201,19 @@ describe.skipIf(!fixture.available)('the key managers’ list', () => {
       {
         name: 'Warehouse sync',
         kind: 'workspace',
+        scopes: API_KEY_SCOPES,
         roleId: await systemRoleId(SYSTEM_ROLES.SUPPORT_LEAD),
       },
       ben,
       ADMIN_GRANTER
     )
     const crm = await createApiKey(
-      { name: 'CRM sync', kind: 'workspace', roleId: dataSync },
+      { name: 'CRM sync', kind: 'workspace', scopes: API_KEY_SCOPES, roleId: dataSync },
       sam,
       ADMIN_GRANTER
     )
     const orphan = await createApiKey(
-      { name: 'Orphan', kind: 'workspace', roleId: dataSync },
+      { name: 'Orphan', kind: 'workspace', scopes: API_KEY_SCOPES, roleId: dataSync },
       sam,
       ADMIN_GRANTER
     )
@@ -274,7 +296,12 @@ describe.skipIf(!fixture.available)('managing a workspace key above your own rol
   async function ownerKey() {
     const admin = await seedTeammate('admin')
     const { apiKey } = await createApiKey(
-      { name: 'Order export', kind: 'workspace', roleId: await systemRoleId(SYSTEM_ROLES.OWNER) },
+      {
+        name: 'Order export',
+        kind: 'workspace',
+        scopes: API_KEY_SCOPES,
+        roleId: await systemRoleId(SYSTEM_ROLES.OWNER),
+      },
       admin,
       ADMIN_GRANTER
     )
@@ -326,6 +353,7 @@ describe.skipIf(!fixture.available)('managing a workspace key above your own rol
       {
         name: 'Narrow',
         kind: 'workspace',
+        scopes: API_KEY_SCOPES,
         roleId: await seedCustomRole('Narrow', [PERMISSIONS.POST_VIEW_PRIVATE]),
       },
       admin,

@@ -31,7 +31,8 @@ const IMAGE_NODE_TYPES = new Set(['image', 'resizableImage'])
 
 export type RehostContentType = 'post' | 'changelog' | 'help-center' | 'comment'
 
-const PREFIX_BY_CONTENT_TYPE: Record<RehostContentType, string> = {
+/** The public prefix each kind of content keeps its inline images under. */
+export const PREFIX_BY_CONTENT_TYPE: Record<RehostContentType, string> = {
   post: 'post-images',
   changelog: 'changelog-images',
   'help-center': 'help-center',

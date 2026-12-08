@@ -6,6 +6,7 @@ import {
   MCP_ARGUMENT_DISPATCHED_TOOLS,
   RESOURCE_SCOPES,
   TOOL_SCOPES,
+  declaredToolScopes,
   requiredScopeForMcpRpc,
   requiredScopesForMcpRpc,
 } from '../required-scope'
@@ -62,6 +63,17 @@ describe('requiredScopeForMcpRpc', () => {
   it('ignores initialize and unknown tools', () => {
     expect(requiredScopeForMcpRpc({ jsonrpc: '2.0', id: 1, method: 'initialize' })).toBeNull()
     expect(requiredScopeForMcpRpc(toolsCall('not_a_tool'))).toBeNull()
+  })
+
+  it('asks upload_file for a scope only when the caller holds neither that takes a file', () => {
+    const call = toolsCall('upload_file', { name: 'a.txt' })
+    expect(requiredScopesForMcpRpc(call, ['read:feedback', 'write:feedback'])).toEqual([
+      'write:feedback',
+    ])
+    expect(requiredScopesForMcpRpc(call, ['write:chat'])).toEqual(['write:chat'])
+    expect(requiredScopesForMcpRpc(call, ['read:feedback'])).toEqual(['write:chat'])
+    expect(requiredScopesForMcpRpc(call)).toEqual(['write:chat'])
+    expect(declaredToolScopes('upload_file')).toEqual(['write:chat', 'write:feedback'])
   })
 
   it('collects every required scope in a JSON-RPC batch', () => {

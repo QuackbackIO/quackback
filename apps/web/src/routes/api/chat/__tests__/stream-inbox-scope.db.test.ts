@@ -839,7 +839,13 @@ describe.skipIf(!fixture.available)('the realtime inbox follows scope (real Post
     })
     session.current = {
       session: { id: 'sess_1' },
-      user: { id: account.id, email, name: 'Manager', createdAt: new Date().toISOString() },
+      user: {
+        id: account.id,
+        email,
+        name: 'Manager',
+        emailVerified: true,
+        createdAt: new Date().toISOString(),
+      },
     }
     await acceptInvitationFn({ data: { invitationId } })
     await settle()

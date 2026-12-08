@@ -12,7 +12,7 @@ function assertIncomingRequestConsume(src: string) {
   expect(src).toMatch(/createServerOnlyFn/)
   expect(src).toMatch(/getRequestHeaders/)
   expect(src).toMatch(/setResponseHeader/)
-  expect(src).toMatch(/location\.replace/)
+  expect(src).toMatch(/locationReplaceScript\(to\)/)
 }
 
 describe('open handoff consume path', () => {
