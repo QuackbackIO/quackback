@@ -154,7 +154,7 @@ describe('activity', () => {
     expect(activityLabel(intl, format, entries[3])).toBe('Down alert posted to Slack')
   })
 
-  it('mixes public updates with internal events, internal first at the same moment', () => {
+  it('mixes public updates with internal events, newest first, the update above at the same moment', () => {
     const d = downtime({ state: 'posted', postedAt: iso(9, 51), autoPosted: true })
     const timeline = reportTimeline(
       {
@@ -176,16 +176,19 @@ describe('activity', () => {
             createdAt: iso(10, 6),
           },
         ] as never,
+        backfilled: false,
+        notifySubscribers: true,
+        notifiedAt: iso(9, 51),
       },
       [d] as never,
       { principal_1: 'Dana' }
     )
     expect(
       timeline.map((e) => (e.type === 'public' ? `public:${e.status}` : e.entry.kind))
-    ).toEqual(['went_down', 'confirmed', 'posted', 'public:investigating', 'public:resolved'])
-    const [first, last] = timeline.filter((e) => e.type === 'public')
-    expect(first).toMatchObject({ auto: true, emailed: true })
-    expect(last).toMatchObject({ auto: false, authorName: 'Dana', emailed: false })
+    ).toEqual(['public:resolved', 'public:investigating', 'posted', 'confirmed', 'went_down'])
+    const [last, first] = timeline.filter((e) => e.type === 'public')
+    expect(first).toMatchObject({ auto: true, email: 'published' })
+    expect(last).toMatchObject({ auto: false, authorName: 'Dana', email: null })
   })
 
   it('reads the first linked conversation and the replies to them as internal lines', () => {
@@ -202,6 +205,9 @@ describe('activity', () => {
             createdAt: iso(10, 6),
           },
         ] as never,
+        backfilled: false,
+        notifySubscribers: true,
+        notifiedAt: iso(9, 51),
       },
       [d] as never,
       {},
@@ -209,7 +215,7 @@ describe('activity', () => {
     )
     expect(
       timeline.map((e) => (e.type === 'public' ? `public:${e.status}` : e.entry.kind))
-    ).toEqual(['went_down', 'confirmed', 'posted', 'linked', 'replied', 'public:resolved'])
+    ).toEqual(['public:resolved', 'replied', 'linked', 'posted', 'confirmed', 'went_down'])
     const intl = createIntl({ locale: 'en', onError: () => {} })
     const format = (() => '') as never
     const lines = timeline.flatMap((e) =>
@@ -219,6 +225,60 @@ describe('activity', () => {
     expect(lines).toContain('Replied to 3 linked conversations')
     // No links, no lines.
     expect(downtimeActivity(d, null).map((e) => e.kind)).not.toContain('linked')
+  })
+})
+
+describe('Timeline email lines', () => {
+  const updates = [
+    {
+      id: 'u1',
+      status: 'investigating',
+      body: 'a',
+      createdBy: null,
+      notifiedAt: iso(9, 0),
+      createdAt: iso(9, 0),
+    },
+    {
+      id: 'u2',
+      status: 'identified',
+      body: 'b',
+      createdBy: null,
+      notifiedAt: iso(9, 30),
+      createdAt: iso(9, 30),
+    },
+    {
+      id: 'u3',
+      status: 'monitoring',
+      body: 'c',
+      createdBy: null,
+      notifiedAt: null,
+      createdAt: iso(10, 0),
+    },
+  ]
+  const emails = (incident: Record<string, unknown>) =>
+    reportTimeline({ updates, ...incident } as never, [], {}).map((e) =>
+      e.type === 'public' ? e.email : 'internal'
+    )
+
+  it('says a publish with "Email subscribers" off was not emailed, though it is stamped', () => {
+    expect(emails({ backfilled: false, notifySubscribers: false, notifiedAt: iso(9, 0) })).toEqual([
+      null,
+      'emailed',
+      'published_not_emailed',
+    ])
+  })
+
+  it('says a publish with the email on was published, and a backfilled one never emailed', () => {
+    expect(emails({ backfilled: false, notifySubscribers: true, notifiedAt: iso(9, 0) })).toEqual([
+      null,
+      'emailed',
+      'published',
+    ])
+    expect(emails({ backfilled: true, notifySubscribers: false, notifiedAt: null })).toEqual([
+      null,
+      'emailed',
+      'backfilled',
+    ])
   })
 })
 

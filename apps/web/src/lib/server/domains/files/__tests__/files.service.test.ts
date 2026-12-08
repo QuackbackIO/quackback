@@ -325,7 +325,7 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
 
     it('keeps accepting legacy attachments under every other prefix', async () => {
       for (const url of [
-        '/api/storage/attachments/2026/10/a.pdf?read=x',
+        '/api/storage/contracts/2026/10/a.pdf?read=x',
         '/api/storage/filesystem/a.pdf',
         '/api/storage/chat-images/files/a.png',
       ]) {

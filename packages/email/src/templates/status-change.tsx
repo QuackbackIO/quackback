@@ -4,11 +4,12 @@ import { typography, colors } from './shared-styles'
 import { withLineBreaks } from './line-breaks'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
 import { AccentColumn, BrandButton } from './brand'
+import { FileLinks, type EmailFileLink } from './file-links'
 
 export const STATUS_CHANGE_MESSAGES = defineEmailMessages({
   headlineAuthor: {
     id: 'email.statusChange.headlineAuthor',
-    defaultMessage: 'Your feedback is now {status}!',
+    defaultMessage: 'Your feedback is now {status}',
   },
   headlineFollower: {
     id: 'email.statusChange.headlineFollower',
@@ -16,7 +17,7 @@ export const STATUS_CHANGE_MESSAGES = defineEmailMessages({
   },
   bodyAuthor: {
     id: 'email.statusChange.bodyAuthor',
-    defaultMessage: 'Great news! The status of your feedback has been updated on {workspace}.',
+    defaultMessage: 'The status of your feedback has been updated on {workspace}.',
   },
   bodyFollower: {
     id: 'email.statusChange.bodyFollower',
@@ -55,18 +56,8 @@ interface StatusChangeEmailProps {
 export interface StatusChangeComment {
   authorName: string
   text: string
-}
-
-function getStatusEmoji(status: string): string {
-  const map: Record<string, string> = {
-    open: '\u{1F4E5}',
-    under_review: '\u{1F440}',
-    planned: '\u{1F4C5}',
-    in_progress: '\u{1F6A7}',
-    complete: '\u2705',
-    closed: '\u{1F512}',
-  }
-  return map[status.toLowerCase().replace(/\s+/g, '_')] || '\u{1F4CC}'
+  /** The comment's files, linked by their stable links. */
+  attachments?: readonly EmailFileLink[]
 }
 
 function capitalizeStatus(status: string): string {
@@ -90,20 +81,14 @@ export function StatusChangeEmail({
   i18n = ENGLISH_EMAIL,
 }: StatusChangeEmailProps) {
   const { t } = i18n
-  const emoji = getStatusEmoji(newStatus)
   const formattedNewStatus = capitalizeStatus(newStatus)
   const formattedPreviousStatus = capitalizeStatus(previousStatus)
   const headline = statusChangeHeadline(formattedNewStatus, isPostAuthor, i18n)
 
   return (
-    <EmailLayout
-      preview={`${emoji} ${headline}`}
-      logoUrl={logoUrl}
-      logoAlt={organizationName}
-      i18n={i18n}
-    >
+    <EmailLayout preview={headline} logoUrl={logoUrl} logoAlt={organizationName} i18n={i18n}>
       {/* Content */}
-      <Heading style={typography.h1}>{`${emoji} ${headline}`}</Heading>
+      <Heading style={typography.h1}>{headline}</Heading>
       <Text style={typography.text}>
         {t(isPostAuthor ? M.bodyAuthor : M.bodyFollower, { workspace: organizationName })}
       </Text>
@@ -129,9 +114,10 @@ export function StatusChangeEmail({
         <strong>{formattedNewStatus}</strong>
       </Text>
 
-      {/* The team's comment on the change, when there is one. Row/Column, not
-          border-left, for Outlook. The text is plain, so it renders as text. */}
-      {comment?.text.trim() ? (
+      {/* The team's comment on the change, when there is one: its text, its
+          files, or both. Row/Column, not border-left, for Outlook. The text is
+          plain, so it renders as text. */}
+      {comment && (comment.text.trim() || comment.attachments?.length) ? (
         <Row style={{ marginBottom: '24px' }}>
           <AccentColumn />
           <Column style={{ paddingLeft: '16px' }}>
@@ -145,9 +131,12 @@ export function StatusChangeEmail({
             >
               {t(M.commentBy, { name: comment.authorName })}
             </Text>
-            <Text style={{ ...typography.text, marginTop: '0', marginBottom: '0' }}>
-              {withLineBreaks(comment.text.trim())}
-            </Text>
+            {comment.text.trim() ? (
+              <Text style={{ ...typography.text, marginTop: '0', marginBottom: '0' }}>
+                {withLineBreaks(comment.text.trim())}
+              </Text>
+            ) : null}
+            <FileLinks files={comment.attachments} i18n={i18n} />
           </Column>
         </Row>
       ) : null}

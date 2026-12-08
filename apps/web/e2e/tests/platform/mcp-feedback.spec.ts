@@ -629,7 +629,7 @@ test.describe('MCP post write tools', () => {
       })
       expect(res.isError, res.text).toBe(false)
       expect(Object.keys(res.json).sort()).toEqual(
-        ['id', 'title', 'boardId', 'statusId', 'createdAt'].sort()
+        ['id', 'title', 'boardId', 'statusId', 'attachments', 'createdAt'].sort()
       )
       expect(res.json).toMatchObject({
         title: `${marker} from mcp`,

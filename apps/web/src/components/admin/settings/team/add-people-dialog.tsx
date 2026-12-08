@@ -77,6 +77,16 @@ interface PendingInvite {
   roleName: string | null
 }
 
+/**
+ * The chip key of the invitation an unverified person gets, or null for
+ * anyone added directly and for a person with no address to invite.
+ */
+function inviteKeyOf(person: FoundPerson): string | null {
+  return person.status === 'unverified' && person.inviteAddress
+    ? `e:${person.inviteAddress.toLowerCase()}`
+    : null
+}
+
 /** One row of the results list. */
 type ResultOption =
   | { kind: 'person'; id: string; person: FoundPerson; disabled: boolean }
@@ -569,11 +579,15 @@ function PeopleField({
     if (result.canSearchPeople) {
       for (const person of result.people) {
         if (chosen.has(`p:${person.principalId}`)) continue
+        // An unverified person is invited at their address, so the address is
+        // what shows they were already chosen.
+        const inviteKey = inviteKeyOf(person)
+        if (inviteKey && chosen.has(inviteKey)) continue
         opts.push({
           kind: 'person',
           id: `person-${person.principalId}`,
           person,
-          disabled: person.status !== 'portal_user',
+          disabled: person.status === 'unverified' ? !inviteKey : person.status !== 'portal_user',
         })
       }
     }
@@ -581,7 +595,10 @@ function PeopleField({
     if (email && settled && isFullEmail(trimmed)) {
       const address = email.address.toLowerCase()
       if (email.status === 'new' && !chosen.has(`e:${address}`)) {
-        opts.push({ kind: 'invite', id: `invite-${address}`, address, disabled: false })
+        // An unverified person already listed with this address is the same invite.
+        if (!opts.some((o) => o.kind === 'person' && inviteKeyOf(o.person) === `e:${address}`)) {
+          opts.push({ kind: 'invite', id: `invite-${address}`, address, disabled: false })
+        }
       } else if (email.status === 'member') {
         opts.push({ kind: 'teammate-email', id: `mate-${address}`, address, disabled: true })
       } else if (
@@ -624,7 +641,10 @@ function PeopleField({
 
   const choose = (option: ResultOption) => {
     if (option.disabled) return
-    if (option.kind === 'person') {
+    if (option.kind === 'person' && option.person.status === 'unverified') {
+      const address = option.person.inviteAddress
+      if (address) onAdd([{ kind: 'email', address: address.toLowerCase() }])
+    } else if (option.kind === 'person') {
       onAdd([
         {
           kind: 'person',
@@ -886,10 +906,15 @@ function ResultRow({
               id: 'admin.settings.workspace.addPeopleDialog.alreadyMember',
               defaultMessage: 'Already a Member',
             })
-          : intl.formatMessage({
-              id: 'admin.settings.workspace.addPeopleDialog.portalUser',
-              defaultMessage: 'Portal user',
-            })
+          : p.status === 'unverified'
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.addPeopleDialog.unverified',
+                defaultMessage: 'Unverified',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.addPeopleDialog.portalUser',
+                defaultMessage: 'Portal user',
+              })
   } else {
     icon = <EnvelopeAvatar />
     title =

@@ -17,6 +17,11 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
+import { AttachmentSchema, AttachmentRefsSchema } from './files'
+
+const AttachmentsSchema = z
+  .array(AttachmentSchema)
+  .meta({ description: 'Files attached to the comment, empty if none' })
 
 // Reaction count schema
 const ReactionCountSchema = z.object({
@@ -50,6 +55,14 @@ const CommentListItemSchema: z.ZodType = z.lazy(() =>
       .boolean()
       .meta({ description: 'Whether the comment is only visible to team members', example: false }),
     createdAt: TimestampSchema,
+    deletedAt: NullableTimestampSchema.meta({
+      description: 'When the comment was deleted, null if it is live',
+    }),
+    isRemovedByTeam: z.boolean().meta({
+      description: 'Whether a team member, not the author, deleted the comment',
+      example: false,
+    }),
+    attachments: AttachmentsSchema,
     reactions: z.array(ReactionCountSchema).meta({ description: 'Aggregated reaction counts' }),
     replies: z.array(CommentListItemSchema).meta({ description: 'Nested reply comments' }),
   })
@@ -75,6 +88,7 @@ const CommentDetailSchema = z.object({
   isPrivate: z
     .boolean()
     .meta({ description: 'Whether the comment is only visible to team members', example: false }),
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
   deletedAt: NullableTimestampSchema.meta({
     description: 'When the comment was deleted, null if active',
@@ -96,6 +110,7 @@ const CommentResponseSchema = z.object({
   principalId: TypeIdSchema.nullable(),
   isTeamMember: z.boolean(),
   isPrivate: z.boolean(),
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
 })
 
@@ -110,12 +125,22 @@ const CreateCommentSchema = z
       .boolean()
       .optional()
       .meta({ description: 'Mark comment as private (team-only). Defaults to false.' }),
+    attachments: AttachmentRefsSchema.optional().meta({
+      description: 'Files to attach, uploaded with POST /files. At most 10',
+    }),
   })
   .meta({ description: 'Create comment request body' })
 
 const UpdateCommentSchema = z
   .object({
-    content: z.string().min(1).max(5000).meta({ description: 'Updated content' }),
+    content: z.string().min(1).max(5000).meta({
+      description:
+        'Updated content. Required on every update, including one that only changes the files',
+    }),
+    attachments: AttachmentRefsSchema.optional().meta({
+      description:
+        'The whole set of files the comment carries. Omit it to leave them unchanged; send [] to remove them all. A file the comment already carries stays; a new one must come from POST /files. At most 10',
+    }),
   })
   .meta({ description: 'Update comment request body' })
 

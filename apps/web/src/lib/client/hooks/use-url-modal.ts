@@ -30,8 +30,7 @@ interface UseUrlModalReturn<T> {
  * over, from the location at the time of the navigation, so `close` and
  * `navigateTo` stay the same functions while the location changes.
  *
- * Used by PostModal, ChangelogModal, ArticleModal, RoadmapModal and
- * StatusIncidentModal.
+ * Used by PostModal, ChangelogModal, ArticleModal and RoadmapModal.
  */
 export function useUrlModal<T extends string>({
   urlId,

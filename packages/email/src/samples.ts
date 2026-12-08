@@ -134,9 +134,9 @@ const common = (ctx: EmailSampleContext) => ({
 
 function ticketSample(kind: TicketEmailKind): Sample {
   return (ctx, purpose) => {
+    // Teammates (assignees, SLA owners, watchers) are sent to the inbox.
+    const team = getEmailPurpose(purpose).audience === 'team'
     const dueAlert = kind === 'due_soon' || kind === 'overdue'
-    const team =
-      kind === 'assigned' || kind === 'assigned_team' || kind.startsWith('sla_') || dueAlert
     return sendTicketEventEmail({
       to: ctx.to,
       kind,
@@ -199,7 +199,7 @@ const ONBOARDING = (ctx: EmailSampleContext, nudge: boolean) => ({
     : ['Your feedback board, roadmap and changelog are ready for customers.'],
   cta: { label: nudge ? 'Copy the link' : 'Open your workspace', url: links(ctx).settings },
   footer: {
-    reason: 'You are receiving this because you created this workspace.',
+    reason: "You're receiving this because you created this workspace.",
     unsubscribeLabel: 'Unsubscribe',
   },
 })

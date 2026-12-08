@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useIntl } from 'react-intl'
 import { isSyntheticAnonEmail } from '@/lib/shared/anonymous-email'
 import { useCloudEnabled, useSessionContext } from '@/lib/client/hooks/use-root-context'
@@ -23,6 +23,33 @@ function loadSdk() {
   script.async = true
   script.src = SDK_URL
   document.head.appendChild(script)
+}
+
+// Unread replies from our support, as the widget last reported them. Kept
+// outside React so Help can show a dot while the launcher itself is hidden.
+let helpUnread = 0
+const helpUnreadListeners = new Set<() => void>()
+
+function setHelpUnread(count: number) {
+  if (count === helpUnread) return
+  helpUnread = count
+  for (const listener of helpUnreadListeners) listener()
+}
+
+function subscribeHelpUnread(listener: () => void) {
+  helpUnreadListeners.add(listener)
+  return () => {
+    helpUnreadListeners.delete(listener)
+  }
+}
+
+/** Unread replies from our support in the help launcher (changelog entries left out). */
+export function useHelpUnread(): number {
+  return useSyncExternalStore(
+    subscribeHelpUnread,
+    () => helpUnread,
+    () => 0
+  )
 }
 
 /** Open the help launcher's panel, for a Contact us entry when the launcher itself is hidden. */
@@ -62,6 +89,20 @@ export function CloudQuackbackWidget({ launcherHidden = false }: { launcherHidde
       booted.current = true
     }
   }, [cloudEnabled, locale])
+
+  // Mirror unread replies for Help. The pre-load stub queues these calls and
+  // the SDK replays them in order once it loads.
+  useEffect(() => {
+    if (!cloudEnabled) return
+    const onUnread = (e: { messages?: number }) => {
+      setHelpUnread(typeof e?.messages === 'number' && e.messages > 0 ? e.messages : 0)
+    }
+    window.Quackback?.('on', 'unread', onUnread)
+    return () => {
+      window.Quackback?.('off', 'unread', onUnread)
+      setHelpUnread(0)
+    }
+  }, [cloudEnabled])
 
   // A full-screen view hides the launcher; it comes back only if it hid it.
   useEffect(() => {

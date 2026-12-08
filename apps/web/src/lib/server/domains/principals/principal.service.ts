@@ -35,7 +35,7 @@ import { resolveUserAvatarUrl } from './principal-display'
 import { logger } from '@/lib/server/logger'
 import { setPrincipalRole } from './principal.factory'
 import {
-  classifyTeamCandidate,
+  assertJoinsAtOnce,
   loadTeamCandidates,
   promotePortalUsers,
   retirePendingInvitesFor,
@@ -271,7 +271,7 @@ export async function countMembers(): Promise<number> {
  * @throws ForbiddenError if trying to modify own role
  * @throws ForbiddenError GRANT_CEILING if a non-admin grants Admin, or a role above the granter
  * @throws ForbiddenError if this would leave no admins
- * @throws ValidationError NOT_ELIGIBLE if the portal user has never signed in
+ * @throws ValidationError NOT_ELIGIBLE if the portal user has never signed in or their email is not verified
  * @throws TierLimitError SEAT_LIMIT if adding a portal user needs a seat that is not free
  * @throws NotFoundError if the principal is not a teammate or a portal user
  */
@@ -351,12 +351,7 @@ export async function updateMemberRole(
     assertCanChangeTeamRole(targetMember.role, opts?.granterRole)
     if (isPortalUser) {
       const [candidate] = await loadTeamCandidates([principalId])
-      if (!candidate || classifyTeamCandidate(candidate) !== 'eligible') {
-        throw new ValidationError(
-          'NOT_ELIGIBLE',
-          `${candidate?.name || 'This person'} hasn't signed in yet. Invite them by email instead.`
-        )
-      }
+      assertJoinsAtOnce(candidate)
     }
 
     // If demoting an admin to member, ensure at least one human admin remains

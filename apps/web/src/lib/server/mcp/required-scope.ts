@@ -4,6 +4,7 @@
  * never consult this — they keep HTTP 200 + `isError`.
  */
 import { getTypeIdPrefix } from '@quackback/ids'
+import { hasApiScope } from '@/lib/shared/api-key-scopes'
 import type { McpScope } from './types'
 
 export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
@@ -84,6 +85,21 @@ export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   create_maintenance_window: 'write:feedback',
 }
 
+/**
+ * Tools that any one of several scopes admits, because what they do serves
+ * more than one area (a file can go on a reply or on a post). The tool's
+ * TOOL_SCOPES entry is the one a caller holding none of them is asked for.
+ */
+export const ANY_OF_TOOL_SCOPES: Readonly<Record<string, readonly McpScope[]>> = {
+  upload_file: ['write:chat', 'write:feedback'],
+}
+
+/** The scopes that admit a call to a fixed-scope tool: holding one is enough. */
+export function acceptedToolScopes(name: string): readonly McpScope[] {
+  const fixed = TOOL_SCOPES[name]
+  return ANY_OF_TOOL_SCOPES[name] ?? (fixed ? [fixed] : [])
+}
+
 export const RESOURCE_SCOPES: Readonly<Record<string, McpScope>> = {
   'quackback://boards': 'read:feedback',
   'quackback://statuses': 'read:feedback',
@@ -138,16 +154,17 @@ export const ARGUMENT_DISPATCHED_TOOL_SCOPES: Readonly<
 }
 
 /**
- * The scopes a tool declares in its listing (`securitySchemes`): its fixed
- * scope from TOOL_SCOPES, or every scope an argument-dispatched tool can need.
+ * The scopes a tool declares in its listing (`securitySchemes`): the scopes
+ * that admit a fixed-scope tool, or every scope an argument-dispatched tool
+ * can need.
  */
 export function declaredToolScopes(name: string): readonly McpScope[] {
-  const fixed = TOOL_SCOPES[name]
-  if (fixed) return [fixed]
+  const accepted = acceptedToolScopes(name)
+  if (accepted.length > 0) return accepted
   return (ARGUMENT_DISPATCHED_TOOL_SCOPES as Record<string, readonly McpScope[]>)[name] ?? []
 }
 
-function requiredScopeForOne(body: unknown): McpScope | null {
+function requiredScopeForOne(body: unknown, held?: readonly string[]): McpScope | null {
   if (!isRecord(body) || typeof body.method !== 'string') return null
   const params = isRecord(body.params) ? body.params : {}
 
@@ -163,7 +180,9 @@ function requiredScopeForOne(body: unknown): McpScope | null {
         return 'read:feedback'
       return 'read:settings'
     }
-    return TOOL_SCOPES[name] ?? null
+    // A tool several scopes admit needs the one the caller holds, if any.
+    const accepted = acceptedToolScopes(name)
+    return accepted.find((scope) => held && hasApiScope(held, scope)) ?? accepted[0] ?? null
   }
 
   if (body.method === 'resources/read') {
@@ -174,14 +193,17 @@ function requiredScopeForOne(body: unknown): McpScope | null {
   return null
 }
 
-/** Every capability scope this JSON-RPC body (or batch) needs. */
-export function requiredScopesForMcpRpc(body: unknown): McpScope[] {
+/**
+ * Every capability scope this JSON-RPC body (or batch) needs. `held` is the
+ * caller's scopes, which decide the one a tool several scopes admit needs.
+ */
+export function requiredScopesForMcpRpc(body: unknown, held?: readonly string[]): McpScope[] {
   if (Array.isArray(body)) {
     const scopes: McpScope[] = []
-    for (const item of body) scopes.push(...requiredScopesForMcpRpc(item))
+    for (const item of body) scopes.push(...requiredScopesForMcpRpc(item, held))
     return scopes
   }
-  const one = requiredScopeForOne(body)
+  const one = requiredScopeForOne(body, held)
   return one ? [one] : []
 }
 

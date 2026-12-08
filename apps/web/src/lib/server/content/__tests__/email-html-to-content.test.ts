@@ -224,3 +224,25 @@ describe('emailHtmlToContent', () => {
     })
   })
 })
+
+describe('emailHtmlToContent conversion time on long bodies', () => {
+  // A body arrives as one string of any length, so the time to convert it has
+  // to stay proportional to that length whatever the markup is made of.
+  const BUDGET_MS = 5_000
+  const repeatTo = (unit: string, length: number) => unit.repeat(Math.floor(length / unit.length))
+
+  it.each([
+    ['unclosed gmail quote tags', '<div class="gmail_quote', 36_000],
+    ['unclosed yahoo quote tags', '<div class="yahoo_quoted', 36_000],
+    ['unclosed reply header tags', '<div id=divRplyFwdMsg', 24_000],
+    ['unclosed tags with an empty id', '< id=', 12_000],
+    ['unclosed divider tags', '<div style="border-top:solid', 48_000],
+    ['a run of dashes', '-', 80_000],
+  ])('converts %s within the budget', (_name, unit, length) => {
+    const html = `<p>Hello</p>${repeatTo(unit, length)}`
+    const started = performance.now()
+    const { text } = emailHtmlToContent(html)
+    expect(performance.now() - started).toBeLessThan(BUDGET_MS)
+    expect(text).toContain('Hello')
+  })
+})

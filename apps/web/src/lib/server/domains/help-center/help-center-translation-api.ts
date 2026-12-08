@@ -4,7 +4,7 @@
  * holds back cannot be changed, and an item cannot be translated into its own
  * language.
  */
-import type { KbArticleId, KbCategoryId } from '@quackback/ids'
+import type { KbArticleId, KbCategoryId, PrincipalId } from '@quackback/ids'
 import { ValidationError } from '@/lib/shared/errors'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 import { chooseContentVersion, readsAsPageLanguage } from '@/lib/shared/content-language'
@@ -156,18 +156,23 @@ export async function writeArticleTranslation(
     content: string
     contentJson?: TiptapContent | null
     status?: 'draft' | 'published'
-  }
+  },
+  /** Who is writing, for the uploads the body may show. */
+  writerPrincipalId?: PrincipalId
 ): Promise<ArticleTranslationSummary> {
   await editableArticleLanguage(articleId, locale)
-  const row = await upsertArticleTranslation({
-    articleId,
-    locale,
-    title: input.title,
-    description: input.description ?? null,
-    content: input.content,
-    contentJson: input.contentJson ?? markdownToTiptapJson(input.content),
-    status: input.status,
-  })
+  const row = await upsertArticleTranslation(
+    {
+      articleId,
+      locale,
+      title: input.title,
+      description: input.description ?? null,
+      content: input.content,
+      contentJson: input.contentJson ?? markdownToTiptapJson(input.content),
+      status: input.status,
+    },
+    { writerPrincipalId }
+  )
   const source = await getArticleSource(articleId)
   return summarizeTranslation(row, source?.revision ?? row.sourceRevision)
 }

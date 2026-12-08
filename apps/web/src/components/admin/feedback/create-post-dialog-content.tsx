@@ -12,7 +12,13 @@ import { useSimilarPosts } from '@/lib/client/hooks/use-similar-posts'
 import { usePostMediaUpload } from '@/lib/client/hooks/use-image-upload'
 import { DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { FolderIcon, TagIcon, UserIcon } from '@heroicons/react/24/outline'
-import { LazyRichTextEditor } from '@/components/ui/lazy-rich-text-editor'
+import {
+  LazyRichTextEditor,
+  AttachFilesButton,
+  AttachFilesField,
+  LazyAgentOwnerAttachmentsField,
+  useAttachFiles,
+} from '@/components/ui/lazy-rich-text-editor'
 import { Skeleton } from '@/components/ui/skeleton'
 // Defer framer-motion via the public similar-posts-card lazy boundary so the
 // admin/feedback bundle no longer pulls framer-motion into the SSR bundle.
@@ -38,6 +44,7 @@ import type { EditorDocument } from '@/components/ui/rich-text-editor'
 import type { Board, PostTag, PostStatusEntity } from '@/lib/shared/db-types'
 import type { CurrentUser } from '@/lib/shared/types/inbox'
 import { Form } from '@/components/ui/form'
+import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 
 interface CreatePostDialogContentProps {
   boards: Board[]
@@ -109,7 +116,10 @@ export function CreatePostDialogContent({
     [form]
   )
 
+  const attach = useAttachFiles()
+
   const handleSubmit = form.handleSubmit((data) => {
+    if (attach.holdSubmit) return
     createPostMutation.mutate(
       {
         title: data.title,
@@ -120,12 +130,14 @@ export function CreatePostDialogContent({
         // No details written means no document: the post carries its title alone.
         ...(contentJson ? { contentJson } : {}),
         authorPrincipalId,
+        ...(attach.attachments?.length ? { attachments: attach.attachments } : {}),
       } as CreatePostInput & { authorPrincipalId?: string },
       {
         onSuccess: () => {
           setOpen(false)
           onPostCreated?.()
         },
+        onError: (err) => attach.setRefusal(attachmentRefusalCodeOf(err)),
       }
     )
   })
@@ -162,7 +174,7 @@ export function CreatePostDialogContent({
             {/* Left column: Title + Content */}
             <div className="flex-1 min-w-0 flex flex-col">
               <div className="px-4 sm:px-6 py-4 space-y-2 flex-1">
-                {createPostMutation.isError && (
+                {createPostMutation.isError && !attach.refusal && (
                   <FormError
                     message={errorText(
                       createPostMutation.error,
@@ -231,6 +243,8 @@ export function CreatePostDialogContent({
                     </FormItem>
                   )}
                 />
+                <AttachFilesField control={attach} Field={LazyAgentOwnerAttachmentsField} />
+                <AttachFilesButton control={attach} disabled={createPostMutation.isPending} />
               </div>
 
               {/* Similar posts card */}
@@ -572,6 +586,7 @@ export function CreatePostDialogContent({
                   })
             }
             isPending={createPostMutation.isPending}
+            submitDisabled={attach.holdSubmit}
             hintAction={intl.formatMessage({
               id: 'admin.feedback.createPost.hintToCreate',
               defaultMessage: 'to create',

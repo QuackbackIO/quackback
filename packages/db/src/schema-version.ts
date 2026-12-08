@@ -213,6 +213,67 @@ export async function truncateAppliedLedger(reader: LedgerReader, from: number):
     .sort((a, b) => a - b)
 }
 
+export interface LedgerGap {
+  /** Bundled tags at or below the ledger's high-water mark that it does not record. */
+  missing: string[]
+  /**
+   * Journal `when` of the earliest missing entry — the truncation point.
+   *
+   * Deleting every row at or above this value is the *minimal* truncation that
+   * puts the whole gap back inside drizzle's replay window, so it withdraws the
+   * fewest claims that can work.
+   */
+  from: number
+  /**
+   * Bundled tags whose ledger rows the truncation deletes, and which drizzle
+   * therefore replays and rewrites.
+   *
+   * These are the migrations we **know** ran, because their row was there. That
+   * knowledge is what makes them stricter than the rest of the replay set: see
+   * the fleet migrator's `gapHealVerdict`.
+   */
+  rewrites: string[]
+  /**
+   * Rows the truncation would delete that this build does not bundle, so nothing
+   * can rewrite them. Non-empty means healing would permanently forget a
+   * migration that ran — the one case where a truncation stops being recoverable.
+   */
+  unrewritable: number[]
+}
+
+/**
+ * The hole in a ledger, if it has one.
+ *
+ * A ledger is a set, not a counter. `applied.max` says how far the workspace got;
+ * it says nothing about what it skipped on the way, and drizzle only ever looks
+ * at the maximum. So this asks the question the maximum cannot: *is every
+ * bundled migration at or below this ledger's own high-water mark recorded in
+ * it?*
+ *
+ * **An empty ledger is never a gap.** A database that has never been migrated
+ * has nothing missing from a prefix it does not have, and treating it as gapped
+ * would put provisioning through the heal path — which is the condition most
+ * likely to be dropped by someone tightening this later, exactly as it is in
+ * the fleet migrator's replay gate.
+ */
+export function ledgerGapFor(applied: AppliedLedger): LedgerGap | null {
+  if (applied.count === 0) return null
+  const missing = BUNDLED_MIGRATIONS.filter(
+    (e) => e.when <= applied.max && !applied.versions.has(e.when)
+  )
+  if (missing.length === 0) return null
+
+  const from = missing[0]!.when
+  const bundled = new Set(BUNDLED_MIGRATIONS.map((e) => e.when))
+  const discards = [...applied.versions].filter((v) => v >= from).sort((a, b) => a - b)
+  return {
+    missing: missing.map((e) => e.tag),
+    from,
+    rewrites: discards.filter((v) => bundled.has(v)).map((v) => tagForVersion(v)),
+    unrewritable: discards.filter((v) => !bundled.has(v)),
+  }
+}
+
 export interface SchemaFloorVerdict {
   ok: boolean
   /** Bundled tags at or below the floor that this database's ledger does not record. */

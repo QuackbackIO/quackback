@@ -2,8 +2,8 @@ import { Column, Heading, Row, Section, Text } from '@react-email/components'
 import { EmailLayout } from './email-layout'
 import { WorkspaceFooterText } from './footer-text'
 import type { EmailLocale } from '../i18n'
-import { typography, colors, utils } from './shared-styles'
-import { AccentColumn, BrandLink } from './brand'
+import { typography, colors } from './shared-styles'
+import { AccentColumn, BrandButton } from './brand'
 
 interface ConversationMessageEmailProps {
   heading: string
@@ -92,9 +92,7 @@ export function ConversationMessageEmail({
       </Section>
 
       <Section style={{ textAlign: 'center', marginTop: '24px', marginBottom: '24px' }}>
-        <BrandLink href={ctaUrl} style={{ ...utils.link, fontWeight: 500, fontSize: '15px' }}>
-          {ctaLabel}
-        </BrandLink>
+        <BrandButton href={ctaUrl}>{ctaLabel}</BrandButton>
       </Section>
 
       <WorkspaceFooterText />

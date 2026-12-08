@@ -148,8 +148,8 @@ describe('attachmentForClient', () => {
     const { fileId: _id, ...byUrl } = stored()
     expect(attachmentForClient(byUrl).url).toBe(`/api/storage/${FILE_KEY}?read=old`)
     // Every other prefix keeps its fresh capability.
-    const other = { ...byUrl, url: '/api/storage/attachments/2026/10/a.pdf?read=old' }
-    expect(attachmentForClient(other).url).toBe(getPublicUrlOrNull('attachments/2026/10/a.pdf'))
+    const other = { ...byUrl, url: '/api/storage/contracts/2026/10/a.pdf?read=old' }
+    expect(attachmentForClient(other).url).toBe(getPublicUrlOrNull('contracts/2026/10/a.pdf'))
   })
 })
 
