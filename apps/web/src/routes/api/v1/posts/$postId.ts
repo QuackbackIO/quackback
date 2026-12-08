@@ -155,6 +155,15 @@ export const Route = createFileRoute('/api/v1/posts/$postId')({
             parsed.data.tagIds !== undefined
               ? parseTypeIdArray<PostTagId>(parsed.data.tagIds, 'post_tag', 'tag IDs')
               : undefined
+          // null clears the owner; a field left out leaves the owner alone.
+          const ownerPrincipalId =
+            parsed.data.ownerPrincipalId === null
+              ? null
+              : parseOptionalTypeId<PrincipalId>(
+                  parsed.data.ownerPrincipalId,
+                  'principal',
+                  'owner principal ID'
+                )
 
           const { updatePost, assertPostUpdateValid } =
             await import('@/lib/server/domains/posts/post.service')
@@ -164,7 +173,7 @@ export const Route = createFileRoute('/api/v1/posts/$postId')({
             content: parsed.data.content,
             statusId,
             tagIds,
-            ownerPrincipalId: parsed.data.ownerPrincipalId as PrincipalId | null | undefined,
+            ownerPrincipalId,
           }
 
           // A status change with a comment posts the comment as the caller and

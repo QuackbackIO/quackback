@@ -4,6 +4,7 @@
  * Provides consistent response formatting for the public REST API.
  * All responses include security headers (X-Content-Type-Options, Cache-Control).
  */
+import { InvalidTypeIdError } from '@quackback/ids'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import { logger } from '@/lib/server/logger'
 import { getLogContext } from '@/lib/server/log-context'
@@ -227,6 +228,19 @@ export function isUnstorableValueError(error: unknown): boolean {
 }
 
 /**
+ * Whether a value that is not an ID reached an ID column: the column refuses
+ * it before any query is sent. Searched as deep as an unstorable value is.
+ */
+export function isMalformedIdError(error: unknown): boolean {
+  let current = error
+  for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth++) {
+    if (current instanceof InvalidTypeIdError) return true
+    current = (current as { cause?: unknown }).cause
+  }
+  return false
+}
+
+/**
  * Handle domain errors and convert to appropriate API responses
  */
 export function handleDomainError(error: unknown): Response {
@@ -247,6 +261,13 @@ export function handleDomainError(error: unknown): Response {
     return validationErrorResponse(
       'The request contains a value that cannot be stored, such as a null character or a number out of range'
     )
+  }
+
+  // The same for an ID no route checked: the caller's to correct, and logged
+  // so the route can refuse it by name before it does any work.
+  if (isMalformedIdError(error)) {
+    log.warn({ err: error }, 'malformed id refused by an id column')
+    return validationErrorResponse('The request contains a value that is not a valid ID')
   }
 
   if (error && typeof error === 'object' && 'code' in error) {
