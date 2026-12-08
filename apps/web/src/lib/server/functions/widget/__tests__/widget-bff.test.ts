@@ -591,3 +591,33 @@ describe('widget help reads pick a language the help center has', () => {
     expect(article?.resolvedLocale).toBe('en')
   })
 })
+
+describe('widget composer files', () => {
+  it('a new post and a comment hand their files, with the widget identity, to the shared helpers', async () => {
+    const attachments = [{ fileId: 'file_1' }]
+
+    await widgetCreatePublicPostFn({ data: { boardId: 'board_1', title: 'Idea', attachments } })
+    await widgetCreateCommentFn({ data: { postId: 'post_1', content: 'Hi', attachments } })
+
+    expect(hoisted.run.createPublicPost).toHaveBeenCalledWith(
+      WIDGET_CTX,
+      expect.objectContaining({ attachments })
+    )
+    expect(hoisted.run.createComment).toHaveBeenCalledWith(
+      WIDGET_CTX,
+      expect.objectContaining({ attachments })
+    )
+    expectWidgetAuthOnly()
+  })
+
+  it('passes an attachment refusal back to the widget as the value it is', async () => {
+    const refusal = { ok: false, code: 'ATTACHMENTS_SIGN_IN', message: 'Sign in to attach files.' }
+    hoisted.run.createComment.mockResolvedValueOnce(refusal)
+
+    await expect(
+      widgetCreateCommentFn({
+        data: { postId: 'post_1', content: 'Hi', attachments: [{ fileId: 'file_1' }] },
+      })
+    ).resolves.toEqual(refusal)
+  })
+})

@@ -366,6 +366,12 @@ export interface UserEditPostInput {
   title: string
   content: string
   contentJson?: TiptapContent | null
+  /**
+   * The post's whole set of files: files it already carries stay, new ones
+   * (the author's own uploads) are taken, the rest are dropped. `[]` clears;
+   * omitted leaves them alone.
+   */
+  attachments?: ReadonlyArray<{ fileId: string }>
 }
 
 /**

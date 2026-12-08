@@ -195,6 +195,11 @@ export const createPublicPostSchema = z.object({
   contentJson: tiptapContentSchema.optional(),
   metadata: postMetadataSchema.optional(),
   customFields: z.record(z.string(), z.unknown()).optional(),
+  /** Files to attach, by id. The service enforces the cap and who may attach. */
+  attachments: z
+    .array(z.object({ fileId: z.string() }))
+    .max(50)
+    .optional(),
 })
 export type CreatePublicPostInput = z.infer<typeof createPublicPostSchema>
 
