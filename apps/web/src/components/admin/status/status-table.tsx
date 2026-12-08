@@ -12,7 +12,9 @@
  * Each table keeps one grid template constant and passes it to every row,
  * so the columns line up. A template is a full Tailwind class string (the
  * scanner cannot see built ones) whose first column is the 2.25rem gutter:
- * a 1rem handle slot, a 0.25rem gap and a 1rem chevron slot.
+ * a 1rem handle slot, a 0.25rem gap and a 1rem chevron slot. A table with
+ * nothing to drag or fold can pass `gutter={false}` to its head and rows and
+ * drop that column from its template, or keep a narrower one for a marker.
  */
 import type { CSSProperties, ReactNode, Ref } from 'react'
 import {
@@ -48,7 +50,9 @@ export function StatusTable({
   )
 }
 
-const ROW_BASE = 'grid items-center gap-x-3 ps-2 pe-4'
+const ROW_BASE = 'grid items-center gap-x-3 pe-4'
+/** Rows start 0.5rem in, where the gutter's slots sit; with no gutter, 1rem in. */
+const rowStart = (gutter: boolean) => (gutter ? 'ps-2' : 'ps-4')
 
 /**
  * The column headings. Shown at every width, so the card always starts with
@@ -56,10 +60,19 @@ const ROW_BASE = 'grid items-center gap-x-3 ps-2 pe-4'
  * whose column is hidden on small screens is hidden the same way. `children` are the headings after the
  * gutter, one per column, with an empty one for the menu column.
  */
-export function StatusTableHead({ grid, children }: { grid: string; children: ReactNode }) {
+export function StatusTableHead({
+  grid,
+  gutter = true,
+  children,
+}: {
+  grid: string
+  /** Whether the row starts with the leading gutter column; keep it the same as the rows. */
+  gutter?: boolean
+  children: ReactNode
+}) {
   return (
-    <div className={cn(ROW_BASE, grid, 'h-9 text-xs text-muted-foreground')}>
-      <span />
+    <div className={cn(ROW_BASE, rowStart(gutter), grid, 'h-9 text-xs text-muted-foreground')}>
+      {gutter && <span />}
       {children}
     </div>
   )
@@ -131,6 +144,7 @@ export function StatusTableSection({
       {...data}
       className={cn(
         ROW_BASE,
+        'ps-2',
         grid,
         'group/row h-10 border-t border-border/50 bg-muted/30',
         className
@@ -175,6 +189,7 @@ export function StatusTableSection({
  */
 export function StatusTableRow({
   grid,
+  gutter = true,
   handle,
   menu,
   children,
@@ -184,6 +199,8 @@ export function StatusTableRow({
   ...data
 }: {
   grid: string
+  /** Whether the row starts with the leading gutter column. Off for a table with nothing to drag or fold. */
+  gutter?: boolean
   handle?: ReactNode
   menu?: ReactNode
   children: ReactNode
@@ -198,12 +215,13 @@ export function StatusTableRow({
       {...data}
       className={cn(
         ROW_BASE,
+        rowStart(gutter),
         grid,
         'group/row min-h-11 border-t border-border/40 bg-card py-1 first:border-t-0 hover:bg-muted/20',
         className
       )}
     >
-      <Gutter handle={handle} />
+      {gutter && <Gutter handle={handle} />}
       {children}
       <span className="col-end-[-1] flex justify-end">{menu}</span>
     </div>
