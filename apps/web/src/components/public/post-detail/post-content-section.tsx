@@ -29,6 +29,13 @@ import { SimilarPostsSection } from './similar-posts-section'
 import { PostActionsMenu } from './post-actions-menu'
 import type { PostId } from '@quackback/ids'
 import { InlineModerationActions } from '@/components/shared/inline-moderation-actions'
+import {
+  AttachFilesButton,
+  AttachFilesField,
+  LazyPortalOwnerAttachmentsField,
+  useAttachFiles,
+} from '@/components/shared/files/attach-files-control'
+import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 
 // Loaded only for a post that has files: the cards and their viewer are not
 // part of a post page without any.
@@ -92,6 +99,10 @@ interface PostContentSectionProps {
   onEditSave?: (data: EditPostInput) => void
   onEditCancel?: () => void
   onImageUpload?: (file: File) => Promise<string>
+  /** When set, the edit attaches files: a signed-in person on the portal. */
+  canAttachFiles?: boolean
+  /** The last save's error; a refused file is worded under the files. */
+  editError?: unknown
   isSaving?: boolean
   /** Editor features for inline editing (defaults to simple user-friendly options) */
   editorFeatures?: EditorFeatures
@@ -148,6 +159,8 @@ export function PostContentSection({
   onEditSave,
   onEditCancel,
   onImageUpload,
+  canAttachFiles = false,
+  editError,
   isSaving = false,
   editorFeatures = DEFAULT_USER_EDITOR_FEATURES,
   canModerate = false,
@@ -163,14 +176,22 @@ export function PostContentSection({
     getInitialContentJson(post)
   )
   const [editMarkdown, setEditMarkdown] = useState(post.content ?? '')
+  // The post's files, edited with its words.
+  const attach = useAttachFiles(post.attachments)
+  const { reset: resetAttach, setRefusal: setAttachRefusal } = attach
 
   useEffect(() => {
     if (isEditing) {
       setEditTitle(post.title)
       setEditContentJson(getInitialContentJson(post))
       setEditMarkdown(post.content ?? '')
+      resetAttach()
     }
   }, [isEditing, post.title, post.contentJson])
+
+  useEffect(() => {
+    setAttachRefusal(attachmentRefusalCodeOf(editError))
+  }, [editError, setAttachRefusal])
 
   const showActionsMenu = (canEdit || canDelete) && onEditStart && onDelete && !isEditing
 
@@ -180,19 +201,23 @@ export function PostContentSection({
   }, [])
 
   function handleSave(): void {
-    if (!editTitle.trim() || !onEditSave) return
+    if (!editTitle.trim() || !onEditSave || attach.uploading) return
 
     onEditSave({
       title: editTitle.trim(),
       content: editMarkdown,
       contentJson: editContentJson ?? undefined,
+      ...(canAttachFiles && attach.state?.changed ? { attachments: attach.attachments } : {}),
     })
   }
 
   const handleKeyDown = useKeyboardSubmit(handleSave, onEditCancel)
 
   const isValid = editTitle.trim().length > 0
-  const hasChanges = editTitle !== post.title || editMarkdown !== (post.content ?? '')
+  const hasChanges =
+    editTitle !== post.title ||
+    editMarkdown !== (post.content ?? '') ||
+    (canAttachFiles && !!attach.state?.changed)
 
   // When editing, use a different layout with footer
   if (isEditing) {
@@ -248,10 +273,21 @@ export function PostContentSection({
               className="typed-field"
             />
           </Suspense>
+          {canAttachFiles && (
+            <AttachFilesField
+              control={attach}
+              Field={LazyPortalOwnerAttachmentsField}
+              initial={post.attachments}
+              className="mt-4"
+            />
+          )}
         </div>
 
         {/* Footer with actions */}
         <div className="flex items-center justify-end gap-2 px-6 py-3 border-t bg-muted/30">
+          {canAttachFiles && (
+            <AttachFilesButton control={attach} disabled={isSaving} className="me-auto" />
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -261,7 +297,11 @@ export function PostContentSection({
           >
             <FormattedMessage id="portal.postDetail.edit.cancel" defaultMessage="Cancel" />
           </Button>
-          <Button size="sm" onClick={handleSave} disabled={!isValid || !hasChanges || isSaving}>
+          <Button
+            size="sm"
+            onClick={handleSave}
+            disabled={!isValid || !hasChanges || isSaving || attach.uploading}
+          >
             {isSaving ? (
               <FormattedMessage id="portal.postDetail.edit.saving" defaultMessage="Saving..." />
             ) : (

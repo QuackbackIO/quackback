@@ -123,11 +123,22 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
 
   /** Submit a comment (root or reply). */
   const submitComment = useCallback(
-    async (content: string, contentJson: TiptapContent | null, parentId?: string) => {
+    async (
+      content: string,
+      contentJson: TiptapContent | null,
+      parentId?: string,
+      attachments?: Array<{ fileId: string }>
+    ) => {
       await ensureSessionThen(async () => {
         const result = throwIfAttachmentRefusal(
           await widgetCreateCommentFn({
-            data: { postId, content, contentJson: contentJson ?? undefined, parentId },
+            data: {
+              postId,
+              content,
+              contentJson: contentJson ?? undefined,
+              parentId,
+              ...(attachments ? { attachments } : {}),
+            },
             headers: getWidgetAuthHeaders(),
           })
         )
@@ -373,7 +384,9 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
             <WidgetCommentForm
               isIdentified={isIdentified}
               user={user}
-              onSubmit={submitComment}
+              onSubmit={(content, contentJson, attachments) =>
+                submitComment(content, contentJson, undefined, attachments)
+              }
               onImageUpload={uploadMedia}
             />
           )}

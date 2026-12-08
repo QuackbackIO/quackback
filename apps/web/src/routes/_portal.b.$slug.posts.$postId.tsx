@@ -198,6 +198,7 @@ function PostDetailPage() {
 
   const {
     editPost,
+    editError,
     deletePost,
     isEditing: isSavingEdit,
     isDeleting,
@@ -346,6 +347,9 @@ function PostDetailPage() {
             onEditSave={canEdit ? editPost : (team.saveEditAsTeam ?? editPost)}
             onEditCancel={() => setIsEditingPost(false)}
             onImageUpload={canUploadPostMedia ? uploadMediaWithSession : undefined}
+            // Only a signed-in person attaches files, never an anonymous visitor.
+            canAttachFiles={effectiveCanEdit && session?.user?.principalType === 'user'}
+            editError={editError}
             isSaving={isSavingEdit || team.isTeamSavingEdit}
             canModerate={canModerate}
             // Only the author and those who may see unpublished posts are
