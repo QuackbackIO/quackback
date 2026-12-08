@@ -154,6 +154,32 @@ async function newPost(by: AuthContext): Promise<PostId> {
   return id
 }
 
+/** Turn on the hold for images (and videos) in the settings row the author edits read. */
+async function holdImages() {
+  const stored = (await testDb.query.settings.findFirst())!
+  const config = JSON.parse(stored.portalConfig!)
+  await testDb
+    .update(settings)
+    .set({
+      portalConfig: JSON.stringify({
+        ...config,
+        moderationDefault: { ...config.moderationDefault, holdImages: true },
+      }),
+    })
+    .where(eq(settings.id, stored.id))
+  effects.moderation = { holdImages: true }
+}
+
+/** The start of a real MP4: storing a file reads what it is from its bytes. */
+const MP4 = Uint8Array.from([
+  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0x00, 0x00, 0x00, 0x00,
+  0x6d, 0x70, 0x34, 0x32, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x00, 0x08, 0x66, 0x72, 0x65, 0x65,
+])
+
+const postState = async (id: PostId) =>
+  (await testDb.select({ state: posts.moderationState }).from(posts).where(eq(posts.id, id)))[0]
+    ?.state
+
 const fileRow = async (id: FileId) => (await testDb.select().from(files).where(eq(files.id, id)))[0]
 
 describe.skipIf(!fixture.available)('attachments from the portal and widget composers', () => {
@@ -340,18 +366,8 @@ describe.skipIf(!fixture.available)('attachments from the portal and widget comp
       title: 'Crash',
       content: '',
     })) as { id: PostId }
-    // The author edit reads the settings row itself.
-    const stored = (await testDb.query.settings.findFirst())!
-    const config = JSON.parse(stored.portalConfig!)
-    await testDb
-      .update(settings)
-      .set({
-        portalConfig: JSON.stringify({
-          ...config,
-          moderationDefault: { ...config.moderationDefault, holdImages: true },
-        }),
-      })
-      .where(eq(settings.id, stored.id))
+    expect(await postState(created.id)).toBe('published')
+    await holdImages()
     const image = await upload(person, 'shot.png', PNG)
 
     await runUserEditPost(person, {
@@ -361,11 +377,101 @@ describe.skipIf(!fixture.available)('attachments from the portal and widget comp
       attachments: [{ fileId: image }],
     })
 
-    const [row] = await testDb
-      .select({ state: posts.moderationState })
+    expect(await postState(created.id)).toBe('pending')
+  })
+
+  it('holds a published post again when its author edits a video onto it', async () => {
+    const person = await seedPerson('user')
+    const { runCreatePublicPost, runUserEditPost } = await import('../public-posts')
+    const created = (await runCreatePublicPost(person, {
+      boardId,
+      title: 'Crash',
+      content: '',
+    })) as { id: PostId }
+    expect(await postState(created.id)).toBe('published')
+    await holdImages()
+    const video = await upload(person, 'repro.mp4', MP4)
+    expect((await fileRow(video))?.family).toBe('video')
+
+    await runUserEditPost(person, {
+      postId: created.id,
+      title: 'Crash',
+      content: '',
+      attachments: [{ fileId: video }],
+    })
+
+    expect(await postState(created.id)).toBe('pending')
+  })
+
+  it('holds a published comment again when its author edits an image onto it', async () => {
+    const person = await seedPerson('user')
+    const postId = await newPost(person)
+    const { runCreateComment, runUserEditComment } = await import('../comments')
+    const created = (await runCreateComment(person, { postId, content: 'Logs' })) as {
+      comment: { id: PostCommentId }
+    }
+    const commentState = async () =>
+      (
+        await testDb
+          .select({ state: postComments.moderationState })
+          .from(postComments)
+          .where(eq(postComments.id, created.comment.id))
+      )[0]?.state
+    expect(await commentState()).toBe('published')
+    await holdImages()
+    const image = await upload(person, 'shot.png', PNG)
+
+    await runUserEditComment(person, {
+      commentId: created.comment.id,
+      content: 'Logs',
+      attachments: [{ fileId: image }],
+    })
+
+    expect(await commentState()).toBe('pending')
+  })
+
+  it("someone else cannot edit a person's post or comment, or put files on them", async () => {
+    const author = await seedPerson('user')
+    const other = await seedPerson('user')
+    const { runCreatePublicPost, runUserEditPost } = await import('../public-posts')
+    const { runCreateComment, runUserEditComment } = await import('../comments')
+    const post = (await runCreatePublicPost(author, {
+      boardId,
+      title: 'Crash',
+      content: '',
+    })) as { id: PostId }
+    const comment = (await runCreateComment(author, { postId: post.id, content: 'Logs' })) as {
+      comment: { id: PostCommentId }
+    }
+    const theirs = await upload(other, 'theirs.txt')
+
+    await expect(
+      runUserEditPost(other, {
+        postId: post.id,
+        title: 'Taken over',
+        content: '',
+        attachments: [{ fileId: theirs }],
+      })
+    ).rejects.toThrow()
+    await expect(
+      runUserEditComment(other, {
+        commentId: comment.comment.id,
+        content: 'Taken over',
+        attachments: [{ fileId: theirs }],
+      })
+    ).rejects.toThrow()
+
+    const [postRow] = await testDb
+      .select({ title: posts.title })
       .from(posts)
-      .where(eq(posts.id, created.id))
-    expect(row?.state).toBe('pending')
+      .where(eq(posts.id, post.id))
+    expect(postRow?.title).toBe('Crash')
+    const [commentRow] = await testDb
+      .select({ content: postComments.content })
+      .from(postComments)
+      .where(eq(postComments.id, comment.comment.id))
+    expect(commentRow?.content).toBe('Logs')
+    expect(await fileRow(theirs)).toMatchObject({ postId: null, commentId: null })
   })
 
   it("an edit refuses someone else's file as a value and changes nothing", async () => {

@@ -349,7 +349,7 @@ function PostDetailPage() {
             onImageUpload={canUploadPostMedia ? uploadMediaWithSession : undefined}
             // Only a signed-in person attaches files, never an anonymous visitor.
             canAttachFiles={effectiveCanEdit && session?.user?.principalType === 'user'}
-            editError={editError}
+            editError={canEdit || !team.saveEditAsTeam ? editError : team.teamEditError}
             isSaving={isSavingEdit || team.isTeamSavingEdit}
             canModerate={canModerate}
             // Only the author and those who may see unpublished posts are

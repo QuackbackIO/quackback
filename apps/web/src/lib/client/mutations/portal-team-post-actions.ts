@@ -36,6 +36,7 @@ import type { EditPostInput } from './portal-post-actions'
 import { setPostEtaFn, setPostOwnerFn } from '@/lib/server/functions/posts'
 import type { OwnerRef } from '@/lib/server/functions/post-owner-context'
 import type { PostTag } from '@/lib/shared/db-types'
+import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 import { toastError } from '@/lib/client/error-notice'
 
 /** How long the Undo action stays available on reversible-change toasts. */
@@ -461,6 +462,8 @@ export function usePortalTeamPostActions({
           )
           onEditSaved?.()
         } catch (err) {
+          // A refused file is worded under the files (teamEditError).
+          if (attachmentRefusalCodeOf(err)) return
           toastError(err, genericErrorMessage())
         }
       }
@@ -504,6 +507,8 @@ export function usePortalTeamPostActions({
     // Title/content edit
     saveEditAsTeam,
     isTeamSavingEdit: updatePost.isPending,
+    /** The last team save's error, for the edit to word a refused file. */
+    teamEditError: updatePost.error,
     // Cache refresh (e.g. after the merge dialogs close)
     invalidatePortal,
   }

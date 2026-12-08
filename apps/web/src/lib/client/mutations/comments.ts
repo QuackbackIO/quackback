@@ -240,7 +240,9 @@ export function useAddComment() {
     },
     onSuccess: (data, { postId, content, parentId }) => {
       const typedPostId = postId as PostId
-      const serverComment = data as { comment: { id: PostCommentId; createdAt: Date } }
+      const serverComment = data as {
+        comment: { id: PostCommentId; createdAt: Date; attachments?: unknown }
+      }
 
       queryClient.setQueryData<PostDetails>(inboxKeys.detail(typedPostId), (old) => {
         if (!old) return old

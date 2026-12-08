@@ -172,7 +172,9 @@ export function useCreateComment({ postId, author, onSuccess, onError }: UseCrea
       onError?.(error)
     },
     onSuccess: (data, input) => {
-      const serverComment = data as { comment: { id: PostCommentId; createdAt: Date } }
+      const serverComment = data as {
+        comment: { id: PostCommentId; createdAt: Date; attachments?: unknown }
+      }
       queryClient.setQueryData(queryKey, (old: unknown) => {
         if (!old || typeof old !== 'object') return old
         const post = old as { comments: OptimisticComment[] }
