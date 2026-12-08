@@ -24,13 +24,11 @@ import {
   IsCommentsLockedSchema,
   MergedAtSchema,
   MergedPostSchema,
+  PostAttachmentsSchema as AttachmentsSchema,
+  NewPostAttachmentsSchema,
+  PostAttachmentsUpdateSchema,
   PostSummarySchema,
 } from './posts.fields'
-import { AttachmentSchema, AttachmentRefsSchema } from './files'
-
-const AttachmentsSchema = z
-  .array(AttachmentSchema)
-  .meta({ description: 'Files attached to the post, empty if none' })
 
 // PostTag nested schema (shared between list and detail)
 const TagSchema = z.object({
@@ -180,9 +178,7 @@ const CreatePostSchema = z
     }),
     statusId: TypeIdSchema.optional().meta({ description: 'Initial status ID' }),
     tagIds: z.array(TypeIdSchema).optional().meta({ description: 'PostTag IDs to assign' }),
-    attachments: AttachmentRefsSchema.optional().meta({
-      description: 'Files to attach, uploaded with POST /files. At most 10',
-    }),
+    attachments: NewPostAttachmentsSchema,
   })
   .meta({ description: 'Create post request body' })
 
@@ -199,10 +195,7 @@ const UpdatePostSchema = z
     ownerPrincipalId: z.string().nullable().optional().meta({
       description: 'Principal ID of the team member to assign (set to null to unassign)',
     }),
-    attachments: AttachmentRefsSchema.optional().meta({
-      description:
-        'The whole set of files the post carries. Omit it to leave them unchanged; send [] to remove them all. A file the post already carries stays; a new one must come from POST /files. Needs post.edit. At most 10',
-    }),
+    attachments: PostAttachmentsUpdateSchema,
     comment: z.string().min(1).max(5000).optional().meta({
       description:
         'A comment (markdown) posted as the caller with the status change. Requires statusId. Followers get one email and one notification carrying the new status and this comment, not a separate new-comment email. An @name in it is text, not a mention, so it notifies nobody. The comment needs no permission of its own: the change needs post.set_status, as the Change status dialog in the app does',
