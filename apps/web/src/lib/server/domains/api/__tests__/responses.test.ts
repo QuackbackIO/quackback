@@ -18,6 +18,7 @@ import {
   internalErrorResponse,
   internalRouteErrorResponse,
   handleDomainError,
+  isUnstorableValueError,
   parsePaginationParams,
   encodeCursor,
   decodeCursor,
@@ -267,6 +268,48 @@ describe('API Responses', () => {
 
       expect(response.status).toBe(404)
       expect(((await response.json()) as ErrorBody).error.message).toBe('Tag not found')
+    })
+
+    it('answers a value the database cannot hold with 400, at any depth of the cause chain', async () => {
+      // The shape the driver raises: SQLSTATE in `code`, with a severity.
+      const nullCharacter = Object.assign(new Error('invalid byte sequence for encoding "UTF8"'), {
+        code: '22021',
+        severity: 'ERROR',
+      })
+      const outOfRange = Object.assign(new Error('integer out of range'), {
+        code: '22003',
+        severity: 'ERROR',
+      })
+      const wrapped = new Error('Failed query: insert into "post_tags"', { cause: nullCharacter })
+      const twiceWrapped = Object.assign(new Error('Failed to list'), {
+        code: 'DATABASE_ERROR',
+        cause: new Error('Failed query: select', { cause: outOfRange }),
+      })
+
+      for (const error of [nullCharacter, wrapped, twiceWrapped]) {
+        const response = handleDomainError(error)
+        expect(response.status).toBe(400)
+        const body = (await response.json()) as ErrorBody
+        expect(body.error.code).toBe('VALIDATION_ERROR')
+        expect(body.error.message).toMatch(/cannot be stored/)
+        // Nothing of the query or the database's own message reaches the caller.
+        expect(JSON.stringify(body)).not.toMatch(/insert into|select|UTF8|integer/)
+      }
+    })
+
+    it('keeps other database errors and look-alike codes as a 500', async () => {
+      const uniqueViolation = Object.assign(new Error('duplicate key'), {
+        code: '23505',
+        severity: 'ERROR',
+      })
+      const wrapped = new Error('Failed query: insert', { cause: uniqueViolation })
+      // A class 22 code with no severity is not the driver's error.
+      const lookAlike = { code: '22021', message: 'not from the database' }
+
+      expect(isUnstorableValueError(wrapped)).toBe(false)
+      expect(isUnstorableValueError(lookAlike)).toBe(false)
+      expect(handleDomainError(wrapped).status).toBe(500)
+      expect(handleDomainError(lookAlike).status).toBe(500)
     })
 
     it('should handle VALIDATION_ERROR', async () => {

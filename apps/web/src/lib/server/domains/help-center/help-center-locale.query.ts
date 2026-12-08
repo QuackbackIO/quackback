@@ -68,9 +68,9 @@ import type {
 /**
  * A translation's rich body. A translation written as Markdown only (no
  * stored rich body) is converted, so a reader never sees the main-language
- * body under a translated title.
+ * body under a translated title, and the editor never opens an empty one.
  */
-function translationBody(translation: {
+export function translationBody(translation: {
   content: string
   contentJson: TiptapContent | null
 }): TiptapContent {

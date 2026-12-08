@@ -3,7 +3,13 @@
  * Build-time constants are injected via Vite `define`; runtime info is read at call time.
  */
 import { logger } from '@/lib/server/logger'
-import { getProcessRole, isRemoteProber, shouldRunProber, shouldRunWorkers } from './process-role'
+import {
+  getProcessRole,
+  isRemoteProber,
+  shouldRunProber,
+  shouldRunWorkers,
+  shouldWatchProberCoverage,
+} from './process-role'
 import { config } from './config'
 import { logUnusedRedisUrl } from './unused-env'
 
@@ -17,9 +23,10 @@ let _shutdownWired = false
  * leases up before anything else so a successor can claim them at once
  * (`stopJobWorker` waits for running jobs, and releasing after it could miss
  * the force-exit window); its in-flight checks settle and its final flush is
- * best effort. Ingest liveness stops stamping next, so a process on its way
- * out stops vouching for heartbeat pings. The job-wake publisher stops after it, so a transition the
- * prober commits while settling still wakes the worker. Then the job worker
+ * best effort. The prober coverage watch (a worker on `auto`) stops with it.
+ * Ingest liveness stops stamping next, so a process on its way out stops
+ * vouching for heartbeat pings. The job-wake publisher stops after it, so a
+ * transition the prober commits while settling still wakes the worker. Then the job worker
  * drains: a job left mid-flight is not lost (its lease lapses and the reaper
  * adjudicates it, which for a no-retry job means terminal rather than a
  * second run), but draining avoids abandoning work seconds from finishing.
@@ -31,6 +38,13 @@ export function shutdownSteps(): Array<{ name: string; run: () => Promise<void> 
     {
       name: 'prober',
       run: () => import('./domains/status/prober').then(({ stopProber }) => stopProber()),
+    },
+    {
+      name: 'prober-coverage-watch',
+      run: () =>
+        import('./domains/status/prober/prober-coverage').then(({ stopProberCoverageWatch }) =>
+          stopProberCoverageWatch()
+        ),
     },
     {
       name: 'ingest-liveness',
@@ -292,6 +306,15 @@ export function logStartupBanner(): void {
       .catch((err) => log.error({ err }, 'failed to prepare the first-run setup token'))
   }
 
+  // Try SECRET_KEY against data this database already holds. A key that has
+  // changed breaks every stored secret separately and quietly, so one line here
+  // names the cause. It only logs: the process starts either way.
+  if (!config.isPooledTenancy) {
+    import('@/lib/server/secret-key-check')
+      .then(({ checkSecretKeyAgainstStoredData }) => checkSecretKeyAgainstStoredData())
+      .catch((err) => log.debug({ err }, 'SECRET_KEY start-up check skipped'))
+  }
+
   // Quackback config file watcher — reconciles managed fields from
   // /etc/quackback/config.yaml on every change. No-op when the file
   // is absent (self-host default).
@@ -333,6 +356,12 @@ export function logStartupBanner(): void {
     import('./domains/status/prober')
       .then(({ startProber }) => startProber())
       .catch((err) => log.error({ err }, 'failed to start the prober'))
+  } else if (shouldWatchProberCoverage(config.isPooledTenancy)) {
+    // A web + worker split checks nothing unless a prober replica runs or one
+    // worker opts in, so this worker says so when monitors go unchecked.
+    import('./domains/status/prober/prober-coverage')
+      .then(({ startProberCoverageWatch }) => startProberCoverageWatch())
+      .catch((err) => log.error({ err }, 'failed to start the prober coverage watch'))
   }
 
   if (shouldRunWorkers()) {

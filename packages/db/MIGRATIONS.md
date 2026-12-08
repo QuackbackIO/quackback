@@ -13,15 +13,21 @@ timeout error, changes nothing, and the next start tries again.
 
 ## The rule
 
-`conversations`, `tickets`, `conversation_messages`, `events` and `email_log` are
-the large tables. `src/__tests__/migration-rule.test.ts` enforces this rule on every
+`conversations`, `tickets`, `conversation_messages`, `events`, `email_log`,
+`kb_articles` and `kb_article_translations` are the large tables (a help
+center's article tables hold every article's full text).
+`src/__tests__/migration-rule.test.ts` enforces this rule on every
 numbered migration; migrations that predate it are listed there and the list only
 shrinks.
 
 1. **Numbered migrations hold DDL**, and data changes only on small config tables
    (roles, ticket types, ticket statuses, workflows).
 2. **A data change on a large table is a startup backfill**, never an `UPDATE` in a
-   migration. Register it in `apps/web/src/lib/server/backfills/registry.ts`: it
+   migration. That includes a statement that rewrites the table: adding a stored
+   generated or identity column, or changing a column's type or generation
+   expression. Add a plain column, fill new rows with a trigger, and fill the
+   old ones with a backfill, as `search_vector_v2` does (0360, 0361). Register
+   it in `apps/web/src/lib/server/backfills/registry.ts`: it
    walks the table by `id` in short transactions after the server listens, keeps
    its cursor in kv and retries until it is done. Its readers must work on rows it
    has not reached yet.
@@ -76,6 +82,17 @@ shrinks.
    `SET`. Every registered backfill supplies a fixture that seeds rows its step must
    change and returns the check of the result; the shared backfill test runs it
    and checks that `updated_at` did not move.
+
+## Known schema differences
+
+- `kb_articles.search_vector` on a database that ran an earlier build of 0326
+  (before 0361 existed) keeps a `CASE locale` generation expression and sits last
+  in the table; every other database has the English-only expression in its
+  original place. Making them alike would rewrite `kb_articles`. Search reads the
+  column only for `'en'` rows not yet backfilled, which both expressions index
+  alike (see the 0361 header). `db:check-drift` exempts the column by name, so
+  it does not report this. The migration that drops the column must use
+  `DROP COLUMN IF EXISTS`, which removes it on every database.
 
 ## The schema floor
 

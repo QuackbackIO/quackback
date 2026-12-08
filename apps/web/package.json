@@ -19,6 +19,7 @@
     "test:e2e:product": "playwright test -c playwright.product.config.ts",
     "check:widget-bundle": "bun scripts/check-widget-bundle.ts",
     "check:client-imports": "bun scripts/check-client-imports.ts",
+    "check:log-hygiene": "bun scripts/check-log-hygiene.ts",
     "i18n:baseline": "bun scripts/i18n-baseline.ts",
     "i18n:language-names": "bun scripts/i18n-language-names.ts",
     "i18n:translate": "bun scripts/i18n-translate.ts",
@@ -166,6 +167,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@babel/parser": "^8.1.3",
     "@fontsource/inter": "^5.3.0",
     "@formatjs/cli": "^6.23.0",

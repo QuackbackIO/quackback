@@ -10,6 +10,7 @@ import {
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId, parseOptionalTypeId } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import type { Role } from '@/lib/shared/roles'
 import type { PostId, PostCommentId, PrincipalId } from '@quackback/ids'
 import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
@@ -21,7 +22,7 @@ const createCommentSchema = z.object({
   contentJson: z.unknown().nullable().optional(),
   parentId: z.string().optional().nullable(),
   isPrivate: z.boolean().optional(),
-  createdAt: z.string().datetime().optional(),
+  createdAt: apiDateTime().optional(),
   authorPrincipalId: z.string().optional(),
 })
 

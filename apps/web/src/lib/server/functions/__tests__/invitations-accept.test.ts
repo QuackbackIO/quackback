@@ -177,6 +177,7 @@ const SESSION_USER = {
   id: 'user_1',
   email: 'invitee@example.com',
   name: 'Invitee',
+  emailVerified: true,
   createdAt: new Date().toISOString(),
 }
 
@@ -358,6 +359,63 @@ describe('acceptInvitationFn — email mismatch', () => {
 
     const result = await acceptHandler({ data: { invitationId: 'invite_1' } })
     expect((result as { invitationId: string }).invitationId).toBe('invite_1')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Verified email: the session must have proved the invited address
+// ---------------------------------------------------------------------------
+
+describe('acceptInvitationFn: verified email', () => {
+  it('refuses a session whose email is not verified, as a value, writing nothing', async () => {
+    hoisted.mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1' },
+      user: { ...SESSION_USER, emailVerified: false },
+    })
+
+    const result = await acceptHandler({ data: { invitationId: 'invite_1' } })
+
+    expect(result).toEqual({ ok: false, code: 'EMAIL_NOT_VERIFIED' })
+    expect(hoisted.updates).toHaveLength(0)
+    expect(hoisted.mockTransaction).not.toHaveBeenCalled()
+    expect(hoisted.mockCreatePrincipal).not.toHaveBeenCalled()
+    expect(hoisted.mockSetPrincipalRole).not.toHaveBeenCalled()
+  })
+
+  it('does not expire a stale invite for an unverified session', async () => {
+    hoisted.mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1' },
+      user: { ...SESSION_USER, emailVerified: false },
+    })
+    hoisted.mockDbQuery.invitation.findFirst.mockResolvedValue({
+      ...PENDING_INVITE,
+      expiresAt: new Date(Date.now() - 1000),
+    })
+
+    const result = await acceptHandler({ data: { invitationId: 'invite_1' } })
+
+    expect(result).toEqual({ ok: false, code: 'EMAIL_NOT_VERIFIED' })
+    expect(hoisted.updates).toHaveLength(0)
+  })
+
+  it('still reports an accepted invite to a returning person whose flag is unset', async () => {
+    hoisted.mockGetSession.mockResolvedValue({
+      session: { id: 'sess_1' },
+      user: { ...SESSION_USER, emailVerified: false },
+    })
+    hoisted.mockDbQuery.invitation.findFirst.mockResolvedValue({
+      ...PENDING_INVITE,
+      status: 'accepted',
+    })
+
+    await expect(acceptHandler({ data: { invitationId: 'invite_1' } })).rejects.toThrow(
+      /already been accepted/i
+    )
+  })
+
+  it('accepts a verified session', async () => {
+    const result = await acceptHandler({ data: { invitationId: 'invite_1' } })
+    expect(result).toMatchObject({ ok: true, invitationId: 'invite_1' })
   })
 })
 

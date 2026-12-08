@@ -4,6 +4,7 @@ import handler, { createServerEntry } from '@tanstack/react-start/server-entry'
 import { assertBootConfigurationOrExit } from '@/lib/server/boot-config'
 import { installEmailSettings, logStartupBanner } from '@/lib/server/startup'
 import { finishResponse } from '@/lib/server/finish-response'
+import { withRequestBodyLimit } from '@/lib/server/request-body-limit'
 import { installRuntimeErrorLog } from '@/lib/server/runtime-error-log'
 import { isRemoteProber } from '@/lib/server/process-role'
 
@@ -50,6 +51,9 @@ export default createServerEntry({
     // Settled long before the first request in practice; awaited so a request
     // that wins the race still sends with the installed email settings.
     await installEmailSettings()
-    return finishResponse(request, await handler.fetch(request))
+    // Every body is capped for its path before anything reads it (see
+    // request-body-limit.ts).
+    const response = await withRequestBodyLimit(request, async (limited) => handler.fetch(limited))
+    return finishResponse(request, response)
   },
 })

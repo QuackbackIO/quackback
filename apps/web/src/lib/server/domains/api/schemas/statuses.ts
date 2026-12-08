@@ -18,6 +18,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
+import { errorResponses } from './errors'
 
 // Status schema
 const StatusSchema = z.object({
@@ -124,6 +125,7 @@ registerPath('/statuses', {
       },
     },
     responses: {
+      ...errorResponses(409),
       201: {
         description: 'Status created',
         content: {
@@ -207,6 +209,7 @@ registerPath('/statuses/{statusId}', {
       },
     },
     responses: {
+      ...errorResponses(409),
       200: {
         description: 'Status updated',
         content: {

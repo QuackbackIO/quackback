@@ -67,11 +67,11 @@ test(
     const svc = await createService(admin, `${marker} Database`)
     const ui = await asPerson('admin')
     await openAdmin(ui, '/admin/status?view=maintenance')
-    await ui.getByRole('link', { name: 'New maintenance window' }).click()
+    await ui.getByRole('link', { name: 'Schedule maintenance' }).click()
     await expect(ui).toHaveURL(/\/admin\/status\/maintenance\/new/)
     await expect(ui.getByRole('switch', { name: 'Post on status page' })).toBeChecked()
     // Saving with nothing filled in names what is missing.
-    await ui.getByRole('button', { name: 'Save changes' }).click()
+    await ui.getByRole('button', { name: 'Schedule maintenance' }).click()
     await expect(ui.getByText('Add a title')).toBeVisible()
     await expect(ui.getByText('Add at least one monitor')).toBeVisible()
 
@@ -89,7 +89,7 @@ test(
     await expect(ui.getByText(`Shown as ${svc.name}`)).toBeVisible()
     await expect(ui.getByText(`Affects: ${svc.name}`)).toBeVisible()
     await expect(ui.getByText(/^Next: .*10:00 to 12:00 UTC$/)).toBeVisible()
-    await ui.getByRole('button', { name: 'Save changes' }).click()
+    await ui.getByRole('button', { name: 'Schedule maintenance' }).click()
 
     await expect(ui).toHaveURL(/view=maintenance/)
     const id = await windowIdByTitle(`${marker} upgrade`)
@@ -128,8 +128,11 @@ test(
     expect(snap.upcomingMaintenance.map((x) => x.id)).toContain(incidentId)
 
     const listed = ui.locator(`[data-maintenance-window="${id}"]`)
-    await expect(listed.getByText('10:00 UTC · 2 h · One-off · 1 monitor')).toBeVisible()
-    await expect(listed.getByText('Posted on status page')).toBeVisible()
+    await expect(listed.getByText('10:00 UTC')).toBeVisible()
+    await expect(listed.locator('[data-window-repeat]')).toHaveText('One-off')
+    await expect(listed.getByText('2 h', { exact: true })).toBeVisible()
+    // Posting is the normal case, so the row says nothing about it.
+    await expect(listed.locator('[data-window-flag]')).toHaveCount(0)
   }
 )
 
