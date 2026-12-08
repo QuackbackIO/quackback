@@ -4,7 +4,11 @@
  * no downtime covers (downtimes dismissed as Not an outage are left out).
  */
 import type { StatusComponentId } from '@quackback/ids'
-import type { StatusDowntimeEndReason, StatusDowntimeState } from '@/lib/server/db'
+import type {
+  StatusDowntimeEndReason,
+  StatusDowntimeState,
+  StatusPostBlockedReason,
+} from '@/lib/server/db'
 
 export type MonitorDisplayState = 'up' | 'down' | 'paused' | 'pending'
 
@@ -14,6 +18,8 @@ export interface MonitorOpenDowntime {
   state: StatusDowntimeState
   /** When an unattended Not posted incident posts; null when it never posts by itself. */
   postAt: string | null
+  /** Why the unattended post guard is holding it back; null when it is not. */
+  postBlockedReason: StatusPostBlockedReason | null
   snoozedUntil: string | null
   rootCause: string | null
   incidentId: string | null
