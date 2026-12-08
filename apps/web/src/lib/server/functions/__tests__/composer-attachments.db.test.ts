@@ -452,14 +452,14 @@ describe.skipIf(!fixture.available)('attachments from the portal and widget comp
         content: '',
         attachments: [{ fileId: theirs }],
       })
-    ).rejects.toThrow()
+    ).rejects.toMatchObject({ code: 'EDIT_NOT_ALLOWED' })
     await expect(
       runUserEditComment(other, {
         commentId: comment.comment.id,
         content: 'Taken over',
         attachments: [{ fileId: theirs }],
       })
-    ).rejects.toThrow()
+    ).rejects.toMatchObject({ code: 'EDIT_NOT_ALLOWED' })
 
     const [postRow] = await testDb
       .select({ title: posts.title })

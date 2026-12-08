@@ -15,14 +15,20 @@ vi.mock('../owner-attachments-field', () => {
 const { useAttachFiles, AttachFilesButton, AttachFilesField, LazyPortalOwnerAttachmentsField } =
   await import('../attach-files-control')
 
+type Initial = Parameters<typeof useAttachFiles>[0]
+
 let latest: ReturnType<typeof useAttachFiles>
-function Composer() {
-  const control = useAttachFiles()
+function Composer({ initial }: { initial?: Initial }) {
+  const control = useAttachFiles(initial)
   latest = control
   return (
     <IntlProvider locale="en">
       <AttachFilesButton control={control} />
-      <AttachFilesField control={control} Field={LazyPortalOwnerAttachmentsField} />
+      <AttachFilesField
+        control={control}
+        Field={LazyPortalOwnerAttachmentsField}
+        initial={initial}
+      />
       <button type="submit" disabled={control.holdSubmit}>
         Send
       </button>
@@ -53,6 +59,26 @@ describe('the tray cannot load', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove files' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled())
+    expect(latest.attachments).toBeUndefined()
+  })
+
+  it("does not hold an edit's save when nothing was picked", async () => {
+    const initial = [
+      {
+        fileId: 'file_a',
+        url: '/api/files/post/post_1/file_a',
+        name: 'a.txt',
+        contentType: 'text/plain',
+        size: 3,
+        family: 'text',
+      },
+    ] as Initial
+    render(<Composer initial={initial} />)
+
+    // Give the loader its retry, then check the save was never held.
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
     expect(latest.attachments).toBeUndefined()
   })
 })

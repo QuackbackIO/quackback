@@ -219,14 +219,14 @@ describe('getWidgetSession', () => {
     expect(result?.principal.type).toBe('anonymous')
   })
 
-  it('presents an anonymous visitor as anonymous even if its principal row says otherwise', async () => {
+  it('presents an anonymous visitor with no stored type as anonymous', async () => {
     mockGet.mockReturnValue('Bearer valid-token-123')
     mockSessionFindFirst.mockResolvedValue(
       widgetSession({
         user: { id: 'user_1', email: 'temp@anon', name: 'Visitor', image: null, isAnonymous: true },
       })
     )
-    mockPrincipalFindFirst.mockResolvedValue({ id: 'principal_1', role: 'user', type: 'user' })
+    mockPrincipalFindFirst.mockResolvedValue({ id: 'principal_1', role: 'user', type: null })
 
     const result = await getWidgetSession()
 

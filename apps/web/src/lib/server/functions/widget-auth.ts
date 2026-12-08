@@ -72,9 +72,9 @@ export async function getWidgetSession(opts?: {
   const appSettings = await getSettings()
   if (!appSettings) return null
 
-  // An anonymous visitor (the anonymous plugin's user flag) is anonymous,
-  // whatever else is said: a first touch creates its principal as such, and
-  // it is never presented as signed in.
+  // An anonymous visitor (the anonymous plugin's user flag) gets an anonymous
+  // principal on first touch, and is never presented as signed in for want
+  // of a stored type.
   const isAnonymous = (sessionRecord.user as { isAnonymous?: unknown }).isAnonymous === true
   const { principal: principalRecord } = await ensurePrincipalForUser({
     userId,
@@ -116,7 +116,7 @@ export async function getWidgetSession(opts?: {
       // teammate (or a same-origin dashboard cookie reused as Bearer) cannot
       // exercise team actions through widget endpoints.
       role: sessionRole(principalRecord.role as Role, 'widget'),
-      type: isAnonymous ? 'anonymous' : (principalRecord.type ?? 'user'),
+      type: principalRecord.type ?? (isAnonymous ? 'anonymous' : 'user'),
     },
     // A test customer must never reach a same-origin portal cookie: it would
     // replace the teammate's own session in that browser.

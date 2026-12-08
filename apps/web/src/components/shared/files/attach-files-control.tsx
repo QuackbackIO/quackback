@@ -39,13 +39,17 @@ export function preloadAttachTray() {
 /**
  * Picked files the tray could not take, because its chunk would not load
  * (after one retry). It says so and holds the submit until they are removed,
- * rather than dropping them without a word.
+ * rather than dropping them without a word. With nothing picked (an edit
+ * opened on files it already has) there is nothing to lose: it stays quiet,
+ * and the save leaves the files alone.
  */
-function TrayUnavailable({ onChange, onDiscard, className }: OwnerAttachmentsFieldProps) {
+function TrayUnavailable({ picked, onChange, onDiscard, className }: OwnerAttachmentsFieldProps) {
   const intl = useIntl()
+  const held = picked !== null
   useEffect(() => {
-    onChange({ attachments: [], uploading: false, hasErrors: true, changed: false })
-  }, [onChange])
+    onChange({ attachments: [], uploading: false, hasErrors: held, changed: false })
+  }, [onChange, held])
+  if (!held) return null
   return (
     <div role="alert" className={cn('flex items-center gap-2 text-xs text-destructive', className)}>
       <span>
