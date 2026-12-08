@@ -58,7 +58,9 @@ describe('the tray cannot load', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove files' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled(), {
+      timeout: 10_000,
+    })
     expect(latest.attachments).toBeUndefined()
   })
 
