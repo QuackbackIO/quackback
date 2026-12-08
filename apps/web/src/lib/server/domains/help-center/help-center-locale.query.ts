@@ -24,6 +24,7 @@
 import {
   db,
   eq,
+  ne,
   and,
   or,
   inArray,
@@ -32,6 +33,7 @@ import {
   count,
   helpCenterArticles,
   helpCenterArticleTranslations,
+  helpCenterCategories,
   helpCenterCategoryTranslations,
 } from '@/lib/server/db'
 import type { KbArticleId, KbCategoryId } from '@quackback/ids'
@@ -332,12 +334,30 @@ async function articleTextIn(
   }
 }
 
-/** The collection an article sits in, named in `locale` when it has a name there. */
+/**
+ * The collection an article sits in, named in `locale` when it has a name
+ * there. A collection already written in `locale` keeps its own name, as in
+ * the collection reads.
+ */
 async function categoryNameIn<T extends { id: string; name: string }>(
   category: T,
   locale: string
 ): Promise<T> {
-  const t = await getCategoryTranslation(category.id as KbCategoryId, locale)
+  const [t] = await db
+    .select({ name: helpCenterCategoryTranslations.name })
+    .from(helpCenterCategoryTranslations)
+    .innerJoin(
+      helpCenterCategories,
+      eq(helpCenterCategories.id, helpCenterCategoryTranslations.categoryId)
+    )
+    .where(
+      and(
+        eq(helpCenterCategoryTranslations.categoryId, category.id as KbCategoryId),
+        eq(helpCenterCategoryTranslations.locale, locale),
+        ne(helpCenterCategories.locale, locale)
+      )
+    )
+    .limit(1)
   return t && t.name.trim() ? { ...category, name: t.name } : category
 }
 
