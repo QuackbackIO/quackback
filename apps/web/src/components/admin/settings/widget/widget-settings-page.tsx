@@ -64,6 +64,7 @@ import { useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 import { useAdminBoards } from '@/lib/client/hooks/use-admin-catalogues'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { supportTeamName } from '@/lib/shared/support-contact-name'
 
 export function WidgetSettingsPage() {
   const widgetConfigQuery = useSuspenseQuery(settingsQueries.widgetConfig())
@@ -195,6 +196,7 @@ export function WidgetSettingsPage() {
           replay={focus.replay}
           replyAlerts={replyAlerts}
           updates={updates}
+          teamName={supportTeamName(config.messenger?.teamName, settings?.name) ?? ''}
         />
       </div>
     </SettingsPage>
@@ -217,6 +219,7 @@ export function WidgetPreviewColumn({
   replay,
   replyAlerts,
   updates,
+  teamName,
 }: {
   position: 'bottom-right' | 'bottom-left'
   label?: string
@@ -230,6 +233,8 @@ export function WidgetPreviewColumn({
   replay: number
   replyAlerts: ReplyAlerts
   updates: LauncherUpdates
+  /** The Messenger team name, else the workspace name: what real reply cards say. */
+  teamName: string
 }) {
   // The preview theme follows the admin's own theme until the button overrides
   // it. resolvedTheme must not affect render output until hydration is done:
@@ -250,7 +255,6 @@ export function WidgetPreviewColumn({
     themeMode
   )
   const intl = useIntl()
-  const teamName = useWorkspaceSettings()?.name ?? ''
   const scene = useMemo(
     () =>
       buildPreviewScene(intl, {
