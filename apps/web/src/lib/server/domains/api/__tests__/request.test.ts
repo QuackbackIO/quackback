@@ -24,6 +24,21 @@ describe('readJsonBody', () => {
   })
 })
 
+describe('readJsonBody with deeply nested input', () => {
+  it('parses nesting far past any real payload without throwing', async () => {
+    for (const depth of [1_000, 100_000]) {
+      const arrays = await readJsonBody(post('['.repeat(depth) + ']'.repeat(depth)))
+      expect(Array.isArray(arrays)).toBe(true)
+      const objects = await readJsonBody(post('{"a":'.repeat(depth) + '1' + '}'.repeat(depth)))
+      expect(objects).toHaveProperty('a')
+    }
+  })
+
+  it('refuses unbalanced deep nesting as a ValidationError', async () => {
+    await expect(readJsonBody(post('['.repeat(100_000)))).rejects.toBeInstanceOf(ValidationError)
+  })
+})
+
 describe('parseLimit', () => {
   const url = (query: string) => new URL(`http://t/?${query}`)
 
