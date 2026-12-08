@@ -90,6 +90,7 @@ export class ProberRuntime {
   private leaseTimer: ReturnType<typeof setInterval> | null = null
   private reloadTimer: ReturnType<typeof setInterval> | null = null
   private leaseTick: Promise<void> | null = null
+  private breakerRead: Promise<void> | null = null
   private syncChain: Promise<void> = Promise.resolve()
   private started = false
   private stopping = false
@@ -208,15 +209,23 @@ export class ProberRuntime {
 
   // ---- Lease -------------------------------------------------------------
 
-  /** One renew-or-claim pass, then a read of the stored breaker. Never runs twice at once. */
+  /**
+   * One renew-or-claim pass, then a read of the stored breaker. Neither runs
+   * twice at once, and the next renew never waits for the read: a slow read
+   * must not hold the lease up until it lapses.
+   */
   tickLease(): Promise<void> {
-    this.leaseTick ??= this.shards
-      .renewOrClaim()
-      .then(() => this.breaker.refresh())
-      .finally(() => {
-        this.leaseTick = null
-      })
-    return this.leaseTick
+    this.leaseTick ??= this.shards.renewOrClaim().finally(() => {
+      this.leaseTick = null
+    })
+    return this.leaseTick.then(() => this.refreshBreaker())
+  }
+
+  private refreshBreaker(): Promise<void> {
+    this.breakerRead ??= this.breaker.refresh().finally(() => {
+      this.breakerRead = null
+    })
+    return this.breakerRead
   }
 
   /** Stop probing a shard's workspaces. Its lease is not ours any more, so it is not released. */

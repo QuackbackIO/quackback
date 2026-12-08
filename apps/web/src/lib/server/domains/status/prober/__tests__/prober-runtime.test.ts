@@ -73,6 +73,7 @@ interface Harness {
     assignments: ReturnType<typeof vi.fn>
     recordSourceVerdict: ReturnType<typeof vi.fn>
     flush: ReturnType<typeof vi.fn>
+    breaker: { open: ReturnType<typeof vi.fn>; openUntil: ReturnType<typeof vi.fn> }
     freshChecks: { pending: ReturnType<typeof vi.fn>; answer: ReturnType<typeof vi.fn> }
   }
   probe: ReturnType<typeof vi.fn>
@@ -329,6 +330,22 @@ describe('prober runtime', () => {
     expect(h.backend.lease.renew).toHaveBeenCalledTimes(6)
     expect(h.backend.lease.claim).toHaveBeenCalledTimes(1)
     expect(h.runtime.isLive(0)).toBe(true)
+  })
+
+  it('keeps renewing every 10 s while a read of the stored breaker hangs', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    // From now on the breaker read never answers (its table is locked, say).
+    h.backend.breaker.openUntil.mockReturnValue(new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(4)
+    expect(h.backend.lease.claim).toHaveBeenCalledTimes(1)
+    expect(h.runtime.isLive(0)).toBe(true)
+    // One read at a time: a hung one is not stacked on every tick.
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(2)
   })
 
   it('writes nothing from a check that outlasted the safe window', async () => {
