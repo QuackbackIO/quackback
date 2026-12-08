@@ -9,7 +9,9 @@
  */
 import {
   Suspense,
+  lazy,
   useCallback,
+  useEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -17,7 +19,6 @@ import {
 } from 'react'
 import { useIntl } from 'react-intl'
 import { cn } from '@/lib/shared/utils'
-import { lazyOptional } from '@/lib/client/lazy-with-preload'
 import type { AttachmentRefusalCode } from '@/lib/shared/files/attachment-refusal'
 import type { ConversationAttachment } from '@/lib/shared/conversation/types'
 import type {
@@ -26,12 +27,66 @@ import type {
   PickedFiles,
 } from './owner-attachments-field'
 
+type FieldComponent = ComponentType<OwnerAttachmentsFieldProps>
+
 const loadField = () => import('./owner-attachments-field')
-export const LazyAgentOwnerAttachmentsField = lazyOptional(loadField, 'AgentOwnerAttachmentsField')
-export const LazyPortalOwnerAttachmentsField = lazyOptional(
-  loadField,
-  'PortalOwnerAttachmentsField'
-)
+
+/** Start fetching the tray: the paperclip does this when pointed at. */
+export function preloadAttachTray() {
+  loadField().catch(() => {})
+}
+
+/**
+ * Picked files the tray could not take, because its chunk would not load
+ * (after one retry). It says so and holds the submit until they are removed,
+ * rather than dropping them without a word.
+ */
+function TrayUnavailable({ onChange, onDiscard, className }: OwnerAttachmentsFieldProps) {
+  const intl = useIntl()
+  useEffect(() => {
+    onChange({ attachments: [], uploading: false, hasErrors: true, changed: false })
+  }, [onChange])
+  return (
+    <div role="alert" className={cn('flex items-center gap-2 text-xs text-destructive', className)}>
+      <span>
+        {intl.formatMessage({
+          id: 'files.composer.unavailable',
+          defaultMessage: "Files can't be added right now. Remove them and try again.",
+        })}
+      </span>
+      <button type="button" className="underline" onClick={onDiscard}>
+        {intl.formatMessage({ id: 'files.composer.removeAll', defaultMessage: 'Remove files' })}
+      </button>
+    </div>
+  )
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** A tray from a lazily loaded module, or `TrayUnavailable` when it will not load. */
+export function lazyTray<K extends string>(
+  loader: () => Promise<Record<K, FieldComponent>>,
+  exportName: K
+) {
+  return lazy(async (): Promise<{ default: FieldComponent }> => {
+    try {
+      return { default: (await loader())[exportName] }
+    } catch {
+      await wait(1000)
+      try {
+        return { default: (await loader())[exportName] }
+      } catch {
+        return { default: TrayUnavailable }
+      }
+    }
+  })
+}
+
+export const LazyAgentOwnerAttachmentsField = lazyTray(loadField, 'AgentOwnerAttachmentsField')
+export const LazyPortalOwnerAttachmentsField = lazyTray(loadField, 'PortalOwnerAttachmentsField')
+
+const idsKey = (attachments: ReadonlyArray<{ fileId?: string }> | null | undefined) =>
+  (attachments ?? []).map((a) => a.fileId ?? '').join(',')
 
 /**
  * A composer's files: what was picked, what the field reports, and the
@@ -44,7 +99,23 @@ export function useAttachFiles(initial?: ConversationAttachment[] | null) {
   const [refusal, setRefusal] = useState<AttachmentRefusalCode | null>(null)
   const [generation, setGeneration] = useState(0)
 
-  const open = useCallback(() => inputRef.current?.click(), [])
+  // The owner's files changed on the server (a refetch): open the tray on
+  // them, unless this composer has already changed the set. Adjusted during
+  // render, as the forms around it adjust to a new post.
+  const initialKey = idsKey(initial)
+  const [openedOn, setOpenedOn] = useState(initialKey)
+  if (openedOn !== initialKey) {
+    setOpenedOn(initialKey)
+    if (!state?.changed && picked === null) {
+      setState(null)
+      setGeneration((g) => g + 1)
+    }
+  }
+
+  const open = useCallback(() => {
+    preloadAttachTray()
+    inputRef.current?.click()
+  }, [])
   const onInputChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files ? Array.from(e.target.files) : []
     e.target.value = ''
@@ -73,20 +144,25 @@ export function useAttachFiles(initial?: ConversationAttachment[] | null) {
     fieldKey: generation,
     /** The field is loaded once a file is picked, or for an edit with files. */
     showField: picked !== null || (initial?.length ?? 0) > 0,
-    /** Hold the submit while a file uploads. */
-    uploading: state?.uploading ?? false,
     /**
-     * For a create: the files, or nothing. For an edit: the whole set once
-     * the field is showing, so a removed file is dropped; nothing otherwise,
-     * which leaves the files alone.
+     * Hold the submit: a picked file waits on the tray to load, or is
+     * uploading, or failed and must be retried or removed.
      */
-    attachments: state?.attachments,
+    holdSubmit:
+      (picked !== null && state === null) ||
+      (state?.uploading ?? false) ||
+      (state?.hasErrors ?? false),
+    /**
+     * The files to send, once the set differs from the one the composer
+     * opened with: a create's files, or an edit's whole set (so a removed file
+     * is dropped). Nothing otherwise, which leaves the owner's files alone,
+     * including any added or removed elsewhere meanwhile.
+     */
+    attachments: state?.changed ? state.attachments : undefined,
   }
 }
 
 export type AttachFiles = ReturnType<typeof useAttachFiles>
-
-type FieldComponent = ComponentType<OwnerAttachmentsFieldProps>
 
 /** The tray, once there is something to show: picked files, or an edit's files. */
 export function AttachFilesField({
@@ -110,6 +186,7 @@ export function AttachFilesField({
         picked={control.picked}
         onChange={control.setState}
         refusal={control.refusal}
+        onDiscard={control.reset}
         className={className}
       />
     </Suspense>
@@ -140,6 +217,8 @@ export function AttachFilesButton({
       <button
         type="button"
         onClick={control.open}
+        onPointerEnter={preloadAttachTray}
+        onFocus={preloadAttachTray}
         disabled={disabled}
         aria-label={intl.formatMessage({
           id: 'files.composer.attach',

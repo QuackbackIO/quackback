@@ -525,7 +525,7 @@ function CommentItem({
   async function handleSaveEdit(): Promise<void> {
     const trimmed = editContent.trim()
     if (!trimmed) return
-    if (editAttach.uploading) return
+    if (editAttach.holdSubmit) return
     setEditError(null)
     try {
       await editMutation.mutateAsync({
@@ -848,7 +848,7 @@ function CommentItem({
                   size="sm"
                   className="h-7 px-3 text-xs"
                   onClick={handleSaveEdit}
-                  disabled={editMutation.isPending || editAttach.uploading || !editContent.trim()}
+                  disabled={editMutation.isPending || editAttach.holdSubmit || !editContent.trim()}
                 >
                   <CheckIcon className="h-3 w-3 me-1" />
                   {editMutation.isPending

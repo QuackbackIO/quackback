@@ -119,7 +119,7 @@ export function CreatePostDialogContent({
   const attach = useAttachFiles()
 
   const handleSubmit = form.handleSubmit((data) => {
-    if (attach.uploading) return
+    if (attach.holdSubmit) return
     createPostMutation.mutate(
       {
         title: data.title,
@@ -586,7 +586,7 @@ export function CreatePostDialogContent({
                   })
             }
             isPending={createPostMutation.isPending}
-            submitDisabled={attach.uploading}
+            submitDisabled={attach.holdSubmit}
             hintAction={intl.formatMessage({
               id: 'admin.feedback.createPost.hintToCreate',
               defaultMessage: 'to create',

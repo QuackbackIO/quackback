@@ -226,7 +226,7 @@ export function FeedbackHeaderAnimated({
   }, [])
 
   async function handleSubmit() {
-    if (attach.uploading) return
+    if (attach.holdSubmit) return
     setError('')
     attach.setRefusal(null)
     const typedTitle = title.get()
@@ -651,7 +651,7 @@ export function FeedbackHeaderAnimated({
                 <Button
                   size="sm"
                   onClick={handleSubmit}
-                  disabled={createPost.isPending || attach.uploading || !canSubmit}
+                  disabled={createPost.isPending || attach.holdSubmit || !canSubmit}
                   title={
                     !canSubmit
                       ? noAccess

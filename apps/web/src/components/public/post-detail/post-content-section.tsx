@@ -201,7 +201,7 @@ export function PostContentSection({
   }, [])
 
   function handleSave(): void {
-    if (!editTitle.trim() || !onEditSave || attach.uploading) return
+    if (!editTitle.trim() || !onEditSave || attach.holdSubmit) return
 
     onEditSave({
       title: editTitle.trim(),
@@ -300,7 +300,7 @@ export function PostContentSection({
           <Button
             size="sm"
             onClick={handleSave}
-            disabled={!isValid || !hasChanges || isSaving || attach.uploading}
+            disabled={!isValid || !hasChanges || isSaving || attach.holdSubmit}
           >
             {isSaving ? (
               <FormattedMessage id="portal.postDetail.edit.saving" defaultMessage="Saving..." />

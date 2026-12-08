@@ -225,7 +225,7 @@ export function CommentForm({
   const attach = useAttachFiles()
 
   function submit() {
-    if (attach.uploading) return
+    if (attach.holdSubmit) return
     submittedRef.current = true
     const markdown = editorDocumentRef.current?.markdown() ?? ''
     const problem = contentProblem(markdown)
@@ -567,7 +567,7 @@ export function CommentForm({
             <Button
               type="button"
               size="sm"
-              disabled={isSubmitting || attach.uploading}
+              disabled={isSubmitting || attach.holdSubmit}
               className="h-7 text-xs"
               onClick={submit}
             >
@@ -713,7 +713,7 @@ export function CommentForm({
         <Button
           type="button"
           size="sm"
-          disabled={isSubmitting || attach.uploading}
+          disabled={isSubmitting || attach.holdSubmit}
           onClick={submit}
         >
           {isSubmitting

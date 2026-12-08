@@ -388,7 +388,7 @@ export const PostModalContent = memo(function PostModalContent({
       return
     }
 
-    if (attach.uploading) return
+    if (attach.holdSubmit) return
     try {
       await updatePost.mutateAsync({
         postId: post.id as PostId,
@@ -773,7 +773,7 @@ export const PostModalContent = memo(function PostModalContent({
         isPending={updatePost.isPending}
         submitType="button"
         onSubmit={handleSubmit}
-        submitDisabled={!hasChanges || attach.uploading}
+        submitDisabled={!hasChanges || attach.holdSubmit}
       />
 
       {/* Delete confirmation dialog */}

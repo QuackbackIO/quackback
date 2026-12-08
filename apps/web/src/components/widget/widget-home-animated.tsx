@@ -44,10 +44,11 @@ import {
   RichTextEditorPlaceholder,
   AttachFilesButton,
   AttachFilesField,
+  lazyTray,
   useAttachFiles,
 } from '@/components/ui/lazy-rich-text-editor'
 import { useWidgetMediaUpload, WidgetSessionError } from './use-widget-image-upload'
-import { lazyOptional, lazyWithPreload } from '@/lib/client/lazy-with-preload'
+import { lazyWithPreload } from '@/lib/client/lazy-with-preload'
 import type { JSONContent } from '@tiptap/react'
 import type { EditorDocument } from '@/components/ui/rich-text-editor'
 import type { TiptapContent } from '@/lib/shared/schemas/posts'
@@ -148,7 +149,7 @@ interface SearchResult {
 }
 
 // The file tray loads once an identified visitor picks a file.
-const LazyWidgetOwnerAttachmentsField = lazyOptional(
+const LazyWidgetOwnerAttachmentsField = lazyTray(
   () => import('./widget-owner-attachments-field'),
   'WidgetOwnerAttachmentsField'
 )
@@ -877,7 +878,7 @@ export function WidgetHomeAnimated({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     const typedTitle = title.get()
-    if (!typedTitle.trim() || !selectedBoardId || isSubmitting || attach.uploading) return
+    if (!typedTitle.trim() || !selectedBoardId || isSubmitting || attach.holdSubmit) return
     // The server refuses a post without the board's required answers.
     if (canPost && !fieldAnswers.check()) return
 
@@ -982,8 +983,11 @@ export function WidgetHomeAnimated({
       collapseForm()
     } catch (err) {
       // A file the server would not take is worded under the files.
-      const { attachmentRefusalCodeOf } = await import('@/lib/shared/files/attachment-refusal')
-      const refusal = attachmentRefusalCodeOf(err)
+      // The module is loaded by now (the submit above imported it); if even
+      // that failed, the error is not a refusal and gets the generic line.
+      const refusal = await import('@/lib/shared/files/attachment-refusal')
+        .then((m) => m.attachmentRefusalCodeOf(err))
+        .catch(() => null)
       if (refusal) {
         attach.setRefusal(refusal)
         return
@@ -1212,7 +1216,7 @@ export function WidgetHomeAnimated({
                     {!selectedReadOnly && (
                       <button
                         type="submit"
-                        disabled={!canSubmitForm || isSubmitting || attach.uploading}
+                        disabled={!canSubmitForm || isSubmitting || attach.holdSubmit}
                         className="px-3 py-1 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                       >
                         {isSubmitting ? (

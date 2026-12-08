@@ -7,16 +7,16 @@ import type { TiptapContent } from '@/lib/shared/db-types'
 import { shownName } from '@/lib/shared/greeting-name'
 import { errorText } from '@/lib/client/error-text'
 import { Written } from '@/components/shared/written'
-import { lazyOptional } from '@/lib/client/lazy-with-preload'
 import {
   AttachFilesButton,
   AttachFilesField,
+  lazyTray,
   useAttachFiles,
 } from '@/components/ui/lazy-rich-text-editor'
 import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 
 // The tray loads once a file is picked.
-const LazyWidgetOwnerAttachmentsField = lazyOptional(
+const LazyWidgetOwnerAttachmentsField = lazyTray(
   () => import('./widget-owner-attachments-field'),
   'WidgetOwnerAttachmentsField'
 )
@@ -65,11 +65,11 @@ export function WidgetCommentForm({
 
   // Only an identified visitor attaches files, never an anonymous one.
   const attach = useAttachFiles()
-  const canSubmit = commentText.trim().length > 0 && !attach.uploading
+  const canSubmit = commentText.trim().length > 0 && !attach.holdSubmit
 
   const handleSubmit = useCallback(async () => {
     const content = commentText.trim()
-    if (!content || isSubmitting || attach.uploading) return
+    if (!content || isSubmitting || attach.holdSubmit) return
 
     setIsSubmitting(true)
     setError(null)

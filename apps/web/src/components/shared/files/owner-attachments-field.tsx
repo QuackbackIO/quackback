@@ -30,6 +30,8 @@ export interface PickedFiles {
 export interface OwnerAttachmentsState {
   attachments: Array<{ fileId: string }>
   uploading: boolean
+  /** A file failed to upload: retry or remove it before submitting. */
+  hasErrors: boolean
   /** The set differs from the one the edit opened with. */
   changed: boolean
 }
@@ -41,6 +43,8 @@ export interface OwnerAttachmentsFieldProps {
   onChange: (state: OwnerAttachmentsState) => void
   /** The server's refusal of the last submit, worded under the files. */
   refusal?: AttachmentRefusalCode | null
+  /** Drop every picked file (offered when the tray itself cannot load). */
+  onDiscard?: () => void
   className?: string
 }
 
@@ -55,15 +59,20 @@ function RefusalLine({ code }: { code: AttachmentRefusalCode }) {
           id: 'files.composer.expired',
           defaultMessage: 'A file is no longer available. Attach it again.',
         })
-      : code === 'TOO_MANY_ATTACHMENTS'
-        ? intl.formatMessage(
-            { id: 'files.tray.capReached', defaultMessage: 'You can attach up to {max} files' },
-            { max: MAX_OWNER_ATTACHMENTS }
-          )
-        : intl.formatMessage({
-            id: 'files.composer.invalid',
-            defaultMessage: "A file can't be attached. Remove it and try again.",
+      : code === 'ATTACHMENTS_SIGN_IN'
+        ? intl.formatMessage({
+            id: 'files.composer.signIn',
+            defaultMessage: 'Sign in to attach files.',
           })
+        : code === 'TOO_MANY_ATTACHMENTS'
+          ? intl.formatMessage(
+              { id: 'files.tray.capReached', defaultMessage: 'You can attach up to {max} files' },
+              { max: MAX_OWNER_ATTACHMENTS }
+            )
+          : intl.formatMessage({
+              id: 'files.composer.invalid',
+              defaultMessage: "A file can't be attached. Remove it and try again.",
+            })
   return (
     <p role="alert" className="pt-1.5 text-xs text-destructive">
       {text}
@@ -79,7 +88,8 @@ export function OwnerAttachmentsTray({
   refusal,
   className,
 }: OwnerAttachmentsFieldProps & { upload: ComposerUploadFn }) {
-  const { items, attachments, addFiles, remove, retry, restore, uploading } =
+  const intl = useIntl()
+  const { items, attachments, addFiles, remove, retry, restore, uploading, hasErrors } =
     useConversationComposerAttachments(upload)
 
   // The files an edit opens with, once.
@@ -104,14 +114,24 @@ export function OwnerAttachmentsTray({
     onChangeRef.current({
       attachments: fileIds.map((fileId) => ({ fileId })),
       uploading,
+      hasErrors,
       changed: ids !== idsOf(initialRef.current).join(','),
     })
-  }, [ids, uploading])
+  }, [ids, uploading, hasErrors])
 
   return (
     <div className={className}>
       <ComposerAttachmentTray items={items} onRemove={remove} onRetry={retry} />
-      {refusal && <RefusalLine code={refusal} />}
+      {refusal ? (
+        <RefusalLine code={refusal} />
+      ) : hasErrors ? (
+        <p role="alert" className="pt-1.5 text-xs text-destructive">
+          {intl.formatMessage({
+            id: 'files.composer.fixFailed',
+            defaultMessage: "Retry or remove the files that didn't upload.",
+          })}
+        </p>
+      ) : null}
     </div>
   )
 }

@@ -15,11 +15,15 @@ vi.mock('@/components/shared/files/file-viewer-context', () => ({
 }))
 
 const uploads = vi.hoisted(() => ({
-  pending: [] as Array<{ file: File; resolve: (f: UploadedFile) => void }>,
+  pending: [] as Array<{
+    file: File
+    resolve: (f: UploadedFile) => void
+    reject: (err: Error) => void
+  }>,
 }))
 vi.mock('@/lib/client/hooks/use-file-upload', () => {
   const upload = (file: File) =>
-    new Promise<UploadedFile>((resolve) => uploads.pending.push({ file, resolve }))
+    new Promise<UploadedFile>((resolve, reject) => uploads.pending.push({ file, resolve, reject }))
   return {
     useAgentFileUpload: () => ({ upload }),
     usePortalFileUpload: () => ({ upload }),
@@ -51,7 +55,7 @@ function Composer({ initial }: { initial?: Parameters<typeof useAttachFiles>[0] 
         Field={LazyPortalOwnerAttachmentsField}
         initial={initial}
       />
-      <button type="submit" disabled={control.uploading}>
+      <button type="submit" disabled={control.holdSubmit}>
         Send
       </button>
     </IntlProvider>
@@ -114,6 +118,41 @@ describe('attaching files in a post or comment composer', () => {
     await waitFor(() =>
       expect(latest.state).toMatchObject({ attachments: [{ fileId: 'file_a' }], changed: true })
     )
+    expect(latest.attachments).toEqual([{ fileId: 'file_a' }])
+  })
+
+  it('sends nothing for an edit whose files did not change, so they are left alone', async () => {
+    const initial = [
+      { fileId: 'file_a', url: '/a', name: 'a.txt', contentType: 'text/plain', size: 1 },
+    ]
+    render(<Composer initial={initial} />)
+    await screen.findByText('a.txt')
+    await waitFor(() => expect(latest.state).toMatchObject({ changed: false }))
+    expect(latest.attachments).toBeUndefined()
+  })
+
+  it('opens on the files the post has now when they change on the server, unless edited', async () => {
+    const a = { fileId: 'file_a', url: '/a', name: 'a.txt', contentType: 'text/plain', size: 1 }
+    const c = { fileId: 'file_c', url: '/c', name: 'c.txt', contentType: 'text/plain', size: 1 }
+    const { rerender } = render(<Composer initial={[a]} />)
+    await screen.findByText('a.txt')
+
+    rerender(<Composer initial={[a, c]} />)
+    expect(await screen.findByText('c.txt')).toBeInTheDocument()
+    await waitFor(() => expect(latest.state).toMatchObject({ changed: false }))
+    expect(latest.attachments).toBeUndefined()
+  })
+
+  it('holds the submit while a file failed to upload, and says why', async () => {
+    render(<Composer />)
+    pick('log.txt')
+    await waitFor(() => expect(uploads.pending).toHaveLength(1))
+    await act(async () => uploads.pending[0]!.reject(new Error('Network down')))
+
+    expect(
+      await screen.findByText("Retry or remove the files that didn't upload.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
   })
 
   it("words the server's refusal under the files, and a new pick clears it", async () => {
@@ -127,6 +166,8 @@ describe('attaching files in a post or comment composer', () => {
     ).toBeInTheDocument()
     act(() => latest.setRefusal('TOO_MANY_ATTACHMENTS'))
     expect(await screen.findByText('You can attach up to 10 files')).toBeInTheDocument()
+    act(() => latest.setRefusal('ATTACHMENTS_SIGN_IN'))
+    expect(await screen.findByText('Sign in to attach files.')).toBeInTheDocument()
     act(() => latest.setRefusal('ATTACHMENT_INVALID'))
     expect(
       await screen.findByText("A file can't be attached. Remove it and try again.")

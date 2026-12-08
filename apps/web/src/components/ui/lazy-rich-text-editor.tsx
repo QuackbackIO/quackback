@@ -175,6 +175,7 @@ export {
   AttachFilesField,
   LazyAgentOwnerAttachmentsField,
   LazyPortalOwnerAttachmentsField,
+  lazyTray,
   useAttachFiles,
   type AttachFiles,
 } from '@/components/shared/files/attach-files-control'
