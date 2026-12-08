@@ -563,6 +563,7 @@ function UserAvatarPopover({
   const intl = useIntl()
   const [open, setOpen] = useState(false)
   const popoverRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!open) return
@@ -571,15 +572,30 @@ function UserAvatarPopover({
         setOpen(false)
       }
     }
+    // Escape closes just the menu: preventDefault tells the shell's Escape
+    // handler the key was spent, so the panel stays open.
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      setOpen(false)
+      buttonRef.current?.focus()
+    }
     document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClick)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
   }, [open])
 
   return (
     <div className="relative" ref={popoverRef}>
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => setOpen(!open)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
         className="flex h-8 w-8 items-center justify-center rounded-full hover:ring-2 hover:ring-primary/20 transition-all"
         aria-label={intl.formatMessage({
           id: 'widget.shell.aria.userMenu',
@@ -590,7 +606,14 @@ function UserAvatarPopover({
       </button>
 
       {open && (
-        <div className="absolute end-0 top-full mt-1.5 z-50 w-56 rounded-lg border border-border bg-card shadow-lg">
+        <div
+          role="dialog"
+          aria-label={intl.formatMessage({
+            id: 'widget.shell.aria.userMenu',
+            defaultMessage: 'User menu',
+          })}
+          className="absolute end-0 top-full mt-1.5 z-50 w-56 rounded-lg border border-border bg-card shadow-lg"
+        >
           <div className="px-3 py-3">
             <div className="flex items-center gap-2.5">
               <Avatar src={user.avatarUrl} name={user.name} className="size-9 text-sm" />

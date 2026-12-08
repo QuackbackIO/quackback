@@ -7,11 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 
-const auth = vi.hoisted(() => ({ closeWidget: vi.fn() }))
+const auth = vi.hoisted(() => ({
+  closeWidget: vi.fn(),
+  user: null as null | { name: string; email: string; avatarUrl: string | null },
+}))
 
 vi.mock('../widget-auth-provider', () => ({
   useWidgetAuth: () => ({
-    user: null,
+    user: auth.user,
     isIdentified: false,
     hmacRequired: false,
     canPortalHandoff: true,
@@ -75,6 +78,7 @@ async function pressEscape(target: HTMLElement) {
 
 beforeEach(() => {
   auth.closeWidget.mockReset()
+  auth.user = null
 })
 afterEach(cleanup)
 
@@ -93,5 +97,25 @@ describe('WidgetShell Escape', () => {
     field.addEventListener('keydown', (event) => event.preventDefault())
     await pressEscape(field)
     expect(auth.closeWidget).not.toHaveBeenCalled()
+  })
+
+  it('Escape closes an open user menu and leaves the widget open', async () => {
+    auth.user = { name: 'Ada', email: 'ada@example.com', avatarUrl: null }
+    renderWithField()
+    const button = screen.getByRole('button', { name: 'User menu' })
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('dialog', { name: 'User menu' })).toBeTruthy()
+
+    await pressEscape(button)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(button)
+    expect(auth.closeWidget).not.toHaveBeenCalled()
+
+    await pressEscape(button)
+    expect(auth.closeWidget).toHaveBeenCalledTimes(1)
   })
 })
