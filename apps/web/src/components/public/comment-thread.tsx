@@ -45,12 +45,11 @@ import { InlineModerationActions } from '@/components/shared/inline-moderation-a
 import { useApproveComment, useRejectComment } from '@/lib/client/mutations/moderation'
 import { useOpenedOnce } from '@/lib/client/hooks/use-opened-once'
 import { errorText } from '@/lib/client/error-text'
-import { getCommentAttachmentLinksFn } from '@/lib/server/functions/post-attachments'
 
 // The file cards load only for a comment that has files.
-const PostAttachments = lazy(() =>
+const SessionCommentAttachments = lazy(() =>
   import('@/components/shared/files/post-attachments').then((m) => ({
-    default: m.PostAttachments,
+    default: m.SessionCommentAttachments,
   }))
 )
 
@@ -855,9 +854,9 @@ function CommentItem({
           )}
           {!isDeleted && comment.attachments?.length ? (
             <Suspense fallback={null}>
-              <PostAttachments
+              <SessionCommentAttachments
+                commentId={comment.id}
                 attachments={comment.attachments}
-                loadLinks={() => getCommentAttachmentLinksFn({ data: { commentId: comment.id } })}
                 className="mt-2 ms-10"
               />
             </Suspense>
