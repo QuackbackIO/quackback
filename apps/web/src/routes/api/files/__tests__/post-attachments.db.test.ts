@@ -39,6 +39,8 @@ import {
 import { ALL_PERMISSIONS, PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import type { Actor } from '@/lib/server/policy'
+import { isSafeCallbackUrl } from '@/lib/shared/routing'
+import { safeHandoffReturnTo } from '@/lib/shared/section-handoff'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -165,6 +167,22 @@ vi.mock('@/lib/server/functions/auth-helpers', async (importOriginal) => {
 vi.mock('@/lib/server/functions/portal-access', () => ({
   resolvePortalAccessForRequest: async () => reader.portal,
 }))
+/**
+ * Which host the request reached: the primary domain (null) or a section's own
+ * host, whose origin it is. Sessions are host-only, so a reader signed in on
+ * the primary domain arrives at a section host signed out.
+ */
+const hostState = vi.hoisted(() => ({ sectionOrigin: null as string | null }))
+vi.mock('@/lib/server/domains/settings/section-links', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/server/domains/settings/section-links')>()
+  return {
+    ...actual,
+    sectionHostOrigin: async () => hostState.sectionOrigin,
+    getSignInSectionOrigins: async () =>
+      (await import('@/lib/shared/section-links')).allOnPrimary('https://example.com'),
+  }
+})
 
 const { createApiKey } = await import('@/lib/server/domains/api-keys/api-key.service')
 const { updateMemberRole } = await import('@/lib/server/domains/principals/principal.service')
@@ -353,6 +371,7 @@ beforeEach(async () => {
   reader.actor = null
   reader.portal = { granted: true }
   reader.headers = new Headers()
+  hostState.sectionOrigin = null
   afterNextCopy = null
   publicBoard = createId('board') as BoardId
   teamBoard = createId('board') as BoardId
@@ -1004,6 +1023,176 @@ function detailActor(): Actor {
     permissions: new Set(),
   }
 }
+
+/**
+ * A browser opening a stable link, as a link in an email is opened: a page
+ * navigation (Accept: text/html), with `headers` as the browser sends them.
+ */
+function openPage(url: string, headers: Record<string, string> = {}) {
+  const { pathname } = new URL(url, ORIGIN)
+  const [, , , kind, ownerId, fileId] = pathname.split('/')
+  const request = new Request(new URL(url, ORIGIN), {
+    headers: { Accept: 'text/html,application/xhtml+xml', ...headers },
+  })
+  reader.headers = request.headers
+  return kind === 'post'
+    ? handlers(PostFileRoute).GET!({ request, params: { postId: ownerId!, fileId: fileId! } })
+    : handlers(CommentFileRoute).GET!({ request, params: { commentId: ownerId!, fileId: fileId! } })
+}
+
+describe.skipIf(!fixture.available)(
+  'a signed-out reader opening a file link is asked to sign in',
+  () => {
+    async function teamBoardFile() {
+      const file = await uploadFile('b.txt', 'private')
+      const post = await createPostVia({
+        boardId: teamBoard,
+        title: 'Internal',
+        attachments: [{ fileId: file.fileId }],
+      })
+      return post.json.data.attachments[0]!.url
+    }
+
+    it('on the primary domain: the same sign-in redirect for a refused file and an unknown one', async () => {
+      const url = await teamBoardFile()
+      const unknown = url.replace(/file_[0-9a-z]+$/, createId('file'))
+      const unknownPost = url.replace(/post_[0-9a-z]+/, createId('post'))
+
+      const refused = await openPage(url)
+      expect(refused.status).toBe(302)
+      expect(refused.headers.get('Cache-Control')).toBe('private, no-store')
+      const location = refused.headers.get('Location')!
+      expect(location).toBe(`/?auth=signin&callbackUrl=${encodeURIComponent(url)}`)
+      const callbackUrl = new URL(location, ORIGIN).searchParams.get('callbackUrl')
+      expect(isSafeCallbackUrl(callbackUrl)).toBe(true)
+
+      for (const other of [unknown, unknownPost]) {
+        const answer = await openPage(other)
+        expect(answer.status).toBe(302)
+        expect(answer.headers.get('Location')).toBe(
+          `/?auth=signin&callbackUrl=${encodeURIComponent(other)}`
+        )
+      }
+    })
+
+    it('on a section host: through the handoff from the primary domain, then sign-in if still signed out', async () => {
+      hostState.sectionOrigin = 'https://feedback.example.org'
+      const url = await teamBoardFile()
+
+      const first = await openPage(url)
+      expect(first.status).toBe(302)
+      const handoff = new URL(first.headers.get('Location')!, 'https://feedback.example.org')
+      expect(handoff.origin).toBe('https://feedback.example.org')
+      expect(handoff.pathname).toBe('/auth/section-handoff')
+      expect(handoff.searchParams.get('from')).toBe('example.com')
+      const returnTo = handoff.searchParams.get('returnTo')!
+      expect(returnTo).toBe(`${url}?signin=1`)
+      expect(safeHandoffReturnTo(returnTo)).toBe(returnTo)
+
+      // The handoff lands back on the file. Signed in on the primary domain,
+      // the reader now has a session here and is let through.
+      reader.actor = {
+        principalId: (await seedUser('admin')).principalId,
+        role: 'admin',
+        principalType: 'user',
+        segmentIds: new Set(),
+        permissions: new Set(ALL_PERMISSIONS),
+      } satisfies Actor
+      const landed = await openPage(returnTo, { Cookie: 'better-auth.session_token=x' })
+      expect(landed.status).toBe(302)
+      expect(landed.headers.get('Location')).toMatch(/\/api\/storage\/attachments\//)
+
+      // Signed out on the primary domain too: asked to sign in, not handed off again.
+      reader.actor = null
+      const back = await openPage(returnTo)
+      expect(back.status).toBe(302)
+      expect(back.headers.get('Location')).toBe(
+        `/?auth=signin&callbackUrl=${encodeURIComponent(url)}`
+      )
+    })
+
+    it('an anonymous session counts as signed out', async () => {
+      const url = await teamBoardFile()
+      reader.actor = {
+        principalId: (await seedUser('user')).principalId,
+        role: 'user',
+        principalType: 'anonymous',
+        segmentIds: new Set(),
+        permissions: new Set(),
+      } satisfies Actor
+      const answer = await openPage(url, { Cookie: 'better-auth.session_token=x' })
+      expect(answer.status).toBe(302)
+      expect(answer.headers.get('Location')).toBe(
+        `/?auth=signin&callbackUrl=${encodeURIComponent(url)}`
+      )
+    })
+
+    it('a signed-in reader who may not see it, an API key, and a request for data get the same 404', async () => {
+      const url = await teamBoardFile()
+      // A request that is not a page navigation.
+      const data = await openStable(url)
+      expect(data.status).toBe(404)
+      expect(data.headers.get('Location')).toBeNull()
+
+      // An API key without post.view_private, even from a browser.
+      const narrow = await keyWith([PERMISSIONS.POST_CREATE])
+      const keyed = await openPage(url, { Authorization: `Bearer ${narrow}` })
+      expect(keyed.status).toBe(404)
+
+      // A signed-in portal user.
+      reader.actor = {
+        principalId: (await seedUser('user')).principalId,
+        role: 'user',
+        principalType: 'user',
+        segmentIds: new Set(),
+        permissions: new Set(),
+      } satisfies Actor
+      const refused = await openPage(url, { Cookie: 'better-auth.session_token=x' })
+      expect(refused.status).toBe(404)
+      expect(refused.headers.get('Location')).toBeNull()
+    })
+
+    it('a reader who may see it is sent to the file, as before', async () => {
+      const file = await uploadFile('a.txt', 'public')
+      const post = await createPostVia({
+        boardId: publicBoard,
+        title: 'Public',
+        attachments: [{ fileId: file.fileId }],
+      })
+      const answer = await openPage(post.json.data.attachments[0]!.url)
+      expect(answer.status).toBe(302)
+      expect(answer.headers.get('Location')).toMatch(/\/api\/storage\/attachments\//)
+    })
+
+    it('keeps only the link options it knows in the return path', async () => {
+      const url = await teamBoardFile()
+      const answer = await openPage(`${url}?download=1&proxy=1&next=https://evil.example`)
+      expect(answer.headers.get('Location')).toBe(
+        `/?auth=signin&callbackUrl=${encodeURIComponent(`${url}?download=1&proxy=1`)}`
+      )
+    })
+
+    it('never builds a return path that leaves this origin', async () => {
+      for (const [owner, file] of [
+        ['..%2f..%2fadmin', createId('file')],
+        ['%2F%2Fevil.example', createId('file')],
+        [createId('post'), '..%2f..%2fadmin'],
+      ] as const) {
+        const request = new Request(`${ORIGIN}/api/files/post/${owner}/${file}`, {
+          headers: { Accept: 'text/html' },
+        })
+        reader.headers = request.headers
+        const answer = await handlers(PostFileRoute).GET!({
+          request,
+          params: { postId: decodeURIComponent(owner), fileId: decodeURIComponent(file) },
+        })
+        // An id that is not one cannot be a file: the plain 404.
+        expect(answer.status).toBe(404)
+        expect(answer.headers.get('Location')).toBeNull()
+      }
+    })
+  }
+)
 
 /** A day-0 link exists only to prove the signer under test is the real one. */
 describe('the link signer in this suite', () => {

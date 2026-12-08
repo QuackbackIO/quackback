@@ -4,8 +4,9 @@
  * email's own link to the post goes too.
  *
  * A stable link is checked against the reader's right to see the post or
- * comment on every request (`domains/files/files.links.ts`), so an email that
- * reaches someone without access gives them a 404. Nothing here ever carries a
+ * comment on every request (`domains/files/files.owner-route.ts`): a reader
+ * signed out on that host is asked to sign in, and one signed in without
+ * access gets a 404. Nothing here ever carries a
  * storage link or a read token: only links in the stable link's own shape are
  * kept.
  */
