@@ -63,6 +63,16 @@ describe('GET /api/storage/files/… read links', () => {
     expect(getS3Object).toHaveBeenCalledWith(FILE_KEY)
   })
 
+  it('refuses a key with an empty path segment, whatever token it carries', async () => {
+    const minted = new URL(getPublicUrlOrNull(FILE_KEY)!, 'https://app.example.com')
+    for (const path of [`//${FILE_KEY}`, `/%2F${FILE_KEY}`, `/${FILE_KEY.replace('/', '//')}`]) {
+      const res = await get(`/api/storage${path}${minted.search}&proxy=1`)
+      expect(res.status, path).toBe(400)
+    }
+    expect(getS3Object).not.toHaveBeenCalled()
+    expect(generatePresignedGetUrl).not.toHaveBeenCalled()
+  })
+
   it('refuses the non-expiring token for a files/ key', async () => {
     const legacy = createHmac('sha256', 'fixture-secret')
       .update(`read|${FILE_KEY}`)

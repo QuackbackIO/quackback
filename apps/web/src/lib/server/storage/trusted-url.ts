@@ -1,5 +1,10 @@
 import { config } from '@/lib/server/config'
-import { isStoredAssetPath, storedAssetKeyFromSrc, trustedStorageHosts } from './asset-url'
+import {
+  isStoredAssetPath,
+  safeStorageKey,
+  storedAssetKeyFromSrc,
+  trustedStorageHosts,
+} from './asset-url'
 import { PIPELINE_FILES_PREFIX, isPipelineStorageKey } from '@/lib/shared/files/file-types'
 
 export { PIPELINE_FILES_PREFIX }
@@ -32,9 +37,9 @@ export function isTrustedAttachmentUrl(url: string): boolean {
       const basePath = base.pathname.replace(/\/$/, '')
       const pathOk =
         basePath === '' || u.pathname === basePath || u.pathname.startsWith(`${basePath}/`)
-      if (u.hostname === base.hostname && pathOk) return true
+      if (u.hostname === base.hostname && pathOk) return publicBucketKey(u.href) !== null
     }
-    if (!isStoredAssetPath(u.pathname)) return false
+    if (!isStoredAssetPath(u.pathname) || !storedAssetKeyFromSrc(u.pathname)) return false
     return trustedStorageHosts().has(u.hostname.toLowerCase())
   } catch {
     return false
@@ -51,8 +56,7 @@ function publicBucketKey(url: string): string | null {
     const u = new URL(url, config.baseUrl)
     const basePath = base.pathname.replace(/\/$/, '')
     if (u.hostname !== base.hostname || !u.pathname.startsWith(`${basePath}/`)) return null
-    const key = decodeURIComponent(u.pathname.slice(basePath.length + 1))
-    return key && !key.includes('..') ? key : null
+    return safeStorageKey(decodeURIComponent(u.pathname.slice(basePath.length + 1)))
   } catch {
     return null
   }
