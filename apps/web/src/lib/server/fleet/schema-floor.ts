@@ -57,6 +57,13 @@ import {
   type SchemaFloorVerdict,
 } from '@quackback/db/schema-version'
 
+/**
+ * The other floor, re-exported for the request path: `app_below_floor` means
+ * this BUILD is too old for the database (`@quackback/db/upgrade-state`), where
+ * `schema_below_floor` means the database is too old for this build.
+ */
+export { APP_FLOOR_REFUSAL_CODE } from '@quackback/db/upgrade-state'
+
 /** Distinguishable from a fingerprint refusal, because it means something else. */
 export const SCHEMA_FLOOR_REFUSAL_CODE = 'schema_below_floor'
 

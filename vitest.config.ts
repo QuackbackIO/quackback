@@ -72,6 +72,7 @@ export default defineConfig({
         './packages/db/src/schema-version.ts'
       ),
       '@quackback/db/schema-ops': path.resolve(__dirname, './packages/db/src/schema-ops.ts'),
+      '@quackback/db/upgrade-state': path.resolve(__dirname, './packages/db/src/upgrade-state.ts'),
       '@quackback/db/migrate': path.resolve(__dirname, './packages/db/src/migrate-runtime.ts'),
       '@quackback/db/schema': path.resolve(__dirname, './packages/db/src/schema/index.ts'),
       '@quackback/db/types': path.resolve(__dirname, './packages/db/src/types.ts'),

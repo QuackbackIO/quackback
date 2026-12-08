@@ -82,8 +82,10 @@ import {
   type PostconditionReport,
 } from './schema-ops'
 import { MIGRATIONS_DIR } from './schema-version'
+import { APP_VERSION, assertAppFloor } from './upgrade-state'
 
 export { MigrationPreflightError } from './schema-ops'
+export { AppBelowFloorError } from './upgrade-state'
 
 // The same directory the replay-safety preflight reads, deliberately shared
 // rather than re-derived: a run that executes files the plan did not read is
@@ -94,6 +96,7 @@ const MIGRATIONS_FOLDER = MIGRATIONS_DIR
 export type MigrationStep =
   | 'connect'
   | 'lock'
+  | 'app-floor'
   | 'requirements'
   | 'extensions'
   | 'heal-invalid-indexes'
@@ -152,6 +155,12 @@ export interface RunMigrationsOptions {
    * workspace whose worker never goes quiet.
    */
   lockTimeoutMs?: number
+  /**
+   * The version this build calls itself, checked against the database's
+   * `min_app_version` before anything is written. Defaults to this build's own;
+   * only a test has a reason to pass another.
+   */
+  appVersion?: string
   /** Progress callback, so a reconciler can report which step a kill landed in. */
   onStep?: (step: MigrationStep) => void
   /** Called once before the migration transaction opens, with what it will run. */
@@ -288,6 +297,7 @@ export async function runMigrations(
     requireSessionMode = true,
     migrationsFolder = MIGRATIONS_FOLDER,
     lockTimeoutMs,
+    appVersion = APP_VERSION,
     onStep = () => {},
     onPending = () => {},
     onMigration = () => {},
@@ -313,6 +323,14 @@ export async function runMigrations(
       await sql`SELECT pg_advisory_lock(${MIGRATION_LOCK_NS}, hashtext(current_database()))`
       locked = true
     }
+
+    onStep('app-floor')
+    // Before anything writes, and before anything is even planned: a build
+    // older than the database allows must not migrate it (drizzle would apply
+    // nothing, the ledger being ahead) and above all must not seed it, because
+    // the seed writes this build's idea of the system data into a schema a
+    // newer build has already changed. Throws AppBelowFloorError.
+    await assertAppFloor(sql, appVersion)
 
     onStep('requirements')
     // Before anything writes: a server that cannot finish this run is told so

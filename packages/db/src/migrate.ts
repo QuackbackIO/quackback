@@ -4,6 +4,7 @@ config({ path: '../../.env', quiet: true })
 import path from 'path'
 import { fileURLToPath } from 'url'
 import {
+  AppBelowFloorError,
   DEFAULT_MIGRATE_LOCK_TIMEOUT_MS,
   isLockTimeoutError,
   MigrationPreflightError,
@@ -73,7 +74,7 @@ async function main() {
     lockTimeoutMs: DEFAULT_MIGRATE_LOCK_TIMEOUT_MS,
     onStep: (step) => {
       if (step === 'lock') console.log('🔒 Waiting for migration lock...')
-      if (step === 'requirements') console.log('🔓 Acquired migration lock')
+      if (step === 'app-floor') console.log('🔓 Acquired migration lock')
       if (step === 'concurrent-indexes' && migrateStartedAt > 0) {
         console.log(
           `   Migrations committed in ${formatDuration(performance.now() - migrateStartedAt)}`
@@ -173,7 +174,11 @@ class MigrationLockTimeout extends Error {
 }
 
 main().catch((error) => {
-  if (error instanceof MigrationPreflightError || error instanceof MigrationLockTimeout) {
+  if (
+    error instanceof MigrationPreflightError ||
+    error instanceof MigrationLockTimeout ||
+    error instanceof AppBelowFloorError
+  ) {
     // Already worded for the operator; a stack trace would only bury it.
     console.error(`❌ ${error.message}`)
   } else {

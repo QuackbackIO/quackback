@@ -17,6 +17,7 @@
     "./drizzle/*": "./drizzle/*",
     "./schema-version": "./src/schema-version.ts",
     "./schema-ops": "./src/schema-ops.ts",
+    "./upgrade-state": "./src/upgrade-state.ts",
     "./email/personal-email-domains": "./src/email/personal-email-domains.ts"
   },
   "scripts": {
