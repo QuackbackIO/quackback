@@ -663,12 +663,12 @@ export async function ensureConcurrentIndexes(
         WHERE i.indexrelid = to_regclass($1)`,
       [spec.name]
     )
-    // A valid index is left alone and reported as nothing: the build below is
-    // an IF NOT EXISTS no-op for it, and a quiet start is the normal case.
-    if (existing?.indisvalid) {
-      await sql.unsafe(spec.ddl)
-      continue
-    }
+    // A valid index is left alone and reported as nothing, and its DDL is not
+    // run. The IF NOT EXISTS build would change nothing, but Postgres takes the
+    // table's SHARE UPDATE EXCLUSIVE lock before it looks up the name, so it
+    // would queue behind (or deadlock with) a build already running on the
+    // same table.
+    if (existing?.indisvalid) continue
     // Another session is still building it (a reclaimed job's first run, say).
     // Dropping it would throw that build away; a later pass picks it up if the
     // build fails.
