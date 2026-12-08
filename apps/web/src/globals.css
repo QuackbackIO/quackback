@@ -445,6 +445,14 @@
    light pages draw --accent-ink, so the gold fill never sits on white at
    ~1.5:1, and dark pages keep the gold. */
 @layer utilities {
+  /* Typography wraps inline code in literal backticks. The monospace face
+     marks code on its own, in the widget, the help center and every other
+     prose block, so the backticks only show up as stray characters. */
+  .prose :where(code):not(:where(pre *))::before,
+  .prose :where(code):not(:where(pre *))::after {
+    content: none;
+  }
+
   html:not(.dark) .text-primary {
     color: var(--primary-ink, var(--accent-ink));
   }
