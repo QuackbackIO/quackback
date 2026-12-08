@@ -362,6 +362,28 @@ describe('verifySchemaPostconditions', () => {
     await sql.unsafe(`DROP INDEX widgets_deferred_code_idx`)
   })
 
+  it('reports an index another session is still building as building, not a violation', async () => {
+    // A real build, not a flipped flag: the catalogue reads the same for a
+    // build in progress and a killed one, and only the progress view tells
+    // them apart.
+    const BUILDING = 'widgets_name_code_idx'
+    const live = await startLiveBuild(
+      BUILDING,
+      `CREATE INDEX CONCURRENTLY ${BUILDING} ON widgets (name, code)`
+    )
+    let report: Awaited<ReturnType<typeof verifySchemaPostconditions>>
+    try {
+      report = await verifySchemaPostconditions(sql)
+    } finally {
+      await live.finish()
+    }
+
+    expect(report.violations.filter((v) => v.detail.includes(BUILDING))).toEqual([])
+    expect(report.observed.buildingIndexes).toEqual([BUILDING])
+    expect(report.observed.invalidIndexes).toEqual([])
+    expect(await indexState(BUILDING)).toBe('valid')
+  }, 30_000)
+
   it('derives what must exist from the creator list, not from a second list', async () => {
     // A hand-maintained "expected indexes" list would drift the day someone
     // added a spec. This asserts the two are the same object, so they cannot.
