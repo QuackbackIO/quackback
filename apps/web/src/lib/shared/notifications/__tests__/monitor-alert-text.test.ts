@@ -56,7 +56,7 @@ describe('a monitor alert in the bell', () => {
       params: { monitorAlert: downAlert({ neverUp: true, postAt: null }) },
     }
     expect(notificationText(row, french, monitorAlertText).body).toBe(
-      'Non publié. En panne depuis sa configuration ; vérifiez l’URL'
+      'Non publié. En panne depuis sa configuration ; vérifiez ses paramètres'
     )
     expect(notificationText({ ...row, params: {} }, french, monitorAlertText)).toEqual({
       title: 'Down: Checkout API health',
