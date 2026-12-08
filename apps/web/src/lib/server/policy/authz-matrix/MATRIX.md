@@ -1245,7 +1245,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-278 of 1266 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+277 of 1265 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
@@ -1320,7 +1320,6 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `lib/server/functions/portal.ts`::fetchPublicTags | server-fn |
 | `lib/server/functions/portal.ts`::fetchUserAvatar | server-fn |
 | `lib/server/functions/portal.ts`::getCommentsSectionDataFn | server-fn |
-| `lib/server/functions/portal.ts`::getPrincipalIdForUser | server-fn |
 | `lib/server/functions/post-merge.ts`::getPostMergeInfoFn | server-fn |
 | `lib/server/functions/post-translations.ts`::requestPostBodyTranslationFn | server-fn |
 | `lib/server/functions/post-translations.ts`::requestPostTranslationsFn | server-fn |
