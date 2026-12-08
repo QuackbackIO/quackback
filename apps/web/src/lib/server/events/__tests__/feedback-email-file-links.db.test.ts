@@ -15,7 +15,13 @@
  * sender records what it was asked to send.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
-import { createId, type PostId, type PrincipalId, type UserId } from '@quackback/ids'
+import {
+  createId,
+  type PostCommentId,
+  type PostId,
+  type PrincipalId,
+  type UserId,
+} from '@quackback/ids'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -44,10 +50,20 @@ vi.mock('@quackback/email', async (importOriginal) => {
 })
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { boards, postComments, postSubscriptions, posts, principal, user } from '@/lib/server/db'
+import {
+  boards,
+  eq,
+  postComments,
+  postSubscriptions,
+  posts,
+  principal,
+  user,
+} from '@/lib/server/db'
 import type { ConversationAttachment } from '@/lib/server/db'
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import { getMentionTargets, getSubscriberTargets } from '@/lib/server/events/targets'
+import { commentFileLinksForEmail } from '@/lib/server/events/email-file-links'
+import { allOnPrimary } from '@/lib/shared/section-links'
 import { emailHook } from '@/lib/server/events/handlers/email'
 import type {
   CommentCreatedEvent,
@@ -59,7 +75,24 @@ import type {
 import type { HookTarget } from '@/lib/server/events/hook-types'
 import type { EmailFileLink } from '@quackback/email'
 
-const fixture = await createDbTestFixture()
+const fixture = await createDbTestFixture({
+  probe: async (db) => {
+    await db
+      .select({ a: posts.attachments, b: postComments.attachments })
+      .from(postComments)
+      .innerJoin(posts, eq(posts.id, postComments.postId))
+      .limit(0)
+  },
+})
+
+// Outside the skip below: in CI a database that is missing, or lacks the
+// attachment columns, fails here instead of quietly skipping every test.
+it.skipIf(!process.env.CI && !fixture.available)(
+  'runs against a database that has the attachment columns',
+  () => {
+    expect(fixture.available).toBe(true)
+  }
+)
 
 const PORTAL = 'http://localhost:3100'
 const suffix = () => `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
@@ -120,11 +153,19 @@ async function seedComment(
   postId: PostId,
   principalId: PrincipalId,
   attachments: ConversationAttachment[],
-  moderationState: 'published' | 'pending' = 'published'
+  moderationState: 'published' | 'pending' = 'published',
+  extra: { isPrivate?: boolean; deletedAt?: Date } = {}
 ) {
   const [row] = await testDb
     .insert(postComments)
-    .values({ postId, principalId, content: 'See attached', attachments, moderationState })
+    .values({
+      postId,
+      principalId,
+      content: 'See attached',
+      attachments,
+      moderationState,
+      ...extra,
+    })
     .returning()
   return row
 }
@@ -427,5 +468,135 @@ describe.skipIf(!fixture.available)('post and comment emails list their files', 
     await send(second, await getMentionTargets(second, CONTEXT))
     expect(sent).toHaveLength(1)
     expect(JSON.stringify(sent)).not.toContain('held.txt')
+  })
+
+  it('drops a link with the stable path on another host', async () => {
+    const { ann, tess, ref } = await seedPost()
+    const commentId = createId('post_comment')
+    const event: CommentCreatedEvent = {
+      id: createId('event'),
+      type: 'comment.created',
+      timestamp: new Date().toISOString(),
+      actor: { type: 'user', principalId: tess.id, displayName: 'Tess' },
+      data: {
+        post: ref,
+        comment: {
+          id: commentId,
+          content: 'On it',
+          attachments: [
+            {
+              fileId: 'file_a',
+              name: 'logs.txt',
+              contentType: 'text/plain',
+              size: 10,
+              family: 'text',
+              url: `https://evil.example/api/files/comment/${commentId}/file_a`,
+            },
+          ],
+        },
+      },
+    }
+    const targets = await getSubscriberTargets(event, CONTEXT)
+    await send(event, targets)
+    expect(sent.map((s) => s.to)).toContain(ann.email)
+    expect(JSON.stringify({ targets, sent })).not.toContain('evil.example')
+  })
+
+  it("lists a private comment's files only when asked to, for a teammate", async () => {
+    const { tess, ref } = await seedPost()
+    const comment = await seedComment(ref.id, tess.id, [stored('internal.txt')], 'published', {
+      isPrivate: true,
+    })
+    const origins = allOnPrimary(PORTAL)
+    expect(await commentFileLinksForEmail(comment.id as PostCommentId, origins)).toEqual([])
+    expect(
+      (
+        await commentFileLinksForEmail(comment.id as PostCommentId, origins, {
+          includePrivate: true,
+        })
+      ).map((f) => f.name)
+    ).toEqual(['internal.txt'])
+  })
+
+  it("a private comment's mention lists its files to a teammate and reaches no one else", async () => {
+    const { ann, tess, ref } = await seedPost()
+    const max = await seedPerson('admin', 'Max')
+    const comment = await seedComment(ref.id, tess.id, [stored('internal.txt')], 'published', {
+      isPrivate: true,
+    })
+    const mention = (who: PrincipalId): CommentMentionedEvent => ({
+      id: createId('event'),
+      type: 'comment.mentioned',
+      timestamp: new Date().toISOString(),
+      actor: { type: 'user', principalId: tess.id, displayName: 'Tess' },
+      data: {
+        postId: ref.id,
+        postTitle: ref.title,
+        postUrl: `${PORTAL}/b/${ref.boardSlug}/posts/${ref.id}`,
+        mentionedPrincipalId: who,
+        mentioningPrincipalId: tess.id,
+        excerpt: '@someone',
+        commentId: comment.id,
+        isPrivate: true,
+      },
+    })
+
+    const toTeammate = mention(max.id)
+    await send(toTeammate, await getMentionTargets(toTeammate, CONTEXT))
+    expect(
+      filesByRecipient('mention', (o: { attachments?: EmailFileLink[] }) =>
+        o.attachments?.map((a) => a.name)
+      )[max.email]
+    ).toEqual(['internal.txt'])
+
+    sent.length = 0
+    const toCustomer = mention(ann.id)
+    await send(toCustomer, await getMentionTargets(toCustomer, CONTEXT))
+    expect(sent).toEqual([])
+  })
+
+  it("a deleted comment's files are not listed with the status change", async () => {
+    const { ann, tess, ref } = await seedPost()
+    const comment = await seedComment(ref.id, tess.id, [stored('gone.txt')], 'published', {
+      deletedAt: new Date(),
+    })
+    const event: PostStatusChangedEvent = {
+      id: createId('event'),
+      type: 'post.status_changed',
+      timestamp: new Date().toISOString(),
+      actor: { type: 'user', principalId: tess.id, displayName: 'Tess' },
+      data: {
+        post: ref,
+        previousStatus: 'Open',
+        newStatus: 'Planned',
+        comment: { id: comment.id, authorName: 'Tess', excerpt: 'See attached' },
+      },
+    }
+    await send(event, await getSubscriberTargets(event, CONTEXT))
+    expect(sent.map((s) => s.to)).toContain(ann.email)
+    expect(JSON.stringify(sent)).not.toContain('gone.txt')
+  })
+
+  it('a mention in a held post names none of its files', async () => {
+    const { ann, tess, ref } = await seedPost([stored('draft.txt')])
+    await testDb.update(posts).set({ moderationState: 'pending' }).where(eq(posts.id, ref.id))
+    // Ann wrote the held post, so she can still see it and is still emailed.
+    const event: PostMentionedEvent = {
+      id: createId('event'),
+      type: 'post.mentioned',
+      timestamp: new Date().toISOString(),
+      actor: { type: 'user', principalId: tess.id, displayName: 'Tess' },
+      data: {
+        postId: ref.id,
+        postTitle: ref.title,
+        postUrl: `${PORTAL}/b/${ref.boardSlug}/posts/${ref.id}`,
+        mentionedPrincipalId: ann.id,
+        mentioningPrincipalId: tess.id,
+        excerpt: '@Ann',
+      },
+    }
+    await send(event, await getMentionTargets(event, CONTEXT))
+    expect(sent.map((s) => s.to)).toEqual([ann.email])
+    expect(JSON.stringify(sent)).not.toContain('draft.txt')
   })
 })

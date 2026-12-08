@@ -22,13 +22,21 @@ export interface EmailFileLink {
   url: string
 }
 
-/** A name on one line: a line break or control character in it reads as a space. */
-function oneLine(name: string): string {
+/**
+ * A name on one line, read as written: a line break, a control character or a
+ * bidi control (which could show "txt.exe" as "exe.txt") reads as a space.
+ */
+export function oneLine(name: string): string {
   let out = ''
   for (const ch of name) {
     const code = ch.codePointAt(0)!
     const control =
-      code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029
+      code < 0x20 ||
+      (code >= 0x7f && code <= 0x9f) ||
+      code === 0x2028 ||
+      code === 0x2029 ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069)
     out += control ? ' ' : ch
   }
   return out.replace(/ {2,}/g, ' ').trim()

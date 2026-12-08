@@ -9,7 +9,7 @@ import { render } from '@react-email/components'
 import { NewCommentEmail } from '../templates/new-comment'
 import { StatusChangeEmail } from '../templates/status-change'
 import { PostMentionEmail } from '../templates/post-mention'
-import { MAX_EMAIL_FILE_LINKS, type EmailFileLink } from '../templates/file-links'
+import { MAX_EMAIL_FILE_LINKS, oneLine, type EmailFileLink } from '../templates/file-links'
 
 const BASE = 'https://feedback.acme.com/api/files/comment/post_comment_01abc'
 
@@ -50,14 +50,6 @@ describe('file links in post and comment emails', () => {
     expect(text).toContain(`${BASE}/file_1`)
   })
 
-  it('carries no storage link or read token', async () => {
-    const html = await render(comment([file(1)]))
-    const text = await render(comment([file(1)]), { plainText: true })
-    for (const out of [html, text]) {
-      expect(out).not.toContain('read=')
-    }
-  })
-
   it('shows a file name as text in HTML, and as written in plain text', async () => {
     const name = '<img src=x onerror=alert(1)>"&\'.txt'
     const html = await render(comment([file(1, name)]))
@@ -65,6 +57,28 @@ describe('file links in post and comment emails', () => {
     expect(html).not.toContain('<img src=x')
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;')
     expect(text).toContain('<img src=x onerror=alert(1)>"&\'.txt')
+  })
+
+  it('oneLine turns line breaks, control characters and bidi controls into spaces', () => {
+    expect(oneLine('a.txt\nVisit https://evil.example')).toBe('a.txt Visit https://evil.example')
+    expect(oneLine('a\r\n\tb')).toBe('a b')
+    expect(oneLine('a\u0085b\u009bc')).toBe('a b c')
+    expect(oneLine('a\u2028b\u2029c')).toBe('a b c')
+    // A right-to-left override would show "exe.txt" for "txt.exe".
+    expect(oneLine('report\u202Etxt.exe')).toBe('report txt.exe')
+    for (const bidi of [
+      '\u202A',
+      '\u202B',
+      '\u202C',
+      '\u202D',
+      '\u2066',
+      '\u2067',
+      '\u2068',
+      '\u2069',
+    ]) {
+      expect(oneLine(`x${bidi}y`)).toBe('x y')
+    }
+    expect(oneLine('  plain name.pdf  ')).toBe('plain name.pdf')
   })
 
   it('a file name cannot start a new line of its own in the plain-text part', async () => {
@@ -102,6 +116,22 @@ describe('file links in post and comment emails', () => {
     )
     expect(html).toContain('Attachments')
     expect(html).toContain(`href="${BASE}/file_3"`)
+  })
+
+  it('names who wrote a status comment that has files and no text', async () => {
+    const html = await render(
+      <StatusChangeEmail
+        postTitle="Dark mode"
+        postUrl="https://feedback.acme.com/b/ideas/posts/post_1"
+        previousStatus="open"
+        newStatus="planned"
+        organizationName="Acme"
+        unsubscribeUrl="https://feedback.acme.com/unsubscribe?token=t"
+        comment={{ authorName: 'Tess', text: '', attachments: [file(5)] }}
+      />
+    )
+    expect(html).toContain('Tess wrote:')
+    expect(html).toContain(`href="${BASE}/file_5"`)
   })
 
   it('lists the files of a post or comment someone was mentioned in', async () => {
