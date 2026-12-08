@@ -7,6 +7,7 @@
  * Agent-facing functions are gated to team roles and re-checked independently
  * of the admin route guard.
  */
+import { resolveWidgetAssistant } from '@/lib/shared/widget/assistant-presence'
 import { z } from 'zod'
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
 import { isValidTypeId } from '@quackback/ids'
@@ -491,14 +492,13 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
     // reply-time caption word their expectation from it.
     replyTime: resolveReplyTime(messengerConfig.replyTime),
     // AI-assistant display identity: fronts new conversations (greeting
-    // author + thread header) when enabled. Identity only — replies still
-    // come from the team until the integrated agent lands.
-    assistant: messengerConfig.assistant?.enabled
-      ? {
-          name: assistantIdentity.name,
-          avatarUrl: assistantIdentity.avatarUrl,
-        }
-      : null,
+    // author + thread header) while the agent is enabled and answering; a
+    // paused agent leaves the team fronting them.
+    assistant: resolveWidgetAssistant(true, {
+      ...messengerConfig.assistant,
+      name: assistantIdentity.name,
+      avatarUrl: assistantIdentity.avatarUrl,
+    }),
     // Whether we already have a contact email for this visitor.
     visitorHasEmail: false,
     // Whether an offline reply could actually reach this visitor by email —

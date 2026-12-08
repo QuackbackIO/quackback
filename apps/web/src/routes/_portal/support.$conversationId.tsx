@@ -32,7 +32,10 @@ type PortalSettings = ReturnType<typeof useWorkspaceSettings>
  *  avatars off or the assistant fronts the thread instead. */
 function showsTeamFaces(settings: PortalSettings): boolean {
   const widget = settings?.publicWidgetConfig
-  return (widget?.home?.showTeamAvatars ?? true) && !widget?.messenger?.assistant?.enabled
+  return (
+    (widget?.home?.showTeamAvatars ?? true) &&
+    !(widget?.messenger?.assistant?.enabled && widget.messenger.assistant.respond === true)
+  )
 }
 
 const teamAvatarsQuery = () => ({
