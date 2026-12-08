@@ -11,7 +11,7 @@
     "./client": "./src/client.ts",
     "./schema": "./src/schema/index.ts",
     "./schema/statuses": "./src/schema/statuses.ts",
-    "./migrate": "./src/migrate-runtime.ts",
+    "./migrate": "./src/upgrade.ts",
     "./queries/public": "./src/queries/public.ts",
     "./types": "./src/types.ts",
     "./drizzle/*": "./drizzle/*",
