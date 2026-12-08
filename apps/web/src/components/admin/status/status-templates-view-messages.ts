@@ -45,15 +45,11 @@ export const M = {
     id: 'admin.status.templatesView.createTemplate',
     defaultMessage: 'Create template',
   },
-  newTemplateButton: {
-    id: 'admin.status.templatesView.newTemplateButton',
-    defaultMessage: 'New template',
-  },
   unused: { id: 'admin.status.templatesView.unused', defaultMessage: 'Unused' },
-  templatesPreFillThe: {
-    id: 'admin.status.templatesView.templatesPreFillThe',
-    defaultMessage:
-      'Templates pre-fill the incident report and can be inserted into any update from the composer.',
+  usedHeading: { id: 'admin.status.templatesView.usedHeading', defaultMessage: 'Used' },
+  rowActions: {
+    id: 'admin.status.templatesView.rowActions',
+    defaultMessage: 'Template actions',
   },
   templateName: { id: 'admin.status.templatesView.templateName', defaultMessage: 'Template name' },
   incidentTitle: {

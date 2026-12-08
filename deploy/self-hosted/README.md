@@ -84,11 +84,11 @@ With `docker-compose.prod.yml`, pin the release with `QUACKBACK_TAG` in `.env`.
 
 ### Required
 
-| Variable       | Description                     | Example                                           |
-| -------------- | ------------------------------- | ------------------------------------------------- |
-| `DATABASE_URL` | PostgreSQL connection string    | `postgresql://user:pass@localhost:5432/quackback` |
-| `SECRET_KEY`   | Auth encryption key (32+ chars) | `your-very-long-random-secret-key`                |
-| `BASE_URL`     | Public URL of your instance     | `https://feedback.yourcompany.com`                |
+| Variable       | Description                                                                              | Example                                           |
+| -------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `DATABASE_URL` | PostgreSQL connection string                                                             | `postgresql://user:pass@localhost:5432/quackback` |
+| `SECRET_KEY`   | Encryption key (32+ chars). Permanent: never change it, and back it up with the database | `your-very-long-random-secret-key`                |
+| `BASE_URL`     | Public URL of your instance                                                              | `https://feedback.yourcompany.com`                |
 
 ### Optional
 
@@ -169,6 +169,8 @@ pg_dump -Fc quackback > quackback_backup.dump
 pg_restore -d quackback quackback_backup.dump
 ```
 
+Keep a copy of `SECRET_KEY` with every backup. Stored secrets are sealed under it, so a restore needs the same key the backup was made with. See [SECRET_KEY is permanent](../../docs/configuration.md#secret_key-is-permanent).
+
 ---
 
 ## Building from Source
@@ -218,6 +220,12 @@ bun run dev
 ---
 
 ## Reverse Proxy
+
+`docker-compose.prod.yml` publishes the app's plain-http port on every host interface, and Docker publishes ports past host firewalls such as ufw. Close it to everything but your proxy:
+
+- **Proxy on the same host** (the Nginx and Caddy examples below): set `APP_BIND=127.0.0.1` in `.env` and restart. The app then answers only on `localhost:3000`.
+- **Proxy in another container**: `127.0.0.1` on the host is not reachable from a container, so do not rely on `APP_BIND`. Put the proxy on the app's Compose network, point it at `app:3000`, and remove the `ports:` entry from the `app` service so nothing is published.
+- **Proxy on another machine**: keep the default and restrict the port with your network's own firewall or security group.
 
 ### Nginx
 

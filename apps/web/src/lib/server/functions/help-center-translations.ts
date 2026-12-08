@@ -30,7 +30,7 @@ import {
 } from '@/lib/server/domains/help-center/help-center-translations.service'
 import { getHelpCenterConfig } from '@/lib/server/domains/settings/settings.service'
 import { assertHelpCenterLocaleEditable } from '@/lib/server/domains/plan-limits/plan-limits.locales'
-import type { KbArticleId, KbCategoryId } from '@quackback/ids'
+import type { KbArticleId, KbCategoryId, PrincipalId } from '@quackback/ids'
 
 // ============================================================================
 // Article translations
@@ -72,10 +72,13 @@ export const getArticleTranslationStatusesFn = createServerFn({ method: 'GET' })
 export const upsertArticleTranslationFn = createServerFn({ method: 'POST' })
   .validator(upsertArticleTranslationSchema)
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
     await assertHelpCenterLocaleEditable(data.locale)
     assertNotOwnLanguage(await getArticleLocale(data.articleId as KbArticleId), data.locale)
-    return upsertArticleTranslation({ ...data, articleId: data.articleId as KbArticleId })
+    return upsertArticleTranslation(
+      { ...data, articleId: data.articleId as KbArticleId },
+      { writerPrincipalId: auth.principal.id as PrincipalId }
+    )
   })
 
 export const setArticleTranslationStatusFn = createServerFn({ method: 'POST' })

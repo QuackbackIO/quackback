@@ -130,7 +130,8 @@ bun run test
 # Run specific test file
 bun run test path/to/test.ts
 
-# Run E2E tests
+# Run E2E tests (Playwright starts the dev server with E2E_HARNESS=1; if you
+# start it yourself, set that flag so the test-only pages are served)
 bun run test:e2e
 ```
 

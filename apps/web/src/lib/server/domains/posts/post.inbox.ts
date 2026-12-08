@@ -4,6 +4,7 @@
  * Handles the admin inbox listing with advanced filtering and cursor-based pagination.
  */
 
+import { ownerAttachmentsForClient } from '@/lib/server/domains/files/files.links'
 import {
   db,
   posts,
@@ -320,6 +321,7 @@ export async function listInboxPosts(
       mergedAt: true,
       summaryJson: true,
       summaryUpdatedAt: true,
+      attachments: true,
     },
     where: whereClause,
     orderBy: orderByMap[sort],
@@ -350,6 +352,8 @@ export async function listInboxPosts(
   // that no caller reads from list items, but PostListItem extends the full Post type.
   const items = sliced.map((post) => ({
     ...post,
+    // As a client may hold them: stable links, no storage keys.
+    attachments: ownerAttachmentsForClient({ postId: post.id }, post.attachments),
     board: post.board,
     tags: post.tags.map((pt) => ({ ...pt.tag, autoTagged: pt.autoTagged })),
     commentCount: post.commentCount,

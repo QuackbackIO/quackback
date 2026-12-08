@@ -14,11 +14,7 @@ export const Route = createFileRoute('/admin/status/')({
       search.view === 'components' ||
       (search.view === undefined && managesOnly)
     ) {
-      throw redirect({
-        to: '/admin/status/monitors',
-        search: { incident: search.incident },
-        replace: true,
-      })
+      throw redirect({ to: '/admin/status/monitors', replace: true })
     }
   },
   component: StatusAdminViews,

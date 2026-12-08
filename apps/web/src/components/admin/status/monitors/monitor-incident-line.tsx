@@ -75,11 +75,8 @@ export function MonitorIncidentLine({
           className="ms-auto h-7"
           onClick={() =>
             void navigate({
-              to: '.',
-              search: (prev: Record<string, unknown>) => ({
-                ...prev,
-                incident: downtime.incidentId!,
-              }),
+              to: '/admin/status/incidents/$incidentId',
+              params: { incidentId: downtime.incidentId! },
             })
           }
         >

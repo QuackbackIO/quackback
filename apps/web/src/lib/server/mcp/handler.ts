@@ -335,7 +335,7 @@ function oauthScopeStepUp(body: unknown, auth: McpAuthContext, modern: boolean):
   const calls = Array.isArray(body) ? body : [body]
   const missing = new Set<string>()
   for (const call of calls) {
-    for (const scope of requiredScopesForMcpRpc(call)) {
+    for (const scope of requiredScopesForMcpRpc(call, auth.scopes)) {
       if (!hasApiScope(auth.scopes, scope)) missing.add(scope)
     }
   }

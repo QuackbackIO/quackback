@@ -5,7 +5,7 @@
  * updatePortalUser (update existing user by principal ID).
  */
 
-import { db, eq, and, principal, user } from '@/lib/server/db'
+import { db, eq, and, principal, user, type Database, type Transaction } from '@/lib/server/db'
 import type { PrincipalId, UserId } from '@quackback/ids'
 import { generateId } from '@quackback/ids'
 import {
@@ -14,6 +14,8 @@ import {
   updatePrincipalFields,
 } from '@/lib/server/domains/principals/principal.factory'
 import { NotFoundError } from '@/lib/shared/errors'
+import { isTeamMember } from '@/lib/shared/roles'
+import { clearUnprovenAccess } from '@/lib/server/auth/clear-unproven-access'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { normalizeLocale } from '@/lib/shared/i18n'
 import type {
@@ -54,6 +56,50 @@ function changedPersonFields(
     fields.push(...changedMetadataFields(storedMetadata, metadataUpdates, metadataRemovals))
   }
   return fields
+}
+
+/**
+ * Write an update of an existing user row.
+ *
+ * An update that turns `emailVerified` from false to true is the caller
+ * vouching for the address, and the first proof of it. Whatever signed in to
+ * the account before that (password, provider links, sessions) is removed in
+ * the same transaction, so nothing that predates the proof still signs in.
+ * The flag is read again under a row lock: when another proof verified the
+ * address first, that proof's own sign-in is standing and nothing is removed.
+ * A teammate keeps their sign-in: their access comes from their place on the
+ * team, which an admin gave them, and not from the address.
+ * Any other update is a plain write.
+ */
+export async function writeUserUpdates(
+  userId: UserId,
+  updates: Record<string, unknown>,
+  wasVerified: boolean
+): Promise<void> {
+  const write = (executor: Database | Transaction) =>
+    executor.update(user).set(updates).where(eq(user.id, userId))
+  if (updates.emailVerified !== true || wasVerified) {
+    await write(db)
+    return
+  }
+  await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ emailVerified: user.emailVerified })
+      .from(user)
+      .where(eq(user.id, userId))
+      .for('update')
+    if (current && !current.emailVerified) {
+      const [holder] = await tx
+        .select({ role: principal.role })
+        .from(principal)
+        .where(eq(principal.userId, userId))
+        .limit(1)
+      if (!isTeamMember(holder?.role)) {
+        await clearUnprovenAccess(tx, userId, { keepCredential: false })
+      }
+    }
+    await write(tx)
+  })
 }
 
 /**
@@ -118,7 +164,7 @@ export async function identifyPortalUser(
 
     if (Object.keys(userUpdates).length > 0) {
       userUpdates.updatedAt = new Date()
-      await db.update(user).set(userUpdates).where(eq(user.id, record.id))
+      await writeUserUpdates(record.id, userUpdates, record.emailVerified)
       await reevaluateSegmentsForPerson(
         { userId: record.id },
         changedPersonFields(userUpdates, record.metadata, metadataUpdates, metadataRemovals),
@@ -315,7 +361,7 @@ export async function updatePortalUser(
 
   if (Object.keys(userUpdates).length > 0) {
     userUpdates.updatedAt = new Date()
-    await db.update(user).set(userUpdates).where(eq(user.id, userId))
+    await writeUserUpdates(userId, userUpdates, userRecord.emailVerified)
     await reevaluateSegmentsForPerson(
       { principalId },
       changedPersonFields(userUpdates, userRecord.metadata, metadataUpdates, metadataRemovals),

@@ -244,7 +244,8 @@ it.each(['create', 'upvote'] as const)(
           title: 'Acme',
           widgetMetadata: { source: 'live_chat', conversationId },
         }),
-        { principalId: ordinary, actor }
+        { principalId: ordinary, actor },
+        { unusableFiles: 'strip', copyFilesOwnedElsewhere: true }
       )
       expect(mutations.addVoteOnBehalf).not.toHaveBeenCalled()
     } else {
@@ -261,7 +262,8 @@ it.each(['create', 'upvote'] as const)(
           content: expect.stringContaining('A test message'),
         }),
         expect.objectContaining({ principalId: owner }),
-        actor
+        actor,
+        { unusableFiles: 'strip' }
       )
       expect(mutations.createPost).not.toHaveBeenCalled()
     }

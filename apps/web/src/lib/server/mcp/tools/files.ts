@@ -1,16 +1,19 @@
 /**
- * File upload for MCP callers: a stepping stone to the reply/note tools'
- * `fileIds`, not a file-management surface of its own. Gated the same as the
- * chat write tools (there is no separate attachment scope, and uploading is
- * only ever a step toward attaching to a conversation or ticket).
+ * File upload for MCP callers: a stepping stone to the `fileIds` of the reply,
+ * note, post and comment tools, not a file-management surface of its own.
+ * There is no separate attachment scope: uploading is only ever a step toward
+ * attaching, so the chat or the feedback write scope admits it, with any one
+ * of the permissions that write what a file attaches to (as POST /api/v1/files).
  */
 
-import { PERMISSIONS } from '@/lib/shared/permissions'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
+import { hasApiScope, scopeForPermission } from '@/lib/shared/api-key-scopes'
+import { FILE_UPLOAD_PERMISSIONS } from '@/lib/shared/files/upload-permissions'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/server'
 import type { McpAuthContext } from '../types'
 import { formatBytes } from '@/lib/shared/files/file-types'
-import { registerTool, jsonResult, WRITE } from './helpers'
+import { registerTool, jsonResult, heldPermissions, WRITE } from './helpers'
 
 /**
  * Decoded-byte ceiling for an MCP upload. A base64 tool-call argument is part
@@ -37,12 +40,29 @@ export const MCP_MAX_REQUEST_BYTES =
 
 const UPLOAD_LIMIT = formatBytes(MCP_UPLOAD_MAX_BYTES)
 
+/**
+ * Nothing more to hold when the caller has one upload permission together
+ * with the scope that carries it; otherwise the one their scope would use.
+ */
+function missingUploadPermission(auth: McpAuthContext): readonly PermissionKey[] {
+  const held = heldPermissions(auth)
+  const allowed = FILE_UPLOAD_PERMISSIONS.some(
+    (permission) => held.has(permission) && hasApiScope(auth.scopes, scopeForPermission(permission))
+  )
+  if (allowed) return []
+  return [
+    hasApiScope(auth.scopes, 'write:chat')
+      ? PERMISSIONS.CONVERSATION_REPLY
+      : PERMISSIONS.POST_CREATE,
+  ]
+}
+
 export function registerFileTools(server: McpServer, auth: McpAuthContext) {
   registerTool<{ name: string; contentBase64: string }>(server, auth, {
     name: 'upload_file',
     title: 'Upload file',
-    permissions: [PERMISSIONS.CONVERSATION_REPLY],
-    description: `Upload a file (base64-encoded, max ${UPLOAD_LIMIT} decoded) so it can be attached to a conversation reply, ticket reply, or ticket note. Returns a fileId: pass it in fileIds on reply_to_conversation, reply_to_ticket, or add_ticket_note. For a larger file, upload it with the REST API (POST /api/v1/files) and pass its fileId the same way.
+    permissions: (_args, caller) => missingUploadPermission(caller),
+    description: `Upload a file (base64-encoded, max ${UPLOAD_LIMIT} decoded) so it can be attached to a conversation reply, a ticket reply or note, a feedback post, or a comment. Returns a fileId: pass it in fileIds on reply_to_conversation, reply_to_ticket, add_ticket_note, create_post, add_comment, or update_comment. A file nothing takes within 24 hours is deleted. For a larger file, upload it with the REST API (POST /api/v1/files) and pass its fileId the same way.
 
 Example: upload_file({ name: "invoice.pdf", contentBase64: "JVBERi0xLjQK..." })`,
     schema: {
