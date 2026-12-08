@@ -1,17 +1,19 @@
 /**
  * One monitor's page, top to bottom: the header (state and how long, one
- * summary line, Test now, Pause or Resume, Edit), the incident line, uptime
+ * summary line, Test now with its result opening under the button, Pause or
+ * Resume, and Edit as the one primary action), the incident line, uptime
  * and last-check tiles, the response-time chart, the Downtimes table and a
  * summary of the settings. A Heartbeat monitor shows its ping URL masked,
  * with a way to issue a new one.
  */
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useIntl, type IntlShape } from 'react-intl'
 import { Button } from '@/components/ui/button'
 import { Written } from '@/components/shared/written'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { PageHeader } from '@/components/shared/page-header'
 import { EmptyState } from '@/components/shared/empty-state'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
@@ -97,6 +99,8 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
   const teammates = useAlertTeammates()
   const [confirmRotate, setConfirmRotate] = useState(false)
   const [pingUrl, setPingUrl] = useState<string | null>(null)
+  const [testOpen, setTestOpen] = useState(false)
+  const testButton = useRef<HTMLButtonElement>(null)
 
   const { component, groupName } = findComponent(components.data, monitorId)
   const detail = detailQuery.data
@@ -133,7 +137,10 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
     if (!input) return
     testNow.mutate(
       { ...input, monitorId: component.id },
-      { onError: (error) => toastError(error, failedLine(intl)) }
+      {
+        onSuccess: () => setTestOpen(true),
+        onError: (error) => toastError(error, failedLine(intl)),
+      }
     )
   }
   const togglePause = () =>
@@ -161,12 +168,36 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
         actions={
           <>
             {probed && (
-              <Button variant="outline" size="sm" onClick={runTest} disabled={testNow.isPending}>
-                {intl.formatMessage({
-                  id: 'admin.status.monitors.testNow',
-                  defaultMessage: 'Test now',
-                })}
-              </Button>
+              <Popover open={testOpen && !!testNow.data} onOpenChange={setTestOpen}>
+                <PopoverAnchor className="inline-flex">
+                  <Button
+                    ref={testButton}
+                    variant="outline"
+                    size="sm"
+                    onClick={runTest}
+                    disabled={testNow.isPending}
+                  >
+                    {intl.formatMessage({
+                      id: 'admin.status.monitors.testNow',
+                      defaultMessage: 'Test now',
+                    })}
+                  </Button>
+                </PopoverAnchor>
+                {/* The result takes focus when it opens, is read out, and gives focus back to Test now. */}
+                <PopoverContent
+                  align="end"
+                  finalFocus={testButton}
+                  aria-label={intl.formatMessage({
+                    id: 'admin.status.monitors.testNow',
+                    defaultMessage: 'Test now',
+                  })}
+                  className="w-auto max-w-80 p-3"
+                >
+                  <div role="status" aria-live="polite">
+                    <TestNowResult response={testNow.data} />
+                  </div>
+                </PopoverContent>
+              </Popover>
             )}
             <Button
               variant="outline"
@@ -184,7 +215,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
                     defaultMessage: 'Pause',
                   })}
             </Button>
-            <Button variant="outline" size="sm" asChild>
+            <Button size="sm" asChild>
               <Link
                 to="/admin/status/monitors/$monitorId/edit"
                 params={{ monitorId: component.id }}
@@ -195,7 +226,6 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
           </>
         }
       />
-      <TestNowResult response={testNow.data} />
 
       {health.openDowntime && (
         <MonitorIncidentLine
@@ -240,42 +270,45 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
           })}
           value={probed ? latencyLabel(intl, detail.avgLatency24h) : ''}
         />
-        {component.checkType === 'heartbeat' ? (
-          <Tile
-            label={intl.formatMessage({
-              id: 'admin.status.monitors.page.lastPing',
-              defaultMessage: 'Last ping',
-            })}
-            value={health.lastPingAt ? formatDate(new Date(health.lastPingAt), TIME) : ''}
-          />
-        ) : component.checkType === 'inbound' ? (
-          <Tile
-            label={intl.formatMessage({
-              id: 'admin.status.monitors.page.lastAlert',
-              defaultMessage: 'Last alert',
-            })}
-            value={health.lastAlertAt ? formatDate(new Date(health.lastAlertAt), TIME) : ''}
-          />
-        ) : (
-          <Tile
-            label={intl.formatMessage({
-              id: 'admin.status.monitors.page.lastCheck',
-              defaultMessage: 'Last check',
-            })}
-            value={health.lastCheckedAt ? formatDate(new Date(health.lastCheckedAt), TIME) : ''}
-            sub={
-              health.lastCheckedAt
-                ? dotLine([
-                    health.state === 'down' && health.lastError
-                      ? rootCauseText(intl, health.lastError)
-                      : null,
-                    latencyLabel(intl, health.lastLatencyMs),
-                  ])
-                : null
-            }
-            alert={health.state === 'down'}
-          />
-        )}
+        {/* Five tiles: the last takes a whole row on two columns rather than half of one. */}
+        <div className="col-span-2 grid min-w-0 grid-cols-1 md:col-span-1">
+          {component.checkType === 'heartbeat' ? (
+            <Tile
+              label={intl.formatMessage({
+                id: 'admin.status.monitors.page.lastPing',
+                defaultMessage: 'Last ping',
+              })}
+              value={health.lastPingAt ? formatDate(new Date(health.lastPingAt), TIME) : ''}
+            />
+          ) : component.checkType === 'inbound' ? (
+            <Tile
+              label={intl.formatMessage({
+                id: 'admin.status.monitors.page.lastAlert',
+                defaultMessage: 'Last alert',
+              })}
+              value={health.lastAlertAt ? formatDate(new Date(health.lastAlertAt), TIME) : ''}
+            />
+          ) : (
+            <Tile
+              label={intl.formatMessage({
+                id: 'admin.status.monitors.page.lastCheck',
+                defaultMessage: 'Last check',
+              })}
+              value={health.lastCheckedAt ? formatDate(new Date(health.lastCheckedAt), TIME) : ''}
+              sub={
+                health.lastCheckedAt
+                  ? dotLine([
+                      health.state === 'down' && health.lastError
+                        ? rootCauseText(intl, health.lastError)
+                        : null,
+                      latencyLabel(intl, health.lastLatencyMs),
+                    ])
+                  : null
+              }
+              alert={health.state === 'down'}
+            />
+          )}
+        </div>
       </div>
 
       {detail.locations && <MonitorLocationRows locations={detail.locations} />}
@@ -330,15 +363,6 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
           id: 'admin.status.monitors.page.settings',
           defaultMessage: 'Settings',
         })}
-        action={
-          <Link
-            to="/admin/status/monitors/$monitorId/edit"
-            params={{ monitorId: component.id }}
-            className="text-xs font-medium hover:underline"
-          >
-            {intl.formatMessage({ id: 'admin.status.monitors.edit', defaultMessage: 'Edit' })}
-          </Link>
-        }
       >
         <div className="grid gap-6 md:grid-cols-2">
           <SettingsList
