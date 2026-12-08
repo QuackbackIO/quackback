@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Přidat soubory k příspěvku",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Jeden soubor už není k dispozici.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Jeden soubor nelze k příspěvku přidat.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Soubory se přidávají jen k novému příspěvku.",
   "admin.inbox.copilotPanel.tryAgain": "Zkusit znovu",
   "admin.inbox.copilotPanel.send": "Odeslat",
   "admin.inbox.copilotProposedActionCard.approve": "Schválit",

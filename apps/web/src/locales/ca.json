@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Afegeix fitxers a la publicació",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Un fitxer ja no està disponible.",
   "admin.inbox.convertToPostDialog.fileInvalid": "No es pot afegir un fitxer a la publicació.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Els fitxers només s'afegeixen a una publicació nova.",
   "admin.inbox.copilotPanel.tryAgain": "Torna-ho a provar",
   "admin.inbox.copilotPanel.send": "Envia",
   "admin.inbox.copilotProposedActionCard.approve": "Aprova",

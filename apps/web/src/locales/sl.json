@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Dodaj datoteke v prispevek",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Ena datoteka ni več na voljo.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Ene datoteke ni mogoče dodati v prispevek.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Datoteke se dodajo samo v nov prispevek.",
   "admin.inbox.copilotPanel.tryAgain": "Poskusi znova",
   "admin.inbox.copilotPanel.send": "Pošlji",
   "admin.inbox.copilotProposedActionCard.approve": "Odobri",

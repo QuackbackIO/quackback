@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Thêm tệp vào bài đăng",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Một tệp không còn khả dụng.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Không thể thêm một tệp vào bài đăng.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Tệp chỉ được thêm vào bài đăng mới.",
   "admin.inbox.copilotPanel.tryAgain": "Thử lại",
   "admin.inbox.copilotPanel.send": "Gửi",
   "admin.inbox.copilotProposedActionCard.approve": "Duyệt",

@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "پوسٹ میں فائلیں شامل کریں",
   "admin.inbox.convertToPostDialog.fileUnavailable": "ایک فائل اب دستیاب نہیں ہے۔",
   "admin.inbox.convertToPostDialog.fileInvalid": "ایک فائل پوسٹ میں شامل نہیں کی جا سکتی۔",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "فائلیں صرف نئی پوسٹ میں شامل ہوتی ہیں۔",
   "admin.inbox.copilotPanel.tryAgain": "دوبارہ کوشش کریں",
   "admin.inbox.copilotPanel.send": "بھیجیں",
   "admin.inbox.copilotProposedActionCard.approve": "منظور کریں",

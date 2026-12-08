@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "게시물에 파일 추가",
   "admin.inbox.convertToPostDialog.fileUnavailable": "더 이상 사용할 수 없는 파일이 있습니다.",
   "admin.inbox.convertToPostDialog.fileInvalid": "게시물에 추가할 수 없는 파일이 있습니다.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "파일은 새 게시물에만 추가됩니다.",
   "admin.inbox.copilotPanel.tryAgain": "다시 시도",
   "admin.inbox.copilotPanel.send": "보내기",
   "admin.inbox.copilotProposedActionCard.approve": "승인",

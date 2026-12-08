@@ -3582,6 +3582,7 @@
   "admin.inbox.convertToPostDialog.files": "Dodaj pliki do wpisu",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Jeden z plików nie jest już dostępny.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Jednego z plików nie można dodać do wpisu.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Pliki są dodawane tylko do nowego wpisu.",
   "admin.inbox.copilotPanel.tryAgain": "Spróbuj ponownie",
   "admin.inbox.copilotPanel.send": "Wyślij",
   "admin.inbox.copilotProposedActionCard.approve": "Zatwierdź",

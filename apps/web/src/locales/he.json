@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "הוספת קבצים לפוסט",
   "admin.inbox.convertToPostDialog.fileUnavailable": "אחד הקבצים כבר לא זמין.",
   "admin.inbox.convertToPostDialog.fileInvalid": "אי אפשר להוסיף את אחד הקבצים לפוסט.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "קבצים נוספים רק לפוסט חדש.",
   "admin.inbox.copilotPanel.tryAgain": "ניסיון נוסף",
   "admin.inbox.copilotPanel.send": "שליחה",
   "admin.inbox.copilotProposedActionCard.approve": "אישור",

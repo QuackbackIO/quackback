@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Legg til filer i innlegget",
   "admin.inbox.convertToPostDialog.fileUnavailable": "En fil er ikke lenger tilgjengelig.",
   "admin.inbox.convertToPostDialog.fileInvalid": "En fil kan ikke legges til i innlegget.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Filer legges bare til i et nytt innlegg.",
   "admin.inbox.copilotPanel.tryAgain": "Prøv igjen",
   "admin.inbox.copilotPanel.send": "Send",
   "admin.inbox.copilotProposedActionCard.approve": "Godkjenn",

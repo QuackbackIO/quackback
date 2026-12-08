@@ -3582,6 +3582,7 @@
   "admin.inbox.convertToPostDialog.files": "Додати файли до допису",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Один із файлів більше недоступний.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Один із файлів не можна додати до допису.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Файли додаються лише до нового допису.",
   "admin.inbox.copilotPanel.tryAgain": "Спробувати ще раз",
   "admin.inbox.copilotPanel.send": "Надіслати",
   "admin.inbox.copilotProposedActionCard.approve": "Схвалити",

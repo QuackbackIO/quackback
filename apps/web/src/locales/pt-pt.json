@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Adicionar ficheiros à publicação",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Um ficheiro já não está disponível.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Não é possível adicionar um ficheiro à publicação.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Os ficheiros são adicionados apenas a uma nova publicação.",
   "admin.inbox.copilotPanel.tryAgain": "Tente novamente",
   "admin.inbox.copilotPanel.send": "Enviar",
   "admin.inbox.copilotProposedActionCard.approve": "Aprovar",

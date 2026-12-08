@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Ongeza faili kwenye chapisho",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Faili moja haipatikani tena.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Faili moja haiwezi kuongezwa kwenye chapisho.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Faili huongezwa kwenye chapisho jipya pekee.",
   "admin.inbox.copilotPanel.tryAgain": "Jaribu tena",
   "admin.inbox.copilotPanel.send": "Tuma",
   "admin.inbox.copilotProposedActionCard.approve": "Idhinisha",

@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "投稿にファイルを追加",
   "admin.inbox.convertToPostDialog.fileUnavailable": "利用できなくなったファイルがあります。",
   "admin.inbox.convertToPostDialog.fileInvalid": "投稿に追加できないファイルがあります。",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "ファイルは新しい投稿にのみ追加されます。",
   "admin.inbox.copilotPanel.tryAgain": "再試行",
   "admin.inbox.copilotPanel.send": "送信",
   "admin.inbox.copilotProposedActionCard.approve": "承認",

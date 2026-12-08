@@ -3582,6 +3582,7 @@
   "admin.inbox.convertToPostDialog.files": "إضافة ملفات إلى المنشور",
   "admin.inbox.convertToPostDialog.fileUnavailable": "لم يعد أحد الملفات متاحًا.",
   "admin.inbox.convertToPostDialog.fileInvalid": "لا يمكن إضافة أحد الملفات إلى المنشور.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "تُضاف الملفات إلى منشور جديد فقط.",
   "admin.inbox.copilotPanel.tryAgain": "حاول مرة أخرى",
   "admin.inbox.copilotPanel.send": "إرسال",
   "admin.inbox.copilotProposedActionCard.approve": "الموافقة",

@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Magdagdag ng mga file sa post",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Hindi na available ang isang file.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Hindi maidagdag ang isang file sa post.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Sa bagong post lang idinadagdag ang mga file.",
   "admin.inbox.copilotPanel.tryAgain": "Subukan ulit",
   "admin.inbox.copilotPanel.send": "Ipadala",
   "admin.inbox.copilotProposedActionCard.approve": "Aprubahan",

@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Pridėti failų prie įrašo",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Vienas failas nebepasiekiamas.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Vieno failo negalima pridėti prie įrašo.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Failai pridedami tik prie naujo įrašo.",
   "admin.inbox.copilotPanel.tryAgain": "Bandyti dar kartą",
   "admin.inbox.copilotPanel.send": "Siųsti",
   "admin.inbox.copilotProposedActionCard.approve": "Patvirtinti",

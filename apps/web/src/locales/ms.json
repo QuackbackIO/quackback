@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Tambah fail pada siaran",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Satu fail tidak lagi tersedia.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Satu fail tidak boleh ditambah pada siaran.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Fail hanya ditambah pada siaran baharu.",
   "admin.inbox.copilotPanel.tryAgain": "Cuba lagi",
   "admin.inbox.copilotPanel.send": "Hantar",
   "admin.inbox.copilotProposedActionCard.approve": "Luluskan",

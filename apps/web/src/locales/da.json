@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Tilføj filer til opslaget",
   "admin.inbox.convertToPostDialog.fileUnavailable": "En fil er ikke længere tilgængelig.",
   "admin.inbox.convertToPostDialog.fileInvalid": "En fil kan ikke føjes til opslaget.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Filer føjes kun til et nyt opslag.",
   "admin.inbox.copilotPanel.tryAgain": "Prøv igen",
   "admin.inbox.copilotPanel.send": "Send",
   "admin.inbox.copilotProposedActionCard.approve": "Godkend",

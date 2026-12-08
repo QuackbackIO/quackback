@@ -122,6 +122,7 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
     enabled: open,
     staleTime: 30_000,
   })
+  const tickedCount = files.filter((f) => ticked.has(f.fileId)).length
   const toggleFile = (fileId: string, on: boolean) =>
     setTicked((prev) => {
       const next = new Set(prev)
@@ -150,8 +151,11 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
             content: content.trim() || undefined,
             asUpvoteOfPostId: vars.asUpvoteOfPostId,
             sourceMessageContent: vars.sourceMessageContent,
-            // Files go only on a new post, never onto one being upvoted.
-            fileIds: vars.asUpvoteOfPostId ? undefined : [...ticked],
+            // Files go only on a new post, never onto one being upvoted, and
+            // only those the conversation still offers.
+            fileIds: vars.asUpvoteOfPostId
+              ? undefined
+              : files.filter((f) => ticked.has(f.fileId)).map((f) => f.fileId),
           },
         })
       ),
@@ -348,6 +352,7 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
               <ConvertToPostFiles
                 files={files}
                 ticked={ticked}
+                atCap={tickedCount >= MAX_OWNER_ATTACHMENTS}
                 onToggle={toggleFile}
                 disabled={convert.isPending || share.isPending}
               />
@@ -384,6 +389,14 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
                   defaultMessage: 'Similar posts: upvote instead of creating a duplicate?',
                 })}
               </p>
+              {tickedCount > 0 && (
+                <p className="mb-1.5 text-xs text-muted-foreground">
+                  {intl.formatMessage({
+                    id: 'admin.inbox.convertToPostDialog.filesNewPostOnly',
+                    defaultMessage: 'Files are added only to a new post.',
+                  })}
+                </p>
+              )}
               <div className="flex flex-col gap-1">
                 {similar.map((p) => (
                   <div key={p.id} className="flex items-center gap-2">

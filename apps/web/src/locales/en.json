@@ -3623,6 +3623,7 @@
   "admin.inbox.convertToPostDialog.files": "Add files to the post",
   "admin.inbox.convertToPostDialog.fileUnavailable": "A file is no longer available.",
   "admin.inbox.convertToPostDialog.fileInvalid": "A file can't be added to the post.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Files are added only to a new post.",
   "admin.inbox.copilotPanel.tryAgain": "Try again",
   "admin.inbox.copilotPanel.send": "Send",
   "admin.inbox.copilotProposedActionCard.approve": "Approve",

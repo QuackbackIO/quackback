@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Lisää tiedostoja julkaisuun",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Tiedosto ei ole enää saatavilla.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Tiedostoa ei voi lisätä julkaisuun.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Tiedostot lisätään vain uuteen julkaisuun.",
   "admin.inbox.copilotPanel.tryAgain": "Yritä uudelleen",
   "admin.inbox.copilotPanel.send": "Lähetä",
   "admin.inbox.copilotProposedActionCard.approve": "Hyväksy",

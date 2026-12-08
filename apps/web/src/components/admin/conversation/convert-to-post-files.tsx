@@ -21,9 +21,12 @@ export default function ConvertToPostFiles({
   ticked,
   onToggle,
   disabled,
+  atCap,
 }: {
   files: readonly ConvertibleFile[]
   ticked: ReadonlySet<string>
+  /** As many are ticked as a post takes: only untick from here. */
+  atCap?: boolean
   onToggle: (fileId: string, on: boolean) => void
   disabled?: boolean
 }) {
@@ -47,7 +50,7 @@ export default function ConvertToPostFiles({
               <Checkbox
                 id={id}
                 checked={ticked.has(file.fileId)}
-                disabled={disabled}
+                disabled={disabled || (atCap && !ticked.has(file.fileId))}
                 onCheckedChange={(on) => onToggle(file.fileId, on === true)}
               />
               <label

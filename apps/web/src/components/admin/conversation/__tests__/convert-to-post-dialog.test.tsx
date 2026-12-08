@@ -6,7 +6,7 @@
  * and sends only the ones ticked.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
 import type { ConversationId } from '@quackback/ids'
@@ -18,7 +18,10 @@ vi.mock('@/lib/server/functions/boards', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/functions/boards')>()),
   fetchBoardsFn: (...args: unknown[]) => fetchBoardsFn(...args),
 }))
-vi.mock('@/lib/server/functions/public-posts', () => ({ findSimilarPostsFn: vi.fn() }))
+const findSimilarPostsFn = vi.fn()
+vi.mock('@/lib/server/functions/public-posts', () => ({
+  findSimilarPostsFn: (...args: unknown[]) => findSimilarPostsFn(...args),
+}))
 const listConversationFilesForPostFn = vi.fn()
 const createPostFromConversationFn = vi.fn()
 vi.mock('@/lib/server/functions/conversation', async (importOriginal) => ({
@@ -57,6 +60,7 @@ function dialog(client: QueryClient, open: boolean) {
 beforeEach(() => {
   vi.clearAllMocks()
   listConversationFilesForPostFn.mockResolvedValue([])
+  findSimilarPostsFn.mockResolvedValue([])
   createPostFromConversationFn.mockResolvedValue({
     postId: 'post_01h00000000000000000000000',
     created: true,
@@ -116,6 +120,72 @@ describe('ConvertToPostDialog', () => {
       )
     )
     expect((await submit()).fileIds).toEqual([FILES[1]!.fileId])
+  })
+
+  it('sends only ticked files the conversation still offers', async () => {
+    fetchBoardsFn.mockResolvedValue([BOARD])
+    listConversationFilesForPostFn.mockResolvedValue(FILES)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(dialog(client, true))
+
+    fireEvent.click(await screen.findByText('crash.log'))
+    fireEvent.click(screen.getByText('screen.png'))
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: /screen\.png/ })).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+    )
+    // The message holding screen.png was deleted; the list is fetched again.
+    act(() => {
+      client.setQueryData(['admin', 'inbox', 'convertFiles', CONVERSATION], [FILES[0]])
+    })
+    await waitFor(() => expect(screen.queryByText('screen.png')).toBeNull())
+    expect((await submit()).fileIds).toEqual([FILES[0]!.fileId])
+  })
+
+  it('stops further ticks at the cap', async () => {
+    fetchBoardsFn.mockResolvedValue([BOARD])
+    const many = Array.from({ length: 11 }, (_, i) => ({
+      fileId: `file_01h0000000000000000000${String(i).padStart(4, '0')}`,
+      name: `f${i}.txt`,
+      size: 10,
+      family: 'text',
+    }))
+    listConversationFilesForPostFn.mockResolvedValue(many)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(dialog(client, true))
+
+    await screen.findByText('f0.txt')
+    for (let i = 0; i < 10; i++) {
+      fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(`f${i}\\.txt`) }))
+    }
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: /f9\.txt/ })).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+    )
+    const last = screen.getByRole('checkbox', { name: /f10\.txt/ })
+    expect(last).toBeDisabled()
+    // A ticked one can still be unticked, which frees a place.
+    fireEvent.click(screen.getByRole('checkbox', { name: /f0\.txt/ }))
+    await waitFor(() => expect(last).toBeEnabled())
+  })
+
+  it('says files go only on a new post beside the upvote choices', async () => {
+    fetchBoardsFn.mockResolvedValue([BOARD])
+    listConversationFilesForPostFn.mockResolvedValue(FILES)
+    findSimilarPostsFn.mockResolvedValue([
+      { id: 'post_01h00000000000000000000009', title: 'Dark theme', voteCount: 3 },
+    ])
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(dialog(client, true))
+
+    expect(await screen.findByText('Dark theme')).toBeInTheDocument()
+    expect(screen.queryByText('Files are added only to a new post.')).toBeNull()
+    fireEvent.click(screen.getByText('crash.log'))
+    expect(await screen.findByText('Files are added only to a new post.')).toBeInTheDocument()
   })
 
   it('shows no file section for a conversation without files', async () => {

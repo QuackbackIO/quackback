@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Саналд файл нэмэх",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Нэг файл байхгүй болсон байна.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Нэг файлыг саналд нэмэх боломжгүй.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Файлыг зөвхөн шинэ саналд нэмнэ.",
   "admin.inbox.copilotPanel.tryAgain": "Дахин оролдох",
   "admin.inbox.copilotPanel.send": "Илгээх",
   "admin.inbox.copilotProposedActionCard.approve": "Зөвшөөрөх",

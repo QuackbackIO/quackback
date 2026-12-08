@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Lägg till filer i inlägget",
   "admin.inbox.convertToPostDialog.fileUnavailable": "En fil är inte längre tillgänglig.",
   "admin.inbox.convertToPostDialog.fileInvalid": "En fil kan inte läggas till i inlägget.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Filer läggs bara till i ett nytt inlägg.",
   "admin.inbox.copilotPanel.tryAgain": "Försök igen",
   "admin.inbox.copilotPanel.send": "Skicka",
   "admin.inbox.copilotProposedActionCard.approve": "Godkänn",

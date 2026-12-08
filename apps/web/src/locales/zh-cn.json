@@ -3582,6 +3582,7 @@
   "admin.inbox.convertToPostDialog.files": "向帖子添加文件",
   "admin.inbox.convertToPostDialog.fileUnavailable": "有文件已不可用。",
   "admin.inbox.convertToPostDialog.fileInvalid": "有文件无法添加到帖子。",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "文件只会添加到新帖子。",
   "admin.inbox.copilotPanel.tryAgain": "重试",
   "admin.inbox.copilotPanel.send": "发送",
   "admin.inbox.copilotProposedActionCard.approve": "批准",

@@ -3582,6 +3582,7 @@
   "admin.inbox.convertToPostDialog.files": "เพิ่มไฟล์ในโพสต์",
   "admin.inbox.convertToPostDialog.fileUnavailable": "มีไฟล์ที่ใช้ไม่ได้แล้ว",
   "admin.inbox.convertToPostDialog.fileInvalid": "มีไฟล์ที่เพิ่มในโพสต์ไม่ได้",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "ไฟล์จะเพิ่มในโพสต์ใหม่เท่านั้น",
   "admin.inbox.copilotPanel.tryAgain": "ลองอีกครั้ง",
   "admin.inbox.copilotPanel.send": "ส่ง",
   "admin.inbox.copilotProposedActionCard.approve": "อนุมัติ",

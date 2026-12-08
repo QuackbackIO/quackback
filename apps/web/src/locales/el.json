@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Προσθήκη αρχείων στην ανάρτηση",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Ένα αρχείο δεν είναι πλέον διαθέσιμο.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Ένα αρχείο δεν μπορεί να προστεθεί στην ανάρτηση.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Τα αρχεία προστίθενται μόνο σε νέα ανάρτηση.",
   "admin.inbox.copilotPanel.tryAgain": "Δοκιμάστε ξανά",
   "admin.inbox.copilotPanel.send": "Αποστολή",
   "admin.inbox.copilotProposedActionCard.approve": "Έγκριση",

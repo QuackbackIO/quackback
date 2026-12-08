@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Taklifga fayl qo'shish",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Bitta fayl endi mavjud emas.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Bitta faylni taklifga qo'shib bo'lmaydi.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Fayllar faqat yangi taklifga qo'shiladi.",
   "admin.inbox.copilotPanel.tryAgain": "Qayta urinish",
   "admin.inbox.copilotPanel.send": "Yuborish",
   "admin.inbox.copilotProposedActionCard.approve": "Maʼqullash",

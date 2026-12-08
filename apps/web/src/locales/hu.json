@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Fájlok hozzáadása a bejegyzéshez",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Egy fájl már nem érhető el.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Egy fájl nem adható hozzá a bejegyzéshez.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "A fájlok csak új bejegyzéshez adódnak hozzá.",
   "admin.inbox.copilotPanel.tryAgain": "Próbáld újra",
   "admin.inbox.copilotPanel.send": "Küldés",
   "admin.inbox.copilotProposedActionCard.approve": "Jóváhagyás",

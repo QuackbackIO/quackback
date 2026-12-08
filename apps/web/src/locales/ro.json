@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "Adăugați fișiere la postare",
   "admin.inbox.convertToPostDialog.fileUnavailable": "Un fișier nu mai este disponibil.",
   "admin.inbox.convertToPostDialog.fileInvalid": "Un fișier nu poate fi adăugat la postare.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "Fișierele se adaugă doar la o postare nouă.",
   "admin.inbox.copilotPanel.tryAgain": "Încercați din nou",
   "admin.inbox.copilotPanel.send": "Trimiteți",
   "admin.inbox.copilotProposedActionCard.approve": "Aprobați",

@@ -3582,6 +3582,7 @@
   "admin.inbox.convertToPostDialog.files": "將檔案加入貼文",
   "admin.inbox.convertToPostDialog.fileUnavailable": "有檔案已無法使用。",
   "admin.inbox.convertToPostDialog.fileInvalid": "有檔案無法加入貼文。",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "檔案只會加入新貼文。",
   "admin.inbox.copilotPanel.tryAgain": "再試一次",
   "admin.inbox.copilotPanel.send": "傳送",
   "admin.inbox.copilotProposedActionCard.approve": "核准",

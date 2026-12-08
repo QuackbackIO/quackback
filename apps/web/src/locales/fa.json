@@ -3561,6 +3561,7 @@
   "admin.inbox.convertToPostDialog.files": "افزودن فایل به پست",
   "admin.inbox.convertToPostDialog.fileUnavailable": "یکی از فایل‌ها دیگر در دسترس نیست.",
   "admin.inbox.convertToPostDialog.fileInvalid": "یکی از فایل‌ها را نمی‌توان به پست افزود.",
+  "admin.inbox.convertToPostDialog.filesNewPostOnly": "فایل‌ها فقط به پست جدید افزوده می‌شوند.",
   "admin.inbox.copilotPanel.tryAgain": "تلاش دوباره",
   "admin.inbox.copilotPanel.send": "ارسال",
   "admin.inbox.copilotProposedActionCard.approve": "تأیید",
