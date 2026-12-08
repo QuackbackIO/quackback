@@ -344,11 +344,16 @@ afterEach(async () => {
 })
 afterAll(() => fixture.close())
 
-describe.skipIf(!fixture.available)('uploaded files named inside content', () => {
-  it('runs against a database that has the attachment columns', () => {
+// Outside the skip below: in CI a database that is missing, or lacks the
+// columns, fails here instead of quietly skipping every test in this file.
+it.skipIf(!process.env.CI && !fixture.available)(
+  'runs against a database that has the attachment columns',
+  () => {
     expect(fixture.available).toBe(true)
-  })
+  }
+)
 
+describe.skipIf(!fixture.available)('uploaded files named inside content', () => {
   it("keeps the reporter's image: promoted on create, still served after the sweep at +2 days", async () => {
     const shot = await upload('shot.png', PNG)
     const created = await createPostVia({ content: `It crashed:\n\n![shot](${shot.url})` })
