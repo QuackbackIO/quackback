@@ -168,7 +168,7 @@ export const setGitHubInboxEnabledFn = createServerFn({ method: 'POST' })
       optInDefaultGitHubRepository,
     } = await import('@/lib/server/domains/channel-accounts/github-connection')
 
-    await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
     const integration = await db.query.integrations.findFirst({
       where: eq(integrations.integrationType, 'github'),
     })
@@ -204,6 +204,16 @@ export const setGitHubInboxEnabledFn = createServerFn({ method: 'POST' })
     } catch {
       // lastError is already recorded; the switch still persists.
     }
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.updated',
+      target: { type: 'integration', id: integration?.id ?? null },
+      metadata: {
+        integrationType: 'github',
+        changed: ['inboxEnabled'],
+        inboxEnabled: data.enabled,
+      },
+    })
     return { ok: true }
   })
 
@@ -231,7 +241,7 @@ export const setGitHubRepositoryInboxFn = createServerFn({ method: 'POST' })
     const { db, eq, integrationDestinations, integrations } = await import('@/lib/server/db')
     const { NotFoundError } = await import('@/lib/shared/errors')
 
-    await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
     const [row] = await db
       .select({ integrationType: integrations.integrationType })
       .from(integrationDestinations)
@@ -241,9 +251,21 @@ export const setGitHubRepositoryInboxFn = createServerFn({ method: 'POST' })
     if (row?.integrationType !== 'github')
       throw new NotFoundError('DESTINATION_NOT_FOUND', 'Repository not found')
     const { updateDestinationConfig } = await import('@/lib/server/integrations/destination-admin')
-    await updateDestinationConfig(data.destinationId, {
+    const destination = await updateDestinationConfig(data.destinationId, {
       inboundMode: data.inboundMode,
       ...(data.ticketScope ? { ticketScope: data.ticketScope } : {}),
+    })
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.updated',
+      target: { type: 'integration', id: destination.integrationId },
+      metadata: {
+        integrationType: 'github',
+        destinationId: destination.id,
+        externalId: destination.externalId,
+        changed: data.ticketScope ? ['inboundMode', 'ticketScope'] : ['inboundMode'],
+        inboundMode: data.inboundMode,
+      },
     })
     return { ok: true }
   })

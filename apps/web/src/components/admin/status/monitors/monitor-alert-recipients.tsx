@@ -5,6 +5,7 @@
  * chosen teammate who cannot act on the status page any more stops hearing
  * on the server, whatever is stored.
  */
+import type { ReactNode } from 'react'
 import { useIntl, type IntlShape } from 'react-intl'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -58,6 +59,7 @@ export function AlertRecipientsField({
   onChange,
   teammates,
   invalid,
+  error,
 }: {
   id: string
   label: string
@@ -65,6 +67,8 @@ export function AlertRecipientsField({
   onChange: (next: AlertRecipients) => void
   teammates: Teammate[]
   invalid: boolean
+  /** The field's error line, under the control. */
+  error?: ReactNode
 }) {
   const intl = useIntl()
   const chosen = new Set(value.ids)
@@ -81,35 +85,36 @@ export function AlertRecipientsField({
     })
 
   return (
-    <div className="space-y-2" data-alert-recipients={id}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span id={`${id}-label`} className="text-sm">
-          {label}
-        </span>
-        <Select
-          value={value.mode}
-          onValueChange={(mode) =>
-            onChange({ mode: mode as AlertRecipients['mode'], ids: value.ids })
-          }
-        >
-          <SelectTrigger className="h-8 w-auto min-w-56" aria-labelledby={`${id}-label`}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(['everyone', 'chosen', 'off'] as const).map((mode) => (
-              <SelectItem key={mode} value={mode}>
-                {modeLabel(intl, mode)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+    <div
+      className="grid gap-x-3 gap-y-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-center"
+      data-alert-recipients={id}
+    >
+      <span id={`${id}-label`} className="text-sm">
+        {label}
+      </span>
+      <Select
+        value={value.mode}
+        onValueChange={(mode) =>
+          onChange({ mode: mode as AlertRecipients['mode'], ids: value.ids })
+        }
+      >
+        <SelectTrigger className="w-full" aria-labelledby={`${id}-label`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {(['everyone', 'chosen', 'off'] as const).map((mode) => (
+            <SelectItem key={mode} value={mode}>
+              {modeLabel(intl, mode)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       {value.mode === 'chosen' && (
         <div
           role="group"
           aria-labelledby={`${id}-label`}
           className={cn(
-            'max-h-48 overflow-y-auto rounded-lg border p-1',
+            'max-h-48 overflow-y-auto rounded-lg border p-1 sm:col-start-2',
             invalid ? 'border-destructive' : 'border-border/50'
           )}
         >
@@ -131,6 +136,7 @@ export function AlertRecipientsField({
           ))}
         </div>
       )}
+      {error && <div className="sm:col-start-2">{error}</div>}
     </div>
   )
 }

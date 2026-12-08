@@ -17,7 +17,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
-import { ForbiddenErrorSchema } from './errors'
+import { ForbiddenErrorSchema, errorResponses } from './errors'
 import {
   MONITOR_CHECK_TYPES,
   MONITOR_PUBLISH_MODES,
@@ -253,6 +253,9 @@ const IncidentUpdateSchema = z.object({
 })
 
 const AdminIncidentUpdateSchema = IncidentUpdateSchema.extend({
+  createdBy: TypeIdSchema.nullable().meta({
+    description: 'Principal ID of whoever posted the update; null for an automatic one',
+  }),
   notifiedAt: NullableTimestampSchema.meta({
     description: 'When subscribers were emailed this update; null when it was not emailed',
   }),
@@ -532,6 +535,7 @@ const heartbeatPing = (method: string) => ({
   responses: {
     200: { description: 'Ping received' },
     404: { description: 'No heartbeat monitor has this token' },
+    429: { description: 'Too many pings from this address; see the Retry-After header' },
     503: { description: 'The ping could not be stored; try again' },
   },
 })
@@ -725,6 +729,7 @@ function componentCollectionPath(label: string, deprecatedNote?: string) {
         400: componentValidationErrorResponse,
         401: componentUnauthorizedResponse,
         402: componentLimitResponse,
+        ...errorResponses(409),
       },
     },
   }

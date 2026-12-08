@@ -2,7 +2,7 @@
  * Changelog entries' other languages for the REST API and MCP: the same
  * service functions as the editor, with Markdown in and out.
  */
-import type { ChangelogId } from '@quackback/ids'
+import type { ChangelogId, PrincipalId } from '@quackback/ids'
 import { ValidationError } from '@/lib/shared/errors'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
@@ -139,14 +139,20 @@ export async function readChangelogTranslation(
 export async function writeChangelogTranslation(
   id: ChangelogId,
   locale: string,
-  input: { title: string; content: string; status?: 'draft' | 'published' }
+  input: { title: string; content: string; status?: 'draft' | 'published' },
+  /** Who is writing, for the uploads the body may show. */
+  writerPrincipalId?: PrincipalId
 ): Promise<ChangelogTranslationDetail> {
-  const row = await upsertChangelogTranslation(id, {
-    locale,
-    title: input.title,
-    content: input.content,
-    status: input.status,
-  })
+  const row = await upsertChangelogTranslation(
+    id,
+    {
+      locale,
+      title: input.title,
+      content: input.content,
+      status: input.status,
+    },
+    writerPrincipalId
+  )
   return detailOf(row, await revisionOf(id))
 }
 

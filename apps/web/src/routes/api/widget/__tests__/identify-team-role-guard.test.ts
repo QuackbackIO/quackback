@@ -66,6 +66,19 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
   sql: vi.fn((parts: TemplateStringsArray) => parts.raw[0]),
 }))
 
+// The shared write opens a transaction when it first verifies an address;
+// the real-DB suite identify-unproven-access.db.test.ts covers that. Here it
+// forwards the plain update so the written fields stay observable.
+vi.mock('@/lib/server/domains/users/user.identify', () => ({
+  writeUserUpdates: async (userId: string, updates: Record<string, unknown>) => {
+    const { db, user, eq } = await import('@/lib/server/db')
+    await db
+      .update(user)
+      .set(updates)
+      .where(eq(user.id, userId as never))
+  },
+}))
+
 vi.mock('@/lib/server/domains/settings/settings.widget', () => ({
   getWidgetConfig: vi.fn(async () => ({ enabled: true, identifyVerification: false })),
   getWidgetSecret: vi.fn(async () => 'secret'),
@@ -84,7 +97,10 @@ vi.mock('@/lib/server/auth/identify-merge', () => ({
 }))
 
 vi.mock('@/lib/server/widget/identity-token', () => ({
-  verifyHS256JWT: (...args: unknown[]) => mockVerifyJWT(...args),
+  verifyWidgetIdentityToken: (...args: unknown[]) => {
+    const payload = mockVerifyJWT(...args)
+    return payload ? { payload, expiry: 'ok' } : null
+  },
 }))
 
 vi.mock('@/lib/server/auth/country-capture', () => ({

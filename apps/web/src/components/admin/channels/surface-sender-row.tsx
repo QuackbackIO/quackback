@@ -45,7 +45,7 @@ export function SurfaceSenderRow({ surface }: { surface: ProductSenderSurface })
       description={<span dir="auto">{data.from}</span>}
       control={
         canChange ? (
-          <Button variant="ghost" size="sm" asChild>
+          <Button variant="ghost" size="sm" className="-me-3" asChild>
             <Link to="/admin/settings/email" search={{ tab: 'sender' }} hash={SEND_FROM_ANCHOR}>
               <FormattedMessage id="admin.shell.senderRow.change" defaultMessage="Change" />
             </Link>

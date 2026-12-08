@@ -1,8 +1,8 @@
 /**
  * The `file-preview` job: derive what a file's card and viewer can show
  * without opening it (counts, a thumbnail, the first rows or lines, a text
- * excerpt), write it to the `files` row, and copy it onto the message the file
- * was attached to.
+ * excerpt), write it to the `files` row, and copy it onto the message, post or
+ * comment the file was attached to.
  *
  * Every file it reads came from a stranger. The bytes are read with the
  * file's own size cap, each deriver holds its own budgets, and the whole run
@@ -14,17 +14,20 @@
  * only a fault in storage, the database or a missing parser throws, so the
  * queue retries.
  */
-import type { FileId } from '@quackback/ids'
+import type { FileId, PostCommentId, PostId } from '@quackback/ids'
 import {
   db,
   files,
   conversationMessages,
+  posts,
+  postComments,
   eq,
   and,
   isNull,
   type ConversationMessage,
   type FileRecord,
   type FilePreviewMeta,
+  type Transaction,
 } from '@/lib/server/db'
 import { getS3Object, uploadObject } from '@/lib/server/storage/s3'
 import { maxBytesForFamily, type FileFamily } from '@/lib/shared/files/file-types'
@@ -139,10 +142,54 @@ function isInfrastructureFault(err: unknown): boolean {
   return err instanceof StorageReadError || err instanceof PreviewDependencyError
 }
 
+type FileOwner = { postId: PostId } | { commentId: PostCommentId }
+
+/** Lock a post or comment row and read the attachments it stores. */
+async function lockOwnerAttachments(tx: Transaction, owner: FileOwner) {
+  const [row] =
+    'postId' in owner
+      ? await tx
+          .select({ attachments: posts.attachments })
+          .from(posts)
+          .where(eq(posts.id, owner.postId))
+          .for('no key update')
+      : await tx
+          .select({ attachments: postComments.attachments })
+          .from(postComments)
+          .where(eq(postComments.id, owner.commentId))
+          .for('no key update')
+  return row ?? null
+}
+
+function ownerOfFile(row: { postId: PostId | null; commentId: PostCommentId | null }) {
+  if (row.postId) return { postId: row.postId }
+  if (row.commentId) return { commentId: row.commentId }
+  return null
+}
+
+/** Put a file's preview on the attachment its post or comment stores for it. */
+async function patchOwnerAttachments(
+  tx: Transaction,
+  owner: FileOwner,
+  file: FileRecord,
+  meta: FilePreviewMeta
+): Promise<void> {
+  const row = await lockOwnerAttachments(tx, owner)
+  if (!row?.attachments?.some((a) => a.fileId === file.id)) return
+  const attachments = row.attachments.map((a) =>
+    a.fileId === file.id ? withFilePreview(a, file.family, meta) : a
+  )
+  if ('postId' in owner) {
+    await tx.update(posts).set({ attachments }).where(eq(posts.id, owner.postId))
+  } else {
+    await tx.update(postComments).set({ attachments }).where(eq(postComments.id, owner.commentId))
+  }
+}
+
 /**
  * Write the outcome to the row and, when the file is already on a message,
- * the preview onto that message's attachment, in one transaction. Returns
- * the patched message, if any.
+ * post or comment, the preview onto that owner's attachment, in one
+ * transaction. Returns the patched message, if any.
  */
 async function writeOutcome(
   file: FileRecord,
@@ -151,6 +198,16 @@ async function writeOutcome(
   excerpt: string | undefined
 ): Promise<ConversationMessage | null> {
   return db.transaction(async (tx) => {
+    // An edit of a post or comment locks the owner row, then its files
+    // (`files.attach.ts`). Take the locks in the same order, so the two wait
+    // for each other rather than deadlock.
+    const [before] = await tx
+      .select({ postId: files.postId, commentId: files.commentId })
+      .from(files)
+      .where(eq(files.id, file.id))
+    const ownerBefore = before ? ownerOfFile(before) : null
+    if (status === 'ready' && ownerBefore) await lockOwnerAttachments(tx, ownerBefore)
+
     const [updated] = await tx
       .update(files)
       .set({
@@ -158,9 +215,16 @@ async function writeOutcome(
         ...(status === 'ready' ? { meta, ...(excerpt ? { textExcerpt: excerpt } : {}) } : {}),
       })
       .where(and(eq(files.id, file.id), isNull(files.deletedAt)))
-      .returning({ messageId: files.messageId })
+      .returning({
+        messageId: files.messageId,
+        postId: files.postId,
+        commentId: files.commentId,
+      })
     // A file not sent yet has nothing to patch: sending copies the row's meta.
-    if (status !== 'ready' || !updated?.messageId) return null
+    if (status !== 'ready' || !updated) return null
+    const owner = ownerOfFile(updated)
+    if (owner) await patchOwnerAttachments(tx, owner, file, meta)
+    if (!updated.messageId) return null
 
     const [message] = await tx
       .select({ id: conversationMessages.id, attachments: conversationMessages.attachments })

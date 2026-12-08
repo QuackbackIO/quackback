@@ -1,6 +1,11 @@
 import { config } from '@/lib/server/config'
-import { isStoredAssetPath, storedAssetKeyFromSrc, trustedStorageHosts } from './asset-url'
-import { PIPELINE_FILES_PREFIX } from '@/lib/shared/files/file-types'
+import {
+  isStoredAssetPath,
+  safeStorageKey,
+  storedAssetKeyFromSrc,
+  trustedStorageHosts,
+} from './asset-url'
+import { PIPELINE_FILES_PREFIX, isPipelineStorageKey } from '@/lib/shared/files/file-types'
 
 export { PIPELINE_FILES_PREFIX }
 
@@ -32,9 +37,9 @@ export function isTrustedAttachmentUrl(url: string): boolean {
       const basePath = base.pathname.replace(/\/$/, '')
       const pathOk =
         basePath === '' || u.pathname === basePath || u.pathname.startsWith(`${basePath}/`)
-      if (u.hostname === base.hostname && pathOk) return true
+      if (u.hostname === base.hostname && pathOk) return publicBucketKey(u.href) !== null
     }
-    if (!isStoredAssetPath(u.pathname)) return false
+    if (!isStoredAssetPath(u.pathname) || !storedAssetKeyFromSrc(u.pathname)) return false
     return trustedStorageHosts().has(u.hostname.toLowerCase())
   } catch {
     return false
@@ -51,24 +56,29 @@ function publicBucketKey(url: string): string | null {
     const u = new URL(url, config.baseUrl)
     const basePath = base.pathname.replace(/\/$/, '')
     if (u.hostname !== base.hostname || !u.pathname.startsWith(`${basePath}/`)) return null
-    const key = decodeURIComponent(u.pathname.slice(basePath.length + 1))
-    return key && !key.includes('..') ? key : null
+    return safeStorageKey(decodeURIComponent(u.pathname.slice(basePath.length + 1)))
   } catch {
     return null
   }
 }
 
 /**
- * Whether a URL names an object the file pipeline stored, on the storage
+ * Whether a URL names an object the file pipeline stored (staged under
+ * `files/`, or owned by a post or comment under `attachments/`), on the storage
  * route of any host or under the public bucket URL. Those files are attached
  * by id, whose row says who may attach them, and are never inline: a bare URL
  * to one would be re-signed on every read, past its link's expiry and
  * without that check.
  */
 export function namesPipelineFile(url: string): boolean {
-  if (typeof url !== 'string' || url.length === 0) return false
+  return pipelineFileKey(url) !== null
+}
+
+/** The key of the file-pipeline object a URL names (see `namesPipelineFile`), or null. */
+export function pipelineFileKey(url: string): string | null {
+  if (typeof url !== 'string' || url.length === 0) return null
   const key = storedAssetKeyFromSrc(url) ?? publicBucketKey(url)
-  return key !== null && key.split('/', 1)[0] === PIPELINE_FILES_PREFIX
+  return isPipelineStorageKey(key) ? key : null
 }
 
 /**
