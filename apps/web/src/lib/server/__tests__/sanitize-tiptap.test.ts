@@ -859,7 +859,7 @@ describe('sanitizeTiptapContent', () => {
   it('keeps an own-host pipeline src for a write that promotes it, never a foreign one', () => {
     const [relative, encoded, foreign] = PIPELINE_SRCS
     for (const restrict of [false, true]) {
-      for (const type of ['image', 'resizableImage']) {
+      for (const type of ['image', 'resizableImage', 'chatImage']) {
         for (const src of [relative!, encoded!]) {
           const result = sanitizeTiptapContent(
             { type: 'doc', content: [{ type, attrs: { src, alt: 'x' } }] },

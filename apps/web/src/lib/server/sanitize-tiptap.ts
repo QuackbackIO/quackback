@@ -220,7 +220,9 @@ function sanitizeAttrs(
       // pixel that fires against an agent's browser. An untrusted/empty/unsafe
       // src clears both attrs so the serializer renders nothing.
       const rawSrc = String(attrs.src ?? '')
-      if (!isTrustedInlineMediaUrl(rawSrc)) return { src: '', alt: '' }
+      if (!isTrustedInlineMediaUrl(rawSrc) && !keptPipelineSrc(rawSrc, opts)) {
+        return { src: '', alt: '' }
+      }
       const src = sanitizeImageUrl(rawSrc)
       if (!src) return { src: '', alt: '' }
       return { src, alt: String(attrs.alt ?? '').slice(0, 500) }

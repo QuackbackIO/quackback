@@ -50,20 +50,25 @@ vi.mock('@/lib/server/domains/api/rate-limit', () => ({
   checkRateLimit: vi.fn(async () => ({ allowed: true, remaining: 100 })),
   getClientIp: vi.fn(() => '127.0.0.1'),
 }))
+/** The configuration; a test may move uploads onto a user-content origin. */
+const settings = vi.hoisted(() => ({
+  config: {
+    s3Bucket: 'env-bucket',
+    s3Region: 'env-region',
+    s3AccessKeyId: 'env-access-key',
+    s3SecretAccessKey: 'fixture-secret',
+    s3ForcePathStyle: true,
+    s3Proxy: false,
+    s3PublicUrl: undefined,
+    baseUrl: 'https://example.com',
+    userContentUrl: undefined as string | undefined,
+  },
+}))
 vi.mock('@/lib/server/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/server/config')>()
   return {
     ...actual,
-    config: {
-      s3Bucket: 'env-bucket',
-      s3Region: 'env-region',
-      s3AccessKeyId: 'env-access-key',
-      s3SecretAccessKey: 'fixture-secret',
-      s3ForcePathStyle: true,
-      s3Proxy: false,
-      s3PublicUrl: undefined,
-      baseUrl: 'https://example.com',
-    },
+    config: settings.config,
     getBaseUrl: () => 'https://example.com',
   }
 })
@@ -80,6 +85,11 @@ vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal)
       moderationDefault: { ...DEFAULT_PORTAL_CONFIG.moderationDefault, ...moderation },
     }),
     getMainLanguage: async () => 'en',
+    getLanguageConfig: async () => ({
+      mainLanguage: 'en',
+      translatePosts: false,
+      changelogLanguages: ['fr'],
+    }),
   }
 })
 vi.mock('@/lib/server/events/process', () => ({ processEvent: async () => undefined }))
@@ -298,6 +308,7 @@ function imageDoc(src: string, type = 'image'): TiptapContent {
 beforeEach(async () => {
   await fixture.begin()
   delete moderation.holdImages
+  settings.config.userContentUrl = undefined
   bucket.clear()
   copies.length = 0
   board = createId('board') as BoardId
@@ -584,6 +595,185 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
     await expect(
       createArticle({ title: 'How to', content: `[log](${diag.url})` } as never, adminPrincipalId)
     ).rejects.toThrow(/can't be linked in a help center article/)
+  })
+
+  it('takes the URL the upload answered with on a user-content origin', async () => {
+    settings.config.userContentUrl = 'https://files.example.net'
+    const shot = await upload('shot.png', PNG)
+    expect(shot.url).toMatch(/^https:\/\/files\.example\.net\/api\/storage\/files\//)
+    const created = await createPostVia({ content: `![shot](${shot.url})` })
+    expect(created.status).toBe(201)
+    expect(urlsIn((await storedPost(created.data.id)).contentJson)[0]).toMatch(
+      /^\/api\/storage\/post-images\//
+    )
+    const diag = await upload('diagnostics.txt', 'cpu: fine\n')
+    const refused = await createPostVia({ content: `[log](${diag.url})` })
+    expect(refused.status).toBe(400)
+  })
+
+  /**
+   * Every other write path, fed what its server function hands it (content
+   * sanitised with the uploaded file's src kept): the image comes out
+   * promoted, never stored naming the upload, and a file link is refused.
+   */
+  describe('every write path promotes or refuses', () => {
+    /** The writer: a teammate who uploaded the file through their key. */
+    type Writer = { principalId: PrincipalId; role: 'admin' }
+    type Write = (doc: TiptapContent, writer: Writer) => Promise<unknown>
+    const paths: Array<[string, () => Promise<{ write: Write; stored: () => Promise<unknown> }>]> =
+      [
+        [
+          'userEditPost',
+          async () => {
+            const post = await createPostVia({ content: 'first' })
+            const { userEditPost } = await import('@/lib/server/domains/posts/post.user-actions')
+            return {
+              write: (doc, writer) =>
+                userEditPost(
+                  post.data.id,
+                  { title: 'Edited', content: 'x', contentJson: doc },
+                  writer
+                ),
+              stored: async () => (await storedPost(post.data.id)).contentJson,
+            }
+          },
+        ],
+        [
+          'updateComment',
+          async () => {
+            const post = await createPostVia({ content: 'thread' })
+            const made = await createCommentVia(post.data.id, { content: 'first' })
+            const { updateComment } = await import('@/lib/server/domains/comments/comment.service')
+            return {
+              write: (doc, writer) =>
+                updateComment(made.data.id as never, { content: 'x', contentJson: doc }, writer),
+              stored: async () =>
+                (
+                  await testDb
+                    .select()
+                    .from(postComments)
+                    .where(eq(postComments.id, made.data.id as never))
+                )[0]!.contentJson,
+            }
+          },
+        ],
+        [
+          'updateChangelog',
+          async () => {
+            const { updateChangelog } =
+              await import('@/lib/server/domains/changelog/changelog.service')
+            const entry = await createChangelog(
+              { title: 'Release', content: 'first', publishState: { type: 'draft' } } as never,
+              { principalId: adminPrincipalId, name: 'Admin' }
+            )
+            let last: unknown
+            return {
+              write: async (doc) => {
+                last = (await updateChangelog(entry.id, { contentJson: doc })).contentJson
+              },
+              stored: async () => last,
+            }
+          },
+        ],
+        [
+          'upsertChangelogTranslation',
+          async () => {
+            const { upsertChangelogTranslation } =
+              await import('@/lib/server/domains/changelog/changelog-translations.service')
+            const entry = await createChangelog(
+              { title: 'Release', content: 'first', publishState: { type: 'draft' } } as never,
+              { principalId: adminPrincipalId, name: 'Admin' }
+            )
+            let last: unknown
+            return {
+              write: async (doc) => {
+                last = (
+                  await upsertChangelogTranslation(entry.id, {
+                    locale: 'fr',
+                    title: 'Version',
+                    content: 'x',
+                    contentJson: doc,
+                  } as never)
+                ).contentJson
+              },
+              stored: async () => last,
+            }
+          },
+        ],
+        [
+          'updateArticle',
+          async () => {
+            const { updateArticle } =
+              await import('@/lib/server/domains/help-center/help-center.article.service')
+            const article = await createArticle(
+              { title: 'How to', content: 'first' } as never,
+              adminPrincipalId
+            )
+            let last: unknown
+            return {
+              write: async (doc) => {
+                last = (await updateArticle(article.id, { contentJson: doc })).contentJson
+              },
+              stored: async () => last,
+            }
+          },
+        ],
+        [
+          'upsertArticleTranslation',
+          async () => {
+            const { upsertArticleTranslation } =
+              await import('@/lib/server/domains/help-center/help-center-translations.service')
+            const article = await createArticle(
+              { title: 'How to', content: 'first' } as never,
+              adminPrincipalId
+            )
+            let last: { contentJson: unknown; content: string } | null = null
+            return {
+              write: async (doc) => {
+                last = await upsertArticleTranslation({
+                  articleId: article.id,
+                  locale: 'fr',
+                  title: 'Version',
+                  content: 'x',
+                  contentJson: doc,
+                })
+                expect(last.content).not.toContain('/api/storage/files/')
+              },
+              stored: async () => last?.contentJson,
+            }
+          },
+        ],
+      ]
+
+    for (const [name, setup] of paths) {
+      it(name, async () => {
+        const { write, stored } = await setup()
+        const { sanitizeTiptapContent } = await import('@/lib/server/sanitize-tiptap')
+        const shot = await upload('shot.png', PNG)
+        const writer = { principalId: await uploaderOf(shot.fileId), role: 'admin' as const }
+        await write(sanitizeTiptapContent(imageDoc(shot.url), { keepPipelineMedia: true }), writer)
+        const [src] = urlsIn(await stored())
+        expect(src).toMatch(
+          /^\/api\/storage\/(post|comment|changelog)-images\/|^\/api\/storage\/help-center\//
+        )
+
+        const diag = await upload('diagnostics.txt', 'cpu: fine\n')
+        const link: TiptapContent = {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                { type: 'text', text: 'log', marks: [{ type: 'link', attrs: { href: diag.url } }] },
+              ],
+            },
+          ],
+        } as TiptapContent
+        await expect(
+          write(sanitizeTiptapContent(link, { keepPipelineMedia: true }), writer)
+        ).rejects.toThrow(/can't be linked/)
+      })
+    }
   })
 
   describe('who may use a file inline', () => {
