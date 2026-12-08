@@ -1,4 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
+import type { ConversationAttachment } from '@/lib/shared/conversation/types'
 import type { PostId, PostStatusId, PostCommentId, PrincipalId } from '@quackback/ids'
 import {
   fetchPublicBoardBySlug,
@@ -79,6 +80,8 @@ export interface PublicPostDetailView {
   commentsTotalRootCount?: number
   pinnedComment: PinnedCommentView | null
   pinnedCommentId: PostCommentId | null
+  /** The post's files, each read through its stable link. */
+  attachments?: ConversationAttachment[]
   /** Whether comments are locked (portal users can't comment) */
   isCommentsLocked?: boolean
   moderationState?: 'published' | 'pending' | string

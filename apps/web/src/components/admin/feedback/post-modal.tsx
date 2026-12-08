@@ -1,7 +1,7 @@
 'use client'
 
 import { useIntl, FormattedMessage } from 'react-intl'
-import { Suspense, memo, useState, useCallback } from 'react'
+import { Suspense, lazy, memo, useState, useCallback } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { CustomerContextPanel } from '@/components/admin/feedback/customer-context-panel'
 import { ModalFooter } from '@/components/shared/modal-footer'
@@ -78,6 +78,14 @@ import {
   getInitialContentJson,
 } from '@/components/admin/feedback/detail/post-utils'
 import { toastError } from '@/lib/client/error-notice'
+
+// Loaded only for a post that has files: the cards and their viewer are not
+// part of a post page without any.
+const SessionPostAttachments = lazy(() =>
+  import('@/components/shared/files/post-attachments').then((m) => ({
+    default: m.SessionPostAttachments,
+  }))
+)
 
 interface PostModalContentProps {
   postId: PostId
@@ -578,6 +586,16 @@ export const PostModalContent = memo(function PostModalContent({
                 onImageUpload={uploadMedia}
                 onVideoUpload={uploadMedia}
               />
+
+              {post.attachments?.length ? (
+                <Suspense fallback={null}>
+                  <SessionPostAttachments
+                    postId={postId}
+                    attachments={post.attachments}
+                    className="mt-4"
+                  />
+                </Suspense>
+              ) : null}
 
               {/* AI section — summary + similar posts */}
               <div className="mt-8 space-y-3">

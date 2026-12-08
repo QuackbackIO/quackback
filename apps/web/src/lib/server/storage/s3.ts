@@ -1145,14 +1145,31 @@ export function verifyStorageReadToken(
   }
 }
 
+/** How long a read link lasts, for a caller that wants less than the default. */
+export interface ReadLinkOptions {
+  /**
+   * Seconds until the link stops working, for a key whose links expire
+   * ({@link hasExpiringReadToken}); ignored for any other key. Without it the
+   * link lasts 30 to 31 days and is the same all day.
+   */
+  ttlSeconds?: number
+}
+
 /** The query string that grants read access to a private key. */
-function readCapability(secret: string, key: string): string {
+function readCapability(secret: string, key: string, options?: ReadLinkOptions): string {
   if (!hasExpiringReadToken(key)) return `read=${storageReadSig(secret, key)}`
-  const exp = fileReadTokenExpiry()
+  const exp =
+    options?.ttlSeconds !== undefined
+      ? Date.now() + Math.max(1, Math.floor(options.ttlSeconds)) * 1000
+      : fileReadTokenExpiry()
   return `read=${expiringReadSig(secret, key, exp)}&exp=${exp}`
 }
 
-function buildPublicUrl(_placement: StoragePlacement, key: string): string {
+function buildPublicUrl(
+  _placement: StoragePlacement,
+  key: string,
+  options?: ReadLinkOptions
+): string {
   // Persist a host-independent ref. Friendly platform URLs and the request
   // Host must not land in contentJson; leaves absolutize from the system host.
   const base = `/api/storage/${key}`
@@ -1162,7 +1179,7 @@ function buildPublicUrl(_placement: StoragePlacement, key: string): string {
   // cannot: minting a read capability requires the signing secret, so a workspace
   // whose credentials are unresolvable has no URL to offer rather than a broken
   // one. `getPublicUrlOrNull` turns that into null; `getPublicUrl` still throws.
-  return `${base}?${readCapability(resolveStorageCredentials().secretAccessKey, key)}`
+  return `${base}?${readCapability(resolveStorageCredentials().secretAccessKey, key, options)}`
 }
 
 // ============================================================================
@@ -1470,7 +1487,10 @@ export async function uploadImageBuffer(
  * Get the public URL for a storage key.
  * Returns null if the key is null/undefined or S3 is not configured.
  */
-export function getPublicUrlOrNull(key: string | null | undefined): string | null {
+export function getPublicUrlOrNull(
+  key: string | null | undefined,
+  options?: ReadLinkOptions
+): string | null {
   if (!key) return null
   if (!isS3Configured()) return null
   // A private key needs a signature, and a workspace whose storage credentials are
@@ -1479,7 +1499,7 @@ export function getPublicUrlOrNull(key: string | null | undefined): string | nul
   // renders one, which is a much larger blast radius for the same fault.
   if (!isPublicStorageKey(key) && !isS3Usable()) return null
 
-  return buildPublicUrl(getStoragePlacement(), key)
+  return buildPublicUrl(getStoragePlacement(), key, options)
 }
 
 /**

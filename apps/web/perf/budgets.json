@@ -105,8 +105,8 @@
     "ui:widget-load": {
       "dbQueries": 20,
       "serverRequests": 3,
-      "requests": 170,
-      "jsRequests": 163,
+      "requests": 171,
+      "jsRequests": 164,
       "jsKB": 747.9,
       "htmlTransferKB": 13.1,
       "componentRenders": 295

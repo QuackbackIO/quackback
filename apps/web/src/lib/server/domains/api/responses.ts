@@ -289,6 +289,8 @@ export function handleDomainError(error: unknown): Response {
 
       // Clients branch on this one: the assignee is not a teammate.
       case 'INVALID_ASSIGNEE':
+      // And on this one: an uploaded file is gone, so upload it again.
+      case 'FILE_EXPIRED':
         return errorResponse(domainError.code, domainError.message, 400)
 
       case 'DUPLICATE_SLUG':

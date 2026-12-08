@@ -279,6 +279,22 @@ export function assertApiReadAccess(
 }
 
 /**
+ * Assert a key may make a write that serves several features, any one of whose
+ * permissions is enough (uploading a file, which a reply, a ticket, a post or
+ * a comment can then carry). One permission must supply both halves: the
+ * key's authority holds it AND the key holds the scope it maps to. A key that
+ * holds `post.create` with only a read scope uploads nothing.
+ */
+export function assertApiWriteAccess(auth: ApiAuthContext, anyOf: readonly PermissionKey[]): void {
+  if (!anyOf.some((permission) => apiKeyHolds(auth, permission))) {
+    throw new ForbiddenError(
+      'FORBIDDEN',
+      `Requires the ${anyOf.map((p) => `'${p}'`).join(' or ')} permission, and the API key scope that carries it`
+    )
+  }
+}
+
+/**
  * Enforce the key-scope half of the authority intersection: a scoped key must
  * hold the scope its permission maps to (see `scopeForPermission` for the
  * shared permission-to-scope table). Legacy keys (NULL scopes) pass everything

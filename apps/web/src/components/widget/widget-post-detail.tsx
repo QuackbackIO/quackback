@@ -1,11 +1,14 @@
-import { useCallback, useRef, useEffect } from 'react'
+import { Suspense, lazy, useCallback, useRef, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChatBubbleLeftIcon, Squares2X2Icon } from '@heroicons/react/24/solid'
 import { useIntl, FormattedMessage } from 'react-intl'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { PostContent } from '@/components/public/post-content'
-import { widgetFetchPublicPostDetailFn } from '@/lib/server/functions/widget/posts'
+import {
+  widgetFetchPublicPostDetailFn,
+  widgetGetPostAttachmentLinksFn,
+} from '@/lib/server/functions/widget/posts'
 import { widgetCreateCommentFn } from '@/lib/server/functions/widget/comments'
 import { getWidgetAuthHeaders, generateOneTimeToken } from '@/lib/client/widget-auth'
 import { buildPortalUrl } from './build-portal-url'
@@ -28,6 +31,14 @@ import { useWidgetMediaUpload } from './use-widget-image-upload'
 import { PostTranslationLine } from '@/components/shared/post-translation-line'
 import { useTranslatedPost } from '@/lib/client/hooks/use-translated-post'
 import { usePostTranslationOn } from '@/lib/client/hooks/use-root-context'
+
+// Loaded only for a post that has files: the cards and their viewer are not
+// part of a post page without any.
+const PostAttachments = lazy(() =>
+  import('@/components/shared/files/post-attachments').then((m) => ({
+    default: m.PostAttachments,
+  }))
+)
 
 interface StatusInfo {
   id: string
@@ -280,6 +291,22 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
             />
           </div>
         )}
+
+        {post.attachments?.length ? (
+          <Suspense fallback={null}>
+            <PostAttachments
+              attachments={post.attachments}
+              loadLinks={() =>
+                widgetGetPostAttachmentLinksFn({
+                  data: { postId },
+                  headers: getWidgetAuthHeaders(),
+                })
+              }
+              drawFromLinks
+              compact
+            />
+          </Suspense>
+        ) : null}
 
         {/* Pinned comment / official response */}
         {post.pinnedComment && (

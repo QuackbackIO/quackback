@@ -42,7 +42,10 @@
  *    build that does not re-point it would be left with a dead link.
  *  - OWNED BY SOMETHING ELSE (a message, another post or comment): a NEW row
  *    is inserted for the copies. The original is untouched; a message re-signs
- *    the URL it stored, so its object must stay where it is.
+ *    the URL it stored, so its object must stay where it is. Only the file's
+ *    uploader may do this: the copy is as readable as its new owner, and
+ *    whoever may attach any file has not been checked against the place the
+ *    file is in (see `copyFilesOwnedElsewhere`).
  *  - ALREADY ON THIS OWNER: passed through untouched, whoever sends it.
  *
  * The set sent replaces the owner's set: a file the owner had that is not in
@@ -78,7 +81,11 @@ import {
   generateStorageKey,
   StorageObjectMissingError,
 } from '@/lib/server/storage/s3'
-import { isPipelineStorageKey, OWNED_FILES_PREFIX } from '@/lib/shared/files/file-types'
+import {
+  isPipelineStorageKey,
+  MAX_OWNER_ATTACHMENTS,
+  OWNED_FILES_PREFIX,
+} from '@/lib/shared/files/file-types'
 import { afterCommit } from '@/lib/server/workspaces/after-commit'
 import { ValidationError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
@@ -87,8 +94,17 @@ import { fileIdsNamedByMessages } from './files.retention'
 
 const log = logger.child({ component: 'files' })
 
-/** The most files one post or comment carries. */
-export const MAX_OWNER_ATTACHMENTS = 10
+export { MAX_OWNER_ATTACHMENTS }
+
+export interface PrepareAttachmentsOptions {
+  /**
+   * Copy files that a message, another post or another comment owns, whoever
+   * uploaded them. Only for a caller that has itself checked the sender may
+   * read every such file where it is now (turning a conversation into a post).
+   * Never set it from a request that names file ids freely, such as the API.
+   */
+  copyFilesOwnedElsewhere?: boolean
+}
 
 /** The post or comment a set of files belongs to. Exactly one. */
 export type AttachmentOwner = { postId: PostId } | { commentId: PostCommentId }
@@ -217,13 +233,16 @@ async function copyToOwnedPrefix(row: FileRecord, made: string[]): Promise<Map<s
  * `owner` is the post or comment when it already exists (an update), so files
  * it already carries pass through; they are not checked against the sender,
  * who may be a different editor than the one who attached them. Every other
- * file must be the sender's own upload unless the sender may attach any file.
+ * file must be the sender's own upload, with one exception: a sender who may
+ * attach any file may take a staged file someone else uploaded. A file
+ * something else owns is never covered by that: see `copyFilesOwnedElsewhere`.
  * Pass null only when the owner is being created in the same transaction.
  */
 export async function prepareAttachments(
   requested: ReadonlyArray<{ fileId: string }> | null | undefined,
   sender: AttachmentSender,
-  owner: AttachmentOwner | null
+  owner: AttachmentOwner | null,
+  options: PrepareAttachmentsOptions = {}
 ): Promise<PreparedAttachments> {
   const raw = requested ?? []
   if (raw.length > MAX_OWNER_ATTACHMENTS) {
@@ -250,12 +269,13 @@ export async function prepareAttachments(
     if (owner && ownerOf(row, owner) && !row.deletedAt) continue
     // A sender with no identity owns no upload, including one whose uploader
     // was never recorded.
-    if (
-      !sender.canAttachAnyFile &&
-      (!sender.principalId || row.uploadedById !== sender.principalId)
-    ) {
-      throw invalidAttachment()
-    }
+    const ownUpload = !!sender.principalId && row.uploadedById === sender.principalId
+    // A file on a message, another post or a comment is as private as that
+    // place is. Being allowed to attach any file says nothing about being
+    // allowed to read it there, so it covers staged files only. The answer is
+    // the one an unknown id gets, whatever state the file is in.
+    const anyFile = isStaged(row) ? sender.canAttachAnyFile : options.copyFilesOwnedElsewhere
+    if (!ownUpload && !anyFile) throw invalidAttachment()
     // Only the sender who may attach it learns that it is gone.
     if (row.deletedAt) throw fileExpiredError()
     toTake.push(row)

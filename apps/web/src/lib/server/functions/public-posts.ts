@@ -297,9 +297,12 @@ export const userEditPostFn = createServerFn({ method: 'POST' })
     )
 
     log.info({ post_id: result.id }, 'user edited post')
+    const { ownerAttachmentsForClient } = await import('@/lib/server/domains/files/files.links')
     // Serialize Date fields
     return {
       ...result,
+      // The row names stored objects: a client gets the stable links instead.
+      attachments: ownerAttachmentsForClient({ postId: result.id }, result.attachments),
       createdAt: result.createdAt.toISOString(),
       updatedAt: result.updatedAt.toISOString(),
       deletedAt: result.deletedAt?.toISOString() || null,

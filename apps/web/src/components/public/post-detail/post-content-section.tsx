@@ -30,6 +30,14 @@ import { PostActionsMenu } from './post-actions-menu'
 import type { PostId } from '@quackback/ids'
 import { InlineModerationActions } from '@/components/shared/inline-moderation-actions'
 
+// Loaded only for a post that has files: the cards and their viewer are not
+// part of a post page without any.
+const SessionPostAttachments = lazy(() =>
+  import('@/components/shared/files/post-attachments').then((m) => ({
+    default: m.SessionPostAttachments,
+  }))
+)
+
 export function PostContentSectionSkeleton(): React.ReactElement {
   return (
     <div className="flex-1 p-6">
@@ -314,6 +322,16 @@ export function PostContentSection({
           className="written prose prose-sm prose-neutral dark:prose-invert max-w-none text-foreground"
         />
       </div>
+
+      {post.attachments?.length ? (
+        <Suspense fallback={null}>
+          <SessionPostAttachments
+            postId={post.id}
+            attachments={post.attachments}
+            className="mt-4"
+          />
+        </Suspense>
+      ) : null}
 
       <SimilarPostsSection postTitle={post.title} currentPostId={post.id as PostId} />
     </div>

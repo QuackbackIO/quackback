@@ -24,6 +24,9 @@ import {
   IsCommentsLockedSchema,
   MergedAtSchema,
   MergedPostSchema,
+  PostAttachmentsSchema as AttachmentsSchema,
+  NewPostAttachmentsSchema,
+  PostAttachmentsUpdateSchema,
   PostSummarySchema,
 } from './posts.fields'
 
@@ -71,6 +74,7 @@ const PostListItemSchema = z.object({
   canonicalPostId: CanonicalPostIdSchema,
   mergedAt: MergedAtSchema,
   isCommentsLocked: IsCommentsLockedSchema,
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
   deletedAt: NullableTimestampSchema.meta({
@@ -119,6 +123,7 @@ const PostDetailSchema = z.object({
   eta: NullableTimestampSchema.meta({
     description: 'Target ship date for time-based roadmaps, null if unset',
   }),
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
   deletedAt: NullableTimestampSchema.meta({
@@ -135,6 +140,7 @@ const PostCreateResponseSchema = z.object({
   boardId: TypeIdSchema,
   statusId: TypeIdSchema.nullable(),
   authorName: z.string().nullable(),
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 })
@@ -149,6 +155,7 @@ const PostUpdateResponseSchema = z.object({
   boardId: TypeIdSchema,
   statusId: TypeIdSchema.nullable(),
   ownerPrincipalId: TypeIdSchema.nullable(),
+  attachments: AttachmentsSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 })
@@ -171,6 +178,7 @@ const CreatePostSchema = z
     }),
     statusId: TypeIdSchema.optional().meta({ description: 'Initial status ID' }),
     tagIds: z.array(TypeIdSchema).optional().meta({ description: 'PostTag IDs to assign' }),
+    attachments: NewPostAttachmentsSchema,
   })
   .meta({ description: 'Create post request body' })
 
@@ -187,6 +195,7 @@ const UpdatePostSchema = z
     ownerPrincipalId: z.string().nullable().optional().meta({
       description: 'Principal ID of the team member to assign (set to null to unassign)',
     }),
+    attachments: PostAttachmentsUpdateSchema,
     comment: z.string().min(1).max(5000).optional().meta({
       description:
         'A comment (markdown) posted as the caller with the status change. Requires statusId. Followers get one email and one notification carrying the new status and this comment, not a separate new-comment email. An @name in it is text, not a mention, so it notifies nobody. The comment needs no permission of its own: the change needs post.set_status, as the Change status dialog in the app does',

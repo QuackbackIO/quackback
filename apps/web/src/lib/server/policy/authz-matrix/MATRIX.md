@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 850 surfaces
+### Server functions (`requireAuth`) — 851 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -162,6 +162,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `integrations/zendesk/server/functions.ts`::searchZendeskUserFn | integration.view |
 | `lib/server/domains/assistant/copilot-gate.ts`::gateCopilotFn | copilot.use |
 | `lib/server/domains/assistant/copilot-gate.ts`::gateCopilotAguiRequest | copilot.use |
+| `lib/server/domains/files/files.owner-route.ts`::resolveFileReader | PUBLIC (any valid key) |
 | `lib/server/functions/activation.ts`::getStartingPointContextFn | settings.manage |
 | `lib/server/functions/activation.ts`::getActivationBridgeContextFn | settings.manage |
 | `lib/server/functions/activation.ts`::markPublicBoardLinkCopiedFn | board.manage |
@@ -1020,7 +1021,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/conversations/$conversationId.tags.ts`::DELETE | conversation.set_tags |
 | `routes/api/v1/conversations/$conversationId.ts`::GET | conversation.view |
 | `routes/api/v1/conversations/index.ts`::GET | conversation.view |
-| `routes/api/v1/files/index.ts`::POST | conversation.reply |
+| `routes/api/v1/files/index.ts`::POST | DYNAMIC (conversation.reply | ticket.create | post.create | post.edit | comment.moderate | comment.edit) |
 | `routes/api/v1/help-center/articles/$articleId.feedback.ts`::POST | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.ai-draft.ts`::POST | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.translations.$locale.discard-update.ts`::POST | help_center.manage |
@@ -1245,7 +1246,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-278 of 1266 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+282 of 1270 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
@@ -1320,6 +1321,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `lib/server/functions/portal.ts`::fetchPublicTags | server-fn |
 | `lib/server/functions/portal.ts`::fetchUserAvatar | server-fn |
 | `lib/server/functions/portal.ts`::getCommentsSectionDataFn | server-fn |
+| `lib/server/functions/post-attachments.ts`::getPostAttachmentLinksFn | server-fn |
 | `lib/server/functions/post-merge.ts`::getPostMergeInfoFn | server-fn |
 | `lib/server/functions/post-translations.ts`::requestPostBodyTranslationFn | server-fn |
 | `lib/server/functions/post-translations.ts`::requestPostTranslationsFn | server-fn |
@@ -1385,6 +1387,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `lib/server/functions/widget/portal-session.ts`::widgetPortalSessionReusedFn | server-fn |
 | `lib/server/functions/widget/posts.ts`::widgetFetchBoardCapabilitiesFn | server-fn |
 | `lib/server/functions/widget/posts.ts`::widgetFetchPublicPostDetailFn | server-fn |
+| `lib/server/functions/widget/posts.ts`::widgetGetPostAttachmentLinksFn | server-fn |
 | `lib/server/functions/widget/posts.ts`::widgetGetVotedPostsFn | server-fn |
 | `lib/server/functions/widget/posts.ts`::widgetListPublicPostsFn | server-fn |
 | `lib/server/functions/widget/status.ts`::widgetGetStatusBannerFn | server-fn |
@@ -1417,7 +1420,9 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/api/export/runs.$runId.ts`::GET | route |
 | `routes/api/export/runs.ts`::GET | route |
 | `routes/api/export/workspace.ts`::POST | route |
+| `routes/api/files/comment.$commentId.$fileId.ts`::GET | route |
 | `routes/api/files/opened.ts`::POST | route |
+| `routes/api/files/post.$postId.$fileId.ts`::GET | route |
 | `routes/api/health.live.ts`::GET | route |
 | `routes/api/health.ready.ts`::GET | route |
 | `routes/api/health.ts`::GET | route |

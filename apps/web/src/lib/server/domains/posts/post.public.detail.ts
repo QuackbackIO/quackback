@@ -14,6 +14,7 @@ import {
   principal as principalTable,
   user as userTable,
 } from '@/lib/server/db'
+import { ownerAttachmentsForClient } from '@/lib/server/domains/files/files.links'
 import { toUuid, fromUuid, type PostId, type PostCommentId, type PrincipalId } from '@quackback/ids'
 import { buildCommentTree, toStatusChange } from '@/lib/shared'
 import type { PublicPostDetail, PublicComment, PinnedComment } from './post.types'
@@ -142,6 +143,7 @@ export async function getPublicPostDetail(
         title: posts.title,
         content: posts.content,
         contentJson: posts.contentJson,
+        attachments: posts.attachments,
         statusId: posts.statusId,
         voteCount: posts.voteCount,
         principalId: posts.principalId,
@@ -561,6 +563,8 @@ export async function getPublicPostDetail(
     title: postResult.title,
     content: postResult.content,
     contentJson: hydratedPostContentJson,
+    // Stable links only: this shape is cached, rendered and shared.
+    attachments: ownerAttachmentsForClient({ postId: postResult.id }, postResult.attachments),
     statusId: postResult.statusId,
     voteCount: postResult.voteCount,
     authorName: postKeyAuthor ? postKeyAuthor.displayName : postResult.authorName,
