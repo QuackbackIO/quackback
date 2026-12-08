@@ -22,11 +22,9 @@ export const FeedbackRow = memo(function FeedbackRow({
   duplicateCount,
   onOpen,
 }: FeedbackRowProps) {
-  // Hovering fills the whole row out to the edges of the list pane (the
-  // page's 16/24px inset), the support inbox's row fill, in place of the
-  // card's own fainter hover.
+  // The row's full-width hover fill lives in globals.css (.qb-feedback-row).
   return (
-    <div className="relative isolate flex items-center before:pointer-events-none before:absolute before:inset-y-0 before:-inset-x-4 lg:before:-inset-x-6 before:-z-10 before:transition-colors hover:before:bg-muted/60 [&_.post-card:hover]:bg-transparent">
+    <div className="qb-feedback-row">
       <div className="relative flex-1 min-w-0">
         <PostCard
           // Core post data

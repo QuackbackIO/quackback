@@ -475,6 +475,23 @@
    reads as one link, and every other control in it sits above that layer.
    One rule here instead of positioning classes repeated on every card. */
 @layer components {
+  /* The feedback inbox row: hovering fills the whole row out to the edges of
+     the list pane (the page's 16/24px inset), the support inbox's row fill,
+     in place of the card's own fainter hover. One short class per row keeps
+     the list's markup small. */
+  .qb-feedback-row {
+    @apply relative isolate flex items-center;
+  }
+  .qb-feedback-row::before {
+    @apply pointer-events-none absolute inset-y-0 -inset-x-4 -z-10 transition-colors lg:-inset-x-6;
+    content: '';
+  }
+  .qb-feedback-row:hover::before {
+    @apply bg-muted/60;
+  }
+  .qb-feedback-row .post-card:hover {
+    @apply bg-transparent;
+  }
   /* What sits on the header bar reads on its colour: the page's own colours
      when the header is the page (the defaults), worked out for the bar when
      the theme gives it a colour. Menus open in a portal, on the page. */
