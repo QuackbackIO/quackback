@@ -92,6 +92,7 @@ export const enableStatusSyncFn = createServerFn({ method: 'POST' })
     const config = credentials.config
 
     let externalWebhookId: string | undefined
+    let secretFromProvider = false
 
     const accessToken = credentials.accessToken
 
@@ -112,7 +113,10 @@ export const enableStatusSyncFn = createServerFn({ method: 'POST' })
           secret,
         })
         externalWebhookId = result.externalWebhookId
-        secret = result.webhookSecret ?? secret
+        if (result.webhookSecret) {
+          secret = result.webhookSecret
+          secretFromProvider = true
+        }
       } catch (error) {
         log.error(
           { err: error, integration_type: data.integrationType },
@@ -149,7 +153,8 @@ export const enableStatusSyncFn = createServerFn({ method: 'POST' })
       integrationId,
       secret,
       externalWebhookId,
-      registration === 'manual' ? undefined : callbackUrl
+      registration === 'manual' ? undefined : callbackUrl,
+      secretFromProvider
     )
 
     return {

@@ -22,6 +22,12 @@ export interface AgentMessageDeliveryCtx {
   workspaceName: string
   logoUrl: string | null
   direction: 'agent_reply' | 'agent_started'
+  /** The email only covers for a customer who left a chat (Messenger, the
+   *  portal), so the workspace's "Reply while offline" switch can stop it.
+   *  Absent, the email is the customer's own copy of the message (the start of
+   *  a conversation a teammate opened, a reply on their ticket, a reply to
+   *  someone added to the thread) and always goes. */
+  offlineCopy?: boolean
   attachments?: ConversationAttachment[]
 }
 

@@ -25,6 +25,7 @@ export const ADD_REFUSAL_REASONS = [
   'missing',
   'not_a_person',
   'not_signed_in',
+  'unverified',
   'not_invitable',
   'duplicate',
   'empty',

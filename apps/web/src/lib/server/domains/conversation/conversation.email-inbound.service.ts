@@ -45,6 +45,7 @@ import {
 import { currentMailSlug } from './conversation.mail-slug'
 import { loadTicketOr404 } from '@/lib/server/domains/tickets/ticket.service'
 import { appendInboundTicketReply } from '@/lib/server/domains/tickets/requester.service'
+import { capEmailHtml } from '@/lib/server/content/cap-email-html'
 import { emailHtmlToContent } from '@/lib/server/content/email-html-to-content'
 import { isS3Usable, uploadImageBuffer, MAX_FILE_SIZE } from '@/lib/server/storage/s3'
 import {
@@ -232,6 +233,25 @@ function rewriteCidReferences(html: string, cidMap: Map<string, string>): string
 }
 
 /**
+ * The HTML body the rich conversion reads: the whole body up to
+ * `MAX_INBOUND_HTML_CHARS`, and the start of a longer one. Every ingest path
+ * takes its HTML from `rehostInboundMedia`, which starts here, so the bound
+ * holds for all of them. An inline image referenced only past the cut is
+ * carried as a discrete attachment. The log line records sizes, never content.
+ */
+function convertibleHtml(parsed: ParsedInboundEmail): string | undefined {
+  if (!parsed.html) return parsed.html
+  const capped = capEmailHtml(parsed.html)
+  if (capped.truncated) {
+    log.info(
+      { htmlChars: parsed.html.length, convertedChars: capped.html.length },
+      'inbound email html is over the conversion limit; converting the start of it'
+    )
+  }
+  return capped.html
+}
+
+/**
  * Rehost inbound MIME attachment parts to workspace storage. Inline images whose
  * `cid:` is referenced in the HTML are rewritten into the body (they render as
  * inline images once `emailHtmlToContent` runs on the rewritten HTML); every
@@ -249,14 +269,15 @@ async function rehostInboundMedia(
   parsed: ParsedInboundEmail,
   senderPrincipalId: PrincipalId | null
 ): Promise<RehostedInboundMedia> {
+  const sourceHtml = convertibleHtml(parsed)
   const parts = parsed.attachments ?? []
-  if (parts.length === 0) return { html: parsed.html, attachments: [] }
+  if (parts.length === 0) return { html: sourceHtml, attachments: [] }
   if (!isS3Usable()) {
     log.warn({ count: parts.length }, 'inbound email media dropped: storage not configured')
-    return { html: parsed.html, attachments: [] }
+    return { html: sourceHtml, attachments: [] }
   }
 
-  let html = parsed.html
+  let html = sourceHtml
   const cidMap = new Map<string, string>()
   const attachments: ConversationAttachment[] = []
   let uploads = 0

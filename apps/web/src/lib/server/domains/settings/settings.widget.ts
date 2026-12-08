@@ -18,6 +18,7 @@ import type {
 import { DEFAULT_MESSENGER_CONFIG, resolveFeatureFlags } from './settings.types'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import type { AssistantConfigAuditActor } from './settings.assistant'
+import { storeFirstWidgetSecret } from './widget-token-expiry'
 import { recordAuditEventInTransaction } from '@/lib/server/audit/log'
 import {
   assistantConfigSchema,
@@ -29,6 +30,7 @@ import { isWidgetMessengerEnabled } from '@/lib/shared/support-surfaces'
 import { logSettingsReadError } from './settings-log'
 import { externalWidgetOriginHostname, isLoopbackHostname } from './widget-origin'
 import { configChanges } from './config-changes'
+import { readStoredWidgetSecret } from './widget-secret-encryption'
 
 export { externalWidgetOriginHostname, isLoopbackHostname }
 
@@ -433,11 +435,14 @@ export function generateWidgetSecret(): string {
   return 'wgt_' + randomBytes(32).toString('hex')
 }
 
-/** Get the widget secret (admin only — never expose in WorkspaceSettings) */
+/**
+ * Get the widget secret. Admin only: never expose it in WorkspaceSettings.
+ * The stored value may be plain or sealed; callers always get the secret itself.
+ */
 export async function getWidgetSecret(): Promise<string | null> {
   try {
     const org = await requireSettings()
-    return org.widgetSecret ?? null
+    return org.widgetSecret ? readStoredWidgetSecret(org.widgetSecret) : null
   } catch (error) {
     log.error({ err: error }, 'get widget secret failed')
     wrapDbError('fetch widget secret', error)
@@ -452,25 +457,22 @@ export async function ensureWidgetSecret(): Promise<string> {
   log.debug('ensure widget secret')
   try {
     const org = await requireSettings()
-    if (org.widgetSecret) return org.widgetSecret
+    // A stored secret that cannot be read is an error, never a reason to mint:
+    // minting would replace the secret the host app signs with.
+    if (org.widgetSecret) return readStoredWidgetSecret(org.widgetSecret)
 
-    const secret = generateWidgetSecret()
-    const [updated] = await db
-      .update(settings)
-      .set({ widgetSecret: secret })
-      .where(and(eq(settings.id, org.id), isNull(settings.widgetSecret)))
-      .returning({ widgetSecret: settings.widgetSecret })
+    const [updated] = await storeFirstWidgetSecret(generateWidgetSecret())
     if (updated?.widgetSecret) {
       log.info('minted widget secret')
       await invalidateSettingsCache()
-      return updated.widgetSecret
+      return readStoredWidgetSecret(updated.widgetSecret)
     }
 
     const again = await requireSettings()
     if (!again.widgetSecret) {
       throw new Error('widget secret missing after ensure')
     }
-    return again.widgetSecret
+    return readStoredWidgetSecret(again.widgetSecret)
   } catch (error) {
     log.error({ err: error }, 'ensure widget secret failed')
     wrapDbError('ensure widget secret', error)

@@ -2,13 +2,32 @@
 
 Quackback validates required runtime configuration before it starts workers or accepts traffic.
 
-| Variable       | Required | Description                                                           |
-| -------------- | -------: | --------------------------------------------------------------------- |
-| `DATABASE_URL` |      Yes | PostgreSQL connection URL.                                            |
-| `SECRET_KEY`   |      Yes | At least 32 characters; generate with `openssl rand -base64 32`.      |
-| `BASE_URL`     |      Yes | Absolute public `http` or `https` URL for auth, links, and callbacks. |
+| Variable       | Required | Description                                                                                                        |
+| -------------- | -------: | ------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL` |      Yes | PostgreSQL connection URL.                                                                                         |
+| `SECRET_KEY`   |      Yes | At least 32 characters; generate with `openssl rand -base64 32`. Permanent: see [below](#secret_key-is-permanent). |
+| `BASE_URL`     |      Yes | Absolute public `http` or `https` URL for auth, links, and callbacks.                                              |
 
 Production Compose supplies `DATABASE_URL` from its bundled service. You must set `BASE_URL` and `SECRET_KEY` in `.env`.
+
+### SECRET_KEY is permanent
+
+Choose `SECRET_KEY` once and keep it for the life of the install. Everything Quackback seals in the database is sealed under this key, and there is no key rotation. Store the key somewhere safe and back it up together with the database: a database backup without its key cannot be fully restored.
+
+If the key changes, or you restore a database under a different key, these stop working:
+
+- Sign-in sessions. Everyone is signed out.
+- The token signing key, so access tokens issued to API and MCP clients no longer verify and new ones cannot be issued.
+- Stored integration tokens and the OAuth app credentials saved under Settings. Each integration must be connected again.
+- Outgoing webhook signing secrets and AI connector secrets.
+- Sending-domain signing keys and the secrets stored for uptime checks.
+- Links signed with the key that are already out, such as the rating links in emails.
+
+Nothing is lost while the original key still exists: set `SECRET_KEY` back to the original value and restart, and all of it works again. Without the original key the sealed values cannot be recovered, and each has to be entered or connected again.
+
+To restore a backup, or move to a new host, bring the same `SECRET_KEY` with the database.
+
+At start-up Quackback tries the key against data the database already holds. If the key does not open it, the log shows one error that begins `SECRET_KEY does not open data this database already holds`. The server keeps running so you can read the log and fix the key. An install with nothing sealed yet logs nothing.
 
 | Operational variable       |                Default | Description                                                                                                     |
 | -------------------------- | ---------------------: | --------------------------------------------------------------------------------------------------------------- |
@@ -64,13 +83,13 @@ Uptime checks fetch a URL that a workspace admin enters, so the app refuses any 
 
 One process runs the checks at a time. While there is at least one checked monitor, it holds a lease in the database, renews it every 10 seconds and stops checking if it cannot renew, so two processes never check the same monitor. When it stops, it gives the lease up and another process takes over within about 10 seconds; if it crashes, within about 30 seconds.
 
-| Variable                                                                           | Default   | Description                                                                                                                          |
-| ---------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `QUACKBACK_PROBER`                                                                 | `auto`    | Which processes run checks. `auto`: `QUACKBACK_ROLE=prober` and `all`. `on`: a `worker` as well. `off`: none. `web` never runs them. |
-| `QUACKBACK_PROBER_SOURCE`                                                          | `builtin` | The check location this process checks from, a row in `status_monitor_sources`.                                                      |
-| `QUACKBACK_PROBER_API_URL`                                                         | none      | On a `prober` in another location: the app's URL. It then checks over HTTP with `QUACKBACK_PROBER_KEY` and needs no database.        |
-| `QUACKBACK_PROBER_KEY`                                                             | none      | That prober's key; the source row keeps its SHA-256 in `key_hash`.                                                                   |
-| `QUACKBACK_PROBER_TLS_CERT`, `QUACKBACK_PROBER_TLS_KEY`, `QUACKBACK_PROBER_TLS_CA` | none      | A client certificate (file paths) for an app endpoint behind mutual TLS.                                                             |
+| Variable                                                                           | Default   | Description                                                                                                                                                                                          |
+| ---------------------------------------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `QUACKBACK_PROBER`                                                                 | `auto`    | Which processes run checks. `auto`: `QUACKBACK_ROLE=prober` and `all`. `on`: a `worker` as well; set it on a worker when you run web and worker and no `prober`. `off`: none. `web` never runs them. |
+| `QUACKBACK_PROBER_SOURCE`                                                          | `builtin` | The check location this process checks from, a row in `status_monitor_sources`.                                                                                                                      |
+| `QUACKBACK_PROBER_API_URL`                                                         | none      | On a `prober` in another location: the app's URL. It then checks over HTTP with `QUACKBACK_PROBER_KEY` and needs no database.                                                                        |
+| `QUACKBACK_PROBER_KEY`                                                             | none      | That prober's key; the source row keeps its SHA-256 in `key_hash`.                                                                                                                                   |
+| `QUACKBACK_PROBER_TLS_CERT`, `QUACKBACK_PROBER_TLS_KEY`, `QUACKBACK_PROBER_TLS_CA` | none      | A client certificate (file paths) for an app endpoint behind mutual TLS.                                                                                                                             |
 
 When many sites fail at once, the likelier cause is the network the checks leave from, so a circuit breaker stops confirming new outages until it recovers. It opens when more than 30% of the sites checked in the last minute, and at least 20, start failing within that minute, or when most canaries fail. Checks go on while it is open and recoveries are still recorded; when it closes, every monitor it held back is checked once more and only those still failing are marked Down. Installs with fewer than 20 monitored sites rely on canaries: a few URLs on unrelated providers that should always be up.
 
@@ -97,6 +116,10 @@ curl -X POST https://feedback.example.com/api/v1/setup \
 ```
 
 The response creates the workspace and its first admin, and includes the workspace's first API key. It is shown once, so store it. It is a workspace key with the Owner role and every scope, recorded as made by the admin, so replies sent with it count as automated, never as the admin's own, and do not meet response targets. Because it is a workspace key, it keeps working after the first admin leaves: once setup is done, rotate it or revoke it under Settings → Developers → Keys. The admin has no password; they can sign in later with an emailed link or code once email is configured. The endpoint exists only while the install has no admin. After that it answers `404` and the token opens nothing, so you can remove `SETUP_TOKEN`. If `adminEmail` already has an account, it is promoted only when its address is verified (otherwise `409`), and its sessions are ended. It is rate limited, every attempt is logged, and setup and refused attempts are written to the audit log.
+
+### First boot on the public internet
+
+Until the first admin exists, an install is waiting to be claimed. If it is reachable from the internet during that time, prefer `SETUP_TOKEN` to `SETUP_OWNER_EMAIL`. The token is a secret only you hold, so only you can create the first admin. `SETUP_OWNER_EMAIL` names an address, and until the account at that address exists, whoever signs up with it first gets it. Use `SETUP_OWNER_EMAIL` to recover a setup that went to the wrong account, and create the account straight away when you do.
 
 ## Signing in headless clients
 

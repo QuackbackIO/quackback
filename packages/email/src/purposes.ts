@@ -155,7 +155,10 @@ export const EMAIL_PURPOSES = [
   },
   {
     // What a teammate wrote to a customer who writes by email, on a
-    // conversation or a ticket: the reply itself, so always sent.
+    // conversation or a ticket: the reply itself, so always sent. Also the
+    // chat card when it is the customer's only copy of a message: the start of
+    // a conversation a teammate opened, a reply on their ticket, a reply to
+    // someone added to the thread.
     id: 'support.team_reply',
     module: 'support',
     audience: 'customers',

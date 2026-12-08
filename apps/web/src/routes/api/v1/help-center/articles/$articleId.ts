@@ -15,6 +15,7 @@ import {
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId, parseOptionalTypeId } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import { isFeatureEnabled } from '@/lib/server/domains/settings/settings.service'
 import {
   getArticleById,
@@ -39,7 +40,7 @@ const updateArticleBody = z.object({
   content: z.string().min(1).optional(),
   slug: z.string().max(200).optional(),
   description: z.string().max(300).optional(),
-  publishedAt: z.string().datetime().nullable().optional(),
+  publishedAt: apiDateTime().nullable().optional(),
   authorId: z.string().optional(),
 })
 

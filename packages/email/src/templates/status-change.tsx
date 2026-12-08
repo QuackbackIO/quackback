@@ -8,7 +8,7 @@ import { AccentColumn, BrandButton } from './brand'
 export const STATUS_CHANGE_MESSAGES = defineEmailMessages({
   headlineAuthor: {
     id: 'email.statusChange.headlineAuthor',
-    defaultMessage: 'Your feedback is now {status}!',
+    defaultMessage: 'Your feedback is now {status}',
   },
   headlineFollower: {
     id: 'email.statusChange.headlineFollower',
@@ -16,7 +16,7 @@ export const STATUS_CHANGE_MESSAGES = defineEmailMessages({
   },
   bodyAuthor: {
     id: 'email.statusChange.bodyAuthor',
-    defaultMessage: 'Great news! The status of your feedback has been updated on {workspace}.',
+    defaultMessage: 'The status of your feedback has been updated on {workspace}.',
   },
   bodyFollower: {
     id: 'email.statusChange.bodyFollower',
@@ -57,18 +57,6 @@ export interface StatusChangeComment {
   text: string
 }
 
-function getStatusEmoji(status: string): string {
-  const map: Record<string, string> = {
-    open: '\u{1F4E5}',
-    under_review: '\u{1F440}',
-    planned: '\u{1F4C5}',
-    in_progress: '\u{1F6A7}',
-    complete: '\u2705',
-    closed: '\u{1F512}',
-  }
-  return map[status.toLowerCase().replace(/\s+/g, '_')] || '\u{1F4CC}'
-}
-
 function capitalizeStatus(status: string): string {
   return status
     .split(/[_\s]+/)
@@ -90,20 +78,14 @@ export function StatusChangeEmail({
   i18n = ENGLISH_EMAIL,
 }: StatusChangeEmailProps) {
   const { t } = i18n
-  const emoji = getStatusEmoji(newStatus)
   const formattedNewStatus = capitalizeStatus(newStatus)
   const formattedPreviousStatus = capitalizeStatus(previousStatus)
   const headline = statusChangeHeadline(formattedNewStatus, isPostAuthor, i18n)
 
   return (
-    <EmailLayout
-      preview={`${emoji} ${headline}`}
-      logoUrl={logoUrl}
-      logoAlt={organizationName}
-      i18n={i18n}
-    >
+    <EmailLayout preview={headline} logoUrl={logoUrl} logoAlt={organizationName} i18n={i18n}>
       {/* Content */}
-      <Heading style={typography.h1}>{`${emoji} ${headline}`}</Heading>
+      <Heading style={typography.h1}>{headline}</Heading>
       <Text style={typography.text}>
         {t(isPostAuthor ? M.bodyAuthor : M.bodyFollower, { workspace: organizationName })}
       </Text>

@@ -1320,7 +1320,6 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `lib/server/functions/portal.ts`::fetchPublicTags | server-fn |
 | `lib/server/functions/portal.ts`::fetchUserAvatar | server-fn |
 | `lib/server/functions/portal.ts`::getCommentsSectionDataFn | server-fn |
-| `lib/server/functions/portal.ts`::getPrincipalIdForUser | server-fn |
 | `lib/server/functions/post-merge.ts`::getPostMergeInfoFn | server-fn |
 | `lib/server/functions/post-translations.ts`::requestPostBodyTranslationFn | server-fn |
 | `lib/server/functions/post-translations.ts`::requestPostTranslationsFn | server-fn |
@@ -1397,6 +1396,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/[.]well-known.oauth-protected-resource.ts`::GET | route |
 | `routes/[.]well-known.openid-configuration.api.auth.ts`::GET | route |
 | `routes/[.]well-known.openid-configuration.ts`::GET | route |
+| `routes/[.]well-known.security[.]txt.ts`::GET | route |
 | `routes/api/admin/assistant/copilot.ts`::POST | route |
 | `routes/api/admin/assistant/transform.ts`::POST | route |
 | `routes/api/auth/$.ts`::GET | route |

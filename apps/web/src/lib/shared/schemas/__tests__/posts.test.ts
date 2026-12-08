@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { createPublicPostSchema, tiptapContentSchema } from '../posts'
+import {
+  createPostSchema,
+  createPublicPostSchema,
+  editPostSchema,
+  TIPTAP_MAX_DEPTH,
+  tiptapContentSchema,
+} from '../posts'
+import { commentSchema } from '../comments'
+import { generateId } from '@quackback/ids'
 
 describe('tiptapContentSchema', () => {
   it('accepts link marks with null title attribute', () => {
@@ -119,5 +127,80 @@ describe('createPublicPostSchema metadata', () => {
     const kept = post(heavy)!
     expect(Object.keys(kept)).toHaveLength(50)
     expect(JSON.stringify(kept).length).toBeLessThan(50 * (100 + 1000 + 10))
+  })
+})
+
+/** A doc whose single branch is `levels` blockquotes around one text node. */
+function nestedDoc(levels: number) {
+  let node: Record<string, unknown> = { type: 'text', text: 'x' }
+  for (let i = 0; i < levels; i++) node = { type: 'blockquote', content: [node] }
+  return { type: 'doc', content: [node] }
+}
+
+describe('tiptapContentSchema nesting', () => {
+  // The doc is depth 0 and the innermost text node is depth `levels + 1`.
+  it('accepts a document nested exactly to the limit', () => {
+    expect(tiptapContentSchema.safeParse(nestedDoc(TIPTAP_MAX_DEPTH - 1)).success).toBe(true)
+  })
+
+  it('refuses a document one level past the limit', () => {
+    const result = tiptapContentSchema.safeParse(nestedDoc(TIPTAP_MAX_DEPTH))
+    expect(result.success).toBe(false)
+    expect(result.error?.issues.map((issue) => issue.message)).toEqual([
+      'Content is nested too deeply',
+    ])
+  })
+
+  it('refuses an extremely deep document as a validation failure, not a thrown error', () => {
+    for (const levels of [2_000, 20_000, 150_000]) {
+      const result = tiptapContentSchema.safeParse(nestedDoc(levels))
+      expect(result.success, String(levels)).toBe(false)
+    }
+  })
+
+  it('refuses a deep document inside the public post schema', () => {
+    const result = createPublicPostSchema.safeParse({
+      boardId: 'board_x',
+      title: 'T',
+      content: 'x',
+      contentJson: nestedDoc(20_000),
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it('still refuses a value that is not a document', () => {
+    for (const value of [null, 'doc', 7, [], { type: 'paragraph' }]) {
+      expect(tiptapContentSchema.safeParse(value).success, JSON.stringify(value)).toBe(false)
+    }
+  })
+})
+
+describe('post and comment text limits', () => {
+  const board = { boardId: 'board_x', title: 'T' }
+
+  it('caps post content at 10,000 characters on every create and edit schema', () => {
+    const atLimit = 'x'.repeat(10_000)
+    const over = `${atLimit}x`
+    const schemas = [
+      [createPublicPostSchema, board],
+      [createPostSchema, { ...board, boardId: generateId('board'), tagIds: [] }],
+      [editPostSchema, { ...board, boardId: generateId('board'), tagIds: [] }],
+    ] as const
+    for (const [schema, rest] of schemas) {
+      expect(schema.safeParse({ ...rest, content: atLimit }).success).toBe(true)
+      expect(schema.safeParse({ ...rest, content: over }).success).toBe(false)
+    }
+  })
+
+  it('caps a post title at 200 characters', () => {
+    const attempt = (title: string) =>
+      createPublicPostSchema.safeParse({ boardId: 'board_x', title, content: '' }).success
+    expect(attempt('x'.repeat(200))).toBe(true)
+    expect(attempt('x'.repeat(201))).toBe(false)
+  })
+
+  it('caps comment content at 5,000 characters', () => {
+    expect(commentSchema.safeParse({ content: 'x'.repeat(5_000) }).success).toBe(true)
+    expect(commentSchema.safeParse({ content: 'x'.repeat(5_001) }).success).toBe(false)
   })
 })

@@ -19,12 +19,17 @@ import { ensurePrincipalForUser } from '@/lib/server/domains/principals/principa
 import { isBlocked } from '@/lib/server/domains/principals/blocking'
 import { isTeamMember } from '@/lib/shared/roles'
 import { getWidgetConfig, getWidgetSecret } from '@/lib/server/domains/settings/settings.widget'
+import { recordTokenExpiryWarning } from '@/lib/server/domains/settings/widget-token-expiry'
 import { getAllUserVotedPostIds } from '@/lib/server/domains/posts/post.public'
 import { absolutizeOffHostAssetUrl } from '@/lib/server/storage/asset-url'
 import { getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { resolveAndMergeAnonymousToken } from '@/lib/server/auth/identify-merge'
-import { verifyHS256JWT } from '@/lib/server/widget/identity-token'
+import {
+  verifyWidgetIdentityToken,
+  type WidgetTokenExpiry,
+} from '@/lib/server/widget/identity-token'
 import { getClientIp } from '@/lib/server/domains/api/rate-limit'
+import { safeEmail } from '@/lib/shared/utils/string'
 import { checkWidgetIdentifyRateLimit } from '@/lib/server/auth/widget-rate-limit'
 import {
   EXTERNAL_ID_KEY,
@@ -33,6 +38,7 @@ import {
 } from '@/lib/server/domains/users/user.attributes'
 import { reconcileWidgetMemberships } from '@/lib/server/domains/segments/segment-membership.service'
 import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
+import { writeUserUpdates } from '@/lib/server/domains/users/user.identify'
 import {
   EVERY_PERSON_FIELD,
   changedMetadataFields,
@@ -92,6 +98,40 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
 
 function jsonError(code: string, message: string, status: number): Response {
   return Response.json({ error: { code, message } }, { status })
+}
+
+/**
+ * Decide what a verified token's expiry means for this workspace. Returns a
+ * refusal, or null to carry on.
+ *
+ * A token whose `exp` is no more than a day ahead needs nothing. One with no
+ * `exp` is refused where the workspace requires an expiry. Everywhere else a
+ * token with no `exp`, or one too far ahead, is accepted, recorded for the
+ * Install page and logged, at most once an hour. Recording is best effort: a
+ * failed write never fails the identify.
+ */
+async function checkTokenExpiry(expiry: WidgetTokenExpiry): Promise<Response | null> {
+  if (expiry === 'ok') return null
+  if (expiry === 'missing' && (await getWidgetConfig()).requireTokenExpiry === true) {
+    return jsonError(
+      'TOKEN_INVALID',
+      'ssoToken must carry an exp claim, in seconds since the epoch',
+      403
+    )
+  }
+  try {
+    if (await recordTokenExpiryWarning(expiry)) {
+      log.warn(
+        { token_expiry: expiry },
+        expiry === 'missing'
+          ? 'widget identity token accepted with no exp claim: it stays valid until the signing secret is regenerated'
+          : 'widget identity token accepted with an exp more than 24 hours ahead: exp is in seconds, not milliseconds'
+      )
+    }
+  } catch (err) {
+    log.error({ err }, 'could not record the widget token expiry warning')
+  }
+  return null
 }
 
 /**
@@ -205,11 +245,13 @@ export const Route = createFileRoute('/api/widget/identify')({
         if (!widgetSecret) {
           return jsonError('SERVER_ERROR', 'Widget secret not configured', 500)
         }
-        const payload = verifyHS256JWT(body.ssoToken, widgetSecret)
-        if (!payload) {
+        const verified = verifyWidgetIdentityToken(body.ssoToken, widgetSecret)
+        if (!verified) {
           return jsonError('TOKEN_INVALID', 'Invalid or expired ssoToken', 403)
         }
-        const claims: Record<string, unknown> = payload
+        const expiryRefusal = await checkTokenExpiry(verified.expiry)
+        if (expiryRefusal) return expiryRefusal
+        const claims: Record<string, unknown> = verified.payload
 
         // Extract identity fields from the JWT claims
         const sub =
@@ -302,7 +344,7 @@ export const Route = createFileRoute('/api/widget/identify')({
               log.warn(
                 {
                   external_id: externalId,
-                  claimed_email: normalizedEmail,
+                  claimed_email_masked: safeEmail(normalizedEmail),
                   matched_user_id: userRecord.id,
                   bound_external_id: userRecord.externalId,
                   email_verified: emailVerifiedClaim,
@@ -360,8 +402,8 @@ export const Route = createFileRoute('/api/widget/identify')({
                 log.warn(
                   {
                     external_id: externalId,
-                    claimed_email: normalizedEmail,
-                    bound_email: userRecord.email,
+                    claimed_email_masked: safeEmail(normalizedEmail),
+                    bound_email_masked: safeEmail(userRecord.email),
                     bound_user_id: userRecord.id,
                     holder_user_id: emailHolder.id,
                   },
@@ -394,7 +436,9 @@ export const Route = createFileRoute('/api/widget/identify')({
           }
 
           if (Object.keys(updates).length > 0) {
-            await db.update(user).set(updates).where(eq(user.id, userRecord.id))
+            // A token that first verifies the address also clears the sign-in
+            // links and sessions that predate it, in the same transaction.
+            await writeUserUpdates(userRecord.id, updates, userRecord.emailVerified)
             if ('name' in updates) segmentFields.push('name')
             if ('email' in updates) segmentFields.push('email')
             if ('emailVerified' in updates) segmentFields.push('email_verified')
