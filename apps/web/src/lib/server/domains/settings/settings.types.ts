@@ -826,6 +826,25 @@ export interface WidgetConfig {
    *  are recognised. Absent resolves to on where the plan includes visitor
    *  analytics. Only has effect while `visitorAnalytics` resolves to on. */
   visitorDeviceTracking?: boolean
+  /**
+   * Refuse an identity token that carries no expiry. Set once, when the
+   * workspace's signing secret is first created, and by nothing else: no
+   * settings page reads or writes it. Absent means such a token is accepted
+   * and recorded in `tokenExpiryWarning`.
+   */
+  requireTokenExpiry?: boolean
+  /**
+   * The last time an identity token was accepted with no expiry, or with one
+   * more than a day ahead. Written by the identify path, at most once an hour.
+   */
+  tokenExpiryWarning?: WidgetTokenExpiryWarning
+}
+
+/** See {@link WidgetConfig.tokenExpiryWarning}. */
+export interface WidgetTokenExpiryWarning {
+  /** ISO time the token was accepted. */
+  at: string
+  kind: 'missing' | 'too_long'
 }
 
 /**

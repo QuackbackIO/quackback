@@ -72,7 +72,7 @@ test.describe('portal emails', () => {
       }
       await setStatus(await adminRest(playwright, marker), post, 'in_progress')
 
-      const mail = await mailFor(cass.email, 'Your feedback is now In Progress!')
+      const mail = await mailFor(cass.email, 'Your feedback is now In Progress')
       const text = mailText(mail)
       expect(text).toContain('Open')
       expect(text).toContain('In Progress')

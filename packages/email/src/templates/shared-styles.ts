@@ -111,6 +111,14 @@ export const utils = {
     color: '#b45309',
     textDecoration: 'none',
   },
+  /** Labelled facts (when, where, which device) in a quiet panel. */
+  factBox: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: '8px',
+    padding: '16px 20px',
+    marginTop: '24px',
+    marginBottom: '24px',
+  },
   codeBox: {
     backgroundColor: colors.surfaceMuted,
     borderRadius: '8px',

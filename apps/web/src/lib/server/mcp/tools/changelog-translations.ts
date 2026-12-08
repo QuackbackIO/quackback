@@ -74,13 +74,18 @@ Examples:
           if (!args.title || !args.content) {
             return errorResult(new Error('put needs a title and content'))
           }
-          const translation = await writeChangelogTranslation(id, locale, {
-            title: args.title,
-            content: args.content,
-            ...(args.publish !== undefined
-              ? { status: args.publish ? ('published' as const) : ('draft' as const) }
-              : {}),
-          })
+          const translation = await writeChangelogTranslation(
+            id,
+            locale,
+            {
+              title: args.title,
+              content: args.content,
+              ...(args.publish !== undefined
+                ? { status: args.publish ? ('published' as const) : ('draft' as const) }
+                : {}),
+            },
+            auth.principalId
+          )
           return jsonResult({ changelogId: id, translation })
         }
         case 'publish':

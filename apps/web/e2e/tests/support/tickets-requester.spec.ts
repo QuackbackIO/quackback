@@ -400,7 +400,10 @@ test.describe('requester watching', () => {
       const resolved = `Your ticket ${ticket.reference} was resolved`
       await setStatus(api, ticket.id, 'Resolved')
       // The same event reaches the watching teammate; the requester gets nothing.
-      await waitForMail({ to: people.people.agentB.email, subject: resolved })
+      await waitForMail({
+        to: people.people.agentB.email,
+        subject: `Ticket ${ticket.reference} was resolved`,
+      })
       await new Promise((r) => setTimeout(r, 1_500))
       expect(
         (await emailLogFor(customerEmail)).filter((r) => (r.subject ?? '') === resolved)

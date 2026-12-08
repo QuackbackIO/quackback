@@ -35,6 +35,8 @@ import {
   mcpMemberActor,
   mcpAgentActor,
   principalTypeOf,
+  mcpAttachmentSender,
+  attachedFiles,
   jsonResult,
   READ_ONLY,
   WRITE,
@@ -118,6 +120,11 @@ const createPostSchema = {
     .describe(`Post content (max 10,000 characters). ${CONTENT_FIELD_DESCRIBE}`),
   statusId: z.string().optional().describe('Initial status TypeID (defaults to board default)'),
   tagIds: z.array(z.string()).optional().describe('PostTag TypeIDs to apply'),
+  fileIds: z
+    .array(z.string())
+    .max(10)
+    .optional()
+    .describe('File ids from upload_file to attach to the post (max 10)'),
 }
 
 const votePostSchema = {
@@ -205,6 +212,7 @@ type CreatePostArgs = {
   content?: string
   statusId?: string
   tagIds?: string[]
+  fileIds?: string[]
 }
 
 type VotePostArgs = { postId: string }
@@ -491,7 +499,10 @@ Examples:
 
 Examples:
 - Minimal: create_post({ boardId: "board_01abc...", title: "Add dark mode" })
-- Full: create_post({ boardId: "board_01abc...", title: "Add dark mode", content: "Would love a dark theme option.", statusId: "post_status_01xyz...", tagIds: ["tag_01a..."] })${CONTENT_FORMAT_BLOCK}`,
+- Full: create_post({ boardId: "board_01abc...", title: "Add dark mode", content: "Would love a dark theme option.", statusId: "post_status_01xyz...", tagIds: ["tag_01a..."] })
+- With files: create_post({ boardId: "board_01abc...", title: "Crash on start", fileIds: ["file_01abc..."] })
+
+Attach files already uploaded with upload_file by passing their ids in fileIds (max 10).${CONTENT_FORMAT_BLOCK}`,
     schema: createPostSchema,
     annotations: WRITE,
     scope: 'write:feedback',
@@ -511,6 +522,7 @@ Examples:
           content: args.content ?? '',
           statusId: team ? (args.statusId as PostStatusId | undefined) : undefined,
           tagIds: team ? (args.tagIds as PostTagId[] | undefined) : undefined,
+          attachments: args.fileIds?.map((fileId) => ({ fileId })),
         },
         {
           principalId: auth.principalId,
@@ -519,7 +531,8 @@ Examples:
           email: auth.email,
           displayName: auth.name,
           actor,
-        }
+        },
+        { attachmentSender: mcpAttachmentSender(auth) }
       )
 
       return jsonResult({
@@ -527,6 +540,7 @@ Examples:
         title: result.title,
         boardId: result.boardId,
         statusId: result.statusId,
+        attachments: attachedFiles({ postId: result.id }, result.attachments),
         createdAt: result.createdAt,
       })
     },

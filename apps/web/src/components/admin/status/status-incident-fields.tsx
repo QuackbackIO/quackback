@@ -8,6 +8,7 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { DocumentTextIcon } from '@heroicons/react/24/outline'
 import { Badge } from '@/components/ui/badge'
+import { cn } from '@/lib/shared/utils'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { StatusSelect } from '@/components/shared/sidebar-primitives'
@@ -53,10 +54,14 @@ export function AffectedComponentsField({
   kind,
   value,
   onChange,
+  stacked = false,
 }: {
   kind: StatusIncidentKind
   value: AffectedRow[]
   onChange: (next: AffectedRow[]) => void
+  /** Each checked service's status on a line under its name, for a narrow
+   *  column, so a name never gives way to its status. */
+  stacked?: boolean
 }) {
   const intl = useIntl()
   const { data, isLoading, isError, refetch } = useQuery(statusComponentQueries.choices())
@@ -118,21 +123,50 @@ export function AffectedComponentsField({
         return (
           <div
             key={c.id}
-            className="flex items-center gap-3 border-b border-border/40 px-3 py-2 last:border-b-0"
+            className={cn(
+              'flex gap-3 border-b border-border/40 px-3 py-2 last:border-b-0',
+              stacked ? 'items-start' : 'items-center'
+            )}
           >
-            <Checkbox checked={checked} onCheckedChange={() => toggle(c.id)} />
-            <span className="flex-1 min-w-0 truncate text-sm">
-              <span dir="auto">{c.name}</span>
-              {c.groupName && (
-                <span className="ms-1.5 text-xs text-muted-foreground">· {c.groupName}</span>
-              )}
-            </span>
-            {checked && (
-              <StatusSelect
-                value={status}
-                options={componentStatusOptions(intl)}
-                onChange={(v) => setStatus(c.id, v as StatusComponentStatus)}
-              />
+            <Checkbox
+              checked={checked}
+              onCheckedChange={() => toggle(c.id)}
+              className={stacked ? 'mt-0.5' : undefined}
+            />
+            {stacked ? (
+              <div className="min-w-0 flex-1">
+                <span className="block break-words text-sm">
+                  <span dir="auto">{c.name}</span>
+                  {c.groupName && (
+                    <span className="ms-1.5 text-xs text-muted-foreground">· {c.groupName}</span>
+                  )}
+                </span>
+                {checked && (
+                  <div className="mt-0.5">
+                    <StatusSelect
+                      value={status}
+                      options={componentStatusOptions(intl)}
+                      onChange={(v) => setStatus(c.id, v as StatusComponentStatus)}
+                    />
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <span className="flex-1 min-w-0 truncate text-sm">
+                  <span dir="auto">{c.name}</span>
+                  {c.groupName && (
+                    <span className="ms-1.5 text-xs text-muted-foreground">· {c.groupName}</span>
+                  )}
+                </span>
+                {checked && (
+                  <StatusSelect
+                    value={status}
+                    options={componentStatusOptions(intl)}
+                    onChange={(v) => setStatus(c.id, v as StatusComponentStatus)}
+                  />
+                )}
+              </>
             )}
           </div>
         )
@@ -223,6 +257,30 @@ export function LifecycleBadge({ status }: { status: StatusIncidentLifecycle }) 
     <Badge variant={LIFECYCLE_VARIANT[status]} size="sm">
       {lifecycleLabel(intl, status)}
     </Badge>
+  )
+}
+
+/** The tone of each lifecycle badge variant as quiet text: warn, ok or muted ink. */
+const LIFECYCLE_TEXT: Record<'success' | 'warning' | 'secondary', string> = {
+  warning: 'text-warning',
+  success: 'text-success',
+  secondary: 'text-muted-foreground',
+}
+
+/** A lifecycle as a dot and a label in its tone, for a table's status column. */
+export function LifecycleText({ status }: { status: StatusIncidentLifecycle }) {
+  const intl = useIntl()
+  return (
+    <span
+      data-lifecycle={status}
+      className={cn(
+        'inline-flex min-w-0 items-center gap-1.5 text-xs font-medium',
+        LIFECYCLE_TEXT[LIFECYCLE_VARIANT[status]]
+      )}
+    >
+      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
+      <span className="truncate">{lifecycleLabel(intl, status)}</span>
+    </span>
   )
 }
 

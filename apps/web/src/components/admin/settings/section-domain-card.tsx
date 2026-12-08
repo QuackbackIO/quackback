@@ -26,7 +26,8 @@ import {
   useWorkspaceSettings,
 } from '@/lib/client/hooks/use-root-context'
 
-export function SectionDomainCard({
+/** The domain as one row, for a card that holds other settings (the status Page card). */
+export function SectionDomainRow({
   section,
   map,
   primaryHost,
@@ -44,50 +45,56 @@ export function SectionDomainCard({
   const note = entry ? (sectionNotAnswering(intl, entry) ?? sectionReachWarning(intl, entry)) : null
   // Label left, value right, as a detail row reads; kept plain, it sits on many pages.
   return (
-    <SettingsCard>
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-sm">
-        <span className="flex flex-col gap-0.5">
-          <span className="flex items-center gap-2 font-medium">
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-sm">
+      <span className="flex flex-col gap-0.5">
+        <span className="flex items-center gap-2 font-medium">
+          <FormattedMessage
+            id="admin.settings.domains.sectionDomainCard.customDomain"
+            defaultMessage="Custom domain"
+          />
+          {state === 'pending' && <StateBadge state="pending" />}
+          {state === 'not-answering' && <StateBadge state="attention" />}
+        </span>
+        {note && <span className="text-[13px] text-muted-foreground">{note}</span>}
+      </span>
+      <span className="flex items-center gap-3">
+        <span className={entry ? undefined : 'text-muted-foreground'}>
+          {entry?.hostname ??
+            intl.formatMessage(
+              {
+                id: 'admin.settings.domains.sectionDomainCard.primaryDomain',
+                defaultMessage: '{host} (primary domain)',
+              },
+              { host: primaryHost }
+            )}
+        </span>
+        {canManage && (
+          <Link
+            to={CUSTOM_DOMAINS_LINK.to}
+            search={CUSTOM_DOMAINS_LINK.search}
+            className={`${INLINE_LINK} text-[13px]`}
+          >
             <FormattedMessage
-              id="admin.settings.domains.sectionDomainCard.customDomain"
-              defaultMessage="Custom domain"
+              id="admin.settings.domains.sectionDomainCard.customDomains"
+              defaultMessage="Custom domains"
             />
-            {state === 'pending' && <StateBadge state="pending" />}
-            {state === 'not-answering' && <StateBadge state="attention" />}
-          </span>
-          {note && <span className="text-[13px] text-muted-foreground">{note}</span>}
-        </span>
-        <span className="flex items-center gap-3">
-          <span className={entry ? undefined : 'text-muted-foreground'}>
-            {entry?.hostname ??
-              intl.formatMessage(
-                {
-                  id: 'admin.settings.domains.sectionDomainCard.primaryDomain',
-                  defaultMessage: '{host} (primary domain)',
-                },
-                { host: primaryHost }
-              )}
-          </span>
-          {canManage && (
-            <Link
-              to={CUSTOM_DOMAINS_LINK.to}
-              search={CUSTOM_DOMAINS_LINK.search}
-              className={`${INLINE_LINK} text-[13px]`}
-            >
-              <FormattedMessage
-                id="admin.settings.domains.sectionDomainCard.customDomains"
-                defaultMessage="Custom domains"
-              />
-            </Link>
-          )}
-        </span>
-      </div>
+          </Link>
+        )}
+      </span>
+    </div>
+  )
+}
+
+/** The row alone in a card, for a page with no other settings to put it beside. */
+export function SectionDomainCard(props: React.ComponentProps<typeof SectionDomainRow>) {
+  return (
+    <SettingsCard>
+      <SectionDomainRow {...props} />
     </SettingsCard>
   )
 }
 
-/** The card as a settings page shows it, read from the workspace settings already loaded. */
-export function SectionDomainSettingsCard({ section }: { section: PortalSection }) {
+function useSectionDomainProps(section: PortalSection) {
   const settings = useWorkspaceSettings()
   const baseUrl = useBaseUrl()
   const canManage = useHasPermission(PERMISSIONS.SETTINGS_CUSTOM_DOMAIN)
@@ -101,12 +108,15 @@ export function SectionDomainSettingsCard({ section }: { section: PortalSection 
       }),
     [settings, primaryHost]
   )
-  return (
-    <SectionDomainCard
-      section={section}
-      map={map}
-      primaryHost={primaryHost}
-      canManage={canManage}
-    />
-  )
+  return { section, map, primaryHost, canManage }
+}
+
+/** The card as a settings page shows it, read from the workspace settings already loaded. */
+export function SectionDomainSettingsCard({ section }: { section: PortalSection }) {
+  return <SectionDomainCard {...useSectionDomainProps(section)} />
+}
+
+/** The row as a settings page shows it, read from the workspace settings already loaded. */
+export function SectionDomainSettingsRow({ section }: { section: PortalSection }) {
+  return <SectionDomainRow {...useSectionDomainProps(section)} />
 }

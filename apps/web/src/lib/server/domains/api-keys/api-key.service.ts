@@ -99,13 +99,22 @@ function toApiKey(row: ApiKeyRow): ApiKey {
 }
 
 /**
- * Validate + normalize the scopes for a new key. Undefined/null means a legacy
- * full-authority key (stored NULL). A provided list must be non-empty and drawn
- * from the vocabulary; write implies the sibling read, then the set is
- * stored in vocabulary order.
+ * Validate + normalize the scopes for a new key. A workspace key always names
+ * its scopes. A personal key created without any is stored NULL, the
+ * full-authority form that keys from before scope selection carry. A provided
+ * list must be non-empty and drawn from the vocabulary; write implies the
+ * sibling read, then the set is stored in vocabulary order.
  */
-function normalizeScopesInput(scopes: CreateApiKeyInput['scopes']): string | null {
-  if (scopes === undefined || scopes === null) return null
+function normalizeScopesInput(
+  scopes: CreateApiKeyInput['scopes'],
+  kind: ApiKeyKind
+): string | null {
+  if (scopes === undefined || scopes === null) {
+    if (kind === 'workspace') {
+      throw new ValidationError('VALIDATION_ERROR', EMPTY_SCOPES_MESSAGE)
+    }
+    return null
+  }
   const unknown = scopes.filter((s) => !API_KEY_SCOPES.includes(s))
   if (unknown.length > 0) {
     throw new ValidationError('VALIDATION_ERROR', `Unknown API key scope(s): ${unknown.join(', ')}`)
@@ -169,8 +178,8 @@ export async function createApiKey(
     throw new ValidationError('VALIDATION_ERROR', 'API key name must be 255 characters or less')
   }
 
-  const storedScopes = normalizeScopesInput(input.scopes)
   const kind: ApiKeyKind = input.kind ?? 'personal'
+  const storedScopes = normalizeScopesInput(input.scopes, kind)
   let workspaceRole: WorkspaceKeyRole | null = null
   if (kind === 'workspace') {
     if (!input.roleId) {

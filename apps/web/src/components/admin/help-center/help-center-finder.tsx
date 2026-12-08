@@ -35,7 +35,7 @@ import {
 } from './help-center-active-filters-bar'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
 import { AdminListHeader } from '@/components/admin/admin-list-header'
-import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
+import { useDebouncedSearch } from '@/components/shared/search-input'
 import { useOpenedOnce } from '@/lib/client/hooks/use-opened-once'
 import { lazyWithPreload } from '@/lib/client/lazy-with-preload'
 

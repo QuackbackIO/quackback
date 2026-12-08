@@ -163,7 +163,7 @@ export function RoadmapBoard({
             {columns.map((column, index) => (
               <div
                 key={column.id}
-                className="snap-center sm:snap-start flex flex-col animate-in fade-in duration-200 fill-mode-backwards"
+                className="snap-center sm:snap-start flex-1 min-w-[300px] lg:min-w-[256px] max-w-[350px] flex flex-col animate-in fade-in duration-200 fill-mode-backwards"
                 style={{ animationDelay: `${index * 75}ms` }}
               >
                 <RoadmapColumn

@@ -1,8 +1,8 @@
-import { Heading, Text } from '@react-email/components'
+import { Heading, Section, Text } from '@react-email/components'
 import { EmailLayout, TransactionalFooter } from './email-layout'
 import { typography } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
-import { BrandLink } from './brand'
+import { BrandButton } from './brand'
 
 export const SENDING_DOMAIN_ATTENTION_MESSAGES = defineEmailMessages({
   title: {
@@ -62,10 +62,6 @@ export const SENDING_DOMAIN_ATTENTION_MESSAGES = defineEmailMessages({
   openSettings: {
     id: 'email.sendingDomainAttention.openSettings',
     defaultMessage: 'Open email settings',
-  },
-  seeRecords: {
-    id: 'email.sendingDomainAttention.seeRecords',
-    defaultMessage: 'to see the records and check again.',
   },
   footer: {
     id: 'email.sendingDomainAttention.footer',
@@ -188,9 +184,9 @@ export function SendingDomainAttentionEmail({
         {deadline ? sendingDomainDeadline(domain, deadline, i18n) : t(M.untilFixed)}
       </Text>
       {settingsUrl ? (
-        <Text style={typography.text}>
-          <BrandLink href={settingsUrl}>{t(M.openSettings)}</BrandLink> {t(M.seeRecords)}
-        </Text>
+        <Section style={{ textAlign: 'center', marginTop: '24px', marginBottom: '24px' }}>
+          <BrandButton href={settingsUrl}>{t(M.openSettings)}</BrandButton>
+        </Section>
       ) : null}
       <TransactionalFooter>
         {workspaceName ? t(M.footerNamed, { workspace: workspaceName }) : t(M.footer)}

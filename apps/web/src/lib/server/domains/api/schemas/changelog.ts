@@ -3,7 +3,13 @@
  */
 import 'zod-openapi'
 import { z } from 'zod'
-import { registerPath, TypeIdSchema, createItemResponseSchema, asSchema } from '../openapi'
+import {
+  registerPath,
+  TypeIdSchema,
+  createItemResponseSchema,
+  createPaginatedResponseSchema,
+  asSchema,
+} from '../openapi'
 import {
   TimestampSchema,
   NullableTimestampSchema,
@@ -11,7 +17,6 @@ import {
   UnauthorizedErrorSchema,
   NotFoundErrorSchema,
   ValidationErrorSchema,
-  PaginationMetaSchema,
 } from './common'
 
 const LinkedPostSchema = z.object({
@@ -136,12 +141,10 @@ const UpdateChangelogEntrySchema = z
   .meta({ description: 'Update changelog entry request body' })
 
 // Response schemas
-const ChangelogListResponseSchema = z
-  .object({
-    data: z.array(ChangelogEntrySchema),
-    pagination: PaginationMetaSchema,
-  })
-  .meta({ description: 'Paginated changelog entries' })
+const ChangelogListResponseSchema = createPaginatedResponseSchema(
+  ChangelogEntrySchema,
+  'Paginated changelog entries'
+)
 
 // Register GET /changelog
 registerPath('/changelog', {

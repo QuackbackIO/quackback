@@ -583,7 +583,9 @@ export const createArticleFn = createServerFn({ method: 'POST' })
     const article = await createArticle(
       {
         ...data,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : null,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : null,
       },
       auth.principal.id as PrincipalId
     )
@@ -593,11 +595,18 @@ export const createArticleFn = createServerFn({ method: 'POST' })
 export const updateArticleFn = createServerFn({ method: 'POST' })
   .validator(updateArticleSchema)
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
-    const article = await updateArticle(data.id as KbArticleId, {
-      ...data,
-      contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : data.contentJson,
-    })
+    const auth = await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
+    const article = await updateArticle(
+      data.id as KbArticleId,
+      {
+        ...data,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : data.contentJson,
+      },
+      undefined,
+      auth.principal.id as PrincipalId
+    )
     return serializeArticle(article)
   })
 

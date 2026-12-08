@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import postgres from 'postgres'
-import { runMigrations, type MigrationProgress } from '@quackback/db/migrate'
+import { upgradeDatabase, type MigrationProgress } from '@quackback/db/migrate'
 import {
   CONCURRENT_INDEX_SPECS,
   MigrationPreflightError,
@@ -80,7 +80,7 @@ describe('upgrading a database at the last released schema', () => {
     await admin.unsafe(`CREATE DATABASE ${SCRATCH}`)
     sql = postgres(dsnFor(SCRATCH), { max: 1, ...quiet })
     stage = stageMigrations(RELEASED_TAG_PREFIX)
-    await runMigrations(dsnFor(SCRATCH), { ...coreOnly, migrationsFolder: stage })
+    await upgradeDatabase(dsnFor(SCRATCH), { ...coreOnly, migrationsFolder: stage })
 
     // Data the released build could hold, in the shapes that used to abort or
     // destroy the upgrade. FK triggers are bypassed for the roadmap rows: their
@@ -98,7 +98,7 @@ describe('upgrading a database at the last released schema', () => {
       `)
     })
 
-    await runMigrations(dsnFor(SCRATCH), {
+    await upgradeDatabase(dsnFor(SCRATCH), {
       requireSessionMode: false,
       onPending: ({ tags }) => pendingSeen.push(tags),
       onMigration: (e) => events.push(e),
@@ -172,7 +172,7 @@ describe('upgrading a database at the last released schema', () => {
 
   it('reports nothing pending on the next start', async () => {
     const pending: string[][] = []
-    await runMigrations(dsnFor(SCRATCH), {
+    await upgradeDatabase(dsnFor(SCRATCH), {
       ...coreOnly,
       onPending: ({ tags }) => pending.push(tags),
     })
@@ -187,14 +187,14 @@ describe('upgrading a database at the last released schema', () => {
       verify: false,
       onIndexBuild: (e: IndexBuildEvent) => builds.push(e),
     }
-    await runMigrations(dsnFor(SCRATCH), opts)
+    await upgradeDatabase(dsnFor(SCRATCH), opts)
     expect(builds).toEqual([])
 
     // What a build killed mid-flight leaves behind, on a current install.
     await sql.unsafe(
       `UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'user_name_trgm_idx'::regclass`
     )
-    await runMigrations(dsnFor(SCRATCH), opts)
+    await upgradeDatabase(dsnFor(SCRATCH), opts)
     expect(builds.map((e) => [e.phase, e.name])).toEqual([
       ['start', 'user_name_trgm_idx'],
       ['done', 'user_name_trgm_idx'],
@@ -211,7 +211,7 @@ describe('a fresh install', () => {
     admin = postgres(ADMIN_URL, { max: 1, ...quiet })
     await admin.unsafe(`CREATE DATABASE ${SCRATCH}`)
     sql = postgres(dsnFor(SCRATCH), { max: 1, ...quiet })
-    await runMigrations(dsnFor(SCRATCH), { ...coreOnly })
+    await upgradeDatabase(dsnFor(SCRATCH), { ...coreOnly })
   }, 300_000)
 
   afterAll(async () => {
@@ -275,8 +275,8 @@ describe('the TEMPORARY requirement follows the pending work', () => {
       await su.unsafe(`CREATE EXTENSION IF NOT EXISTS pg_trgm`)
       await su.end({ timeout: 5 })
     }
-    await runMigrations(roleDsn(CURRENT), { requireSessionMode: false, verify: false })
-    await runMigrations(roleDsn(BEHIND), { ...coreOnly, migrationsFolder: stage })
+    await upgradeDatabase(roleDsn(CURRENT), { requireSessionMode: false, verify: false })
+    await upgradeDatabase(roleDsn(BEHIND), { ...coreOnly, migrationsFolder: stage })
     for (const db of [CURRENT, BEHIND]) {
       await admin.unsafe(`REVOKE TEMPORARY ON DATABASE ${db} FROM PUBLIC, ${ROLE}`)
     }
@@ -293,7 +293,7 @@ describe('the TEMPORARY requirement follows the pending work', () => {
 
   it('starts a current install whose role lacks TEMPORARY', async () => {
     const pending: string[][] = []
-    await runMigrations(roleDsn(CURRENT), {
+    await upgradeDatabase(roleDsn(CURRENT), {
       requireSessionMode: false,
       onPending: ({ tags }) => pending.push(tags),
     })
@@ -302,7 +302,7 @@ describe('the TEMPORARY requirement follows the pending work', () => {
 
   it('refuses an upgrade whose pending migrations use pg_temp, before applying any', async () => {
     const before = await ledgerRows(BEHIND)
-    const run = runMigrations(roleDsn(BEHIND), { requireSessionMode: false })
+    const run = upgradeDatabase(roleDsn(BEHIND), { requireSessionMode: false })
     await expect(run).rejects.toBeInstanceOf(MigrationPreflightError)
     await expect(run).rejects.toThrow(
       `The database user "${ROLE}" lacks the TEMPORARY privilege on database "${BEHIND}"`
