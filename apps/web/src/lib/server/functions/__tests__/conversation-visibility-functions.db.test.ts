@@ -163,6 +163,7 @@ import {
   bulkUpdateConversationsFn,
   captureVisitorContactEmailFn,
   createPostFromConversationFn,
+  listConversationFilesForPostFn,
   deleteConversationMessageFn,
   dismissInboxTranslationSuggestionFn,
   editConversationMessageFn,
@@ -726,6 +727,20 @@ describe('conversation server functions check visibility (real DB, rolled back)'
         (err: { code?: string }) => err
       )
       expect(outcome?.code).not.toBe('CONVERSATION_NOT_FOUND')
+    })
+  })
+
+  describe('listConversationFilesForPostFn', () => {
+    it('is NotFound for a hidden conversation, and lists a visible one', async () => {
+      const w = await seedWorld()
+      const hidden = await w.conversation(w.teamY)
+      const visible = await w.conversation(w.teamX)
+      await expect(
+        listConversationFilesForPostFn({ data: { conversationId: hidden.id } })
+      ).rejects.toMatchObject(NOT_FOUND)
+      await expect(
+        listConversationFilesForPostFn({ data: { conversationId: visible.id } })
+      ).resolves.toEqual([])
     })
   })
 

@@ -145,6 +145,12 @@ export async function createPost(
      * text carried over from elsewhere (a conversation turned into a post).
      */
     unusableFiles?: 'refuse' | 'strip'
+    /**
+     * Copy files a message owns into the post. Only for a caller that has
+     * checked the sender may read each file where it is now (turning a
+     * conversation into a post); see `PrepareAttachmentsOptions`.
+     */
+    copyFilesOwnedElsewhere?: boolean
   }
 ): Promise<CreatePostResult> {
   log.info({ board_id: input.boardId }, 'create post')
@@ -299,7 +305,9 @@ export async function createPost(
     // Files are checked and copied last of all, once nothing else can refuse the
     // post, and before the transaction: a copy is a storage call.
     const preparedAttachments = input.attachments?.length
-      ? await prepareAttachments(input.attachments, sender, null)
+      ? await prepareAttachments(input.attachments, sender, null, {
+          copyFilesOwnedElsewhere: options?.copyFilesOwnedElsewhere,
+        })
       : null
 
     // An attached image or video is held as an inline one is. Read here: the decision is

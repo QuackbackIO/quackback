@@ -67,6 +67,7 @@ import { linkTicketToConversation } from '@/lib/server/domains/tickets/ticket-co
 import { formatTicketNumber } from '@/lib/shared/tickets'
 import { ConflictError } from '@/lib/shared/errors'
 import { createPostFromConversation } from '@/lib/server/domains/conversation/conversation.convert'
+import { attachmentRefusalFrom } from '@/lib/server/domains/files/files.refusal'
 import { sharePost, shareTicket } from '@/lib/server/domains/conversation/conversation.cards'
 import { quinnActor } from './assistant.actor'
 import { RETRIEVED_CONTENT_NOTE } from './injection-guard'
@@ -935,6 +936,13 @@ export const captureFeedbackTool = toolDefinition({
     boardId: z.string().min(1).describe('The board TypeID to post the feedback to.'),
     title: z.string().min(1).max(200).describe('A short, specific title for the feedback post.'),
     content: z.string().max(2000).optional().describe('Additional detail from the conversation.'),
+    fileIds: z
+      .array(z.string())
+      .max(10)
+      .optional()
+      .describe(
+        "Files from this conversation's messages to copy onto the post, by file id. Files are not carried over unless listed here. Never list a file from an internal note."
+      ),
   }),
   outputSchema: withGateEnvelope(captureFeedbackOutputSchema),
 })
@@ -1230,20 +1238,29 @@ async function captureFeedback(
   if (!isTypeId(args.boardId, 'board')) {
     return { created: false, note: 'Unknown or invalid board id.' }
   }
-  const result = await createPostFromConversation(
-    {
-      conversationId,
-      boardId: args.boardId,
-      title: args.title,
-      content: args.content,
-    },
-    {
-      agentActor: ctx.actor,
-      agentPrincipalId: ctx.assistantPrincipalId,
-      agent: { principalId: ctx.assistantPrincipalId, displayName: ctx.assistantName },
-    }
-  )
-  return { created: result.created, postId: result.postId }
+  try {
+    const result = await createPostFromConversation(
+      {
+        conversationId,
+        boardId: args.boardId,
+        title: args.title,
+        content: args.content,
+        fileIds: args.fileIds,
+      },
+      {
+        agentActor: ctx.actor,
+        agentPrincipalId: ctx.assistantPrincipalId,
+        agent: { principalId: ctx.assistantPrincipalId, displayName: ctx.assistantName },
+      }
+    )
+    return { created: result.created, postId: result.postId }
+  } catch (error) {
+    // A file the post may not take is a refusal the model can act on (drop
+    // it, or send fewer), not a failure of the tool.
+    const refusal = attachmentRefusalFrom(error)
+    if (refusal) return { created: false, note: refusal.message }
+    throw error
+  }
 }
 
 type SharePostArgs = InferToolInput<typeof sharePostTool>
