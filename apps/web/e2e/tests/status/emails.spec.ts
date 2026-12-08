@@ -115,7 +115,7 @@ test(
     expect(body).toContain('Affected services')
     expect(body).toContain(`${marker} Web: Degraded performance`)
     expect(body).toContain(`${marker} Db: Major outage`)
-    expect(body).toContain("You received this email because you're subscribed to status updates.")
+    expect(body).toContain("You're receiving this because you're subscribed to status updates.")
     const links = linksIn(mail)
     expect(links.some((l) => l.endsWith(`/status/${inc.id}`))).toBe(true)
     expect(links.some((l) => /\/unsubscribe\?token=[0-9a-f-]{36}/.test(l))).toBe(true)
@@ -347,12 +347,12 @@ test(
     )
     expect(admInc.notifiedSubscriberCount).toBeNull()
     const ui = await asPerson('admin')
-    await openAdmin(ui, `/admin/status?view=open&incident=${inc.id}`)
-    await expect(
-      ui.getByText(
-        'Subscribers were not emailed: "Email subscribers" was off when this was published. Updates appear on the status page and in-app.'
-      )
-    ).toBeVisible()
+    await openAdmin(ui, `/admin/status/incidents/${inc.id}`)
+    // Said twice on the page: by the update box, and on the publish in the timeline.
+    await expect(ui.locator('[data-email-note]')).toHaveText('Published · subscribers not emailed')
+    await expect(ui.locator('[data-update-email="published_not_emailed"]')).toHaveText(
+      'Published · subscribers not emailed'
+    )
   }
 )
 

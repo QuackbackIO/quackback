@@ -106,7 +106,7 @@ test(
             expect(text).toContain('Pick the one that fits. You can add a comment next.')
             expect(text).not.toContain('Click a face')
             expect(text).toContain(
-              `You received this email because you had a conversation with ${WORKSPACE}.`
+              `You're receiving this because you had a conversation with ${WORKSPACE}.`
             )
             expect(ratingLinks(mail.HTML)).toEqual(
               WORDS.map((words, i) => ({ rating: String(i + 1), words }))

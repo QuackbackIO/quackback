@@ -57,8 +57,11 @@ services:
     networks:
       - default
       - browser
+    # Published on every host interface (IPv4 and IPv6) while APP_BIND is unset.
+    # Docker publishes ports past host firewalls, so set APP_BIND=127.0.0.1 when
+    # a reverse proxy on this host is the only thing that should reach the app.
     ports:
-      - '${APP_PORT:-3000}:3000'
+      - '${APP_BIND:-}:${APP_PORT:-3000}:3000'
     depends_on:
       postgres:
         condition: service_healthy

@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { readBodyWithLimit, readUploadBody } from '@/lib/server/utils/read-body'
 import { logger } from '@/lib/server/logger'
+import { safeStorageKey } from '@/lib/server/storage/asset-url'
 import { currentWorkspaceNamespace } from '@/lib/server/workspaces/workspace-keyed'
 import {
   cleanDownloadName,
@@ -141,7 +142,7 @@ function extractKey(url: URL): string | null {
   } catch {
     return null
   }
-  return key && !key.includes('..') ? key : null
+  return safeStorageKey(key)
 }
 
 /** How long a browser may keep a proxied private file. */

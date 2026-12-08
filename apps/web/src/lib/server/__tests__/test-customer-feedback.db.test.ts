@@ -1,3 +1,4 @@
+import { throwIfAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createId, type BoardId, type PrincipalId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from './db-test-fixture'
@@ -200,12 +201,14 @@ it('advertises and creates a private-board test idea with anonymous posting disa
   expect(capabilities.boards.map((board) => board.id)).toContain(privateBoard)
   expect(capabilities.permissions[privateBoard]).toEqual({ canSubmit: true, canVote: false })
   const claimed = { test: 'false', testOwnerPrincipalId: createId('principal') }
-  const created = await runCreatePublicPost(auth, {
-    boardId: privateBoard,
-    title: 'Acme test idea',
-    content: 'A real customer path',
-    metadata: claimed,
-  })
+  const created = throwIfAttachmentRefusal(
+    await runCreatePublicPost(auth, {
+      boardId: privateBoard,
+      title: 'Acme test idea',
+      content: 'A real customer path',
+      metadata: claimed,
+    })
+  )
   const saved = (await testDb.query.posts.findFirst({ where: eq(posts.id, created.id) }))!
   // Test status is the author's identity; the client's metadata is kept as sent.
   expect(saved.principalId).toBe(customer)
@@ -224,11 +227,13 @@ it('reads private-board submission capabilities from the exchanged widget Bearer
   const capabilities = await runFetchBoardCapabilities(widgetAuth)
   expect(capabilities.boards.map((board) => board.id)).toContain(privateBoard)
   expect(capabilities.permissions[privateBoard]).toEqual({ canSubmit: true, canVote: false })
-  const created = await runCreatePublicPost(widgetAuth!, {
-    boardId: privateBoard,
-    title: 'Acme idea from the test widget',
-    content: 'The real Bearer reads and writes as the test customer.',
-  })
+  const created = throwIfAttachmentRefusal(
+    await runCreatePublicPost(widgetAuth!, {
+      boardId: privateBoard,
+      title: 'Acme idea from the test widget',
+      content: 'The real Bearer reads and writes as the test customer.',
+    })
+  )
   const saved = (await testDb.query.posts.findFirst({ where: eq(posts.id, created.id) }))!
   expect(saved.principalId).toBe(customer)
 
@@ -343,11 +348,13 @@ it('posts to a public board like any visitor when its owner has no private acces
   const capabilities = await runFetchBoardCapabilities(auth)
   expect(capabilities.boards.map((board) => board.id)).not.toContain(privateBoard)
   expect(capabilities.permissions[publicBoard].canSubmit).toBe(true)
-  const created = await runCreatePublicPost(auth, {
-    boardId: publicBoard,
-    title: 'Acme public test idea',
-    content: '',
-  })
+  const created = throwIfAttachmentRefusal(
+    await runCreatePublicPost(auth, {
+      boardId: publicBoard,
+      title: 'Acme public test idea',
+      content: '',
+    })
+  )
   const saved = (await testDb.query.posts.findFirst({ where: eq(posts.id, created.id) }))!
   expect(saved.principalId).toBe(customer)
   await expect(
@@ -384,11 +391,13 @@ it('preserves the anonymous moderation rule when a test customer can submit priv
   const privateAccess = access('team')
   privateAccess.moderation.anonPosts = 'on'
   await testDb.update(boards).set({ access: privateAccess }).where(eq(boards.id, privateBoard))
-  const created = await runCreatePublicPost(auth, {
-    boardId: privateBoard,
-    title: 'Acme moderated idea',
-    content: '',
-  })
+  const created = throwIfAttachmentRefusal(
+    await runCreatePublicPost(auth, {
+      boardId: privateBoard,
+      title: 'Acme moderated idea',
+      content: '',
+    })
+  )
   expect(
     (await testDb.query.posts.findFirst({ where: eq(posts.id, created.id) }))?.moderationState
   ).toBe('pending')

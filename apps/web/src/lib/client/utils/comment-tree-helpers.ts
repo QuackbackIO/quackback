@@ -38,7 +38,7 @@ export function replaceOptimisticInTree<T extends CommentNode>(
   optimisticPrefix: string,
   parentId: string | null,
   content: string,
-  serverData: { id: PostCommentId; createdAt: Date | string }
+  serverData: { id: PostCommentId; createdAt: Date | string; attachments?: unknown }
 ): T[] {
   return comments.map((comment) => {
     if (comment.id.startsWith(optimisticPrefix)) {
@@ -49,7 +49,13 @@ export function replaceOptimisticInTree<T extends CommentNode>(
           typeof serverData.createdAt === 'string'
             ? serverData.createdAt
             : serverData.createdAt.toISOString()
-        return { ...comment, id: serverData.id, createdAt }
+        // The server's files too, so an edit opened right away starts from them.
+        return {
+          ...comment,
+          id: serverData.id,
+          createdAt,
+          ...(serverData.attachments !== undefined ? { attachments: serverData.attachments } : {}),
+        }
       }
     }
     if (comment.replies.length > 0) {

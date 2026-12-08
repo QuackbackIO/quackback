@@ -511,7 +511,6 @@ describe('ensureWidgetSecret', () => {
       stored = payload.widgetSecret
       return { where: mockWhere }
     })
-    mockReturning.mockImplementation(() => Promise.resolve([{ widgetSecret: stored }]))
 
     const secret = await ensureWidgetSecret()
     expect(secret).toMatch(/^wgt_[a-f0-9]{64}$/)
@@ -525,12 +524,14 @@ describe('ensureWidgetSecret', () => {
 
   it('returns the winner when the insert loses the race', async () => {
     const existing = `wgt_${'b'.repeat(64)}`
+    // The first read sees no secret; by the time the row is locked another
+    // writer has stored one.
     mockFindFirst
       .mockResolvedValueOnce(makeSettingsRow({ widgetSecret: null }))
-      .mockResolvedValueOnce(makeSettingsRow({ widgetSecret: existing }))
-    mockReturning.mockResolvedValue([])
+      .mockResolvedValue(makeSettingsRow({ widgetSecret: existing }))
 
     await expect(ensureWidgetSecret()).resolves.toBe(existing)
+    expect(mockUpdate).not.toHaveBeenCalled()
     expect(mockCacheDel).not.toHaveBeenCalled()
   })
 })

@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
+import { PositionSchema } from '@/lib/shared/schemas/taxonomy'
 import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import { helpCenterApiAccess } from '@/lib/server/domains/help-center/help-center-api-access'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -23,7 +24,7 @@ const createCategoryBody = z.object({
   slug: z.string().max(200).optional(),
   description: z.string().max(2000).optional(),
   isPublic: z.boolean().optional(),
-  position: z.number().int().min(0).optional(),
+  position: PositionSchema.optional(),
   parentId: z.string().nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
 })

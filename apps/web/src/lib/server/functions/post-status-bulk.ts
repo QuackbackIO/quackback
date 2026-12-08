@@ -45,7 +45,9 @@ export const bulkChangePostStatusFn = createServerFn({ method: 'POST' })
           ? {
               content: data.comment,
               contentJson: data.commentJson
-                ? sanitizeTiptapContent(data.commentJson as TiptapContent)
+                ? sanitizeTiptapContent(data.commentJson as TiptapContent, {
+                    keepPipelineMedia: true,
+                  })
                 : undefined,
               author: {
                 principalId: auth.principal.id,

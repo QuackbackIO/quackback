@@ -40,7 +40,7 @@ a schema no running build knows about.
 
 ## 2. Which executor route, and why
 
-§10.3 described `runMigrations(connStr)` + `ensureConcurrentIndexes()`. That was
+§10.3 described `runMigrations(connStr)` (now `upgradeDatabase`, see §11) + `ensureConcurrentIndexes()`. That was
 **not implementable**: `ensureConcurrentIndexes` was private to
 `packages/db/src/migrate.ts`, and that file calls `runMigrations()` at module top
 level, so importing it to reach the function _ran migrations as a side effect_.
@@ -684,12 +684,16 @@ cannot loop forever against a workspace whose worker never goes quiet.
 
 Three deliberate choices:
 
-- **Scoped to the lineage**, set before `migrate()` and cleared after. The
-  concurrent index step that follows waits on old snapshots rather than on locks,
-  and a timeout there would abort a build that was making progress.
-- **Off by default in `runMigrations`.** The boot path (`migrate.ts`) keeps its
-  historical unbounded wait; a self-hosted install migrating its own database at
-  startup has no fleet to protect and no reconciler to retry it.
+- **Scoped to the lineage**, with `SET LOCAL` as the first statement of the
+  lineage transaction, so it ends with that transaction. The concurrent index
+  step that follows waits on old snapshots rather than on locks, and a timeout
+  there would abort a build that was making progress. It used to be a
+  session-level `SET` cleared afterwards, which through a transaction-mode
+  pooler lands on a server connection the next client inherits.
+- **Off by default in `upgradeDatabase`**, and passed by both entrypoints. The
+  boot path (`migrate.ts`) uses the same 30 s: a self-hosted install can also
+  have a long query or an open transaction holding a table, and its retry is the
+  next container start.
 - **No quiescing of the worker tier.** Draining a workspace's jobs before migrating
   it would be a larger mechanism than the problem, and the timeout plus the
   existing retry already turns the failure into a bounded, named, self-clearing
@@ -815,3 +819,173 @@ attempts = 0 WHERE workspace_key = ...` — status and version together, because
   a release against a branch of the largest and oldest workspace is not.
 - **`required` vs `deferred` migration classes (§10.7) are not built.** Every
   migration is eager today, so a fleet-wide rollout wakes every suspended compute.
+
+## 11. One upgrade routine
+
+`upgradeDatabase()` (`packages/db/src/upgrade.ts`) is the only code that upgrades
+a database. Three callers reach it:
+
+| Caller           | Path                                                                     | Policy it passes                                                                  |
+| ---------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| Self-hosted boot | `docker-entrypoint.sh` runs `migrate.mjs` (`packages/db/src/migrate.ts`) | no session-mode requirement, 30 s lock timeout, ledger holes reported             |
+| Fleet migrator   | `migrateWorkspace` then `migrateDirect`                                  | session mode required, 30 s lock timeout, holes healed or refused before the call |
+| Pool checkout    | `ensureWorkspaceSchemaCurrent` then `migrateDirect`                      | the same as the fleet migrator                                                    |
+
+From any starting version it runs the same steps in the same order: mutex, app
+floor, ledger read, requirements, extensions, invalid-index heal, expand lineage,
+boot indexes, seed, verify, contracts. The last step runs and does nothing: this
+build carries no contract specs.
+
+What stays outside the routine is the fleet's policy on a ledger that is not an
+unbroken prefix (§4, §4a). `migrateDirect` still decides that first, because the
+replay gate and the gap heal need the migration-contract scanner, which lives
+with the app. The pool-checkout path still reads the ledger on its pooled
+connection first and opens a direct connection only when something is missing,
+and `migrateDirect` still returns `already_current` without running anything
+when the ledger is complete and the post-conditions hold.
+
+### What the self-hosted boot gained, and what it did not
+
+- **Gap detection, as a report.** The routine reads the ledger under the mutex
+  and reports a hole. The boot prints the missing migrations and carries on.
+- **Not the gap heal.** The heal deletes ledger rows outside the lineage
+  transaction and replays the span. If the replay then fails, the ledger stays
+  short. The fleet survives that because its replay gate refuses a span that
+  would write twice; a boot that trusts its ledger would run those writes again
+  on the next start. And a refusal at boot is a container that never starts.
+- **Not the replay gate.** The gate refuses a pending span that contains a
+  migration that writes data, because a fleet ledger can be behind its schema.
+  A self-hosted ledger is written only by this routine, and an ordinary upgrade
+  from an older release has such migrations pending by design: 58 of the bundled
+  migrations write data, up to `0269`, and release 0.13.0 ended at `0118`. The
+  gate would refuse those upgrades.
+
+### The mutex through a pooler
+
+The self-hosted boot runs against whatever `DATABASE_URL` names, which can be a
+transaction-mode pooler. It used to take the session advisory lock anyway. §2
+and `migrate-runtime.ts` record what that does through a pooler: the lock is
+taken on whichever server connection served the statement, it does not reliably
+exclude a second client, and it is left behind when the client goes.
+
+Without a session-mode requirement the routine now holds
+`pg_advisory_xact_lock` in a transaction kept open on a second connection for
+the length of the run. A pooler pins a server connection for as long as a
+transaction is open, and the lock ends with the transaction however the client
+leaves. The key is the one the session lock uses, so this mode, the fleet's
+session lock and an older build's boot all exclude each other.
+
+It is a second connection rather than the lineage transaction because the
+invalid-index heal runs before the lineage and the index builds after it. Both
+must be inside the mutex, or a second replica's heal drops the index the first
+is still building.
+
+The holder is idle while the run works. It turns
+`idle_in_transaction_session_timeout` off for itself, sends a trivial statement
+every 20 seconds, and is asked to answer before the heal, the lineage, every
+index build, the seed and the contract step. If it has gone the run stops with
+`MigrationMutexLost`: at the next step that asks, or at once when the holder's
+connection closes in the middle of a step. In that case the run closes its work
+connection too, so a lineage transaction still in flight cannot commit with
+nothing guarding it. An index build in flight is the one exception, described
+below.
+
+Between statements the holder has no snapshot and no table lock, so a concurrent
+index build does not wait on it. During a statement it has a snapshot, and
+`CREATE INDEX CONCURRENTLY` waits for every transaction that had one when the
+build reached its last phase. It waits for the transaction to end, not the
+snapshot: measured, a build started while another session's statement was in
+flight returned when that session's transaction ended, ten seconds after its
+statement had. The holder's transaction ends when the run does, so that wait
+would never end. The keepalive is therefore stopped, and any ping in flight
+waited for, before the heal and before the index builds. During the builds the
+holder is asked to answer only between one build and the next, which is also
+what keeps its connection from idling out. One build that runs longer than a
+pooler's idle limit for an open transaction can still lose the holder. That
+build is left to finish, because a killed build leaves an invalid index to
+rebuild from nothing and the same limit would kill it again on every start. The
+next build is refused, and the next start carries on from there.
+
+The session lock that the fleet takes has its own version of the same hazard.
+The lock lives on one backend, and the database client reopens a dropped
+connection without saying so, on a backend that holds no lock. The run's
+connection therefore has no client-side lifetime limit, and each guarded step
+asks `pg_locks` whether its own backend still holds the lock. If not, the run
+stops with `MigrationMutexLost`.
+
+When the run has finished and only giving the mutex up fails (the holder's
+commit, or the session unlock), the run still succeeds and says so in a warning.
+The lock ends with its connection either way.
+
+A run that finds the mutex taken **polls** for it (`pg_try_advisory_xact_lock`,
+100 ms rising to 1 s), each attempt in its own short transaction. Both halves
+were measured:
+
+- **Polling, not blocking.** A statement blocked on an advisory lock keeps its
+  snapshot while it waits, and `CREATE INDEX CONCURRENTLY` in the run that has
+  the mutex waits for every older snapshot to go. Each waits on the other, on
+  different backends, so Postgres sees no deadlock to break. Two boots started
+  together on an empty database hung that way.
+- **A new transaction per attempt.** A waiter that kept one transaction open
+  while it polled pinned a pooled server connection for the whole wait. Through
+  PgBouncer in transaction mode with a pool of two, two boots started together:
+  the waiter took the second connection, the boot holding the mutex never got
+  one for its work, and it died on `query_wait_timeout` after 120 seconds. With
+  an attempt per transaction the same two boots complete: one applies the
+  lineage and the other finds nothing pending.
+
+The fleet's session lock is polled for the same first reason. There the cycle
+is on one backend each, so Postgres detects it and fails one run with "deadlock
+detected": measured with two session-mode runs started together on an empty
+database, which is what two replicas checking out the same new workspace do,
+with no reconciler lease between them. With polling both complete.
+
+One case remains open. A build older than this one still blocks in
+`pg_advisory_lock`. If such a boot waits while a newer run builds an index, the
+older boot is the one holding a snapshot, and the newer run meets the same
+deadlock. It can only happen during the roll onto this build, on a database
+where an index is missing or invalid.
+
+The cost: the boot that holds the mutex needs **two** connections for its
+length, so a pooler in front of a self-hosted database must be able to give it
+two server connections. Boots that are waiting hold none between attempts. If
+the second connection has not arrived after 30 seconds the boot prints what it
+is waiting for.
+
+The fleet keeps the session lock, now polled for. It requires the direct
+endpoint, where a session lock is correct, and one connection per workspace is
+what its sizing assumes (§7).
+
+### Known hazard: the Helm pre-upgrade hook, and the seam left for it
+
+`docker-entrypoint.sh` skips the boot migration when `SKIP_MIGRATIONS=true`. A
+deployment with several replicas sets that on every server and runs the
+migration once, out of band: a Helm pre-upgrade hook Job on Kubernetes, or the
+one-off migrate container in `deploy/self-hosted/README.md`. This is unchanged,
+and it is safe for everything the routine does today, because every step up to
+verify only adds.
+
+It is not safe for the contract step once that step removes anything, for two
+reasons:
+
+1. **The hook runs before the pods roll.** The old pods are still serving while
+   the routine runs. A contract must not run then. With leases it will not: the
+   old pods' leases are live, so the gate holds the contract back.
+2. **Nothing runs the routine again after the roll.** The pods skip it, so a
+   contract held back in the hook is not attempted again until the next
+   release's hook. That is safe, but on this topology every contract runs a
+   release late.
+
+A third case is the reason leases alone are not enough: **a pod older than
+0.17.0 holds no lease.** The first upgrade to a lease-writing build finds an
+empty `server_instances` while old pods are serving. Whatever decides "no older
+server is running" has to read `app_version_boots` and
+`last_served_app_version` as well, and treat a database with no record of a
+lease-writing build having served as not yet safe.
+
+The seam: the contract step is `tryContracts()`, an exported function the
+routine calls last, rather than code inside it. A deployment that migrates in a
+hook needs a second caller of that function after the roll, a post-upgrade hook
+or the first server to start on the new version. That caller, and the gate
+inside the function, belong with the contract specs. The hook, the entrypoint
+and `SKIP_MIGRATIONS` are deliberately untouched here.

@@ -257,6 +257,28 @@
   box-shadow: none;
 }
 
+/* Scroll regions that are focusable only so they can scroll draw no ring: a click into one
+   focuses it and the next key press would outline the whole region. A text-only viewport that
+   overflows keeps its ring, because Tab is the only keyboard path to scroll it (WCAG 2.4.7). */
+:root:has([data-admin-shell]) [data-slot='scroll-area-viewport'][tabindex='-1']:focus-visible,
+:root:has([data-admin-shell])
+  [data-slot='scroll-area-viewport']:focus-visible:has(
+    [tabindex]:not([tabindex='-1']),
+    a[href],
+    button,
+    input,
+    select,
+    textarea
+  ),
+:root:has([data-admin-shell])
+  :is(div, section, aside, main, nav, ul, ol, pre, table):not(
+    [tabindex],
+    [contenteditable]
+  ):focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 /* Menu items and listbox options show focus with their highlighted row. */
 :root:has([data-admin-shell])
   :is(

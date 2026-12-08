@@ -31,7 +31,15 @@ import { StatusCard } from '../status-cards'
 import { linkRefusalLabel, replyStateLabel, waitingLabel } from './linked-labels'
 import { PlannedReply } from './planned-reply'
 
-export function LinkedConversations({ targetId }: { targetId: string }) {
+export function LinkedConversations({
+  targetId,
+  compact = false,
+}: {
+  targetId: string
+  /** A section of the incident page's details column, not a card; one line
+   *  when nothing is linked. */
+  compact?: boolean
+}) {
   const intl = useIntl()
   const canReply = usePermission(PERMISSIONS.CONVERSATION_REPLY)
   const canView = usePermission(PERMISSIONS.CONVERSATION_VIEW)
@@ -39,22 +47,41 @@ export function LinkedConversations({ targetId }: { targetId: string }) {
   if (!data) return null
   const total = data.conversations.length + data.hiddenCount
   const open = data.target.end === null
+  const title = intl.formatMessage(
+    {
+      id: 'admin.status.links.cardTitle',
+      defaultMessage: 'Linked conversations ({count})',
+    },
+    { count: total }
+  )
+  const picker =
+    canReply && canView && open ? <ConversationPicker targetId={data.target.id} /> : undefined
+  const content = (
+    <>
+      {total > 0 && <ConversationList data={data} canEdit={canReply && open} />}
+      {open && total > 0 && (
+        <PlannedReply key={data.target.reply.body} target={data.target} canEdit={canReply} />
+      )}
+      {!open && <ReplyResults data={data} canRetry={canReply} />}
+    </>
+  )
+
+  if (compact) {
+    return (
+      <section className="space-y-2" data-testid="linked-conversations">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xs font-semibold text-muted-foreground">{title}</h2>
+          {picker}
+        </div>
+        {content}
+      </section>
+    )
+  }
 
   return (
-    <StatusCard
-      title={intl.formatMessage(
-        {
-          id: 'admin.status.links.cardTitle',
-          defaultMessage: 'Linked conversations ({count})',
-        },
-        { count: total }
-      )}
-      action={
-        canReply && canView && open ? <ConversationPicker targetId={data.target.id} /> : undefined
-      }
-    >
+    <StatusCard title={title} action={picker}>
       <div className="space-y-4" data-testid="linked-conversations">
-        {total === 0 ? (
+        {total === 0 && (
           <p className="text-sm text-muted-foreground">
             {intl.formatMessage({
               id: 'admin.status.links.none',
@@ -62,13 +89,8 @@ export function LinkedConversations({ targetId }: { targetId: string }) {
                 'No conversations linked. Link them from the inbox to reply to all of them when this resolves.',
             })}
           </p>
-        ) : (
-          <ConversationList data={data} canEdit={canReply && open} />
         )}
-        {open && total > 0 && (
-          <PlannedReply key={data.target.reply.body} target={data.target} canEdit={canReply} />
-        )}
-        {!open && <ReplyResults data={data} canRetry={canReply} />}
+        {content}
       </div>
     </StatusCard>
   )

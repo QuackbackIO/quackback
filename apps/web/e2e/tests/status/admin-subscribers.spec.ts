@@ -78,18 +78,20 @@ test(
 
     const ui = await asPerson('admin')
     await openAdmin(ui, '/admin/status?view=subscribers')
-    for (const label of ['Total', 'Active', 'Unsubscribed']) {
+    for (const label of ['Active', 'Unsubscribed']) {
       await expect(ui.getByText(label, { exact: true }).first()).toBeVisible()
     }
-    const annRow = ui.locator('div.group', { hasText: ann.email })
+    const annRow = ui.locator('[data-subscriber-row]', { hasText: ann.email })
     await searchList(ui, marker, annRow, 'Search subscribers…')
     await expect(annRow.getByText('Added by admin')).toBeVisible()
-    const bobRow = ui.locator('div.group', { hasText: bob.email })
+    const bobRow = ui.locator('[data-subscriber-row]', { hasText: bob.email })
     await expect(bobRow.getByText('CSV import')).toBeVisible()
     await expect(bobRow.getByText(/Unsubscribed/)).toBeVisible()
     // Newest first.
-    await expect(ui.locator('div.group', { hasText: marker })).toHaveCount(2)
-    await expect(ui.locator('div.group', { hasText: marker }).first()).toContainText(bob.email)
+    await expect(ui.locator('[data-subscriber-row]', { hasText: marker })).toHaveCount(2)
+    await expect(ui.locator('[data-subscriber-row]', { hasText: marker }).first()).toContainText(
+      bob.email
+    )
     // Display-name search.
     await searchList(ui, `ann ${marker.slice(-8)}`, annRow, 'Search subscribers…')
     await expect(bobRow).toHaveCount(0)
@@ -221,7 +223,7 @@ test('STA-A-54 remove a subscriber', { tag: '@nightly' }, async ({ asPerson, mar
   await must(admin, 'addStatusSubscriberFn', { email: p.email })
   const ui = await asPerson('admin')
   await openAdmin(ui, '/admin/status?view=subscribers')
-  const row = ui.locator('div.group', { hasText: p.email })
+  const row = ui.locator('[data-subscriber-row]', { hasText: p.email })
   await searchList(ui, marker, row, 'Search subscribers…')
   await row.hover()
   await row.getByRole('button', { name: `Remove ${p.name}` }).click()

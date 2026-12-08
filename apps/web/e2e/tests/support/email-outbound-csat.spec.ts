@@ -165,7 +165,7 @@ test.describe('rating request emails', () => {
             if (asked) {
               expect(text).toContain('Pick the one that fits. You can add a comment next.')
               expect(text).toContain(
-                `You received this email because you had a conversation with ${WORKSPACE}.`
+                `You're receiving this because you had a conversation with ${WORKSPACE}.`
               )
             }
             const links = linksIn(mail).filter((h) => h.includes('/csat?token='))

@@ -19,6 +19,7 @@ import { mapWithConcurrency } from '@/lib/server/utils/concurrency'
 import {
   classifyTeamCandidate,
   loadTeamCandidates,
+  unverifiedRefusalMessage,
   promotePortalUsers,
   retirePendingInvitesFor,
   revokeRetiredInviteTokens,
@@ -143,6 +144,12 @@ function assertPromotable(
         item,
         'not_signed_in'
       )
+    case 'unverified':
+      throw about(
+        new ValidationError('NOT_ELIGIBLE', unverifiedRefusalMessage(candidate.name)),
+        item,
+        'unverified'
+      )
     case 'eligible':
       return candidate
   }
@@ -183,7 +190,7 @@ function assertEmailsInvitable(
 
 /**
  * Add people to the team in one go: `principalIds` (portal users who have
- * signed in) join at once, `emails` are invited. Everything is validated
+ * signed in and whose email is verified) join at once, `emails` are invited. Everything is validated
  * before any write. The write transaction takes the seat-ledger lock, then
  * re-checks the emails (a racing add cannot leave two pending invites for one
  * address), retires any pending team invite addressed to a person joining

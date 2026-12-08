@@ -4,8 +4,10 @@
  * New monitor sit on top, with Import monitors (a CSV or JSON file, loaded
  * when opened); Down monitors are pinned above the table with
  * their incident line. A manual monitor shows its public status with the
- * picker; a paused one offers Resume. Groups are renamed, reordered and
- * deleted from their header row, monitors moved from their row's menu.
+ * picker; a paused one offers Resume. Each monitor is one line; Response and
+ * Uptime are left out while every monitor is manual. Groups are renamed,
+ * reordered and deleted from their header row, monitors moved from their
+ * row's menu.
  *
  * Monitors and groups are reordered by dragging their handle (pointer or
  * keyboard), with Move up, Move down and Move to group in the menus as the
@@ -35,12 +37,7 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useIntl, type IntlShape } from 'react-intl'
-import {
-  Bars3Icon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  EllipsisHorizontalIcon,
-} from '@heroicons/react/20/solid'
+import { Bars3Icon } from '@heroicons/react/20/solid'
 import { ViewfinderCircleIcon } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/button'
 import { Written } from '@/components/shared/written'
@@ -53,14 +50,11 @@ import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { StatusSelect } from '@/components/shared/sidebar-primitives'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/shared/utils'
 import { toastError } from '@/lib/client/error-notice'
@@ -84,6 +78,15 @@ import { componentStatusOptions, type StatusComponentStatus } from '../status-ad
 import { dotLine, writtenName } from '../written-parts'
 import { rootCauseText } from '../root-cause-text'
 import { StatusNoAccess, useStatusAccess } from '../status-access'
+import {
+  EmptyCell,
+  StatusTable,
+  StatusTableDragHandle,
+  StatusTableHead,
+  StatusTableMenu,
+  StatusTableRow,
+  StatusTableSection,
+} from '../status-table'
 import { GroupNameDialog } from './monitor-group-dialog'
 import { MonitorIncidentLine } from './monitor-incident-line'
 import {
@@ -106,6 +109,16 @@ import {
 } from './monitor-model'
 
 type Group = { id: string; name: string; shareIncident?: boolean }
+
+/**
+ * The table's columns after the gutter: Monitor, Status, Response, Uptime and
+ * the menu; below `md`, Monitor, Status and the menu.
+ */
+const MONITOR_GRID =
+  'grid-cols-[2.25rem_minmax(0,1fr)_fit-content(45%)_2rem] md:grid-cols-[2.25rem_minmax(0,1fr)_10rem_7rem_9.5rem_2rem]'
+/** The same without Response and Uptime, when every monitor is manual. */
+const MANUAL_MONITOR_GRID =
+  'grid-cols-[2.25rem_minmax(0,1fr)_fit-content(45%)_2rem] md:grid-cols-[2.25rem_minmax(0,1fr)_10rem_2rem]'
 
 /** The drop target id of the "Not in a group" header. */
 const UNGROUPED = '__ungrouped__'
@@ -184,6 +197,9 @@ function MonitorsList() {
   const empty = data.groups.length === 0 && data.ungrouped.length === 0
   const now = Date.now()
   const dragDisabled = search.trim() !== ''
+  // Response and Uptime measure checks, so they show unless every monitor (searched or not) is manual.
+  const metrics = [...data.ungrouped, ...data.groups.flatMap((g) => g.components)].some(isChecked)
+  const grid = metrics ? MONITOR_GRID : MANUAL_MONITOR_GRID
   const listKey = statusComponentQueries.list().queryKey
 
   async function onDragEnd({ active, over }: DragEndEvent) {
@@ -334,20 +350,27 @@ function MonitorsList() {
 
       <div className="px-6 pb-8 space-y-4">
         {model.pinned.map((row) => (
-          <div
+          <StatusTable
             key={row.component.id}
             data-pinned-monitor=""
-            className="overflow-hidden rounded-lg border border-destructive/30 bg-card"
+            className="border-destructive/30"
           >
-            <MonitorRowView row={row} groups={groups} now={now} onDelete={setDeleting} />
+            <MonitorRowView
+              grid={grid}
+              metrics={metrics}
+              row={row}
+              groups={groups}
+              now={now}
+              onDelete={setDeleting}
+            />
             {row.health?.openDowntime && (
               <MonitorIncidentLine
                 downtime={row.health.openDowntime}
                 now={now}
-                className="border-t border-border/50 bg-muted/30 px-4 py-2"
+                className="border-t border-border/50 bg-muted/30 py-2 ps-14 pe-4"
               />
             )}
-          </div>
+          </StatusTable>
         ))}
 
         {empty ? (
@@ -370,8 +393,8 @@ function MonitorsList() {
             size="compact"
           />
         ) : (
-          <div className="overflow-hidden rounded-lg border border-border/60 bg-card">
-            <div className="hidden md:grid grid-cols-[1fr_9rem_9rem_2rem] gap-3 border-b border-border/50 px-4 py-2 text-xs text-muted-foreground">
+          <StatusTable>
+            <StatusTableHead grid={grid}>
               <span>
                 {intl.formatMessage({
                   id: 'admin.status.monitors.col.monitor',
@@ -380,20 +403,30 @@ function MonitorsList() {
               </span>
               <span>
                 {intl.formatMessage({
-                  id: 'admin.status.monitors.col.response',
-                  defaultMessage: 'Response, 24h',
+                  id: 'admin.status.incidentEditor.status',
+                  defaultMessage: 'Status',
                 })}
               </span>
-              <span className="text-end">
-                {intl.formatMessage({
-                  id: 'admin.status.monitors.col.uptime',
-                  defaultMessage: 'Uptime, 24h',
-                })}
-              </span>
+              {metrics && (
+                <>
+                  <span className="hidden text-end md:block">
+                    {intl.formatMessage({
+                      id: 'admin.status.monitors.col.response',
+                      defaultMessage: 'Response, 24h',
+                    })}
+                  </span>
+                  <span className="hidden text-end md:block">
+                    {intl.formatMessage({
+                      id: 'admin.status.monitors.col.uptime',
+                      defaultMessage: 'Uptime, 24h',
+                    })}
+                  </span>
+                </>
+              )}
               <span />
-            </div>
+            </StatusTableHead>
             {model.sections.length === 0 && (
-              <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+              <p className="border-t border-border/50 px-4 py-6 text-center text-sm text-muted-foreground">
                 {intl.formatMessage({
                   id: 'admin.status.monitors.noMatch',
                   defaultMessage: 'No monitors match your search',
@@ -411,22 +444,23 @@ function MonitorsList() {
                 items={[...model.sections.map((s) => s.group?.id ?? UNGROUPED)]}
                 strategy={verticalListSortingStrategy}
               >
-                {model.sections.map((section, index) => {
+                {model.sections.map((section) => {
                   const key = section.group?.id ?? '__none__'
                   const folded = section.foldable && !unfolded.has(key)
                   const visible = folded
                     ? []
                     : section.rows.filter((row) => rowState(row) !== 'down')
                   return (
-                    <div key={key} className="border-b border-border/50 last:border-b-0">
+                    <div key={key}>
                       <SectionHeader
+                        grid={grid}
+                        metrics={metrics}
                         dragDisabled={dragDisabled}
                         section={section}
                         folded={folded}
                         canFold={section.foldable}
                         onToggle={() => toggleFold(key)}
                         groups={groups}
-                        first={index === 0}
                         pinnedCount={section.rows.filter((r) => rowState(r) === 'down').length}
                         onRename={(g) => setRenaming(g)}
                         onDelete={(g) => setDeletingGroup(g)}
@@ -440,6 +474,8 @@ function MonitorsList() {
                             key={row.component.id}
                             sortable
                             dragDisabled={dragDisabled}
+                            grid={grid}
+                            metrics={metrics}
                             row={row}
                             groups={groups}
                             siblings={
@@ -451,7 +487,6 @@ function MonitorsList() {
                                   ? data.groups.find((g) => g.id === section.group!.id)?.components
                                   : data.ungrouped
                             }
-                            indent={section.group !== null}
                             now={now}
                             onDelete={setDeleting}
                           />
@@ -470,7 +505,7 @@ function MonitorsList() {
                 ) : null}
               </DragOverlay>
             </DndContext>
-          </div>
+          </StatusTable>
         )}
       </div>
 
@@ -621,24 +656,26 @@ export function PlanLine({ health }: { health: StatusMonitorHealthList | undefin
 }
 
 function SectionHeader({
+  grid,
+  metrics,
   dragDisabled,
   section,
   folded,
   canFold,
   onToggle,
   groups,
-  first,
   pinnedCount,
   onRename,
   onDelete,
 }: {
+  grid: string
+  metrics: boolean
   dragDisabled: boolean
   section: MonitorSection
   folded: boolean
   canFold: boolean
   onToggle: () => void
   groups: Group[]
-  first: boolean
   pinnedCount: number
   onRename: (group: Group) => void
   onDelete: (group: Group) => void
@@ -661,94 +698,88 @@ function SectionHeader({
       toastError(error, failedLine(intl))
     }
   }
-  const uptime = meanUptime(section.rows)
-  const summary = [
-    intl.formatMessage(
-      {
-        id: 'admin.status.monitors.group.count',
-        defaultMessage: '{count, plural, one {# monitor} other {# monitors}}',
-      },
-      { count: section.rows.length }
-    ),
-    section.foldable
-      ? intl.formatMessage({ id: 'admin.status.monitors.group.allUp', defaultMessage: 'all up' })
-      : null,
-    pinnedCount > 0
-      ? intl.formatMessage(
-          {
-            id: 'admin.status.monitors.group.downPinned',
-            defaultMessage: '{count} down, pinned above',
-          },
-          { count: pinnedCount }
-        )
-      : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  // The rollup: Down monitors pinned above, or "all up" only when every one is healthy.
+  const rollup =
+    pinnedCount > 0 ? (
+      <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-destructive">
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
+        <span className="truncate">
+          {intl.formatMessage(
+            {
+              id: 'admin.status.monitors.group.downPinned',
+              defaultMessage: '{count} down, pinned above',
+            },
+            { count: pinnedCount }
+          )}
+        </span>
+      </span>
+    ) : section.foldable ? (
+      <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
+        <span className="truncate">
+          {intl.formatMessage({
+            id: 'admin.status.monitors.group.allUp',
+            defaultMessage: 'all up',
+          })}
+        </span>
+      </span>
+    ) : null
 
   return (
-    <div
-      ref={sortable.setNodeRef}
+    <StatusTableSection
+      grid={grid}
+      rowRef={sortable.setNodeRef}
       style={{
         transform: CSS.Transform.toString(sortable.transform),
         transition: sortable.transition,
         opacity: sortable.isDragging ? 0.5 : undefined,
       }}
       data-monitor-group={group?.name ?? ''}
-      className={cn(
-        'group/header relative grid grid-cols-[1fr_9rem_2rem] md:grid-cols-[1fr_9rem_9rem_2rem] items-center gap-3 bg-muted/30 px-4 py-2',
-        !first && 'border-t border-border/50',
-        sortable.isOver && !sortable.isDragging && 'bg-muted'
-      )}
-    >
-      {group && !dragDisabled && (
-        <DragHandle
-          attributes={sortable.attributes}
-          listeners={sortable.listeners}
-          setActivatorNodeRef={sortable.setActivatorNodeRef}
-          className="group-hover/header:opacity-100"
-        />
-      )}
-      <button
-        type="button"
-        onClick={canFold ? onToggle : undefined}
-        aria-expanded={canFold ? !folded : undefined}
-        className="flex min-w-0 items-center gap-1.5 text-start text-sm"
-      >
-        {folded ? (
-          <ChevronRightIcon className="rtl:-scale-x-100 size-4 shrink-0 text-muted-foreground" />
+      className={cn(sortable.isOver && !sortable.isDragging && 'bg-muted')}
+      label={
+        group ? (
+          <Written>{group.name}</Written>
         ) : (
-          <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
-        )}
-        <span className="truncate font-medium">
-          {group?.name ??
-            intl.formatMessage({
-              id: 'admin.status.monitors.group.none',
-              defaultMessage: 'Not in a group',
+          intl.formatMessage({
+            id: 'admin.status.monitors.group.none',
+            defaultMessage: 'Not in a group',
+          })
+        )
+      }
+      count={intl.formatNumber(section.rows.length)}
+      folded={folded}
+      onToggle={canFold ? onToggle : undefined}
+      handle={
+        group && !dragDisabled ? (
+          <StatusTableDragHandle
+            label={dragLabel(intl)}
+            activatorRef={sortable.setActivatorNodeRef}
+            {...sortable.attributes}
+            {...sortable.listeners}
+          />
+        ) : undefined
+      }
+      summary={
+        <>
+          <span className="flex min-w-0 justify-end md:justify-start">{rollup}</span>
+          {metrics && (
+            <>
+              <span className="hidden md:block" />
+              <span className="hidden text-end text-xs tabular-nums text-muted-foreground md:block">
+                {folded ? percentLabel(intl, meanUptime(section.rows)) : ''}
+              </span>
+            </>
+          )}
+        </>
+      }
+      actions={
+        group ? (
+          <StatusTableMenu
+            label={intl.formatMessage({
+              id: 'admin.status.monitors.group.actions',
+              defaultMessage: 'Group actions',
             })}
-        </span>
-        <span className="truncate text-xs text-muted-foreground">{summary}</span>
-      </button>
-      <span className="hidden md:block" />
-      <span className="text-end text-xs tabular-nums text-muted-foreground">
-        {folded ? percentLabel(intl, uptime) : ''}
-      </span>
-      {group ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              title={intl.formatMessage({
-                id: 'admin.status.monitors.group.actions',
-                defaultMessage: 'Group actions',
-              })}
-            >
-              <EllipsisHorizontalIcon className="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          >
             <DropdownMenuItem asChild>
               <Link to="/admin/status/monitors/new" search={{ group: group.id }}>
                 {intl.formatMessage({
@@ -788,13 +819,18 @@ function SectionHeader({
                 defaultMessage: 'Delete group',
               })}
             </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : (
-        <span />
-      )}
-    </div>
+          </StatusTableMenu>
+        ) : undefined
+      }
+    />
   )
+}
+
+function dragLabel(intl: IntlShape) {
+  return intl.formatMessage({
+    id: 'admin.status.monitors.dragHandle',
+    defaultMessage: 'Drag to reorder',
+  })
 }
 
 /** The 24 hourly cells of a monitor's last day: red with downtime, grey with no data. */
@@ -815,54 +851,27 @@ function HourStrip({ hours }: { hours: Array<boolean | null> }) {
   )
 }
 
-/** The drag handle at a row's left edge, shown on hover and on keyboard focus. */
-function DragHandle({
-  attributes,
-  listeners,
-  setActivatorNodeRef,
-  className,
-}: Pick<ReturnType<typeof useSortable>, 'attributes' | 'listeners' | 'setActivatorNodeRef'> & {
-  className?: string
-}) {
-  const intl = useIntl()
-  return (
-    <button
-      type="button"
-      ref={setActivatorNodeRef}
-      {...attributes}
-      {...listeners}
-      aria-label={intl.formatMessage({
-        id: 'admin.status.monitors.dragHandle',
-        defaultMessage: 'Drag to reorder',
-      })}
-      className={cn(
-        'absolute start-0.5 top-1/2 -translate-y-1/2 touch-none cursor-grab rounded p-0.5 opacity-0 focus-visible:opacity-100 active:cursor-grabbing',
-        className
-      )}
-    >
-      <Bars3Icon className="size-3.5 text-muted-foreground" />
-    </button>
-  )
-}
-
 function MonitorRowView({
   sortable: inTable = false,
   dragDisabled = true,
+  grid,
+  metrics,
   row,
   groups,
   siblings,
-  indent,
   now,
   onDelete,
 }: {
   /** A row of the table, which can be dragged; pinned rows cannot. */
   sortable?: boolean
   dragDisabled?: boolean
+  grid: string
+  /** Whether the Response and Uptime columns are shown. */
+  metrics: boolean
   row: MonitorRow
   groups: Group[]
   /** The monitors it is ordered among; none for a pinned row. */
   siblings?: StatusComponentAdmin[]
-  indent?: boolean
   now: number
   onDelete: (component: StatusComponentAdmin) => void
 }) {
@@ -884,30 +893,12 @@ function MonitorRowView({
     ? { to: '/admin/status/monitors/$monitorId' as const, params: { monitorId: component.id } }
     : { to: '/admin/status/monitors/$monitorId/edit' as const, params: { monitorId: component.id } }
 
-  const details = [
+  const kind = dotLine([
     typeLabel(intl, component.checkType),
     checked && component.intervalSeconds
       ? durationLabel(intl, component.intervalSeconds * 1000)
       : null,
-    state === 'paused' && component.pausedAt
-      ? intl.formatMessage(
-          { id: 'admin.status.monitors.row.pausedAgo', defaultMessage: 'paused {ago} ago' },
-          { ago: durationLabel(intl, now - new Date(component.pausedAt).getTime()) }
-        )
-      : null,
-    !checked
-      ? intl.formatMessage({
-          id: 'admin.status.monitors.row.setByHand',
-          defaultMessage: 'status set by hand',
-        })
-      : null,
-    component.publicName && component.visibility !== 'hidden'
-      ? intl.formatMessage(
-          { id: 'admin.status.monitors.row.shownAs', defaultMessage: 'Shown as {name}' },
-          { name: writtenName(component.publicName) }
-        )
-      : null,
-  ].filter(Boolean)
+  ])
 
   const index = siblings?.findIndex((c) => c.id === component.id) ?? -1
   const move = async (by: number) => {
@@ -929,9 +920,38 @@ function MonitorRowView({
     }
   }
 
+  const time = (iso: string) => formatDate(new Date(iso), { hour: '2-digit', minute: '2-digit' })
+  // A manual monitor has no checks to measure, so its metric cells are empty.
+  const response = !checked ? (
+    <EmptyCell />
+  ) : component.checkType === 'inbound' ? (
+    health?.lastAlertAt ? (
+      intl.formatMessage(
+        { id: 'admin.status.monitors.row.lastAlert', defaultMessage: 'Last alert {time}' },
+        { time: time(health.lastAlertAt) }
+      )
+    ) : (
+      ''
+    )
+  ) : component.checkType === 'heartbeat' ? (
+    health?.lastPingAt ? (
+      intl.formatMessage(
+        { id: 'admin.status.monitors.row.lastPing', defaultMessage: 'Last ping {time}' },
+        { time: time(health.lastPingAt) }
+      )
+    ) : (
+      ''
+    )
+  ) : state === 'down' && health?.lastError ? (
+    rootCauseText(intl, health.lastError)
+  ) : (
+    latencyLabel(intl, health?.lastLatencyMs ?? null)
+  )
+
   return (
-    <div
-      ref={inTable ? drag.setNodeRef : undefined}
+    <StatusTableRow
+      grid={grid}
+      rowRef={inTable ? drag.setNodeRef : undefined}
       style={
         inTable
           ? {
@@ -942,113 +962,23 @@ function MonitorRowView({
           : undefined
       }
       data-monitor-row={component.name}
-      className={cn(
-        'group/row relative grid grid-cols-[1fr_9rem_2rem] md:grid-cols-[1fr_9rem_9rem_2rem] items-center gap-3 bg-card px-4 py-2.5',
-        indent && 'md:ps-9',
-        'border-t border-border/40 first:border-t-0'
-      )}
-    >
-      {inTable && !dragDisabled && (
-        <DragHandle
-          attributes={drag.attributes}
-          listeners={drag.listeners}
-          setActivatorNodeRef={drag.setActivatorNodeRef}
-          className={cn('group-hover/row:opacity-100', indent && 'md:start-4')}
-        />
-      )}
-      <div className="min-w-0">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-          <Link {...href} dir="auto" className="truncate text-sm font-medium hover:underline">
-            {component.name}
-          </Link>
-          {state ? (
-            <MonitorStatePill state={state} since={health?.since} now={now} />
-          ) : (
-            <span className="rounded-full border border-border/60 px-2 py-0.5">
-              <StatusSelect
-                value={component.status}
-                options={componentStatusOptions(intl)}
-                onChange={(v) =>
-                  setStatus
-                    .mutateAsync({ id: component.id, status: v as StatusComponentStatus })
-                    .catch((error) => toastError(error, failedLine(intl)))
-                }
-              />
-            </span>
-          )}
-        </div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="truncate">{dotLine(details)}</span>
-          {component.visibility === 'hidden' && (
-            <span className="rounded-full border border-border/60 px-1.5 text-[11px]">
-              {intl.formatMessage({
-                id: 'admin.status.monitors.row.hidden',
-                defaultMessage: 'Hidden',
-              })}
-            </span>
-          )}
-          {state === 'paused' && (
-            <button
-              type="button"
-              onClick={() => void togglePause()}
-              className="font-medium text-foreground underline-offset-2 hover:underline"
-            >
-              {intl.formatMessage({ id: 'admin.status.monitors.resume', defaultMessage: 'Resume' })}
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="hidden md:block text-xs tabular-nums text-muted-foreground">
-        {component.checkType === 'inbound'
-          ? health?.lastAlertAt
-            ? intl.formatMessage(
-                { id: 'admin.status.monitors.row.lastAlert', defaultMessage: 'Last alert {time}' },
-                {
-                  time: formatDate(new Date(health.lastAlertAt), {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  }),
-                }
-              )
-            : ''
-          : component.checkType === 'heartbeat'
-            ? health?.lastPingAt
-              ? intl.formatMessage(
-                  { id: 'admin.status.monitors.row.lastPing', defaultMessage: 'Last ping {time}' },
-                  {
-                    time: formatDate(new Date(health.lastPingAt), {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    }),
-                  }
-                )
-              : ''
-            : state === 'down' && health?.lastError
-              ? rootCauseText(intl, health.lastError)
-              : latencyLabel(intl, health?.lastLatencyMs ?? null)}
-      </div>
-
-      <div className="flex items-center justify-end gap-2 text-xs tabular-nums">
-        {health && <HourStrip hours={health.hours24h} />}
-        <span>{percentLabel(intl, health?.uptime24h ?? null)}</span>
-      </div>
-
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            title={intl.formatMessage({
-              id: 'admin.status.monitors.row.actions',
-              defaultMessage: 'Monitor actions',
-            })}
-          >
-            <EllipsisHorizontalIcon className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+      handle={
+        inTable && !dragDisabled ? (
+          <StatusTableDragHandle
+            label={dragLabel(intl)}
+            activatorRef={drag.setActivatorNodeRef}
+            {...drag.attributes}
+            {...drag.listeners}
+          />
+        ) : undefined
+      }
+      menu={
+        <StatusTableMenu
+          label={intl.formatMessage({
+            id: 'admin.status.monitors.row.actions',
+            defaultMessage: 'Monitor actions',
+          })}
+        >
           <DropdownMenuItem
             onClick={() =>
               void navigate({
@@ -1130,8 +1060,111 @@ function MonitorRowView({
           >
             {intl.formatMessage({ id: 'admin.status.monitors.delete', defaultMessage: 'Delete' })}
           </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+        </StatusTableMenu>
+      }
+    >
+      {/*
+        The name truncates last: it keeps its width (up to the cell, less the
+        Hidden badge), the type gives way first, and "Shown as" only takes the
+        room left over.
+      */}
+      <div data-name-cell="" className="flex min-w-0 items-baseline gap-2">
+        <Link
+          {...href}
+          dir="auto"
+          className={cn(
+            'shrink-0 truncate text-sm font-medium hover:underline',
+            component.visibility === 'hidden' ? 'max-w-[calc(100%-4rem)]' : 'max-w-full'
+          )}
+        >
+          {component.name}
+        </Link>
+        {component.visibility === 'hidden' && (
+          <span className="shrink-0 self-center rounded-full border border-border/60 px-1.5 text-[11px] text-muted-foreground">
+            {intl.formatMessage({
+              id: 'admin.status.monitors.row.hidden',
+              defaultMessage: 'Hidden',
+            })}
+          </span>
+        )}
+        <span className="hidden min-w-0 truncate text-xs text-muted-foreground sm:inline">
+          {kind}
+        </span>
+        {component.publicName && component.visibility !== 'hidden' && (
+          <span className="hidden min-w-0 flex-1 basis-0 truncate text-xs text-muted-foreground md:inline">
+            {intl.formatMessage(
+              { id: 'admin.status.monitors.row.shownAs', defaultMessage: 'Shown as {name}' },
+              { name: writtenName(component.publicName) }
+            )}
+          </span>
+        )}
+      </div>
+
+      <div data-status-cell="" className="flex min-w-0 items-center gap-2">
+        {state === 'paused' ? (
+          <>
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs">
+              <MonitorStatePill state="paused" />
+              {component.pausedAt && (
+                <span className="hidden text-muted-foreground tabular-nums sm:inline">
+                  {durationLabel(intl, now - new Date(component.pausedAt).getTime())}
+                </span>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => void togglePause()}
+              className="shrink-0 text-xs font-medium text-foreground underline-offset-2 hover:underline"
+            >
+              {intl.formatMessage({ id: 'admin.status.monitors.resume', defaultMessage: 'Resume' })}
+            </button>
+          </>
+        ) : state ? (
+          <MonitorStatePill state={state} since={health?.since} now={now} />
+        ) : (
+          <StatusSelect
+            chevron
+            value={component.status}
+            options={componentStatusOptions(intl)}
+            onChange={(v) =>
+              setStatus
+                .mutateAsync({ id: component.id, status: v as StatusComponentStatus })
+                .catch((error) => toastError(error, failedLine(intl)))
+            }
+          />
+        )}
+      </div>
+
+      {metrics && (
+        <>
+          <div
+            data-response-cell=""
+            title={typeof response === 'string' ? response : undefined}
+            className={cn(
+              'hidden min-w-0 truncate text-end text-xs tabular-nums md:block',
+              state === 'down' ? 'text-destructive' : 'text-muted-foreground'
+            )}
+          >
+            {response}
+          </div>
+          <div
+            data-uptime-cell=""
+            className={cn(
+              'hidden items-center justify-end gap-2 text-xs tabular-nums md:flex',
+              !checked && 'text-muted-foreground'
+            )}
+          >
+            {checked ? (
+              <>
+                {health && <HourStrip hours={health.hours24h} />}
+                <span>{percentLabel(intl, health?.uptime24h ?? null)}</span>
+              </>
+            ) : (
+              <EmptyCell />
+            )}
+          </div>
+        </>
+      )}
+    </StatusTableRow>
   )
 }
