@@ -121,6 +121,7 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'switches',
   'tags',
   'ticket-statuses',
+  'ticket-types',
   'tickets',
   'translations',
   'undo',
