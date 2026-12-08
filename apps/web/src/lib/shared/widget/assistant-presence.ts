@@ -1,4 +1,6 @@
-import { ASSISTANT_PRODUCT_NAME } from '@/lib/shared/assistant/config'
+// A literal rather than ASSISTANT_PRODUCT_NAME: the assistant config module
+// carries zod, which would ride into every chunk that renders the widget.
+const DEFAULT_ASSISTANT_NAME = 'Quackback AI'
 
 export interface WidgetAssistantIdentity {
   name: string
@@ -17,7 +19,7 @@ export function resolveWidgetAssistant(
 ): WidgetAssistantIdentity | null {
   if (!messengerTabEnabled || !assistant?.enabled || assistant.respond !== true) return null
   return {
-    name: assistant.name?.trim() || ASSISTANT_PRODUCT_NAME,
+    name: assistant.name?.trim() || DEFAULT_ASSISTANT_NAME,
     avatarUrl: assistant.avatarUrl || null,
   }
 }
