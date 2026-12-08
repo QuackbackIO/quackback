@@ -1742,6 +1742,7 @@
   "onboarding.win.votes": "{count, plural, one {# głos} few {# głosy} many {# głosów} other {# głosu}}",
   "onboarding.tour.take": "Rozpocznij przewodnik",
   "admin.help.contact": "Skontaktuj się z nami",
+  "admin.help.unreadReplies": "Nowa odpowiedź od wsparcia",
   "admin.help.whatsNew": "Co nowego",
   "admin.starPrompt.founder": "Założyciel Quackback",
   "admin.starPrompt.body": "Dzięki, że korzystasz z Quackback. Gwiazdka na GitHubie pomaga innym zespołom go znaleźć, a to tylko jedno kliknięcie.",

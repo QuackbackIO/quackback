@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {# ääni} other {# ääntä}}",
   "onboarding.tour.take": "Katso esittely",
   "admin.help.contact": "Ota yhteyttä",
+  "admin.help.unreadReplies": "Uusi vastaus tuelta",
   "admin.help.whatsNew": "Mitä uutta",
   "admin.starPrompt.founder": "Quackbackin perustaja",
   "admin.starPrompt.body": "Kiitos, että käytät Quackbackia. Tähti GitHubissa auttaa muita tiimejä löytämään sen, ja se vie vain yhden klikkauksen.",

@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {# hlas} few {# hlasy} many {# hlasu} other {# hlasů}}",
   "onboarding.tour.take": "Spustit prohlídku",
   "admin.help.contact": "Kontaktujte nás",
+  "admin.help.unreadReplies": "Nová odpověď od podpory",
   "admin.help.whatsNew": "Co je nového",
   "admin.starPrompt.founder": "Zakladatel Quackbacku",
   "admin.starPrompt.body": "Děkujeme, že používáte Quackback. Hvězdička na GitHubu pomůže dalším týmům ho najít a stačí na to jedno kliknutí.",

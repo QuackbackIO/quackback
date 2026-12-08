@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, zero {# balsis} one {# balss} other {# balsis}}",
   "onboarding.tour.take": "Iziet ievadu",
   "admin.help.contact": "Sazinieties ar mums",
+  "admin.help.unreadReplies": "Jauna atbilde no atbalsta",
   "admin.help.whatsNew": "Kas jauns",
   "admin.starPrompt.founder": "Quackback dibinātājs",
   "admin.starPrompt.body": "Paldies, ka izmantojat Quackback. Zvaigzne GitHub palīdz citām komandām to atrast, un tas prasa tikai vienu klikšķi.",

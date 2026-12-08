@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {# رأی} other {# رأی}}",
   "onboarding.tour.take": "دیدن تور",
   "admin.help.contact": "تماس با ما",
+  "admin.help.unreadReplies": "پاسخ جدید از پشتیبانی",
   "admin.help.whatsNew": "جدیدترین‌ها",
   "admin.starPrompt.founder": "بنیان‌گذار Quackback",
   "admin.starPrompt.body": "از اینکه از Quackback استفاده می‌کنید سپاسگزاریم. یک ستاره در GitHub به تیم‌های دیگر کمک می‌کند آن را پیدا کنند و فقط یک کلیک زمان می‌برد.",

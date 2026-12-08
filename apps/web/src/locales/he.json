@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {הצבעה אחת} two {שתי הצבעות} other {# הצבעות}}",
   "onboarding.tour.take": "יציאה לסיור",
   "admin.help.contact": "יצירת קשר",
+  "admin.help.unreadReplies": "תשובה חדשה מהתמיכה",
   "admin.help.whatsNew": "מה חדש",
   "admin.starPrompt.founder": "המייסד של Quackback",
   "admin.starPrompt.body": "תודה שאתם משתמשים ב-Quackback. כוכב ב-GitHub עוזר לצוותים אחרים למצוא אותו, וזה רק קליק אחד.",

@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, other {#票}}",
   "onboarding.tour.take": "ツアーを見る",
   "admin.help.contact": "お問い合わせ",
+  "admin.help.unreadReplies": "サポートからの新しい返信",
   "admin.help.whatsNew": "新機能",
   "admin.starPrompt.founder": "Quackback創業者",
   "admin.starPrompt.body": "Quackbackをご利用いただきありがとうございます。GitHubでスターを付けると、ほかのチームがQuackbackを見つけやすくなります。クリック1回で完了します。",

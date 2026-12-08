@@ -1742,6 +1742,7 @@
   "onboarding.win.votes": "{count, plural, zero {لا أصوات} one {صوت واحد} two {صوتان} few {# أصوات} many {# صوتًا} other {# صوت}}",
   "onboarding.tour.take": "ابدأ الجولة",
   "admin.help.contact": "تواصل معنا",
+  "admin.help.unreadReplies": "رد جديد من الدعم",
   "admin.help.whatsNew": "ما الجديد",
   "admin.starPrompt.founder": "مؤسس Quackback",
   "admin.starPrompt.body": "شكرًا لاستخدامك Quackback. نجمة على GitHub تساعد فرقًا أخرى في العثور عليه، ولا تحتاج إلا إلى نقرة واحدة.",

@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {# глас} few {# гласа} other {# гласова}}",
   "onboarding.tour.take": "Почни обилазак",
   "admin.help.contact": "Контактирајте нас",
+  "admin.help.unreadReplies": "Нови одговор подршке",
   "admin.help.whatsNew": "Шта је ново",
   "admin.starPrompt.founder": "Оснивач пројекта Quackback",
   "admin.starPrompt.body": "Хвала што користите Quackback. Звездица на сервису GitHub помаже другим тимовима да га пронађу, а потребан је само један клик.",

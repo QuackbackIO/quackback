@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {# дэмжлэг} other {# дэмжлэг}}",
   "onboarding.tour.take": "Танилцуулга үзэх",
   "admin.help.contact": "Бидэнтэй холбогдох",
+  "admin.help.unreadReplies": "Дэмжлэгээс ирсэн шинэ хариу",
   "admin.help.whatsNew": "Шинэ зүйлс",
   "admin.starPrompt.founder": "Quackback-ийн үүсгэн байгуулагч",
   "admin.starPrompt.body": "Quackback ашиглаж байгаад баярлалаа. GitHub дээр од өгвөл бусад багууд үүнийг олоход тус болно. Ганцхан товшилт л хангалттай.",

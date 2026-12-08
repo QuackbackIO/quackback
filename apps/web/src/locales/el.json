@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {# ψήφος} other {# ψήφοι}}",
   "onboarding.tour.take": "Ξενάγηση",
   "admin.help.contact": "Επικοινωνία",
+  "admin.help.unreadReplies": "Νέα απάντηση από την υποστήριξη",
   "admin.help.whatsNew": "Τι νέο υπάρχει",
   "admin.starPrompt.founder": "Ιδρυτής του Quackback",
   "admin.starPrompt.body": "Ευχαριστούμε που χρησιμοποιείτε το Quackback. Ένα αστέρι στο GitHub βοηθά άλλες ομάδες να το βρουν και χρειάζεται μόνο ένα κλικ.",

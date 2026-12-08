@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {# boto} other {# boto}}",
   "onboarding.tour.take": "Simulan ang tour",
   "admin.help.contact": "Makipag-ugnayan sa amin",
+  "admin.help.unreadReplies": "Bagong sagot mula sa support",
   "admin.help.whatsNew": "Ano ang bago",
   "admin.starPrompt.founder": "Founder ng Quackback",
   "admin.starPrompt.body": "Salamat sa paggamit ng Quackback. Nakakatulong ang isang star sa GitHub para mahanap ito ng ibang team, at isang click lang ito.",

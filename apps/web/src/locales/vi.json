@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, other {# lượt bình chọn}}",
   "onboarding.tour.take": "Tham quan",
   "admin.help.contact": "Liên hệ với chúng tôi",
+  "admin.help.unreadReplies": "Phản hồi mới từ bộ phận hỗ trợ",
   "admin.help.whatsNew": "Có gì mới",
   "admin.starPrompt.founder": "Nhà sáng lập Quackback",
   "admin.starPrompt.body": "Cảm ơn bạn đã dùng Quackback. Một ngôi sao trên GitHub giúp các nhóm khác tìm thấy Quackback, và chỉ mất một cú nhấp.",

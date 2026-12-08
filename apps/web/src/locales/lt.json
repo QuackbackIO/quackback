@@ -1734,6 +1734,7 @@
   "onboarding.win.votes": "{count, plural, one {# balsas} few {# balsai} many {# balso} other {# balsų}}",
   "onboarding.tour.take": "Peržiūrėti turą",
   "admin.help.contact": "Susisiekite su mumis",
+  "admin.help.unreadReplies": "Naujas palaikymo atsakymas",
   "admin.help.whatsNew": "Kas naujo",
   "admin.starPrompt.founder": "Quackback įkūrėjas",
   "admin.starPrompt.body": "Ačiū, kad naudojate Quackback. Žvaigždutė GitHub padeda kitoms komandoms jį atrasti, o tam užtenka vieno spustelėjimo.",
