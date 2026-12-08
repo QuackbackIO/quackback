@@ -36,7 +36,7 @@ vi.mock('@/lib/server/storage/s3', () => ({
 
 const { handleStorageGet } = await import('../$')
 
-const KEY = 'attachments/2026/10/3f2b8c1e-1a2b-4c3d-9e8f-0123456789ab-report.pdf'
+const KEY = 'contracts/2026/10/3f2b8c1e-1a2b-4c3d-9e8f-0123456789ab-report.pdf'
 
 const get = (path: string) =>
   handleStorageGet({ request: new Request(`https://app.example.com${path}`) })
@@ -92,7 +92,7 @@ describe('download mode on the proxy path', () => {
 
   it('keeps the attachment on a cached response', async () => {
     // A key no other test reads: the proxy cache lives for the module.
-    const cachedKey = 'attachments/2026/10/9d1e2f3a-1a2b-4c3d-9e8f-0123456789ab-cached.pdf'
+    const cachedKey = 'contracts/2026/10/9d1e2f3a-1a2b-4c3d-9e8f-0123456789ab-cached.pdf'
     mockConfig.s3Proxy = true
     await get(`/api/storage/${cachedKey}?read=ok`)
     const res = await get(`/api/storage/${cachedKey}?read=ok&download=1`)

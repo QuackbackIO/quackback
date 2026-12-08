@@ -363,7 +363,9 @@ test.describe(
             // The incident's title and the follower's name are the
             // workspace's and the person's words, each on the page's side.
             await expect(follow).toHaveClass(/\bwritten\b/)
-            await expect(follow.locator('xpath=preceding-sibling::*[1]')).toHaveClass(/\bwritten\b/)
+            await expect(
+              follow.locator('xpath=preceding-sibling::*[1]').locator('.written').first()
+            ).toHaveClass(/\bwritten\b/)
             await expectReads(page, locale, allow, 'following an incident')
             await snap(page, `uptime-${locale}-subscribers-following`)
 

@@ -276,9 +276,15 @@ test.describe('tickets: status', () => {
       expect(row.status_name).toBe('Resolved')
       expect(row.status_category).toBe('closed')
 
-      const subject = `Your ticket ${ticket.reference} was resolved`
-      await waitForMail({ to: customerEmail, subject })
-      await waitForMail({ to: people.people.agentB.email, subject })
+      await waitForMail({
+        to: customerEmail,
+        subject: `Your ticket ${ticket.reference} was resolved`,
+      })
+      // A watching teammate gets the watcher wording, not the requester's.
+      await waitForMail({
+        to: people.people.agentB.email,
+        subject: `Ticket ${ticket.reference} was resolved`,
+      })
 
       const requester = await signedInAs(browser, customer.userId)
       await openRequesterThread(requester, conversationId)

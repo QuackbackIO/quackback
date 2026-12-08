@@ -5,6 +5,7 @@
  * Moved here to centralize domain types and fix import direction.
  */
 
+import type { ConversationAttachment } from '@/lib/shared/conversation/types'
 import type { Board, PostTag } from '@/lib/shared/db-types'
 import type { PostId, PostStatusId, PostCommentId, PrincipalId } from '@quackback/ids'
 import type { CommentTreeNode, CommentReactionCount } from '@/lib/shared'
@@ -37,6 +38,8 @@ export interface PostDetails {
   title: string
   content: string
   contentJson?: unknown
+  /** The post's files, each read through its stable link. */
+  attachments?: ConversationAttachment[] | null
   statusId: PostStatusId | null
   voteCount: number
   hasVoted: boolean

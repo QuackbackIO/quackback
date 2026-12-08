@@ -268,6 +268,7 @@ test.describe('post events', () => {
               authorEmail: people.people.customer.email,
               authorName: people.people.customer.displayName,
               voteCount: row.vote_count,
+              attachments: [],
             })
             expect(await eventRows('post.created', postId)).toHaveLength(1)
             await new Promise((r) => setTimeout(r, 1_500))
@@ -571,6 +572,7 @@ test.describe('post events', () => {
               title: `Renamed ${marker}`,
               boardId: board.id,
               boardSlug: board.slug,
+              attachments: [],
             })
             // Only the assignment sends post.owner_assigned; the unassignment does not.
             await new Promise((r) => setTimeout(r, 1_500))
@@ -907,6 +909,7 @@ test.describe('comment events', () => {
                 authorName: people.people.customer.displayName,
                 authorEmail: people.people.customer.email,
                 isPrivate: false,
+                attachments: [],
               },
               post: postRef,
             })
@@ -1167,8 +1170,9 @@ test.describe('more feedback events', () => {
             ]) {
               const [d] = await delivered(marker, 'comment.updated', id)
               expect(data(d)).toEqual({
-                comment: { id, content, isPrivate: false },
+                comment: { id, content, isPrivate: false, attachments: [] },
                 post: postRef,
+                changedFields: ['content'],
               })
             }
           },

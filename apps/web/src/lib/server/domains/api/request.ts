@@ -21,13 +21,16 @@ export async function readJsonBody(request: Request): Promise<unknown> {
 }
 
 /**
- * `?cursor=`: the id of the last row on the previous page. Anything that is
- * not a TypeID is a 400; a TypeID that names no row pages from the start.
+ * `?cursor=` (or another id parameter, such as `?before=`): the id of the last
+ * row on the previous page. Anything that is not a TypeID is a 400; a TypeID
+ * that names no row pages from the start.
  */
-export function parseCursor(url: URL): string | undefined {
-  const cursor = url.searchParams.get('cursor')
+export function parseCursor(url: URL, name = 'cursor'): string | undefined {
+  const cursor = url.searchParams.get(name)
   if (!cursor) return undefined
-  if (!isValidTypeId(cursor)) throw new ValidationError('VALIDATION_ERROR', 'Invalid cursor format')
+  if (!isValidTypeId(cursor)) {
+    throw new ValidationError('VALIDATION_ERROR', `Invalid ${name} format`)
+  }
   return cursor
 }
 

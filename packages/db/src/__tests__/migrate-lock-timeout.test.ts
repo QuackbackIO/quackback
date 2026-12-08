@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import postgres from 'postgres'
-import { DEFAULT_MIGRATE_LOCK_TIMEOUT_MS, runMigrations } from '../migrate-runtime'
+import { DEFAULT_MIGRATE_LOCK_TIMEOUT_MS, upgradeDatabase } from '../upgrade'
 import { BUNDLED_MIGRATIONS, readAppliedLedger, truncateAppliedLedger } from '../schema-version'
 
 const ADMIN_URL =
@@ -64,7 +64,7 @@ function boot(limitMs: number): Promise<BootResult> {
 beforeAll(async () => {
   admin = postgres(ADMIN_URL, { max: 1, onnotice: () => {} })
   await admin.unsafe(`CREATE DATABASE ${DB}`)
-  await runMigrations(dsn, { requireSessionMode: false })
+  await upgradeDatabase(dsn, { requireSessionMode: false })
 }, 240_000)
 
 afterAll(async () => {

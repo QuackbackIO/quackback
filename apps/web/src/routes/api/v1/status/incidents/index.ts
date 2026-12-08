@@ -8,6 +8,7 @@ import {
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { serializeIncidentDetails, STATUS_PAGE_READ_PERMISSIONS } from '../-serialize'
 import {
@@ -32,19 +33,22 @@ const createIncidentSchema = z.object({
   impactOverride: z.boolean().optional(),
   affectedComponents: z
     .array(affectedComponentSchema)
-    .min(1, 'At least one affected component is required'),
+    .min(1, 'At least one affected component is required')
+    .refine((list) => new Set(list.map((c) => c.componentId)).size === list.length, {
+      message: 'Each affected component can be listed only once',
+    }),
   body: z.string().min(1, 'Update body is required'),
   // A maintenance window created "scheduled", or "completed" without a
   // backfill, needs both bounds; one already under way may leave its end
   // open. The domain refuses the rest (VALIDATION_ERROR, a 400).
-  scheduledStartAt: z.string().datetime().nullable().optional(),
-  scheduledEndAt: z.string().datetime().nullable().optional(),
+  scheduledStartAt: apiDateTime().nullable().optional(),
+  scheduledEndAt: apiDateTime().nullable().optional(),
   autoStart: z.boolean().optional(),
   autoComplete: z.boolean().optional(),
   backfill: z
     .object({
-      startedAt: z.string().datetime(),
-      resolvedAt: z.string().datetime(),
+      startedAt: apiDateTime(),
+      resolvedAt: apiDateTime(),
     })
     .optional(),
   notifySubscribers: z.boolean().optional(),

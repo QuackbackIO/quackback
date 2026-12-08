@@ -5,6 +5,7 @@
  * Query hooks are in @/lib/client/hooks/use-comments-query.
  */
 
+import { throwIfAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   createCommentFn,
@@ -56,6 +57,8 @@ interface CreateCommentInput {
   isPrivate?: boolean
   /** With a status change: false tells no follower. */
   notifySubscribers?: boolean
+  /** Files to attach, by id. */
+  attachments?: Array<{ fileId: string }>
 }
 
 interface UseCreateCommentOptions {
@@ -113,19 +116,22 @@ export function useCreateComment({ postId, author, onSuccess, onError }: UseCrea
   const queryKey = ['portal', 'post', postId]
 
   return useMutation({
-    mutationFn: (input: CreateCommentInput) =>
-      createCommentFn({
-        data: {
-          postId,
-          content: input.content,
-          contentJson: input.contentJson ?? undefined,
-          parentId: (input.parentId || undefined) as PostCommentId | undefined,
-          statusId: input.statusId || undefined,
-          isPrivate: input.isPrivate,
-          // Read only with a status change (runCreateComment).
-          notifySubscribers: input.notifySubscribers,
-        },
-      }),
+    mutationFn: async (input: CreateCommentInput) =>
+      throwIfAttachmentRefusal(
+        await createCommentFn({
+          data: {
+            postId,
+            content: input.content,
+            contentJson: input.contentJson ?? undefined,
+            parentId: (input.parentId || undefined) as PostCommentId | undefined,
+            statusId: input.statusId || undefined,
+            isPrivate: input.isPrivate,
+            // Read only with a status change (runCreateComment).
+            notifySubscribers: input.notifySubscribers,
+            ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+          },
+        })
+      ),
     onMutate: async (input) => {
       await queryClient.cancelQueries({ queryKey })
       const previousPost = queryClient.getQueryData(queryKey)
@@ -166,7 +172,9 @@ export function useCreateComment({ postId, author, onSuccess, onError }: UseCrea
       onError?.(error)
     },
     onSuccess: (data, input) => {
-      const serverComment = data as { comment: { id: PostCommentId; createdAt: Date } }
+      const serverComment = data as {
+        comment: { id: PostCommentId; createdAt: Date; attachments?: unknown }
+      }
       queryClient.setQueryData(queryKey, (old: unknown) => {
         if (!old || typeof old !== 'object') return old
         const post = old as { comments: OptimisticComment[] }
@@ -197,10 +205,22 @@ export function useEditComment({ commentId, postId, onSuccess, onError }: UseEdi
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (input: { content: string; contentJson?: TiptapContent | null }) =>
-      userEditCommentFn({
-        data: { commentId, content: input.content, contentJson: input.contentJson ?? undefined },
-      }),
+    mutationFn: async (input: {
+      content: string
+      contentJson?: TiptapContent | null
+      /** The comment's whole set of files; left out leaves them alone. */
+      attachments?: Array<{ fileId: string }>
+    }) =>
+      throwIfAttachmentRefusal(
+        await userEditCommentFn({
+          data: {
+            commentId,
+            content: input.content,
+            contentJson: input.contentJson ?? undefined,
+            ...(input.attachments ? { attachments: input.attachments } : {}),
+          },
+        })
+      ),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: portalDetailQueries.postDetail(postId).queryKey })
       queryClient.invalidateQueries({ queryKey: ['inbox', 'detail', postId] })

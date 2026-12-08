@@ -52,6 +52,7 @@ export async function saveIntegration(
 
   let registeredConfig: Record<string, unknown> | undefined
   let integrationId: IntegrationId
+  let reconnected = false
   try {
     integrationId = await db.transaction(async (tx) => {
       // Serialize connect/reconnect for this provider before reading the old config.
@@ -65,6 +66,7 @@ export async function saveIntegration(
         where: eq(integrations.integrationType, integrationType),
         columns: { principalId: true, config: true },
       })
+      reconnected = !!existing
 
       const config = mergeIntegrationConfig(
         existing?.config as Record<string, unknown> | undefined,
@@ -157,6 +159,20 @@ export async function saveIntegration(
     }
     throw error
   }
+
+  // Every connect path ends here (a key or URL saved from the admin app, or the
+  // return leg of an OAuth flow), so the audit row is written here. Config
+  // values can hold tokens and private URLs, so only their keys are kept.
+  const { recordChangeByPrincipal } = await import('@/lib/server/audit/admin-change')
+  await recordChangeByPrincipal(principalId, {
+    event: 'integration.connected',
+    target: { type: 'integration', id: integrationId },
+    metadata: {
+      integrationType,
+      reconnected,
+      configKeys: Object.keys(oauthConfig ?? {}).sort(),
+    },
+  })
 
   // Run integration-specific post-connect hook (e.g. provision feedback source)
   const definition = getIntegration(integrationType)
