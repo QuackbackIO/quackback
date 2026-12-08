@@ -15,8 +15,8 @@ export interface ContentHoldFlags {
 }
 
 /**
- * `attachesImage` is whether the submission carries an image as an attached
- * file: held exactly as an image inside the text is.
+ * `attachesImage` is whether the submission carries an image or a video as an
+ * attached file: held exactly as one inside the text is.
  */
 export function contentHoldReason(
   flags: ContentHoldFlags | undefined,

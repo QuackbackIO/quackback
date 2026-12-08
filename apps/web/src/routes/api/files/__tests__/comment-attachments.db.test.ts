@@ -200,6 +200,12 @@ const PNG = Uint8Array.from(
 )
 const uploadImage = (name: string) => uploadFile(name, PNG)
 
+/** The head of an MP4 file: enough for the stored type to be sniffed as video. */
+const MP4 = Uint8Array.from([
+  0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0, 0, 0, 0, 0x6d, 0x70, 0x34, 0x32,
+  0x69, 0x73, 0x6f, 0x6d,
+])
+
 async function uploadFile(name: string, body: string | Uint8Array, token = adminToken) {
   const res = await handlers(FilesRoute).POST!({
     request: new Request(`${ORIGIN}/api/v1/files?name=${encodeURIComponent(name)}`, {
@@ -412,6 +418,42 @@ describe.skipIf(!fixture.available)('files on comments through the API', () => {
     const image3 = await uploadImage('shot3.png')
     const team = await createCommentVia({ content: 'Four.', attachments: [{ fileId: image3 }] })
     expect(await stateOf(team.data.id)).toBe('published')
+
+    // A video is held as an image is.
+    const clip = await uploadFile('clip.mp4', MP4)
+    const video = await createCommentVia({
+      content: 'Five.',
+      ...by,
+      attachments: [{ fileId: clip }],
+    })
+    expect(video.status).toBe(201)
+    expect(await stateOf(video.data.id)).toBe('pending')
+  })
+
+  it('holds a published customer comment again when its author edits a video onto it', async () => {
+    const customer = await seedUser('user')
+    const created = await createCommentVia({
+      content: 'Plain.',
+      authorPrincipalId: customer.principalId,
+    })
+    const commentId = created.data.id as PostCommentId
+    portal.moderation = { holdImages: true }
+    const { userEditComment } = await import('@/lib/server/domains/comments/comment.permissions')
+    const clip = await uploadFile('clip.mp4', MP4)
+    const editor = { principalId: customer.principalId, role: 'user' as const }
+    await userEditComment(commentId, 'Plain.', editor, {
+      attachments: [{ fileId: clip }],
+      attachmentSender: { principalId: adminPrincipalId, canAttachAnyFile: true },
+    })
+    expect(await stateOf(commentId)).toBe('pending')
+
+    // The video it already carries holds it on a later edit too.
+    await testDb
+      .update(postComments)
+      .set({ moderationState: 'published' })
+      .where(eq(postComments.id, commentId))
+    await userEditComment(commentId, 'Still plain.', editor)
+    expect(await stateOf(commentId)).toBe('pending')
   })
 
   it('holds a published customer comment again when its author edits an image onto it', async () => {
@@ -459,7 +501,9 @@ describe.skipIf(!fixture.available)('files on comments through the API', () => {
     const { createPost } = await import('@/lib/server/domains/posts/post.service')
     const { posts } = await import('@/lib/server/db')
     const make = async (name: string) => {
-      const fileId = name.endsWith('.png') ? await uploadImage(name) : await uploadFile(name, 'x')
+      const fileId = name.endsWith('.png')
+        ? await uploadImage(name)
+        : await uploadFile(name, name.endsWith('.mp4') ? MP4 : 'x')
       const post = await createPost(
         { boardId: board, title: `With ${name}`, content: '', attachments: [{ fileId }] } as never,
         {
@@ -478,6 +522,7 @@ describe.skipIf(!fixture.available)('files on comments through the API', () => {
       return row!.state
     }
     expect(await make('shot.png')).toBe('pending')
+    expect(await make('clip.mp4')).toBe('pending')
     expect(await make('log.txt')).toBe('published')
   })
 

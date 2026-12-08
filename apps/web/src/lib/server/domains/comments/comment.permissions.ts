@@ -52,8 +52,8 @@ import type { CommentPermissionCheckResult } from './comment.types'
 import { logger } from '@/lib/server/logger'
 import {
   attachFilesToComment,
-  carriesImageFile,
-  namesImageFile,
+  carriesHeldMediaFile,
+  namesHeldMediaFile,
   prepareAttachments,
 } from '@/lib/server/domains/files/files.attach'
 import { publishedAttachments } from '@/lib/server/domains/files/files.links'
@@ -287,8 +287,8 @@ async function writeCommentEdit(
     !authorIsTeamMember &&
     !!portalConfig.moderationDefault?.holdImages &&
     (options?.attachments
-      ? await namesImageFile(options.attachments)
-      : carriesImageFile(existingComment.attachments))
+      ? await namesHeldMediaFile(options.attachments)
+      : carriesHeldMediaFile(existingComment.attachments))
   const holdReason = authorIsTeamMember
     ? null
     : contentHoldReason(

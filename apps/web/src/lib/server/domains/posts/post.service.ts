@@ -72,7 +72,7 @@ import { assertBoardOpen } from '@/lib/server/domains/plan-limits/plan-limits.bo
 import { takeOverHeldStatusNotice } from './post.status-hold'
 import {
   attachFilesToPost,
-  namesImageFile,
+  namesHeldMediaFile,
   prepareAttachments,
   type PreparedAttachments,
 } from '@/lib/server/domains/files/files.attach'
@@ -302,10 +302,10 @@ export async function createPost(
       ? await prepareAttachments(input.attachments, sender, null)
       : null
 
-    // An attached image is held as an inline one is. Read here: the decision is
+    // An attached image or video is held as an inline one is. Read here: the decision is
     // made under the board lock below.
     const attachesImage =
-      !!portalConfig.moderationDefault?.holdImages && (await namesImageFile(input.attachments))
+      !!portalConfig.moderationDefault?.holdImages && (await namesHeldMediaFile(input.attachments))
 
     return db
       .transaction(async (tx) => {

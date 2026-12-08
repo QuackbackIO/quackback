@@ -49,7 +49,7 @@ import { isTestCustomer, notTestPrincipal } from '@/lib/server/test-data'
 import { assertBoardOpen } from '@/lib/server/domains/plan-limits/plan-limits.board-guard'
 import {
   attachFilesToComment,
-  namesImageFile,
+  namesHeldMediaFile,
   prepareAttachments,
 } from '@/lib/server/domains/files/files.attach'
 import type { AttachmentSender } from '@/lib/server/domains/files/files.service'
@@ -256,8 +256,9 @@ async function writeComment(
         portalConfig.moderationDefault,
         contentJson,
         storedContent,
-        // An attached image is held as an inline one is.
-        !!portalConfig.moderationDefault?.holdImages && (await namesImageFile(input.attachments))
+        // An attached image or video is held as an inline one is.
+        !!portalConfig.moderationDefault?.holdImages &&
+          (await namesHeldMediaFile(input.attachments))
       )
   const initialModerationState: ModerationState =
     decision.requiresApproval || holdReason ? 'pending' : 'published'
