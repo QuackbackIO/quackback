@@ -13,7 +13,10 @@ import { decl } from './helpers'
 
 const S = 'workspace'
 
-export const apiKeyCreated = decl('apikey.created', 'api_key', { audit: true }, S)
-export const apiKeyDeleted = decl('apikey.deleted', 'api_key', { audit: true }, S)
-export const apiKeyUpdated = decl('apikey.updated', 'api_key', { audit: true }, S)
+// API key changes are audited by the admin server functions, which know the
+// teammate who made them (api_key.* rows). The service-level events carry no
+// actor in the audit row, so auditing them here would list every change twice.
+export const apiKeyCreated = decl('apikey.created', 'api_key', {}, S)
+export const apiKeyDeleted = decl('apikey.deleted', 'api_key', {}, S)
+export const apiKeyUpdated = decl('apikey.updated', 'api_key', {}, S)
 export const settingsUpdated = decl('settings.updated', 'settings', { audit: true }, S)
