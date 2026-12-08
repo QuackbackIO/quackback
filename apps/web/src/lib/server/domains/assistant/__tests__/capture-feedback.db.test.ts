@@ -100,7 +100,11 @@ vi.mock('@/lib/server/storage/s3', async (original) => {
 })
 
 import { assembleAssistantToolset } from '../assistant.tools'
-import { makeAssistantToolContext, ASSISTANT_TOOL_SPECS } from '../assistant.toolspec'
+import {
+  captureFeedbackTool,
+  makeAssistantToolContext,
+  ASSISTANT_TOOL_SPECS,
+} from '../assistant.toolspec'
 import { quinnActor } from '../assistant.actor'
 
 const fixture = await createDbTestFixture()
@@ -212,48 +216,38 @@ async function captureTool(conversationId: ConversationId) {
     tool.execute!(args, { context: ctx, emitCustomEvent: () => {} } as never)
 }
 
-describe('capture_feedback carrying files', () => {
-  it('copies only the files it lists onto the post', async () => {
+describe('capture_feedback never carries files', () => {
+  // A customer steers the agent: a visitor may learn a file id from their own
+  // upload and ask for it to be attached. Files go onto a post only from the
+  // teammate's dialog, never from the agent.
+  it('takes no file input', () => {
+    const shape = (captureFeedbackTool.inputSchema as unknown as { shape: Record<string, unknown> })
+      .shape
+    expect(Object.keys(shape).sort()).toEqual(['boardId', 'content', 'title'])
+  })
+
+  it('copies nothing when its arguments name files, under any key', async () => {
     const conversationId = await openConversation()
-    const listed = await messageFile(conversationId, 'crash.log')
-    await messageFile(conversationId, 'other.log')
+    const visitorFile = await messageFile(conversationId, 'screenshot.png')
+    const note = await messageFile(conversationId, 'internal.txt', true)
     const capture = await captureTool(conversationId)
 
-    const out = await capture({ boardId: board, title: 'Crash on export', fileIds: [listed] })
+    const out = await capture({
+      boardId: board,
+      title: 'Crash on export',
+      fileIds: [visitorFile, note],
+      attachments: [{ fileId: visitorFile }],
+      files: [visitorFile],
+    })
 
     expect(out).toMatchObject({ created: true })
     const post = await testDb.query.posts.findFirst({
       where: eq(posts.id, (out as { postId: string }).postId as never),
     })
-    expect(post!.attachments?.map((a) => a.name)).toEqual(['crash.log'])
-    expect(post!.attachments![0]!.fileId).not.toBe(listed)
-    // The message keeps its own file.
-    const [original] = await testDb.select().from(files).where(eq(files.id, listed))
-    expect(original!.messageId).not.toBeNull()
-    expect(original!.postId).toBeNull()
-  })
-
-  it('carries no file unless listed', async () => {
-    const conversationId = await openConversation()
-    await messageFile(conversationId, 'crash.log')
-    const capture = await captureTool(conversationId)
-    const out = await capture({ boardId: board, title: 'Crash on export' })
-    const post = await testDb.query.posts.findFirst({
-      where: eq(posts.id, (out as { postId: string }).postId as never),
-    })
     expect(post!.attachments).toBeNull()
-  })
-
-  it('answers a file from an internal note with a note, and creates nothing', async () => {
-    const conversationId = await openConversation()
-    const note = await messageFile(conversationId, 'internal.txt', true)
-    const capture = await captureTool(conversationId)
-
-    const out = await capture({ boardId: board, title: 'Leak', fileIds: [note] })
-
-    expect(out).toMatchObject({ created: false, note: 'Invalid attachment' })
-    expect(await testDb.select().from(posts).where(eq(posts.boardId, board))).toEqual([])
     expect([...bucket.keys()].filter((k) => k.startsWith('attachments/'))).toEqual([])
+    const owned = await testDb.select().from(files).where(eq(files.postId, post!.id))
+    expect(owned).toEqual([])
   })
 })
 
