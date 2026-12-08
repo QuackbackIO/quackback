@@ -91,6 +91,18 @@ export function conversationReplySubject(subject: string | null | undefined): st
   return singleLineSubject(`Re: ${stripped}`)
 }
 
+/**
+ * The conversation's subject as the heading of a message that opens the thread:
+ * one line, with no `Re:` since there is nothing yet to reply to.
+ */
+function openingSubject(subject: string | null | undefined): string | null {
+  if (subject == null) return null
+  const stripped = singleLineSubject(subject)
+    .replace(/^\s*(re:\s*)+/i, '')
+    .trim()
+  return stripped || null
+}
+
 /** Human correspondence template: email-channel agent replies and agent-started mail. */
 export function isHumanReplyTemplate(
   channel: string | undefined,
@@ -153,7 +165,10 @@ export function conversationMessageCopy(opts: {
   const { direction, senderName, workspaceName } = opts
   const { t } = opts.i18n ?? ENGLISH_EMAIL
   const useHumanTemplate = isHumanReplyTemplate(opts.channel, direction, opts.correspondence)
-  const forwarded = conversationReplySubject(opts.conversationSubject)
+  const forwarded =
+    direction === 'agent_started'
+      ? openingSubject(opts.conversationSubject)
+      : conversationReplySubject(opts.conversationSubject)
   const words = { name: senderName, workspace: workspaceName }
 
   if (direction === 'visitor_message') {

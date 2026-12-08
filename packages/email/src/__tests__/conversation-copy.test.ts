@@ -47,6 +47,26 @@ describe('conversationMessageCopy', () => {
     expect(copy.useHumanTemplate).toBe(true)
   })
 
+  it('titles the first message of an agent-started conversation without Re:', () => {
+    const copy = conversationMessageCopy({
+      direction: 'agent_started',
+      senderName: 'Alex',
+      workspaceName: 'Acme',
+      conversationSubject: 'Hi, a quick question about your setup',
+      channel: 'email',
+    })
+    expect(copy.subject).toBe('Hi, a quick question about your setup')
+    expect(copy.heading).toBe('Hi, a quick question about your setup')
+    const stored = conversationMessageCopy({
+      direction: 'agent_started',
+      senderName: 'Alex',
+      workspaceName: 'Acme',
+      conversationSubject: 'Re: Hello',
+      channel: 'email',
+    })
+    expect(stored.subject).toBe('Hello')
+  })
+
   it('speaks as the team when the sender is the support team, not a person', () => {
     const reply = conversationMessageCopy({
       direction: 'agent_reply',
