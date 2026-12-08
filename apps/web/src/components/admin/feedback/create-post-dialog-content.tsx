@@ -38,6 +38,13 @@ import type { EditorDocument } from '@/components/ui/rich-text-editor'
 import type { Board, PostTag, PostStatusEntity } from '@/lib/shared/db-types'
 import type { CurrentUser } from '@/lib/shared/types/inbox'
 import { Form } from '@/components/ui/form'
+import {
+  AttachFilesButton,
+  AttachFilesField,
+  LazyAgentOwnerAttachmentsField,
+  useAttachFiles,
+} from '@/components/shared/files/attach-files-control'
+import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 
 interface CreatePostDialogContentProps {
   boards: Board[]
@@ -109,7 +116,10 @@ export function CreatePostDialogContent({
     [form]
   )
 
+  const attach = useAttachFiles()
+
   const handleSubmit = form.handleSubmit((data) => {
+    if (attach.uploading) return
     createPostMutation.mutate(
       {
         title: data.title,
@@ -120,12 +130,14 @@ export function CreatePostDialogContent({
         // No details written means no document: the post carries its title alone.
         ...(contentJson ? { contentJson } : {}),
         authorPrincipalId,
+        ...(attach.attachments?.length ? { attachments: attach.attachments } : {}),
       } as CreatePostInput & { authorPrincipalId?: string },
       {
         onSuccess: () => {
           setOpen(false)
           onPostCreated?.()
         },
+        onError: (err) => attach.setRefusal(attachmentRefusalCodeOf(err)),
       }
     )
   })
@@ -162,7 +174,7 @@ export function CreatePostDialogContent({
             {/* Left column: Title + Content */}
             <div className="flex-1 min-w-0 flex flex-col">
               <div className="px-4 sm:px-6 py-4 space-y-2 flex-1">
-                {createPostMutation.isError && (
+                {createPostMutation.isError && !attach.refusal && (
                   <FormError
                     message={errorText(
                       createPostMutation.error,
@@ -231,6 +243,8 @@ export function CreatePostDialogContent({
                     </FormItem>
                   )}
                 />
+                <AttachFilesField control={attach} Field={LazyAgentOwnerAttachmentsField} />
+                <AttachFilesButton control={attach} disabled={createPostMutation.isPending} />
               </div>
 
               {/* Similar posts card */}
@@ -572,6 +586,7 @@ export function CreatePostDialogContent({
                   })
             }
             isPending={createPostMutation.isPending}
+            submitDisabled={attach.uploading}
             hintAction={intl.formatMessage({
               id: 'admin.feedback.createPost.hintToCreate',
               defaultMessage: 'to create',
