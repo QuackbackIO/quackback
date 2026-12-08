@@ -20,7 +20,7 @@ import {
   type TiptapContent,
   type TranslationCheckResult,
 } from '@/lib/server/db'
-import type { ChangelogId } from '@quackback/ids'
+import type { ChangelogId, PrincipalId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { rehostExternalImages } from '@/lib/server/content/rehost-images'
@@ -256,7 +256,9 @@ function validTitle(title: string): string {
  */
 export async function upsertChangelogTranslation(
   id: ChangelogId,
-  input: UpsertChangelogTranslationInput
+  input: UpsertChangelogTranslationInput,
+  /** Who is writing, for the uploads the body may show (as `createChangelog`'s author). */
+  writerPrincipalId?: PrincipalId
 ): Promise<ChangelogTranslation> {
   const source = await requireOfferedLanguage(id, input.locale)
   const title = validTitle(input.title)
@@ -269,40 +271,44 @@ export async function upsertChangelogTranslation(
     columns: { contentJson: true },
   })
   // Only the team writes translations: any staged upload may be shown.
-  const parsed = await promoteInlineFiles(input.contentJson ?? markdownToTiptapJson(markdown), {
+  const promoted = await promoteInlineFiles(input.contentJson ?? markdownToTiptapJson(markdown), {
     contentType: 'changelog',
-    sender: { principalId: null, canAttachAnyFile: true },
+    sender: { principalId: writerPrincipalId ?? null, canAttachAnyFile: true },
     previous: existing?.contentJson,
   })
-  const contentJson = await rehostExternalImages(parsed, {
-    contentType: 'changelog',
-    principalId: source.principalId ?? undefined,
-  })
-  const content = projectContentJsonToMarkdown(contentJson, markdown)
-  const [row] = await db
-    .insert(changelogEntryTranslations)
-    .values({
-      changelogEntryId: id,
-      locale: input.locale,
-      title,
-      content,
-      contentJson,
-      sourceRevision: source.revision,
-      sourceText: source.text,
-      ...(input.status ? { status: input.status } : {}),
+  // The rest of the write runs inside: its failure deletes the copies made.
+  const row = await promoted.run(async (parsed) => {
+    const contentJson = await rehostExternalImages(parsed, {
+      contentType: 'changelog',
+      principalId: source.principalId ?? undefined,
     })
-    .onConflictDoUpdate({
-      target: [changelogEntryTranslations.changelogEntryId, changelogEntryTranslations.locale],
-      set: {
+    const content = projectContentJsonToMarkdown(contentJson, markdown)
+    const [written] = await db
+      .insert(changelogEntryTranslations)
+      .values({
+        changelogEntryId: id,
+        locale: input.locale,
         title,
         content,
         contentJson,
-        checkResult: null,
+        sourceRevision: source.revision,
+        sourceText: source.text,
         ...(input.status ? { status: input.status } : {}),
-        updatedAt: new Date(),
-      },
-    })
-    .returning()
+      })
+      .onConflictDoUpdate({
+        target: [changelogEntryTranslations.changelogEntryId, changelogEntryTranslations.locale],
+        set: {
+          title,
+          content,
+          contentJson,
+          checkResult: null,
+          ...(input.status ? { status: input.status } : {}),
+          updatedAt: new Date(),
+        },
+      })
+      .returning()
+    return written
+  })
   log.info({ changelog_id: id, locale: input.locale, status: row.status }, 'version saved')
   return row
 }

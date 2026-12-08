@@ -205,17 +205,37 @@ export async function userEditComment(
   commentId: PostCommentId,
   content: string,
   actor: CommentActor,
-  options?: {
-    contentJson?: TiptapContent | null
-    /**
-     * The comment's whole set of files: files it already carries stay, new
-     * ones are taken, the rest are dropped. `[]` clears; omitted leaves them
-     * alone.
-     */
-    attachments?: ReadonlyArray<{ fileId: string }>
-    /** Who is attaching them. Defaults to the actor's own uploads. */
-    attachmentSender?: AttachmentSender
+  options?: UserEditCommentOptions
+): Promise<PostComment> {
+  // A refusal anywhere before the edit is written deletes the copies made of
+  // uploads its body shows; after it is written, discard does nothing.
+  const inline: { copies: { discard(): Promise<void> } | null } = { copies: null }
+  try {
+    return await writeCommentEdit(commentId, content, actor, options, inline)
+  } catch (err) {
+    await inline.copies?.discard()
+    throw err
   }
+}
+
+interface UserEditCommentOptions {
+  contentJson?: TiptapContent | null
+  /**
+   * The comment's whole set of files: files it already carries stay, new
+   * ones are taken, the rest are dropped. `[]` clears; omitted leaves them
+   * alone.
+   */
+  attachments?: ReadonlyArray<{ fileId: string }>
+  /** Who is attaching them. Defaults to the actor's own uploads. */
+  attachmentSender?: AttachmentSender
+}
+
+async function writeCommentEdit(
+  commentId: PostCommentId,
+  content: string,
+  actor: CommentActor,
+  options: UserEditCommentOptions | undefined,
+  inline: { copies: { discard(): Promise<void> } | null }
 ): Promise<PostComment> {
   log.debug({ comment_id: commentId }, 'user edit comment')
   // Check permission first
@@ -258,6 +278,7 @@ export async function userEditComment(
     sender,
     previous: existingComment.contentJson,
   })
+  inline.copies = prepared.inlineCopies
 
   const portalConfig = await getPortalConfig()
   // The files the comment will carry: the set sent, or the ones it has. An
@@ -341,6 +362,7 @@ export async function userEditComment(
       await preparedAttachments?.discard()
       throw err
     })
+  await prepared.inlineCopies.committed()
 
   if (wasPublished && nextModerationState === 'pending') {
     await recordAuditEvent({

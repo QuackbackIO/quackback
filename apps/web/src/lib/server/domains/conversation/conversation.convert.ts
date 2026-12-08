@@ -76,7 +76,10 @@ export async function createPostFromConversation(
           name: ctx.agent.displayName ?? undefined,
           email: ctx.agent.email ?? undefined,
         },
-        ctx.agentActor
+        ctx.agentActor,
+        // The customer's words may paste a link to a file they sent in the
+        // chat; it is dropped rather than refusing the conversion.
+        { unusableFiles: 'strip' }
       )
     }
     postId = input.asUpvoteOfPostId
@@ -96,7 +99,10 @@ export async function createPostFromConversation(
         widgetMetadata: { source: 'live_chat', conversationId: input.conversationId },
         trackedByPrincipalId: ctx.agentPrincipalId,
       },
-      { principalId: visitorPrincipalId, actor: ctx.agentActor }
+      { principalId: visitorPrincipalId, actor: ctx.agentActor },
+      // The customer's words may paste a link to a file they sent in the
+      // chat; it is dropped rather than refusing the conversion.
+      { unusableFiles: 'strip' }
     )
     postId = result.id
     boardSlug = result.boardSlug

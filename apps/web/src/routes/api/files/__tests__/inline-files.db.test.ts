@@ -74,6 +74,8 @@ vi.mock('@/lib/server/config', async (importOriginal) => {
 })
 /** Overrides of the workspace's moderation defaults, per test. */
 const moderation = vi.hoisted(() => ({}) as { holdImages?: boolean })
+/** Makes the main-language read fail, to fail a changelog write after its body is checked. */
+const languageRead = vi.hoisted(() => ({ fails: false }))
 vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => {
   const actual =
     await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()
@@ -84,7 +86,10 @@ vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal)
       ...DEFAULT_PORTAL_CONFIG,
       moderationDefault: { ...DEFAULT_PORTAL_CONFIG.moderationDefault, ...moderation },
     }),
-    getMainLanguage: async () => 'en',
+    getMainLanguage: async () => {
+      if (languageRead.fails) throw new Error('settings unavailable')
+      return 'en'
+    },
     getLanguageConfig: async () => ({
       mainLanguage: 'en',
       translatePosts: false,
@@ -308,6 +313,7 @@ function imageDoc(src: string, type = 'image'): TiptapContent {
 beforeEach(async () => {
   await fixture.begin()
   delete moderation.holdImages
+  languageRead.fails = false
   settings.config.userContentUrl = undefined
   bucket.clear()
   copies.length = 0
@@ -414,8 +420,9 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
     const created = await createPostVia({ content: `![log](${diag.url})` })
     expect(created.status).toBe(400)
     expect(created.error?.message).toContain(`Image ${diag.fileId} can't be shown inline`)
-    expect(created.error?.message).toContain('/api/upload/image')
-    expect(created.error?.message).toContain('attachments')
+    // An API key can't use the editor's upload route: the fix is to attach it.
+    expect(created.error?.message).toContain('attachments: [{ fileId }]')
+    expect(created.error?.message).not.toContain('/api/upload/image')
     expect(copies).toEqual([])
   })
 
@@ -442,7 +449,8 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
       content: '![shot](/api/storage/files/2026/12/00000000-0000-0000-0000-000000000000-x.png)',
     })
     expect(unknown.status).toBe(400)
-    expect(unknown.error?.message).toContain('/api/upload/image')
+    expect(unknown.error?.message).toContain('Upload it again')
+    expect(unknown.error?.message).not.toContain('/api/upload/image')
   })
 
   it('leaves another host’s storage URLs to the usual external image handling', async () => {
@@ -669,8 +677,8 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
             )
             let last: unknown
             return {
-              write: async (doc) => {
-                last = (await updateChangelog(entry.id, { contentJson: doc })).contentJson
+              write: async (doc, writer) => {
+                last = (await updateChangelog(entry.id, { contentJson: doc }, writer)).contentJson
               },
               stored: async () => last,
             }
@@ -687,14 +695,13 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
             )
             let last: unknown
             return {
-              write: async (doc) => {
+              write: async (doc, writer) => {
                 last = (
-                  await upsertChangelogTranslation(entry.id, {
-                    locale: 'fr',
-                    title: 'Version',
-                    content: 'x',
-                    contentJson: doc,
-                  } as never)
+                  await upsertChangelogTranslation(
+                    entry.id,
+                    { locale: 'fr', title: 'Version', content: 'x', contentJson: doc } as never,
+                    writer.principalId
+                  )
                 ).contentJson
               },
               stored: async () => last,
@@ -712,8 +719,15 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
             )
             let last: unknown
             return {
-              write: async (doc) => {
-                last = (await updateArticle(article.id, { contentJson: doc })).contentJson
+              write: async (doc, writer) => {
+                last = (
+                  await updateArticle(
+                    article.id,
+                    { contentJson: doc },
+                    undefined,
+                    writer.principalId
+                  )
+                ).contentJson
               },
               stored: async () => last,
             }
@@ -730,14 +744,17 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
             )
             let last: { contentJson: unknown; content: string } | null = null
             return {
-              write: async (doc) => {
-                last = await upsertArticleTranslation({
-                  articleId: article.id,
-                  locale: 'fr',
-                  title: 'Version',
-                  content: 'x',
-                  contentJson: doc,
-                })
+              write: async (doc, writer) => {
+                last = await upsertArticleTranslation(
+                  {
+                    articleId: article.id,
+                    locale: 'fr',
+                    title: 'Version',
+                    content: 'x',
+                    contentJson: doc,
+                  },
+                  { writerPrincipalId: writer.principalId }
+                )
                 expect(last.content).not.toContain('/api/storage/files/')
               },
               stored: async () => last?.contentJson,
@@ -793,7 +810,7 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
         contentType: 'post',
         sender: { principalId: await uploaderOf(shot.fileId), canAttachAnyFile: false },
       })
-      expect(urlsIn(own)[0]).toMatch(/^\/api\/storage\/post-images\//)
+      expect(urlsIn(own.content)[0]).toMatch(/^\/api\/storage\/post-images\//)
     })
 
     it('a teammate may use any staged file, but a file owned elsewhere only by its uploader', async () => {
@@ -803,7 +820,7 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
         contentType: 'post',
         sender: { principalId: mate.principalId, canAttachAnyFile: true },
       })
-      expect(urlsIn(staged)[0]).toMatch(/^\/api\/storage\/post-images\//)
+      expect(urlsIn(staged.content)[0]).toMatch(/^\/api\/storage\/post-images\//)
 
       await testDb
         .update(files)
@@ -819,7 +836,7 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
         contentType: 'post',
         sender: { principalId: await uploaderOf(shot.fileId), canAttachAnyFile: false },
       })
-      expect(urlsIn(byUploader)[0]).toMatch(/^\/api\/storage\/post-images\//)
+      expect(urlsIn(byUploader.content)[0]).toMatch(/^\/api\/storage\/post-images\//)
     })
 
     it('a video node takes a playable video into a public prefix; an image node does not', async () => {
@@ -834,7 +851,7 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
           contentType,
           sender: { principalId: adminPrincipalId, canAttachAnyFile: true },
         })
-        const key = urlsIn(out)[0]!.slice('/api/storage/'.length)
+        const key = urlsIn(out.content)[0]!.slice('/api/storage/'.length)
         const { isPublicStorageKey } = await import('@/lib/server/storage/s3')
         expect(isPublicStorageKey(key)).toBe(true)
       }
@@ -848,12 +865,306 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
 
     it('leaves content that names no uploaded file as it was', async () => {
       const doc = imageDoc('https://cdn.example.org/a.png')
-      expect(
-        await promoteInlineFiles(doc, {
-          contentType: 'post',
-          sender: { principalId: adminPrincipalId, canAttachAnyFile: true },
+      const out = await promoteInlineFiles(doc, {
+        contentType: 'post',
+        sender: { principalId: adminPrincipalId, canAttachAnyFile: true },
+      })
+      expect(out.content).toBe(doc)
+    })
+  })
+  describe('copies made for a write that fails, or made before', () => {
+    /** Public copies in a content prefix. */
+    const keysUnder = (prefix: string) =>
+      [...bucket.keys()].filter((k) => k.startsWith(`${prefix}/`))
+    const missingFile = () => createId('file') as FileId
+
+    it('a post refused after its image was copied deletes the copy and notes nothing', async () => {
+      const shot = await upload('shot.png', PNG)
+      const created = await createPostVia({
+        content: `![shot](${shot.url})`,
+        attachments: [{ fileId: missingFile() }],
+      })
+      expect(created.status).toBe(400)
+      expect(copies).toHaveLength(1)
+      expect(keysUnder('post-images')).toEqual([])
+      expect((await fileRow(shot.fileId))!.meta.promoted).toBeUndefined()
+
+      const post = await createPostVia({ content: 'first' })
+      const patched = await patchPost(post.data.id, {
+        content: `![shot](${shot.url})`,
+        attachments: [{ fileId: missingFile() }],
+      })
+      expect(patched.status).toBe(400)
+      expect(keysUnder('post-images')).toEqual([])
+    })
+
+    it('a comment refused after its image was copied deletes the copy, on create and on edit', async () => {
+      const post = await createPostVia({ content: 'thread' })
+      const shot = await upload('shot.png', PNG)
+      const refused = await createCommentVia(post.data.id, {
+        content: `![shot](${shot.url})`,
+        attachments: [{ fileId: missingFile() }],
+      })
+      expect(refused.status).toBe(400)
+      expect(copies).toHaveLength(1)
+      expect(keysUnder('comment-images')).toEqual([])
+
+      const made = await createCommentVia(post.data.id, { content: 'first' })
+      const edit = await patchComment(made.data.id, {
+        content: `![shot](${shot.url})`,
+        attachments: [{ fileId: missingFile() }],
+      })
+      expect(edit.status).toBe(400)
+      expect(keysUnder('comment-images')).toEqual([])
+    })
+
+    it('a changelog entry or article refused after its image was copied deletes the copy', async () => {
+      const shot = await upload('shot.png', PNG)
+      await expect(
+        createArticle(
+          {
+            title: 'How to',
+            content: `![shot](${shot.url})`,
+            categoryId: createId('kb_category'),
+          } as never,
+          adminPrincipalId
+        )
+      ).rejects.toThrow(/Category not found/)
+      expect(copies).toHaveLength(1)
+      expect(keysUnder('help-center')).toEqual([])
+
+      const { updateArticle } =
+        await import('@/lib/server/domains/help-center/help-center.article.service')
+      const article = await createArticle(
+        { title: 'How to', content: 'first' } as never,
+        adminPrincipalId
+      )
+      await expect(
+        updateArticle(article.id, {
+          content: `![shot](${shot.url})`,
+          categoryId: createId('kb_category'),
+        } as never)
+      ).rejects.toThrow(/Category not found/)
+      expect(keysUnder('help-center')).toEqual([])
+
+      languageRead.fails = true
+      await expect(
+        createChangelog(
+          {
+            title: 'Release',
+            content: `![shot](${shot.url})`,
+            publishState: { type: 'draft' },
+          } as never,
+          { principalId: adminPrincipalId, name: 'Admin' }
+        )
+      ).rejects.toThrow('settings unavailable')
+      expect(copies).toHaveLength(3)
+      expect(keysUnder('changelog-images')).toEqual([])
+    })
+
+    it('settles once: a discard after commit keeps the copy, and run picks the outcome', async () => {
+      const shot = await upload('shot.png', PNG)
+      const sender = { principalId: adminPrincipalId, canAttachAnyFile: true }
+      const kept = await promoteInlineFiles(imageDoc(shot.url), { contentType: 'post', sender })
+      await kept.committed()
+      await kept.discard()
+      expect(keysUnder('post-images')).toHaveLength(1)
+
+      const again = await upload('again.png', PNG)
+      const failed = await promoteInlineFiles(imageDoc(again.url), { contentType: 'post', sender })
+      expect(keysUnder('post-images')).toHaveLength(2)
+      await expect(
+        failed.run(async () => {
+          throw new Error('write failed')
         })
-      ).toBe(doc)
+      ).rejects.toThrow('write failed')
+      expect(keysUnder('post-images')).toHaveLength(1)
+    })
+
+    it('shows an upload a second time from the copy made the first time', async () => {
+      const shot = await upload('shot.png', PNG)
+      const first = await createPostVia({ content: `![shot](${shot.url})` })
+      const second = await createPostVia({ content: `![again](${shot.url})` })
+      expect(first.status).toBe(201)
+      expect(second.status).toBe(201)
+      const [a] = urlsIn((await storedPost(first.data.id)).contentJson)
+      const [b] = urlsIn((await storedPost(second.data.id)).contentJson)
+      expect(b).toBe(a)
+      expect(copies).toHaveLength(1)
+      expect((await fileRow(shot.fileId))!.meta.promoted).toEqual({
+        'post-images': a!.slice('/api/storage/'.length),
+      })
+      // Another prefix is another copy, noted beside the first.
+      const comment = await createCommentVia(first.data.id, { content: `![shot](${shot.url})` })
+      expect(comment.status).toBe(201)
+      expect(copies).toHaveLength(2)
+      expect(Object.keys((await fileRow(shot.fileId))!.meta.promoted!).sort()).toEqual([
+        'comment-images',
+        'post-images',
+      ])
+
+      // A copy no longer stored is made again.
+      bucket.delete(a!.slice('/api/storage/'.length))
+      const third = await createPostVia({ content: `![shot](${shot.url})` })
+      expect(third.status).toBe(201)
+      expect(copies).toHaveLength(3)
+      expect(urlsIn((await storedPost(third.data.id)).contentJson)[0]).not.toBe(a)
+    })
+  })
+
+  describe('held media and chat images', () => {
+    const mp4 = Uint8Array.from([
+      0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0, 0, 0, 0, 0x6d, 0x70, 0x34,
+      0x32, 0x69, 0x73, 0x6f, 0x6d,
+    ])
+
+    it("holds a customer's post whose promoted video the workspace holds images for", async () => {
+      moderation.holdImages = true
+      const clip = await upload('clip.mp4', mp4)
+      const customer = await seedUser('user')
+      await testDb
+        .update(files)
+        .set({ uploadedById: customer.principalId })
+        .where(eq(files.id, clip.fileId))
+      const { createPost } = await import('@/lib/server/domains/posts/post.service')
+      const { ANONYMOUS_ACTOR } = await import('@/lib/server/policy')
+      const made = await createPost(
+        { boardId: board, title: 'Clip', content: '', contentJson: imageDoc(clip.url, 'video') },
+        {
+          principalId: customer.principalId,
+          actor: {
+            ...ANONYMOUS_ACTOR,
+            principalId: customer.principalId,
+            role: 'user',
+            principalType: 'user',
+          },
+        },
+        { skipDispatch: true }
+      )
+      const row = await storedPost(made.id)
+      expect(urlsIn(row.contentJson)[0]).toMatch(/^\/api\/storage\/post-media\//)
+      expect(row.moderationState).toBe('pending')
+    })
+
+    it('a promoted chat image becomes an ordinary image', async () => {
+      const shot = await upload('shot.png', PNG)
+      const out = await promoteInlineFiles(imageDoc(shot.url, 'chatImage'), {
+        contentType: 'comment',
+        sender: { principalId: adminPrincipalId, canAttachAnyFile: true },
+      })
+      const [node] = (out.content as unknown as { content: Array<{ type: string }> }).content
+      expect(node!.type).toBe('image')
+    })
+  })
+
+  describe('team writes that name a file', () => {
+    it('create and update of a changelog entry or article answer alike for the same writer', async () => {
+      const shot = await upload('shot.png', PNG)
+      const writer = await uploaderOf(shot.fileId)
+      const owner = await createPostVia({ content: 'one', attachments: [{ fileId: shot.fileId }] })
+      expect(owner.status).toBe(201)
+      const owned = (await fileRow(shot.fileId))!.storageKey
+      const doc = imageDoc(`/api/storage/${owned}`)
+      const attachedElsewhere = new RegExp(
+        `Image ${shot.fileId} can't be shown inline: it is attached elsewhere`
+      )
+
+      await expect(
+        createChangelog(
+          {
+            title: 'Release',
+            content: 'x',
+            contentJson: doc,
+            publishState: { type: 'draft' },
+          } as never,
+          { principalId: writer, name: 'Admin' }
+        )
+      ).rejects.toThrow(attachedElsewhere)
+      const { updateChangelog } = await import('@/lib/server/domains/changelog/changelog.service')
+      const entry = await createChangelog(
+        { title: 'Release', content: 'first', publishState: { type: 'draft' } } as never,
+        { principalId: adminPrincipalId, name: 'Admin' }
+      )
+      await expect(
+        updateChangelog(entry.id, { contentJson: doc }, { principalId: writer })
+      ).rejects.toThrow(attachedElsewhere)
+
+      await expect(
+        createArticle(
+          { title: 'How to', content: 'x', contentJson: doc } as never,
+          writer,
+          adminPrincipalId
+        )
+      ).rejects.toThrow(attachedElsewhere)
+      const { updateArticle } =
+        await import('@/lib/server/domains/help-center/help-center.article.service')
+      const article = await createArticle(
+        { title: 'How to', content: 'first' } as never,
+        adminPrincipalId
+      )
+      await expect(
+        updateArticle(article.id, { contentJson: doc }, undefined, writer)
+      ).rejects.toThrow(attachedElsewhere)
+    })
+
+    it('a refusal there names no upload route the writer may not have', async () => {
+      const diag = await upload('diagnostics.txt', 'cpu: fine\n')
+      const refusal = createChangelog(
+        {
+          title: 'Release',
+          content: `![log](${diag.url})`,
+          publishState: { type: 'draft' },
+        } as never,
+        { principalId: adminPrincipalId, name: 'Admin' }
+      ).catch((err: Error) => err.message)
+      const message = await refusal
+      expect(message).toMatch(/Only images up to 5 MB and playable videos/)
+      expect(message).not.toContain('/api/upload/image')
+    })
+  })
+
+  describe('text carried over from elsewhere', () => {
+    it('drops file URLs it cannot keep instead of refusing, and keeps the rest', async () => {
+      const diag = await upload('diagnostics.txt', 'cpu: fine\n')
+      const shot = await upload('shot.png', PNG)
+      const absolute = new URL(diag.url, ORIGIN).toString()
+      const { createPost } = await import('@/lib/server/domains/posts/post.service')
+      const { createComment } = await import('@/lib/server/domains/comments/comment.service')
+      const { ANONYMOUS_ACTOR } = await import('@/lib/server/policy')
+      const author = await uploaderOf(shot.fileId)
+      const actor = {
+        ...ANONYMOUS_ACTOR,
+        principalId: author,
+        role: 'admin',
+        principalType: 'user',
+      } as never
+      const body = [
+        `Logs at ${absolute}`,
+        `See [the log](${diag.url}).`,
+        `![log](${diag.url})`,
+        `![shot](${shot.url})`,
+      ].join('\n\n')
+      const made = await createPost(
+        { boardId: board, title: 'From chat', content: body },
+        { principalId: author, actor },
+        { skipDispatch: true, unusableFiles: 'strip' }
+      )
+      const row = await storedPost(made.id)
+      expect(row.content).toContain('Logs at')
+      expect(row.content).toContain('the log')
+      expect(row.content).not.toContain('/api/storage/files/')
+      expect(urlsIn(row.contentJson)).toEqual([
+        expect.stringMatching(/^\/api\/storage\/post-images\//),
+      ])
+
+      const comment = await createComment(
+        { postId: made.id, content: body, isPrivate: true },
+        { principalId: author, role: 'admin' },
+        actor,
+        { skipDispatch: true, unusableFiles: 'strip' }
+      )
+      expect(comment.comment.content).toContain('Logs at')
+      expect(comment.comment.content).not.toContain('/api/storage/files/')
     })
   })
 })

@@ -195,7 +195,7 @@ export async function userEditPost(
   const authorIsTeam = isTeamMember(actor.role)
   // Uploaded files the body shows are copied into content storage; any it
   // can't keep refuse the edit. Those the post already named pass through.
-  const nextJson = await promoteInlineFiles(
+  const promoted = await promoteInlineFiles(
     input.contentJson ?? markdownToTiptapJson(input.content.trim()),
     {
       contentType: 'post',
@@ -203,6 +203,7 @@ export async function userEditPost(
       previous: existingPost.contentJson,
     }
   )
+  const nextJson = promoted.content
   const holdReason = authorIsTeam
     ? null
     : contentHoldReason(
@@ -218,39 +219,42 @@ export async function userEditPost(
     principalId: existingPost.principalId,
   })
 
-  const { before, updatedPost, rehold } = await db.transaction(async (tx) => {
-    const locked = await lockAndCheck(tx, postId, 'edit', actor, config)
-    const rehold = Boolean(holdReason && locked.moderationState === 'published')
+  // A refused edit (the recheck under the lock) deletes the copies promoted above.
+  const { before, updatedPost, rehold } = await promoted.run(() =>
+    db.transaction(async (tx) => {
+      const locked = await lockAndCheck(tx, postId, 'edit', actor, config)
+      const rehold = Boolean(holdReason && locked.moderationState === 'published')
 
-    // Record edit history if enabled
-    if (config.features.showPublicEditHistory) {
-      await tx.insert(postEditHistory).values({
-        postId: postId,
-        editorPrincipalId: actor.principalId,
-        previousTitle: locked.title,
-        previousContent: locked.content,
-        previousContentJson: locked.contentJson,
-      })
-    }
+      // Record edit history if enabled
+      if (config.features.showPublicEditHistory) {
+        await tx.insert(postEditHistory).values({
+          postId: postId,
+          editorPrincipalId: actor.principalId,
+          previousTitle: locked.title,
+          previousContent: locked.content,
+          previousContentJson: locked.contentJson,
+        })
+      }
 
-    const [updated] = await tx
-      .update(posts)
-      .set({
-        title: input.title.trim(),
-        content: projectContentJsonToMarkdown(contentJson, input.content.trim()),
-        contentJson,
-        // New words may be in another language; post translation names it again.
-        contentLanguage: null,
-        updatedAt: new Date(),
-        ...(rehold ? { moderationState: 'pending' as const } : {}),
-      })
-      .where(eq(posts.id, postId))
-      .returning()
-    if (!updated) {
-      throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
-    }
-    return { before: locked, updatedPost: updated, rehold }
-  })
+      const [updated] = await tx
+        .update(posts)
+        .set({
+          title: input.title.trim(),
+          content: projectContentJsonToMarkdown(contentJson, input.content.trim()),
+          contentJson,
+          // New words may be in another language; post translation names it again.
+          contentLanguage: null,
+          updatedAt: new Date(),
+          ...(rehold ? { moderationState: 'pending' as const } : {}),
+        })
+        .where(eq(posts.id, postId))
+        .returning()
+      if (!updated) {
+        throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
+      }
+      return { before: locked, updatedPost: updated, rehold }
+    })
+  )
 
   if (rehold) {
     await recordAuditEvent({

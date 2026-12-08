@@ -56,35 +56,67 @@ import type { AttachmentSender } from '@/lib/server/domains/files/files.service'
 
 const log = logger.child({ component: 'comments' })
 
+interface CommentAuthor {
+  principalId: PrincipalId
+  userId?: UserId
+  name?: string
+  email?: string
+  displayName?: string
+  role: Role
+}
+
+/** Copies of uploads a comment body shows, held until the comment is written or refused. */
+interface InlineCopiesSlot {
+  copies: { discard(): Promise<void>; committed(): Promise<void> } | null
+}
+
 export async function createComment(
   input: CreateCommentInput,
-  author: {
-    principalId: PrincipalId
-    userId?: UserId
-    name?: string
-    email?: string
-    displayName?: string
-    role: Role
-  },
+  author: CommentAuthor,
   actor: Actor,
-  options?: {
-    skipDispatch?: boolean
-    headers?: Headers
-    /**
-     * The comment is the note on a status change (Change status). Its
-     * followers are told once, by the status email and bell, which carry the
-     * comment; its own comment.created tells no follower. notifySubscribers
-     * false tells nobody at all. Absent: the same, with followers told,
-     * whenever a teammate's comment moves the status.
-     */
-    statusChange?: { notifySubscribers: boolean }
-    /**
-     * Who is attaching `input.attachments`: the caller, not the author a
-     * teammate may be writing for. Defaults to the author attaching only
-     * their own uploads.
-     */
-    attachmentSender?: AttachmentSender
+  options?: CreateCommentOptions
+): Promise<CreateCommentResult> {
+  // A refusal anywhere before the comment is written deletes the copies made
+  // of uploads its body shows; after it is written, discard does nothing.
+  const inline: InlineCopiesSlot = { copies: null }
+  try {
+    return await writeComment(input, author, actor, options, inline)
+  } catch (err) {
+    await inline.copies?.discard()
+    throw err
   }
+}
+
+interface CreateCommentOptions {
+  skipDispatch?: boolean
+  headers?: Headers
+  /**
+   * The comment is the note on a status change (Change status). Its
+   * followers are told once, by the status email and bell, which carry the
+   * comment; its own comment.created tells no follower. notifySubscribers
+   * false tells nobody at all. Absent: the same, with followers told,
+   * whenever a teammate's comment moves the status.
+   */
+  statusChange?: { notifySubscribers: boolean }
+  /**
+   * Who is attaching `input.attachments`: the caller, not the author a
+   * teammate may be writing for. Defaults to the author attaching only
+   * their own uploads.
+   */
+  attachmentSender?: AttachmentSender
+  /**
+   * Strip file URLs the body can't keep instead of refusing the comment:
+   * for text carried over from elsewhere (a conversation turned into a post).
+   */
+  unusableFiles?: 'refuse' | 'strip'
+}
+
+async function writeComment(
+  input: CreateCommentInput,
+  author: CommentAuthor,
+  actor: Actor,
+  options: CreateCommentOptions | undefined,
+  inline: InlineCopiesSlot
 ): Promise<CreateCommentResult> {
   log.info({ post_id: input.postId, parent_id: input.parentId ?? null }, 'create comment')
   // Validate post exists (and is not deleted) and eagerly load board in single query.
@@ -205,13 +237,19 @@ export async function createComment(
     principalId: author.principalId,
     canAttachAnyFile: false,
   }
-  const { content: storedContent, contentJson } = await prepareCommentContent({
+  const {
+    content: storedContent,
+    contentJson,
+    inlineCopies,
+  } = await prepareCommentContent({
     content: trimmedContent,
     contentJson: input.contentJson,
     authorIsTeamMember,
     principalId: author.principalId,
     sender,
+    unusableFiles: options?.unusableFiles,
   })
+  inline.copies = inlineCopies
   const holdReason = authorIsTeamMember
     ? null
     : contentHoldReason(
@@ -400,6 +438,7 @@ export async function createComment(
     await preparedAttachments?.discard()
     throw err
   }
+  await inlineCopies.committed()
 
   if (initialModerationState === 'pending') {
     // Record audit trail for held comments. Mirrors the post.moderation.held

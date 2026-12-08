@@ -15,7 +15,7 @@ import {
   type TiptapContent,
   type TranslationCheckResult,
 } from '@/lib/server/db'
-import type { KbArticleId, KbCategoryId } from '@quackback/ids'
+import type { KbArticleId, KbCategoryId, PrincipalId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
@@ -157,7 +157,11 @@ export async function getPublishedArticleTranslation(
  */
 export async function upsertArticleTranslation(
   input: UpsertArticleTranslationInput,
-  opts: { source?: 'manual' | 'auto' } = {}
+  opts: {
+    source?: 'manual' | 'auto'
+    /** Who is writing a manual version, for the uploads it may show. */
+    writerPrincipalId?: PrincipalId
+  } = {}
 ): Promise<HelpCenterArticleTranslation> {
   const manual = opts.source !== 'auto'
   if (manual) await cancelPendingAutoTranslations(input.articleId, input.locale)
@@ -166,11 +170,12 @@ export async function upsertArticleTranslation(
   // A person's write: uploaded files it shows are copied into content storage,
   // and any it can't keep refuse it. Only the team writes translations. An
   // automatic one is made from stored content, which is never re-checked.
-  const contentJson = manual
-    ? await promoteInlineFiles(parsed, {
-        contentType: 'help-center',
-        sender: { principalId: null, canAttachAnyFile: true },
-        previous: (
+  const promoted = await promoteInlineFiles(manual ? parsed : null, {
+    contentType: 'help-center',
+    sender: { principalId: opts.writerPrincipalId ?? null, canAttachAnyFile: true },
+    previous: !manual
+      ? undefined
+      : (
           await db.query.helpCenterArticleTranslations.findFirst({
             where: and(
               eq(helpCenterArticleTranslations.articleId, input.articleId),
@@ -179,46 +184,50 @@ export async function upsertArticleTranslation(
             columns: { contentJson: true },
           })
         )?.contentJson,
-      })
-    : parsed
-  // The Markdown names the copies, not the uploads.
-  const content =
-    contentJson === parsed
-      ? input.content
-      : projectContentJsonToMarkdown(contentJson, input.content)
-  const source = await sourceFor(input)
-  const [row] = await db
-    .insert(helpCenterArticleTranslations)
-    .values({
-      articleId: input.articleId,
-      locale: input.locale,
-      title: input.title,
-      description: input.description ?? null,
-      content,
-      contentJson,
-      sourceRevision: source.revision,
-      sourceText: source.text,
-      ...(input.status ? { status: input.status } : {}),
-    })
-    .onConflictDoUpdate({
-      target: [helpCenterArticleTranslations.articleId, helpCenterArticleTranslations.locale],
-      set: {
+  })
+  // The rest of the write runs inside: its failure deletes the copies made.
+  const row = await promoted.run(async (promotedJson) => {
+    const contentJson = promotedJson ?? parsed
+    // The Markdown names the copies, not the uploads.
+    const content =
+      contentJson === parsed
+        ? input.content
+        : projectContentJsonToMarkdown(contentJson, input.content)
+    const source = await sourceFor(input)
+    const [written] = await db
+      .insert(helpCenterArticleTranslations)
+      .values({
+        articleId: input.articleId,
+        locale: input.locale,
         title: input.title,
         description: input.description ?? null,
         content,
         contentJson,
+        sourceRevision: source.revision,
+        sourceText: source.text,
         ...(input.status ? { status: input.status } : {}),
-        // A person's edit is no longer the AI draft the checks were about. A
-        // waiting update keeps its own result.
-        ...(manual
-          ? {
-              checkResult: sql`CASE WHEN ${helpCenterArticleTranslations.pendingTitle} IS NULL THEN NULL ELSE ${helpCenterArticleTranslations.checkResult} END`,
-            }
-          : {}),
-        updatedAt: new Date(),
-      },
-    })
-    .returning()
+      })
+      .onConflictDoUpdate({
+        target: [helpCenterArticleTranslations.articleId, helpCenterArticleTranslations.locale],
+        set: {
+          title: input.title,
+          description: input.description ?? null,
+          content,
+          contentJson,
+          ...(input.status ? { status: input.status } : {}),
+          // A person's edit is no longer the AI draft the checks were about. A
+          // waiting update keeps its own result.
+          ...(manual
+            ? {
+                checkResult: sql`CASE WHEN ${helpCenterArticleTranslations.pendingTitle} IS NULL THEN NULL ELSE ${helpCenterArticleTranslations.checkResult} END`,
+              }
+            : {}),
+          updatedAt: new Date(),
+        },
+      })
+      .returning()
+    return written
+  })
   if (manual) {
     void announceTranslationUpdated(row.articleId, row.locale, row.title, row.status)
     if (input.status === 'published') {
