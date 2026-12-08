@@ -6053,7 +6053,7 @@
   "admin.status.reportIncidentDialog.resolvedAt": "Resolved at",
   "admin.status.reportIncidentDialog.itMustBeResolved": "It must be resolved after it started.",
   "admin.status.reportIncidentDialog.emailSubscribers": "Email subscribers",
-  "admin.status.reportIncidentDialog.oneEmailAtPublish": "One email at publish. Updates and the resolve never email.",
+  "admin.status.reportIncidentDialog.oneEmailAtPublish": "Subscribers are emailed when it publishes. Updates and the resolve can email them too.",
   "admin.status.reportIncidentDialog.reportALiveIncident": "Report a live incident instead",
   "admin.status.reportIncidentDialog.logAPastIncident2": "Log a past incident instead",
   "admin.status.reportIncidentDialog.cancel": "Cancel",

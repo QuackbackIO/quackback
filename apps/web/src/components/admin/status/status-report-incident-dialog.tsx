@@ -341,7 +341,7 @@ export function ReportIncidentDialog({
                 <span className="block text-xs text-muted-foreground">
                   <FormattedMessage
                     id="admin.status.reportIncidentDialog.oneEmailAtPublish"
-                    defaultMessage="One email at publish. Updates and the resolve never email."
+                    defaultMessage="Subscribers are emailed when it publishes. Updates and the resolve can email them too."
                   />
                 </span>
               </span>
