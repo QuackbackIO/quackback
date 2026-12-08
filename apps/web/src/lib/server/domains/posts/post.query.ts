@@ -6,6 +6,7 @@
  * - post.export.ts - Export and feedback source queries
  */
 
+import { ownerAttachmentsForClient } from '@/lib/server/domains/files/files.links'
 import {
   db,
   posts,
@@ -75,6 +76,7 @@ export async function getPostWithDetails(postId: PostId): Promise<PostWithDetail
       mergedAt: true,
       summaryJson: true,
       summaryUpdatedAt: true,
+      attachments: true,
     },
     where: eq(posts.id, postId),
     with: {
@@ -156,6 +158,9 @@ export async function getPostWithDetails(postId: PostId): Promise<PostWithDetail
   const postWithDetails = {
     ...post,
     contentJson: hydratedPostContentJson,
+    // As a client may hold them: stable links, no storage keys. Done at the
+    // source, like the author email below, so no consumer can pass them on raw.
+    attachments: ownerAttachmentsForClient({ postId: post.id }, post.attachments),
     board: {
       id: board.id,
       name: board.name,
@@ -220,6 +225,8 @@ export async function getCommentsWithReplies(
   // Build nested tree using the utility function
   const commentsWithAuthor = allComments.map((c) => ({
     ...c,
+    // As a client may hold them: stable links, no storage keys.
+    attachments: ownerAttachmentsForClient({ commentId: c.id }, c.attachments),
     authorName: c.author?.displayName ?? null,
     statusChange: toStatusChange(c.statusChangeFrom, c.statusChangeTo),
   }))
@@ -353,6 +360,8 @@ export async function getPaginatedCommentsWithReplies(
 
   const commentsWithAuthor = allComments.map((c) => ({
     ...c,
+    // As a client may hold them: stable links, no storage keys.
+    attachments: ownerAttachmentsForClient({ commentId: c.id }, c.attachments),
     authorName: c.author?.displayName ?? null,
     statusChange: toStatusChange(c.statusChangeFrom, c.statusChangeTo),
   }))

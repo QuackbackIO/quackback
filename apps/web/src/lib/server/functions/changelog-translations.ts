@@ -7,7 +7,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { changelogIdSchema } from '@quackback/ids/zod'
-import type { ChangelogId } from '@quackback/ids'
+import type { ChangelogId, PrincipalId } from '@quackback/ids'
 import { requireAuth } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
@@ -90,18 +90,22 @@ export const getChangelogTranslationFn = createServerFn({ method: 'GET' })
 export const saveChangelogTranslationFn = createServerFn({ method: 'POST' })
   .validator(saveChangelogTranslationSchema)
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.CHANGELOG_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.CHANGELOG_MANAGE })
     const { upsertChangelogTranslation } =
       await import('@/lib/server/domains/changelog/changelog-translations.service')
-    const row = await upsertChangelogTranslation(data.entryId as ChangelogId, {
-      locale: data.locale,
-      title: data.title,
-      content: data.content,
-      contentJson: data.contentJson
-        ? sanitizeTiptapContent(data.contentJson as TiptapContent)
-        : null,
-      status: data.status,
-    })
+    const row = await upsertChangelogTranslation(
+      data.entryId as ChangelogId,
+      {
+        locale: data.locale,
+        title: data.title,
+        content: data.content,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson as TiptapContent, { keepPipelineMedia: true })
+          : null,
+        status: data.status,
+      },
+      auth.principal.id as PrincipalId
+    )
     return forClient(row)
   })
 

@@ -1,11 +1,13 @@
 import { useState, useTransition } from 'react'
 import { useIntl } from 'react-intl'
 import { useRouter } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { Switch } from '@/components/ui/switch'
 import { UpgradeModal } from '@/components/admin/upgrade'
 import { updateDeveloperConfigFn } from '@/lib/server/functions/settings'
+import { settingsQueries } from '@/lib/client/queries/settings'
 import { isPlanRefusal } from '@/lib/shared/describe-upgrade'
 
 interface McpServerSettingsProps {
@@ -50,6 +52,7 @@ export function McpServerSettings({
 }: McpServerSettingsProps) {
   const intl = useIntl()
   const router = useRouter()
+  const queryClient = useQueryClient()
   const [isPending, startTransition] = useTransition()
   const [saving, setSaving] = useState(false)
   const [upgradeOpen, setUpgradeOpen] = useState(false)
@@ -63,6 +66,9 @@ export function McpServerSettings({
     setSaving(true)
     try {
       await updateDeveloperConfigFn({ data })
+      // The page seeds these switches from the cached developer config when
+      // the tab mounts again, so the save has to mark it stale.
+      await queryClient.invalidateQueries({ queryKey: settingsQueries.developerConfig().queryKey })
       startTransition(() => {
         router.invalidate()
       })

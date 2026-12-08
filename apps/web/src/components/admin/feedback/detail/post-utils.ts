@@ -28,6 +28,7 @@ export function toPortalComments(post: PostDetails): PublicCommentView[] {
     avatarUrl: (c.principalId && post.avatarUrls?.[c.principalId]) || null,
     statusChange: c.statusChange ?? null,
     moderationState: c.moderationState ?? 'published',
+    attachments: c.attachments,
     reactions: c.reactions,
     replies: c.replies.map(mapComment),
   })

@@ -22,6 +22,8 @@ interface VisibilityTilesProps<T extends string> {
   renderAfter?: (value: T) => ReactNode
   /** Keep each description to one line, the whole of it on hover, for tight grids. */
   truncateDescriptions?: boolean
+  /** Lay the tiles out three across from md up (one column on a phone). */
+  threeAcross?: boolean
 }
 
 /** Radio tiles: radio dot, title and a one-line description per option. */
@@ -35,6 +37,7 @@ export function VisibilityTiles<T extends string>({
   'aria-labelledby': labelledBy,
   renderAfter,
   truncateDescriptions = false,
+  threeAcross = false,
 }: VisibilityTilesProps<T>) {
   return (
     <RadioGroup
@@ -43,7 +46,7 @@ export function VisibilityTiles<T extends string>({
       onValueChange={(next) => onChange(next as T)}
       disabled={disabled}
       aria-labelledby={labelledBy}
-      className={cn('gap-2.5', className)}
+      className={cn(threeAcross ? 'gap-2.5 md:grid-cols-3' : 'gap-2.5', className)}
     >
       {options.map((option) => {
         const selected = option.value === value
@@ -57,9 +60,7 @@ export function VisibilityTiles<T extends string>({
                 'flex gap-2.5 rounded-xl border px-3.5 py-3 transition-colors',
                 // A tile with one line centres it, so a tile stretched beside a taller one is not hollow.
                 option.description ? 'items-start' : 'items-center',
-                selected
-                  ? 'border-primary bg-primary/10 ring-1 ring-primary'
-                  : 'border-border hover:bg-muted/40',
+                selected ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/40',
                 off ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
               )}
             >

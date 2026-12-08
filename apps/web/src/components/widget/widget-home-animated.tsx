@@ -42,6 +42,10 @@ import type { PostId } from '@quackback/ids'
 import {
   LazyRichTextEditor,
   RichTextEditorPlaceholder,
+  AttachFilesButton,
+  AttachFilesField,
+  lazyTray,
+  useAttachFiles,
 } from '@/components/ui/lazy-rich-text-editor'
 import { useWidgetMediaUpload, WidgetSessionError } from './use-widget-image-upload'
 import { lazyWithPreload } from '@/lib/client/lazy-with-preload'
@@ -143,6 +147,12 @@ export interface WidgetHomeProps {
 interface SearchResult {
   posts: WidgetPost[]
 }
+
+// The file tray loads once an identified visitor picks a file.
+const LazyWidgetOwnerAttachmentsField = lazyTray(
+  () => import('./widget-owner-attachments-field'),
+  'WidgetOwnerAttachmentsField'
+)
 
 // The server's refusal for a read-only board, matched by its message. Kept
 // local so this file shares no module with the lazy chunks.
@@ -683,6 +693,9 @@ export function WidgetHomeAnimated({
   const signInRequired = !isIdentified && !!selectedBoardId && !canPost
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Only an identified visitor attaches files, never an anonymous one.
+  const attach = useAttachFiles()
+  const canAttach = isIdentified && canPost
 
   // The editor swallows onImageUpload rejections, so a failed session mint
   // would otherwise look like the attach did nothing (GH #464). Other upload
@@ -850,6 +863,7 @@ export function WidgetHomeAnimated({
     setEditorContent(null)
     setError(null)
     fieldAnswers.reset()
+    attach.reset()
   }
 
   // Host `open({ view: 'feedback' })` lands here: the list, not a composer
@@ -864,12 +878,13 @@ export function WidgetHomeAnimated({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     const typedTitle = title.get()
-    if (!typedTitle.trim() || !selectedBoardId || isSubmitting) return
+    if (!typedTitle.trim() || !selectedBoardId || isSubmitting || attach.holdSubmit) return
     // The server refuses a post without the board's required answers.
     if (canPost && !fieldAnswers.check()) return
 
     setIsSubmitting(true)
     setError(null)
+    attach.setRefusal(null)
 
     try {
       if (!canPost) {
@@ -908,27 +923,32 @@ export function WidgetHomeAnimated({
         }
       }
 
-      const [{ getWidgetAuthHeaders }, { widgetCreatePublicPostFn }] = await Promise.all([
-        import('@/lib/client/widget-auth'),
-        import('@/lib/server/functions/widget/posts'),
-      ])
+      const [{ getWidgetAuthHeaders }, { widgetCreatePublicPostFn }, { throwIfAttachmentRefusal }] =
+        await Promise.all([
+          import('@/lib/client/widget-auth'),
+          import('@/lib/server/functions/widget/posts'),
+          import('@/lib/shared/files/attachment-refusal'),
+        ])
       // Headers and session version are captured together: the vote the
       // server casts belongs to whichever principal made this request, even
       // if the host identifies or clears the visitor while it is in flight.
       const headers = getWidgetAuthHeaders()
       const votedPostsKey = widgetQueryKeys.votedPosts.bySession(getSessionVersion())
       const details = detailsRef.current
-      const result = await widgetCreatePublicPostFn({
-        data: {
-          boardId: selectedBoardId,
-          title: typedTitle.trim(),
-          content: (details?.html() ?? '').trim(),
-          contentJson: details?.json() as TiptapContent | undefined,
-          metadata: metadata ?? undefined,
-          ...fieldAnswers.payload,
-        },
-        headers,
-      })
+      const result = throwIfAttachmentRefusal(
+        await widgetCreatePublicPostFn({
+          data: {
+            boardId: selectedBoardId,
+            title: typedTitle.trim(),
+            content: (details?.html() ?? '').trim(),
+            contentJson: details?.json() as TiptapContent | undefined,
+            metadata: metadata ?? undefined,
+            ...fieldAnswers.payload,
+            ...(canAttach && attach.attachments?.length ? { attachments: attach.attachments } : {}),
+          },
+          headers,
+        })
+      )
 
       emitEvent('post:created', {
         id: result.id,
@@ -962,6 +982,16 @@ export function WidgetHomeAnimated({
 
       collapseForm()
     } catch (err) {
+      // A file the server would not take is worded under the files.
+      // The module is loaded by now (the submit above imported it); if even
+      // that failed, the error is not a refusal and gets the generic line.
+      const refusal = await import('@/lib/shared/files/attachment-refusal')
+        .then((m) => m.attachmentRefusalCodeOf(err))
+        .catch(() => null)
+      if (refusal) {
+        attach.setRefusal(refusal)
+        return
+      }
       // The board's fields changed since the widget loaded them: fetch them
       // again so the composer shows the questions the board asks now.
       if (isFieldsRefusal(err)) {
@@ -1093,6 +1123,9 @@ export function WidgetHomeAnimated({
                     className="typed-field text-sm"
                   />
                 </Suspense>
+                {canAttach && (
+                  <AttachFilesField control={attach} Field={LazyWidgetOwnerAttachmentsField} />
+                )}
               </FadeInOnMount>
 
               <WidgetBoardFields answers={fieldAnswers} />
@@ -1166,6 +1199,13 @@ export function WidgetHomeAnimated({
                     )}
                   </p>
                   <div className="flex items-center gap-1.5">
+                    {canAttach && (
+                      <AttachFilesButton
+                        control={attach}
+                        disabled={isSubmitting}
+                        className="size-7"
+                      />
+                    )}
                     <button
                       type="button"
                       onClick={collapseForm}
@@ -1176,7 +1216,7 @@ export function WidgetHomeAnimated({
                     {!selectedReadOnly && (
                       <button
                         type="submit"
-                        disabled={!canSubmitForm || isSubmitting}
+                        disabled={!canSubmitForm || isSubmitting || attach.holdSubmit}
                         className="px-3 py-1 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                       >
                         {isSubmitting ? (

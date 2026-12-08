@@ -37,6 +37,10 @@ rules:
         - /apps/web/src/lib/server/content/ssrf-guard.ts
         # The wrapper every integration reaches its provider through.
         - /apps/web/src/lib/server/integrations/provider-fetch.ts
+        # Checks that a customer's own domain answers. A self-hosted domain may
+        # resolve to a private address, which the guarded helpers refuse, so
+        # this one call stays a plain fetch with redirects not followed.
+        - /apps/web/src/lib/server/domains/domain-proof/reachability-probe.ts
         # Fakes and controls that only run inside an e2e harness.
         - /apps/web/src/lib/server/e2e-harness/**
     pattern-either:
@@ -84,7 +88,8 @@ rules:
     message: >-
       dangerouslySetInnerHTML takes markup that went through a sanitizer.
       Render rich text with RichTextContent, wrap inline CSS in
-      escapeInlineStyle and inline JSON in serializeJsonForHtml
+      escapeInlineStyle, inline JSON in serializeJsonForHtml and a redirect
+      script in locationReplaceScript
       (apps/web/src/lib/shared/safe-inline-content.ts), or pass a string that
       DOMPurify.sanitize returned.
     paths:
@@ -109,4 +114,5 @@ rules:
             - pattern-not: '{ __html: "..." }'
             - pattern-not: '{ __html: escapeInlineStyle(...) }'
             - pattern-not: '{ __html: serializeJsonForHtml(...) }'
+            - pattern-not: '{ __html: locationReplaceScript(...) }'
             - pattern-not: '{ __html: DOMPurify.sanitize(...) }'

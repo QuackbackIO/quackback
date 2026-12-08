@@ -4,14 +4,19 @@ config({ path: '../../.env', quiet: true })
 import path from 'path'
 import { fileURLToPath } from 'url'
 import {
+  AppBelowFloorError,
   DEFAULT_MIGRATE_LOCK_TIMEOUT_MS,
   isLockTimeoutError,
+  MigrationMutexLost,
   MigrationPreflightError,
-  runMigrations,
-} from './migrate-runtime'
+  upgradeDatabase,
+} from './upgrade'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
+
+/** How long the first statement after the lock may take before the boot says why it may be waiting. */
+const SECOND_CONNECTION_NOTICE_MS = 30_000
 
 /** Pending migrations at or above which the "do not interrupt" notice is printed. */
 const MANY_PENDING = 20
@@ -24,12 +29,10 @@ function formatDuration(ms: number): string {
  * The CLI entrypoint. `docker-entrypoint.sh` runs this at boot, and the control
  * plane's provisioning path shells out to it.
  *
- * It is deliberately a thin wrapper over {@link runMigrations} rather than a
- * second implementation. The extension creation, the invalid-index heal, the
- * concurrent index build and the post-condition sweep all used to live here as
- * private code, which is exactly why a migrator role could not reuse them:
- * importing this file to reach them ran migrations as a side effect. One
- * executor, two entrypoints.
+ * It is deliberately a thin wrapper over {@link upgradeDatabase}, the same
+ * routine the fleet migrator and pool checkout run, rather than a second
+ * implementation: one runner, and this file only chooses its policy and prints
+ * its progress.
  *
  * It waits for a table lock no longer than the fleet migrator does
  * ({@link DEFAULT_MIGRATE_LOCK_TIMEOUT_MS}). A long query or an open transaction
@@ -37,14 +40,28 @@ function formatDuration(ms: number): string {
  * instead of holding it; the lineage is one transaction, so nothing changed, and
  * the next start tries again.
  *
- * Two deliberate differences from the fleet migrator role:
+ * Four deliberate differences from the fleet migrator role:
  *
  * - **Session-mode is not enforced here.** This CLI has always run against
  *   whatever `DATABASE_URL` names, including a self-hosted install behind a
  *   connection pooler. Refusing that at boot would turn a working deployment
- *   into a crash loop over a property it has been getting away with for years.
- *   The fleet migrator does enforce it, because there the direct endpoint is a
- *   field on the workspace record and there is no excuse for using the other one.
+ *   into a crash loop. So the runner holds its mutex in a transaction on a
+ *   second connection instead of as a session lock, and bounds lock waits with
+ *   `SET LOCAL`: both are correct through a transaction-mode pooler, and
+ *   neither leaves anything on a pooled server connection. The fleet migrator
+ *   does enforce session mode, because there the direct endpoint is a field on
+ *   the workspace record and there is no excuse for using the other one.
+ * - **A hole in the ledger is reported, not repaired.** The fleet closes a hole
+ *   by deleting ledger rows and replaying the span, and it can because its
+ *   replay gate refuses a span that would write twice. Without that gate a
+ *   failed replay would leave a shortened ledger for the next boot to trust,
+ *   and a refusal here is a container that never starts. So this prints the
+ *   missing migrations and carries on exactly as it always has.
+ * - **The replay gate is not applied.** It refuses a pending span that contains
+ *   a migration that writes data, on the grounds that the ledger may be behind
+ *   the schema. A self-hosted ledger is written only by this CLI, and an
+ *   ordinary upgrade from an older release has such migrations pending by
+ *   design, so the gate would refuse legitimate upgrades.
  * - **A post-condition violation is loud but not fatal.** This process's job is
  *   to make the database servable, and an absent HNSW index makes a workspace slow,
  *   not broken; exiting non-zero would refuse to boot over a performance
@@ -65,20 +82,54 @@ async function main() {
   console.log(`   Migrations folder: ${migrationsFolder}`)
 
   let migrateStartedAt = 0
+  let secondConnectionNotice: ReturnType<typeof setTimeout> | undefined
   // The migration running inside the transaction, so a failure can name it.
   let currentMigration: string | null = null
-  const result = await runMigrations(connectionString, {
+  const result = await upgradeDatabase(connectionString, {
     migrationsFolder,
     requireSessionMode: false,
     lockTimeoutMs: DEFAULT_MIGRATE_LOCK_TIMEOUT_MS,
     onStep: (step) => {
       if (step === 'lock') console.log('🔒 Waiting for migration lock...')
-      if (step === 'requirements') console.log('🔓 Acquired migration lock')
+      if (step === 'app-floor') {
+        console.log('🔓 Acquired migration lock')
+        // The lock is held on one connection and the work runs on a second. A
+        // pooler that gives this boot only one would leave the next statement
+        // waiting for ever with nothing on screen, so say what it is waiting for.
+        secondConnectionNotice = setTimeout(() => {
+          console.log(
+            '⏳ Still waiting for a second database connection. If a connection pooler sits in ' +
+              'front of the database, it must allow this startup two connections at once.'
+          )
+        }, SECOND_CONNECTION_NOTICE_MS)
+        secondConnectionNotice.unref?.()
+      }
+      if (step === 'ledger') clearTimeout(secondConnectionNotice)
       if (step === 'concurrent-indexes' && migrateStartedAt > 0) {
         console.log(
           `   Migrations committed in ${formatDuration(performance.now() - migrateStartedAt)}`
         )
       }
+    },
+    onLedgerGap: (gap) => {
+      console.error(
+        `⚠️  The migration ledger has a gap: ${gap.missing.length} migration(s) older than the ` +
+          `newest applied one are not recorded as applied (${gap.missing.join(', ')}).`
+      )
+      console.error(
+        '   Nothing was changed and startup continues. This usually means a migration was ' +
+          'applied or removed by hand. If a page or job fails on a missing table or column, ' +
+          'restore a backup or ask for help with this list.'
+      )
+    },
+    onMutexReleaseError: (error) => {
+      const reason = error instanceof Error ? error.message : String(error)
+      console.error(
+        `⚠️  The upgrade finished, but releasing the migration lock reported an error: ${reason}`
+      )
+      console.error(
+        '   Nothing needs doing: the lock ends with its database connection, and startup continues.'
+      )
     },
     onPending: ({ tags }) => {
       if (tags.length === 0) {
@@ -116,6 +167,7 @@ async function main() {
       )
     },
   }).catch((error: unknown) => {
+    clearTimeout(secondConnectionNotice)
     if (currentMigration) {
       console.error(
         `❌ Migration ${currentMigration} failed; every migration in this run was rolled back.`
@@ -173,7 +225,12 @@ class MigrationLockTimeout extends Error {
 }
 
 main().catch((error) => {
-  if (error instanceof MigrationPreflightError || error instanceof MigrationLockTimeout) {
+  if (
+    error instanceof MigrationPreflightError ||
+    error instanceof MigrationLockTimeout ||
+    error instanceof AppBelowFloorError ||
+    error instanceof MigrationMutexLost
+  ) {
     // Already worded for the operator; a stack trace would only bury it.
     console.error(`❌ ${error.message}`)
   } else {

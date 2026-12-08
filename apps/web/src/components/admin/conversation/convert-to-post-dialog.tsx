@@ -1,5 +1,5 @@
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
-import { memo, useEffect, useMemo, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
@@ -11,8 +11,14 @@ import type { BoardId, ConversationId, PostId } from '@quackback/ids'
 import {
   captureVisitorContactEmailFn,
   createPostFromConversationFn,
+  listConversationFilesForPostFn,
   sharePostFn,
 } from '@/lib/server/functions/conversation'
+import {
+  attachmentRefusalCodeOf,
+  throwIfAttachmentRefusal,
+} from '@/lib/shared/files/attachment-refusal'
+import { MAX_OWNER_ATTACHMENTS } from '@/lib/shared/files/file-types'
 import { findSimilarPostsFn } from '@/lib/server/functions/public-posts'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { useDebouncedValue } from '@/lib/client/hooks/use-debounced-value'
@@ -36,6 +42,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+
+// The file ticks load with the first conversation that has files to offer.
+const ConvertToPostFiles = lazy(() => import('./convert-to-post-files'))
 
 interface ConvertToPostDialogProps {
   conversationId: ConversationId
@@ -75,6 +84,8 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
   const [content, setContent] = useState(defaultContent)
   const [boardId, setBoardId] = useState<string>('')
   const [captureEmail, setCaptureEmail] = useState('')
+  // Files to carry onto the new post: none until the agent ticks one.
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
   // Offer the optional email field only for an anonymous visitor with no email
   // on file — that's the only case a contact address is worth capturing.
   const showEmailCapture = Boolean(visitorIsAnonymous) && !visitorContactEmail
@@ -87,6 +98,7 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
       setTitle(defaultTitle)
       setContent(defaultContent)
       setCaptureEmail('')
+      setTicked(new Set())
       if (defaultBoardId) setBoardId(defaultBoardId)
     }
   }, [open, defaultTitle, defaultContent, defaultBoardId])
@@ -103,6 +115,22 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
     }
   }, [boards, boardId])
 
+  // The files on the conversation's customer-visible messages, once it opens.
+  const { data: files = [] } = useQuery({
+    queryKey: ['admin', 'inbox', 'convertFiles', conversationId],
+    queryFn: () => listConversationFilesForPostFn({ data: { conversationId } }),
+    enabled: open,
+    staleTime: 30_000,
+  })
+  const tickedCount = files.filter((f) => ticked.has(f.fileId)).length
+  const toggleFile = (fileId: string, on: boolean) =>
+    setTicked((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(fileId)
+      else next.delete(fileId)
+      return next
+    })
+
   // Debounced dedupe: find existing posts similar to the draft title.
   const debouncedTitle = useDebouncedValue(title.trim(), 350)
   const { data: similar = [] } = useQuery({
@@ -113,17 +141,24 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
   })
 
   const convert = useMutation({
-    mutationFn: (vars: { asUpvoteOfPostId?: PostId; sourceMessageContent?: string }) =>
-      createPostFromConversationFn({
-        data: {
-          conversationId,
-          boardId: boardId as BoardId,
-          title: title.trim(),
-          content: content.trim() || undefined,
-          asUpvoteOfPostId: vars.asUpvoteOfPostId,
-          sourceMessageContent: vars.sourceMessageContent,
-        },
-      }),
+    mutationFn: async (vars: { asUpvoteOfPostId?: PostId; sourceMessageContent?: string }) =>
+      throwIfAttachmentRefusal(
+        await createPostFromConversationFn({
+          data: {
+            conversationId,
+            boardId: boardId as BoardId,
+            title: title.trim(),
+            content: content.trim() || undefined,
+            asUpvoteOfPostId: vars.asUpvoteOfPostId,
+            sourceMessageContent: vars.sourceMessageContent,
+            // Files go only on a new post, never onto one being upvoted, and
+            // only those the conversation still offers.
+            fileIds: vars.asUpvoteOfPostId
+              ? undefined
+              : files.filter((f) => ticked.has(f.fileId)).map((f) => f.fileId),
+          },
+        })
+      ),
     onSuccess: (res) => {
       toast.success(
         intl.formatMessage(
@@ -142,6 +177,26 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
       onConverted?.()
     },
     onError: (error) => {
+      const refusal = attachmentRefusalCodeOf(error)
+      if (refusal) {
+        toast.error(
+          refusal === 'TOO_MANY_ATTACHMENTS'
+            ? intl.formatMessage(
+                { id: 'files.tray.capReached', defaultMessage: 'You can attach up to {max} files' },
+                { max: MAX_OWNER_ATTACHMENTS }
+              )
+            : refusal === 'FILE_EXPIRED'
+              ? intl.formatMessage({
+                  id: 'admin.inbox.convertToPostDialog.fileUnavailable',
+                  defaultMessage: 'A file is no longer available.',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.convertToPostDialog.fileInvalid',
+                  defaultMessage: "A file can't be added to the post.",
+                })
+        )
+        return
+      }
       const testConversation =
         (error as { code?: string }).code === 'CANNOT_CONVERT_TEST_CONVERSATION' ||
         error.message === 'Test conversations cannot be tracked as feedback'
@@ -292,6 +347,18 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
             />
           </div>
 
+          {files.length > 0 && (
+            <Suspense fallback={null}>
+              <ConvertToPostFiles
+                files={files}
+                ticked={ticked}
+                atCap={tickedCount >= MAX_OWNER_ATTACHMENTS}
+                onToggle={toggleFile}
+                disabled={convert.isPending || share.isPending}
+              />
+            </Suspense>
+          )}
+
           {showEmailCapture && (
             <div className="space-y-1.5">
               <Label htmlFor="convert-contact-email">
@@ -322,6 +389,14 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
                   defaultMessage: 'Similar posts: upvote instead of creating a duplicate?',
                 })}
               </p>
+              {tickedCount > 0 && (
+                <p className="mb-1.5 text-xs text-muted-foreground">
+                  {intl.formatMessage({
+                    id: 'admin.inbox.convertToPostDialog.filesNewPostOnly',
+                    defaultMessage: 'Files are added only to a new post.',
+                  })}
+                </p>
+              )}
               <div className="flex flex-col gap-1">
                 {similar.map((p) => (
                   <div key={p.id} className="flex items-center gap-2">

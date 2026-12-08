@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/select'
 import { adminQueries } from '@/lib/client/queries/admin'
 import type { AuditEventRow } from '@/lib/server/functions/audit-log'
+import type { AuditEventType } from '@/lib/server/audit/log'
 import type { AuditChannel } from '@/lib/shared/audit-attribution'
 import { displayAssistantName } from '@/lib/shared/assistant/config'
 
@@ -65,10 +66,6 @@ type EventGroup = keyof typeof EVENT_GROUPS
 const EVENT_GROUPS = defineMessages({
   portal: { id: 'admin.settings.workspace.auditLogPage.group.portal', defaultMessage: 'Portal' },
   labs: { id: 'admin.settings.workspace.auditLogPage.group.labs', defaultMessage: 'Labs' },
-  integrations: {
-    id: 'admin.settings.workspace.auditLogPage.group.integrations',
-    defaultMessage: 'Integrations',
-  },
   apiAndMcp: {
     id: 'admin.settings.workspace.auditLogPage.group.apiAndMcp',
     defaultMessage: 'API and MCP',
@@ -84,6 +81,18 @@ const EVENT_GROUPS = defineMessages({
   aiConfig: {
     id: 'admin.settings.workspace.auditLogPage.group.aiConfig',
     defaultMessage: 'AI config',
+  },
+  integrations: {
+    id: 'admin.settings.workspace.auditLogPage.group.integrations',
+    defaultMessage: 'Integrations and webhooks',
+  },
+  credentials: {
+    id: 'admin.settings.workspace.auditLogPage.group.credentials',
+    defaultMessage: 'API keys and credentials',
+  },
+  emailAndDomains: {
+    id: 'admin.settings.workspace.auditLogPage.group.emailAndDomains',
+    defaultMessage: 'Email and domains',
   },
 })
 
@@ -193,6 +202,283 @@ const ASSISTANT_EVENT_WORDS: Record<keyof typeof ASSISTANT_CONFIG_EVENT_LABELS, 
       defaultMessage: 'Automatic replies changed',
     },
   }
+
+/**
+ * Changes to webhooks, integrations, credentials, API keys, email sending and
+ * domains. Keyed by the event type, so a new event in one of these families
+ * without a group and words fails to compile.
+ */
+type AdminChangeEvent = Extract<
+  AuditEventType,
+  | `webhook.${string}`
+  | `integration.${string}`
+  | `platform_credentials.${string}`
+  | `auth_provider.${string}`
+  | `api_key.${string}`
+  | `email.sending_${string}`
+  | `email.sender.${string}`
+  | `email.inbound_${string}`
+  | `domain.${string}`
+  | `section_domain.${string}`
+>
+
+const ADMIN_CHANGE_EVENTS: Record<
+  AdminChangeEvent,
+  { group: EventGroup; label: MessageDescriptor }
+> = {
+  'webhook.created': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.webhookCreated',
+      defaultMessage: 'Webhook added',
+    },
+  },
+  'webhook.updated': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.webhookUpdated',
+      defaultMessage: 'Webhook updated',
+    },
+  },
+  'webhook.deleted': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.webhookDeleted',
+      defaultMessage: 'Webhook deleted',
+    },
+  },
+  'webhook.secret_rotated': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.webhookSecretRotated',
+      defaultMessage: 'Webhook secret rotated',
+    },
+  },
+  'integration.connected': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.integrationConnected',
+      defaultMessage: 'Integration connected',
+    },
+  },
+  'integration.updated': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.integrationUpdated',
+      defaultMessage: 'Integration updated',
+    },
+  },
+  'integration.disconnected': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.integrationDisconnected',
+      defaultMessage: 'Integration disconnected',
+    },
+  },
+  'integration.channel.added': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.integrationChannelAdded',
+      defaultMessage: 'Notification channel added',
+    },
+  },
+  'integration.channel.updated': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.integrationChannelUpdated',
+      defaultMessage: 'Notification channel updated',
+    },
+  },
+  'integration.channel.removed': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.integrationChannelRemoved',
+      defaultMessage: 'Notification channel removed',
+    },
+  },
+  'integration.destination.added': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.integrationDestinationAdded',
+      defaultMessage: 'Repository added',
+    },
+  },
+  'integration.destination.removed': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved',
+      defaultMessage: 'Repository removed',
+    },
+  },
+  'platform_credentials.saved': {
+    group: 'credentials',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.platformCredentialsSaved',
+      defaultMessage: 'Integration credentials saved',
+    },
+  },
+  'platform_credentials.deleted': {
+    group: 'credentials',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.platformCredentialsDeleted',
+      defaultMessage: 'Integration credentials deleted',
+    },
+  },
+  'auth_provider.credentials.saved': {
+    group: 'credentials',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.authProviderCredentialsSaved',
+      defaultMessage: 'Sign-in provider credentials saved',
+    },
+  },
+  'auth_provider.credentials.deleted': {
+    group: 'credentials',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.authProviderCredentialsDeleted',
+      defaultMessage: 'Sign-in provider credentials deleted',
+    },
+  },
+  'api_key.created': {
+    group: 'credentials',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.apiKeyCreated',
+      defaultMessage: 'API key created',
+    },
+  },
+  'api_key.updated': {
+    group: 'credentials',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.apiKeyUpdated',
+      defaultMessage: 'API key renamed',
+    },
+  },
+  'api_key.rotated': {
+    group: 'credentials',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.apiKeyRotated',
+      defaultMessage: 'API key rotated',
+    },
+  },
+  'api_key.revoked': {
+    group: 'credentials',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.apiKeyRevoked',
+      defaultMessage: 'API key revoked',
+    },
+  },
+  'api_key.role_changed': {
+    group: 'credentials',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.apiKeyRoleChanged',
+      defaultMessage: 'API key role changed',
+    },
+  },
+  'api_key.personal_policy.changed': {
+    group: 'credentials',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.apiKeyPersonalPolicyChanged',
+      defaultMessage: 'Personal API key policy changed',
+    },
+  },
+  'email.sending_address.added': {
+    group: 'emailAndDomains',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.emailSendingAddressAdded',
+      defaultMessage: 'Sending address added',
+    },
+  },
+  'email.sending_address.renamed': {
+    group: 'emailAndDomains',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.emailSendingAddressRenamed',
+      defaultMessage: 'Sending address renamed',
+    },
+  },
+  'email.sending_address.removed': {
+    group: 'emailAndDomains',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.emailSendingAddressRemoved',
+      defaultMessage: 'Sending address removed',
+    },
+  },
+  'email.sending_domain.check_restarted': {
+    group: 'emailAndDomains',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.emailSendingDomainCheckRestarted',
+      defaultMessage: 'Sending domain checks restarted',
+    },
+  },
+  'email.sending_domain.removed': {
+    group: 'emailAndDomains',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.emailSendingDomainRemoved',
+      defaultMessage: 'Sending domain removed',
+    },
+  },
+  'email.sender.changed': {
+    group: 'emailAndDomains',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.emailSenderChanged',
+      defaultMessage: 'Email sender changed',
+    },
+  },
+  'email.inbound_forwarding.set': {
+    group: 'emailAndDomains',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.emailInboundForwardingSet',
+      defaultMessage: 'Email forwarding set',
+    },
+  },
+  'email.inbound_forwarding.cleared': {
+    group: 'emailAndDomains',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.emailInboundForwardingCleared',
+      defaultMessage: 'Email forwarding cleared',
+    },
+  },
+  'email.inbound_trust.changed': {
+    group: 'emailAndDomains',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.emailInboundTrustChanged',
+      defaultMessage: 'Inbound email trust changed',
+    },
+  },
+  'domain.added': {
+    group: 'emailAndDomains',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.domainAdded',
+      defaultMessage: 'Domain added',
+    },
+  },
+  'domain.verified': {
+    group: 'emailAndDomains',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.domainVerified',
+      defaultMessage: 'Domain verified',
+    },
+  },
+  'domain.removed': {
+    group: 'emailAndDomains',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.domainRemoved',
+      defaultMessage: 'Domain removed',
+    },
+  },
+  'section_domain.changed': {
+    group: 'emailAndDomains',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.sectionDomainChanged',
+      defaultMessage: 'Section web address changed',
+    },
+  },
+  'section_domain.verified': {
+    group: 'emailAndDomains',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.sectionDomainVerified',
+      defaultMessage: 'Section web address verified',
+    },
+  },
+}
 
 const FILTER_EVENT_TYPES: FilterEventOption[] = [
   {
@@ -395,22 +681,6 @@ const FILTER_EVENT_TYPES: FilterEventOption[] = [
     value: 'labs.experiment.changed',
   },
   {
-    group: 'integrations',
-    label: {
-      id: 'admin.settings.workspace.auditLogPage.event.integrationDestinationAdded',
-      defaultMessage: 'Repository added',
-    },
-    value: 'integration.destination.added',
-  },
-  {
-    group: 'integrations',
-    label: {
-      id: 'admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved',
-      defaultMessage: 'Repository removed',
-    },
-    value: 'integration.destination.removed',
-  },
-  {
     group: 'apiAndMcp',
     label: {
       id: 'admin.settings.workspace.auditLogPage.event.apiWrite',
@@ -480,6 +750,10 @@ const FILTER_EVENT_TYPES: FilterEventOption[] = [
   ...(
     Object.keys(ASSISTANT_CONFIG_EVENT_LABELS) as (keyof typeof ASSISTANT_CONFIG_EVENT_LABELS)[]
   ).map((value) => ({ group: 'aiConfig' as const, label: ASSISTANT_EVENT_WORDS[value], value })),
+  ...(Object.keys(ADMIN_CHANGE_EVENTS) as AdminChangeEvent[]).map((value) => ({
+    ...ADMIN_CHANGE_EVENTS[value],
+    value,
+  })),
 ]
 
 const TIME_RANGES = [
@@ -799,6 +1073,38 @@ const TARGET_TYPE_WORDS: Partial<Record<string, MessageDescriptor>> = defineMess
   oauth_client: {
     id: 'admin.settings.workspace.auditLogPage.targetType.oauthClient',
     defaultMessage: 'OAuth app',
+  },
+  integration: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.integration',
+    defaultMessage: 'Integration',
+  },
+  integration_credentials: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.integrationCredentials',
+    defaultMessage: 'Integration credentials',
+  },
+  auth_provider: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.authProvider',
+    defaultMessage: 'Sign-in provider',
+  },
+  api_key: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.apiKey',
+    defaultMessage: 'API key',
+  },
+  channel_account: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.channelAccount',
+    defaultMessage: 'Email address',
+  },
+  sending_domain: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.sendingDomain',
+    defaultMessage: 'Sending domain',
+  },
+  domain: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.domain',
+    defaultMessage: 'Domain',
+  },
+  section_domain: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.sectionDomain',
+    defaultMessage: 'Section web address',
   },
 })
 

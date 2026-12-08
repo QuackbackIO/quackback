@@ -47,6 +47,19 @@ describe.skipIf(!fixture.available)('tag rules (real DB)', () => {
     expect(renamed.name).toBe(name)
   })
 
+  it('an update that names no field leaves the tag as it was', async () => {
+    const tag = await createPostTag({ name: nameOf('Still'), color: '#ef4444' })
+
+    const same = await updatePostTag(tag.id, {})
+    expect(same).toMatchObject({ id: tag.id, name: tag.name, color: '#ef4444' })
+  })
+
+  it('a name the database cannot store fails as an unstorable value, not an unknown error', async () => {
+    const { isUnstorableValueError } = await import('@/lib/server/domains/api/responses')
+    const error = await createPostTag({ name: `${nameOf('Nul')}\u0000x` }).catch((e) => e)
+    expect(isUnstorableValueError(error)).toBe(true)
+  })
+
   it('FBA-T-32 deleting a tag removes it from the posts it was on', async () => {
     const userId = createId('user') as UserId
     const author = createId('principal') as PrincipalId

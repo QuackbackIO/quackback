@@ -12,6 +12,7 @@ export const SV: readonly string[] = [
   'via MCP',
   'System',
   'Status',
+  'Integration',
   'Status:',
   'Segment',
   'Segment:',

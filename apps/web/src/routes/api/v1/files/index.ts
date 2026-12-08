@@ -1,11 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
+import { withApiKeyAuth, assertApiWriteAccess } from '@/lib/server/domains/api/auth'
 import {
   createdResponse,
   errorResponse,
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
-import { PERMISSIONS } from '@/lib/shared/permissions'
+import { FILE_UPLOAD_PERMISSIONS } from '@/lib/shared/files/upload-permissions'
 import type { FileRejection } from '@/lib/server/domains/files/files.service'
 
 /** A rejection reason from files.upload.ts, mapped to its v1 error code. */
@@ -22,20 +22,24 @@ export const Route = createFileRoute('/api/v1/files/')({
        * POST /api/v1/files?name=<file name>
        *
        * Upload a file (the raw body, not multipart) so it can be attached by
-       * `fileId` to a conversation reply/note or a ticket. Gated by the same
-       * `conversation.reply` write authority those routes require — there is
-       * no attachment-specific scope, and uploading is only ever a step
-       * toward attaching. Mirrors the agent/widget/portal upload routes
-       * (`handleFileUploadRequest`) but answers in the v1 envelope.
+       * `fileId` to a conversation reply or note, a ticket, a post or a
+       * comment. There is no attachment-specific scope: the key needs any one
+       * of the permissions that write those (`FILE_UPLOAD_PERMISSIONS`).
+       * Mirrors the agent/widget/portal upload routes
+       * (`handleFileUploadRequest`) but answers in the v1 envelope, and says
+       * when the file goes if nothing takes it (`expiresAt`).
        */
       POST: async ({ request }) => {
         try {
-          const auth = await withApiKeyAuth(request, {
-            permission: PERMISSIONS.CONVERSATION_REPLY,
-          })
+          const auth = await withApiKeyAuth(request)
+          assertApiWriteAccess(auth, FILE_UPLOAD_PERMISSIONS)
 
           const { handleFileUploadRequest } =
             await import('@/lib/server/domains/files/files.upload')
+          const { UNSENT_FILE_GRACE_MS } =
+            await import('@/lib/server/domains/files/files.retention')
+          // Read before the upload, so the promise is never later than the sweep's cutoff.
+          const expiresAt = new Date(Date.now() + UNSENT_FILE_GRACE_MS).toISOString()
           const uploadResponse = await handleFileUploadRequest(request, {
             source: 'api',
             uploadedById: auth.principalId,
@@ -55,7 +59,7 @@ export const Route = createFileRoute('/api/v1/files/')({
             | null
 
           if (uploadResponse.status === 201) {
-            return createdResponse(body)
+            return createdResponse({ ...body, expiresAt })
           }
 
           const message =

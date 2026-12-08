@@ -44,22 +44,22 @@ export function NewSignInEmail({
         {workspaceName ? t(M.signInBodyNamed, { workspace: workspaceName }) : t(M.signInBody)}
       </Text>
 
-      <Section style={utils.codeBox}>
-        <Text style={typography.text}>
+      <Section style={utils.factBox}>
+        <Text style={typography.textSmall}>
           <strong>{t(M.when)}</strong> {occurredAt}
         </Text>
         {ipAddress ? (
-          <Text style={typography.text}>
+          <Text style={typography.textSmall}>
             <strong>{t(M.ip)}</strong> {ipAddress}
           </Text>
         ) : null}
         {location ? (
-          <Text style={typography.text}>
+          <Text style={typography.textSmall}>
             <strong>{t(M.location)}</strong> {location}
           </Text>
         ) : null}
         {userAgent ? (
-          <Text style={typography.text}>
+          <Text style={typography.textSmall}>
             <strong>{t(M.device)}</strong> {userAgent}
           </Text>
         ) : null}
