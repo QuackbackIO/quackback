@@ -244,6 +244,29 @@ describe('an index another session is still building', () => {
     expect(await indexState(LIVE)).toBe('valid')
   }, 30_000)
 
+  it('a boot does not queue behind a build of another index on the same table', async () => {
+    // CREATE INDEX CONCURRENTLY IF NOT EXISTS takes the table lock before it
+    // looks up the name, so even for an index that is already valid it waits
+    // behind a running build, and can deadlock with it.
+    await sql.unsafe(`CREATE INDEX widgets_code_lower_idx ON widgets (lower(code))`)
+    const spec: ConcurrentIndexSpec = {
+      name: 'widgets_code_lower_idx',
+      concurrent: true,
+      ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS widgets_code_lower_idx ON widgets (lower(code))',
+    }
+    const live = await startLiveBuild(LIVE, LIVE_DDL)
+    let rebuilt: string[] | 'still waiting'
+    try {
+      rebuilt = await within(5_000, ensureConcurrentIndexes(sql, [spec]))
+    } finally {
+      await live.finish()
+    }
+
+    expect(rebuilt).toEqual([])
+    expect(await indexState(LIVE)).toBe('valid')
+    expect(await indexState('widgets_code_lower_idx')).toBe('valid')
+  }, 30_000)
+
   it('the heal gives up on a busy table and drops the leftover on the next run', async () => {
     await sql.unsafe(`CREATE INDEX ${LIVE} ON widgets (name)`)
     await invalidate(LIVE)
