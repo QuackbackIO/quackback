@@ -31,7 +31,7 @@ Read with the glossary (`bn.json`). Glossary terms win over your own preference,
 
 ## Numbers and dates
 
-- Numbers, dates and times arrive formatted through placeholders. The app pins Latin digits (0-9) and the Gregorian calendar in every language, so Bengali gets e.g. "3 ডিসেম্বর, 2026" and "1,234,567", never Bengali digits. Keep the placeholder and its format (`{n, number}`, `{date}`); never write the number yourself.
+- Numbers, dates and times arrive formatted through placeholders. The app pins Latin digits (0-9) and the Gregorian calendar in every language, so Bengali gets e.g. "3 ডিসেম্বর, 2026" and "12,34,567", never Bengali digits. Keep the placeholder and its format (`{n, number}`, `{date}`); never write the number yourself.
 - If the English has a literal number in the text ("up to 5 files"), write it in Latin digits (5) so it matches the formatted numbers. Never write Bengali digits ০১২৩৪৫৬৭৮৯ (a catalogue test fails on them).
 - Counting: things take the classifier **টি** joined to the number: "#টি পোস্ট", "{count}টি কথোপকথন". People take **জন** with a space: "# জন সদস্য", "{count} জন সহকর্মী". Nouns stay singular after a number (no -গুলো/-রা).
 - Around a date: "{date}-এ", "{date} থেকে", "{date}-এর মধ্যে", "{time}-এ". "Renews {date}" = "{date}-এ নবায়ন হবে". "{n} ago" = "{n} আগে". "in {n}" = "{n} পরে".
