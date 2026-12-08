@@ -28,7 +28,7 @@ export interface MonitorOpenDowntime {
 export interface MonitorHealth {
   componentId: StatusComponentId
   state: MonitorDisplayState
-  /** When the shown state began: the pause, or the last state change. */
+  /** When the shown state began: the pause, the open downtime's first failed check for a Down, or else the last state change. */
   since: string | null
   lastCheckedAt: string | null
   lastLatencyMs: number | null

@@ -44,7 +44,7 @@ export interface OverviewMonitor {
   /** The status the public page shows for it. */
   status: StatusComponentRow['status']
   state: OverviewMonitorState
-  /** When the shown state began; null for a Manual service or before any check. */
+  /** When the shown state began (a Down counts from its downtime's first failed check); null for a Manual service or before any check. */
   since: string | null
   /** Why an open downtime failed; null without one. */
   rootCause: string | null
