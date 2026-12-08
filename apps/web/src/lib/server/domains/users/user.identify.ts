@@ -71,7 +71,7 @@ function changedPersonFields(
  * team, which an admin gave them, and not from the address.
  * Any other update is a plain write.
  */
-async function writeUserUpdates(
+export async function writeUserUpdates(
   userId: UserId,
   updates: Record<string, unknown>,
   wasVerified: boolean
