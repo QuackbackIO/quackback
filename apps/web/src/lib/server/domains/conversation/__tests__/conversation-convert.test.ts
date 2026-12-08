@@ -84,6 +84,9 @@ vi.mock('@/lib/server/db', () => {
   }
 })
 
+// Reads table columns at load; these unit tests carry no files, so it is never called.
+vi.mock('@/lib/server/messages/customer-audience', () => ({ customerVisibleMessageSql: vi.fn() }))
+
 import { createPostFromConversation } from '../conversation.convert'
 
 const conversationId = 'conversation_1' as ConversationId

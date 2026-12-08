@@ -181,8 +181,14 @@ export function attachmentErrorReason(error: unknown): AttachmentErrorReason | n
   return reason === 'invalid' || reason === 'too_many' ? reason : null
 }
 
-function invalidAttachment(): ValidationError {
+/** The refusal any file a sender may not attach gets, whatever the reason. */
+export function invalidAttachment(): ValidationError {
   return attachmentError('invalid', 'Invalid attachment')
+}
+
+/** The refusal a set over `MAX_OWNER_ATTACHMENTS` gets. */
+export function tooManyAttachments(): ValidationError {
+  return attachmentError('too_many', `Too many attachments (max ${MAX_OWNER_ATTACHMENTS})`)
 }
 
 /** The file changed hands between the two steps; sending the request again resolves it. */
@@ -310,9 +316,7 @@ export async function prepareAttachments(
   options: PrepareAttachmentsOptions = {}
 ): Promise<PreparedAttachments> {
   const raw = requested ?? []
-  if (raw.length > MAX_OWNER_ATTACHMENTS) {
-    throw attachmentError('too_many', `Too many attachments (max ${MAX_OWNER_ATTACHMENTS})`)
-  }
+  if (raw.length > MAX_OWNER_ATTACHMENTS) throw tooManyAttachments()
   const order: FileId[] = []
   for (const entry of raw) {
     const id = entry?.fileId

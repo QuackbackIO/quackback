@@ -1230,6 +1230,8 @@ async function captureFeedback(
   if (!isTypeId(args.boardId, 'board')) {
     return { created: false, note: 'Unknown or invalid board id.' }
   }
+  // No files: a customer can steer the agent, and may know a file's id from
+  // their own upload. Files go onto a post only from a teammate's dialog.
   const result = await createPostFromConversation(
     {
       conversationId,
