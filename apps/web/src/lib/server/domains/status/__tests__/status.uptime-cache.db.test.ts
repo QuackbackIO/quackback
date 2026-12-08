@@ -48,6 +48,9 @@ const build = vi.mocked(readUptimeSeries)
 
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
+// A fixed midday, so today's share of the heartbeat outage stays put while
+// the clock runs. Only Date is faked: the driver's timers run.
+const NOW = Date.UTC(2026, 5, 15, 12)
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -66,8 +69,8 @@ describe.skipIf(!fixture.available)('public uptime cache (execution-level)', () 
     build.mockClear()
     manual = createId('status_component') as StatusComponentId
     heartbeat = createId('status_component') as StatusComponentId
-    const now = new Date()
-    todayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+    todayStart = Date.UTC(2026, 5, 15)
     const created = new Date(todayStart - 40 * DAY)
     await testDb.insert(statusComponents).values([
       { id: manual, name: 'Support desk', createdAt: created },
@@ -80,12 +83,12 @@ describe.skipIf(!fixture.available)('public uptime cache (execution-level)', () 
         createdAt: created,
       },
     ])
-    // Down from 22:00 yesterday to 01:00 today (or now, if that is sooner):
-    // across the UTC midnight a 24-hour badge's window starts before.
+    // Down from 22:00 yesterday to 01:00 today: across the UTC midnight a
+    // 24-hour badge's window starts before.
     await testDb.insert(statusMonitorDowntimes).values({
       componentId: heartbeat,
       startedAt: new Date(todayStart - 2 * HOUR),
-      endedAt: new Date(Math.min(todayStart + HOUR, Date.now() - 1000)),
+      endedAt: new Date(todayStart + HOUR),
       state: 'posted',
       endReason: 'recovered',
     })
@@ -150,7 +153,6 @@ describe.skipIf(!fixture.available)('public uptime cache (execution-level)', () 
 
   it('shows a status change written since once the window has passed, not before', async () => {
     cacheOn()
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
     expect(yesterdayOf(await getUptimeSeries(ANONYMOUS_ACTOR, [manual]))).toBe(100)
 
     await yesterdayDown()
@@ -191,7 +193,6 @@ describe.skipIf(!fixture.available)('public uptime cache (execution-level)', () 
 
   it('shares a build that outlasts the window instead of starting another', async () => {
     cacheOn()
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
     const real = build.getMockImplementation()!
     let release = () => {}
     const held = new Promise<void>((resolve) => (release = resolve))

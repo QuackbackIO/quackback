@@ -1,4 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
+import { config } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'version' })
@@ -36,8 +37,16 @@ export interface LatestVersionResult {
 
 // --- Server function ---
 
+/**
+ * The latest published release, for the admin app's update notice. One plain
+ * GET to the public releases API, cached for an hour; it sends nothing about
+ * this install. `DISABLE_UPDATE_CHECK=true` switches it off: no request is
+ * made and no notice is shown.
+ */
 export const getLatestVersion = createServerFn({ method: 'GET' }).handler(
   async (): Promise<LatestVersionResult | null> => {
+    if (config.disableUpdateCheck) return null
+
     // Return cached result if fresh
     if (versionCache && Date.now() < versionCache.expiresAt) {
       return versionCache.data

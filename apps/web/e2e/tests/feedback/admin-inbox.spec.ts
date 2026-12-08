@@ -40,10 +40,14 @@ import {
 
 /**
  * A row of the inbox list (the badge sits beside the card): the element that
- * holds the row's own select box, found by its label rather than a styling class.
+ * holds the card with this exact title, found by the card's post id marker
+ * rather than a styling class.
  */
 function rowOf(page: Page, title: string) {
-  return page.getByRole('checkbox', { name: `Select ${title}`, exact: true }).locator('..')
+  return page
+    .locator('[data-post-id]')
+    .filter({ has: page.getByText(title, { exact: true }) })
+    .locator('..')
 }
 
 test(

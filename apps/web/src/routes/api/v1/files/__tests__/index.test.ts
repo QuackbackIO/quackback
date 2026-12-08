@@ -6,7 +6,8 @@ const mockHandleFileUploadRequest = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: vi.fn(() => (opts: unknown) => ({ options: opts })),
 }))
-vi.mock('@/lib/server/domains/api/auth', () => ({
+vi.mock('@/lib/server/domains/api/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/api/auth')>()),
   withApiKeyAuth: (...a: unknown[]) => mockAuth(...a),
 }))
 vi.mock('@/lib/server/domains/files/files.upload', () => ({
@@ -22,16 +23,24 @@ const handler = (): Handler =>
 
 const PRINCIPAL_ID = 'principal_01h455vb4pex5vsknk084sn02q'
 
+/** What withApiKeyAuth resolves: a key whose authority is `permissions` under `scopes`. */
+const key = (permissions: string[], scopes: string[] | null = null) => ({
+  principalId: PRINCIPAL_ID,
+  role: 'member',
+  permissions: new Set(permissions),
+  apiKey: { scopes },
+})
+
 const req = (body: BodyInit | null = new Uint8Array([1, 2, 3])) =>
   new Request('http://localhost/api/v1/files?name=a.png', { method: 'POST', body })
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mockAuth.mockResolvedValue({ principalId: PRINCIPAL_ID, role: 'admin' })
+  mockAuth.mockResolvedValue(key(['conversation.reply']))
 })
 
 describe('POST /api/v1/files', () => {
-  it('gates with the conversation-reply permission and uploads as the key principal', async () => {
+  it('uploads as the key principal and says when an unattached file goes', async () => {
     mockHandleFileUploadRequest.mockResolvedValue(
       Response.json(
         {
@@ -48,10 +57,8 @@ describe('POST /api/v1/files', () => {
 
     const res = await handler()({ request: req() })
 
-    expect(mockAuth).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ permission: 'conversation.reply' })
-    )
+    // No single permission gates the route: the any-of check follows.
+    expect(mockAuth).toHaveBeenCalledWith(expect.anything())
     expect(mockHandleFileUploadRequest).toHaveBeenCalledWith(expect.anything(), {
       source: 'api',
       uploadedById: PRINCIPAL_ID,
@@ -67,8 +74,43 @@ describe('POST /api/v1/files', () => {
         contentType: 'image/png',
         size: 3,
         family: 'image',
+        expiresAt: expect.any(String),
       },
     })
+    const left = new Date(body.data.expiresAt).getTime() - Date.now()
+    expect(left).toBeGreaterThan(24 * 3_600_000 - 5_000)
+    expect(left).toBeLessThanOrEqual(24 * 3_600_000)
+  })
+
+  it.each([
+    'conversation.reply',
+    'ticket.create',
+    'post.create',
+    'post.edit',
+    'comment.moderate',
+    'comment.edit',
+  ])('takes an upload from a key that holds only %s', async (permission) => {
+    mockAuth.mockResolvedValue(key([permission]))
+    mockHandleFileUploadRequest.mockResolvedValue(Response.json({}, { status: 201 }))
+    expect((await handler()({ request: req() })).status).toBe(201)
+  })
+
+  it('refuses a key that holds none of them', async () => {
+    mockAuth.mockResolvedValue(key(['post.view_private', 'post.set_status', 'conversation.view']))
+    const res = await handler()({ request: req() })
+    expect(res.status).toBe(403)
+    expect(mockHandleFileUploadRequest).not.toHaveBeenCalled()
+  })
+
+  it('refuses a key that holds the permission but not the scope that carries it', async () => {
+    mockAuth.mockResolvedValue(key(['post.create'], ['read:feedback']))
+    expect((await handler()({ request: req() })).status).toBe(403)
+    // The scope must belong to the same permission: chat scope, feedback permission.
+    mockAuth.mockResolvedValue(key(['post.create'], ['write:chat']))
+    expect((await handler()({ request: req() })).status).toBe(403)
+    mockAuth.mockResolvedValue(key(['post.create'], ['write:feedback']))
+    mockHandleFileUploadRequest.mockResolvedValue(Response.json({}, { status: 201 }))
+    expect((await handler()({ request: req() })).status).toBe(201)
   })
 
   it('wraps a rejection reason into the v1 error envelope with the same status', async () => {

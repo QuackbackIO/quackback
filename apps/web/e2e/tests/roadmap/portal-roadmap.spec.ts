@@ -3,7 +3,7 @@
  *
  * Journeys: RMP-P-01, RMP-P-02, RMP-P-04, RMP-P-05, RMP-P-06,
  * RMP-P-07, RMP-P-08, RMP-P-09 (@isolated), RMP-P-11, RMP-P-12, RMP-P-14,
- * RMP-P-15, RMP-P-16.
+ * RMP-P-15, RMP-P-16, RMP-P-17.
  *
  * Every test makes its own status, board, posts and roadmap (named with its
  * marker) and finds them by name; roadmaps are soft-deleted afterwards.
@@ -599,5 +599,51 @@ test(
     )
     expect(ids(asTeam)).toEqual([cherry.id])
     await admin.dispose()
+  }
+)
+
+test(
+  'RMP-P-17 four roadmap columns fit side by side on a desktop screen',
+  { tag: '@core' },
+  async ({ page, playwright, people, marker }) => {
+    const rm = await roadmapApi(playwright, people)
+    const statuses = []
+    for (const name of ['one', 'two', 'three', 'four']) {
+      statuses.push(await rm.status(marker, { name: `${marker} ${name}` }))
+    }
+    const roadmap = await rm.roadmap({
+      name: `${marker} map`,
+      visibility: 'public',
+      columns: statuses.map((status, i) => column(status, i)),
+    })
+    await rm.dispose()
+
+    for (const viewport of [
+      { width: 1920, height: 1080 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(viewport)
+      await page.goto(`/roadmap?roadmap=${roadmap.id}`)
+      const last = portalColumn(page, statuses[3].name)
+      await expect(last).toBeVisible()
+      const fit = await last.evaluate((el) => {
+        let scroller = el.parentElement
+        while (scroller && getComputedStyle(scroller).overflowX !== 'auto') {
+          scroller = scroller.parentElement
+        }
+        const box = el.getBoundingClientRect()
+        return {
+          scrollWidth: scroller?.scrollWidth ?? Infinity,
+          clientWidth: scroller?.clientWidth ?? 0,
+          right: box.right,
+        }
+      })
+      expect(fit.scrollWidth, `no sideways scroll at ${viewport.width}px`).toBeLessThanOrEqual(
+        fit.clientWidth
+      )
+      expect(fit.right, `fourth column on screen at ${viewport.width}px`).toBeLessThanOrEqual(
+        viewport.width
+      )
+    }
   }
 )

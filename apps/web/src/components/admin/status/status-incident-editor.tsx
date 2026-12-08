@@ -1,18 +1,18 @@
 /**
- * Incident/maintenance editor (URL-driven modal, mirrors ChangelogModal's
- * layout): a lifecycle stepper + update composer + timeline in the main
- * column, an autosaving metadata sidebar, and ONE footer action whose label
- * states the transition ("Post update & mark as Monitoring").
+ * The incident editor's pieces, which the incident page is built from:
+ * `useIncidentEditor` holds the state (details that autosave, debounced, and
+ * the update being written), `IncidentComposer` is the stage picker and the
+ * update box with its one action, whose label states the transition ("Post
+ * update & mark as Monitoring"), and `IncidentDetailsFields` the details.
  *
- * Separation rule: sidebar details autosave (debounced); the footer only
- * posts updates. Posting is the sole public, timeline-visible act.
+ * Separation rule: details autosave; only Post update posts. Posting is the
+ * sole public, timeline-visible act.
  */
 import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Loader2 } from 'lucide-react'
-import { Cog6ToothIcon, EnvelopeIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline'
+import { EnvelopeIcon } from '@heroicons/react/24/outline'
 import type { StatusIncidentId } from '@quackback/ids'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -21,19 +21,11 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DateTimePicker } from '@/components/ui/datetime-picker'
-import { TimeAgo } from '@/components/ui/time-ago'
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
-import { ModalHeader } from '@/components/shared/modal-header'
-import { ModalFooter } from '@/components/shared/modal-footer'
-import { EmptyState } from '@/components/shared/empty-state'
-import { UrlModalShell } from '@/components/shared/url-modal-shell'
-import { useUrlModal } from '@/lib/client/hooks/use-url-modal'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { useDebouncedSave } from '@/lib/client/hooks/use-debounced-save'
-import { SidebarContainer, StatusSelect } from '@/components/shared/sidebar-primitives'
+import { StatusSelect } from '@/components/shared/sidebar-primitives'
 import {
   statusComponentQueries,
-  statusIncidentQueries,
   statusKeys,
   type StatusComponentChoices,
   type StatusIncidentAdminDetail,
@@ -49,7 +41,6 @@ import { StatusLifecycleStepper } from './status-lifecycle-stepper'
 import {
   IMPACT_COLORS,
   impactLabel,
-  LIFECYCLE_COLORS,
   lifecycleLabel,
   isTerminalLifecycle,
   lifecycleValuesForKind,
@@ -168,19 +159,6 @@ export function deletedServicesNotice(intl: IntlShape, names: Array<string | und
   )
 }
 
-/** A duration in Intl's narrow units ("45m", "2h 15m", "3d 4h" in English). */
-function formatDuration(intl: IntlShape, startIso: string, endIso: string | null): string {
-  const start = new Date(startIso).getTime()
-  const end = endIso ? new Date(endIso).getTime() : Date.now()
-  const mins = Math.max(0, Math.round((end - start) / 60_000))
-  const unit = (value: number, name: 'minute' | 'hour' | 'day') =>
-    intl.formatNumber(value, { style: 'unit', unit: name, unitDisplay: 'narrow' })
-  if (mins < 60) return unit(mins, 'minute')
-  const hours = Math.floor(mins / 60)
-  if (hours < 48) return `${unit(hours, 'hour')} ${unit(mins % 60, 'minute')}`
-  return `${unit(Math.floor(hours / 24), 'day')} ${unit(hours % 24, 'hour')}`
-}
-
 function nextStage(
   kind: 'incident' | 'maintenance',
   current: StatusIncidentLifecycle
@@ -190,33 +168,36 @@ function nextStage(
   return stages[Math.min(idx + 1, stages.length - 1)]
 }
 
-// ─── Editor ─────────────────────────────────────────────────────────────
+// ─── State ──────────────────────────────────────────────────────────────
 
-function StatusIncidentEditorContent({
-  incidentId,
-  onClose,
+/**
+ * The editor for one loaded incident. Render it keyed by the incident's id:
+ * the details and the stage are taken from the incident once, so another
+ * incident's must never be saved onto this one.
+ */
+export function useIncidentEditor({
+  incident,
+  refetch,
+  onPosted,
 }: {
-  incidentId: StatusIncidentId
-  onClose: () => void
+  incident: StatusIncidentAdminDetail
+  /** Reload the incident (a failed save may have failed on a deleted service). */
+  refetch: () => unknown
+  onPosted?: () => void
 }) {
   const intl = useIntl()
-  const {
-    data: incident,
-    isLoading,
-    isError,
-    isFetching,
-    refetch,
-  } = useQuery(statusIncidentQueries.detail(incidentId))
+  const incidentId = incident.id as StatusIncidentId
   const updateMutation = useUpdateStatusIncident()
   const postMutation = usePostStatusIncidentUpdate()
 
-  // ── Sidebar details: initialized once, then autosaved (debounced) ──
-  const [details, setDetails] = useState<DetailsState | null>(null)
+  // ── Details: taken from the incident once, then autosaved (debounced) ──
+  const [details, setDetails] = useState<DetailsState>(() => detailsFromIncident(incident))
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle')
-  const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false)
 
   // ── Composer ──
-  const [target, setTarget] = useState<StatusIncidentLifecycle | null>(null)
+  const [target, setTargetState] = useState<StatusIncidentLifecycle>(() =>
+    nextStage(incident.kind, incident.status as StatusIncidentLifecycle)
+  )
   const [body, setBody] = useState('')
   const [restore, setRestore] = useState(true)
   // "Notify subscribers" as the poster set it; null follows the default for
@@ -226,27 +207,18 @@ function StatusIncidentEditorContent({
   // the posted update even if the operator rewrites the inserted text.
   const [templateId, setTemplateId] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (incident && details === null) {
-      setDetails(detailsFromIncident(incident))
-      setTarget(nextStage(incident.kind, incident.status as StatusIncidentLifecycle))
-    }
-  }, [incident, details])
-
-  // ── Services deleted while the editor is open ──
+  // ── Services deleted while the page is open ──
   // The server leaves a deleted service out of the incident (its detail and
-  // every save response), but the sidebar, initialized once, would keep it
-  // ticked and every autosave would send it again only to be dropped. When
-  // the server's copy loses a service the sidebar still has, take it out of
-  // the sidebar too and say so. This is a sync, not an edit: nothing saves.
+  // every save response), but the details, taken once, would keep it ticked
+  // and every autosave would send it again only to be dropped. When the
+  // server's copy loses a service the details still have, take it out of the
+  // details too and say so. This is a sync, not an edit: nothing saves.
   const [removedNotice, setRemovedNotice] = useState<string | null>(null)
   const { data: serviceChoices } = useQuery(statusComponentQueries.choices())
   const queryClient = useQueryClient()
   const serviceNames = useRef(new Map<string, string>())
   useEffect(() => {
-    for (const c of incident?.affectedComponents ?? []) {
-      serviceNames.current.set(c.componentId, c.name)
-    }
+    for (const c of incident.affectedComponents) serviceNames.current.set(c.componentId, c.name)
   }, [incident])
   useEffect(() => {
     for (const [id, name] of choiceNames(serviceChoices)) serviceNames.current.set(id, name)
@@ -256,7 +228,7 @@ function StatusIncidentEditorContent({
     if (ids.length === 0) return
     const gone = new Set(ids)
     setDetails((prev) => {
-      if (!prev || !prev.affected.some((a) => gone.has(a.componentId))) return prev
+      if (!prev.affected.some((a) => gone.has(a.componentId))) return prev
       const next = { ...prev, affected: prev.affected.filter((a) => !gone.has(a.componentId)) }
       // A pending autosave would send the deleted service again.
       if (detailsSave.hasPending()) detailsSave.queue(next)
@@ -277,11 +249,10 @@ function StatusIncidentEditorContent({
   // linked before and no longer has.
   const linkedOnServer = useRef<Set<string> | null>(null)
   useEffect(() => {
-    if (!incident) return
     const linked = new Set<string>(incident.affectedComponents.map((c) => c.componentId))
     const before = linkedOnServer.current
     linkedOnServer.current = linked
-    if (!before || !details) return
+    if (!before) return
     dropDeletedServices(
       details.affected.map((a) => a.componentId).filter((id) => before.has(id) && !linked.has(id))
     )
@@ -291,7 +262,7 @@ function StatusIncidentEditorContent({
 
   const { mutateAsync: saveDetailsAsync } = updateMutation
   /** False when the save failed (and said so); true when it saved, or when
-   *  the details are incomplete and the sidebar says they aren't saved. */
+   *  the details are incomplete and the fields say they aren't saved. */
   async function flushSave(next: DetailsState, kind: 'incident' | 'maintenance'): Promise<boolean> {
     if (next.title.trim().length === 0 || next.affected.length === 0) return true
     if (kind === 'maintenance' && !windowInOrder(next)) return true
@@ -314,7 +285,7 @@ function StatusIncidentEditorContent({
           : {}),
       })
       // A service sent but not linked in the response was deleted, including
-      // one ticked since the editor loaded.
+      // one ticked since the page loaded.
       const linked = new Set<string>(saved.affectedComponents.map((c) => c.componentId))
       dropDeletedServices(next.affected.map((a) => a.componentId).filter((id) => !linked.has(id)))
       setSaveState('saved')
@@ -335,23 +306,19 @@ function StatusIncidentEditorContent({
     }
   }
 
-  const kindRef = useRef<'incident' | 'maintenance'>('incident')
-  if (incident) kindRef.current = incident.kind
-  // Saves sent and not answered yet. Posting waits for them (see handlePost).
+  // Saves sent and not answered yet. Posting waits for them (see post).
   const inFlightSaves = useRef(new Set<Promise<boolean>>())
   // Debounced autosave with flush-on-unmount (shared hook; same mechanism
   // as the status settings page's text fields).
   const detailsSave = useDebouncedSave<DetailsState>((next) => {
-    const saving = flushSave(next, kindRef.current)
+    const saving = flushSave(next, incident.kind)
     inFlightSaves.current.add(saving)
     void saving.finally(() => inFlightSaves.current.delete(saving))
   }, 800)
 
   function patchDetails(patch: Partial<DetailsState>) {
-    if (!incident) return
     if (patch.affected) setRemovedNotice(null)
     setDetails((prev) => {
-      if (!prev) return prev
       const next = { ...prev, ...patch }
       detailsSave.queue(next)
       return next
@@ -359,30 +326,33 @@ function StatusIncidentEditorContent({
   }
 
   // ── Post update ──
-  const currentStatus = incident?.status as StatusIncidentLifecycle | undefined
-  const effectiveTarget = target ?? currentStatus ?? 'investigating'
-  const terminal = isTerminalLifecycle(effectiveTarget)
+  const currentStatus = incident.status as StatusIncidentLifecycle
+  const terminal = isTerminalLifecycle(target)
   const notify =
     notifyChoice ??
-    (!!incident &&
-      defaultNotifyOnUpdate({
-        kind: incident.kind,
-        fromStatus: incident.status,
-        toStatus: effectiveTarget,
-        backfilled: incident.backfilled,
-        publishEmailed: incident.notifySubscribers,
-      }))
+    defaultNotifyOnUpdate({
+      kind: incident.kind,
+      fromStatus: incident.status,
+      toStatus: target,
+      backfilled: incident.backfilled,
+      publishEmailed: incident.notifySubscribers,
+    })
 
-  // The sidebar as last rendered, for handlePost to read after its awaits.
+  function setTarget(stage: StatusIncidentLifecycle) {
+    if (stage !== target) setNotifyChoice(null)
+    setTargetState(stage)
+  }
+
+  // The details as last rendered, for post to read after its awaits.
   const detailsRef = useRef(details)
   detailsRef.current = details
 
   const posting = useRef(false)
-  async function handlePost() {
-    if (!incident || !body.trim() || postMutation.isPending || posting.current) return
+  async function post() {
+    if (!body.trim() || postMutation.isPending || posting.current) return
     posting.current = true
     try {
-      // A sidebar edit still waiting out its debounce was made before this
+      // A details edit still waiting out its debounce was made before this
       // post. Save it now, and let any save already sent finish, so neither
       // lands after the post and writes the window as it was before the
       // transition (its start, or automation the post switched off) back.
@@ -392,10 +362,10 @@ function StatusIncidentEditorContent({
       detailsSave.flush()
       const saved = await Promise.all(inFlightSaves.current)
       if (saved.includes(false)) return
-      const sentWindow = detailsRef.current ? windowFields(detailsRef.current) : null
+      const sentWindow = windowFields(detailsRef.current)
       const posted = await postMutation.mutateAsync({
         id: incidentId,
-        status: effectiveTarget,
+        status: target,
         body: body.trim(),
         skipRestore: terminal ? !restore : undefined,
         // A logged past incident never emails, so it has no choice to send.
@@ -403,12 +373,12 @@ function StatusIncidentEditorContent({
         ...(templateId ? { templateId } : {}),
       })
       // Reopening or moving a window back can switch its automation off
-      // server-side. Take the server's window into the sidebar, or the next
+      // server-side. Take the server's window into the details, or the next
       // autosave would write stale values back; that includes a save queued
       // by an edit made while the post was in flight. A window field the
       // operator changed during the post keeps their value instead, and is
       // saved on top of the post.
-      if (posted.kind === 'maintenance' && sentWindow) {
+      if (posted.kind === 'maintenance') {
         const postedWindow: WindowFields = {
           scheduledStart: posted.scheduledStartAt ? new Date(posted.scheduledStartAt) : undefined,
           scheduledEnd: posted.scheduledEndAt ? new Date(posted.scheduledEndAt) : undefined,
@@ -416,7 +386,6 @@ function StatusIncidentEditorContent({
           autoComplete: posted.autoComplete,
         }
         setDetails((prev) => {
-          if (!prev) return prev
           const { next, edited } = mergePostedWindow(prev, sentWindow, postedWindow)
           if (edited || detailsSave.hasPending()) detailsSave.queue(next)
           return next
@@ -426,7 +395,8 @@ function StatusIncidentEditorContent({
       setRestore(true)
       setNotifyChoice(null)
       setTemplateId(null)
-      setTarget(nextStage(incident.kind, effectiveTarget))
+      setTargetState(nextStage(incident.kind, target))
+      onPosted?.()
       toast.success(
         intl.formatMessage({
           id: 'admin.status.incidentEditor.updatePosted',
@@ -446,47 +416,81 @@ function StatusIncidentEditorContent({
     }
   }
 
-  const handleKeyDown = useKeyboardSubmit(handlePost)
+  return {
+    incident,
+    details,
+    patchDetails,
+    saveState,
+    removedNotice,
+    currentStatus,
+    target,
+    setTarget,
+    terminal,
+    body,
+    setBody,
+    restore,
+    setRestore,
+    notify,
+    setNotifyChoice,
+    setTemplateId,
+    post,
+    isPosting: postMutation.isPending,
+  }
+}
 
-  // A failed load would otherwise spin forever; say so and offer a retry.
-  if (isError && !incident) {
-    return (
-      <EditorUnavailable
-        onClose={onClose}
-        title={intl.formatMessage({
-          id: 'admin.status.incidentEditor.couldntLoadThisIncident',
-          defaultMessage: "Couldn't load this incident",
-        })}
-        description={intl.formatMessage({
-          id: 'admin.status.incidentEditor.somethingWentWrongLoading',
-          defaultMessage: 'Something went wrong loading it. Check your connection and try again.',
-        })}
-        action={
-          <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
-            {isFetching
-              ? intl.formatMessage({
-                  id: 'admin.status.incidentEditor.retrying',
-                  defaultMessage: 'Retrying…',
-                })
-              : intl.formatMessage({
-                  id: 'admin.status.incidentEditor.tryAgain',
-                  defaultMessage: 'Try again',
-                })}
-          </Button>
-        }
-      />
+export type IncidentEditor = ReturnType<typeof useIncidentEditor>
+
+function submitLabel(intl: IntlShape, editor: IncidentEditor): string {
+  const { target, currentStatus } = editor
+  if (editor.isPosting) {
+    return intl.formatMessage({
+      id: 'admin.status.incidentEditor.posting',
+      defaultMessage: 'Posting…',
+    })
+  }
+  if (target === currentStatus) {
+    return intl.formatMessage({
+      id: 'admin.status.incidentEditor.postUpdate',
+      defaultMessage: 'Post update',
+    })
+  }
+  if (target === 'resolved') {
+    return intl.formatMessage({
+      id: 'admin.status.incidentEditor.postResolve',
+      defaultMessage: 'Post update & resolve',
+    })
+  }
+  if (target === 'completed') {
+    return intl.formatMessage({
+      id: 'admin.status.incidentEditor.postComplete',
+      defaultMessage: 'Post update & complete',
+    })
+  }
+  if (isTerminalLifecycle(currentStatus)) {
+    return intl.formatMessage(
+      {
+        id: 'admin.status.incidentEditor.postReopen',
+        defaultMessage: 'Post update & reopen as {stage}',
+      },
+      { stage: lifecycleLabel(intl, target) }
     )
   }
+  return intl.formatMessage(
+    {
+      id: 'admin.status.incidentEditor.postMark',
+      defaultMessage: 'Post update & mark as {stage}',
+    },
+    { stage: lifecycleLabel(intl, target) }
+  )
+}
 
-  if (incident === null) return <IncidentNotFound onClose={onClose} />
+// ─── Composer ───────────────────────────────────────────────────────────
 
-  if (isLoading || !incident || !details) {
-    return (
-      <div className="flex items-center justify-center h-[400px]">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    )
-  }
+/** The stage picker and the update box, with the page's one primary action. */
+export function IncidentComposer({ editor }: { editor: IncidentEditor }) {
+  const intl = useIntl()
+  const { incident } = editor
+  const handleKeyDown = useKeyboardSubmit(() => void editor.post())
 
   const reachedAt: Partial<Record<StatusIncidentLifecycle, string>> = {}
   for (const u of incident.updates) {
@@ -494,347 +498,148 @@ function StatusIncidentEditorContent({
     if (!reachedAt[s]) reachedAt[s] = u.createdAt
   }
 
-  const submitLabel = postMutation.isPending
-    ? intl.formatMessage({ id: 'admin.status.incidentEditor.posting', defaultMessage: 'Posting…' })
-    : effectiveTarget === currentStatus
+  // One line, and only when the email is not what the box suggests.
+  const emailNote = incident.backfilled
+    ? intl.formatMessage({
+        id: 'admin.status.incidentEditor.backfilledIncidentSubscribersWere',
+        defaultMessage: 'Backfilled incident: subscribers were never emailed.',
+      })
+    : !incident.notifySubscribers
       ? intl.formatMessage({
-          id: 'admin.status.incidentEditor.postUpdate',
-          defaultMessage: 'Post update',
+          id: 'admin.status.incidentEditor.publishedSubscribersNotEmailed',
+          defaultMessage: 'Published · subscribers not emailed',
         })
-      : effectiveTarget === 'resolved'
-        ? intl.formatMessage({
-            id: 'admin.status.incidentEditor.postResolve',
-            defaultMessage: 'Post update & resolve',
-          })
-        : effectiveTarget === 'completed'
-          ? intl.formatMessage({
-              id: 'admin.status.incidentEditor.postComplete',
-              defaultMessage: 'Post update & complete',
-            })
-          : currentStatus && isTerminalLifecycle(currentStatus)
-            ? intl.formatMessage(
-                {
-                  id: 'admin.status.incidentEditor.postReopen',
-                  defaultMessage: 'Post update & reopen as {stage}',
-                },
-                { stage: lifecycleLabel(intl, effectiveTarget) }
-              )
-            : intl.formatMessage(
-                {
-                  id: 'admin.status.incidentEditor.postMark',
-                  defaultMessage: 'Post update & mark as {stage}',
-                },
-                { stage: lifecycleLabel(intl, effectiveTarget) }
-              )
-
-  const sidebar = (
-    <EditorSidebarContent
-      incident={incident}
-      details={details}
-      onPatch={patchDetails}
-      saveState={saveState}
-      removedNotice={removedNotice}
-    />
-  )
+      : null
 
   return (
-    <div className="flex flex-col h-full" onKeyDown={handleKeyDown}>
-      <ModalHeader
-        section={
-          incident.kind === 'maintenance'
-            ? intl.formatMessage({
-                id: 'admin.status.incidentEditor.sectionMaintenance',
-                defaultMessage: 'Maintenance',
-              })
-            : intl.formatMessage({
-                id: 'admin.status.incidentEditor.sectionIncidents',
-                defaultMessage: 'Incidents',
-              })
-        }
-        title={details.title || incident.title}
-        onClose={onClose}
-        viewUrl={`/status/${incidentId}`}
+    <div className="space-y-4" onKeyDown={handleKeyDown}>
+      <StatusLifecycleStepper
+        kind={incident.kind}
+        current={editor.currentStatus}
+        target={editor.target}
+        reachedAt={reachedAt}
+        onSelect={editor.setTarget}
+        disabled={editor.isPosting}
+        // A logged past incident stays history; the server refuses a reopen.
+        canReopen={!incident.backfilled}
       />
 
-      <div className="flex flex-1 min-h-0">
-        {/* Main column: stepper + composer + timeline */}
-        <div className="flex-1 min-w-0 overflow-y-auto px-5 sm:px-7 py-6">
-          <StatusLifecycleStepper
-            kind={incident.kind}
-            current={incident.status as StatusIncidentLifecycle}
-            target={effectiveTarget}
-            reachedAt={reachedAt}
-            onSelect={(stage) => {
-              if (stage !== effectiveTarget) setNotifyChoice(null)
-              setTarget(stage)
-            }}
-            disabled={postMutation.isPending}
-            // A logged past incident stays history; the server refuses a reopen.
-            canReopen={!incident.backfilled}
+      <div>
+        <div className="overflow-hidden rounded-lg border border-border/60 bg-card focus-within:border-ring/50">
+          <Textarea
+            dir="auto"
+            aria-label={intl.formatMessage({
+              id: 'admin.status.incidents.message',
+              defaultMessage: 'Message',
+            })}
+            value={editor.body}
+            onChange={(e) => editor.setBody(e.target.value)}
+            placeholder={intl.formatMessage({
+              id: 'admin.status.incidentEditor.whatsTheLatestThis',
+              defaultMessage: "What's the latest? This appears on the public status page.",
+            })}
+            className="min-h-24 resize-y rounded-none border-0 bg-transparent focus-visible:ring-0"
           />
-
-          <div className="mt-6">
-            <p className="text-xs text-muted-foreground mb-2">
-              <FormattedMessage
-                id="admin.status.incidentEditor.postingAs"
-                defaultMessage="Posting as <stage></stage>"
-                values={{
-                  stage: () => (
-                    <span
-                      className="font-semibold"
-                      style={{ color: LIFECYCLE_COLORS[effectiveTarget] }}
-                    >
-                      {lifecycleLabel(intl, effectiveTarget)}
-                    </span>
-                  ),
-                }}
-              />
-              <span className="text-muted-foreground/60">
-                {' '}
-                <FormattedMessage
-                  id="admin.status.incidentEditor.clickAStepAbove"
-                  defaultMessage="· click a step above to change"
-                />
-              </span>
-            </p>
-            <div className="rounded-xl border border-border/60 shadow-sm overflow-hidden focus-within:border-ring/50">
-              <Textarea
-                dir="auto"
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                placeholder={intl.formatMessage({
-                  id: 'admin.status.incidentEditor.whatsTheLatestThis',
-                  defaultMessage: "What's the latest? This appears on the public status page.",
-                })}
-                className="min-h-24 border-0 focus-visible:ring-0 resize-y"
-              />
-              <div className="flex items-center gap-2 px-3 py-2 border-t border-border/40 bg-muted/30">
-                <TemplatePickerButton
-                  label={intl.formatMessage({
-                    id: 'admin.status.incidentEditor.insertTemplate',
-                    defaultMessage: 'Insert template',
-                  })}
-                  onApply={(t) => {
-                    setBody((b) => (b ? `${b}\n\n${t.body}` : t.body))
-                    setTemplateId(t.id)
-                  }}
-                />
-                <div className="ms-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
-                  {terminal && (
-                    <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                      <Checkbox
-                        checked={restore}
-                        onCheckedChange={(c) => setRestore(c === true)}
-                        data-in-label
-                      />
-                      <FormattedMessage
-                        id="admin.status.incidentEditor.restoreAffectedServicesTo"
-                        defaultMessage="Restore affected services to operational"
-                      />
-                    </label>
-                  )}
-                  {!incident.backfilled && (
-                    <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                      <Checkbox
-                        checked={notify}
-                        onCheckedChange={(c) => setNotifyChoice(c === true)}
-                        data-in-label
-                      />
-                      <FormattedMessage
-                        id="admin.status.incidentEditor.notifySubscribers"
-                        defaultMessage="Notify subscribers"
-                      />
-                    </label>
-                  )}
-                </div>
-              </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border/40 bg-muted/30 px-3 py-2">
+            <TemplatePickerButton
+              label={intl.formatMessage({
+                id: 'admin.status.incidentEditor.insertTemplate',
+                defaultMessage: 'Insert template',
+              })}
+              onApply={(t) => {
+                editor.setBody((b) => (b ? `${b}\n\n${t.body}` : t.body))
+                editor.setTemplateId(t.id)
+              }}
+            />
+            <div className="ms-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+              {editor.terminal && (
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                  <Checkbox
+                    checked={editor.restore}
+                    onCheckedChange={(c) => editor.setRestore(c === true)}
+                    data-in-label
+                  />
+                  <FormattedMessage
+                    id="admin.status.incidentEditor.restoreAffectedServicesTo"
+                    defaultMessage="Restore affected services to operational"
+                  />
+                </label>
+              )}
+              {!incident.backfilled && (
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                  <Checkbox
+                    checked={editor.notify}
+                    onCheckedChange={(c) => editor.setNotifyChoice(c === true)}
+                    data-in-label
+                  />
+                  <FormattedMessage
+                    id="admin.status.incidentEditor.notifySubscribers"
+                    defaultMessage="Notify subscribers"
+                  />
+                </label>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                disabled={!editor.body.trim() || editor.isPosting}
+                onClick={() => void editor.post()}
+              >
+                {submitLabel(intl, editor)}
+              </Button>
             </div>
-            <p className="flex items-start gap-1.5 text-xs text-muted-foreground mt-2.5">
-              <EnvelopeIcon className="h-3.5 w-3.5 mt-px shrink-0" />
-              {incident.backfilled
-                ? intl.formatMessage({
-                    id: 'admin.status.incidentEditor.backfilledIncidentSubscribersWere',
-                    defaultMessage: 'Backfilled incident: subscribers were never emailed.',
-                  })
-                : !incident.notifySubscribers
-                  ? intl.formatMessage({
-                      id: 'admin.status.incidentEditor.notEmailed',
-                      defaultMessage:
-                        'Subscribers were not emailed: "Email subscribers" was off when this was published. Updates appear on the status page and in-app.',
-                    })
-                  : incident.notifiedAt
-                    ? intl.formatMessage({
-                        id: 'admin.status.incidentEditor.emailedOnce',
-                        defaultMessage:
-                          'Subscribers were emailed when this was published. An update is emailed when "Notify subscribers" is on.',
-                      })
-                    : intl.formatMessage({
-                        id: 'admin.status.incidentEditor.emailedAtPublish',
-                        defaultMessage:
-                          'Subscribers are emailed when this is published. An update is emailed when "Notify subscribers" is on.',
-                      })}
-            </p>
-          </div>
-
-          <div className="mt-8">
-            <h3 className="text-[11px] font-semibold text-muted-foreground mb-4">
-              <FormattedMessage
-                id="admin.status.incidentEditor.timeline"
-                defaultMessage="Timeline"
-              />
-            </h3>
-            <IncidentTimeline incident={incident} />
           </div>
         </div>
-
-        {/* Metadata sidebar (desktop) */}
-        <SidebarContainer>{sidebar}</SidebarContainer>
+        {emailNote && (
+          <p
+            data-email-note=""
+            className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"
+          >
+            <EnvelopeIcon className="size-3.5 shrink-0" aria-hidden="true" />
+            {emailNote}
+          </p>
+        )}
       </div>
-
-      <ModalFooter
-        onCancel={onClose}
-        submitLabel={submitLabel}
-        isPending={postMutation.isPending}
-        submitType="button"
-        onSubmit={handlePost}
-        submitDisabled={!body.trim()}
-        hintAction={intl.formatMessage({
-          id: 'admin.status.incidentEditor.hintToPost',
-          defaultMessage: 'to post',
-        })}
-      >
-        <Sheet open={mobileSettingsOpen} onOpenChange={setMobileSettingsOpen}>
-          <SheetTrigger asChild>
-            <Button type="button" variant="outline" size="sm" className="lg:hidden">
-              <Cog6ToothIcon className="h-4 w-4 me-1.5" />
-              <FormattedMessage id="admin.status.incidentEditor.details" defaultMessage="Details" />
-            </Button>
-          </SheetTrigger>
-          <SheetContent side="bottom" className="h-[70vh]">
-            <SheetHeader>
-              <SheetTitle>
-                <FormattedMessage
-                  id="admin.status.incidentEditor.incidentDetails"
-                  defaultMessage="Incident details"
-                />
-              </SheetTitle>
-            </SheetHeader>
-            <div className="py-4 overflow-y-auto space-y-5">{sidebar}</div>
-          </SheetContent>
-        </Sheet>
-      </ModalFooter>
     </div>
   )
 }
 
-function IncidentNotFound({ onClose }: { onClose: () => void }) {
-  const intl = useIntl()
+// ─── Details ────────────────────────────────────────────────────────────
+
+/** A details section; `children` may take the heading's id, to name its controls. */
+function SideSection({
+  label,
+  children,
+}: {
+  label: string
+  children: ReactNode | ((labelId: string) => ReactNode)
+}) {
+  const labelId = useId()
   return (
-    <EditorUnavailable
-      onClose={onClose}
-      title={intl.formatMessage({
-        id: 'admin.status.incidentEditor.incidentNotFound',
-        defaultMessage: 'Incident not found',
-      })}
-      description={intl.formatMessage({
-        id: 'admin.status.incidentEditor.itMayHaveBeen',
-        defaultMessage: 'It may have been deleted, or the link is wrong.',
-      })}
-    />
+    <section className="space-y-1.5">
+      <h2 id={labelId} className="text-xs font-semibold text-muted-foreground">
+        {label}
+      </h2>
+      {typeof children === 'function' ? children(labelId) : children}
+    </section>
   )
 }
 
-function EditorUnavailable({
-  onClose,
-  title,
-  description,
-  action,
+/**
+ * The incident's details, each saved as it changes: Impact (or a maintenance
+ * window's times), Affected services, then `beforeTitle`, then Title.
+ */
+export function IncidentDetailsFields({
+  editor,
+  beforeTitle,
 }: {
-  onClose: () => void
-  title: string
-  description: string
-  action?: React.ReactNode
+  editor: IncidentEditor
+  beforeTitle?: ReactNode
 }) {
   const intl = useIntl()
-  return (
-    <div className="flex flex-col h-full">
-      <ModalHeader
-        section={intl.formatMessage({
-          id: 'admin.status.incidentEditor.sectionIncidents',
-          defaultMessage: 'Incidents',
-        })}
-        title={title}
-        onClose={onClose}
-        hideCopyLink
-      />
-      <EmptyState
-        icon={ExclamationTriangleIcon}
-        title={title}
-        description={description}
-        action={action}
-        className="flex-1"
-      />
-    </div>
-  )
-}
-
-// ─── Sidebar ────────────────────────────────────────────────────────────
-
-function SideSection({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <p className="text-[11px] font-semibold text-muted-foreground">{label}</p>
-      {children}
-    </div>
-  )
-}
-
-function EditorSidebarContent({
-  incident,
-  details,
-  onPatch,
-  saveState,
-  removedNotice,
-}: {
-  incident: StatusIncidentAdminDetail
-  details: DetailsState
-  onPatch: (patch: Partial<DetailsState>) => void
-  saveState: 'idle' | 'saving' | 'saved'
-  /** Services the server dropped because they were deleted. */
-  removedNotice: string | null
-}) {
-  const intl = useIntl()
-  const lifecycle = incident.status as StatusIncidentLifecycle
+  const { incident, details, patchDetails: onPatch } = editor
 
   return (
     <>
-      <SideSection
-        label={intl.formatMessage({
-          id: 'admin.status.incidentEditor.status',
-          defaultMessage: 'Status',
-        })}
-      >
-        <span
-          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
-          style={{
-            color: LIFECYCLE_COLORS[lifecycle],
-            backgroundColor: `${LIFECYCLE_COLORS[lifecycle]}1a`,
-          }}
-        >
-          <span
-            className="h-1.5 w-1.5 rounded-full"
-            style={{ backgroundColor: LIFECYCLE_COLORS[lifecycle] }}
-          />
-          {lifecycleLabel(intl, lifecycle)}
-        </span>
-        <p className="text-[11px] text-muted-foreground">
-          <FormattedMessage
-            id="admin.status.incidentEditor.changesWhenYouPost"
-            defaultMessage="Changes when you post an update."
-          />
-        </p>
-      </SideSection>
-
       {incident.kind === 'incident' && (
         <SideSection
           label={intl.formatMessage({
@@ -842,50 +647,46 @@ function EditorSidebarContent({
             defaultMessage: 'Impact',
           })}
         >
-          {details.impactOverride ? (
-            <div className="space-y-1">
-              <StatusSelect
-                value={details.impact}
-                options={impactPinOptions(intl)}
-                onChange={(v) => onPatch({ impact: v as StatusIncidentImpact })}
-              />
-              <p className="text-[11px] text-muted-foreground">
-                <FormattedMessage
-                  id="admin.status.incidentEditor.pinned"
-                  defaultMessage="Pinned."
-                />{' '}
+          {(labelId) =>
+            details.impactOverride ? (
+              <div className="space-y-1" role="group" aria-labelledby={labelId}>
+                <StatusSelect
+                  value={details.impact}
+                  options={impactPinOptions(intl)}
+                  onChange={(v) => onPatch({ impact: v as StatusIncidentImpact })}
+                />
+                <p className="text-xs text-muted-foreground">
+                  <FormattedMessage
+                    id="admin.status.incidentEditor.pinned"
+                    defaultMessage="Pinned."
+                  />{' '}
+                  <button
+                    type="button"
+                    className="underline underline-offset-2 hover:text-foreground"
+                    onClick={() => onPatch({ impactOverride: false })}
+                  >
+                    <FormattedMessage
+                      id="admin.status.incidentEditor.deriveFromAffectedServices"
+                      defaultMessage="Derive from affected services instead"
+                    />
+                  </button>
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-0.5">
+                <p className="text-sm">
+                  <span className="font-semibold">{impactLabel(intl, incident.impact)}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {' '}
+                    <FormattedMessage
+                      id="admin.status.incidentEditor.derived"
+                      defaultMessage="· derived"
+                    />
+                  </span>
+                </p>
                 <button
                   type="button"
-                  className="underline underline-offset-2 hover:text-foreground"
-                  onClick={() => onPatch({ impactOverride: false })}
-                >
-                  <FormattedMessage
-                    id="admin.status.incidentEditor.deriveFromAffectedServices"
-                    defaultMessage="Derive from affected services instead"
-                  />
-                </button>
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-1">
-              <p className="text-sm">
-                <span className="font-semibold">{impactLabel(intl, incident.impact)}</span>
-                <span className="text-xs text-muted-foreground">
-                  {' '}
-                  <FormattedMessage
-                    id="admin.status.incidentEditor.derived"
-                    defaultMessage="· derived"
-                  />
-                </span>
-              </p>
-              <p className="text-[11px] text-muted-foreground">
-                <FormattedMessage
-                  id="admin.status.incidentEditor.worstSets"
-                  defaultMessage="The worst affected service sets the impact."
-                />{' '}
-                <button
-                  type="button"
-                  className="underline underline-offset-2 hover:text-foreground"
+                  className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
                   onClick={() => onPatch({ impactOverride: true })}
                 >
                   <FormattedMessage
@@ -893,9 +694,9 @@ function EditorSidebarContent({
                     defaultMessage="Pin a different impact"
                   />
                 </button>
-              </p>
-            </div>
-          )}
+              </div>
+            )
+          }
         </SideSection>
       )}
 
@@ -906,60 +707,66 @@ function EditorSidebarContent({
             defaultMessage: 'Window',
           })}
         >
-          <div className="space-y-2">
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">
+          {(labelId) => (
+            <div className="space-y-2">
+              <div className="space-y-1">
+                <Label id={`${labelId}-start`} className="text-xs text-muted-foreground">
+                  <FormattedMessage
+                    id="admin.status.incidentEditor.scheduledStart"
+                    defaultMessage="Scheduled start"
+                  />
+                </Label>
+                <div role="group" aria-labelledby={`${labelId} ${labelId}-start`}>
+                  <DateTimePicker
+                    value={details.scheduledStart}
+                    onChange={(d) => onPatch({ scheduledStart: d })}
+                  />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <Label id={`${labelId}-end`} className="text-xs text-muted-foreground">
+                  <FormattedMessage
+                    id="admin.status.incidentEditor.scheduledEnd"
+                    defaultMessage="Scheduled end"
+                  />
+                </Label>
+                <div role="group" aria-labelledby={`${labelId} ${labelId}-end`}>
+                  <DateTimePicker
+                    value={details.scheduledEnd}
+                    onChange={(d) => onPatch({ scheduledEnd: d })}
+                  />
+                </div>
+              </div>
+              {!windowInOrder(details) && (
+                <p className="text-xs text-destructive">
+                  <FormattedMessage
+                    id="admin.status.incidentEditor.theEndMustBe"
+                    defaultMessage="The end must be after the start. Changes are not saved until it is."
+                  />
+                </p>
+              )}
+              <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                 <FormattedMessage
-                  id="admin.status.incidentEditor.scheduledStart"
-                  defaultMessage="Scheduled start"
+                  id="admin.status.incidentEditor.autoStartAtScheduled"
+                  defaultMessage="Auto-start at scheduled time"
                 />
-              </Label>
-              <DateTimePicker
-                value={details.scheduledStart}
-                onChange={(d) => onPatch({ scheduledStart: d })}
-              />
+                <Switch
+                  checked={details.autoStart}
+                  onCheckedChange={(c) => onPatch({ autoStart: c })}
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <FormattedMessage
+                  id="admin.status.incidentEditor.autoCompleteAtEnd"
+                  defaultMessage="Auto-complete at end time"
+                />
+                <Switch
+                  checked={details.autoComplete}
+                  onCheckedChange={(c) => onPatch({ autoComplete: c })}
+                />
+              </label>
             </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">
-                <FormattedMessage
-                  id="admin.status.incidentEditor.scheduledEnd"
-                  defaultMessage="Scheduled end"
-                />
-              </Label>
-              <DateTimePicker
-                value={details.scheduledEnd}
-                onChange={(d) => onPatch({ scheduledEnd: d })}
-              />
-            </div>
-            {!windowInOrder(details) && (
-              <p className="text-[11px] text-destructive">
-                <FormattedMessage
-                  id="admin.status.incidentEditor.theEndMustBe"
-                  defaultMessage="The end must be after the start. Changes are not saved until it is."
-                />
-              </p>
-            )}
-            <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <FormattedMessage
-                id="admin.status.incidentEditor.autoStartAtScheduled"
-                defaultMessage="Auto-start at scheduled time"
-              />
-              <Switch
-                checked={details.autoStart}
-                onCheckedChange={(c) => onPatch({ autoStart: c })}
-              />
-            </label>
-            <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <FormattedMessage
-                id="admin.status.incidentEditor.autoCompleteAtEnd"
-                defaultMessage="Auto-complete at end time"
-              />
-              <Switch
-                checked={details.autoComplete}
-                onCheckedChange={(c) => onPatch({ autoComplete: c })}
-              />
-            </label>
-          </div>
+          )}
         </SideSection>
       )}
 
@@ -973,14 +780,15 @@ function EditorSidebarContent({
           kind={incident.kind}
           value={details.affected}
           onChange={(next) => onPatch({ affected: next })}
+          stacked
         />
-        {removedNotice && (
-          <p role="status" className="text-[11px] text-muted-foreground">
-            {removedNotice}
+        {editor.removedNotice && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {editor.removedNotice}
           </p>
         )}
         {details.affected.length === 0 && (
-          <p className="text-[11px] text-destructive">
+          <p className="text-xs text-destructive">
             <FormattedMessage
               id="admin.status.incidentEditor.selectAtLeastOne"
               defaultMessage="Select at least one service. Changes are not saved until one is selected."
@@ -989,45 +797,7 @@ function EditorSidebarContent({
         )}
       </SideSection>
 
-      <SideSection
-        label={intl.formatMessage({
-          id: 'admin.status.incidentEditor.started',
-          defaultMessage: 'Started',
-        })}
-      >
-        {incident.kind === 'maintenance' && incident.status === 'scheduled' ? (
-          // Until a window starts, startedAt only holds its planned start.
-          <p className="text-sm text-muted-foreground">
-            <FormattedMessage
-              id="admin.status.incidentEditor.notStartedYet"
-              defaultMessage="Not started yet"
-            />
-          </p>
-        ) : (
-          <>
-            <p className="text-sm">
-              <TimeAgo date={incident.startedAt} />
-            </p>
-            <p className="text-[11px] text-muted-foreground">
-              {incident.resolvedAt
-                ? intl.formatMessage(
-                    {
-                      id: 'admin.status.incidentEditor.lasted',
-                      defaultMessage: 'Lasted {duration}',
-                    },
-                    { duration: formatDuration(intl, incident.startedAt, incident.resolvedAt) }
-                  )
-                : intl.formatMessage(
-                    {
-                      id: 'admin.status.incidentEditor.ongoingFor',
-                      defaultMessage: 'Ongoing for {duration}',
-                    },
-                    { duration: formatDuration(intl, incident.startedAt, null) }
-                  )}
-            </p>
-          </>
-        )}
-      </SideSection>
+      {beforeTitle}
 
       <SideSection
         label={intl.formatMessage({
@@ -1035,168 +805,43 @@ function EditorSidebarContent({
           defaultMessage: 'Title',
         })}
       >
-        <Input
-          dir="auto"
-          value={details.title}
-          onChange={(e) => onPatch({ title: e.target.value })}
-          className="h-8 text-sm"
-        />
-        {details.title.trim().length === 0 ? (
-          <p className="text-[11px] text-destructive h-3.5">
-            <FormattedMessage
-              id="admin.status.incidentEditor.addATitleChanges"
-              defaultMessage="Add a title. Changes are not saved without one."
+        {(labelId) => (
+          <>
+            <Input
+              dir="auto"
+              aria-labelledby={labelId}
+              value={details.title}
+              onChange={(e) => onPatch({ title: e.target.value })}
+              className="h-8 text-sm"
             />
-          </p>
-        ) : (
-          <p className="text-[11px] text-muted-foreground h-3.5">
-            {saveState === 'saving'
-              ? intl.formatMessage({
-                  id: 'admin.status.incidentEditor.saving',
-                  defaultMessage: 'Saving…',
-                })
-              : saveState === 'saved'
-                ? intl.formatMessage({
-                    id: 'admin.status.incidentEditor.saved',
-                    defaultMessage: 'Saved',
-                  })
-                : intl.formatMessage({
-                    id: 'admin.status.incidentEditor.autosave',
-                    defaultMessage: 'Details save automatically.',
-                  })}
-          </p>
+            {details.title.trim().length === 0 ? (
+              <p className="text-xs text-destructive">
+                <FormattedMessage
+                  id="admin.status.incidentEditor.addATitleChanges"
+                  defaultMessage="Add a title. Changes are not saved without one."
+                />
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {editor.saveState === 'saving'
+                  ? intl.formatMessage({
+                      id: 'admin.status.incidentEditor.saving',
+                      defaultMessage: 'Saving…',
+                    })
+                  : editor.saveState === 'saved'
+                    ? intl.formatMessage({
+                        id: 'admin.status.incidentEditor.saved',
+                        defaultMessage: 'Saved',
+                      })
+                    : intl.formatMessage({
+                        id: 'admin.status.incidentEditor.autosave',
+                        defaultMessage: 'Details save automatically.',
+                      })}
+              </p>
+            )}
+          </>
         )}
       </SideSection>
     </>
-  )
-}
-
-// ─── Timeline ───────────────────────────────────────────────────────────
-
-function IncidentTimeline({ incident }: { incident: StatusIncidentAdminDetail }) {
-  const intl = useIntl()
-  const updates = useMemo(
-    () =>
-      [...incident.updates].sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      ),
-    [incident.updates]
-  )
-  const firstUpdateId = updates[updates.length - 1]?.id
-  // A row published with "Email subscribers" off is stamped notified_at too,
-  // without a send; the publisher's choice says whether it was emailed.
-  const emailed = incident.notifySubscribers && !!incident.notifiedAt && !incident.backfilled
-
-  return (
-    <div>
-      {updates.map((u, i) => {
-        const s = u.status as StatusIncidentLifecycle
-        const isPublishRow = u.id === firstUpdateId
-        return (
-          <div key={u.id} className="relative flex gap-3 pb-6 last:pb-0">
-            {i < updates.length - 1 && (
-              <span
-                aria-hidden="true"
-                className="absolute start-[5px] top-4 bottom-0 w-0.5 rounded-full bg-border/80"
-              />
-            )}
-            <span
-              className="relative z-[1] mt-1 h-3 w-3 shrink-0 rounded-full border-2 border-card"
-              style={{ backgroundColor: LIFECYCLE_COLORS[s], boxShadow: '0 0 0 1px var(--border)' }}
-            />
-            <div className="flex-1 min-w-0">
-              <div className="flex items-baseline gap-2 flex-wrap">
-                <span className="text-xs font-semibold" style={{ color: LIFECYCLE_COLORS[s] }}>
-                  {lifecycleLabel(intl, s)}
-                </span>
-                <TimeAgo date={u.createdAt} className="text-[11px] text-muted-foreground" />
-              </div>
-              <p className="text-sm text-foreground/90 mt-1 whitespace-pre-wrap" dir="auto">
-                {u.body}
-              </p>
-              {isPublishRow && emailed && (
-                <span className="inline-flex items-center gap-1.5 mt-2 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                  <EnvelopeIcon className="h-3 w-3" />
-                  {typeof incident.notifiedSubscriberCount === 'number' &&
-                  incident.notifiedSubscriberCount > 0
-                    ? intl.formatMessage(
-                        {
-                          id: 'admin.status.incidentEditor.publishedEmailed',
-                          defaultMessage:
-                            'Published · emailed ~{count, plural, one {# subscriber} other {# subscribers}}',
-                        },
-                        { count: incident.notifiedSubscriberCount }
-                      )
-                    : intl.formatMessage({
-                        id: 'admin.status.incidentEditor.published',
-                        defaultMessage: 'Published',
-                      })}
-                </span>
-              )}
-              {isPublishRow && !incident.notifySubscribers && !incident.backfilled && (
-                <span className="inline-flex items-center gap-1.5 mt-2 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                  <FormattedMessage
-                    id="admin.status.incidentEditor.publishedSubscribersNotEmailed"
-                    defaultMessage="Published · subscribers not emailed"
-                  />
-                </span>
-              )}
-              {!isPublishRow && u.notifiedAt && (
-                <span className="inline-flex items-center gap-1.5 mt-2 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                  <EnvelopeIcon className="h-3 w-3" />
-                  <FormattedMessage
-                    id="admin.status.incidentEditor.emailedSubscribers"
-                    defaultMessage="Emailed subscribers"
-                  />
-                </span>
-              )}
-              {isPublishRow && incident.backfilled && (
-                <span className="inline-flex items-center gap-1.5 mt-2 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                  <FormattedMessage
-                    id="admin.status.incidentEditor.backfilledNoEmailsSent"
-                    defaultMessage="Backfilled · no emails sent"
-                  />
-                </span>
-              )}
-            </div>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-// ─── URL-modal wrapper ──────────────────────────────────────────────────
-
-export function StatusIncidentModal({
-  incidentId: urlIncidentId,
-}: {
-  incidentId: string | undefined
-}) {
-  const intl = useIntl()
-  const { open, validatedId, close } = useUrlModal<StatusIncidentId>({
-    urlId: urlIncidentId,
-    idPrefix: 'status_incident',
-    searchParam: 'incident',
-  })
-
-  // An id that isn't an incident id at all is as missing as an unknown one:
-  // say so, rather than opening an empty shell.
-  return (
-    <UrlModalShell
-      open={open}
-      onOpenChange={(o) => !o && close()}
-      srTitle={intl.formatMessage({
-        id: 'admin.status.incidentEditor.srTitle',
-        defaultMessage: 'Status incident',
-      })}
-      hasValidId={open}
-    >
-      {validatedId ? (
-        <StatusIncidentEditorContent incidentId={validatedId} onClose={close} />
-      ) : (
-        <IncidentNotFound onClose={close} />
-      )}
-    </UrlModalShell>
   )
 }

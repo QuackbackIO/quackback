@@ -188,10 +188,38 @@ vi.mock('../conversation.mail-slug', () => ({
   currentMailSlug: () => SLUG,
 }))
 
+// The logger is recorded so a case can assert what a log line carries. Every
+// level is kept, and `child` hands back the same recorder.
+type LogLine = { level: string; fields: Record<string, unknown>; msg: string }
+const logLines: LogLine[] = []
+
+vi.mock('@/lib/server/logger', () => {
+  const record =
+    (level: string) =>
+    (first?: unknown, second?: unknown): void => {
+      logLines.push({
+        level,
+        fields: typeof first === 'object' && first !== null ? { ...first } : {},
+        msg: typeof first === 'string' ? first : typeof second === 'string' ? second : '',
+      })
+    }
+  const makeLogger = (): Record<string, unknown> => ({
+    trace: record('trace'),
+    debug: record('debug'),
+    info: record('info'),
+    warn: record('warn'),
+    error: record('error'),
+    fatal: record('fatal'),
+    child: () => makeLogger(),
+  })
+  return { logger: makeLogger(), createLogger: () => makeLogger() }
+})
+
 import { ingestInboundEmail, ingestParsedEmail } from '../conversation.email-inbound.service'
 import { evaluateInboundAuth } from '../email-auth'
 import { parseRawEmail } from '../conversation.email-inbound'
 import type { ParsedInboundEmail, ParsedEmailAttachment } from '../conversation.email-inbound'
+import { MAX_INBOUND_HTML_CHARS } from '@/lib/server/content/cap-email-html'
 
 const baseEvent = {
   type: 'email.received',
@@ -1599,5 +1627,214 @@ describe('ingestInboundEmail — ticket reply branch (D9)', () => {
 
     expect(result).toEqual({ status: 'rate_limited' })
     expect(appendInboundTicketReply).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * An HTML body longer than the conversion limit.
+ *
+ * Each ingest path takes its HTML from the same step, so each is driven here:
+ * the start of the body is converted, the rest is not, and the message is
+ * still stored with real content. The body is ordinary paragraphs, with one
+ * marker in the first and one in the last.
+ */
+describe('an HTML body longer than the conversion limit', () => {
+  const FIRST = 'FIRST-PARAGRAPH-MARKER'
+  const LAST = 'LAST-PARAGRAPH-MARKER'
+  const para = (label: string) => `<p>${label} ${'word '.repeat(400)}</p>`
+
+  /** Paragraphs up to `chars`, then `tail`, which therefore sits past `chars`. */
+  const bodyOf = (chars: number, tail: string): string => {
+    let html = para(FIRST)
+    while (html.length <= chars) html += para('filler')
+    return html + tail
+  }
+  const overLimit = bodyOf(MAX_INBOUND_HTML_CHARS, para(LAST))
+  const underLimit = bodyOf(20_000, para(LAST))
+
+  const limitLines = () => logLines.filter((line) => 'htmlChars' in line.fields)
+
+  beforeEach(() => {
+    logLines.length = 0
+  })
+
+  const replyEvent = (html: string, id: string) => ({
+    type: 'email.received',
+    data: {
+      to: [REPLY_TO],
+      from: 'jane@example.com',
+      subject: 'Re: ticket',
+      html,
+      headers: [{ name: 'Message-ID', value: `<${id}@x>` }],
+    },
+  })
+
+  it('converts a body within the limit in full and logs nothing about it', async () => {
+    const result = await ingestInboundEmail(replyEvent(underLimit, 'limit-under'))
+
+    expect(result).toEqual({ status: 'ingested', conversationId: 'conversation_abc' })
+    const [input, , , contentJson] = sendVisitorMessage.mock.calls[0]
+    const content = (input as { content: string }).content
+    expect(content).toContain(FIRST)
+    expect(content).toContain(LAST)
+    expect(JSON.stringify(contentJson)).toContain(LAST)
+    expect(limitLines()).toEqual([])
+  })
+
+  it('stores the converted start of a longer body on a conversation reply', async () => {
+    const result = await ingestInboundEmail(replyEvent(overLimit, 'limit-over'))
+
+    expect(result).toEqual({ status: 'ingested', conversationId: 'conversation_abc' })
+    const [input, , , contentJson] = sendVisitorMessage.mock.calls[0]
+    const content = (input as { content: string }).content
+    expect(content).toContain(FIRST)
+    expect(content).not.toContain(LAST)
+    expect(content).not.toContain('no plain-text body')
+    expect(content.length).toBeLessThanOrEqual(MAX_INBOUND_HTML_CHARS)
+    const json = JSON.stringify(contentJson)
+    expect(json).toContain(FIRST)
+    expect(json).not.toContain(LAST)
+  })
+
+  it('logs the size of the body once, and none of its content', async () => {
+    await ingestInboundEmail(replyEvent(overLimit, 'limit-log'))
+
+    const lines = limitLines()
+    expect(lines).toHaveLength(1)
+    expect(lines[0].level).toBe('info')
+    expect(lines[0].fields.htmlChars).toBe(overLimit.length)
+    expect(lines[0].fields.convertedChars).toBeLessThanOrEqual(MAX_INBOUND_HTML_CHARS)
+    // No line at any level carries the body: not a marker, not a long string.
+    for (const line of logLines) {
+      const written = JSON.stringify([line.fields, line.msg])
+      expect(written).not.toContain('MARKER')
+      expect(written.length).toBeLessThan(2000)
+    }
+  })
+
+  it('keeps the plain-text part as the content and bounds only the rich body', async () => {
+    const event = replyEvent(overLimit, 'limit-both')
+    const result = await ingestInboundEmail({
+      ...event,
+      data: { ...event.data, text: 'My typed reply.' },
+    })
+
+    expect(result.status).toBe('ingested')
+    const [input, , , contentJson] = sendVisitorMessage.mock.calls[0]
+    expect((input as { content: string }).content).toBe('My typed reply.')
+    const json = JSON.stringify(contentJson)
+    expect(json).toContain(FIRST)
+    expect(json).not.toContain(LAST)
+  })
+
+  it('stores the converted start of a longer body on a new conversation', async () => {
+    ensurePlatformInboundRoute.mockResolvedValue({ id: 'channel_account_1', role: 'inbound' })
+
+    const result = await ingestInboundEmail({
+      type: 'email.received',
+      data: {
+        to: [`${SLUG}@tenaevexeo.resend.app`],
+        from: 'stranger@example.com',
+        subject: 'Hello',
+        html: overLimit,
+        headers: [{ name: 'Message-ID', value: '<limit-cold@x>' }],
+      },
+    })
+
+    expect(result.status).toBe('ingested')
+    expect(createEmailConversation).toHaveBeenCalledTimes(1)
+    const created = createEmailConversation.mock.calls[0][0] as {
+      content: string
+      contentJson: unknown
+    }
+    expect(created.content).toContain(FIRST)
+    expect(created.content).not.toContain(LAST)
+    expect(JSON.stringify(created.contentJson)).not.toContain(LAST)
+    expect(limitLines()).toHaveLength(1)
+  })
+
+  it('stores the converted start of a longer body on a ticket reply', async () => {
+    const TICKET_ID = 'ticket_01h455vb4pex5vsknk084sn02q'
+    principalRow = {
+      id: 'principal_req',
+      type: 'anonymous',
+      displayName: 'Jane',
+      contactEmail: 'jane@example.com',
+      userId: null,
+    }
+    loadTicketOr404.mockResolvedValue({
+      id: TICKET_ID,
+      type: 'customer',
+      requesterPrincipalId: 'principal_req',
+    })
+    appendInboundTicketReply.mockResolvedValue({ message: { id: 'conversation_msg_t' } })
+
+    const result = await ingestInboundEmail({
+      type: 'email.received',
+      data: {
+        to: [inboundTicketReplyToAddress(TICKET_ID, SLUG)!],
+        from: 'jane@example.com',
+        subject: 'Re: [Ticket] still broken',
+        html: overLimit,
+        headers: [{ name: 'Message-ID', value: '<limit-ticket@x>' }],
+      },
+    })
+
+    expect(result).toEqual({ status: 'ingested_ticket', ticketId: TICKET_ID })
+    const input = appendInboundTicketReply.mock.calls[0][2] as { content: string }
+    expect(input.content).toContain(FIRST)
+    expect(input.content).not.toContain(LAST)
+    expect(JSON.stringify(appendInboundTicketReply.mock.calls[0])).not.toContain(LAST)
+    expect(limitLines()).toHaveLength(1)
+  })
+
+  it('carries an inline image referenced only past the cut as an attachment', async () => {
+    const PNG = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52,
+    ])
+    const image = (contentId: string): ParsedEmailAttachment => ({
+      bytes: PNG,
+      contentType: 'image/png',
+      filename: `${contentId}.png`,
+      contentId,
+      disposition: 'inline',
+    })
+    const html =
+      '<p><img src="cid:early@x"></p>' +
+      bodyOf(MAX_INBOUND_HTML_CHARS, '<p><img src="cid:late@x"></p>')
+
+    const result = await ingestParsedEmail({
+      toAddresses: [REPLY_TO],
+      ccAddresses: [],
+      replyToAddresses: [],
+      from: 'jane@example.com',
+      subject: 'Re: ticket',
+      text: 'reply body',
+      html,
+      messageId: '<limit-cid@x>',
+      emailId: null,
+      inReplyTo: null,
+      references: [],
+      autoSubmitted: null,
+      autoResponseSuppress: null,
+      precedence: null,
+      hasListHeaders: false,
+      authenticationResults: null,
+      attachments: [image('early@x'), image('late@x')],
+    })
+
+    expect(result.status).toBe('ingested')
+    const [input, , , contentJson] = sendVisitorMessage.mock.calls[0] as [
+      { attachments?: Array<{ name: string }> },
+      unknown,
+      unknown,
+      unknown,
+    ]
+    // The image in the kept part is inlined; the other is still delivered.
+    expect(uploadImageBuffer).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(contentJson)).toContain('/api/storage/chat-images')
+    expect(input.attachments).toHaveLength(1)
+    expect(input.attachments![0]).toMatchObject({ name: 'late@x.png' })
   })
 })

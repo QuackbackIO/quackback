@@ -7,21 +7,25 @@
  *    file still unattached a day later was abandoned (a composer closed, a
  *    chip removed). A day is long enough that a file uploaded while a reply is
  *    being written is never touched.
- *  - ORPHANED. A file whose first message was deleted for good (a conversation
- *    deleted permanently, spam retention) has its `message_id` cleared by the
- *    foreign key. A later message may still carry it (a ticket that copied the
- *    attachment), so it is removed only when no remaining message's
- *    attachments name it.
+ *  - ORPHANED. A file whose owner is gone: its first message was deleted for
+ *    good (a conversation deleted permanently, spam retention), its post or
+ *    comment was deleted for good, or an edit dropped it from its post or
+ *    comment. The foreign key or the edit cleared `message_id`, `post_id` or
+ *    `comment_id`. A later message may still carry it (a ticket that copied
+ *    the attachment), so it is removed only when no message's, post's or
+ *    comment's attachments name it. A soft-deleted post or comment still has
+ *    its row, so it keeps its files.
  *
  * A send can link a file at any moment, so each file is CLAIMED before any
  * object goes: one UPDATE sets `deleted_at` only while the row still
  * qualifies, and a file a send linked first is left alone. From the claim on,
  * a send that reads the row is told the file is gone (`FILE_EXPIRED`), and a
- * send that already read it fails when it links it (`linkFilesToMessage`
- * re-reads the row under a lock, so the two cannot both win). An orphaned
- * file's references are checked again after its claim, in a statement that
- * sees every message committed before it; one a message now carries is
- * released.
+ * send that already read it fails when it links it (`linkFilesToMessage`, and
+ * `attachFilesToPost` / `attachFilesToComment` for posts and comments, re-read
+ * the row under a lock, so the two cannot both win). An orphaned file's
+ * references are checked again after its claim, in a statement that sees
+ * every message, post and comment committed before it; one that is now
+ * carried is released.
  *
  * Then the objects go. A storage failure releases the claim (clears
  * `deleted_at` back), so the file stays usable and the next run retries it.
@@ -32,16 +36,20 @@
  * derived content (preview meta, text excerpt) cleared, since it came from
  * the bytes that are gone.
  *
- * Only `files/` objects are ever deleted. A row or preview key that names
- * anything else is left for whoever owns it.
+ * Only objects the file pipeline stored are ever deleted: the staging prefix
+ * (`files/`) and the prefix posts and comments keep their files under
+ * (`attachments/`). A row or preview key that names anything else is left for
+ * whoever owns it. Never-sent files exist only under the staging prefix, so
+ * that phase looks nowhere else.
  */
 import type { FileId } from '@quackback/ids'
-import { db, files, and, asc, gt, isNull, isNotNull, like, lt, sql, eq } from '@/lib/server/db'
+import { db, files, and, asc, gt, isNull, isNotNull, like, lt, or, sql, eq } from '@/lib/server/db'
 import type { SQL } from 'drizzle-orm'
 import { deleteObject } from '@/lib/server/storage/s3'
 import type { JobHandler } from '@/lib/server/jobs/definitions'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { logger } from '@/lib/server/logger'
+import { isPipelineStorageKey, OWNED_FILES_PREFIX } from '@/lib/shared/files/file-types'
 import { FILES_PREFIX } from './files.service'
 
 const log = logger.child({ component: 'file-retention' })
@@ -61,8 +69,8 @@ export interface FileRetentionResult {
   /** Files left for the next run because a storage delete failed. */
   failed: number
   /**
-   * Files kept because a message carries them: an orphan a later message
-   * copied, or a file a send linked while the sweep was running.
+   * Files kept because something carries them: an orphan a later message
+   * copied, or a file a send, post or comment took while the sweep was running.
    */
   kept: number
 }
@@ -73,31 +81,66 @@ type Phase = 'unsent' | 'orphaned'
 function qualifies(phase: Phase, unsentBefore: Date): SQL | undefined {
   return phase === 'unsent'
     ? and(isNull(files.attachedAt), lt(files.createdAt, unsentBefore))
-    : and(isNotNull(files.attachedAt), isNull(files.messageId))
+    : and(
+        isNotNull(files.attachedAt),
+        isNull(files.messageId),
+        isNull(files.postId),
+        isNull(files.commentId)
+      )
 }
 
-function isPipelineKey(key: string | undefined | null): key is string {
-  return typeof key === 'string' && key.startsWith(`${FILES_PREFIX}/`)
+/** Where a phase's files are stored. */
+function storedWhere(phase: Phase): SQL | undefined {
+  return phase === 'unsent'
+    ? like(files.storageKey, `${FILES_PREFIX}/%`)
+    : or(
+        like(files.storageKey, `${FILES_PREFIX}/%`),
+        like(files.storageKey, `${OWNED_FILES_PREFIX}/%`)
+      )
 }
 
-/**
- * The file ids, among `ids`, that some message's attachments still name. One
- * pass over the messages that carry attachments, whatever the batch size.
- */
-async function referencedFileIds(ids: FileId[]): Promise<Set<string>> {
-  if (ids.length === 0) return new Set()
-  const result = await db.execute(sql`
-    SELECT DISTINCT elem->>'fileId' AS file_id
-    FROM conversation_messages
+/** The file ids, among `ids`, that the attachments of some row of `table` name. */
+function carriedBy(table: SQL, ids: readonly FileId[]): SQL {
+  const wanted = sql`ARRAY[${sql.join(
+    ids.map((id) => sql`${id}`),
+    sql`, `
+  )}]::text[]`
+  return sql`
+    SELECT elem->>'fileId' AS file_id
+    FROM ${table}
     CROSS JOIN LATERAL jsonb_array_elements(
       CASE WHEN jsonb_typeof(attachments) = 'array' THEN attachments ELSE '[]'::jsonb END
     ) AS elem
     WHERE attachments IS NOT NULL
-      AND elem->>'fileId' = ANY(ARRAY[${sql.join(
-        ids.map((id) => sql`${id}`),
-        sql`, `
-      )}]::text[])
+      AND elem->>'fileId' = ANY(${wanted})
+  `
+}
+
+/**
+ * The file ids, among `ids`, that some message's, post's or comment's
+ * attachments still name. One pass over the rows that carry attachments in
+ * each table, whatever the batch size.
+ */
+async function referencedFileIds(ids: FileId[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set()
+  const result = await db.execute(sql`
+    ${carriedBy(sql`conversation_messages`, ids)}
+    UNION
+    ${carriedBy(sql`posts`, ids)}
+    UNION
+    ${carriedBy(sql`post_comments`, ids)}
   `)
+  return new Set(getExecuteRows<{ file_id: string }>(result).map((r) => r.file_id))
+}
+
+/**
+ * The file ids, among `ids`, that some conversation or ticket message's
+ * attachments name. A message stores the URL of the object it was sent with,
+ * so that object must outlive the message.
+ */
+export async function fileIdsNamedByMessages(ids: readonly FileId[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set()
+  const result = await db.execute(carriedBy(sql`conversation_messages`, ids))
   return new Set(getExecuteRows<{ file_id: string }>(result).map((r) => r.file_id))
 }
 
@@ -130,13 +173,16 @@ async function removeFile(
 ): Promise<Removal> {
   const file = await claimFile(id, phase, unsentBefore, now)
   if (!file) return 'kept'
-  // A message committed before the claim may name the file; none can after it.
+  // A message, post or comment committed before the claim may name the file;
+  // none can after it.
   if (phase === 'orphaned' && (await referencedFileIds([id])).has(id)) {
     await releaseClaim(id, now)
     return 'kept'
   }
 
-  const keys = [file.storageKey, file.meta?.thumbKey, file.meta?.renditionKey].filter(isPipelineKey)
+  const keys = [file.storageKey, file.meta?.thumbKey, file.meta?.renditionKey].filter(
+    isPipelineStorageKey
+  )
   try {
     await Promise.all(keys.map((key) => deleteObject(key)))
   } catch (err) {
@@ -174,7 +220,7 @@ export async function sweepFileRetention(opts?: {
           and(
             qualifies(phase, unsentBefore),
             isNull(files.deletedAt),
-            like(files.storageKey, `${FILES_PREFIX}/%`),
+            storedWhere(phase),
             after ? gt(files.id, after) : undefined
           )
         )

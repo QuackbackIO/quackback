@@ -129,6 +129,9 @@ export async function updatePostTag(id: PostTagId, input: UpdateTagInput): Promi
   if (input.aiPrompt !== undefined) updateData.aiPrompt = input.aiPrompt?.trim() || null
   if (input.isPublic !== undefined) updateData.isPublic = input.isPublic
 
+  // An update that names no field changes nothing.
+  if (Object.keys(updateData).length === 0) return existingTag
+
   // Update the tag
   const [updatedTag] = await db
     .update(postTags)

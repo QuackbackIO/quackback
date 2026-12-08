@@ -84,6 +84,9 @@ vi.mock('@/lib/server/db', () => {
   }
 })
 
+// Reads table columns at load; these unit tests carry no files, so it is never called.
+vi.mock('@/lib/server/messages/customer-audience', () => ({ customerVisibleMessageSql: vi.fn() }))
+
 import { createPostFromConversation } from '../conversation.convert'
 
 const conversationId = 'conversation_1' as ConversationId
@@ -213,6 +216,8 @@ describe('createPostFromConversation create-new path', () => {
     })
     // Attribution: author is the VISITOR, but the agent actor satisfies moderation.
     expect(postCtx).toEqual({ principalId: visitorPrincipalId, actor: agentActor })
+    // The customer's words may name a file sent in the chat: dropped, never refused.
+    expect(createPost.mock.calls[0][2]).toMatchObject({ unusableFiles: 'strip' })
 
     expect(addVoteOnBehalf).not.toHaveBeenCalled()
     expect(result).toEqual({
@@ -307,6 +312,7 @@ describe('createPostFromConversation upvote-existing path', () => {
     expect(commentInput.content).toContain(sourceMessageContent)
     expect(author.role).toMatch(/^(admin|member)$/)
     expect(actor).toBe(agentActor)
+    expect(createComment.mock.calls[0][3]).toMatchObject({ unusableFiles: 'strip' })
   })
 
   it('skips the private comment when sourceMessageContent is absent', async () => {

@@ -777,9 +777,10 @@ export function UserDetail({
     user.name ||
     displayEmail ||
     intl.formatMessage({ id: 'admin.people.detail.thisPerson', defaultMessage: 'this person' })
-  // Only someone who has signed in can join the team from here; others are
-  // invited by email from Members & Teams.
-  const canJoinTeam = canManageMembers && !teamRole && !user.isLead && user.hasSignedIn
+  // Only someone who has signed in and whose email is verified can join the
+  // team from here; others are invited by email from Members & Teams.
+  const canJoinTeam =
+    canManageMembers && !teamRole && !user.isLead && user.hasSignedIn && user.emailVerified
   // The server refuses a change to your own role, and blocking or removing
   // applies to portal users only, never to a teammate.
   const isSelf = sessionUserId != null && sessionUserId === user.userId
