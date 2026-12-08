@@ -308,6 +308,17 @@ async function articleVersionIn(
   article: HelpCenterArticleWithCategory,
   locale: string
 ): Promise<HelpCenterArticleWithCategory> {
+  const [versioned, category] = await Promise.all([
+    articleTextIn(article, locale),
+    categoryNameIn(article.category, locale),
+  ])
+  return { ...versioned, category }
+}
+
+async function articleTextIn(
+  article: HelpCenterArticleWithCategory,
+  locale: string
+): Promise<HelpCenterArticleWithCategory> {
   if (article.locale === locale) return article
   const t = await getPublishedArticleTranslation(article.id as KbArticleId, locale)
   if (!t) return article
@@ -319,6 +330,15 @@ async function articleVersionIn(
     contentJson: translationBody(t),
     locale,
   }
+}
+
+/** The collection an article sits in, named in `locale` when it has a name there. */
+async function categoryNameIn<T extends { id: string; name: string }>(
+  category: T,
+  locale: string
+): Promise<T> {
+  const t = await getCategoryTranslation(category.id as KbCategoryId, locale)
+  return t && t.name.trim() ? { ...category, name: t.name } : category
 }
 
 export async function getPublicArticleByUrlIdForLocale(
