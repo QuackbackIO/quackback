@@ -16,6 +16,10 @@ import type {
 import { isoTimestamp } from '@/lib/server/integrations/inbound-time'
 import { getJiraIssueStatus, type JiraIssueStatus } from '@/integrations/jira/server/issues'
 import { jiraProjectRef } from '@/integrations/jira/server/webhook-registration'
+import { jwtClaimNames, observeJiraDeliverySite } from '@/integrations/jira/server/inbound-site'
+import { logger } from '@/lib/server/logger'
+
+const log = logger.child({ component: 'jira-inbound' })
 
 /** True or false when the project can be compared, null when either side is unknown. */
 function matchesProject(projectRef: string, issue: JiraIssueStatus): boolean | null {
@@ -39,9 +43,40 @@ async function verifyHs256Jwt(token: string, secret: string): Promise<boolean> {
   }
 }
 
+/**
+ * Record what a verified delivery says about where it came from: the claim
+ * names on its token and whether its payload names the connected site. A
+ * delivery for another site is logged at warn and still processed.
+ */
+function logDeliveryOrigin(token: string, body: string, config: Record<string, unknown>): void {
+  try {
+    const site = observeJiraDeliverySite(body, config)
+    const fields = {
+      claim_names: jwtClaimNames(token),
+      site_check: site.check,
+      site_evidence: site.evidence,
+    }
+    if (site.check === 'mismatch') {
+      log.warn(
+        { ...fields, delivered_site: site.deliveredSite, connected_site: config.cloudId },
+        'jira inbound webhook names a site other than the connected one'
+      )
+      return
+    }
+    log.info(fields, 'jira inbound webhook verified')
+  } catch (err) {
+    log.debug({ err }, 'jira inbound webhook origin not recorded')
+  }
+}
+
 export const jiraInboundHandler: InboundWebhookHandler = {
   statusMode: 'automatic',
-  async verifySignature(request: Request): Promise<true | Response> {
+  async verifySignature(
+    request: Request,
+    body: string,
+    _secret: string,
+    context?: { config: Record<string, unknown> }
+  ): Promise<true | Response> {
     const raw = request.headers.get('Authorization')
     const token = raw?.startsWith('Bearer ') ? raw.slice('Bearer '.length).trim() : ''
     if (!token) {
@@ -60,6 +95,7 @@ export const jiraInboundHandler: InboundWebhookHandler = {
       return new Response('Invalid signature', { status: 401 })
     }
 
+    logDeliveryOrigin(token, body, context?.config ?? {})
     return true
   },
 
