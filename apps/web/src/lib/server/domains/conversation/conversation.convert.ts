@@ -7,6 +7,7 @@
  */
 import {
   db,
+  type Transaction,
   conversationMessages,
   files,
   postExternalLinks,
@@ -73,10 +74,19 @@ export interface ConvertConversationToPostResult {
  * note or a team-only notice is never one of them: a post can be public, and
  * those are for the team alone. Ticket-parented rows are left out too; since
  * the convergence migration they are notes (see `conversationMessages`).
+ *
+ * The snapshot is not trusted alone: the file's row must belong to one of
+ * those messages, so a snapshot naming a file held elsewhere offers nothing.
+ * With `lock`, inside the post's transaction, the messages are held
+ * `FOR SHARE` so none is deleted or hidden before the post commits.
  */
-async function postableFiles(conversationId: ConversationId): Promise<PostableConversationFile[]> {
-  const messages = await db
-    .select({ attachments: conversationMessages.attachments })
+async function postableFiles(
+  executor: typeof db | Transaction,
+  conversationId: ConversationId,
+  opts: { lock?: boolean } = {}
+): Promise<PostableConversationFile[]> {
+  const query = executor
+    .select({ id: conversationMessages.id, attachments: conversationMessages.attachments })
     .from(conversationMessages)
     .where(
       and(
@@ -87,6 +97,7 @@ async function postableFiles(conversationId: ConversationId): Promise<PostableCo
       )
     )
     .orderBy(conversationMessages.createdAt, conversationMessages.id)
+  const messages = opts.lock ? await query.for('share') : await query
   const named: FileId[] = []
   for (const message of messages) {
     for (const attachment of message.attachments ?? []) {
@@ -98,7 +109,7 @@ async function postableFiles(conversationId: ConversationId): Promise<PostableCo
   // A file the retention sweep removed (its message was deleted) is not
   // offered, nor one never attached: a staged file would be moved onto the
   // post rather than copied, and the message must keep its own.
-  const rows = await db
+  const rows = await executor
     .select({
       id: files.id,
       name: files.name,
@@ -107,7 +118,17 @@ async function postableFiles(conversationId: ConversationId): Promise<PostableCo
       family: files.family,
     })
     .from(files)
-    .where(and(inArray(files.id, named), isNull(files.deletedAt), isNotNull(files.attachedAt)))
+    .where(
+      and(
+        inArray(files.id, named),
+        inArray(
+          files.messageId,
+          messages.map((m) => m.id)
+        ),
+        isNull(files.deletedAt),
+        isNotNull(files.attachedAt)
+      )
+    )
   const byId = new Map(rows.map((r) => [r.id as string, r]))
   return named.flatMap((id) => {
     const row = byId.get(id)
@@ -137,7 +158,7 @@ export async function postableConversationFiles(
   actor: Actor
 ): Promise<PostableConversationFile[]> {
   await assertMayConvert(conversationId, actor)
-  return postableFiles(conversationId)
+  return postableFiles(db, conversationId)
 }
 
 /**
@@ -152,9 +173,21 @@ async function checkedFileIds(
   const ids = [...new Set(requested ?? [])]
   if (ids.length === 0) return []
   if (ids.length > MAX_OWNER_ATTACHMENTS) throw tooManyAttachments()
-  const offered = new Set<string>((await postableFiles(conversationId)).map((f) => f.fileId))
-  if (!ids.every((id) => offered.has(id))) throw invalidAttachment()
+  await assertStillPostable(db, conversationId, ids)
   return ids as FileId[]
+}
+
+/** Refuses unless every id is one `postableFiles` offers now. */
+async function assertStillPostable(
+  executor: typeof db | Transaction,
+  conversationId: ConversationId,
+  ids: readonly string[],
+  opts: { lock?: boolean } = {}
+): Promise<void> {
+  const offered = new Set<string>(
+    (await postableFiles(executor, conversationId, opts)).map((f) => f.fileId)
+  )
+  if (!ids.every((id) => offered.has(id))) throw invalidAttachment()
 }
 
 export async function createPostFromConversation(
@@ -231,6 +264,11 @@ export async function createPostFromConversation(
         // the customer can see, which the agent may view: the post takes a
         // copy, and the message keeps its own.
         copyFilesOwnedElsewhere: true,
+        // Checked again in the post's transaction, holding the messages: one
+        // deleted or turned into a note since the check above gives nothing.
+        confirmAttachments: fileIds.length
+          ? (tx) => assertStillPostable(tx, input.conversationId, fileIds, { lock: true })
+          : undefined,
       }
     )
     postId = result.id

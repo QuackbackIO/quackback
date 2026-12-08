@@ -30,6 +30,7 @@ import {
   principal as principalTable,
   type Post,
   type TiptapContent,
+  type Transaction,
 } from '@/lib/server/db'
 import { sql, isNull, or, desc } from 'drizzle-orm'
 import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
@@ -151,6 +152,13 @@ export async function createPost(
      * conversation into a post); see `PrepareAttachmentsOptions`.
      */
     copyFilesOwnedElsewhere?: boolean
+    /**
+     * Runs in the post's transaction just before the files are taken: a
+     * caller that checked where the files come from checks again, under the
+     * same transaction, so nothing changed in between. A throw aborts the
+     * post and discards the copies.
+     */
+    confirmAttachments?: (tx: Transaction) => Promise<void>
   }
 ): Promise<CreatePostResult> {
   log.info({ board_id: input.boardId }, 'create post')
@@ -392,6 +400,7 @@ export async function createPost(
         })
 
         if (!preparedAttachments) return newPost
+        await options?.confirmAttachments?.(tx)
         const attachments = await attachFilesToPost(tx, preparedAttachments, newPost.id)
         return { ...newPost, attachments }
       })

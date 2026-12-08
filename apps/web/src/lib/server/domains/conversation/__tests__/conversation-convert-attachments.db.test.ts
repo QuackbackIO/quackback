@@ -233,7 +233,7 @@ async function seedMessageFile(
     /** The agent's own upload, named by the message but never attached. */
     staged?: boolean
   } = {}
-): Promise<{ fileId: FileId; storageKey: string; url: string }> {
+): Promise<{ fileId: FileId; storageKey: string; url: string; messageId: string }> {
   const fileId = createId('file') as FileId
   const storageKey = `files/2026/12/${fileId}-${name}`
   bucket.set(storageKey, { bytes: new TextEncoder().encode(body), contentType: 'text/plain' })
@@ -275,7 +275,27 @@ async function seedMessageFile(
     messageId: opts.staged ? null : message!.id,
     attachedAt: opts.staged ? null : new Date(),
   })
-  return { fileId, storageKey, url }
+  return { fileId, storageKey, url, messageId: message!.id }
+}
+
+/** A public message in this conversation whose snapshot names a file it does not hold. */
+async function seedSnapshotNaming(fileId: FileId) {
+  await testDb.insert(conversationMessages).values({
+    conversationId,
+    principalId: visitor,
+    senderType: 'visitor',
+    content: 'Look at this',
+    attachments: [
+      {
+        url: '/api/storage/files/2026/12/other.txt',
+        name: 'other.txt',
+        contentType: 'text/plain',
+        size: 1,
+        fileId,
+        family: 'text',
+      },
+    ],
+  })
 }
 
 function convert(fileIds?: string[], title = 'Export fails') {
@@ -454,6 +474,39 @@ describe('files carried from a conversation to a post', () => {
     expect(leaked).toEqual([])
     // The staged file was neither moved nor taken.
     expect(await fileRow(staged.fileId)).toEqual(stagedBefore)
+  })
+
+  it("neither offers nor takes a file a public message names but another conversation's note holds", async () => {
+    const elsewhere = await seedConversation()
+    const foreign = await seedMessageFile('secret.txt', 's', {
+      conversation: elsewhere,
+      isInternal: true,
+    })
+    await seedSnapshotNaming(foreign.fileId)
+
+    expect(await postableConversationFiles(conversationId, actor)).toEqual([])
+    await expect(convert([foreign.fileId])).rejects.toMatchObject({
+      message: 'Invalid attachment',
+    })
+    expect(copies).toEqual([])
+    expect(await testDb.select().from(posts).where(eq(posts.boardId, boardId))).toEqual([])
+  })
+
+  it('takes nothing when the message is deleted while the post is being made', async () => {
+    const ticked = await seedMessageFile('diagnostics.txt', 'cpu: fine')
+    // The checks passed and the copy is made; then a teammate deletes the message.
+    afterNextCopy = async () => {
+      await testDb
+        .update(conversationMessages)
+        .set({ deletedAt: new Date() })
+        .where(eq(conversationMessages.id, ticked.messageId as never))
+    }
+    await expect(convert([ticked.fileId])).rejects.toMatchObject({
+      message: 'Invalid attachment',
+    })
+    expect(copies).toHaveLength(1)
+    expect(ownedCopies()).toEqual([])
+    expect(await testDb.select().from(posts).where(eq(posts.boardId, boardId))).toEqual([])
   })
 
   it('refuses more than ten files', async () => {
