@@ -24,7 +24,7 @@
  * spied so we assert exactly who gets alerted.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { ConversationMessageId, ConversationId, PrincipalId } from '@quackback/ids'
+import type { ConversationMessageId, ConversationId, PrincipalId, TicketId } from '@quackback/ids'
 
 const PRINCIPAL_TABLE = { __tag: 'principal' } as const
 const CONVERSATION_MENTIONS_TABLE = { __tag: 'conversationMessageMentions' } as const
@@ -113,7 +113,9 @@ function teamRow(id: string) {
 }
 
 function defaultInput(
-  overrides: Partial<Parameters<typeof syncConversationMessageMentions>[0]> = {}
+  overrides: Partial<
+    Omit<Parameters<typeof syncConversationMessageMentions>[0], 'conversationId' | 'ticketId'>
+  > = {}
 ) {
   return {
     conversationMessageId: MESSAGE_ID,
@@ -187,6 +189,31 @@ describe('syncConversationMessageMentions', () => {
     expect(insertCalls[0].rows).toEqual([{ conversationMessageId: MESSAGE_ID, principalId: P1 }])
     const payloadArg = dispatchConversationNoteMentioned.mock.calls[0][1]
     expect(payloadArg.mentionedPrincipalIds).toEqual([P1])
+  })
+
+  it('judges a ticket note against the ticket and names the ticket in the alert', async () => {
+    const TICKET_ID = 'ticket_test' as TicketId
+    eligibilityRows = [teamRow(P1)]
+    insertReturning = [{ principalId: P1 }]
+    const { conversationId: _conversationId, ...rest } = defaultInput({
+      mentionedIds: new Set([P1]),
+    })
+
+    await syncConversationMessageMentions({ ...rest, ticketId: TICKET_ID })
+
+    const { inScopeRecipients } = await import('@/lib/server/domains/notifications/recipient-scope')
+    expect(vi.mocked(inScopeRecipients)).toHaveBeenLastCalledWith(
+      { kind: 'ticket', id: TICKET_ID },
+      eligibilityRows
+    )
+    const payloadArg = dispatchConversationNoteMentioned.mock.calls[0][1]
+    expect(payloadArg).toEqual({
+      ticketId: TICKET_ID,
+      conversationMessageId: MESSAGE_ID,
+      mentionedPrincipalIds: [P1],
+      authorName: 'Jane',
+      preview: 'please take a look',
+    })
   })
 
   it('persists a self-mention but never dispatches for the author', async () => {

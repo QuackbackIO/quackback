@@ -550,7 +550,10 @@ export interface ConversationCsatChangedPayload {
  * consumers can treat it as the final recipient set.
  */
 export interface ConversationNoteMentionedPayload {
-  conversationId: string
+  /** The note's conversation. Absent for a note on a ticket's own thread. */
+  conversationId?: string
+  /** The note's ticket, set (instead of conversationId) for a ticket-thread note. */
+  ticketId?: string
   conversationMessageId: string
   mentionedPrincipalIds: string[]
   authorName: string
