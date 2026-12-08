@@ -5,10 +5,10 @@
  * the monitors with problems first (healthy ones fold to one row) and what
  * else is on the status page.
  *
- * On a calm day it is one quiet line ("All 7 checked monitors up · status
- * page shows All systems operational"), then uptime over 30 days, the next
- * maintenance and recent incidents, with no gold. Open incidents and running
- * maintenance keep Post update one click away.
+ * On a calm day it opens on what visitors see, with uptime over 30 days and
+ * a link to the public page, then one card with the next maintenance and
+ * recent incidents. Open incidents and running maintenance keep Post update
+ * one click away.
  */
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -19,6 +19,7 @@ import {
   ArrowRightIcon,
   ArrowTopRightOnSquareIcon,
   ChevronDownIcon,
+  Cog6ToothIcon,
   ExclamationTriangleIcon,
 } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/button'
@@ -90,35 +91,27 @@ const m = {
     id: 'admin.status.overview.down',
     defaultMessage: '{count, plural, one {# monitor down} other {# monitors down}}',
   },
-  pageShows: {
-    id: 'admin.status.overview.pageShows',
-    defaultMessage: 'status page shows {headline}',
-  },
   visitorsSee: {
     id: 'admin.status.overview.visitorsSee',
     defaultMessage: 'Visitors currently see',
   },
-  countUp: { id: 'admin.status.overview.count.up', defaultMessage: '{count, number} Up' },
-  countDown: { id: 'admin.status.overview.count.down', defaultMessage: '{count, number} Down' },
+  countUp: { id: 'admin.status.overview.count.up', defaultMessage: '{count, number} up' },
+  countDown: { id: 'admin.status.overview.count.down', defaultMessage: '{count, number} down' },
   countPaused: {
     id: 'admin.status.overview.count.paused',
-    defaultMessage: '{count, number} Paused',
+    defaultMessage: '{count, number} paused',
   },
   countPending: {
     id: 'admin.status.overview.count.pending',
-    defaultMessage: '{count, number} Pending',
+    defaultMessage: '{count, number} pending',
   },
   countManual: {
     id: 'admin.status.overview.count.manual',
-    defaultMessage: '{count, number} Manual',
+    defaultMessage: '{count, number} manual',
   },
   openIncidentsCount: {
     id: 'admin.status.overview.openIncidentsCount',
     defaultMessage: '{count, plural, one {# open incident} other {# open incidents}}',
-  },
-  nothingWaiting: {
-    id: 'admin.status.overview.nothingWaiting',
-    defaultMessage: 'nothing needs a decision',
   },
   monitors: { id: 'admin.status.overview.monitors', defaultMessage: 'Monitors' },
   allMonitors: { id: 'admin.status.overview.allMonitors', defaultMessage: 'All monitors' },
@@ -178,7 +171,6 @@ const m = {
     id: 'admin.status.overview.recentIncidents',
     defaultMessage: 'Recent incidents',
   },
-  allIncidents: { id: 'admin.status.overview.allIncidents', defaultMessage: 'All incidents' },
   resolved: { id: 'admin.status.overview.resolved', defaultMessage: 'Resolved' },
 } satisfies Record<string, MessageDescriptor>
 
@@ -200,33 +192,33 @@ export function StatusOverviewView() {
   const outage = (data?.decisions.length ?? 0) > 0
 
   return (
-    <div className="max-w-5xl w-full flex flex-col flex-1 min-h-0">
-      <div className="px-3 pt-3.5">
-        <PageHeader
-          title={intl.formatMessage(m.title)}
-          actions={
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" asChild>
-                <a href="/status" target="_blank" rel="noreferrer">
-                  <ArrowTopRightOnSquareIcon className="h-4 w-4" />
-                  {intl.formatMessage(m.viewPublic)}
-                </a>
+    <div className="max-w-5xl w-full flex flex-col flex-1 min-h-0 gap-5 px-6 pt-4 pb-10">
+      <PageHeader
+        title={intl.formatMessage(m.title)}
+        actions={
+          <div className="flex items-center gap-2">
+            {/* Until the overview is read, the cards that carry this link are not there. */}
+            {!data && <PublicPageLink />}
+            {canManage && (
+              <Button variant="ghost" size="icon-sm" className="text-muted-foreground" asChild>
+                <Link
+                  to="/admin/settings/status"
+                  aria-label={intl.formatMessage(m.settings)}
+                  title={intl.formatMessage(m.settings)}
+                >
+                  <Cog6ToothIcon className="h-[18px] w-[18px]" aria-hidden="true" />
+                </Link>
               </Button>
-              {canManage && (
-                <Button variant="ghost" size="sm" asChild>
-                  <Link to="/admin/settings/status">{intl.formatMessage(m.settings)}</Link>
-                </Button>
-              )}
-              {canPublish && (
-                <>
-                  <ScheduleMaintenanceButton />
-                  <ReportIncidentDialog variant={outage ? 'outline' : 'default'} />
-                </>
-              )}
-            </div>
-          }
-        />
-      </div>
+            )}
+            {canPublish && (
+              <>
+                <ScheduleMaintenanceButton />
+                <ReportIncidentDialog variant={outage ? 'outline' : 'default'} />
+              </>
+            )}
+          </div>
+        }
+      />
 
       {data ? (
         <OverviewBody data={data} />
@@ -263,7 +255,7 @@ function OverviewBody({ data }: { data: StatusOverview }) {
 
   if (data.decisions.length > 0) {
     return (
-      <div className="p-3 space-y-3">
+      <div className="flex flex-col gap-4">
         {!data.enabled && <DisabledNotice />}
         {data.decisions.map((d) => (
           <DecisionCard
@@ -274,33 +266,20 @@ function OverviewBody({ data }: { data: StatusOverview }) {
             now={now}
           />
         ))}
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 items-start">
-          <MonitorsCard monitors={data.monitors} now={now} />
-          <AlsoOnStatusPageCard data={data} />
-        </div>
+        <MonitorsCard monitors={data.monitors} now={now} />
+        <AlsoOnStatusPageCard data={data} />
       </div>
     )
   }
 
   return (
-    <div className="p-3 space-y-3">
+    <div className="flex flex-col gap-4">
       {!data.enabled && <DisabledNotice />}
-      <SummaryLine data={data} />
+      <VisitorsCard data={data} />
       {problems.length > 0 && <MonitorsCard monitors={data.monitors} now={now} />}
       <ActiveIncidentsCard incidents={data.activeIncidents} />
       <LiveMaintenanceCard windows={data.liveMaintenance} />
-      <div
-        className={cn(
-          'grid grid-cols-1 gap-3 items-start',
-          data.uptimeDays.length > 0 &&
-            data.upcomingMaintenance.length > 0 &&
-            'lg:grid-cols-[1.2fr_1fr]'
-        )}
-      >
-        <UptimeCard days={data.uptimeDays} uptime={data.uptime30d} />
-        <UpcomingMaintenanceCard windows={data.upcomingMaintenance} />
-      </div>
-      <RecentIncidentsCard incidents={data.recentIncidents} />
+      <UpcomingAndRecentCard upcoming={data.upcomingMaintenance} recent={data.recentIncidents} />
     </div>
   )
 }
@@ -310,7 +289,7 @@ function DisabledNotice() {
   const navigate = useNavigate({ from: Route.fullPath })
   const { canManage } = useStatusAccess()
   return (
-    <div className="rounded-xl border border-warning/30 bg-warning/5 px-4 py-3 flex items-center gap-3 text-sm">
+    <div className="rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 flex items-center gap-3 text-sm">
       <span className="h-2 w-2 rounded-full bg-warning shrink-0" />
       <span className="text-foreground/90">{intl.formatMessage(m.disabled)}</span>
       {canManage && (
@@ -327,7 +306,7 @@ function DisabledNotice() {
   )
 }
 
-/** "7 Up · 1 Paused · 1 Manual", leaving out states with none. */
+/** "7 up · 1 paused · 1 manual", leaving out states with none. */
 function countsLine(intl: IntlShape, monitors: Pick<OverviewMonitor, 'state'>[]): string[] {
   const counts = monitorCounts(monitors)
   return (
@@ -343,8 +322,25 @@ function countsLine(intl: IntlShape, monitors: Pick<OverviewMonitor, 'state'>[])
     .map(([count, message]) => intl.formatMessage(message, { count }))
 }
 
-/** The calm day's one line: monitors, then what the status page shows. */
-function SummaryLine({ data }: { data: StatusOverview }) {
+/** "View public page", opening the status page in a new tab. */
+function PublicPageLink() {
+  const intl = useIntl()
+  return (
+    <a
+      href="/status"
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+    >
+      {intl.formatMessage(m.viewPublic)}
+      <ArrowTopRightOnSquareIcon className="size-3.5 rtl:-scale-x-100" aria-hidden="true" />
+    </a>
+  )
+}
+
+/** The calm day's card: what visitors see, the monitors behind it, and
+ *  uptime over 30 days. */
+function VisitorsCard({ data }: { data: StatusOverview }) {
   const intl = useIntl()
   const { canManage } = useStatusAccess()
   const navigate = useNavigate({ from: Route.fullPath })
@@ -354,88 +350,106 @@ function SummaryLine({ data }: { data: StatusOverview }) {
   const calm = counts.down === 0 && visitorStatus === 'operational'
   const dot =
     counts.down > 0 ? COMPONENT_STATUS_COLORS.major_outage : COMPONENT_STATUS_COLORS[visitorStatus]
-  const headline = intl.formatMessage(HERO_HEADLINE[visitorStatus])
 
-  if (data.monitors.length === 0) {
-    return (
-      <section className="rounded-xl border border-border/50 bg-card shadow-sm px-4 py-4 space-y-3">
-        <div className="text-sm font-medium">
-          <FormattedMessage id="admin.empty.status.title" defaultMessage="No services yet" />
-        </div>
-        {canManage && (
-          <NewButton noun="service" onClick={() => void navigate({ to: '/admin/status/monitors' })}>
-            <FormattedMessage id="admin.empty.status.action" defaultMessage="Add a service" />
-          </NewButton>
-        )}
-      </section>
-    )
-  }
-
+  // The lead covers Down, or Up, so the counts after it leave that state out.
   const lead =
     counts.down > 0
       ? intl.formatMessage(m.down, { count: counts.down })
       : checked > 0
         ? intl.formatMessage(counts.pending === 0 ? m.allUp : m.someUp, { count: counts.up })
         : null
+  const covered = counts.down > 0 ? 'down' : checked > 0 ? 'up' : null
   const detail = [
-    ...countsLine(intl, data.monitors),
+    ...(lead ? [lead] : []),
+    ...countsLine(
+      intl,
+      data.monitors.filter((x) => x.state !== covered)
+    ),
     ...(data.activeIncidents.length > 0
       ? [intl.formatMessage(m.openIncidentsCount, { count: data.activeIncidents.length })]
       : []),
-    intl.formatMessage(m.nothingWaiting),
   ]
 
   return (
     <section
       data-overview-summary=""
       data-calm={calm ? '' : undefined}
-      className="rounded-xl border border-border/50 bg-card shadow-sm px-4 py-3.5"
+      className="rounded-lg border border-border/60 bg-card"
     >
-      <div className="flex items-center gap-2.5 flex-wrap">
-        <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: dot }} />
-        {lead ? (
-          <>
-            <h2 className="text-[15px] font-semibold">{lead}</h2>
-            <span className="text-sm text-muted-foreground">
-              · {intl.formatMessage(m.pageShows, { headline })}
-            </span>
-          </>
-        ) : (
-          <h2 className="text-[15px] font-semibold">
-            <span className="text-muted-foreground font-normal">
-              {intl.formatMessage(m.visitorsSee)}
-            </span>{' '}
-            {headline}
+      <div className="flex items-start gap-3 px-4 pt-4 pb-4">
+        <span
+          className="mt-[1.6rem] h-2.5 w-2.5 rounded-full shrink-0"
+          style={{ backgroundColor: dot }}
+        />
+        <div className="min-w-0 flex-1">
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(m.visitorsSee)}</p>
+          <h2 className="mt-0.5 text-base font-semibold">
+            {intl.formatMessage(HERO_HEADLINE[visitorStatus])}
           </h2>
-        )}
+          {data.monitors.length === 0 ? (
+            <div className="mt-3 space-y-3">
+              <p className="text-sm text-muted-foreground">
+                <FormattedMessage id="admin.empty.status.title" defaultMessage="No services yet" />
+              </p>
+              {canManage && (
+                <NewButton
+                  noun="service"
+                  onClick={() => void navigate({ to: '/admin/status/monitors' })}
+                >
+                  <FormattedMessage id="admin.empty.status.action" defaultMessage="Add a service" />
+                </NewButton>
+              )}
+            </div>
+          ) : (
+            detail.length > 0 && (
+              <p data-overview-monitors="" className="mt-0.5 text-xs text-muted-foreground">
+                {detail.join(' · ')}
+              </p>
+            )
+          )}
+        </div>
+        <PublicPageLink />
       </div>
-      <p className="text-xs text-muted-foreground mt-1 ms-5">{detail.join(' · ')}</p>
+      <UptimeStrip days={data.uptimeDays} uptime={data.uptime30d} />
     </section>
   )
 }
 
-function CardShell({
+/** A plain card, like the monitor and incident pages', in one or more
+ *  sections, each under its own header row. */
+function OverviewCard({ children }: { children: React.ReactNode }) {
+  return (
+    <section className="rounded-lg border border-border/60 bg-card overflow-hidden">
+      {children}
+    </section>
+  )
+}
+
+function SectionHeader({
   title,
   count,
   action,
-  children,
+  first = true,
 }: {
   title: string
   count?: number
   action?: React.ReactNode
-  children: React.ReactNode
+  /** The first header row in its card; later ones draw a rule above. */
+  first?: boolean
 }) {
   return (
-    <section className="rounded-xl border border-border/50 bg-card shadow-sm overflow-hidden">
-      <div className="flex items-center gap-2 px-4 py-3 border-b border-border/40">
-        <h2 className="text-base font-semibold">{title}</h2>
-        <div className="ms-auto flex items-center gap-3 text-xs text-muted-foreground">
-          {action}
-          {count !== undefined && <span className="tabular-nums">{count}</span>}
-        </div>
+    <header
+      className={cn(
+        'flex items-center gap-3 border-b border-border/50 px-4 py-2.5',
+        !first && 'border-t'
+      )}
+    >
+      <h2 className="text-sm font-semibold">{title}</h2>
+      <div className="ms-auto flex items-center gap-3 text-xs text-muted-foreground">
+        {count !== undefined && <span className="tabular-nums">{count}</span>}
+        {action}
       </div>
-      {children}
-    </section>
+    </header>
   )
 }
 
@@ -483,7 +497,8 @@ function MonitorsCard({ monitors, now }: { monitors: OverviewMonitor[]; now: num
   const rest = monitors.filter((x) => !problems.includes(x))
 
   return (
-    <CardShell title={intl.formatMessage(m.monitors)} count={monitors.length}>
+    <OverviewCard>
+      <SectionHeader title={intl.formatMessage(m.monitors)} count={monitors.length} />
       <div className="divide-y divide-border/40">
         {problems.map((x) => (
           <div key={x.id} data-problem-monitor="" className="px-4 py-2.5 flex items-start gap-2.5">
@@ -564,7 +579,7 @@ function MonitorsCard({ monitors, now }: { monitors: OverviewMonitor[]; now: num
           </div>
         )}
       </div>
-    </CardShell>
+    </OverviewCard>
   )
 }
 
@@ -619,7 +634,8 @@ function AlsoOnStatusPageCard({ data }: { data: StatusOverview }) {
   ]
 
   return (
-    <CardShell title={intl.formatMessage(m.alsoOnPage)}>
+    <OverviewCard>
+      <SectionHeader title={intl.formatMessage(m.alsoOnPage)} action={<PublicPageLink />} />
       {rows.length === 0 ? (
         <p className="px-4 py-3 text-sm text-muted-foreground">
           {intl.formatMessage(m.nothingElse)}
@@ -655,31 +671,23 @@ function AlsoOnStatusPageCard({ data }: { data: StatusOverview }) {
           ))}
         </div>
       )}
-    </CardShell>
+    </OverviewCard>
   )
 }
 
-function ViewAllLink({
-  view,
-  label,
-  arrow = false,
-}: {
-  view: 'open' | 'maintenance' | 'all'
-  label: string
-  /** An arrow after the label, pointing the way the page reads. */
-  arrow?: boolean
-}) {
+/** "View all", the same in every section header, with an arrow pointing the
+ *  way the page reads. */
+function ViewAllLink({ view }: { view: 'open' | 'maintenance' | 'all' }) {
+  const intl = useIntl()
   const navigate = useNavigate({ from: Route.fullPath })
   return (
     <button
       type="button"
       onClick={() => void navigate({ to: '/admin/status', search: { view } })}
-      className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+      className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
     >
-      {label}
-      {arrow && (
-        <ArrowRightIcon className="ms-1 inline size-3 rtl:-scale-x-100" aria-hidden="true" />
-      )}
+      {intl.formatMessage(m.viewAll)}
+      <ArrowRightIcon className="size-3 rtl:-scale-x-100" aria-hidden="true" />
     </button>
   )
 }
@@ -688,10 +696,11 @@ function ActiveIncidentsCard({ incidents }: { incidents: OverviewIncident[] }) {
   const intl = useIntl()
   if (incidents.length === 0) return null
   return (
-    <CardShell
-      title={intl.formatMessage(m.openIncidents)}
-      action={<ViewAllLink view="open" label={intl.formatMessage(m.viewAll)} />}
-    >
+    <OverviewCard>
+      <SectionHeader
+        title={intl.formatMessage(m.openIncidents)}
+        action={<ViewAllLink view="open" />}
+      />
       <div className="divide-y divide-border/40">
         {incidents.map((incident) => (
           <LiveRow
@@ -705,7 +714,7 @@ function ActiveIncidentsCard({ incidents }: { incidents: OverviewIncident[] }) {
           />
         ))}
       </div>
-    </CardShell>
+    </OverviewCard>
   )
 }
 
@@ -718,10 +727,11 @@ function LiveMaintenanceCard({ windows }: { windows: OverviewIncident[] }) {
   if (windows.length === 0) return null
 
   return (
-    <CardShell
-      title={intl.formatMessage(m.liveMaintenance)}
-      action={<ViewAllLink view="maintenance" label={intl.formatMessage(m.viewAll)} />}
-    >
+    <OverviewCard>
+      <SectionHeader
+        title={intl.formatMessage(m.liveMaintenance)}
+        action={<ViewAllLink view="maintenance" />}
+      />
       <div className="divide-y divide-border/40">
         {windows.map((w) => (
           <LiveRow
@@ -739,7 +749,7 @@ function LiveMaintenanceCard({ windows }: { windows: OverviewIncident[] }) {
           />
         ))}
       </div>
-    </CardShell>
+    </OverviewCard>
   )
 }
 
@@ -769,18 +779,23 @@ function LiveRow({ item, meta }: { item: OverviewIncident; meta?: React.ReactNod
           <div className="flex items-center flex-wrap gap-2 text-[11px] text-muted-foreground mt-1">
             <LifecycleBadge status={lifecycle} />
             {meta}
-            {item.affectedComponents.slice(0, 3).map((c) => (
-              <span key={c.componentId} dir="auto">
-                {c.name}
+            {item.affectedComponents.length > 0 && (
+              <span data-affected-services="">
+                {item.affectedComponents.slice(0, 3).map((c, i) => (
+                  <span key={c.componentId}>
+                    {i > 0 && ', '}
+                    <span dir="auto">{c.name}</span>
+                  </span>
+                ))}
               </span>
-            ))}
+            )}
             <span className="text-muted-foreground/50">·</span>
             <span>
               {intl.formatMessage(m.started)} <TimeAgo date={item.startedAt} />
             </span>
           </div>
         </div>
-        <Button size="sm" onClick={() => goToIncident(item.id)}>
+        <Button variant="outline" size="sm" onClick={() => goToIncident(item.id)}>
           {intl.formatMessage(m.postUpdate)}
         </Button>
       </div>
@@ -796,63 +811,119 @@ function LiveRow({ item, meta }: { item: OverviewIncident; meta?: React.ReactNod
   )
 }
 
-/** Windows still ahead. One that has started is under Maintenance in
- *  progress instead. */
-function UpcomingMaintenanceCard({ windows }: { windows: OverviewIncident[] }) {
+/** One card for what is ahead and what is behind: windows still ahead (one
+ *  that has started is under Maintenance in progress instead), then recent
+ *  incidents. A section with nothing in it is left out. */
+function UpcomingAndRecentCard({
+  upcoming,
+  recent,
+}: {
+  upcoming: OverviewIncident[]
+  recent: StatusOverview['recentIncidents']
+}) {
   const intl = useIntl()
   const formatDate = useLocalDateFormatter()
   const goToIncident = useGoToIncident()
   const startMutation = useStartStatusMaintenanceNow()
   const [startTarget, setStartTarget] = useState<OverviewIncident | null>(null)
 
-  if (windows.length === 0) return null
+  if (upcoming.length === 0 && recent.length === 0) return null
 
   return (
     <>
-      <CardShell
-        title={intl.formatMessage(m.upcomingMaintenance)}
-        action={<ViewAllLink view="maintenance" label={intl.formatMessage(m.viewAll)} />}
-      >
-        <div className="divide-y divide-border/40">
-          {windows.map((w) => (
-            <div key={w.id} className="px-4 py-3 flex items-start gap-2.5">
-              <span
-                className="mt-1.5 h-2 w-2 rounded-full shrink-0"
-                style={{ backgroundColor: IMPACT_COLORS.maintenance }}
-              />
-              <div className="flex-1 min-w-0">
-                <button
-                  type="button"
-                  dir="auto"
-                  className="text-sm font-medium text-start hover:underline underline-offset-2 line-clamp-1"
-                  onClick={() => goToIncident(w.id)}
+      <OverviewCard>
+        {upcoming.length > 0 && (
+          <div data-overview-upcoming="">
+            <SectionHeader
+              title={intl.formatMessage(m.upcomingMaintenance)}
+              action={<ViewAllLink view="maintenance" />}
+            />
+            <div className="divide-y divide-border/40">
+              {upcoming.map((w) => (
+                <div
+                  key={w.id}
+                  className="px-4 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5"
                 >
-                  {w.title}
-                </button>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  {[
-                    formatWindow(intl, formatDate, w.scheduledStartAt, w.scheduledEndAt),
-                    w.autoStart && intl.formatMessage(m.autoStart),
-                    w.autoComplete && intl.formatMessage(m.autoComplete),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-              </div>
-              {w.status === 'scheduled' && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setStartTarget(w)}
-                  disabled={startMutation.isPending}
-                >
-                  {intl.formatMessage(m.startNow)}
-                </Button>
-              )}
+                  <span
+                    className="h-2 w-2 rounded-full shrink-0"
+                    style={{ backgroundColor: IMPACT_COLORS.maintenance }}
+                  />
+                  <div className="min-w-0 flex-1 basis-40">
+                    <button
+                      type="button"
+                      dir="auto"
+                      className="block max-w-full truncate text-sm font-medium text-start hover:underline underline-offset-2"
+                      onClick={() => goToIncident(w.id)}
+                    >
+                      {w.title}
+                    </button>
+                    {(w.autoStart || w.autoComplete) && (
+                      <p className="text-xs text-muted-foreground">
+                        {[
+                          w.autoStart && intl.formatMessage(m.autoStart),
+                          w.autoComplete && intl.formatMessage(m.autoComplete),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                  <span className="ms-5 whitespace-nowrap text-xs text-muted-foreground tabular-nums md:ms-0">
+                    {formatWindow(intl, formatDate, w.scheduledStartAt, w.scheduledEndAt)}
+                  </span>
+                  {w.status === 'scheduled' && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="ms-auto"
+                      onClick={() => setStartTarget(w)}
+                      disabled={startMutation.isPending}
+                    >
+                      {intl.formatMessage(m.startNow)}
+                    </Button>
+                  )}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </CardShell>
+          </div>
+        )}
+        {recent.length > 0 && (
+          <div data-overview-recent="">
+            <SectionHeader
+              title={intl.formatMessage(m.recentIncidents)}
+              action={<ViewAllLink view="all" />}
+              first={upcoming.length === 0}
+            />
+            <div className="divide-y divide-border/40">
+              {recent.map((i) => (
+                <div key={i.id} className="px-4 py-2.5 flex items-center gap-3">
+                  <span
+                    className="h-2 w-2 rounded-full shrink-0"
+                    style={{ backgroundColor: COMPONENT_STATUS_COLORS.operational }}
+                  />
+                  <button
+                    type="button"
+                    dir="auto"
+                    className="min-w-0 truncate text-sm font-medium text-start hover:underline underline-offset-2"
+                    onClick={() => goToIncident(i.id)}
+                  >
+                    {i.title}
+                  </button>
+                  <span className="ms-auto shrink-0 whitespace-nowrap text-xs text-muted-foreground">
+                    {intl.formatMessage(m.resolved)}
+                    {i.resolvedAt && (
+                      <>
+                        {' · '}
+                        <TimeAgo date={i.resolvedAt} />
+                      </>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </OverviewCard>
 
       <ConfirmDialog
         open={!!startTarget}
@@ -883,7 +954,8 @@ function uptimeColor(pct: number): string {
   return COMPONENT_STATUS_COLORS.major_outage
 }
 
-function UptimeCard({
+/** Uptime over 30 days, a bar a day, at the foot of the Visitors card. */
+function UptimeStrip({
   days,
   uptime,
 }: {
@@ -893,19 +965,16 @@ function UptimeCard({
   const intl = useIntl()
   if (days.length === 0) return null
   return (
-    <section
-      data-overview-uptime=""
-      className="rounded-xl border border-border/50 bg-card shadow-sm px-4 py-3"
-    >
+    <div data-overview-uptime="" className="border-t border-border/50 px-4 pt-3 pb-3">
       <div className="flex items-baseline gap-2">
         <span className="text-xs text-muted-foreground">{intl.formatMessage(m.uptime)}</span>
-        <span className="ms-auto text-[15px] font-semibold tabular-nums">
+        <span className="ms-auto text-sm font-semibold tabular-nums">
           {uptime === null
             ? ''
             : `${intl.formatNumber(uptime, { maximumFractionDigits: 2, minimumFractionDigits: 2 })}%`}
         </span>
       </div>
-      <div className="mt-2 flex h-6 gap-[2px]" aria-hidden="true">
+      <div className="mt-2 flex h-7 gap-[2px]" aria-hidden="true">
         {days.map((d) => (
           <span
             key={d.date}
@@ -919,55 +988,15 @@ function UptimeCard({
         <span>{intl.formatMessage(m.daysAgo)}</span>
         <span>{intl.formatMessage(m.today)}</span>
       </div>
-    </section>
-  )
-}
-
-function RecentIncidentsCard({ incidents }: { incidents: StatusOverview['recentIncidents'] }) {
-  const intl = useIntl()
-  const goToIncident = useGoToIncident()
-  if (incidents.length === 0) return null
-  return (
-    <CardShell
-      title={intl.formatMessage(m.recentIncidents)}
-      action={<ViewAllLink view="all" label={intl.formatMessage(m.allIncidents)} arrow />}
-    >
-      <div className="divide-y divide-border/40">
-        {incidents.map((i) => (
-          <div key={i.id} className="px-4 py-2.5 flex items-center gap-3">
-            <button
-              type="button"
-              dir="auto"
-              className="min-w-0 truncate text-sm font-medium text-start hover:underline underline-offset-2"
-              onClick={() => goToIncident(i.id)}
-            >
-              {i.title}
-            </button>
-            <span className="ms-auto shrink-0 text-xs text-muted-foreground">
-              {intl.formatMessage(m.resolved)}
-              {i.resolvedAt && (
-                <>
-                  {' · '}
-                  <TimeAgo date={i.resolvedAt} />
-                </>
-              )}
-            </span>
-          </div>
-        ))}
-      </div>
-    </CardShell>
+    </div>
   )
 }
 
 function OverviewSkeleton() {
   return (
-    <div className="p-3 space-y-3">
-      <Skeleton className="h-16 w-full rounded-xl" />
-      <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] gap-3">
-        <Skeleton className="h-24 w-full rounded-xl" />
-        <Skeleton className="h-24 w-full rounded-xl" />
-      </div>
-      <Skeleton className="h-32 w-full rounded-xl" />
+    <div className="flex flex-col gap-4">
+      <Skeleton className="h-40 w-full rounded-lg" />
+      <Skeleton className="h-32 w-full rounded-lg" />
     </div>
   )
 }
