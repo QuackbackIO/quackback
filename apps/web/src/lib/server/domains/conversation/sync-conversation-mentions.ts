@@ -33,9 +33,10 @@ import type { EventActor } from '@/lib/server/events/types'
 import { truncate } from '@/lib/shared/utils/string'
 import { commentPlainText } from '@/lib/server/markdown-tiptap'
 import type { TiptapContent } from '@/lib/shared/schemas/posts'
-import type { ConversationMessageId, ConversationId, PrincipalId, TicketId } from '@quackback/ids'
+import type { ConversationMessageId, ConversationId, PrincipalId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
 import { inScopeRecipients } from '@/lib/server/domains/notifications/recipient-scope'
+import type { TicketId } from '@quackback/ids'
 
 const log = logger.child({ component: 'conversation-mentions' })
 
