@@ -18,6 +18,7 @@ import type {
 import { DEFAULT_MESSENGER_CONFIG, resolveFeatureFlags } from './settings.types'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import type { AssistantConfigAuditActor } from './settings.assistant'
+import { storeFirstWidgetSecret } from './widget-token-expiry'
 import { recordAuditEventInTransaction } from '@/lib/server/audit/log'
 import {
   assistantConfigSchema,
@@ -432,12 +433,7 @@ export async function ensureWidgetSecret(): Promise<string> {
     // minting would replace the secret the host app signs with.
     if (org.widgetSecret) return readStoredWidgetSecret(org.widgetSecret)
 
-    const secret = generateWidgetSecret()
-    const [updated] = await db
-      .update(settings)
-      .set({ widgetSecret: secret })
-      .where(and(eq(settings.id, org.id), isNull(settings.widgetSecret)))
-      .returning({ widgetSecret: settings.widgetSecret })
+    const [updated] = await storeFirstWidgetSecret(generateWidgetSecret())
     if (updated?.widgetSecret) {
       log.info('minted widget secret')
       await invalidateSettingsCache()

@@ -8312,6 +8312,7 @@
   "admin.settings.widget.signingSecret.copied": "Đã sao chép",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Không thể sao chép. Hãy chọn văn bản và sao chép thủ công.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Xác minh danh tính của người dùng đã đăng nhập. Hãy giữ bí mật và chỉ dùng phía máy chủ.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Một số mã thông báo danh tính gần đây không có thời hạn, hoặc thời hạn xa hơn một ngày. Hãy đặt thời hạn sau vài phút, tính bằng giây.",
   "admin.settings.widget.signingSecret.hideLabel": "Ẩn khóa bí mật ký",
   "admin.settings.widget.signingSecret.revealLabel": "Hiện khóa bí mật ký",
   "admin.settings.widget.signingSecret.hide": "Ẩn",

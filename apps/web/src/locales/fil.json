@@ -8312,6 +8312,7 @@
   "admin.settings.widget.signingSecret.copied": "Nakopya",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Hindi nakopya. Piliin ang teksto at kopyahin ito nang mano-mano.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Bine-verify ang pagkakakilanlan ng mga naka-sign in na user. Panatilihin itong pribado at sa server lang.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "May ilang kamakailang identity token na walang expiry, o mahigit isang araw pa bago mag-expire. Itakda ang expiry nang ilang minuto mula ngayon, sa segundo.",
   "admin.settings.widget.signingSecret.hideLabel": "Itago ang signing secret",
   "admin.settings.widget.signingSecret.revealLabel": "Ipakita ang signing secret",
   "admin.settings.widget.signingSecret.hide": "Itago",

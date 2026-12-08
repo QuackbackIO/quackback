@@ -8312,6 +8312,7 @@
   "admin.settings.widget.signingSecret.copied": "Disalin",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Gagal menyalin. Pilih teks dan salin secara manual.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Mengesahkan identiti pengguna yang log masuk. Rahsiakannya dan simpan di bahagian pelayan sahaja.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Beberapa token identiti terkini tidak mempunyai tamat tempoh, atau tamat tempohnya lebih daripada sehari lagi. Tetapkan tamat tempoh beberapa minit ke hadapan, dalam saat.",
   "admin.settings.widget.signingSecret.hideLabel": "Sembunyikan rahsia tandatangan",
   "admin.settings.widget.signingSecret.revealLabel": "Dedahkan rahsia tandatangan",
   "admin.settings.widget.signingSecret.hide": "Sembunyikan",

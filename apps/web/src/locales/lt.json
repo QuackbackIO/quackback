@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Nukopijuota",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Nepavyko nukopijuoti. Pažymėkite tekstą ir nukopijuokite jį rankiniu būdu.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Patvirtina prisijungusių naudotojų tapatybę. Laikykite jį paslaptyje ir tik serveryje.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Kai kurie naujausi tapatybės atpažinimo ženklai neturėjo galiojimo pabaigos arba ji buvo daugiau nei po dienos. Nustatykite galiojimo pabaigą po kelių minučių, sekundėmis.",
   "admin.settings.widget.signingSecret.hideLabel": "Slėpti pasirašymo slaptąjį raktą",
   "admin.settings.widget.signingSecret.revealLabel": "Rodyti pasirašymo slaptąjį raktą",
   "admin.settings.widget.signingSecret.hide": "Slėpti",

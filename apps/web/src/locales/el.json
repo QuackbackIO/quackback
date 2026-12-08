@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Αντιγράφηκε",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Η αντιγραφή απέτυχε. Επιλέξτε το κείμενο και αντιγράψτε το χειροκίνητα.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Επαληθεύει την ταυτότητα των συνδεδεμένων χρηστών. Κρατήστε το ιδιωτικό και μόνο στον διακομιστή.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Ορισμένα πρόσφατα διακριτικά ταυτότητας δεν είχαν λήξη ή είχαν λήξη σε περισσότερο από μία ημέρα. Ορίστε τη λήξη λίγα λεπτά αργότερα, σε δευτερόλεπτα.",
   "admin.settings.widget.signingSecret.hideLabel": "Απόκρυψη μυστικού υπογραφής",
   "admin.settings.widget.signingSecret.revealLabel": "Εμφάνιση μυστικού υπογραφής",
   "admin.settings.widget.signingSecret.hide": "Απόκρυψη",

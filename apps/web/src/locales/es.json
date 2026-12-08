@@ -8321,6 +8321,7 @@
   "admin.settings.widget.signingSecret.copied": "Copiado",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "No se pudo copiar. Selecciona el texto y cópialo a mano.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Verifica la identidad de los usuarios con sesión iniciada. Mantenlo privado y solo en el servidor.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Algunos tokens de identidad recientes no tenían caducidad, o la tenían a más de un día. Define la caducidad unos minutos más adelante, en segundos.",
   "admin.settings.widget.signingSecret.hideLabel": "Ocultar secreto de firma",
   "admin.settings.widget.signingSecret.revealLabel": "Mostrar secreto de firma",
   "admin.settings.widget.signingSecret.hide": "Ocultar",

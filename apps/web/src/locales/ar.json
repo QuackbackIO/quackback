@@ -8321,6 +8321,7 @@
   "admin.settings.widget.signingSecret.copied": "تم النسخ",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "فشل النسخ. حدّد النص وانسخه يدويًا.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "يتحقق من هوية المستخدمين المسجّلين. احتفظ به سرًّا وعلى الخادم فقط.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "بعض رموز الهوية الأخيرة لم يكن لها وقت انتهاء، أو كان وقت انتهائها بعد أكثر من يوم. اضبط الانتهاء بعد بضع دقائق، بالثواني.",
   "admin.settings.widget.signingSecret.hideLabel": "إخفاء سر التوقيع",
   "admin.settings.widget.signingSecret.revealLabel": "إظهار سر التوقيع",
   "admin.settings.widget.signingSecret.hide": "إخفاء",

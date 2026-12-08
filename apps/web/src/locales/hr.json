@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Kopirano",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Kopiranje nije uspjelo. Označite tekst i kopirajte ga ručno.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Potvrđuje identitet prijavljenih korisnika. Čuvajte ga u tajnosti i samo na poslužitelju.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Neki nedavni tokeni identiteta nisu imali rok isteka ili je on bio za više od jednog dana. Postavite istek za nekoliko minuta unaprijed, u sekundama.",
   "admin.settings.widget.signingSecret.hideLabel": "Sakrij tajni ključ za potpisivanje",
   "admin.settings.widget.signingSecret.revealLabel": "Otkrij tajni ključ za potpisivanje",
   "admin.settings.widget.signingSecret.hide": "Sakrij",

@@ -8362,6 +8362,7 @@
   "admin.settings.widget.signingSecret.copied": "Copied",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Copy failed. Select the text and copy it manually.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Verifies the identity of signed-in users. Keep it private and server-side only.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Some recent identity tokens had no expiry, or one more than a day away. Set the expiry a few minutes ahead, in seconds.",
   "admin.settings.widget.signingSecret.hideLabel": "Hide signing secret",
   "admin.settings.widget.signingSecret.revealLabel": "Reveal signing secret",
   "admin.settings.widget.signingSecret.hide": "Hide",

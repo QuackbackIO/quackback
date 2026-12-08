@@ -8321,6 +8321,7 @@
   "admin.settings.widget.signingSecret.copied": "已複製",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "複製失敗。請選取文字後手動複製。",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "用於驗證已登入使用者的身分。請妥善保密，僅在伺服器端使用。",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "最近的部分身分權杖沒有到期時間，或到期時間在一天之後。請將到期時間設為幾分鐘後，單位為秒。",
   "admin.settings.widget.signingSecret.hideLabel": "隱藏簽章密鑰",
   "admin.settings.widget.signingSecret.revealLabel": "顯示簽章密鑰",
   "admin.settings.widget.signingSecret.hide": "隱藏",

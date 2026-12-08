@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Imenakiliwa",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Imeshindwa kunakili. Chagua maandishi na uyanakili mwenyewe.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Huthibitisha utambulisho wa watumiaji walioingia. Iweke siri na kwenye seva pekee.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Baadhi ya tokeni za utambulisho za hivi karibuni hazikuwa na muda wa kuisha, au muda wake ulikuwa zaidi ya siku moja mbele. Weka muda wa kuisha dakika chache mbele, kwa sekunde.",
   "admin.settings.widget.signingSecret.hideLabel": "Ficha siri ya kusaini",
   "admin.settings.widget.signingSecret.revealLabel": "Onyesha siri ya kusaini",
   "admin.settings.widget.signingSecret.hide": "Ficha",

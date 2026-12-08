@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Хуулсан",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Хуулж чадсангүй. Текстийг сонгоод гараар хуулна уу.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Нэвтэрсэн хэрэглэгчдийн хэн болохыг баталгаажуулна. Үүнийг нууцлаж, зөвхөн сервер талд хадгална уу.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Сүүлийн үеийн зарим таних токен дуусах хугацаагүй, эсвэл нэг хоногоос хойш дуусахаар байсан. Дуусах хугацааг хэдэн минутын дараа, секундээр тохируулна уу.",
   "admin.settings.widget.signingSecret.hideLabel": "Гарын үсгийн нууц түлхүүрийг нуух",
   "admin.settings.widget.signingSecret.revealLabel": "Гарын үсгийн нууц түлхүүрийг харуулах",
   "admin.settings.widget.signingSecret.hide": "Нуух",

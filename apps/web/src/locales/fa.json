@@ -8312,6 +8312,7 @@
   "admin.settings.widget.signingSecret.copied": "کپی شد",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "کپی ممکن نشد. متن را انتخاب کنید و دستی کپی کنید.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "هویت کاربران واردشده را تأیید می‌کند. آن را محرمانه و فقط در سمت سرور نگه دارید.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "برخی از توکن‌های هویت اخیر زمان انقضا نداشتند، یا انقضای آن‌ها بیش از یک روز بعد بود. انقضا را چند دقیقه بعد و بر حسب ثانیه تنظیم کنید.",
   "admin.settings.widget.signingSecret.hideLabel": "پنهان کردن کلید امضا",
   "admin.settings.widget.signingSecret.revealLabel": "نمایش کلید امضا",
   "admin.settings.widget.signingSecret.hide": "پنهان کردن",

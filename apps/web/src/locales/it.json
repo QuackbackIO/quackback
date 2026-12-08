@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Copiato",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Copia non riuscita. Seleziona il testo e copialo manualmente.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Verifica l’identità degli utenti che hanno effettuato l’accesso. Tienilo riservato e solo lato server.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Alcuni token di identità recenti non avevano una scadenza, o ne avevano una a più di un giorno. Imposta la scadenza a pochi minuti da ora, in secondi.",
   "admin.settings.widget.signingSecret.hideLabel": "Nascondi il secret di firma",
   "admin.settings.widget.signingSecret.revealLabel": "Mostra il secret di firma",
   "admin.settings.widget.signingSecret.hide": "Nascondi",

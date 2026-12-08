@@ -8312,6 +8312,7 @@
   "admin.settings.widget.signingSecret.copied": "הועתק",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "ההעתקה נכשלה. סמנו את הטקסט והעתיקו אותו ידנית.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "מאמת את הזהות של משתמשים מחוברים. שמרו אותו בסוד ובצד השרת בלבד.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "לחלק מאסימוני הזהות האחרונים לא היה מועד תפוגה, או שהתפוגה שלהם הייתה בעוד יותר מיום. הגדירו תפוגה בעוד כמה דקות, בשניות.",
   "admin.settings.widget.signingSecret.hideLabel": "הסתרת סוד החתימה",
   "admin.settings.widget.signingSecret.revealLabel": "הצגת סוד החתימה",
   "admin.settings.widget.signingSecret.hide": "הסתרה",

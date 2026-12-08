@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "S’ha copiat",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "No s’ha pogut copiar. Selecciona el text i copia’l manualment.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Verifica la identitat dels usuaris amb la sessió iniciada. Mantén-lo privat i només al servidor.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Alguns tokens d'identitat recents no tenien caducitat, o la tenien a més d'un dia vista. Definiu la caducitat uns minuts més endavant, en segons.",
   "admin.settings.widget.signingSecret.hideLabel": "Amaga el secret de signatura",
   "admin.settings.widget.signingSecret.revealLabel": "Mostra el secret de signatura",
   "admin.settings.widget.signingSecret.hide": "Amaga",

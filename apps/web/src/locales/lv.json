@@ -8333,6 +8333,7 @@
   "admin.settings.widget.signingSecret.copied": "Nokopēts",
   "admin.settings.widget.signingSecret.copyFailedSelectThe": "Neizdevās nokopēt. Atlasiet tekstu un nokopējiet to manuāli.",
   "admin.settings.widget.signingSecret.verifiesTheIdentityOf": "Pārbauda pierakstījušos lietotāju identitāti. Glabājiet to slepenībā un tikai serverī.",
+  "admin.settings.widget.signingSecret.tokenExpiryNotice": "Dažām nesenām identitātes pilnvarām nebija derīguma termiņa, vai arī tas bija vairāk nekā pēc dienas. Iestatiet termiņu dažas minūtes uz priekšu, sekundēs.",
   "admin.settings.widget.signingSecret.hideLabel": "Paslēpt parakstīšanas atslēgu",
   "admin.settings.widget.signingSecret.revealLabel": "Parādīt parakstīšanas atslēgu",
   "admin.settings.widget.signingSecret.hide": "Paslēpt",
