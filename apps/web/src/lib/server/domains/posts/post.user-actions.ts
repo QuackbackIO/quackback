@@ -32,8 +32,8 @@ import { rehostExternalImages } from '@/lib/server/content/rehost-images'
 import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import {
   attachFilesToPost,
-  carriesImageFile,
-  namesImageFile,
+  carriesHeldMediaFile,
+  namesHeldMediaFile,
   prepareAttachments,
 } from '@/lib/server/domains/files/files.attach'
 import { authorWindow } from './post.author-window'
@@ -212,14 +212,14 @@ export async function userEditPost(
     }
   )
   const nextJson = promoted.content
-  // The files the post will carry: the set sent, or the ones it has. An image
+  // The files the post will carry: the set sent, or the ones it has. An image or video
   // among them is held as an inline one is.
   const attachesImage =
     !authorIsTeam &&
     !!config.moderationDefault?.holdImages &&
     (input.attachments
-      ? await namesImageFile(input.attachments)
-      : carriesImageFile(existingPost.attachments))
+      ? await namesHeldMediaFile(input.attachments)
+      : carriesHeldMediaFile(existingPost.attachments))
   const holdReason = authorIsTeam
     ? null
     : contentHoldReason(
