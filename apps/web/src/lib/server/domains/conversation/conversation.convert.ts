@@ -24,6 +24,7 @@ import { canActAsAgent } from '@/lib/server/policy/conversation'
 import { assertConversationVisible } from './conversation-visibility'
 import type { ConversationAuthorInput } from './conversation.types'
 import { isTestCustomer } from '@/lib/server/test-data'
+import { customerVisibleMessageSql } from '@/lib/server/messages/customer-audience'
 import { familyFor, type FileFamily } from '@/lib/shared/files/file-types'
 import {
   invalidAttachment,
@@ -67,10 +68,11 @@ export interface ConvertConversationToPostResult {
 
 /**
  * The files on a conversation's messages that a post may take: those on live
- * messages the customer can see, in the order they were sent. A file on an
- * internal note is never one of them: a post can be public, and a note is
- * for the team alone. Ticket-parented rows are left out too; since the
- * convergence migration they are notes (see `conversationMessages`).
+ * messages the customer can see (`customerVisibleMessageSql`, the rule every
+ * customer read uses), in the order they were sent. A file on an internal
+ * note or a team-only notice is never one of them: a post can be public, and
+ * those are for the team alone. Ticket-parented rows are left out too; since
+ * the convergence migration they are notes (see `conversationMessages`).
  */
 async function postableFiles(conversationId: ConversationId): Promise<PostableConversationFile[]> {
   const messages = await db
@@ -79,7 +81,7 @@ async function postableFiles(conversationId: ConversationId): Promise<PostableCo
     .where(
       and(
         eq(conversationMessages.conversationId, conversationId),
-        eq(conversationMessages.isInternal, false),
+        customerVisibleMessageSql(),
         isNull(conversationMessages.deletedAt),
         isNotNull(conversationMessages.attachments)
       )
@@ -93,7 +95,9 @@ async function postableFiles(conversationId: ConversationId): Promise<PostableCo
     }
   }
   if (named.length === 0) return []
-  // A file the retention sweep removed (its message was deleted) is not offered.
+  // A file the retention sweep removed (its message was deleted) is not
+  // offered, nor one never attached: a staged file would be moved onto the
+  // post rather than copied, and the message must keep its own.
   const rows = await db
     .select({
       id: files.id,
@@ -103,7 +107,7 @@ async function postableFiles(conversationId: ConversationId): Promise<PostableCo
       family: files.family,
     })
     .from(files)
-    .where(and(inArray(files.id, named), isNull(files.deletedAt)))
+    .where(and(inArray(files.id, named), isNull(files.deletedAt), isNotNull(files.attachedAt)))
   const byId = new Map(rows.map((r) => [r.id as string, r]))
   return named.flatMap((id) => {
     const row = byId.get(id)

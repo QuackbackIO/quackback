@@ -228,6 +228,10 @@ async function seedMessageFile(
     ticket?: TicketId
     isInternal?: boolean
     deleted?: boolean
+    /** A team-only system notice (an assignment), public in the column but not to the customer. */
+    teamNotice?: boolean
+    /** The agent's own upload, named by the message but never attached. */
+    staged?: boolean
   } = {}
 ): Promise<{ fileId: FileId; storageKey: string; url: string }> {
   const fileId = createId('file') as FileId
@@ -248,10 +252,11 @@ async function seedMessageFile(
       ...(opts.ticket
         ? { ticketId: opts.ticket }
         : { conversationId: opts.conversation ?? conversationId }),
-      principalId: opts.isInternal ? agent : visitor,
-      senderType: opts.isInternal ? 'agent' : 'visitor',
+      principalId: opts.isInternal || opts.staged ? agent : opts.teamNotice ? null : visitor,
+      senderType: opts.teamNotice ? 'system' : opts.isInternal || opts.staged ? 'agent' : 'visitor',
       content: 'See attached',
       isInternal: opts.isInternal ?? !!opts.ticket,
+      ...(opts.teamNotice ? { metadata: { systemEvent: { kind: 'assigned' } } as never } : {}),
       attachments: [snapshot],
       ...(opts.deleted ? { deletedAt: new Date() } : {}),
     })
@@ -266,9 +271,9 @@ async function seedMessageFile(
     size: body.length,
     sha256: '0'.repeat(64),
     source: 'widget',
-    uploadedById: opts.isInternal ? agent : visitor,
-    messageId: message!.id,
-    attachedAt: new Date(),
+    uploadedById: opts.isInternal || opts.staged ? agent : visitor,
+    messageId: opts.staged ? null : message!.id,
+    attachedAt: opts.staged ? null : new Date(),
   })
   return { fileId, storageKey, url }
 }
@@ -402,6 +407,8 @@ describe('files carried from a conversation to a post', () => {
     await seedMessageFile('ticket-note.txt', 'd', { ticket: await seedTicket() })
     const elsewhere = await seedConversation()
     await seedMessageFile('elsewhere.txt', 'e', { conversation: elsewhere })
+    await seedMessageFile('notice.txt', 'f', { teamNotice: true })
+    await seedMessageFile('staged.txt', 'g', { staged: true })
 
     expect(await postableConversationFiles(conversationId, actor)).toEqual([
       {
@@ -414,15 +421,25 @@ describe('files carried from a conversation to a post', () => {
     ])
   })
 
-  it('refuses a file from an internal note, another conversation or a deleted message, and copies nothing', async () => {
+  it('refuses a file from an internal note, a team notice, another conversation, a deleted message or never attached, and copies nothing', async () => {
     await seedMessageFile('shown.txt', 'a')
     const note = await seedMessageFile('note.txt', 'b', { isInternal: true })
     const gone = await seedMessageFile('gone.txt', 'c', { deleted: true })
     const elsewhere = await seedConversation()
     const other = await seedMessageFile('elsewhere.txt', 'e', { conversation: elsewhere })
     const ticketNote = await seedMessageFile('ticket-note.txt', 'd', { ticket: await seedTicket() })
+    const notice = await seedMessageFile('notice.txt', 'f', { teamNotice: true })
+    const staged = await seedMessageFile('staged.txt', 'g', { staged: true })
+    const stagedBefore = await fileRow(staged.fileId)
 
-    for (const fileId of [note.fileId, other.fileId, gone.fileId, ticketNote.fileId]) {
+    for (const fileId of [
+      note.fileId,
+      other.fileId,
+      gone.fileId,
+      ticketNote.fileId,
+      notice.fileId,
+      staged.fileId,
+    ]) {
       await expect(convert([fileId], `Leak ${fileId}`)).rejects.toMatchObject({
         code: 'VALIDATION_ERROR',
         message: 'Invalid attachment',
@@ -435,6 +452,8 @@ describe('files carried from a conversation to a post', () => {
     expect(copies).toEqual([])
     const leaked = await testDb.select().from(posts).where(eq(posts.boardId, boardId))
     expect(leaked).toEqual([])
+    // The staged file was neither moved nor taken.
+    expect(await fileRow(staged.fileId)).toEqual(stagedBefore)
   })
 
   it('refuses more than ten files', async () => {
