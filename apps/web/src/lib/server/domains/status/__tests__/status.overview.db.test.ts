@@ -100,14 +100,16 @@ describe.skipIf(!fixture.available)('overview monitors (real Postgres)', () => {
     await state(up, 'up', ago(600))
     await state(down, 'down', ago(5))
     await state(paused, 'up', ago(600))
-    await downtime(down, { state: 'posted', postAt: null })
+    const startedAt = ago(9)
+    await downtime(down, { state: 'posted', postAt: null, startedAt })
 
     const { monitors } = await getOverviewMonitors(await listUngroupedStatusComponents())
     const byId = new Map(monitors.map((x) => [x.id, x]))
     expect(byId.get(up)).toMatchObject({ state: 'up', rootCause: null })
     expect(byId.get(down)).toMatchObject({
       state: 'down',
-      since: expect.any(String),
+      // From the downtime's start, the clock the decision card shows.
+      since: startedAt.toISOString(),
       rootCause: 'HTTP 503',
     })
     expect(byId.get(paused)).toMatchObject({ state: 'paused' })

@@ -93,8 +93,8 @@ describe.skipIf(!fixture.available)('monitor health (real Postgres)', () => {
     await rollup(api, 30, 60, 60, 60 * 100)
     await testDb.insert(statusMonitorDowntimes).values({
       componentId: api,
-      startedAt: ago(5 * MINUTE),
-      confirmedAt: ago(4 * MINUTE),
+      startedAt: ago(7 * MINUTE),
+      confirmedAt: ago(5 * MINUTE),
       state: 'not_posted',
       postAt: ago(-5 * MINUTE),
       postBlockedReason: 'never_up',
@@ -111,7 +111,8 @@ describe.skipIf(!fixture.available)('monitor health (real Postgres)', () => {
     const health = list.monitors.find((m) => m.componentId === api)!
     expect(health).toMatchObject({
       state: 'down',
-      since: ago(5 * MINUTE).toISOString(),
+      // From the downtime's start, not from when the Down was confirmed.
+      since: ago(7 * MINUTE).toISOString(),
       lastCheckedAt: ago(MINUTE).toISOString(),
       lastLatencyMs: 4800,
       lastError: 'HTTP 503',

@@ -142,12 +142,16 @@ export async function getOverviewMonitors(
 
   const monitors = components.map((c): OverviewMonitor => {
     const state = stateOf(c, stateById.get(c.id)?.state)
+    // A Down counts from the downtime's start, the clock the decision card and
+    // the incident use, not from when the monitor confirmed it.
     const since =
       state === 'paused'
         ? c.pausedAt
         : state === 'manual'
           ? null
-          : (stateById.get(c.id)?.stateChangedAt ?? null)
+          : state === 'down'
+            ? (openById.get(c.id)?.startedAt ?? stateById.get(c.id)?.stateChangedAt ?? null)
+            : (stateById.get(c.id)?.stateChangedAt ?? null)
     return {
       id: c.id,
       name: c.name,
