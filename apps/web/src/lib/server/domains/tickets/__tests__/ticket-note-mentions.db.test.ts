@@ -5,7 +5,11 @@
  * the ticket. The rows land before the ticket's note-added event, whose
  * watcher notice reads them to skip anyone the note mentioned.
  *
- * Real here: addTicketNote, the mention sync, the scope rule and the rows.
+ * Editing the note syncs its mentions the same way: an added mention is
+ * stored and alerted, a removed one is dropped.
+ *
+ * Real here: addTicketNote, the edit, the mention sync, the scope rule and the
+ * rows.
  * Stood in for: realtime fan-out and the two event emitters, which are spied.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
@@ -51,6 +55,7 @@ import { conversationMessageMentions, eq, PERMISSIONS } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import { SCOPED_KEYS, seedPerson, seedTeam, seedTicket } from '@/lib/server/__tests__/scope-seed'
 import { addTicketNote } from '../ticket-message.service'
+import { editConversationMessage } from '../../conversation/conversation.edit'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -160,5 +165,52 @@ describe('a mention in a ticket note', () => {
     expect(await mentionRows(message.id)).toEqual([])
     expect(dispatchMentioned).not.toHaveBeenCalled()
     expect(emitTicketNoteAdded).toHaveBeenCalledTimes(1)
+  })
+
+  it('an edit that adds a mention stores it and alerts, and one that removes it drops the row', async () => {
+    const author = await seedPerson('author', 'admin')
+    const mate = await seedPerson('mate', 'member')
+    const requester = await seedPerson('requester', 'user')
+    const ticket = await seedTicket({ requester: requester.id })
+    const ticketId = ticket.id as TicketId
+    const actor: Actor = {
+      principalId: author.id,
+      role: 'admin',
+      principalType: 'user',
+      segmentIds: new Set(),
+      permissions: new Set([PERMISSIONS.TICKET_VIEW_ALL, PERMISSIONS.TICKET_NOTE]),
+    }
+    const { message } = await addTicketNote(actor, {
+      ticketId,
+      content: 'can you check the invoice?',
+      contentJson: mentionDoc([]) as never,
+    })
+    expect(dispatchMentioned).not.toHaveBeenCalled()
+
+    await editConversationMessage(
+      message.id,
+      'can you check the invoice?',
+      mentionDoc([mate.id]) as never,
+      actor
+    )
+    expect(await mentionRows(message.id)).toEqual([mate.id])
+    expect(dispatchMentioned).toHaveBeenCalledTimes(1)
+    expect(dispatchMentioned.mock.calls[0][1]).toMatchObject({
+      ticketId,
+      conversationMessageId: message.id,
+      mentionedPrincipalIds: [mate.id],
+    })
+
+    await editConversationMessage(
+      message.id,
+      'never mind, sorted',
+      {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'never mind, sorted' }] }],
+      } as never,
+      actor
+    )
+    expect(await mentionRows(message.id)).toEqual([])
+    expect(dispatchMentioned).toHaveBeenCalledTimes(1)
   })
 })
