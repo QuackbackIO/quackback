@@ -508,6 +508,24 @@ describe('notificationHook — ticket.status_changed', () => {
     ])
   })
 
+  it('records closedGeneric in the metadata so the bell can word the close in the reader language', async () => {
+    const target: NotificationTarget = { principalIds: ['principal_requester' as never] }
+    const config = {
+      ticketId: 'ticket_1',
+      title: 'Cannot log in',
+      stageLabel: 'Closed',
+      previousStageLabel: 'Received',
+      closedGeneric: true,
+    }
+
+    await notificationHook.run(makeEvent(), target, config)
+    const batch = batchSpy.mock.calls[0][0] as Array<Record<string, unknown>>
+    expect(batch[0]).toMatchObject({
+      title: 'Cannot log in is now Closed',
+      metadata: { stageLabel: 'Closed', closedGeneric: true },
+    })
+  })
+
   it('falls back to a generic body when there was no prior stage', async () => {
     const target: NotificationTarget = { principalIds: ['principal_requester' as never] }
     const config = {

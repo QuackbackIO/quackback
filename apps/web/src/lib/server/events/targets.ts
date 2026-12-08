@@ -1574,6 +1574,9 @@ export async function getTicketStatusChangedTargets(event: EventData): Promise<H
       title,
       stageLabel,
       previousStageLabel,
+      // The English 'Closed' above is the stored wording; the flag lets the bell
+      // word a close that has no public stage in the reader's language.
+      ...(stage ? {} : { closedGeneric: true }),
       requesterPrincipalId: (requesterPrincipalId as string | undefined) ?? null,
     },
   }
@@ -1924,7 +1927,7 @@ interface BaseTicketConfigParams {
   context: HookContext
   messageBody?: string
   authorName?: string
-  statusChange?: { previousLabel: string | null; newLabel: string }
+  statusChange?: { previousLabel: string | null; newLabel: string | null }
   /** B22: a null-stage close ("Won't do"/"Duplicate") renders generic "was
    *  closed" copy instead of the "was resolved" copy (see ticketEventCopy). */
   closedGeneric?: boolean
@@ -2025,7 +2028,7 @@ async function buildRequesterOrAgentTargets(params: {
   authorName?: string
   /** The author's name on the requester's copy, when it differs from `authorName`. */
   requesterAuthorName?: string
-  statusChange?: { previousLabel: string | null; newLabel: string }
+  statusChange?: { previousLabel: string | null; newLabel: string | null }
   /** B22: forwarded onto the email config (see BaseTicketConfigParams). */
   closedGeneric?: boolean
 }): Promise<HookTarget[]> {
