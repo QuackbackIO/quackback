@@ -59,6 +59,7 @@ import {
 } from './signin-device-cookie'
 import { getBaseUrl } from '@/lib/server/config'
 import { isSyntheticAnonEmail } from '@/lib/shared/anonymous-email'
+import { isSafeCallbackUrl } from '@/lib/shared/routing'
 import { readSsoClaims, readSsoClaimsWithProvenance, type ClaimRead } from './read-sso-claims'
 import { applyClaimAttributesAfter } from './apply-claim-attributes'
 import type { ResolvedProfile } from './resolved-claims-stash'
@@ -495,6 +496,168 @@ export async function handleMagicLinkVerifyGate(ctx: {
   }
 }
 
+/** The parts of the auth context the magic-link gates read and write through. */
+type MagicLinkGateContext = {
+  internalAdapter?: {
+    findVerificationValue?: (
+      identifier: string
+    ) => Promise<{ value?: unknown; expiresAt?: unknown } | null>
+    createUser?: (
+      user: { email: string; emailVerified: boolean; name: string },
+      source: { method: 'magic-link' }
+    ) => Promise<unknown>
+  }
+}
+
+/**
+ * The address a magic-link token signs in and whether the link is still live,
+ * read without consuming the link. Null when the row is gone or unreadable:
+ * the endpoint reports those itself.
+ */
+async function magicLinkTokenEmail(
+  ctx: { context?: MagicLinkGateContext },
+  token: string
+): Promise<{ email: string; live: boolean } | null> {
+  const { magicLinkIdentifier } = await import('./magic-link-mint')
+  const row = await ctx.context?.internalAdapter?.findVerificationValue?.(
+    magicLinkIdentifier(token)
+  )
+  if (typeof row?.value !== 'string') return null
+  try {
+    const email = (JSON.parse(row.value) as { email?: unknown } | null)?.email
+    if (typeof email !== 'string' || !email) return null
+    // A row read back from a cache carries its expiry as a string.
+    const expiresAt =
+      row.expiresAt instanceof Date || typeof row.expiresAt === 'string'
+        ? new Date(row.expiresAt).getTime()
+        : Number.NaN
+    return { email: email.trim().toLowerCase(), live: expiresAt > Date.now() }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * "Require SSO" at `/magic-link/verify`.
+ *
+ * The send side refuses an address at a domain that requires SSO, but a link
+ * can reach such an address another way: an invitation, or a link mailed
+ * before the domain was set to require SSO. The address travels in the link's
+ * verification row, so it is read from there and held to the same rule as
+ * every other email path (`isHardBound`, with its owner-scoped fail-open). The
+ * row is left in place and expires on its own.
+ *
+ * A refused link lands on the sign-in form with the link's destination
+ * carried, so an invited person who signs in with their provider arrives at
+ * the invitation they were sent.
+ *
+ * Recovery-code links pass (`isRecoveryToken`): they are the way in when the
+ * provider is unavailable.
+ *
+ * A refused link still opens the account of an invited teammate who has none
+ * ({@link openInvitedAccount}), so the provider has an account to sign in to.
+ */
+export async function handleMagicLinkVerifySsoGate(ctx: {
+  path?: string
+  query?: Record<string, unknown>
+  context?: MagicLinkGateContext
+  redirect: (url: string) => Error
+}): Promise<void> {
+  if (ctx.path !== '/magic-link/verify') return
+  const token = ctx.query?.token
+  if (typeof token !== 'string' || !token) return
+  const { isRecoveryToken } = await import('./magic-link-mint')
+  if (isRecoveryToken(token)) return
+
+  const { loadSsoDomains } = await import('./sso-managed-email')
+  const { providers, registered } = await loadSsoDomains()
+  // No domain requires SSO: nothing to hold the address to, so skip the read.
+  if (!providers.some((p) => p.domains.some((d) => d.enforced === true))) return
+
+  const link = await magicLinkTokenEmail(ctx, token)
+  if (!link) return
+  const { isHardBound } = await import('./auth-restrictions')
+  if (!isHardBound('magic-link', link.email, providers, registered)) return
+
+  if (link.live) await openInvitedAccount(ctx, link.email)
+
+  const params = new URLSearchParams({ auth: 'signin' })
+  const destination = sameSitePath(ctx.query?.callbackURL)
+  if (destination) params.set('callbackUrl', destination)
+  params.set('error', 'verified_domain_requires_sso')
+  throw ctx.redirect(`/?${params.toString()}`)
+}
+
+/**
+ * The account of an invited teammate who has none, at a domain that requires
+ * SSO.
+ *
+ * An invitation link opens the invitee's account when it signs them in. Here
+ * the link is refused, and the domain's provider may be set not to create
+ * accounts, which would leave the invitee with no way in. So the refused link
+ * opens the account itself, with no session and nothing to sign in with: its
+ * address is unverified and every email and password path is refused for it.
+ * The domain's provider is the only way in. Its first sign-in vouches for the
+ * account (`vouchForEnforcedAddress`) and the provider is linked to it.
+ *
+ * Only for a link that is still live, and an address that a pending team
+ * invitation names. The account goes through the same creation path, with the
+ * same checks, as one the link would have opened by signing in. A refusal or
+ * failure there leaves the link refused as it would have been.
+ */
+async function openInvitedAccount(
+  ctx: { context?: MagicLinkGateContext },
+  email: string
+): Promise<void> {
+  const createUser = ctx.context?.internalAdapter?.createUser
+  if (!createUser) return
+  const { db, user, invitation, and, eq, gt, sql } = await import('@/lib/server/db')
+  const existing = await db.query.user.findFirst({
+    where: sql`lower(${user.email}) = ${email}`,
+    columns: { id: true },
+  })
+  if (existing) return
+  const invited = await db.query.invitation.findFirst({
+    where: and(
+      sql`lower(${invitation.email}) = ${email}`,
+      eq(invitation.kind, 'team'),
+      eq(invitation.status, 'pending'),
+      gt(invitation.expiresAt, new Date())
+    ),
+    columns: { id: true, name: true },
+  })
+  if (!invited) return
+  try {
+    // Resolves to nothing when the creation checks refuse the account.
+    const created = await createUser(
+      { email, emailVerified: false, name: invited.name?.trim() ?? '' },
+      { method: 'magic-link' }
+    )
+    if (created) {
+      log.info({ invitation_id: invited.id }, 'opened account for invited teammate ahead of sso')
+    }
+  } catch (error) {
+    log.warn({ err: error, invitation_id: invited.id }, 'could not open invited account')
+  }
+}
+
+/**
+ * The path a link's `callbackURL` names, when it is safe to carry onto the
+ * sign-in form. The links this app mints carry an absolute URL, so only its
+ * path, query and hash are kept and the host is dropped.
+ */
+function sameSitePath(callbackURL: unknown): string | null {
+  if (typeof callbackURL !== 'string' || !callbackURL) return null
+  if (isSafeCallbackUrl(callbackURL)) return callbackURL
+  try {
+    const url = new URL(callbackURL)
+    const path = `${url.pathname}${url.search}${url.hash}`
+    return isSafeCallbackUrl(path) ? path : null
+  } catch {
+    return null
+  }
+}
+
 /** Better Auth HTTP paths a widget-scoped session may call. Everything else
  *  is denied so new BA endpoints stay closed by default. */
 const WIDGET_AUTH_ALLOWLIST = new Set([
@@ -640,6 +803,7 @@ export const hooksBefore = createAuthMiddleware(async (ctx) => {
   handleIdTokenBodyGate(ctx as Parameters<typeof handleIdTokenBodyGate>[0])
   await handleSignInPreCheck(ctx as Parameters<typeof handleSignInPreCheck>[0])
   await handleMagicLinkVerifyGate(ctx as Parameters<typeof handleMagicLinkVerifyGate>[0])
+  await handleMagicLinkVerifySsoGate(ctx as Parameters<typeof handleMagicLinkVerifySsoGate>[0])
   await handleWidgetAccountMutationGate(ctx)
   // Provider sign-in asked for on a section host runs on the primary domain,
   // where its callback and state cookie live (section-sign-in.ts). Last, so
