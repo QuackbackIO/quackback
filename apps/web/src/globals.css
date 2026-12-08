@@ -475,31 +475,6 @@
    reads as one link, and every other control in it sits above that layer.
    One rule here instead of positioning classes repeated on every card. */
 @layer components {
-  /* The feedback inbox row's select box: always in the row (first in tab
-     order, named for screen readers), shown on hover, on focus within the
-     row, when ticked, or while a selection is active ([data-selecting] on
-     the list). One short class per row keeps the list's markup small. */
-  .qb-row-select {
-    position: absolute;
-    inset-inline-start: 0.75rem;
-    top: 50%;
-    translate: 0 -50%;
-    width: 1rem;
-    height: 1rem;
-    cursor: pointer;
-    opacity: 0;
-    accent-color: var(--primary);
-  }
-  :hover > .qb-row-select,
-  :focus-within > .qb-row-select,
-  .qb-row-select:checked,
-  [data-selecting] .qb-row-select {
-    opacity: 1;
-  }
-  .qb-row-select:focus-visible {
-    outline: 2px solid color-mix(in oklab, var(--muted-foreground) 50%, transparent);
-    outline-offset: 2px;
-  }
   /* What sits on the header bar reads on its colour: the page's own colours
      when the header is the page (the defaults), worked out for the bar when
      the theme gives it a colour. Menus open in a portal, on the page. */
