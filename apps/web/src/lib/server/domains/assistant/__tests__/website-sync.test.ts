@@ -64,6 +64,7 @@ import {
   setWebsiteAvailability,
 } from '../web-source.service'
 import { syncWebsite } from '../website-sync'
+import { WebPageAlreadyAddedError } from '../web-page-fetch'
 import { WEBSITE_SYNC_QUEUE, onWebsiteSyncFailure, runWebsiteSyncJob } from '../website-sync-jobs'
 import { WEBSITE_SYNC_INTERVAL_MS, hasWebsitesDue, sweepWebsitesDue } from '../website-sync-sweep'
 import { FAILING_SPAN_BEFORE_REMOVAL_MS } from '../website-sync'
@@ -510,13 +511,27 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
     expect((await pagesOf(id)).map((p) => p.url).sort()).toEqual([`${HOST}/`, `${HOST}/b`])
   })
 
-  it('re-adding an address already held keeps no empty website', async () => {
-    await addSite()
+  it('adding a whole site again is refused, naming the site that holds it', async () => {
+    const id = await addSite()
     const before = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
-    const seed = await addWebSourceFromUrl({ url: `${HOST}/`, crawl: true, availability: BOTH })
-    expect(seed.url).toBe(`${HOST}/`)
+    const refused = await addWebSourceFromUrl({
+      url: `${HOST}/`,
+      crawl: true,
+      availability: BOTH,
+    }).catch((err: unknown) => err)
+    expect(refused).toBeInstanceOf(WebPageAlreadyAddedError)
+    expect(refused).toMatchObject({ website: { id, mode: 'site' } })
     const after = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
     expect(after).toHaveLength(before.length)
+  })
+
+  it('a whole site whose seed a single page holds is kept: its crawl may find more', async () => {
+    serve({ [`${HOST}/a`]: page('A', 'Alpha text.', ['/b']), [`${HOST}/b`]: page('B', 'Beta.') })
+    await addWebSourceFromUrl({ url: `${HOST}/a`, availability: BOTH })
+    const before = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
+    await addWebSourceFromUrl({ url: `${HOST}/a`, crawl: true, availability: BOTH })
+    const after = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
+    expect(after).toHaveLength(before.length + 1)
   })
 
   it('an unreadable seed stores nothing, website included', async () => {

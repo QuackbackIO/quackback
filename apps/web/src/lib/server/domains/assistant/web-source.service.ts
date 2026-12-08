@@ -36,7 +36,13 @@ import {
   syncInProgress,
   websitesWithActiveSync,
 } from './website-sync-jobs'
-import { WebsiteReadError, canonicalPageUrl, readPage, seedQueryParams } from './web-page-fetch'
+import {
+  WebPageAlreadyAddedError,
+  WebsiteReadError,
+  canonicalPageUrl,
+  readPage,
+  seedQueryParams,
+} from './web-page-fetch'
 import { hostAndPath, hostOf, webPageAlreadyAdded, websiteLabel } from './web-page-holder'
 
 export { extractPage, extractPageBlocks, extractLinks, matchesPathFilters } from './web-page-fetch'
@@ -118,8 +124,8 @@ export interface AddWebSourceInput {
  * A crawl can take minutes, longer than a request may. An address another
  * website already holds stays with it, and a website that would hold no
  * page of its own is not kept (a crawl's run removes it if it finds none).
- * A single page another website already holds is refused with
- * `WebPageAlreadyAddedError`, naming that website. Returns the seed's page.
+ * A single page, or a whole site's seed, that another whole site already
+ * holds is refused with `WebPageAlreadyAddedError`, naming that website. Returns the seed's page.
  */
 export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<AssistantWebSource> {
   let requested: string
@@ -174,8 +180,15 @@ export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<Ass
   }
   const added = result?.added ?? 0
   if (result && !result.superseded) {
-    if (input.crawl) await db.transaction((tx) => claimWebsiteSync(tx, site.id))
-    else if (added > 0) await finishWebsiteSync(site.id, requestedAt, true)
+    if (input.crawl) {
+      // The same site again: its crawl would find only pages its holder has.
+      const held = added === 0 ? await webPageAlreadyAdded(seedUrl) : null
+      if (held instanceof WebPageAlreadyAddedError && held.website?.mode === 'site') {
+        await drop()
+        throw held
+      }
+      await db.transaction((tx) => claimWebsiteSync(tx, site.id))
+    } else if (added > 0) await finishWebsiteSync(site.id, requestedAt, true)
     else {
       // The insert found the page already held: it stays with its holder.
       await drop()
