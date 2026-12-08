@@ -3,12 +3,19 @@
  * them. Shared by updateMemberRole (single row, REST PATCH) and the batch
  * add-people path so the two can never disagree about eligibility.
  *
- * Eligible means a real person who has signed in: an identified human
- * principal (type 'user' with a user row) on the portal tier whose user has
- * signed in (see hasSignedInSql). Anonymous visitors,
- * leads, contacts created by an admin or import that never signed in,
- * widget-only identities, service and support principals are never promoted
- * this way; a person with a real email can still be invited by email.
+ * Eligible means a real person who has signed in and whose email is verified:
+ * an identified human principal (type 'user' with a user row) on the portal
+ * tier whose user has signed in (see hasSignedInSql) and has `emailVerified`
+ * set. Anonymous visitors, leads, contacts created by an admin or import that
+ * never signed in, widget-only identities, service and support principals are
+ * never promoted this way; a person with a real email can still be invited by
+ * email.
+ *
+ * A sign-in alone does not show that the person holds the address on the
+ * account, so it does not carry a team role. The verified flag does: it is set
+ * by an emailed link or code, a password reset, a provider that vouches for
+ * the address, or an admin or API caller vouching for it. Everyone else joins
+ * through an invitation, whose emailed link is that proof.
  */
 import {
   account,
@@ -26,7 +33,7 @@ import {
   type Transaction,
 } from '@/lib/server/db'
 import type { PrincipalId, RoleId, UserId } from '@quackback/ids'
-import { ConflictError } from '@/lib/shared/errors'
+import { ConflictError, ValidationError } from '@/lib/shared/errors'
 import { isTeamMember } from '@/lib/shared/roles'
 import { setPrincipalRole } from './principal.factory'
 import { logger } from '@/lib/server/logger'
@@ -68,6 +75,7 @@ export interface TeamCandidate {
   type: string
   name: string
   email: string | null
+  emailVerified: boolean
   signedIn: boolean
 }
 
@@ -86,6 +94,7 @@ export async function loadTeamCandidates(
       name: user.name,
       displayName: principal.displayName,
       email: user.email,
+      emailVerified: user.emailVerified,
       signedIn: hasSignedInSql(),
     })
     .from(principal)
@@ -98,25 +107,48 @@ export async function loadTeamCandidates(
     type: r.type,
     name: r.name ?? r.displayName ?? '',
     email: r.email,
+    emailVerified: Boolean(r.emailVerified),
     signedIn: Boolean(r.signedIn),
   }))
 }
 
-export type CandidateVerdict = 'teammate' | 'eligible' | 'not_signed_in' | 'not_a_person'
+export type CandidateVerdict =
+  'teammate' | 'eligible' | 'unverified' | 'not_signed_in' | 'not_a_person'
+
+/** What a caller says to someone adding a person whose email is not verified. */
+export function unverifiedRefusalMessage(name: string): string {
+  return `${name || 'This person'} needs a verified email address to join the team.`
+}
 
 /** Where a principal stands for joining the team. */
 export function classifyTeamCandidate(candidate: TeamCandidate): CandidateVerdict {
   if (candidate.type !== 'user' || !candidate.userId) return 'not_a_person'
   if (isTeamMember(candidate.role)) return 'teammate'
   if (candidate.role !== 'user') return 'not_a_person'
-  return candidate.signedIn ? 'eligible' : 'not_signed_in'
+  if (!candidate.signedIn) return 'not_signed_in'
+  return candidate.emailVerified ? 'eligible' : 'unverified'
+}
+
+/** Refuse a single role change for anyone who cannot join the team at once. */
+export function assertJoinsAtOnce(candidate: TeamCandidate | undefined): void {
+  const verdict = candidate ? classifyTeamCandidate(candidate) : 'not_signed_in'
+  if (verdict === 'eligible') return
+  const who = candidate?.name || 'This person'
+  throw new ValidationError(
+    'NOT_ELIGIBLE',
+    verdict === 'unverified'
+      ? unverifiedRefusalMessage(who)
+      : `${who} hasn't signed in yet. Invite them by email instead.`
+  )
 }
 
 /**
  * Promote portal users to `role` inside the caller's transaction. Re-reads the
  * rows under FOR UPDATE so a concurrent change between validation and write
- * refuses the whole request rather than half-applying it. Returns the cache
- * keys to bust after commit.
+ * refuses the whole request rather than half-applying it. Every target's
+ * verified email is read again here, under a row lock, so no caller can give a
+ * team role to a person whose email is not verified. Returns the cache keys to
+ * bust after commit.
  */
 export async function promotePortalUsers(
   tx: Transaction,
@@ -136,6 +168,18 @@ export async function promotePortalUsers(
       'ALREADY_MEMBER',
       'Someone in this request changed while it was being saved. Refresh and try again.'
     )
+  }
+  const userIds = targets.flatMap((t) => (t.userId ? [t.userId] : []))
+  const verified =
+    userIds.length === targets.length
+      ? await tx
+          .select({ id: user.id })
+          .from(user)
+          .where(and(inArray(user.id, userIds), eq(user.emailVerified, true)))
+          .for('share')
+      : []
+  if (verified.length !== targets.length) {
+    throw new ValidationError('NOT_ELIGIBLE', unverifiedRefusalMessage(''))
   }
 
   const keys: string[] = []

@@ -167,7 +167,6 @@ const mockCreateComment = vi.fn()
 vi.mock('@/lib/server/domains/comments/comment.service', () => ({
   createComment: (...args: unknown[]) => mockCreateComment(...args),
   deleteComment: vi.fn(),
-  updateComment: vi.fn(),
 }))
 
 vi.mock('@/lib/server/domains/comments/comment.reactions', () => ({

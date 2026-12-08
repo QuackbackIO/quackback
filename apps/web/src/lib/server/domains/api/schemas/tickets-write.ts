@@ -21,6 +21,7 @@ import {
   AssignValidationErrorSchema,
 } from './common'
 import { TICKET_TYPES, TICKET_PRIORITIES, TicketSchema, TicketMessageSchema } from './tickets'
+import { errorResponses } from './errors'
 
 // Attachment ref accepted on a write: a stored file by id (upload it first
 // with POST /files, then attach the fileId it returns — url/name/contentType/
@@ -160,6 +161,7 @@ registerPath('/tickets', {
       content: { 'application/json': { schema: asSchema(CreateTicketBodySchema) } },
     },
     responses: {
+      ...errorResponses(404),
       201: {
         description: 'Ticket created',
         content: {

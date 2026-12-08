@@ -67,6 +67,11 @@ import { logger } from '@/lib/server/logger'
 import { toIsoStringOrNull } from '@/lib/shared/utils'
 import { roadmapIdSchema, postStatusIdSchema } from '@quackback/ids/zod'
 import { ForbiddenError, NotFoundError, RateLimitError } from '@/lib/shared/errors'
+import { isAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
+import {
+  signInToAttachRefusal,
+  withAttachmentRefusals,
+} from '@/lib/server/domains/files/files.refusal'
 
 const log = logger.child({ component: 'public-posts' })
 
@@ -79,6 +84,11 @@ const userEditPostSchema = z.object({
   title: z.string().min(1, 'Title is required').max(200),
   content: z.string().max(10000),
   contentJson: tiptapContentSchema.optional(),
+  /** The post's whole set of files. Omitted leaves them alone; [] clears. */
+  attachments: z
+    .array(z.object({ fileId: z.string() }))
+    .max(50)
+    .optional(),
 })
 
 const userDeletePostSchema = z.object({
@@ -271,40 +281,53 @@ export const userEditPostFn = createServerFn({ method: 'POST' })
     if (!access.granted) {
       throw new ForbiddenError('PORTAL_ACCESS_REQUIRED', 'Portal access required')
     }
-    const ctx = await requireAuth()
-    const { postId: postIdRaw, title, content, contentJson } = data
-    const postId = postIdRaw as PostId
-
-    // Per-post audience gate — see assertPostViewable. The author-check
-    // inside userEditPost is sufficient for "only the author edits",
-    // but we still need to refuse to confirm existence to callers who
-    // can't see the post under its board's audience.
-    const { assertPostViewable } = await import('@/lib/server/domains/posts/post.access')
-    const policyActor = await policyActorFromAuth(ctx)
-    await assertPostViewable(postId, policyActor)
-
-    // Build actor info for permission check
-    const actor = {
-      principalId: ctx.principal.id,
-      role: ctx.principal.role,
-    }
-
-    const sanitizedContentJson = contentJson ? sanitizeTiptapContent(contentJson) : undefined
-    const result = await userEditPost(
-      postId,
-      { title, content, contentJson: sanitizedContentJson },
-      actor
-    )
-
-    log.info({ post_id: result.id }, 'user edited post')
-    // Serialize Date fields
-    return {
-      ...result,
-      createdAt: result.createdAt.toISOString(),
-      updatedAt: result.updatedAt.toISOString(),
-      deletedAt: result.deletedAt?.toISOString() || null,
-    }
+    return runUserEditPost(await requireAuth(), data)
   })
+
+/** The author edits their post, and its files when `attachments` is sent. */
+export const runUserEditPost = createServerOnlyFn(async function runUserEditPost(
+  ctx: Awaited<ReturnType<typeof requireAuth>>,
+  data: UserEditPostInput
+) {
+  const signIn = signInToAttachRefusal(ctx.principal.type, data.attachments)
+  if (signIn) return signIn
+  const { postId: postIdRaw, title, content, contentJson, attachments } = data
+  const postId = postIdRaw as PostId
+
+  // Per-post audience gate — see assertPostViewable. The author-check
+  // inside userEditPost is sufficient for "only the author edits",
+  // but we still need to refuse to confirm existence to callers who
+  // can't see the post under its board's audience.
+  const { assertPostViewable } = await import('@/lib/server/domains/posts/post.access')
+  const policyActor = await policyActorFromAuth(ctx)
+  await assertPostViewable(postId, policyActor)
+
+  // Build actor info for permission check
+  const actor = {
+    principalId: ctx.principal.id,
+    role: ctx.principal.role,
+  }
+
+  const sanitizedContentJson = contentJson
+    ? sanitizeTiptapContent(contentJson, { keepPipelineMedia: true })
+    : undefined
+  const result = await withAttachmentRefusals(() =>
+    userEditPost(postId, { title, content, contentJson: sanitizedContentJson, attachments }, actor)
+  )
+  if (isAttachmentRefusal(result)) return result
+
+  log.info({ post_id: result.id }, 'user edited post')
+  const { ownerAttachmentsForClient } = await import('@/lib/server/domains/files/files.links')
+  // Serialize Date fields
+  return {
+    ...result,
+    // The row names stored objects: a client gets the stable links instead.
+    attachments: ownerAttachmentsForClient({ postId: result.id }, result.attachments),
+    createdAt: result.createdAt.toISOString(),
+    updatedAt: result.updatedAt.toISOString(),
+    deletedAt: result.deletedAt?.toISOString() || null,
+  }
+})
 
 /**
  * User soft-deletes their own post.
@@ -422,7 +445,18 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
 ) {
   log.debug({ board_id: data.boardId }, 'create public post')
   await assertNotBlocked(ctx.principal.id)
-  const { boardId: boardIdRaw, title, content, contentJson, metadata, customFields } = data
+  // Only a signed-in person attaches files; an anonymous visitor is told so.
+  const signIn = signInToAttachRefusal(ctx.principal.type, data.attachments)
+  if (signIn) return signIn
+  const {
+    boardId: boardIdRaw,
+    title,
+    content,
+    contentJson,
+    metadata,
+    customFields,
+    attachments,
+  } = data
   const boardId = boardIdRaw as BoardId
 
   // Resolve the actor first so getPublicBoardById can apply
@@ -486,21 +520,29 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
 
   // Create the post (events dispatched by service layer)
   // Visitors get the neutral line at the posts cap; the upgrade wording is for admins.
-  const post = await withVisitorPostCapCopy(() =>
-    createPost(
-      {
-        boardId,
-        title,
-        content,
-        contentJson: contentJson ? sanitizeTiptapContent(contentJson) : undefined,
-        statusId: defaultStatus?.id,
-        widgetMetadata: metadata,
-        customFields,
-      },
-      author,
-      { headers: getRequestHeaders() }
+  const created = await withAttachmentRefusals(() =>
+    withVisitorPostCapCopy(() =>
+      createPost(
+        {
+          boardId,
+          title,
+          content,
+          contentJson: contentJson
+            ? sanitizeTiptapContent(contentJson, { keepPipelineMedia: true })
+            : undefined,
+          statusId: defaultStatus?.id,
+          widgetMetadata: metadata,
+          customFields,
+          attachments,
+        },
+        author,
+        { headers: getRequestHeaders() }
+      )
     )
   )
+  if (isAttachmentRefusal(created)) return created
+  const post = created
+  const { ownerAttachmentsForClient } = await import('@/lib/server/domains/files/files.links')
 
   log.info({ post_id: post.id }, 'created public post')
   return {
@@ -512,6 +554,8 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
     createdAt: post.createdAt.toISOString(),
     // Held for review: only the author sees it until the team approves it.
     pendingReview: post.moderationState === 'pending',
+    // The row names stored objects: a client gets the stable links instead.
+    attachments: ownerAttachmentsForClient({ postId: post.id }, post.attachments),
     board: {
       id: board.id,
       name: board.name,

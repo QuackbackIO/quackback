@@ -15,6 +15,22 @@ import { realEmail } from '@/lib/shared/anonymous-email'
 import type { CommentThread } from './comment.types'
 import { buildCommentTree, toStatusChange } from '@/lib/shared'
 import { contentJsonForClient } from '@/lib/server/content/storage-read-urls'
+import { ownerAttachmentsForClient } from '@/lib/server/domains/files/files.links'
+import type { ConversationAttachment as ClientAttachment } from '@/lib/shared/conversation/types'
+
+/**
+ * A comment row as a client may hold it: its files by stable link, never the
+ * stored list, which names stored objects. Every comment row that leaves the
+ * server goes through here.
+ */
+export function commentForClient<T extends Pick<PostComment, 'id' | 'attachments'>>(
+  comment: T
+): Omit<T, 'attachments'> & { attachments: ClientAttachment[] } {
+  return {
+    ...comment,
+    attachments: ownerAttachmentsForClient({ commentId: comment.id }, comment.attachments),
+  }
+}
 
 /**
  * Get a comment by ID
@@ -22,9 +38,12 @@ import { contentJsonForClient } from '@/lib/server/content/storage-read-urls'
  * @param id - Comment ID to fetch
  * @returns Result containing the comment or an error
  */
-export async function getCommentById(
-  id: PostCommentId
-): Promise<PostComment & { authorName: string | null; authorEmail: string | null }> {
+export async function getCommentById(id: PostCommentId): Promise<
+  ReturnType<typeof commentForClient<PostComment>> & {
+    authorName: string | null
+    authorEmail: string | null
+  }
+> {
   const comment = await db.query.postComments.findFirst({
     where: eq(postComments.id, id),
     with: {
@@ -54,7 +73,7 @@ export async function getCommentById(
   }
 
   return {
-    ...comment,
+    ...commentForClient(comment),
     authorName: comment.author?.displayName ?? null,
     authorEmail: realEmail(comment.author?.user?.email),
   }
@@ -133,6 +152,7 @@ export async function getCommentsByPost(
     updatedAt: comment.updatedAt ?? null,
     deletedAt: comment.deletedAt ?? null,
     deletedByPrincipalId: comment.deletedByPrincipalId ?? null,
+    attachments: ownerAttachmentsForClient({ commentId: comment.id }, comment.attachments),
     statusChange: toStatusChange(comment.statusChangeFrom, comment.statusChangeTo),
     reactions: comment.reactions.map((r) => ({
       emoji: r.emoji,

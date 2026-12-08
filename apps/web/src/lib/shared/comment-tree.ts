@@ -6,6 +6,7 @@
  */
 
 import type { TiptapContent } from '@/lib/shared/db-types'
+import type { ConversationAttachment } from '@/lib/shared/conversation/types'
 
 /**
  * Reaction count with user status
@@ -66,6 +67,11 @@ export interface CommentWithReactions {
   avatarUrl?: string | null
   statusChange?: CommentStatusChange | null
   moderationState?: 'published' | 'pending' | string | null
+  /**
+   * The comment's files as a client may hold them (`ownerAttachmentsForClient`),
+   * never the stored list: that names stored objects.
+   */
+  attachments: ConversationAttachment[]
   reactions: Array<{
     emoji: string
     principalId: string
@@ -92,6 +98,8 @@ export interface CommentTreeNode {
   avatarUrl?: string | null
   statusChange?: CommentStatusChange | null
   moderationState?: 'published' | 'pending' | string | null
+  /** The comment's files, each read through its stable link. Empty when it has none. */
+  attachments: ConversationAttachment[]
   replies: CommentTreeNode[]
   reactions: CommentReactionCount[]
 }
@@ -187,6 +195,7 @@ export function buildCommentTree<T extends CommentWithReactions>(
       avatarUrl: comment.avatarUrl,
       statusChange: comment.statusChange,
       moderationState: comment.moderationState ?? 'published',
+      attachments: comment.attachments,
       replies: [],
       reactions: aggregateReactions(comment.reactions, principalId),
     }

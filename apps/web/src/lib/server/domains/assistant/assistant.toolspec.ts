@@ -1212,7 +1212,10 @@ async function captureFeedback(
     const { createPost } = await import('@/lib/server/domains/posts/post.service')
     const post = await createPost(
       { boardId: args.boardId, title: args.title, content: args.content },
-      { principalId: ctx.actor.principalId, actor: ctx.actor }
+      { principalId: ctx.actor.principalId, actor: ctx.actor },
+      // The text may quote a link to an uploaded file; it is dropped rather
+      // than refusing the capture.
+      { unusableFiles: 'strip' }
     )
     return { created: true, postId: post.id }
   }
@@ -1227,6 +1230,8 @@ async function captureFeedback(
   if (!isTypeId(args.boardId, 'board')) {
     return { created: false, note: 'Unknown or invalid board id.' }
   }
+  // No files: a customer can steer the agent, and may know a file's id from
+  // their own upload. Files go onto a post only from a teammate's dialog.
   const result = await createPostFromConversation(
     {
       conversationId,

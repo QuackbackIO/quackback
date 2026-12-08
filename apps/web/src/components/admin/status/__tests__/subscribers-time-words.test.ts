@@ -28,10 +28,7 @@ const SINCE: [string, Record<string, string>, RegExp][] = [
   ['uk', uk, /(^|\s)з(\s|$)/i],
 ]
 
-const TIMED_KEYS = [
-  'admin.status.subscribersView.following',
-  'admin.status.subscribersView.linkSent',
-]
+const TIMED_KEYS = ['admin.status.subscribersView.unsubscribed']
 
 describe('subscriber times', () => {
   for (const [locale, messages, since] of SINCE) {

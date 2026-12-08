@@ -8,6 +8,7 @@ import {
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId, parseTypeIdArray } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import {
   getChangelogById,
   updateChangelog,
@@ -28,8 +29,8 @@ import { readJsonBody } from '@/lib/server/domains/api/request'
 const updateChangelogSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   content: z.string().min(1).optional(),
-  publishedAt: z.string().datetime().nullable().optional(),
-  displayDate: z.string().datetime().nullable().optional(),
+  publishedAt: apiDateTime().nullable().optional(),
+  displayDate: apiDateTime().nullable().optional(),
   linkedPostIds: z.array(z.string()).optional(),
   announceOnLauncher: z.boolean().optional(),
 })

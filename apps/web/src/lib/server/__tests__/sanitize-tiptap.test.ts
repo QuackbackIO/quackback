@@ -856,6 +856,34 @@ describe('sanitizeTiptapContent', () => {
     expect(result.content![0]!.attrs!.src).toBe('')
   })
 
+  it('keeps an own-host pipeline src for a write that promotes it, never a foreign one', () => {
+    const [relative, encoded, foreign] = PIPELINE_SRCS
+    for (const restrict of [false, true]) {
+      for (const type of ['image', 'resizableImage', 'chatImage']) {
+        for (const src of [relative!, encoded!]) {
+          const result = sanitizeTiptapContent(
+            { type: 'doc', content: [{ type, attrs: { src, alt: 'x' } }] },
+            { restrictImagesToTrustedOrigins: restrict, keepPipelineMedia: true }
+          )
+          expect(result.content![0]!.attrs!.src, `${type} ${src} ${restrict}`).toBe(src)
+        }
+        const away = sanitizeTiptapContent(
+          { type: 'doc', content: [{ type, attrs: { src: foreign, alt: 'x' } }] },
+          { restrictImagesToTrustedOrigins: restrict, keepPipelineMedia: true }
+        )
+        expect(away.content![0]!.attrs!.src).toBe('')
+      }
+    }
+    const video = sanitizeTiptapContent(
+      {
+        type: 'doc',
+        content: [{ type: 'video', attrs: { src: relative, mimeType: 'video/mp4' } }],
+      },
+      { keepPipelineMedia: true }
+    )
+    expect(video.content![0]!.attrs!.src).toBe(relative)
+  })
+
   it('keeps inline srcs under every other prefix', () => {
     for (const src of [
       '/api/storage/chat-images/2026/10/a.png',
