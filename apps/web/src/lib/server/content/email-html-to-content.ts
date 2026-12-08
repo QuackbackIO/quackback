@@ -42,9 +42,13 @@
 import TurndownService from 'turndown'
 import { findQuotedHistoryStart } from './email-quoted-history'
 import { sanitizeEmailHtml } from './sanitize-email-html'
+import { capEmailMarkdown, MAX_INBOUND_MARKDOWN_LINES } from './cap-email-markdown'
 import { markdownToTiptapJson, tiptapJsonToText } from '@/lib/server/markdown-tiptap'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import type { TiptapContent } from '@/lib/server/db'
+import { logger } from '@/lib/server/logger'
+
+const log = logger.child({ component: 'email-html-to-content' })
 
 export interface EmailHtmlToContentResult {
   /** Plaintext mirror of `contentJson` (FTS/preview/transcript source). */
@@ -105,7 +109,17 @@ export function emailHtmlToContent(html: string): EmailHtmlToContentResult {
   const markdown = turndown.turndown(safeHtml)
   if (!markdown || markdown.trim().length === 0) return { text: '', contentJson: null }
 
-  const contentJson = sanitizeTiptapContent(markdownToTiptapJson(markdown))
+  // The parser reads a bounded number of lines. The log line records sizes,
+  // never content.
+  const capped = capEmailMarkdown(markdown)
+  if (capped.truncated) {
+    log.info(
+      { markdownLines: capped.lines, convertedLines: MAX_INBOUND_MARKDOWN_LINES },
+      'inbound email body is over the line limit; converting the start of it'
+    )
+  }
+
+  const contentJson = sanitizeTiptapContent(markdownToTiptapJson(capped.markdown))
   const text = tiptapJsonToText(contentJson)
 
   // A doc with neither text nor a content-bearing node (e.g. everything was a
