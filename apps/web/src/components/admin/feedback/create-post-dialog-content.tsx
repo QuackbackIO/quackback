@@ -12,7 +12,13 @@ import { useSimilarPosts } from '@/lib/client/hooks/use-similar-posts'
 import { usePostMediaUpload } from '@/lib/client/hooks/use-image-upload'
 import { DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { FolderIcon, TagIcon, UserIcon } from '@heroicons/react/24/outline'
-import { LazyRichTextEditor } from '@/components/ui/lazy-rich-text-editor'
+import {
+  LazyRichTextEditor,
+  AttachFilesButton,
+  AttachFilesField,
+  LazyAgentOwnerAttachmentsField,
+  useAttachFiles,
+} from '@/components/ui/lazy-rich-text-editor'
 import { Skeleton } from '@/components/ui/skeleton'
 // Defer framer-motion via the public similar-posts-card lazy boundary so the
 // admin/feedback bundle no longer pulls framer-motion into the SSR bundle.
@@ -38,12 +44,6 @@ import type { EditorDocument } from '@/components/ui/rich-text-editor'
 import type { Board, PostTag, PostStatusEntity } from '@/lib/shared/db-types'
 import type { CurrentUser } from '@/lib/shared/types/inbox'
 import { Form } from '@/components/ui/form'
-import {
-  AttachFilesButton,
-  AttachFilesField,
-  LazyAgentOwnerAttachmentsField,
-  useAttachFiles,
-} from '@/components/shared/files/attach-files-control'
 import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 
 interface CreatePostDialogContentProps {

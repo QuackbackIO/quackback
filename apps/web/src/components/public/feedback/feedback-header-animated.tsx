@@ -15,6 +15,10 @@ import {
   LazyRichTextEditor,
   RichTextEditorPlaceholder,
   preloadRichTextEditor,
+  AttachFilesButton,
+  AttachFilesField,
+  LazyPortalOwnerAttachmentsField,
+  useAttachFiles,
 } from '@/components/ui/lazy-rich-text-editor'
 import { usePortalMediaUpload } from '@/lib/client/hooks/use-image-upload'
 import { useCreatePublicPost } from '@/lib/client/mutations/portal-posts'
@@ -34,12 +38,6 @@ import type { EditorDocument } from '@/components/ui/rich-text-editor'
 import { useSessionContext } from '@/lib/client/hooks/use-root-context'
 import { shownName } from '@/lib/shared/greeting-name'
 import { TITLE_MAX_LENGTH } from './feedback-header'
-import {
-  AttachFilesButton,
-  AttachFilesField,
-  LazyPortalOwnerAttachmentsField,
-  useAttachFiles,
-} from '@/components/shared/files/attach-files-control'
 import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 
 interface BoardOption {

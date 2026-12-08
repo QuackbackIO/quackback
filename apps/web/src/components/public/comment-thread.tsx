@@ -30,7 +30,9 @@ import {
   AttachFilesButton,
   AttachFilesField,
   useAttachFiles,
-} from '@/components/shared/files/attach-files-control'
+  LazyRichTextEditor,
+  RichTextEditorPlaceholder,
+} from '@/components/ui/lazy-rich-text-editor'
 import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 import type { CommentReactionCount } from '@/lib/shared'
 import type { PublicCommentView } from '@/lib/client/queries/portal-detail'
@@ -45,10 +47,6 @@ import {
   attachFieldFor,
   type AttachFrom,
 } from './comment-form'
-import {
-  LazyRichTextEditor,
-  RichTextEditorPlaceholder,
-} from '@/components/ui/lazy-rich-text-editor'
 import { COMMENT_EDITOR_FEATURES } from './comment-editor-features'
 import type { ReplyPolicy, TiptapContent } from '@/lib/shared/db-types'
 import type { PostCommentId, PostId, PrincipalId } from '@quackback/ids'

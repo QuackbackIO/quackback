@@ -42,14 +42,12 @@ import type { PostId } from '@quackback/ids'
 import {
   LazyRichTextEditor,
   RichTextEditorPlaceholder,
-} from '@/components/ui/lazy-rich-text-editor'
-import { useWidgetMediaUpload, WidgetSessionError } from './use-widget-image-upload'
-import { lazyOptional, lazyWithPreload } from '@/lib/client/lazy-with-preload'
-import {
   AttachFilesButton,
   AttachFilesField,
   useAttachFiles,
-} from '@/components/shared/files/attach-files-control'
+} from '@/components/ui/lazy-rich-text-editor'
+import { useWidgetMediaUpload, WidgetSessionError } from './use-widget-image-upload'
+import { lazyOptional, lazyWithPreload } from '@/lib/client/lazy-with-preload'
 import type { JSONContent } from '@tiptap/react'
 import type { EditorDocument } from '@/components/ui/rich-text-editor'
 import type { TiptapContent } from '@/lib/shared/schemas/posts'

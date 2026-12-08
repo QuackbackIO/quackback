@@ -34,7 +34,7 @@ import {
   AttachFilesField,
   LazyPortalOwnerAttachmentsField,
   useAttachFiles,
-} from '@/components/shared/files/attach-files-control'
+} from '@/components/ui/lazy-rich-text-editor'
 import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 
 // Loaded only for a post that has files: the cards and their viewer are not

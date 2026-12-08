@@ -13,7 +13,14 @@ import { removeViewerScopedPortalQueries } from '@/lib/client/queries/portal'
 import { useRouter } from '@tanstack/react-router'
 import { useAuthBroadcast } from '@/lib/client/hooks/use-auth-broadcast'
 import { cn } from '@/lib/shared/utils'
-import { DeferredRichTextEditor } from '@/components/ui/lazy-rich-text-editor'
+import {
+  DeferredRichTextEditor,
+  AttachFilesButton,
+  AttachFilesField,
+  LazyAgentOwnerAttachmentsField,
+  LazyPortalOwnerAttachmentsField,
+  useAttachFiles,
+} from '@/components/ui/lazy-rich-text-editor'
 import type { EditorDocument } from '@/components/ui/rich-text-editor'
 import { COMMENT_EDITOR_FEATURES } from './comment-editor-features'
 import type { TiptapContent } from '@/lib/shared/db-types'
@@ -22,13 +29,6 @@ import { useSessionContext } from '@/lib/client/hooks/use-root-context'
 import { shownName } from '@/lib/shared/greeting-name'
 import { errorText } from '@/lib/client/error-text'
 import { lazyOptional } from '@/lib/client/lazy-with-preload'
-import {
-  AttachFilesButton,
-  AttachFilesField,
-  LazyAgentOwnerAttachmentsField,
-  LazyPortalOwnerAttachmentsField,
-  useAttachFiles,
-} from '@/components/shared/files/attach-files-control'
 import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 
 // "Notify N followers", loaded once a teammate picks a status.
