@@ -18,12 +18,12 @@ import { listStatusIncidentsAdminFn } from '@/lib/server/functions/status'
 import {
   statusComponentQueries,
   statusDowntimeQueries,
+  statusIncidentQueries,
   statusKeys,
   statusSubscriberQueries,
 } from '@/lib/client/queries/status'
 import { MaintenanceListView } from './maintenance/maintenance-list-view'
 import { IncidentsView } from './incidents/incidents-view'
-import { StatusIncidentModal } from './status-incident-editor'
 import { StatusOverviewView } from './status-overview-view'
 import { StatusTemplatesView } from './status-templates-view'
 import { StatusSubscribersView } from './status-subscribers-view'
@@ -106,12 +106,21 @@ function SideItem({
   )
 }
 
-/** The view the menu marks: Monitors on its pages, else the `view` search param. */
-function useActiveView(fallback: StatusAdminView): StatusAdminView {
+/** The view the menu marks: Monitors on its pages, Maintenance on a window's
+ *  occurrence, else the `view` search param. */
+function useActiveView(fallback: StatusAdminView, access: StatusAccess): StatusAdminView {
   const search = Route.useSearch()
   const pathname = useLocation({ select: (l) => l.pathname })
+  // An incident page's kind is in its incident, which that page loads anyway.
+  const incidentId = pathname.match(/^\/admin\/status\/incidents\/(status_incident_[^/]+)/)?.[1]
+  const { data: incident } = useQuery({
+    ...statusIncidentQueries.detail(incidentId ?? ''),
+    enabled: !!incidentId && access.canPublish,
+  })
   if (pathname.startsWith('/admin/status/monitors')) return 'monitors'
-  if (pathname.startsWith('/admin/status/incidents')) return 'open'
+  if (pathname.startsWith('/admin/status/incidents')) {
+    return incident?.kind === 'maintenance' ? 'maintenance' : 'open'
+  }
   if (pathname.startsWith('/admin/status/maintenance')) return 'maintenance'
   const view = search.view ?? fallback
   return view === 'components' ? 'monitors' : view
@@ -122,8 +131,15 @@ function useActiveView(fallback: StatusAdminView): StatusAdminView {
  * Templates (the incident composer has no link to it). Only views this role
  * can open, and counts only where the role can read what they count.
  */
-function StatusFilterNav({ view, access }: { view: StatusAdminView; access: StatusAccess }) {
+function StatusFilterNav({
+  fallback,
+  access,
+}: {
+  fallback: StatusAdminView
+  access: StatusAccess
+}) {
   const intl = useIntl()
+  const view = useActiveView(fallback, access)
   const navigate = useNavigate({ from: Route.fullPath })
   const attention = useQuery({ ...statusDowntimeQueries.badge(), enabled: access.canPublish })
   const maintenanceCount = useIncidentCount('maintenance', 'active', access.canPublish)
@@ -247,10 +263,8 @@ export function StatusAdminViews() {
 /** The Status admin shell: the menu beside the page the route opens. */
 export function StatusAdmin() {
   const intl = useIntl()
-  const search = Route.useSearch()
   const access = useStatusAccess()
   const fallback = defaultStatusView(access)
-  const view = useActiveView(fallback ?? 'overview')
 
   // A role with neither status permission can read none of this.
   if (!fallback) {
@@ -262,19 +276,14 @@ export function StatusAdmin() {
   }
 
   return (
-    <>
-      <AdminFilterLayout
-        headerTitle={intl.formatMessage({
-          id: 'admin.status.admin.headerTitle',
-          defaultMessage: 'Status',
-        })}
-        filters={<StatusFilterNav view={view} access={access} />}
-      >
-        <Outlet />
-      </AdminFilterLayout>
-
-      {/* The editor reads and writes incidents, which is publish's to do. */}
-      {access.canPublish && <StatusIncidentModal incidentId={search.incident} />}
-    </>
+    <AdminFilterLayout
+      headerTitle={intl.formatMessage({
+        id: 'admin.status.admin.headerTitle',
+        defaultMessage: 'Status',
+      })}
+      filters={<StatusFilterNav fallback={fallback} access={access} />}
+    >
+      <Outlet />
+    </AdminFilterLayout>
   )
 }

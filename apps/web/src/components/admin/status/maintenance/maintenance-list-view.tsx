@@ -271,14 +271,14 @@ function WindowRow({
   )
 }
 
-/** A maintenance incident no window owns: it opens in the incident editor. */
+/** A maintenance incident no window owns: it opens on its incident page. */
 function UnownedRow({ item }: { item: StatusUnownedMaintenance }) {
   const intl = useIntl()
   const minutes =
     item.scheduledStartAt && item.scheduledEndAt
       ? Math.round((item.scheduledEndAt.getTime() - item.scheduledStartAt.getTime()) / 60_000)
       : null
-  const search = { view: 'maintenance', incident: item.incidentId } as const
+  const params = { incidentId: item.incidentId }
   return (
     <StatusTableRow
       grid={MAINTENANCE_GRID}
@@ -286,7 +286,7 @@ function UnownedRow({ item }: { item: StatusUnownedMaintenance }) {
       menu={
         <StatusTableMenu label={actionsLabel(intl)}>
           <DropdownMenuItem asChild>
-            <Link to="/admin/status" search={search}>
+            <Link to="/admin/status/incidents/$incidentId" params={params}>
               {editLabel(intl)}
             </Link>
           </DropdownMenuItem>
@@ -297,8 +297,8 @@ function UnownedRow({ item }: { item: StatusUnownedMaintenance }) {
       <WindowCell
         title={
           <Link
-            to="/admin/status"
-            search={search}
+            to="/admin/status/incidents/$incidentId"
+            params={params}
             dir="auto"
             title={item.title}
             className={TITLE_LINK}

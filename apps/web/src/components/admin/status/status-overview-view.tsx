@@ -584,9 +584,9 @@ function MonitorsCard({ monitors, now }: { monitors: OverviewMonitor[]; now: num
 }
 
 function useGoToIncident() {
-  const navigate = useNavigate({ from: Route.fullPath })
-  const search = Route.useSearch()
-  return (id: string) => void navigate({ to: '/admin/status', search: { ...search, incident: id } })
+  const navigate = useNavigate()
+  return (id: string) =>
+    void navigate({ to: '/admin/status/incidents/$incidentId', params: { incidentId: id } })
 }
 
 function formatWindow(

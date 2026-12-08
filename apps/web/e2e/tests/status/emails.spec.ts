@@ -347,12 +347,12 @@ test(
     )
     expect(admInc.notifiedSubscriberCount).toBeNull()
     const ui = await asPerson('admin')
-    await openAdmin(ui, `/admin/status?view=open&incident=${inc.id}`)
-    await expect(
-      ui.getByText(
-        'Subscribers were not emailed: "Email subscribers" was off when this was published. Updates appear on the status page and in-app.'
-      )
-    ).toBeVisible()
+    await openAdmin(ui, `/admin/status/incidents/${inc.id}`)
+    // Said twice on the page: by the update box, and on the publish in the timeline.
+    await expect(ui.locator('[data-email-note]')).toHaveText('Published · subscribers not emailed')
+    await expect(ui.locator('[data-update-email="published_not_emailed"]')).toHaveText(
+      'Published · subscribers not emailed'
+    )
   }
 )
 

@@ -23,23 +23,12 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({
     children,
     params,
-    search,
     to,
   }: {
     children: React.ReactNode
     params?: Record<string, string>
-    search?: Record<string, string>
     to: string
-  }) => (
-    <a
-      href={
-        to.replace('$incidentId', params?.incidentId ?? '') +
-        (search?.incident ? `?incident=${search.incident}` : '')
-      }
-    >
-      {children}
-    </a>
-  ),
+  }) => <a href={to.replace('$incidentId', params?.incidentId ?? '')}>{children}</a>,
 }))
 vi.mock('@/routes/admin/status', () => ({
   Route: { fullPath: '/admin/status', useSearch: () => ({ view: 'open' }) },
@@ -152,7 +141,7 @@ describe('IncidentsOpenView', () => {
     expect(openRow.querySelector('button[aria-label="Actions"]')).toBeTruthy()
     // Titles are links, so keyboard users can open them.
     expect(openRow.querySelector('h3 a')?.getAttribute('href')).toBe(
-      '/admin/status?incident=status_incident_1'
+      '/admin/status/incidents/status_incident_1'
     )
     expect(row.querySelector('h3 a')?.getAttribute('href')).toBe(
       '/admin/status/incidents/status_downtime_1'

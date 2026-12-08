@@ -974,8 +974,8 @@ function DowntimeRow({
             className="text-xs font-medium underline-offset-2 hover:underline"
             onClick={() =>
               void navigate({
-                to: '.',
-                search: (prev: Record<string, unknown>) => ({ ...prev, incident: d.incidentId! }),
+                to: '/admin/status/incidents/$incidentId',
+                params: { incidentId: d.incidentId! },
               })
             }
           >

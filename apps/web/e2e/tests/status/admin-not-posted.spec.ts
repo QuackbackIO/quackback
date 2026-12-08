@@ -74,7 +74,9 @@ test(
     const incident = await incidentRow(incidentId)
     expect(incident).toMatchObject({ title: `${np.publicName} is down`, notify_subscribers: false })
     await expect(ui.getByRole('heading', { name: `${np.publicName} is down` })).toBeVisible()
-    await expect(ui.getByRole('tab', { name: 'Report' })).toBeVisible()
+    // The incident's own page, updated in place: its update box and timeline.
+    await expect(ui.getByPlaceholder(/What's the latest\?/)).toBeVisible()
+    await expect(ui.getByRole('heading', { name: 'Timeline' })).toBeVisible()
 
     // Visitors read the public title, never the Friendly name (D16).
     const snapshot = await publicSnapshot(admin)
