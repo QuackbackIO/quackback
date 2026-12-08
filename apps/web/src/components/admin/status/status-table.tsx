@@ -108,7 +108,8 @@ function Gutter({ handle }: { handle?: ReactNode }) {
 /**
  * A section header row: fold chevron, label and a muted count in one fold
  * button, then `summary` (cells for the columns between the label and the
- * menu, if any), then `actions`, always in the last column.
+ * menu, if any), then `actions`, always in the last column. Without
+ * `summary` the label spans every column up to `actions`.
  */
 export function StatusTableSection({
   grid,
@@ -159,6 +160,8 @@ export function StatusTableSection({
           // Starts in the gutter's chevron slot (1.75rem back: the slot and the column gap),
           // so the chevron is part of the button and the label lines up with row names.
           '-ms-7 flex min-w-0 items-center self-stretch text-start text-sm',
+          // With no summary cells, the label takes every column up to the actions.
+          summary == null && 'col-start-2 col-end-[-2]',
           !onToggle && 'cursor-default'
         )}
       >
