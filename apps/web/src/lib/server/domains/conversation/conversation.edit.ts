@@ -271,6 +271,7 @@ async function applyEdit(
       authorPrincipalId: updated.principalId,
       authorName: author?.displayName ?? 'A teammate',
       content,
+      contentJson: safeContentJson,
     })
   }
 

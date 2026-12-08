@@ -28,6 +28,8 @@ import { db, conversationMessageMentions, principal, and, eq, inArray } from '@/
 import { dispatchConversationNoteMentioned } from '@/lib/server/events/dispatch'
 import type { EventActor } from '@/lib/server/events/types'
 import { truncate } from '@/lib/shared/utils/string'
+import { commentPlainText } from '@/lib/server/markdown-tiptap'
+import type { TiptapContent } from '@/lib/shared/schemas/posts'
 import type { ConversationMessageId, ConversationId, PrincipalId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
 import { inScopeRecipients } from '@/lib/server/domains/notifications/recipient-scope'
@@ -41,8 +43,10 @@ export interface SyncConversationMentionsInput {
   mentionedIds: Set<PrincipalId>
   authorPrincipalId: PrincipalId
   authorName: string
-  /** Plain-text note body — truncated for the notification preview. */
+  /** Note body (markdown mirror) — the fallback source for the notification preview. */
   content: string
+  /** The note's TipTap doc; preferred over `content` so mentions read as `@Label`. */
+  contentJson?: TiptapContent | null
 }
 
 const NOTE_PREVIEW_MAX = 140
@@ -99,7 +103,10 @@ export async function syncConversationMessageMentions(
       conversationMessageId,
       mentionedPrincipalIds: toNotify,
       authorName,
-      preview: truncate(input.content, NOTE_PREVIEW_MAX),
+      preview: truncate(
+        commentPlainText({ content: input.content, contentJson: input.contentJson }),
+        NOTE_PREVIEW_MAX
+      ),
     })
   } catch (err) {
     log.warn({ err }, 'sync conversation message mentions failed')

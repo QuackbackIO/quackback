@@ -231,6 +231,35 @@ describe('syncConversationMessageMentions', () => {
     expect((payloadArg.preview as string).length).toBeLessThanOrEqual(140)
   })
 
+  it('renders a mention as @Label in the preview, never its markup or principal id', async () => {
+    eligibilityRows = [teamRow(P1)]
+    insertReturning = [{ principalId: P1 }]
+    const contentJson = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Heads up ' },
+            { type: 'mention', attrs: { id: P1, label: 'Casey Mate' } },
+            { type: 'text', text: ' please look' },
+          ],
+        },
+      ],
+    }
+
+    await syncConversationMessageMentions(
+      defaultInput({
+        mentionedIds: new Set([P1]),
+        content: `Heads up [@ id="${P1}" label="Casey Mate"] please look`,
+        contentJson,
+      })
+    )
+
+    const payloadArg = dispatchConversationNoteMentioned.mock.calls[0][1]
+    expect(payloadArg.preview).toBe('Heads up @Casey Mate please look')
+  })
+
   it('swallows a thrown dependency (the note is saved even if dispatch fails)', async () => {
     // The note is already committed by the caller; a mid-flight failure here
     // must never reject into the caller's success path or lose the note.
