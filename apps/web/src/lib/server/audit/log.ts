@@ -568,25 +568,27 @@ async function principalNames(
 const MAX_REASON_LEN = 200
 
 /**
- * Default retention for audit-log rows. 365 days covers SOC2's
- * one-year minimum with no extra work for operators. Self-hosters
- * can override via the `auditLogRetentionDays` field on
- * `settings.audit_config` (added below). 0 = keep forever.
- */
-export const DEFAULT_AUDIT_RETENTION_DAYS = 365
-
-/**
- * Delete audit_log rows older than the configured retention window.
- * Single SQL DELETE, indexed by occurred_at DESC so the work is
- * bounded. Returns the number of rows deleted.
+ * Delete audit_log rows older than the retention window. The window is the
+ * workspace's `auditLogRetentionDays` setting (see `settings.audit-retention`):
+ * 365 days when unset, and 0 keeps every row. An explicit `opts.retentionDays`
+ * takes its place.
  *
- * Called from `startup.ts` daily (with a 30s post-boot delay).
- * Idempotent and concurrency-safe — concurrent runs in the unlikely
- * event of two pods racing each other simply delete fewer rows in
- * each.
+ * Single SQL DELETE, indexed by occurred_at DESC so the work is bounded.
+ * Returns the number of rows deleted. Rejects without deleting when the
+ * setting cannot be read.
+ *
+ * Runs daily from the maintenance cron. Idempotent and concurrency-safe:
+ * two runs racing each other simply delete fewer rows each.
  */
 export async function pruneAuditLog(opts?: { retentionDays?: number }): Promise<number> {
-  const retentionDays = opts?.retentionDays ?? DEFAULT_AUDIT_RETENTION_DAYS
+  let retentionDays = opts?.retentionDays
+  if (retentionDays === undefined) {
+    // Dynamic import: the settings modules record audit events through this
+    // file, so a static import would be a load-time cycle.
+    const { getAuditLogRetentionDays } =
+      await import('@/lib/server/domains/settings/settings.audit-retention')
+    retentionDays = await getAuditLogRetentionDays()
+  }
   if (retentionDays <= 0) return 0
 
   const { db } = await import('@/lib/server/db')
