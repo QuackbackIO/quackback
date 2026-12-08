@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "상태 인시던트나 점검 일정이 게시될 때",
   "portal.settings.notifications.loadFailed": "환경설정을 불러오지 못했어요",
   "portal.settings.notifications.pauseAll.label": "모든 이메일 일시 중지",
-  "portal.settings.notifications.pauseAll.description": "아래 모든 알림 유형의 이메일 발송을 꺼요. 앱 내 알림은 계속 받아요.",
+  "portal.settings.notifications.pauseAll.description": "나에게 오는 이메일만 멈춰요. 앱 내 알림은 계속 받아요.",
   "portal.settings.notifications.pauseAll.customerDescription": "아래 모든 알림 유형의 이메일 발송을 꺼요. 앱 내 알림은 계속 받아요. 저희 팀의 답장은 계속 전달돼요.",
   "portal.settings.notifications.pauseAll.ariaLabel": "모든 이메일 알림 일시 중지",
   "portal.settings.notifications.saving": "저장 중",

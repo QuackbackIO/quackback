@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Holat sahifasida hodisa yoki texnik ishlar eʼlon qilinadi",
   "portal.settings.notifications.loadFailed": "Shaxsiy sozlamalarni yuklab boʻlmadi",
   "portal.settings.notifications.pauseAll.label": "Barcha xatlarni toʻxtatib turish",
-  "portal.settings.notifications.pauseAll.description": "Quyidagi barcha bildirishnoma turlari uchun xat yuborishni oʻchirib qoʻying. Ilova ichidagi bildirishnomalar ishlashda davom etadi.",
+  "portal.settings.notifications.pauseAll.description": "Faqat sizga xat yuborishni toʻxtatadi. Ilova ichidagi bildirishnomalar ishlashda davom etadi.",
   "portal.settings.notifications.pauseAll.customerDescription": "Quyidagi barcha bildirishnoma turlari uchun xat yuborishni oʻchirib qoʻying. Ilova ichidagi bildirishnomalar ishlashda davom etadi. Jamoamizning javoblari sizga baribir yetib boradi.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Barcha xat bildirishnomalarini toʻxtatib turish",
   "portal.settings.notifications.saving": "Saqlanmoqda",

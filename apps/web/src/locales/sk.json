@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Je zverejnený incident alebo okno údržby",
   "portal.settings.notifications.loadFailed": "Predvoľby sa nepodarilo načítať",
   "portal.settings.notifications.pauseAll.label": "Pozastaviť všetky e-maily",
-  "portal.settings.notifications.pauseAll.description": "Vypne odosielanie e-mailov pre všetky typy upozornení nižšie. Upozornenia v aplikácii fungujú ďalej.",
+  "portal.settings.notifications.pauseAll.description": "Zastaví e-maily len vám. Upozornenia v aplikácii fungujú ďalej.",
   "portal.settings.notifications.pauseAll.customerDescription": "Vypne odosielanie e-mailov pre všetky typy upozornení nižšie. Upozornenia v aplikácii fungujú ďalej. Odpovede od nášho tímu vám prídu aj naďalej.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Pozastaviť všetky e-mailové upozornenia",
   "portal.settings.notifications.saving": "Ukladá sa",

@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Ir publicēts statusa incidents vai apkopes logs",
   "portal.settings.notifications.loadFailed": "Neizdevās ielādēt preferences",
   "portal.settings.notifications.pauseAll.label": "Apturēt visus e-pastus",
-  "portal.settings.notifications.pauseAll.description": "Izslēgt e-pasta sūtīšanu visiem tālāk norādītajiem paziņojumu veidiem. Paziņojumi lietotnē turpinās darboties.",
+  "portal.settings.notifications.pauseAll.description": "Aptur e-pastus tikai jums. Paziņojumi lietotnē turpinās darboties.",
   "portal.settings.notifications.pauseAll.customerDescription": "Izslēgt e-pasta sūtīšanu visiem tālāk norādītajiem paziņojumu veidiem. Paziņojumi lietotnē turpinās darboties. Mūsu komandas atbildes jūs joprojām saņemsiet.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Apturēt visus e-pasta paziņojumus",
   "portal.settings.notifications.saving": "Saglabā",

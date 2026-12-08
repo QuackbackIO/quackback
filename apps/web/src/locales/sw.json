@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Tukio la hali au kipindi cha matengenezo kimechapishwa",
   "portal.settings.notifications.loadFailed": "Imeshindwa kupakia mapendeleo",
   "portal.settings.notifications.pauseAll.label": "Sitisha barua pepe zote",
-  "portal.settings.notifications.pauseAll.description": "Zima utumaji wa barua pepe kwa kila aina ya arifa iliyo hapa chini. Arifa za ndani ya programu zinaendelea kufanya kazi.",
+  "portal.settings.notifications.pauseAll.description": "Inasimamisha barua pepe kwako tu. Arifa za ndani ya programu zinaendelea kufanya kazi.",
   "portal.settings.notifications.pauseAll.customerDescription": "Zima utumaji wa barua pepe kwa kila aina ya arifa iliyo hapa chini. Arifa za ndani ya programu zinaendelea kufanya kazi. Majibu kutoka kwa timu yetu bado yatakufikia.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Sitisha arifa zote za barua pepe",
   "portal.settings.notifications.saving": "Inahifadhi",

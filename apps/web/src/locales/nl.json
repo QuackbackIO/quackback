@@ -2371,7 +2371,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Er is een statusincident of onderhoudsvenster geplaatst",
   "portal.settings.notifications.loadFailed": "Voorkeuren laden mislukt",
   "portal.settings.notifications.pauseAll.label": "Alle e-mail pauzeren",
-  "portal.settings.notifications.pauseAll.description": "Schakel e-mailbezorging uit voor alle onderstaande meldingstypen. Meldingen in de app blijven werken.",
+  "portal.settings.notifications.pauseAll.description": "Stopt alleen e-mail naar jou. Meldingen in de app blijven werken.",
   "portal.settings.notifications.pauseAll.customerDescription": "Schakel e-mailbezorging uit voor alle onderstaande meldingstypen. Meldingen in de app blijven werken. Antwoorden van ons team krijg je nog steeds.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Alle e-mailmeldingen pauzeren",
   "portal.settings.notifications.saving": "Opslaan",

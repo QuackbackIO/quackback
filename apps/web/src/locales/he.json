@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "מתפרסמת תקלה או חלון תחזוקה בדף הסטטוס",
   "portal.settings.notifications.loadFailed": "לא הצלחנו לטעון את ההעדפות",
   "portal.settings.notifications.pauseAll.label": "השהיית כל האימיילים",
-  "portal.settings.notifications.pauseAll.description": "השבתת שליחה באימייל לכל סוגי ההתראות שלמטה. ההתראות באפליקציה ימשיכו לפעול.",
+  "portal.settings.notifications.pauseAll.description": "עוצר רק את האימיילים שנשלחים אליך. ההתראות באפליקציה ימשיכו לפעול.",
   "portal.settings.notifications.pauseAll.customerDescription": "השבתת שליחה באימייל לכל סוגי ההתראות שלמטה. ההתראות באפליקציה ימשיכו לפעול. תשובות מהצוות שלנו עדיין יגיעו אליכם.",
   "portal.settings.notifications.pauseAll.ariaLabel": "השהיית כל התראות האימייל",
   "portal.settings.notifications.saving": "שומר",

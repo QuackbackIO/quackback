@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Insiden status atau tempoh penyelenggaraan disiarkan",
   "portal.settings.notifications.loadFailed": "Gagal memuatkan pilihan",
   "portal.settings.notifications.pauseAll.label": "Jeda semua e-mel",
-  "portal.settings.notifications.pauseAll.description": "Matikan penghantaran e-mel untuk setiap jenis pemberitahuan di bawah. Pemberitahuan dalam aplikasi terus berfungsi.",
+  "portal.settings.notifications.pauseAll.description": "Hanya menghentikan e-mel kepada anda. Pemberitahuan dalam aplikasi terus berfungsi.",
   "portal.settings.notifications.pauseAll.customerDescription": "Matikan penghantaran e-mel untuk setiap jenis pemberitahuan di bawah. Pemberitahuan dalam aplikasi terus berfungsi. Balasan daripada pasukan kami tetap sampai kepada anda.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Jeda semua pemberitahuan e-mel",
   "portal.settings.notifications.saving": "Menyimpan",

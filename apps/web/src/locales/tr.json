@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Bir durum olayı veya bakım aralığı yayınlandığında",
   "portal.settings.notifications.loadFailed": "Tercihler yüklenemedi",
   "portal.settings.notifications.pauseAll.label": "Tüm e-postaları duraklat",
-  "portal.settings.notifications.pauseAll.description": "Aşağıdaki tüm bildirim türleri için e-posta gönderimini kapatın. Uygulama içi bildirimler çalışmaya devam eder.",
+  "portal.settings.notifications.pauseAll.description": "Yalnızca size gelen e-postaları durdurur. Uygulama içi bildirimler çalışmaya devam eder.",
   "portal.settings.notifications.pauseAll.customerDescription": "Aşağıdaki tüm bildirim türleri için e-posta gönderimini kapatın. Uygulama içi bildirimler çalışmaya devam eder. Ekibimizden gelen yanıtlar size yine ulaşır.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Tüm e-posta bildirimlerini duraklat",
   "portal.settings.notifications.saving": "Kaydediliyor",

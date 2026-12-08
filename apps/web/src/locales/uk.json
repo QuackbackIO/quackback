@@ -2371,7 +2371,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Опубліковано інцидент або вікно технічного обслуговування",
   "portal.settings.notifications.loadFailed": "Не вдалося завантажити налаштування",
   "portal.settings.notifications.pauseAll.label": "Призупинити всі сповіщення поштою",
-  "portal.settings.notifications.pauseAll.description": "Вимкніть надсилання листів для всіх типів сповіщень нижче. Сповіщення в застосунку й далі працюватимуть.",
+  "portal.settings.notifications.pauseAll.description": "Зупиняє листи лише для вас. Сповіщення в застосунку й далі працюватимуть.",
   "portal.settings.notifications.pauseAll.customerDescription": "Вимкніть надсилання листів для всіх типів сповіщень нижче. Сповіщення в застосунку й далі працюватимуть. Відповіді нашої команди й далі надходитимуть.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Призупинити всі сповіщення електронною поштою",
   "portal.settings.notifications.saving": "Збереження",

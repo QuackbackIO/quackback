@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "कोई स्टेटस इंसिडेंट या रखरखाव का समय पोस्ट किया जाता है",
   "portal.settings.notifications.loadFailed": "प्राथमिकताएं लोड नहीं हो सकीं",
   "portal.settings.notifications.pauseAll.label": "सभी ईमेल रोकें",
-  "portal.settings.notifications.pauseAll.description": "नीचे दी गई हर तरह की सूचना के लिए ईमेल भेजना बंद करें। ऐप में सूचनाएं मिलती रहेंगी।",
+  "portal.settings.notifications.pauseAll.description": "सिर्फ़ आपको ईमेल भेजना बंद करता है। ऐप में सूचनाएं मिलती रहेंगी।",
   "portal.settings.notifications.pauseAll.customerDescription": "नीचे दी गई हर तरह की सूचना के लिए ईमेल भेजना बंद करें। ऐप में सूचनाएं मिलती रहेंगी। हमारी टीम के जवाब आप तक पहुंचते रहेंगे।",
   "portal.settings.notifications.pauseAll.ariaLabel": "सभी ईमेल सूचनाएं रोकें",
   "portal.settings.notifications.saving": "सेव हो रहा है",

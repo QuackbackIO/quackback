@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "En störning eller ett underhållsfönster publiceras på statussidan",
   "portal.settings.notifications.loadFailed": "Det gick inte att läsa in inställningarna",
   "portal.settings.notifications.pauseAll.label": "Pausa all e-post",
-  "portal.settings.notifications.pauseAll.description": "Stäng av e-postutskick för alla aviseringstyper nedan. Aviseringar i appen fortsätter att fungera.",
+  "portal.settings.notifications.pauseAll.description": "Stoppar bara e-post till dig. Aviseringar i appen fortsätter att fungera.",
   "portal.settings.notifications.pauseAll.customerDescription": "Stäng av e-postutskick för alla aviseringstyper nedan. Aviseringar i appen fortsätter att fungera. Svar från vårt team når dig fortfarande.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Pausa alla aviseringar via e-post",
   "portal.settings.notifications.saving": "Sparar",

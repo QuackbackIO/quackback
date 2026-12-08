@@ -2371,7 +2371,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Se publica una incidencia de estado o una ventana de mantenimiento",
   "portal.settings.notifications.loadFailed": "No se pudieron cargar las preferencias",
   "portal.settings.notifications.pauseAll.label": "Pausar todo el correo",
-  "portal.settings.notifications.pauseAll.description": "Desactiva el envío de correo para todos los tipos de notificación de abajo. Las notificaciones en la app siguen funcionando.",
+  "portal.settings.notifications.pauseAll.description": "Solo detiene el correo dirigido a ti. Las notificaciones en la app siguen funcionando.",
   "portal.settings.notifications.pauseAll.customerDescription": "Desactiva el envío de correo para todos los tipos de notificación de abajo. Las notificaciones en la app siguen funcionando. Las respuestas de nuestro equipo te siguen llegando.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Pausar todas las notificaciones por correo",
   "portal.settings.notifications.saving": "Guardando",

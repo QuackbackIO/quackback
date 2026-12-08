@@ -536,7 +536,7 @@
   "portal.settings.notifications.type.statusIncident.description": "มีการประกาศเหตุการณ์หรือช่วงบำรุงรักษา",
   "portal.settings.notifications.loadFailed": "โหลดค่ากำหนดไม่สำเร็จ",
   "portal.settings.notifications.pauseAll.label": "หยุดอีเมลทั้งหมดชั่วคราว",
-  "portal.settings.notifications.pauseAll.description": "ปิดการส่งอีเมลสำหรับการแจ้งเตือนทุกประเภทด้านล่าง การแจ้งเตือนในแอปยังทำงานตามปกติ",
+  "portal.settings.notifications.pauseAll.description": "หยุดส่งอีเมลถึงคุณเท่านั้น การแจ้งเตือนในแอปยังทำงานตามปกติ",
   "portal.settings.notifications.pauseAll.customerDescription": "ปิดการส่งอีเมลสำหรับการแจ้งเตือนทุกประเภทด้านล่าง การแจ้งเตือนในแอปยังทำงานตามปกติ คำตอบจากทีมของเรายังส่งถึงคุณ",
   "portal.settings.notifications.pauseAll.ariaLabel": "หยุดอีเมลแจ้งเตือนทั้งหมดชั่วคราว",
   "portal.settings.notifications.saving": "กำลังบันทึก",

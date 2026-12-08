@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Објављен је инцидент или период одржавања на страници статуса",
   "portal.settings.notifications.loadFailed": "Учитавање поставки није успело",
   "portal.settings.notifications.pauseAll.label": "Паузирај све имејлове",
-  "portal.settings.notifications.pauseAll.description": "Искључите слање имејлом за све врсте обавештења испод. Обавештења у апликацији и даље раде.",
+  "portal.settings.notifications.pauseAll.description": "Зауставља имејлове само вама. Обавештења у апликацији и даље раде.",
   "portal.settings.notifications.pauseAll.customerDescription": "Искључите слање имејлом за све врсте обавештења испод. Обавештења у апликацији и даље раде. Одговори нашег тима и даље стижу до вас.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Паузирај сва имејл обавештења",
   "portal.settings.notifications.saving": "Чување",

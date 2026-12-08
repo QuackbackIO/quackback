@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Публикуван е инцидент или период на профилактика",
   "portal.settings.notifications.loadFailed": "Неуспешно зареждане на предпочитанията",
   "portal.settings.notifications.pauseAll.label": "Спиране на всички имейли",
-  "portal.settings.notifications.pauseAll.description": "Изключва изпращането по имейл за всички видове известия по-долу. Известията в приложението продължават да работят.",
+  "portal.settings.notifications.pauseAll.description": "Спира имейлите само до вас. Известията в приложението продължават да работят.",
   "portal.settings.notifications.pauseAll.customerDescription": "Изключва изпращането по имейл за всички видове известия по-долу. Известията в приложението продължават да работят. Отговорите от нашия екип пак ще стигат до вас.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Спиране на всички известия по имейл",
   "portal.settings.notifications.saving": "Запазва се",

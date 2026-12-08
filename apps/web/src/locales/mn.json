@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Доголдол эсвэл засвар үйлчилгээний хугацаа төлөвийн хуудсанд нийтлэгдэх үед",
   "portal.settings.notifications.loadFailed": "Хувийн тохиргоог ачаалж чадсангүй",
   "portal.settings.notifications.pauseAll.label": "Бүх имэйлийг түр зогсоох",
-  "portal.settings.notifications.pauseAll.description": "Доорх бүх төрлийн мэдэгдлийг имэйлээр илгээхийг унтраана. Апп доторх мэдэгдэл үргэлжлэн ажиллана.",
+  "portal.settings.notifications.pauseAll.description": "Зөвхөн танд ирэх имэйлийг зогсооно. Апп доторх мэдэгдэл үргэлжлэн ажиллана.",
   "portal.settings.notifications.pauseAll.customerDescription": "Доорх бүх төрлийн мэдэгдлийг имэйлээр илгээхийг унтраана. Апп доторх мэдэгдэл үргэлжлэн ажиллана. Манай багийн хариу танд ирсээр байна.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Бүх имэйл мэдэгдлийг түр зогсоох",
   "portal.settings.notifications.saving": "Хадгалж байна",

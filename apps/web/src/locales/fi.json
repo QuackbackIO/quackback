@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Tilasivulle julkaistaan häiriö tai huoltokatko",
   "portal.settings.notifications.loadFailed": "Asetusten lataaminen epäonnistui",
   "portal.settings.notifications.pauseAll.label": "Keskeytä kaikki sähköpostit",
-  "portal.settings.notifications.pauseAll.description": "Poista sähköpostit käytöstä kaikilta alla olevilta ilmoitustyypeiltä. Sovelluksen ilmoitukset toimivat edelleen.",
+  "portal.settings.notifications.pauseAll.description": "Lopettaa sähköpostit vain sinulle. Sovelluksen ilmoitukset toimivat edelleen.",
   "portal.settings.notifications.pauseAll.customerDescription": "Poista sähköpostit käytöstä kaikilta alla olevilta ilmoitustyypeiltä. Sovelluksen ilmoitukset toimivat edelleen. Tiimimme vastaukset tavoittavat sinut silti.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Keskeytä kaikki sähköposti-ilmoitukset",
   "portal.settings.notifications.saving": "Tallennetaan",

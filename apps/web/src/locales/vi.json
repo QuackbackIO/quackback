@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Một sự cố hoặc khung thời gian bảo trì được đăng trên trang trạng thái",
   "portal.settings.notifications.loadFailed": "Không thể tải tùy chọn",
   "portal.settings.notifications.pauseAll.label": "Tạm dừng tất cả email",
-  "portal.settings.notifications.pauseAll.description": "Tắt gửi email cho mọi loại thông báo bên dưới. Thông báo trong ứng dụng vẫn hoạt động.",
+  "portal.settings.notifications.pauseAll.description": "Chỉ dừng email gửi cho bạn. Thông báo trong ứng dụng vẫn hoạt động.",
   "portal.settings.notifications.pauseAll.customerDescription": "Tắt gửi email cho mọi loại thông báo bên dưới. Thông báo trong ứng dụng vẫn hoạt động. Bạn vẫn nhận được câu trả lời từ nhóm của chúng tôi.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Tạm dừng tất cả thông báo qua email",
   "portal.settings.notifications.saving": "Đang lưu",

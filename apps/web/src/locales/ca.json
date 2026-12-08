@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Es publica una incidència o un període de manteniment",
   "portal.settings.notifications.loadFailed": "No s’han pogut carregar les preferències",
   "portal.settings.notifications.pauseAll.label": "Posa en pausa tots els correus",
-  "portal.settings.notifications.pauseAll.description": "Desactiva l’enviament per correu de tots els tipus de notificació següents. Les notificacions a l’aplicació continuen funcionant.",
+  "portal.settings.notifications.pauseAll.description": "Només atura els correus que reps tu. Les notificacions a l’aplicació continuen funcionant.",
   "portal.settings.notifications.pauseAll.customerDescription": "Desactiva l’enviament per correu de tots els tipus de notificació següents. Les notificacions a l’aplicació continuen funcionant. Les respostes del nostre equip et continuen arribant.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Posa en pausa totes les notificacions per correu",
   "portal.settings.notifications.saving": "S’està desant",

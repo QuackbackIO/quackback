@@ -2412,7 +2412,7 @@
   "portal.settings.notifications.type.statusIncident.description": "A status incident or maintenance window is posted",
   "portal.settings.notifications.loadFailed": "Failed to load preferences",
   "portal.settings.notifications.pauseAll.label": "Pause all email",
-  "portal.settings.notifications.pauseAll.description": "Turn off email delivery for every notification type below. In-app notifications keep working.",
+  "portal.settings.notifications.pauseAll.description": "Stops email to you only. In-app notifications keep working.",
   "portal.settings.notifications.pauseAll.customerDescription": "Turn off email delivery for every notification type below. In-app notifications keep working. Replies from our team still reach you.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Pause all email notifications",
   "portal.settings.notifications.saving": "Saving",

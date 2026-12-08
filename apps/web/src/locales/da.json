@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "En driftsforstyrrelse eller et vedligeholdelsesvindue bliver slået op",
   "portal.settings.notifications.loadFailed": "Præferencerne kunne ikke indlæses",
   "portal.settings.notifications.pauseAll.label": "Sæt al e-mail på pause",
-  "portal.settings.notifications.pauseAll.description": "Slå e-mail fra for alle notifikationstyper nedenfor. Notifikationer i appen virker fortsat.",
+  "portal.settings.notifications.pauseAll.description": "Stopper kun e-mails til dig. Notifikationer i appen virker fortsat.",
   "portal.settings.notifications.pauseAll.customerDescription": "Slå e-mail fra for alle notifikationstyper nedenfor. Notifikationer i appen virker fortsat. Svar fra vores team når stadig frem til dig.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Sæt alle e-mailnotifikationer på pause",
   "portal.settings.notifications.saving": "Gemmer",

@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Δημοσιεύεται ένα συμβάν ή ένα παράθυρο συντήρησης στη σελίδα κατάστασης",
   "portal.settings.notifications.loadFailed": "Δεν ήταν δυνατή η φόρτωση των προτιμήσεων",
   "portal.settings.notifications.pauseAll.label": "Παύση όλων των email",
-  "portal.settings.notifications.pauseAll.description": "Απενεργοποιήστε την αποστολή email για όλους τους παρακάτω τύπους ειδοποιήσεων. Οι ειδοποιήσεις εντός εφαρμογής συνεχίζουν να λειτουργούν.",
+  "portal.settings.notifications.pauseAll.description": "Σταματά τα email μόνο προς εσάς. Οι ειδοποιήσεις εντός εφαρμογής συνεχίζουν να λειτουργούν.",
   "portal.settings.notifications.pauseAll.customerDescription": "Απενεργοποιήστε την αποστολή email για όλους τους παρακάτω τύπους ειδοποιήσεων. Οι ειδοποιήσεις εντός εφαρμογής συνεχίζουν να λειτουργούν. Οι απαντήσεις της ομάδας μας εξακολουθούν να σας φτάνουν.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Παύση όλων των ειδοποιήσεων email",
   "portal.settings.notifications.saving": "Αποθήκευση",

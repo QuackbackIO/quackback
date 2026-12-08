@@ -2363,7 +2363,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Este publicat un incident sau o fereastră de mentenanță",
   "portal.settings.notifications.loadFailed": "Nu s-au putut încărca preferințele",
   "portal.settings.notifications.pauseAll.label": "Puneți pe pauză toate e-mailurile",
-  "portal.settings.notifications.pauseAll.description": "Opriți trimiterea pe e-mail pentru toate tipurile de notificări de mai jos. Notificările din aplicație continuă să funcționeze.",
+  "portal.settings.notifications.pauseAll.description": "Oprește doar e-mailurile trimise către dvs. Notificările din aplicație continuă să funcționeze.",
   "portal.settings.notifications.pauseAll.customerDescription": "Opriți trimiterea pe e-mail pentru toate tipurile de notificări de mai jos. Notificările din aplicație continuă să funcționeze. Răspunsurile echipei noastre vă vor parveni în continuare.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Puneți pe pauză toate notificările prin e-mail",
   "portal.settings.notifications.saving": "Se salvează",

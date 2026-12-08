@@ -2371,7 +2371,7 @@
   "portal.settings.notifications.type.statusIncident.description": "Un incident ou une fenêtre de maintenance est publié",
   "portal.settings.notifications.loadFailed": "Échec du chargement des préférences",
   "portal.settings.notifications.pauseAll.label": "Suspendre tous les e-mails",
-  "portal.settings.notifications.pauseAll.description": "Désactive l'envoi d'e-mails pour tous les types de notification ci-dessous. Les notifications dans l'application continuent de fonctionner.",
+  "portal.settings.notifications.pauseAll.description": "Arrête uniquement les e-mails qui vous sont envoyés. Les notifications dans l'application continuent de fonctionner.",
   "portal.settings.notifications.pauseAll.customerDescription": "Désactive l'envoi d'e-mails pour tous les types de notification ci-dessous. Les notifications dans l'application continuent de fonctionner. Les réponses de notre équipe vous parviennent toujours.",
   "portal.settings.notifications.pauseAll.ariaLabel": "Suspendre toutes les notifications par e-mail",
   "portal.settings.notifications.saving": "Enregistrement",
