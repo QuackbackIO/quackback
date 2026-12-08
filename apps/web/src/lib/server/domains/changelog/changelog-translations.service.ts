@@ -24,6 +24,7 @@ import type { ChangelogId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { rehostExternalImages } from '@/lib/server/content/rehost-images'
+import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { getLanguageConfig } from '@/lib/server/domains/settings/settings.service'
 import type { LanguageConfig } from '@/lib/server/domains/settings/settings.types'
 import { logger } from '@/lib/server/logger'
@@ -260,7 +261,19 @@ export async function upsertChangelogTranslation(
   const source = await requireOfferedLanguage(id, input.locale)
   const title = validTitle(input.title)
   const markdown = (input.content ?? '').trim()
-  const parsed = input.contentJson ?? markdownToTiptapJson(markdown)
+  const existing = await db.query.changelogEntryTranslations.findFirst({
+    where: and(
+      eq(changelogEntryTranslations.changelogEntryId, id),
+      eq(changelogEntryTranslations.locale, input.locale)
+    ),
+    columns: { contentJson: true },
+  })
+  // Only the team writes translations: any staged upload may be shown.
+  const parsed = await promoteInlineFiles(input.contentJson ?? markdownToTiptapJson(markdown), {
+    contentType: 'changelog',
+    sender: { principalId: null, canAttachAnyFile: true },
+    previous: existing?.contentJson,
+  })
   const contentJson = await rehostExternalImages(parsed, {
     contentType: 'changelog',
     principalId: source.principalId ?? undefined,

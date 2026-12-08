@@ -17,7 +17,8 @@ import {
 } from '@/lib/server/db'
 import type { KbArticleId, KbCategoryId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
-import { markdownToTiptapJson } from '@/lib/server/markdown-tiptap'
+import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
+import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { cancelPendingAutoTranslations } from './help-center-translate-jobs'
 import { clearTranslationFailure } from './help-center-translation-failures'
 import {
@@ -161,7 +162,30 @@ export async function upsertArticleTranslation(
   const manual = opts.source !== 'auto'
   if (manual) await cancelPendingAutoTranslations(input.articleId, input.locale)
   // The public pages render the rich body, so a Markdown-only write stores one too.
-  const contentJson = input.contentJson ?? markdownToTiptapJson(input.content)
+  const parsed = input.contentJson ?? markdownToTiptapJson(input.content)
+  // A person's write: uploaded files it shows are copied into content storage,
+  // and any it can't keep refuse it. Only the team writes translations. An
+  // automatic one is made from stored content, which is never re-checked.
+  const contentJson = manual
+    ? await promoteInlineFiles(parsed, {
+        contentType: 'help-center',
+        sender: { principalId: null, canAttachAnyFile: true },
+        previous: (
+          await db.query.helpCenterArticleTranslations.findFirst({
+            where: and(
+              eq(helpCenterArticleTranslations.articleId, input.articleId),
+              eq(helpCenterArticleTranslations.locale, input.locale)
+            ),
+            columns: { contentJson: true },
+          })
+        )?.contentJson,
+      })
+    : parsed
+  // The Markdown names the copies, not the uploads.
+  const content =
+    contentJson === parsed
+      ? input.content
+      : projectContentJsonToMarkdown(contentJson, input.content)
   const source = await sourceFor(input)
   const [row] = await db
     .insert(helpCenterArticleTranslations)
@@ -170,7 +194,7 @@ export async function upsertArticleTranslation(
       locale: input.locale,
       title: input.title,
       description: input.description ?? null,
-      content: input.content,
+      content,
       contentJson,
       sourceRevision: source.revision,
       sourceText: source.text,
@@ -181,7 +205,7 @@ export async function upsertArticleTranslation(
       set: {
         title: input.title,
         description: input.description ?? null,
-        content: input.content,
+        content,
         contentJson,
         ...(input.status ? { status: input.status } : {}),
         // A person's edit is no longer the AI draft the checks were about. A

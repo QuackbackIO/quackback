@@ -583,7 +583,9 @@ export const createArticleFn = createServerFn({ method: 'POST' })
     const article = await createArticle(
       {
         ...data,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : null,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : null,
       },
       auth.principal.id as PrincipalId
     )
@@ -596,7 +598,9 @@ export const updateArticleFn = createServerFn({ method: 'POST' })
     await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
     const article = await updateArticle(data.id as KbArticleId, {
       ...data,
-      contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : data.contentJson,
+      contentJson: data.contentJson
+        ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+        : data.contentJson,
     })
     return serializeArticle(article)
   })

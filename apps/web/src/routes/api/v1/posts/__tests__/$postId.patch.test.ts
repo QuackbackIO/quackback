@@ -187,7 +187,10 @@ describe('PATCH /api/v1/posts/:postId', () => {
       POST_ID,
       expect.objectContaining({ statusId: STATUS_ID }),
       expect.objectContaining({ principalId: KEY_PRINCIPAL }),
-      { notifySubscribers: false }
+      {
+        notifySubscribers: false,
+        attachmentSender: { principalId: KEY_PRINCIPAL, canAttachAnyFile: true },
+      }
     )
   })
 
@@ -246,7 +249,8 @@ describe('PATCH /api/v1/posts/:postId', () => {
     await patch({ statusId: STATUS_ID, comment: 'Shipping soon', title: 'Renamed' })
     expect(mockAssertValid).toHaveBeenCalledWith(
       POST_ID,
-      expect.objectContaining({ title: 'Renamed', statusId: STATUS_ID })
+      expect.objectContaining({ title: 'Renamed', statusId: STATUS_ID }),
+      { principalId: KEY_PRINCIPAL, canAttachAnyFile: true }
     )
     expect(mockAssertValid.mock.invocationCallOrder[0]).toBeLessThan(
       mockChangeStatus.mock.invocationCallOrder[0]!

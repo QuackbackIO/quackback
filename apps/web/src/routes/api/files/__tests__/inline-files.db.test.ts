@@ -1,0 +1,668 @@
+/**
+ * Uploaded files named inside content: an image (or video) whose src is a
+ * staged upload is copied into the resource's public content prefix and the
+ * src rewritten; anything else that names an uploaded file is refused with a
+ * message that names the fix, before any file is re-keyed or copied.
+ *
+ * Real Postgres (rolled back per test), real API keys, the real v1 route
+ * handlers and services. The object store is an in-memory map.
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  createId,
+  type BoardId,
+  type FileId,
+  type PostId,
+  type PostStatusId,
+  type PrincipalId,
+  type UserId,
+} from '@quackback/ids'
+import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+import {
+  boards,
+  eq,
+  files,
+  postComments,
+  posts,
+  postStatuses,
+  principal,
+  user,
+} from '@/lib/server/db'
+import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
+import type { TiptapContent } from '@/lib/shared/db-types'
+
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+}))
+vi.mock('@tanstack/react-router', () => ({
+  createFileRoute: vi.fn(() => (opts: unknown) => ({ options: opts })),
+}))
+vi.mock('@/lib/server/cache', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/cache')>()),
+  cacheDel: vi.fn(),
+}))
+vi.mock('@/lib/server/domains/teams', () => ({ addPrincipalToDefaultTeam: vi.fn() }))
+vi.mock('@/lib/server/domains/principals/membership-sync', () => ({
+  enqueueMembershipSync: vi.fn(async () => {}),
+}))
+vi.mock('@/lib/server/domains/api/rate-limit', () => ({
+  checkRateLimit: vi.fn(async () => ({ allowed: true, remaining: 100 })),
+  getClientIp: vi.fn(() => '127.0.0.1'),
+}))
+vi.mock('@/lib/server/config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/server/config')>()
+  return {
+    ...actual,
+    config: {
+      s3Bucket: 'env-bucket',
+      s3Region: 'env-region',
+      s3AccessKeyId: 'env-access-key',
+      s3SecretAccessKey: 'fixture-secret',
+      s3ForcePathStyle: true,
+      s3Proxy: false,
+      s3PublicUrl: undefined,
+      baseUrl: 'https://example.com',
+    },
+    getBaseUrl: () => 'https://example.com',
+  }
+})
+/** Overrides of the workspace's moderation defaults, per test. */
+const moderation = vi.hoisted(() => ({}) as { holdImages?: boolean })
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()
+  const { DEFAULT_PORTAL_CONFIG } = await import('@/lib/server/domains/settings/settings.types')
+  return {
+    ...actual,
+    getPortalConfig: async () => ({
+      ...DEFAULT_PORTAL_CONFIG,
+      moderationDefault: { ...DEFAULT_PORTAL_CONFIG.moderationDefault, ...moderation },
+    }),
+    getMainLanguage: async () => 'en',
+  }
+})
+vi.mock('@/lib/server/events/process', () => ({ processEvent: async () => undefined }))
+vi.mock('@/lib/server/jobs/job-queue', () => ({
+  enqueueJob: vi.fn(async () => ({ inserted: true, jobId: 'job_x' })),
+}))
+vi.mock('@/lib/server/domains/posts/post.autotag', () => ({ autoTagPost: async () => undefined }))
+vi.mock('@/lib/server/domains/embeddings/embedding.service', () => ({
+  generatePostEmbedding: async () => undefined,
+  generateArticleEmbedding: async () => undefined,
+}))
+
+/** The bucket: key -> bytes and stored type. */
+const bucket = new Map<string, { bytes: Uint8Array; contentType: string }>()
+const copies: Array<{ from: string; to: string }> = []
+vi.mock('@/lib/server/storage/s3', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/server/storage/s3')>()
+  return {
+    ...actual,
+    uploadObject: vi.fn(async (key: string, body: Uint8Array | Buffer, contentType: string) => {
+      bucket.set(key, { bytes: new Uint8Array(body), contentType })
+      return `/api/storage/${key}`
+    }),
+    copyObject: vi.fn(async (from: string, to: string) => {
+      const object = bucket.get(from)
+      if (!object) throw new actual.StorageObjectMissingError(from)
+      bucket.set(to, object)
+      copies.push({ from, to })
+    }),
+    deleteObject: vi.fn(async (key: string) => {
+      bucket.delete(key)
+    }),
+    getS3Object: vi.fn(async (key: string) => {
+      const object = bucket.get(key)
+      if (!object) throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' })
+      return {
+        body: new Blob([object.bytes as BlobPart]).stream(),
+        contentType: object.contentType,
+        contentLength: object.bytes.byteLength,
+      }
+    }),
+    generatePresignedGetUrl: vi.fn(
+      async (key: string) => `https://bucket.example.com/${key}?signed=1`
+    ),
+  }
+})
+
+const { createApiKey } = await import('@/lib/server/domains/api-keys/api-key.service')
+const { sweepFileRetention } = await import('@/lib/server/domains/files/files.retention')
+const { promoteInlineFiles } = await import('@/lib/server/domains/files/files.inline')
+const { createChangelog } = await import('@/lib/server/domains/changelog/changelog.service')
+const { createArticle } =
+  await import('@/lib/server/domains/help-center/help-center.article.service')
+const { handleStorageGet } = await import('../../storage/$')
+const { Route: FilesRoute } = await import('../../v1/files/index')
+const { Route: PostsRoute } = await import('../../v1/posts/index')
+const { Route: PostRoute } = await import('../../v1/posts/$postId')
+const { Route: PostCommentsRoute } = await import('../../v1/posts/$postId.comments')
+const { Route: CommentRoute } = await import('../../v1/comments/$commentId')
+
+type Handler = (args: { request: Request; params: Record<string, string> }) => Promise<Response>
+const handlers = (route: unknown) =>
+  (route as { options: { server: { handlers: Record<string, Handler> } } }).options.server.handlers
+
+const fixture = await createDbTestFixture({
+  probe: async (db) => {
+    await db.select({ id: files.id, postId: files.postId }).from(files).limit(0)
+  },
+})
+
+const DAY = 86_400_000
+const ORIGIN = 'https://example.com'
+/** A 1x1 PNG. */
+const PNG = Uint8Array.from(
+  Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64'
+  )
+)
+
+let adminToken = ''
+let adminPrincipalId: PrincipalId
+let board: BoardId
+let open: PostStatusId
+let done: PostStatusId
+
+async function seedUser(role: 'admin' | 'member' | 'user') {
+  const userId = createId('user') as UserId
+  const principalId = createId('principal') as PrincipalId
+  await testDb.insert(user).values({ id: userId, name: 'Mate', email: `${userId}@acme.test` })
+  await testDb
+    .insert(principal)
+    .values({ id: principalId, userId, role, type: 'user', createdAt: new Date() })
+  return { userId, principalId }
+}
+
+const json = (token: string) => ({
+  'Content-Type': 'application/json',
+  Authorization: `Bearer ${token}`,
+})
+
+/** Upload through POST /v1/files; returns the file id and the link the API gave back. */
+async function upload(name: string, body: Uint8Array | string, token = adminToken) {
+  const res = await handlers(FilesRoute).POST!({
+    request: new Request(`${ORIGIN}/api/v1/files?name=${encodeURIComponent(name)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: (typeof body === 'string' ? new TextEncoder().encode(body) : body) as BodyInit,
+    }),
+    params: {},
+  })
+  expect(res.status).toBe(201)
+  const { data } = (await res.json()) as { data: { fileId: FileId; url: string } }
+  expect(data.url).toContain('/api/storage/files/')
+  return data
+}
+
+type Answer<T> = { status: number; data: T; error?: { code: string; message: string } }
+async function answer<T>(res: Response): Promise<Answer<T>> {
+  const body = (await res.json()) as { data: T; error?: Answer<T>['error'] }
+  return { status: res.status, data: body.data, error: body.error }
+}
+
+function createPostVia(body: Record<string, unknown>) {
+  return handlers(PostsRoute).POST!({
+    request: new Request(`${ORIGIN}/api/v1/posts`, {
+      method: 'POST',
+      headers: json(adminToken),
+      body: JSON.stringify({ boardId: board, title: 'Crash on start', ...body }),
+    }),
+    params: {},
+  }).then((r) => answer<{ id: PostId; content: string }>(r))
+}
+
+function patchPost(postId: string, body: Record<string, unknown>) {
+  return handlers(PostRoute).PATCH!({
+    request: new Request(`${ORIGIN}/api/v1/posts/${postId}`, {
+      method: 'PATCH',
+      headers: json(adminToken),
+      body: JSON.stringify(body),
+    }),
+    params: { postId },
+  }).then((r) => answer<{ id: PostId }>(r))
+}
+
+function createCommentVia(postId: string, body: Record<string, unknown>) {
+  return handlers(PostCommentsRoute).POST!({
+    request: new Request(`${ORIGIN}/api/v1/posts/${postId}/comments`, {
+      method: 'POST',
+      headers: json(adminToken),
+      body: JSON.stringify(body),
+    }),
+    params: { postId },
+  }).then((r) => answer<{ id: string }>(r))
+}
+
+function patchComment(commentId: string, body: Record<string, unknown>) {
+  return handlers(CommentRoute).PATCH!({
+    request: new Request(`${ORIGIN}/api/v1/comments/${commentId}`, {
+      method: 'PATCH',
+      headers: json(adminToken),
+      body: JSON.stringify(body),
+    }),
+    params: { commentId },
+  }).then((r) => answer<{ id: string }>(r))
+}
+
+async function storedPost(id: string) {
+  const [row] = await testDb
+    .select()
+    .from(posts)
+    .where(eq(posts.id, id as PostId))
+  return row!
+}
+
+async function fileRow(id: string) {
+  const [row] = await testDb
+    .select()
+    .from(files)
+    .where(eq(files.id, id as FileId))
+  return row
+}
+
+/** Who an upload was made by: the API key's principal. */
+async function uploaderOf(id: FileId) {
+  const row = await fileRow(id)
+  expect(row!.uploadedById).toBeTruthy()
+  return row!.uploadedById as PrincipalId
+}
+
+/** Every src and href in a document. */
+function urlsIn(doc: unknown): string[] {
+  const out: string[] = []
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== 'object') return
+    const n = node as {
+      attrs?: { src?: unknown }
+      marks?: Array<{ attrs?: { href?: unknown } }>
+      content?: unknown[]
+    }
+    if (typeof n.attrs?.src === 'string') out.push(n.attrs.src)
+    for (const m of n.marks ?? []) if (typeof m.attrs?.href === 'string') out.push(m.attrs.href)
+    n.content?.forEach(walk)
+  }
+  walk(doc)
+  return out
+}
+
+function imageDoc(src: string, type = 'image'): TiptapContent {
+  return {
+    type: 'doc',
+    content: [{ type, attrs: { src, alt: 'shot' } }],
+  } as TiptapContent
+}
+
+beforeEach(async () => {
+  await fixture.begin()
+  delete moderation.holdImages
+  bucket.clear()
+  copies.length = 0
+  board = createId('board') as BoardId
+  await testDb
+    .insert(boards)
+    .values({ id: board, name: 'Feedback', slug: String(board), access: DEFAULT_BOARD_ACCESS })
+  open = createId('post_status') as PostStatusId
+  await testDb
+    .insert(postStatuses)
+    .values({ id: open, name: 'Open', slug: `open-${open}`, isDefault: true })
+  done = createId('post_status') as PostStatusId
+  await testDb
+    .insert(postStatuses)
+    .values({ id: done, name: 'Done', slug: `done-${done}`, category: 'complete' })
+  const admin = await seedUser('admin')
+  adminPrincipalId = admin.principalId
+  adminToken = (
+    await createApiKey(
+      { name: 'Admin', scopes: ['read:feedback', 'write:feedback'] } as never,
+      admin.principalId
+    )
+  ).plainTextKey
+})
+afterEach(async () => {
+  vi.useRealTimers()
+  await fixture.rollback()
+})
+afterAll(() => fixture.close())
+
+describe.skipIf(!fixture.available)('uploaded files named inside content', () => {
+  it('runs against a database that has the attachment columns', () => {
+    expect(fixture.available).toBe(true)
+  })
+
+  it("keeps the reporter's image: promoted on create, still served after the sweep at +2 days", async () => {
+    const shot = await upload('shot.png', PNG)
+    const created = await createPostVia({ content: `It crashed:\n\n![shot](${shot.url})` })
+    expect(created.status).toBe(201)
+
+    const row = await storedPost(created.data.id)
+    const [src] = urlsIn(row.contentJson)
+    expect(src).toMatch(/^\/api\/storage\/post-images\//)
+    expect(row.content).not.toContain('/api/storage/files/')
+    expect(row.content).toContain(src)
+    expect(created.data.content).not.toContain('/api/storage/files/')
+
+    const stagedKey = (await fileRow(shot.fileId))!.storageKey
+    await sweepFileRetention({ now: new Date(Date.now() + 2 * DAY) })
+    // The upload itself was never attached: the sweep takes it as before.
+    expect((await fileRow(shot.fileId))!.deletedAt).not.toBeNull()
+    expect(bucket.has(stagedKey)).toBe(false)
+    // The copy the post shows is untouched, and the storage route serves it.
+    const key = src!.slice('/api/storage/'.length)
+    expect(bucket.get(key)?.contentType).toBe('image/png')
+    const res = await handleStorageGet({ request: new Request(new URL(src!, ORIGIN)) })
+    expect([200, 302]).toContain(res.status)
+  })
+
+  it("refuses the reporter's .txt link with the attachments hint, copying nothing", async () => {
+    const diag = await upload('diagnostics.txt', 'cpu: fine\n')
+    const created = await createPostVia({ content: `Logs: [diagnostics](${diag.url})` })
+    expect(created.status).toBe(400)
+    expect(created.error?.message).toContain(diag.fileId)
+    expect(created.error?.message).toContain('attachments: [{ fileId }]')
+    expect(copies).toEqual([])
+    expect(await testDb.select().from(posts).where(eq(posts.boardId, board))).toEqual([])
+  })
+
+  it('refuses a link before any attachment is re-keyed or copied', async () => {
+    const shot = await upload('shot.png', PNG)
+    const diag = await upload('diagnostics.txt', 'cpu: fine\n')
+    const created = await createPostVia({
+      content: `See [the log](${diag.url}) and ![shot](${shot.url})`,
+      attachments: [{ fileId: diag.fileId }],
+    })
+    expect(created.status).toBe(400)
+    expect(copies).toEqual([])
+    expect((await fileRow(diag.fileId))!.storageKey).toMatch(/^files\//)
+    expect((await fileRow(diag.fileId))!.attachedAt).toBeNull()
+  })
+
+  it('refuses a bare pasted link to an uploaded file', async () => {
+    const diag = await upload('diagnostics.txt', 'cpu: fine\n')
+    const absolute = new URL(diag.url, ORIGIN).toString()
+    const created = await createPostVia({ content: `Logs at ${absolute}` })
+    expect(created.status).toBe(400)
+    expect(created.error?.message).toContain('attachments: [{ fileId }]')
+  })
+
+  it('refuses a link to a file a post already owns', async () => {
+    const diag = await upload('diagnostics.txt', 'cpu: fine\n')
+    const first = await createPostVia({ content: 'one', attachments: [{ fileId: diag.fileId }] })
+    expect(first.status).toBe(201)
+    const owned = (await fileRow(diag.fileId))!.storageKey
+    expect(owned).toMatch(/^attachments\//)
+    const second = await createPostVia({ content: `[log](/api/storage/${owned})` })
+    expect(second.status).toBe(400)
+    expect(second.error?.message).toContain('attachments: [{ fileId }]')
+  })
+
+  it('refuses an image that is not an image, naming the fix', async () => {
+    const diag = await upload('diagnostics.txt', 'cpu: fine\n')
+    const created = await createPostVia({ content: `![log](${diag.url})` })
+    expect(created.status).toBe(400)
+    expect(created.error?.message).toContain(`Image ${diag.fileId} can't be shown inline`)
+    expect(created.error?.message).toContain('/api/upload/image')
+    expect(created.error?.message).toContain('attachments')
+    expect(copies).toEqual([])
+  })
+
+  it('refuses an image over the inline image cap', async () => {
+    const shot = await upload('shot.png', PNG)
+    await testDb
+      .update(files)
+      .set({ size: 6 * 1024 * 1024 })
+      .where(eq(files.id, shot.fileId))
+    const created = await createPostVia({ content: `![shot](${shot.url})` })
+    expect(created.status).toBe(400)
+    expect(created.error?.message).toContain(shot.fileId)
+    expect(created.error?.message).toMatch(/5 MB/)
+  })
+
+  it('refuses an image whose upload has expired or never existed', async () => {
+    const shot = await upload('shot.png', PNG)
+    await testDb.update(files).set({ deletedAt: new Date() }).where(eq(files.id, shot.fileId))
+    const expired = await createPostVia({ content: `![shot](${shot.url})` })
+    expect(expired.status).toBe(400)
+    expect(expired.error?.message).toContain(shot.fileId)
+
+    const unknown = await createPostVia({
+      content: '![shot](/api/storage/files/2026/12/00000000-0000-0000-0000-000000000000-x.png)',
+    })
+    expect(unknown.status).toBe(400)
+    expect(unknown.error?.message).toContain('/api/upload/image')
+  })
+
+  it('leaves another host’s storage URLs to the usual external image handling', async () => {
+    const created = await createPostVia({
+      content: '![x](https://elsewhere.example.org/api/storage/files/2026/12/abc-x.png)',
+    })
+    expect(created.status).toBe(201)
+  })
+
+  it('promotes on PATCH, and checks a status comment before anything is written', async () => {
+    const created = await createPostVia({ content: 'first' })
+    const shot = await upload('shot.png', PNG)
+    const patched = await patchPost(created.data.id, { content: `![shot](${shot.url})` })
+    expect(patched.status).toBe(200)
+    expect(urlsIn((await storedPost(created.data.id)).contentJson)[0]).toMatch(
+      /^\/api\/storage\/post-images\//
+    )
+
+    const diag = await upload('diagnostics.txt', 'cpu: fine\n')
+    const keep = await upload('keep.txt', 'kept\n')
+    const refused = await patchPost(created.data.id, {
+      statusId: done,
+      comment: `Fixed, see [log](${diag.url})`,
+      attachments: [{ fileId: keep.fileId }],
+    })
+    expect(refused.status).toBe(400)
+    expect((await fileRow(keep.fileId))!.storageKey).toMatch(/^files\//)
+    expect((await storedPost(created.data.id)).statusId).not.toBe(done)
+    expect(
+      await testDb.select().from(postComments).where(eq(postComments.postId, created.data.id))
+    ).toEqual([])
+  })
+
+  it('lets an edit keep a file URL the stored post already had', async () => {
+    const created = await createPostVia({ content: 'first' })
+    const legacy = '/api/storage/files/2026/11/00000000-0000-0000-0000-000000000000-old.txt'
+    await testDb
+      .update(posts)
+      .set({
+        contentJson: {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                { type: 'text', text: 'old', marks: [{ type: 'link', attrs: { href: legacy } }] },
+              ],
+            },
+          ],
+        } as TiptapContent,
+      })
+      .where(eq(posts.id, created.data.id))
+    const patched = await patchPost(created.data.id, {
+      title: 'Renamed',
+      content: `[old](${legacy}) and more`,
+    })
+    expect(patched.status).toBe(200)
+  })
+
+  it('promotes a comment image to the comment prefix and refuses a comment link', async () => {
+    const post = await createPostVia({ content: 'thread' })
+    const shot = await upload('shot.png', PNG)
+    const made = await createCommentVia(post.data.id, { content: `![shot](${shot.url})` })
+    expect(made.status).toBe(201)
+    const [comment] = await testDb
+      .select()
+      .from(postComments)
+      .where(eq(postComments.id, made.data.id as never))
+    expect(urlsIn(comment!.contentJson)[0]).toMatch(/^\/api\/storage\/comment-images\//)
+    expect(comment!.content).not.toContain('/api/storage/files/')
+
+    const diag = await upload('diagnostics.txt', 'cpu: fine\n')
+    copies.length = 0
+    const refused = await createCommentVia(post.data.id, {
+      content: `[log](${diag.url})`,
+      attachments: [{ fileId: diag.fileId }],
+    })
+    expect(refused.status).toBe(400)
+    expect(refused.error?.message).toContain('attachments: [{ fileId }]')
+    expect(copies).toEqual([])
+
+    const edit = await patchComment(made.data.id, {
+      content: `[log](${diag.url})`,
+      attachments: [{ fileId: diag.fileId }],
+    })
+    expect(edit.status).toBe(400)
+    expect(copies).toEqual([])
+    expect((await fileRow(diag.fileId))!.storageKey).toMatch(/^files\//)
+  })
+
+  it("holds a customer's comment whose promoted image the workspace holds images for", async () => {
+    moderation.holdImages = true
+    const post = await createPostVia({ content: 'thread' })
+    const shot = await upload('shot.png', PNG)
+    const customer = await seedUser('user')
+    await testDb
+      .update(files)
+      .set({ uploadedById: customer.principalId })
+      .where(eq(files.id, shot.fileId))
+    const { createComment } = await import('@/lib/server/domains/comments/comment.service')
+    const { ANONYMOUS_ACTOR } = await import('@/lib/server/policy')
+    const made = await createComment(
+      { postId: post.data.id, content: `![shot](${shot.url})` },
+      { principalId: customer.principalId, role: 'user' },
+      {
+        ...ANONYMOUS_ACTOR,
+        principalId: customer.principalId,
+        role: 'user',
+        principalType: 'user',
+      },
+      { skipDispatch: true }
+    )
+    const [comment] = await testDb
+      .select()
+      .from(postComments)
+      .where(eq(postComments.id, made.comment.id))
+    expect(urlsIn(comment!.contentJson)[0]).toMatch(/^\/api\/storage\/comment-images\//)
+    expect(comment!.moderationState).toBe('pending')
+  })
+
+  it('promotes changelog and help-center images and refuses file links there', async () => {
+    const shot = await upload('shot.png', PNG)
+    const entry = await createChangelog(
+      {
+        title: 'Release',
+        content: `![shot](${shot.url})`,
+        publishState: { type: 'draft' },
+      } as never,
+      { principalId: adminPrincipalId, name: 'Admin' }
+    )
+    expect(urlsIn(entry.contentJson)[0]).toMatch(/^\/api\/storage\/changelog-images\//)
+
+    const diag = await upload('diagnostics.txt', 'cpu: fine\n')
+    await expect(
+      createChangelog(
+        {
+          title: 'Release',
+          content: `[log](${diag.url})`,
+          publishState: { type: 'draft' },
+        } as never,
+        { principalId: adminPrincipalId, name: 'Admin' }
+      )
+    ).rejects.toThrow(/can't be linked in a changelog entry/)
+
+    const article = await createArticle(
+      { title: 'How to', content: `![shot](${shot.url})` } as never,
+      adminPrincipalId
+    )
+    expect(urlsIn(article.contentJson)[0]).toMatch(/^\/api\/storage\/help-center\//)
+    await expect(
+      createArticle({ title: 'How to', content: `[log](${diag.url})` } as never, adminPrincipalId)
+    ).rejects.toThrow(/can't be linked in a help center article/)
+  })
+
+  describe('who may use a file inline', () => {
+    it('a sender who may not attach any file uses only their own uploads', async () => {
+      const shot = await upload('shot.png', PNG)
+      const other = await seedUser('user')
+      await expect(
+        promoteInlineFiles(imageDoc(shot.url), {
+          contentType: 'post',
+          sender: { principalId: other.principalId, canAttachAnyFile: false },
+        })
+      ).rejects.toThrow(/can't be shown inline/)
+      expect(copies).toEqual([])
+
+      const own = await promoteInlineFiles(imageDoc(shot.url), {
+        contentType: 'post',
+        sender: { principalId: await uploaderOf(shot.fileId), canAttachAnyFile: false },
+      })
+      expect(urlsIn(own)[0]).toMatch(/^\/api\/storage\/post-images\//)
+    })
+
+    it('a teammate may use any staged file, but a file owned elsewhere only by its uploader', async () => {
+      const shot = await upload('shot.png', PNG)
+      const mate = await seedUser('member')
+      const staged = await promoteInlineFiles(imageDoc(shot.url), {
+        contentType: 'post',
+        sender: { principalId: mate.principalId, canAttachAnyFile: true },
+      })
+      expect(urlsIn(staged)[0]).toMatch(/^\/api\/storage\/post-images\//)
+
+      await testDb
+        .update(files)
+        .set({ attachedAt: new Date(), messageId: null })
+        .where(eq(files.id, shot.fileId))
+      await expect(
+        promoteInlineFiles(imageDoc(shot.url), {
+          contentType: 'post',
+          sender: { principalId: mate.principalId, canAttachAnyFile: true },
+        })
+      ).rejects.toThrow(/can't be shown inline/)
+      const byUploader = await promoteInlineFiles(imageDoc(shot.url), {
+        contentType: 'post',
+        sender: { principalId: await uploaderOf(shot.fileId), canAttachAnyFile: false },
+      })
+      expect(urlsIn(byUploader)[0]).toMatch(/^\/api\/storage\/post-images\//)
+    })
+
+    it('a video node takes a playable video into a public prefix; an image node does not', async () => {
+      const mp4 = Uint8Array.from([
+        0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0, 0, 0, 0, 0x6d, 0x70, 0x34,
+        0x32, 0x69, 0x73, 0x6f, 0x6d,
+      ])
+      const clip = await upload('clip.mp4', mp4)
+      expect((await fileRow(clip.fileId))!.family).toBe('video')
+      for (const contentType of ['post', 'comment', 'changelog', 'help-center'] as const) {
+        const out = await promoteInlineFiles(imageDoc(clip.url, 'video'), {
+          contentType,
+          sender: { principalId: adminPrincipalId, canAttachAnyFile: true },
+        })
+        const key = urlsIn(out)[0]!.slice('/api/storage/'.length)
+        const { isPublicStorageKey } = await import('@/lib/server/storage/s3')
+        expect(isPublicStorageKey(key)).toBe(true)
+      }
+      await expect(
+        promoteInlineFiles(imageDoc(clip.url), {
+          contentType: 'post',
+          sender: { principalId: adminPrincipalId, canAttachAnyFile: true },
+        })
+      ).rejects.toThrow(/can't be shown inline/)
+    })
+
+    it('leaves content that names no uploaded file as it was', async () => {
+      const doc = imageDoc('https://cdn.example.org/a.png')
+      expect(
+        await promoteInlineFiles(doc, {
+          contentType: 'post',
+          sender: { principalId: adminPrincipalId, canAttachAnyFile: true },
+        })
+      ).toBe(doc)
+    })
+  })
+})

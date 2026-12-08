@@ -29,6 +29,7 @@ import { DEFAULT_PORTAL_CONFIG, type PortalConfig } from '@/lib/server/domains/s
 import type { UserEditPostInput } from './post.types'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { rehostExternalImages } from '@/lib/server/content/rehost-images'
+import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { authorWindow } from './post.author-window'
 import { announceAuthorEdit } from './post.author-edit-announce'
 import { contentHoldReason } from '@/lib/server/content/content-holds'
@@ -192,7 +193,16 @@ export async function userEditPost(
   )
 
   const authorIsTeam = isTeamMember(actor.role)
-  const nextJson = input.contentJson ?? markdownToTiptapJson(input.content.trim())
+  // Uploaded files the body shows are copied into content storage; any it
+  // can't keep refuse the edit. Those the post already named pass through.
+  const nextJson = await promoteInlineFiles(
+    input.contentJson ?? markdownToTiptapJson(input.content.trim()),
+    {
+      contentType: 'post',
+      sender: { principalId: actor.principalId, canAttachAnyFile: false },
+      previous: existingPost.contentJson,
+    }
+  )
   const holdReason = authorIsTeam
     ? null
     : contentHoldReason(

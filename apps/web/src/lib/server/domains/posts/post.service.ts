@@ -29,6 +29,7 @@ import {
   postVotes,
   principal as principalTable,
   type Post,
+  type TiptapContent,
 } from '@/lib/server/db'
 import { sql, isNull, or, desc } from 'drizzle-orm'
 import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
@@ -47,6 +48,7 @@ import { isTeamMember } from '@/lib/shared/roles'
 import { recordAuditEvent } from '@/lib/server/audit/log'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { rehostExternalImages } from '@/lib/server/content/rehost-images'
+import { checkInlineFiles, promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { subscribeToPost } from '@/lib/server/domains/subscriptions/subscription.service'
 import type { CreatePostInput, UpdatePostInput, CreatePostResult } from './post.types'
 import { createActivity } from '@/lib/server/domains/activity/activity.service'
@@ -269,7 +271,17 @@ export async function createPost(
   }
 
   // Create post, add tags, and auto-upvote in a single transaction
-  const parsedContentJson = input.contentJson ?? markdownToTiptapJson(content)
+  // Who takes files into the post, inline or attached.
+  const sender = options?.attachmentSender ?? {
+    principalId: author.actor?.principalId ?? author.principalId,
+    canAttachAnyFile: false,
+  }
+  // Uploaded files the body names are checked (and shown ones copied) before
+  // any attachment is taken, so a refused body takes nothing.
+  const parsedContentJson = await promoteInlineFiles(
+    input.contentJson ?? markdownToTiptapJson(content),
+    { contentType: 'post', sender }
+  )
   const contentJson = await rehostExternalImages(parsedContentJson, {
     contentType: 'post',
     principalId: author.principalId,
@@ -278,14 +290,7 @@ export async function createPost(
   // Files are checked and copied last of all, once nothing else can refuse the
   // post, and before the transaction: a copy is a storage call.
   const preparedAttachments = input.attachments?.length
-    ? await prepareAttachments(
-        input.attachments,
-        options?.attachmentSender ?? {
-          principalId: author.actor?.principalId ?? author.principalId,
-          canAttachAnyFile: false,
-        },
-        null
-      )
+    ? await prepareAttachments(input.attachments, sender, null)
     : null
 
   // An attached image is held as an inline one is. Read here: the decision is
@@ -454,8 +459,24 @@ export async function createPost(
  * something else first (a status change with a comment, which emails
  * followers) runs this before, so a refused request writes and sends nothing.
  */
-export async function assertPostUpdateValid(id: PostId, input: UpdatePostInput): Promise<void> {
-  await checkPostUpdate(id, input)
+export async function assertPostUpdateValid(
+  id: PostId,
+  input: UpdatePostInput,
+  sender?: AttachmentSender
+): Promise<void> {
+  const { existingPost } = await checkPostUpdate(id, input)
+  if (sender && (input.contentJson !== undefined || input.content !== undefined)) {
+    await checkInlineFiles(postBodyOf(input), {
+      contentType: 'post',
+      sender,
+      previous: existingPost.contentJson,
+    })
+  }
+}
+
+/** The document an update's body describes. */
+function postBodyOf(input: UpdatePostInput): TiptapContent {
+  return input.contentJson ?? markdownToTiptapJson((input.content ?? '').trim())
 }
 
 /** {@link assertPostUpdateValid}, returning what it read for updatePost. */
@@ -593,8 +614,17 @@ export async function updatePost(
   // New words may be in another language; post translation names it again.
   if (input.title !== undefined || input.contentJson !== undefined || input.content !== undefined)
     updateData.contentLanguage = null
+  // Who takes files into the post, inline or attached.
+  const sender = options.attachmentSender ?? {
+    principalId: actor.principalId,
+    canAttachAnyFile: false,
+  }
   if (input.contentJson !== undefined || input.content !== undefined) {
-    const parsed = input.contentJson ?? markdownToTiptapJson((input.content ?? '').trim())
+    const parsed = await promoteInlineFiles(postBodyOf(input), {
+      contentType: 'post',
+      sender,
+      previous: existingPost.contentJson,
+    })
     const contentJson = await rehostExternalImages(parsed, {
       contentType: 'post',
       principalId: existingPost.principalId,
@@ -619,11 +649,7 @@ export async function updatePost(
   // Prepared here, so discarded here if the write fails.
   const ownPrepared =
     !options.preparedAttachments && input.attachments !== undefined
-      ? await preparePostAttachments(
-          id,
-          input.attachments,
-          options.attachmentSender ?? { principalId: actor.principalId, canAttachAnyFile: false }
-        )
+      ? await preparePostAttachments(id, input.attachments, sender)
       : null
   const preparedAttachments = options.preparedAttachments ?? ownPrepared
 

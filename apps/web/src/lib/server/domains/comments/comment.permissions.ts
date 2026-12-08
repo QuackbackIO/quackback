@@ -245,11 +245,18 @@ export async function userEditComment(
 
   const trimmed = content.trim()
   const authorIsTeamMember = roleIsTeamMember(actor.role)
+  // Who takes files into the comment, inline or attached.
+  const sender = options?.attachmentSender ?? {
+    principalId: actor.principalId,
+    canAttachAnyFile: false,
+  }
   const prepared = await prepareCommentContent({
     content: trimmed,
     contentJson: options?.contentJson,
     authorIsTeamMember,
     principalId: actor.principalId,
+    sender,
+    previous: existingComment.contentJson,
   })
 
   const portalConfig = await getPortalConfig()
@@ -276,11 +283,7 @@ export async function userEditComment(
   // Files are checked and copied last, once nothing else can refuse the edit,
   // and before the transaction: a copy is a storage call.
   const preparedAttachments = options?.attachments
-    ? await prepareAttachments(
-        options.attachments,
-        options.attachmentSender ?? { principalId: actor.principalId, canAttachAnyFile: false },
-        { commentId }
-      )
+    ? await prepareAttachments(options.attachments, sender, { commentId })
     : null
 
   const updatedComment = await db

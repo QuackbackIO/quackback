@@ -30,6 +30,7 @@ import type { ChangelogId, PrincipalId, PostId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { rehostExternalImages } from '@/lib/server/content/rehost-images'
+import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { contentJsonForClient } from '@/lib/server/content/storage-read-urls'
 import { resignStoredAssetUrl } from '@/lib/server/storage/s3'
 import { changelogBodyHtml } from './changelog-email-body'
@@ -111,7 +112,14 @@ export async function createChangelog(
       : null
 
   // Create the changelog entry
-  const parsedContentJson = jsonHasContent ? sourceJson : markdownToTiptapJson(markdown)
+  // Only the team writes changelog entries: any staged upload may be shown.
+  const parsedContentJson = await promoteInlineFiles(
+    jsonHasContent ? sourceJson : markdownToTiptapJson(markdown),
+    {
+      contentType: 'changelog',
+      sender: { principalId: author.principalId, canAttachAnyFile: true },
+    }
+  )
   const contentJson = await rehostExternalImages(parsedContentJson, {
     contentType: 'changelog',
     principalId: author.principalId,
@@ -226,7 +234,14 @@ export async function updateChangelog(
 
   if (input.title !== undefined) updateData.title = input.title.trim()
   if (bodySent) {
-    const parsed = jsonHasContent ? input.contentJson! : markdownToTiptapJson(markdown)
+    const parsed = await promoteInlineFiles(
+      jsonHasContent ? input.contentJson! : markdownToTiptapJson(markdown),
+      {
+        contentType: 'changelog',
+        sender: { principalId: publisher?.principalId ?? null, canAttachAnyFile: true },
+        previous: existing.contentJson,
+      }
+    )
     const contentJson = await rehostExternalImages(parsed, {
       contentType: 'changelog',
       principalId: existing.principalId ?? undefined,

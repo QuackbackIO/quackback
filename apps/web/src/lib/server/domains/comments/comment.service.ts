@@ -200,11 +200,17 @@ export async function createComment(
   }
 
   const trimmedContent = input.content.trim()
+  // Who takes files into the comment, inline or attached.
+  const sender = options?.attachmentSender ?? {
+    principalId: author.principalId,
+    canAttachAnyFile: false,
+  }
   const { content: storedContent, contentJson } = await prepareCommentContent({
     content: trimmedContent,
     contentJson: input.contentJson,
     authorIsTeamMember,
     principalId: author.principalId,
+    sender,
   })
   const holdReason = authorIsTeamMember
     ? null
@@ -262,11 +268,7 @@ export async function createComment(
   // Files are checked and copied last of all, once nothing else can refuse the
   // comment, and before the transaction: a copy is a storage call.
   const preparedAttachments = input.attachments?.length
-    ? await prepareAttachments(
-        input.attachments,
-        options?.attachmentSender ?? { principalId: author.principalId, canAttachAnyFile: false },
-        null
-      )
+    ? await prepareAttachments(input.attachments, sender, null)
     : null
   const withAttachments = async (tx: Transaction, inserted: PostComment): Promise<PostComment> =>
     preparedAttachments

@@ -15,6 +15,7 @@ import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { isTeamMember } from '@/lib/shared/roles'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { rehostExternalImages } from '@/lib/server/content/rehost-images'
+import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { slugify } from '@/lib/shared/utils/slugify'
 import { uniqueHelpCenterSlug } from './help-center.slug'
 import { deleteRedirectRulesForTarget } from './help-center-redirect-rules.service'
@@ -290,7 +291,11 @@ export async function createArticle(
     findArticleSlugConflict
   )
 
-  const parsedContentJson = input.contentJson ?? markdownToTiptapJson(content)
+  // Only the team writes articles: any staged upload may be shown.
+  const parsedContentJson = await promoteInlineFiles(
+    input.contentJson ?? markdownToTiptapJson(content),
+    { contentType: 'help-center', sender: { principalId, canAttachAnyFile: true } }
+  )
   const contentJson = await rehostExternalImages(parsedContentJson, {
     contentType: 'help-center',
     principalId,
@@ -338,7 +343,19 @@ export async function updateArticle(
   const updateData: Partial<typeof helpCenterArticles.$inferInsert> = { updatedAt: new Date() }
   if (input.title !== undefined) updateData.title = input.title.trim()
   if (input.content !== undefined || input.contentJson !== undefined) {
-    const parsed = input.contentJson ?? markdownToTiptapJson((input.content ?? '').trim())
+    const existing = await db.query.helpCenterArticles.findFirst({
+      where: eq(helpCenterArticles.id, id),
+      columns: { contentJson: true },
+    })
+    // Only the team writes articles: any staged upload may be shown.
+    const parsed = await promoteInlineFiles(
+      input.contentJson ?? markdownToTiptapJson((input.content ?? '').trim()),
+      {
+        contentType: 'help-center',
+        sender: { principalId: null, canAttachAnyFile: true },
+        previous: existing?.contentJson,
+      }
+    )
     const contentJson = await rehostExternalImages(parsed, {
       contentType: 'help-center',
     })

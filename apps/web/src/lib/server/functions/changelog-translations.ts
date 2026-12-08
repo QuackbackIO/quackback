@@ -98,7 +98,7 @@ export const saveChangelogTranslationFn = createServerFn({ method: 'POST' })
       title: data.title,
       content: data.content,
       contentJson: data.contentJson
-        ? sanitizeTiptapContent(data.contentJson as TiptapContent)
+        ? sanitizeTiptapContent(data.contentJson as TiptapContent, { keepPipelineMedia: true })
         : null,
       status: data.status,
     })

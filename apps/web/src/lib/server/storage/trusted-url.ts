@@ -67,9 +67,14 @@ function publicBucketKey(url: string): string | null {
  * without that check.
  */
 export function namesPipelineFile(url: string): boolean {
-  if (typeof url !== 'string' || url.length === 0) return false
+  return pipelineFileKey(url) !== null
+}
+
+/** The key of the file-pipeline object a URL names (see `namesPipelineFile`), or null. */
+export function pipelineFileKey(url: string): string | null {
+  if (typeof url !== 'string' || url.length === 0) return null
   const key = storedAssetKeyFromSrc(url) ?? publicBucketKey(url)
-  return isPipelineStorageKey(key)
+  return isPipelineStorageKey(key) ? key : null
 }
 
 /**
