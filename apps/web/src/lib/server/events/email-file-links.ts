@@ -9,12 +9,20 @@
  * storage link or a read token: only links in the stable link's own shape are
  * kept.
  */
-import { MAX_EMAIL_FILE_LINKS, type EmailFileLink } from '@quackback/email'
+import type { EmailFileLink } from '@quackback/email'
 import type { PostCommentId, PostId } from '@quackback/ids'
 import { db, eq, postComments, posts } from '@/lib/server/db'
 import { ownerAttachmentsForApi } from '@/lib/server/domains/files/files.links'
 import { formatBytes } from '@/lib/shared/files/file-types'
 import { sectionUrl, type SectionOrigins } from '@/lib/shared/section-links'
+
+/**
+ * The most files one email lists: a post or a comment carries no more. The
+ * email package's template caps at its own MAX_EMAIL_FILE_LINKS too; this module
+ * takes only types from that package, so suites that replace it with a bare
+ * double can still load the target builders.
+ */
+const MAX_FILES_LISTED = 10
 
 /** A stable link, relative to the workspace's address: `/api/files/<post|comment>/<owner>/<file>`. */
 const STABLE_LINK = /^\/api\/files\/(post|comment)\/[\w-]+\/[\w-]+$/
@@ -26,14 +34,14 @@ interface LinkedFile {
   url: string
 }
 
-/** At most {@link MAX_EMAIL_FILE_LINKS} files, each by its stable link made absolute. */
+/** At most {@link MAX_FILES_LISTED} files, each by its stable link made absolute. */
 export function emailFileLinks(
   files: readonly LinkedFile[] | null | undefined,
   origins: SectionOrigins
 ): EmailFileLink[] {
   return (files ?? [])
     .filter((f) => STABLE_LINK.test(f.url))
-    .slice(0, MAX_EMAIL_FILE_LINKS)
+    .slice(0, MAX_FILES_LISTED)
     .map((f) => ({
       name: f.name,
       sizeLabel: formatBytes(f.size),

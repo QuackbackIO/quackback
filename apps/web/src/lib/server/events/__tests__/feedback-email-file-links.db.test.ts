@@ -137,7 +137,7 @@ async function send(event: Parameters<typeof emailHook.run>[0], targets: HookTar
 }
 
 /** The files each email was asked to list, by recipient. */
-function filesByRecipient(kind: string, pick: (opts: never) => unknown) {
+function filesByRecipient<T>(kind: string, pick: (opts: never) => T): Record<string, T> {
   return Object.fromEntries(
     sent.filter((s) => s.kind === kind).map((s) => [s.to, pick(s.opts as never)])
   )
@@ -303,6 +303,33 @@ describe.skipIf(!fixture.available)('post and comment emails list their files', 
       ],
     })
     expectNoToken(targets)
+  })
+
+  it('a status comment with files and no text still lists its files', async () => {
+    const { ann, tess, ref } = await seedPost()
+    const file = stored('photo-only.png', 1024)
+    const comment = await seedComment(ref.id, tess.id, [file])
+    const event: PostStatusChangedEvent = {
+      id: createId('event'),
+      type: 'post.status_changed',
+      timestamp: new Date().toISOString(),
+      actor: { type: 'user', principalId: tess.id, displayName: 'Tess' },
+      data: {
+        post: ref,
+        previousStatus: 'Open',
+        newStatus: 'Planned',
+        comment: { id: comment.id, authorName: 'Tess', excerpt: '' },
+      },
+    }
+
+    await send(event, await getSubscriberTargets(event, CONTEXT))
+
+    expect(
+      filesByRecipient(
+        'status',
+        (o: { comment?: { attachments?: EmailFileLink[] } }) => o.comment?.attachments
+      )[ann.email]?.map((a) => a.name)
+    ).toEqual(['photo-only.png'])
   })
 
   it("a pending comment's files are not emailed to followers", async () => {

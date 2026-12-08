@@ -997,12 +997,12 @@ export async function getMentionTargets(
         ]),
       ])
       const token = tokenMap.get(row.id as PrincipalId)
-      // The files of the post or comment the mention is in. A private
-      // comment's mention reaches teammates only (checked above).
+      // The files of the post or comment the mention is in; a private
+      // comment's only for a teammate.
       const origins = hookOrigins(context)
       const fileLinks = comment
         ? await commentFileLinksForEmail(comment.commentId as PostCommentId, origins, {
-            includePrivate: true,
+            includePrivate: isTeamMember(row.role),
           })
         : await postFileLinksForEmail(event.data.postId as PostId, origins)
       targets.push(
