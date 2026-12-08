@@ -43,6 +43,7 @@ vi.mock('@/lib/client/mutations/status', () => {
 })
 
 import { MonitorsListView } from '../monitors-list-view'
+import { COMPONENT_STATUS_COLORS } from '../../status-admin-colors'
 
 function c(id: string, name: string, over: Record<string, unknown> = {}) {
   return {
@@ -177,20 +178,114 @@ describe('<MonitorsListView>', () => {
         r.getAttribute('data-monitor-row')
       )
     expect(rows()).not.toContain('API')
-    expect(screen.getByText('2 monitors · all up')).toBeTruthy()
+    const core = container.querySelector('[data-monitor-group="Core"]') as HTMLElement
+    // Name, a muted count, the rollup and, folded, the group's uptime.
+    expect(core.textContent).toBe('Core2all up100%')
+    const checkout = container.querySelector('[data-monitor-group="Checkout"]') as HTMLElement
+    expect(checkout.textContent).toContain('1 down, pinned above')
+    expect(checkout.textContent).not.toContain('all up')
 
     fireEvent.click(screen.getByText('Core'))
     expect(rows()).toContain('API')
   })
 
-  it('shows a manual monitor with its public status, and Resume on a paused one', () => {
+  it('shows a manual monitor with its public status as a picker, and its type after the name', () => {
     const { container } = renderList()
     const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
-    expect(desk.textContent).toContain('Operational')
-    expect(desk.textContent).toContain('status set by hand')
+    const status = desk.querySelector('[data-status-cell]') as HTMLElement
+    expect(within(status).getByRole('button', { name: 'Operational' })).toBeTruthy()
+    const name = desk.querySelector('[data-name-cell]') as HTMLElement
+    expect(name.textContent).toBe('Support deskManual (no check)')
+  })
+
+  it('shows Paused, for how long and Resume in the Status cell, and Hidden after the name', () => {
+    components = {
+      ...(components as object),
+      ungrouped: [
+        c('s', 'Staging', {
+          pausedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+          visibility: 'hidden',
+        }),
+      ],
+    }
+    const { container } = renderList()
     const staging = container.querySelector('[data-monitor-row="Staging"]') as HTMLElement
-    expect(within(staging).getByRole('button', { name: 'Resume' })).toBeTruthy()
-    expect(staging.textContent).toContain('Hidden')
+    const status = staging.querySelector('[data-status-cell]') as HTMLElement
+    expect(status.textContent).toContain('Paused3 d')
+    expect(within(status).getAllByRole('button', { name: 'Resume' })).toHaveLength(1)
+    const name = staging.querySelector('[data-name-cell]') as HTMLElement
+    expect(name.textContent).toContain('Hidden')
+  })
+
+  it('shows "Shown as" after the name of a monitor with a public name', () => {
+    components = {
+      ...(components as object),
+      ungrouped: [c('d', 'Support desk', { checkType: 'manual', publicName: 'Help' })],
+    }
+    const { container } = renderList()
+    // Its only monitor is healthy, so the section starts folded.
+    fireEvent.click(screen.getByText('Not in a group'))
+    const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
+    expect((desk.querySelector('[data-name-cell]') as HTMLElement).textContent).toContain(
+      'Shown as Help'
+    )
+  })
+
+  it('leaves out Response and Uptime when every monitor is manual', () => {
+    components = {
+      groups: [{ id: 'g1', name: 'Core', components: [c('a', 'API', { checkType: 'manual' })] }],
+      ungrouped: [c('d', 'Support desk', { checkType: 'manual' })],
+      planHidden: null,
+    }
+    renderList()
+    expect(screen.getByText('Status')).toBeTruthy()
+    expect(screen.queryByText('Response, 24h')).toBeNull()
+    expect(screen.queryByText('Uptime, 24h')).toBeNull()
+  })
+
+  it('keeps Response and Uptime, with an empty mark for a manual row, when some monitor is checked', () => {
+    const { container } = renderList()
+    // Searched down to the manual monitor, the columns still follow every monitor.
+    fireEvent.change(screen.getByPlaceholderText('Search monitors…'), {
+      target: { value: 'support' },
+    })
+    expect(screen.getByText('Response, 24h')).toBeTruthy()
+    expect(screen.getByText('Uptime, 24h')).toBeTruthy()
+    const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
+    expect(desk.querySelector('[data-response-cell] [data-empty-cell]')).toBeTruthy()
+    expect(desk.querySelector('[data-uptime-cell] [data-empty-cell]')).toBeTruthy()
+  })
+
+  it('shows one menu per row', () => {
+    const { container } = renderList()
+    const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
+    expect(within(desk).getAllByRole('button', { name: 'Monitor actions' })).toHaveLength(1)
+  })
+
+  it("colours a manual monitor's status dot with its real status colour", () => {
+    components = {
+      groups: [],
+      ungrouped: [c('d', 'Support desk', { checkType: 'manual', status: 'major_outage' })],
+      planHidden: null,
+    }
+    const { container } = renderList()
+    const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
+    const dot = desk.querySelector('button span.rounded-full') as HTMLElement
+    expect(desk.textContent).toContain('Major outage')
+    expect(dot.getAttribute('style')).toContain(COMPONENT_STATUS_COLORS.major_outage)
+  })
+
+  it("colours a manual monitor's status dot with its real status colour", () => {
+    components = {
+      groups: [],
+      ungrouped: [c('d', 'Support desk', { checkType: 'manual', status: 'major_outage' })],
+      planHidden: null,
+    }
+    const { container } = renderList()
+    const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
+    const dot = desk.querySelector('button span.rounded-full') as HTMLElement
+    expect(desk.textContent).toContain('Major outage')
+    expect(dot.getAttribute('style')).toContain(COMPONENT_STATUS_COLORS.major_outage)
   })
 
   it('unfolds nothing while searching, and shows only matches', () => {

@@ -47,6 +47,11 @@ export type ResolvedProfile = {
   image?: string
   /** Every name sign-up could have generated for this account. */
   generatedNames: string[]
+  /**
+   * Set when the provider released the address and said it is not verified.
+   * Unset when it said the address is verified, and when it said nothing.
+   */
+  emailAssertedUnverified?: true
 }
 
 /** One sign-in as the resolver saw it. */

@@ -5,8 +5,7 @@
  *   visitors will see" (the draft title and message, editable without
  *   stopping the clock) with Post, Snooze and Not an outage, the monitor's
  *   evidence, and the activity in order. Once posted it opens the report.
- * - **Posted** (an incident id): the report. Add update opens the incident
- *   editor.
+ * - **Posted** (an incident id): the report, updated on the page.
  */
 import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -50,6 +49,8 @@ export function IncidentPage({ incidentId }: { incidentId: string }) {
   const access = useStatusAccess()
   if (!access.canPublish) return <StatusNoAccess view="open" />
   if (incidentId.startsWith('status_downtime_')) return <NotPostedPage id={incidentId} />
+  // A link whose id is no incident's at all names nothing to load.
+  if (!incidentId.startsWith('status_incident_')) return <IncidentNotFound />
   return <IncidentReport incidentId={incidentId} />
 }
 

@@ -13,11 +13,10 @@ export const PORTAL_INVITE_MESSAGES = defineEmailMessages({
     id: 'email.portalInvite.preview',
     defaultMessage: "You've been invited to access the {workspace} portal",
   },
-  heading: { id: 'email.portalInvite.heading', defaultMessage: "You've been invited!" },
+  heading: { id: 'email.portalInvite.heading', defaultMessage: "You've been invited" },
   body: {
     id: 'email.portalInvite.body',
-    defaultMessage:
-      "You've been invited to access the {workspace} portal. Click below to accept and sign in.",
+    defaultMessage: 'Accept the invitation to sign in to the {workspace} portal.',
   },
   cta: { id: 'email.portalInvite.cta', defaultMessage: 'Accept invitation' },
   footer: {

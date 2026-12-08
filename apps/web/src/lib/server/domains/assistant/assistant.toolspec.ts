@@ -1212,7 +1212,10 @@ async function captureFeedback(
     const { createPost } = await import('@/lib/server/domains/posts/post.service')
     const post = await createPost(
       { boardId: args.boardId, title: args.title, content: args.content },
-      { principalId: ctx.actor.principalId, actor: ctx.actor }
+      { principalId: ctx.actor.principalId, actor: ctx.actor },
+      // The text may quote a link to an uploaded file; it is dropped rather
+      // than refusing the capture.
+      { unusableFiles: 'strip' }
     )
     return { created: true, postId: post.id }
   }

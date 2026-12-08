@@ -2,6 +2,8 @@
  * Server functions for post operations
  */
 
+import type { ConversationAttachment } from '@/lib/server/db'
+import { ownerAttachmentsForClient } from '@/lib/server/domains/files/files.links'
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
@@ -74,8 +76,14 @@ function serializePostDates<
   deletedAt: string | null
   eta: string | null
 } {
+  // A written post comes back as its row, whose attachments name stored
+  // objects: a client gets the stable links instead.
+  const row = post as { id?: PostId; attachments?: ConversationAttachment[] | null }
   return {
     ...post,
+    ...(row.id && 'attachments' in row
+      ? { attachments: ownerAttachmentsForClient({ postId: row.id }, row.attachments) }
+      : {}),
     createdAt: toIsoString(post.createdAt),
     updatedAt: toIsoString(post.updatedAt),
     deletedAt: toIsoStringOrNull(post.deletedAt),
@@ -469,7 +477,9 @@ export const createPostFn = createServerFn({ method: 'POST' })
       {
         title: data.title,
         content: data.content,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : undefined,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : undefined,
         boardId: data.boardId as BoardId,
         statusId: data.statusId as PostStatusId | undefined,
         tagIds: data.tagIds as PostTagId[] | undefined,
@@ -498,7 +508,9 @@ export const updatePostFn = createServerFn({ method: 'POST' })
       {
         title: data.title,
         content: data.content,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : undefined,
+        contentJson: data.contentJson
+          ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+          : undefined,
         pinned: data.pinned,
       },
       {
@@ -664,7 +676,9 @@ export const changePostStatusFn = createServerFn({ method: 'POST' })
           ? {
               content: data.comment,
               contentJson: data.commentJson
-                ? sanitizeTiptapContent(data.commentJson as TiptapContent)
+                ? sanitizeTiptapContent(data.commentJson as TiptapContent, {
+                    keepPipelineMedia: true,
+                  })
                 : undefined,
               author: {
                 principalId: auth.principal.id,

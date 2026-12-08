@@ -118,7 +118,11 @@ describe('StatusNotificationsCard emails link', () => {
     )
     expect(screen.getByRole('heading', { name: 'Emails' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Notifications' })).toBeNull()
-    expect(screen.getByRole('switch', { name: 'Email notifications' })).toBeTruthy()
+    expect(
+      screen.getByRole('switch', {
+        name: 'Email subscribers when an incident is published or maintenance is scheduled',
+      })
+    ).toBeTruthy()
   })
 
   it('links to the Status group of Settings > Email', () => {

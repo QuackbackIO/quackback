@@ -163,6 +163,41 @@ describe('capture_feedback on a customer-support turn', () => {
     expect(link?.postId).toBe(postId)
   })
 
+  it('drops a link to an uploaded file from the captured text instead of refusing the capture', async () => {
+    const conversationId = await openConversation()
+    const ctx = makeAssistantToolContext({
+      db: testDb,
+      assistantPrincipalId: assistant,
+      audience: 'public',
+      conversationId,
+      role: 'customer_support',
+      writeToolPolicy: 'execute',
+      simulate: false,
+    })
+    const { tools } = await assembleAssistantToolset(ctx)
+    const captureFeedback = tools.find((t) => t.name === 'capture_feedback')
+    const fileUrl =
+      'http://localhost:3000/api/storage/files/2026/12/00000000-0000-0000-0000-000000000000-log.txt'
+
+    const out = await captureFeedback!.execute!(
+      {
+        boardId: board,
+        title: 'Export fails',
+        content: `Export fails, log at ${fileUrl}\n\nAlso [the log](${fileUrl}) again.`,
+      },
+      { context: ctx, emitCustomEvent: () => {} } as never
+    )
+
+    expect(out).toMatchObject({ created: true })
+    const post = await testDb.query.posts.findFirst({
+      where: eq(posts.id, (out as { postId: string }).postId as never),
+    })
+    expect(post!.content).toContain('Export fails, log at')
+    expect(post!.content).toContain('the log')
+    expect(post!.content).not.toContain('/api/storage/files/')
+    expect(JSON.stringify(post!.contentJson)).not.toContain('/api/storage/files/')
+  })
+
   it('is the only built-in tool that the post.create and post.vote_on_behalf grants unlock', () => {
     const declaring = (key: string) =>
       Object.values(ASSISTANT_TOOL_SPECS)

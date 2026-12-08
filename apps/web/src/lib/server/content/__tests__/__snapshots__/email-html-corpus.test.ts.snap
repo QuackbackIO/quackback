@@ -1,0 +1,1680 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`emailHtmlToContent on sample mail client bodies > angle bracket inside an attribute 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Kept.",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "text": "kept too",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Kept.
+kept too",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > apple mail forward 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Passing this along.  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "Begin forwarded message:  ",
+                "type": "text",
+              },
+            ],
+            "type": "paragraph",
+          },
+          {
+            "content": [
+              {
+                "marks": [
+                  {
+                    "type": "bold",
+                  },
+                ],
+                "text": "From:",
+                "type": "text",
+              },
+              {
+                "text": " Jo Park ",
+                "type": "text",
+              },
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "href": "mailto:jo@example.com",
+                      "rel": "noopener noreferrer",
+                      "target": "_blank",
+                    },
+                    "type": "link",
+                  },
+                ],
+                "text": "jo@example.com",
+                "type": "text",
+              },
+              {
+                "text": "  ",
+                "type": "text",
+              },
+            ],
+            "type": "paragraph",
+          },
+          {
+            "content": [
+              {
+                "marks": [
+                  {
+                    "type": "bold",
+                  },
+                ],
+                "text": "Subject:",
+                "type": "text",
+              },
+              {
+                "text": " ",
+                "type": "text",
+              },
+              {
+                "marks": [
+                  {
+                    "type": "bold",
+                  },
+                ],
+                "text": "Dark mode",
+                "type": "text",
+              },
+              {
+                "text": "  ",
+                "type": "text",
+              },
+            ],
+            "type": "paragraph",
+          },
+          {
+            "content": [
+              {
+                "marks": [
+                  {
+                    "type": "bold",
+                  },
+                ],
+                "text": "Date:",
+                "type": "text",
+              },
+              {
+                "text": " 2 March 2026 at 16:20:11 GMT  ",
+                "type": "text",
+              },
+            ],
+            "type": "paragraph",
+          },
+          {
+            "content": [
+              {
+                "marks": [
+                  {
+                    "type": "bold",
+                  },
+                ],
+                "text": "To:",
+                "type": "text",
+              },
+              {
+                "text": " Robin Diaz ",
+                "type": "text",
+              },
+              {
+                "marks": [
+                  {
+                    "attrs": {
+                      "href": "mailto:robin@example.com",
+                      "rel": "noopener noreferrer",
+                      "target": "_blank",
+                    },
+                    "type": "link",
+                  },
+                ],
+                "text": "robin@example.com",
+                "type": "text",
+              },
+              {
+                "text": "  ",
+                "type": "text",
+              },
+            ],
+            "type": "paragraph",
+          },
+          {
+            "content": [
+              {
+                "text": "Please add a dark theme.  ",
+                "type": "text",
+              },
+            ],
+            "type": "paragraph",
+          },
+        ],
+        "type": "blockquote",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Passing this along.  
+Begin forwarded message:  
+From: Jo Park jo@example.com  
+Subject: Dark mode  
+Date: 2 March 2026 at 16:20:11 GMT  
+To: Robin Diaz robin@example.com  
+Please add a dark theme.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > apple mail nested replies 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Third reply, on top.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Third reply, on top.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > apple mail reply 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Hi Sam,  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Yes, the new build fixes it. Screenshot attached.  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Robin",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Hi Sam,  
+Yes, the new build fixes it. Screenshot attached.  
+Robin",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > apple mail reply with a linked address 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "My answer is yes.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "My answer is yes.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > blockquote in the middle of a reply 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "As your docs say:  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "Exports include every column.",
+                "type": "text",
+              },
+            ],
+            "type": "paragraph",
+          },
+        ],
+        "type": "blockquote",
+      },
+      {
+        "content": [
+          {
+            "text": "Mine is missing the status column.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "As your docs say:  
+Exports include every column.
+Mine is missing the status column.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > class that only resembles a quote class 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Kept.",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "text": "still mine",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Kept.
+still mine",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > divider with no header after it 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Here is the answer you asked for.  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Extra detail below the divider.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Here is the answer you asked for.  
+Extra detail below the divider.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > gmail forward 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "FYI, see the request below. Can we add it to the board?",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "FYI, see the request below. Can we add it to the board?",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > gmail inline reply 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Answers inline.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Answers inline.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > gmail nested replies 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Works now, thank you!",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Works now, thank you!",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > gmail new message with signature 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Hello,  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "I would like to suggest a ",
+            "type": "text",
+          },
+          {
+            "marks": [
+              {
+                "type": "italic",
+              },
+            ],
+            "text": "weekly digest",
+            "type": "text",
+          },
+          {
+            "text": " email. Right now I only hear about updates when I log in.  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Steps I take today:  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "content": [
+                  {
+                    "text": "Open the portal",
+                    "type": "text",
+                  },
+                ],
+                "type": "paragraph",
+              },
+            ],
+            "type": "listItem",
+          },
+          {
+            "content": [
+              {
+                "content": [
+                  {
+                    "text": "Sort by ",
+                    "type": "text",
+                  },
+                  {
+                    "marks": [
+                      {
+                        "type": "bold",
+                      },
+                    ],
+                    "text": "recent",
+                    "type": "text",
+                  },
+                ],
+                "type": "paragraph",
+              },
+            ],
+            "type": "listItem",
+          },
+          {
+            "content": [
+              {
+                "content": [
+                  {
+                    "text": "Scroll",
+                    "type": "text",
+                  },
+                ],
+                "type": "paragraph",
+              },
+            ],
+            "type": "listItem",
+          },
+        ],
+        "type": "orderedList",
+      },
+      {
+        "content": [
+          {
+            "attrs": {
+              "alt": "mock-up",
+              "src": "https://cdn.example.com/screens/digest.png",
+            },
+            "type": "image",
+          },
+          {
+            "text": "  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Thanks!",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "text": "Alex Kim",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "text": "Operations, Example Co",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "href": "https://example.com/",
+                  "rel": "noopener noreferrer",
+                  "target": "_blank",
+                },
+                "type": "link",
+              },
+            ],
+            "text": "example.com",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Hello,  
+I would like to suggest a weekly digest email. Right now I only hear about updates when I log in.  
+Steps I take today:  
+Open the portal
+Sort by recent
+Scroll
+[image]
+  
+Thanks!
+Alex Kim
+Operations, Example Co
+example.com",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > gmail reply 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Hi Sam,  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Thanks, that fixed it. Two things I noticed afterwards:  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "content": [
+                  {
+                    "text": "the export still shows the ",
+                    "type": "text",
+                  },
+                  {
+                    "marks": [
+                      {
+                        "type": "bold",
+                      },
+                    ],
+                    "text": "old",
+                    "type": "text",
+                  },
+                  {
+                    "text": " column name",
+                    "type": "text",
+                  },
+                ],
+                "type": "paragraph",
+              },
+            ],
+            "type": "listItem",
+          },
+          {
+            "content": [
+              {
+                "content": [
+                  {
+                    "text": "the ",
+                    "type": "text",
+                  },
+                  {
+                    "marks": [
+                      {
+                        "attrs": {
+                          "href": "https://acme.example/docs/export",
+                          "rel": "noopener noreferrer",
+                          "target": "_blank",
+                        },
+                        "type": "link",
+                      },
+                    ],
+                    "text": "export guide",
+                    "type": "text",
+                  },
+                  {
+                    "text": " mentions a button I cannot find",
+                    "type": "text",
+                  },
+                ],
+                "type": "paragraph",
+              },
+            ],
+            "type": "listItem",
+          },
+        ],
+        "type": "bulletList",
+      },
+      {
+        "content": [
+          {
+            "text": "Best,",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "text": "Alex",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Hi Sam,  
+Thanks, that fixed it. Two things I noticed afterwards:  
+the export still shows the old column name
+the export guide mentions a button I cannot find
+Best,
+Alex",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > gmail reply with a German attribution line 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Danke, das hat geholfen.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Danke, das hat geholfen.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > ios mail reply 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Perfect, thanks",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Perfect, thanks",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > message header name inside an id 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Kept.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Kept.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > outlook desktop forward 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Forwarding this to support, the customer asked about invoices.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Forwarding this to support, the customer asked about invoices.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > outlook desktop new message with a divider above the signature 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Hello team,",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Our users keep asking for CSV import. Is it on the roadmap?",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "marks": [
+              {
+                "type": "bold",
+              },
+            ],
+            "text": "Morgan Lee",
+            "type": "text",
+          },
+          {
+            "text": " | Head of Support | Example Co",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Phone: 555 0100",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "P.S. Sent: the sample file separately.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Hello team,
+Our users keep asking for CSV import. Is it on the roadmap?
+Morgan Lee | Head of Support | Example Co
+Phone: 555 0100
+
+P.S. Sent: the sample file separately.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > outlook desktop reply 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Hi Sam,",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Yes, please go ahead and enable it for the whole team.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Kind regards,",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "text": "Morgan",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Hi Sam,
+Yes, please go ahead and enable it for the whole team.
+Kind regards,
+Morgan",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > outlook message header reply 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Confirmed, thank you.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Confirmed, thank you.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > outlook message header with unquoted attributes 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Received, thanks.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Received, thanks.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > outlook mobile reply 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Sounds good, see you then.  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Sent from my phone",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Sounds good, see you then.  
+Sent from my phone",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > outlook original message separator 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "No, the second option please.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "No, the second option please.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > outlook reply on top of a gmail thread 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Adding Jo.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Adding Jo.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > outlook web forward 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Can someone pick this up?",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Can someone pick this up?",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > outlook web reply 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "That works for us. Please schedule it for Friday.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "That works for us. Please schedule it for Friday.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > plain paragraphs, heading and code 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "attrs": {
+          "level": 2,
+        },
+        "content": [
+          {
+            "text": "Feature request",
+            "type": "text",
+          },
+        ],
+        "type": "heading",
+      },
+      {
+        "content": [
+          {
+            "text": "We would love ",
+            "type": "text",
+          },
+          {
+            "marks": [
+              {
+                "type": "bold",
+              },
+            ],
+            "text": "keyboard shortcuts",
+            "type": "text",
+          },
+          {
+            "text": " in the inbox.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "For example:",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "attrs": {
+          "language": "",
+        },
+        "content": [
+          {
+            "text": "j / k   next and previous
+e       archive",
+            "type": "text",
+          },
+        ],
+        "type": "codeBlock",
+      },
+      {
+        "content": [
+          {
+            "text": "See ",
+            "type": "text",
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "href": "https://example.com/shortcuts",
+                  "rel": "noopener noreferrer",
+                  "target": "_blank",
+                },
+                "type": "link",
+              },
+            ],
+            "text": "how others do it",
+            "type": "text",
+          },
+          {
+            "text": ".",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Feature request
+We would love keyboard shortcuts in the inbox.
+For example:
+j / k   next and previous
+e       archive
+See how others do it.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > plain table message 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "attrs": {
+          "level": 1,
+        },
+        "content": [
+          {
+            "text": "Order 1042",
+            "type": "text",
+          },
+        ],
+        "type": "heading",
+      },
+      {
+        "content": [
+          {
+            "text": "Two items could not be delivered.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Item Qty",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "text": "Blue widget 2",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "text": "Red widget 1",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Order 1042
+Two items could not be delivered.
+Item Qty
+Blue widget 2
+Red widget 1",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > prose that mentions who wrote what 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "On Monday my colleague wrote: please move the release. I think we should keep the date.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "On the other hand, nobody wrote: anything down.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Thoughts?",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "On Monday my colleague wrote: please move the release. I think we should keep the date.
+On the other hand, nobody wrote: anything down.
+Thoughts?",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > proton reply 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Understood, I will wait.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Understood, I will wait.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > quote class on another tag 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Kept.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "kept: not a div or blockquote",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Kept as well.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Kept.
+kept: not a div or blockquote
+Kept as well.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > single-quoted class 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Kept.",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "text": "also kept",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Kept.
+also kept",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > spaced original message separator 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Agreed.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Agreed.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > tag opened inside an unfinished tag 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Kept.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Kept.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > thunderbird forward 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "For the support queue.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "-------- Forwarded Message -------- Subject: Export fails",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "text": "Date: Mon, 2 Mar 2026 16:20:11 +0000",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "text": "From: Jo Park ",
+            "type": "text",
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "href": "mailto:jo@example.com",
+                  "rel": "noopener noreferrer",
+                  "target": "_blank",
+                },
+                "type": "link",
+              },
+              {
+                "attrs": {
+                  "href": "mailto:jo@example.com",
+                  "rel": "noopener noreferrer",
+                  "target": "_blank",
+                },
+                "type": "link",
+              },
+            ],
+            "text": "jo@example.com",
+            "type": "text",
+          },
+          {
+            "text": "  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "The export stops at row 500.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "For the support queue.
+-------- Forwarded Message -------- Subject: Export fails
+Date: Mon, 2 Mar 2026 16:20:11 +0000
+From: Jo Park jo@example.com  
+The export stops at row 500.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > thunderbird inline reply 1`] = `
+{
+  "contentJson": null,
+  "text": "",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > thunderbird nested replies 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Top reply.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Top reply.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > thunderbird reply 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Hello Sam,",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "the second link returns a 404 for me. Everything else is fine.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Regards",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "text": "Chris",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Hello Sam,
+the second link returns a 404 for me. Everything else is fine.
+Regards
+Chris",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > two-dash original message heading 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "My note has a heading:",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "text": "-- Original Message --",
+            "type": "text",
+          },
+          {
+            "type": "hardBreak",
+          },
+          {
+            "text": "that is not a client separator, so it stays.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "My note has a heading:
+-- Original Message --
+that is not a client separator, so it stays.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > unquoted reply header id 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Reply above.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Reply above.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > uppercase quote tag 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Fine by me.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Fine by me.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > yahoo reply 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Great, that solved it.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Great, that solved it.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > yahoo reply with the plain class 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Thanks!",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Thanks!",
+}
+`;

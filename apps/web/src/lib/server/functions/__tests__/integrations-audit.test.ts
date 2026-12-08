@@ -1,0 +1,233 @@
+/**
+ * Integration changes made from the admin app write audit rows: settings,
+ * disconnects and the notification destinations under an integration. Config
+ * values and a destination addressed by its delivery URL can hold tokens, so
+ * a row keeps config keys and a URL's host only.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@tanstack/react-start', () => ({
+  createServerFn: () => {
+    let _schema: { parse: (v: unknown) => unknown } | null = null
+    let _handler: ((args: { data: unknown }) => Promise<unknown>) | null = null
+    const fn = async (args?: { data: unknown }) => {
+      if (!_handler) throw new Error('handler not registered')
+      return _handler({ data: _schema ? _schema.parse(args?.data) : args?.data })
+    }
+    fn.validator = (schema: { parse: (v: unknown) => unknown }) => {
+      _schema = schema
+      return fn
+    }
+    fn.handler = (h: (args: { data: unknown }) => Promise<unknown>) => {
+      _handler = h
+      return fn
+    }
+    return fn
+  },
+}))
+
+const mocks = vi.hoisted(() => ({
+  requireAuth: vi.fn(),
+  record: vi.fn(),
+  read: vi.fn(),
+  write: vi.fn(),
+  validateDestination: vi.fn(),
+}))
+
+vi.mock('@/lib/server/functions/auth-helpers', () => ({ requireAuth: mocks.requireAuth }))
+vi.mock('@/lib/server/audit/admin-change', () => ({ recordAdminChange: mocks.record }))
+vi.mock('@/lib/server/db', async (original) => {
+  const chain = () => {
+    const step: Record<string, unknown> = {}
+    for (const name of ['set', 'values']) step[name] = () => step
+    for (const name of ['where', 'onConflictDoUpdate']) step[name] = mocks.write
+    return step
+  }
+  const handle = {
+    query: { integrations: { findFirst: mocks.read } },
+    execute: vi.fn(),
+    update: chain,
+    insert: chain,
+    delete: chain,
+  }
+  return {
+    ...(await original<typeof import('@/lib/server/db')>()),
+    db: { ...handle, transaction: async (fn: (tx: unknown) => unknown) => fn(handle) },
+  }
+})
+vi.mock('@/lib/server/integrations', () => ({ getIntegration: () => undefined }))
+vi.mock('@/lib/server/integrations/encryption', () => ({ decryptSecrets: vi.fn() }))
+vi.mock('@/lib/server/domains/platform-credentials/platform-credential.service', () => ({
+  getPlatformCredentials: vi.fn(),
+}))
+vi.mock('@/lib/server/integrations/install-registry', () => ({ unregisterInstall: vi.fn() }))
+vi.mock('@/lib/server/integrations/destination', () => ({
+  validateIntegrationDestination: mocks.validateDestination,
+}))
+vi.mock('@/lib/server/domains/plan-limits/plan-limits.cache', () => ({
+  invalidatePlanLimits: vi.fn(),
+}))
+vi.mock('@/lib/server/cache', () => ({
+  cacheDel: vi.fn(),
+  CACHE_KEYS: { INTEGRATION_MAPPINGS: 'mappings' },
+}))
+
+import {
+  addNotificationChannelFn,
+  deleteIntegrationFn,
+  removeNotificationChannelFn,
+  updateIntegrationFn,
+  updateNotificationChannelFn,
+} from '../integrations'
+
+const AUTH = {
+  user: { id: 'user_1', email: 'you@example.com' },
+  principal: { id: 'principal_1', role: 'admin', type: 'user' },
+  permissions: [],
+}
+const STORED_TOKEN = 'STORED-ACCESS-TOKEN'
+const CONFIG_TOKEN = 'CONFIG-VALUE-TOKEN'
+const URL_TOKEN = 'DELIVERY-URL-TOKEN'
+const DELIVERY_URL = `https://hooks.acme.example/catch/${URL_TOKEN}`
+const row = {
+  id: 'integration_1',
+  integrationType: 'slack',
+  secrets: STORED_TOKEN,
+  config: { workspaceId: 'T1' },
+  connectedAt: new Date(100_000),
+}
+const target = { type: 'integration', id: 'integration_1' }
+
+const recorded = () => JSON.stringify(mocks.record.mock.calls)
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  mocks.requireAuth.mockResolvedValue(AUTH)
+  mocks.read.mockResolvedValue(row)
+})
+
+describe('integration audit rows', () => {
+  it('records an update by the fields and config keys it set, never config values', async () => {
+    await updateIntegrationFn({
+      data: {
+        id: 'integration_1',
+        enabled: false,
+        config: { webhookUrl: DELIVERY_URL, apiToken: CONFIG_TOKEN },
+      },
+    })
+
+    expect(mocks.record).toHaveBeenCalledTimes(1)
+    expect(mocks.record).toHaveBeenCalledWith(AUTH, {
+      event: 'integration.updated',
+      target,
+      metadata: {
+        integrationType: 'slack',
+        changed: ['config', 'enabled'],
+        enabled: false,
+        configKeys: ['apiToken', 'webhookUrl'],
+      },
+    })
+    expect(recorded()).not.toContain(CONFIG_TOKEN)
+    expect(recorded()).not.toContain(URL_TOKEN)
+    expect(recorded()).not.toContain(STORED_TOKEN)
+  })
+
+  it('records a disconnect with the integration type', async () => {
+    await deleteIntegrationFn({ data: { id: 'integration_1' } })
+
+    expect(mocks.record).toHaveBeenCalledTimes(1)
+    expect(mocks.record).toHaveBeenCalledWith(AUTH, {
+      event: 'integration.disconnected',
+      target,
+      metadata: { integrationType: 'slack' },
+    })
+    expect(recorded()).not.toContain(STORED_TOKEN)
+  })
+
+  it('records nothing for an integration that does not exist', async () => {
+    mocks.read.mockResolvedValue(undefined)
+    await expect(
+      updateIntegrationFn({ data: { id: 'integration_1', enabled: true } })
+    ).rejects.toThrow('Integration not found')
+    await expect(deleteIntegrationFn({ data: { id: 'integration_1' } })).rejects.toThrow(
+      'Integration not found'
+    )
+    expect(mocks.record).not.toHaveBeenCalled()
+  })
+
+  it('records nothing when the write fails', async () => {
+    mocks.write.mockRejectedValue(new Error('write failed'))
+    await expect(
+      updateIntegrationFn({ data: { id: 'integration_1', enabled: true } })
+    ).rejects.toThrow('write failed')
+    expect(mocks.record).not.toHaveBeenCalled()
+  })
+})
+
+describe('notification destination audit rows', () => {
+  it('records an added destination with its events', async () => {
+    await addNotificationChannelFn({
+      data: { integrationId: 'integration_1', channelId: 'C012345', events: ['post.created'] },
+    })
+    expect(mocks.record).toHaveBeenCalledTimes(1)
+    expect(mocks.record).toHaveBeenCalledWith(AUTH, {
+      event: 'integration.channel.added',
+      target,
+      metadata: { destination: 'C012345', events: ['post.created'], boardIds: null },
+    })
+  })
+
+  it('records a destination addressed by a delivery URL by its host only', async () => {
+    await addNotificationChannelFn({
+      data: { integrationId: 'integration_1', channelId: DELIVERY_URL, events: ['post.created'] },
+    })
+    await updateNotificationChannelFn({
+      data: {
+        integrationId: 'integration_1',
+        channelId: DELIVERY_URL,
+        events: [{ eventType: 'post.created', enabled: false }],
+        boardIds: ['board_1'],
+      },
+    })
+    await removeNotificationChannelFn({
+      data: { integrationId: 'integration_1', channelId: DELIVERY_URL },
+    })
+
+    expect(mocks.record.mock.calls.map(([, change]) => change)).toEqual([
+      {
+        event: 'integration.channel.added',
+        target,
+        metadata: {
+          destination: 'hooks.acme.example',
+          events: ['post.created'],
+          boardIds: null,
+        },
+      },
+      {
+        event: 'integration.channel.updated',
+        target,
+        metadata: {
+          destination: 'hooks.acme.example',
+          events: [{ eventType: 'post.created', enabled: false }],
+          boardIds: ['board_1'],
+        },
+      },
+      {
+        event: 'integration.channel.removed',
+        target,
+        metadata: { destination: 'hooks.acme.example' },
+      },
+    ])
+    expect(recorded()).not.toContain(URL_TOKEN)
+  })
+
+  it('records nothing for a destination the integration refuses', async () => {
+    mocks.validateDestination.mockRejectedValue(new Error('not a destination'))
+    await expect(
+      addNotificationChannelFn({
+        data: { integrationId: 'integration_1', channelId: 'C012345', events: ['post.created'] },
+      })
+    ).rejects.toThrow('not a destination')
+    expect(mocks.record).not.toHaveBeenCalled()
+  })
+})

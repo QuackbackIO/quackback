@@ -1,6 +1,6 @@
 import { createFileRoute, redirect, notFound } from '@tanstack/react-router'
 import { getPublicArticleBySlugFn } from '@/lib/server/functions/help-center'
-import { hcArticlePath } from '@/lib/shared/help-center-url'
+import { hcArticlePath, hcLocationHref } from '@/lib/shared/help-center-url'
 import type { HelpCenterConfig } from '@/lib/shared/types/settings'
 
 /**
@@ -21,7 +21,7 @@ export const Route = createFileRoute('/_portal/hc/$categorySlug/$articleSlug')({
     }).catch(() => null)
     if (!article) throw notFound()
     throw redirect({
-      href: hcArticlePath({ locale, urlId: article.urlId, slug: article.slug }),
+      href: hcLocationHref(hcArticlePath({ locale, urlId: article.urlId, slug: article.slug })),
       statusCode: 301,
     })
   },

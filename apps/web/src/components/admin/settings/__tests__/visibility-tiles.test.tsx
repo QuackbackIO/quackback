@@ -141,4 +141,25 @@ describe('VisibilityTiles', () => {
       'Specific segments'
     )
   })
+
+  it('lays the tiles three across from md up, stacked on a phone, only when asked', () => {
+    const { rerender } = render(
+      <VisibilityTiles
+        name="v"
+        value="everyone"
+        onChange={() => {}}
+        options={options}
+        threeAcross
+      />
+    )
+    expect(screen.getByRole('radiogroup').className).toContain('md:grid-cols-3')
+    rerender(<VisibilityTiles name="v" value="everyone" onChange={() => {}} options={options} />)
+    expect(screen.getByRole('radiogroup').className).not.toContain('md:grid-cols-3')
+  })
+
+  it('marks the selected tile without a heavy ring', () => {
+    render(<VisibilityTiles name="v" value="everyone" onChange={() => {}} options={options} />)
+    const tile = document.querySelector('[data-selected="true"]')!
+    expect(tile.className).not.toContain('ring-1')
+  })
 })

@@ -199,6 +199,7 @@ export function useAddComment() {
         updatedAt: null,
         deletedAt: null,
         deletedByPrincipalId: null,
+        attachments: [],
         replies: [],
         reactions: [],
       }

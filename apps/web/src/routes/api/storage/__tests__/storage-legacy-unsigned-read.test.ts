@@ -199,7 +199,7 @@ describe('everything else still needs the token', () => {
 
   it('refuses a private prefix nothing wrote before tokens, even with a bare original', async () => {
     for (const key of [
-      'attachments/2025/06/contract.pdf',
+      'contracts/2025/06/contract.pdf',
       'exports/export_run_01h455vb4pex5vsknk084sn02q.zip',
       'files/2025/06/report.pdf',
     ]) {
@@ -254,7 +254,7 @@ describe('no spelling of a key borrows another object’s original', () => {
   })
 
   it('refuses traversal, encoded traversal and encoded separators', async () => {
-    const victim = 'attachments/2025/06/contract.pdf'
+    const victim = 'contracts/2025/06/contract.pdf'
     seedLegacy(victim)
     const base = freshKey('uploads')
     seedLegacy(base)

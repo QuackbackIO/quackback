@@ -2,6 +2,7 @@
  * Input/Output types for PostService operations
  */
 
+import type { ConversationAttachment as ClientAttachment } from '@/lib/shared/conversation/types'
 import type { Post, Board, BoardAccess, PostTag, TiptapContent } from '@/lib/server/db'
 import type {
   ChangelogId,
@@ -34,6 +35,11 @@ export interface CreatePostInput {
   /** Answers to the board's configured custom fields (boards.settings.customFields),
    *  keyed by field key. Validated against the board's declaration on write. */
   customFields?: Record<string, unknown>
+  /**
+   * Files the post carries, by the id their upload returned
+   * (`files.attach.ts`). At most 10.
+   */
+  attachments?: ReadonlyArray<{ fileId: string }>
 }
 
 /**
@@ -51,6 +57,11 @@ export interface UpdatePostInput {
   /** Board pinning: true pins the post to lead its public board listing,
    *  false unpins. Maps to posts.pinned_at. */
   pinned?: boolean
+  /**
+   * The post's whole set of files: files it already carries stay, new ones
+   * are taken, the rest are dropped. `[]` clears; omitted leaves them alone.
+   */
+  attachments?: ReadonlyArray<{ fileId: string }>
 }
 
 /**
@@ -273,6 +284,8 @@ export interface PublicComment {
   avatarUrl: string | null
   statusChange?: CommentStatusChange | null
   moderationState?: 'published' | 'pending' | string | null
+  /** The comment's files, each read through its stable link. Empty when it has none. */
+  attachments: ClientAttachment[]
   replies: PublicComment[]
   reactions: CommentReactionCount[]
 }
@@ -285,6 +298,8 @@ export interface PublicPostDetail {
   title: string
   content: string
   contentJson: TiptapContent | null
+  /** The post's files, each read through its stable link. Empty when it has none. */
+  attachments: ClientAttachment[]
   statusId: PostStatusId | null
   voteCount: number
   authorName: string | null

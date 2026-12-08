@@ -46,6 +46,13 @@ import { useApproveComment, useRejectComment } from '@/lib/client/mutations/mode
 import { useOpenedOnce } from '@/lib/client/hooks/use-opened-once'
 import { errorText } from '@/lib/client/error-text'
 
+// The file cards load only for a comment that has files.
+const SessionCommentAttachments = lazy(() =>
+  import('@/components/shared/files/post-attachments').then((m) => ({
+    default: m.SessionCommentAttachments,
+  }))
+)
+
 // Asked only when someone deletes a comment, so it loads on first use.
 const LazyConfirmDialog = lazy(() =>
   import('@/components/shared/confirm-dialog').then((m) => ({ default: m.ConfirmDialog }))
@@ -845,6 +852,15 @@ function CommentItem({
               className="written text-sm mt-1.5 ms-10 text-foreground leading-relaxed"
             />
           )}
+          {!isDeleted && comment.attachments?.length ? (
+            <Suspense fallback={null}>
+              <SessionCommentAttachments
+                commentId={comment.id}
+                attachments={comment.attachments}
+                className="mt-2 ms-10"
+              />
+            </Suspense>
+          ) : null}
           {comment.moderationState === 'pending' && (
             <InlineModerationActions
               pending

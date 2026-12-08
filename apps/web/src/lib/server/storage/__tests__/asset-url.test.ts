@@ -110,6 +110,12 @@ describe('absolutizeOffHostAssetUrl', () => {
 })
 
 describe('storedAssetKeyFromSrc', () => {
+  it('names no key for a path with an empty segment', () => {
+    expect(storedAssetKeyFromSrc('/api/storage//files/2026/12/a.png')).toBeNull()
+    expect(storedAssetKeyFromSrc('/api/storage/files//a.png')).toBeNull()
+    expect(storedAssetKeyFromSrc('/api/storage/%2Ffiles/a.png')).toBeNull()
+  })
+
   it('reads the key from a relative persist ref, discarding a stale token', () => {
     expect(storedAssetKeyFromSrc(`/api/storage/${KEY}?read=stale`)).toBe(KEY)
   })

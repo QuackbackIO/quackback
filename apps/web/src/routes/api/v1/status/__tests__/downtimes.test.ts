@@ -78,6 +78,16 @@ describe('person actions on a downtime', () => {
     expect(domain.snooze).toHaveBeenCalledWith(DOWNTIME, 'principal_1', new Date(until))
   })
 
+  it('refuses a snooze until a year the database cannot keep', async () => {
+    const res = await downtimeActionHandler(
+      req('POST', { until: '0020-02-29T00:00:00Z' }),
+      DOWNTIME,
+      'snooze'
+    )
+    expect(res.status).toBe(400)
+    expect(domain.snooze).not.toHaveBeenCalled()
+  })
+
   it('refuses a body that is not JSON, rather than posting with the defaults', async () => {
     const res = await downtimeActionHandler(
       new Request('http://test/api/v1/status/downtimes/x/post', {
