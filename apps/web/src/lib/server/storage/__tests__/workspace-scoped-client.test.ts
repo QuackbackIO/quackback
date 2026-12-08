@@ -80,6 +80,9 @@ vi.mock('@aws-sdk/client-s3', () => ({
   DeleteObjectCommand: vi.fn(function (input: unknown) {
     return { input }
   }),
+  CopyObjectCommand: vi.fn(function (input: unknown) {
+    return { input }
+  }),
 }))
 
 vi.mock('@aws-sdk/s3-request-presigner', () => ({
@@ -90,6 +93,7 @@ vi.mock('@aws-sdk/s3-request-presigner', () => ({
 }))
 
 const {
+  copyObject,
   currentWorkspaceStorage,
   deleteObject,
   generatePresignedGetUrl,
@@ -105,7 +109,7 @@ const { composeNamespacedKey, StorageNamespaceViolation, WORKSPACE_NAMESPACE_ROO
 const { withWorkspace } = await import('@/lib/server/__tests__/workspace-scope')
 
 const PUBLIC_KEY = 'logos/2026/08/brand.png'
-const PRIVATE_KEY = 'attachments/2026/08/contract.pdf'
+const PRIVATE_KEY = 'contracts/2026/08/contract.pdf'
 const BYTES = Buffer.from([1, 2, 3])
 
 /** Both workspaces pointed at ONE bucket — §9's fleet bucket, where the prefix is the whole boundary. */
@@ -145,6 +149,30 @@ describe('every command is namespaced', () => {
     ])
     // Uploads no longer presign a PUT. Reads still do.
     expect(presigned.map((c) => c.Key)).toEqual([nameFor('workspace-alpha', PUBLIC_KEY)])
+  })
+
+  it('copies inside the calling workspace namespace, source and destination alike', async () => {
+    await withWorkspace('workspace-alpha', () =>
+      copyObject('files/2026/12/a b.txt', 'attachments/2026/12/a.txt')
+    )
+
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({
+      Bucket: 'workspace-alpha-bucket',
+      Key: nameFor('workspace-alpha', 'attachments/2026/12/a.txt'),
+      CopySource: `workspace-alpha-bucket/${nameFor('workspace-alpha', 'files/2026/12/a%20b.txt')}`,
+      MetadataDirective: 'COPY',
+    })
+  })
+
+  it('refuses a traversal in either key of a copy', async () => {
+    await expect(
+      withWorkspace('workspace-alpha', () => copyObject('../workspace-bravo/files/a.txt', 'x/a'))
+    ).rejects.toBeInstanceOf(StorageNamespaceViolation)
+    await expect(
+      withWorkspace('workspace-alpha', () => copyObject('files/a.txt', '../workspace-bravo/x'))
+    ).rejects.toBeInstanceOf(StorageNamespaceViolation)
+    expect(sent).toHaveLength(0)
   })
 
   it('hands a delete its abort signal, so a caller can bound a hung request', async () => {

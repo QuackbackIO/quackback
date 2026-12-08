@@ -24,6 +24,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   failed_to_create_session: "We couldn't sign you in. Please try again.",
 }
 
+/** Shown when the accept is refused because the session's email is not verified. */
+const EMAIL_NOT_VERIFIED_MESSAGE =
+  'Open the link in your invitation email to accept this invitation. It confirms your email address.'
+
 export interface InviteBranding {
   workspaceName: string
   logoUrl: string | null
@@ -229,7 +233,12 @@ function WelcomeContent({
     setIsLoading(true)
 
     try {
-      await acceptInvitationFn({ data: { invitationId: id, name: trimmedName } })
+      const accepted = await acceptInvitationFn({ data: { invitationId: id, name: trimmedName } })
+      if (!accepted.ok) {
+        setError(EMAIL_NOT_VERIFIED_MESSAGE)
+        setIsLoading(false)
+        return
+      }
 
       if (!skipPassword && password.length >= 8) {
         await setPasswordFn({ data: { newPassword: password } }).catch(() => {})

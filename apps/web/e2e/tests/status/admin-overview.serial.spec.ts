@@ -95,7 +95,9 @@ test(
       const ui = await asPerson('contributor')
       await openAdmin(ui, '/admin/status')
       const card = ui.locator('[data-decision-card]').filter({ hasText: name })
-      await expect(card.getByText('Needs a decision')).toBeVisible()
+      // Said once, in the line under the heading.
+      await expect(card.getByText(/· Not posted/)).toBeVisible()
+      await expect(card.getByText('Needs a decision')).toHaveCount(0)
       await expect(card.getByRole('heading', { name: `${name} is down` })).toBeVisible()
       await expect(card.getByText(/Posts in \d+ min, at .+, unless someone acts\./)).toBeVisible()
       await expect(card.getByText('Visitors currently see')).toBeVisible()

@@ -451,25 +451,23 @@ test.describe('Workspace keys', () => {
   )
 
   test(
-    'API-K-15 a workspace key created without scopes is a NULL-scope legacy key',
+    'API-K-15 a workspace key cannot be created without scopes',
     { tag: '@nightly' },
     async ({ playwright, marker }) => {
       const admin = await personApi(playwright, 'admin')
-      const res = await callServerFn<Wire>(admin, 'createApiKeyFn', {
-        name: `Legacy ${marker}`,
-        roleId: await roleIdOf('contributor'),
-      })
-      expect(res.data.ok, res.raw).toBe(true)
-      const id = res.data.apiKey.id
-      try {
-        expect((await keyRow(id)).scopes).toBeNull()
-        const list = await callServerFn<Wire>(admin, 'fetchApiKeys', undefined, { method: 'GET' })
-        const listed = list.data.keys.find((k: Wire) => k.id === id)
-        expect(listed.scopes).toBeNull()
-      } finally {
-        await callServerFn(admin, 'revokeApiKeyFn', { id })
-        await admin.dispose()
+      const name = `Unscoped ${marker}`
+      for (const scopes of [undefined, []]) {
+        const res = await callServerFn<Wire>(admin, 'createApiKeyFn', {
+          name,
+          roleId: await roleIdOf('contributor'),
+          ...(scopes ? { scopes } : {}),
+        })
+        expect(res.ok, res.raw).toBe(false)
       }
+      const [count] =
+        await supportDb()`SELECT count(*)::int AS n FROM api_keys WHERE name = ${name}`
+      expect(count.n).toBe(0)
+      await admin.dispose()
     }
   )
 })

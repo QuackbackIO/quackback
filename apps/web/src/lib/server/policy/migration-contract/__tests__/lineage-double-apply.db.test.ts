@@ -49,7 +49,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import postgres from 'postgres'
-import { runMigrations } from '@quackback/db/migrate'
+import { upgradeDatabase } from '@quackback/db/migrate'
 import { BUNDLED_MIGRATIONS, MIGRATIONS_DIR } from '@quackback/db/schema-version'
 import { REPLAY_OVERRIDES, assessReplaySafety } from '../replay-safety'
 
@@ -170,7 +170,7 @@ beforeAll(async () => {
   // lineage, concurrent indexes, seed and verify. A second pass over a
   // half-built schema would be checking replay against a database no workspace
   // looks like.
-  await runMigrations(dsnFor(TEMPLATE), {})
+  await upgradeDatabase(dsnFor(TEMPLATE), {})
 }, 300_000)
 
 afterAll(async () => {

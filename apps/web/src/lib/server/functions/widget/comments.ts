@@ -1,4 +1,6 @@
+import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
+import type { AttachmentLinksResult } from '@/lib/shared/files/attachment-links'
 import {
   addReactionSchema,
   createCommentSchema,
@@ -27,4 +29,13 @@ export const widgetRemoveReactionFn = createServerFn({ method: 'POST' })
     const { requireWidgetAuth } = await import('../widget-auth')
     const { runRemoveReaction } = await import('../comments')
     return runRemoveReaction(await requireWidgetAuth(), data)
+  })
+
+/** Links to a comment's files for the widget: its cards and its viewer. Refusals are values. */
+export const widgetGetCommentAttachmentLinksFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ commentId: z.string() }))
+  .handler(async ({ data }): Promise<AttachmentLinksResult> => {
+    const { ownerAttachmentLinksForRequest } =
+      await import('@/lib/server/domains/files/files.owner-route')
+    return ownerAttachmentLinksForRequest({ commentId: data.commentId as never }, 'widget')
   })

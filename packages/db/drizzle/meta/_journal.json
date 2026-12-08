@@ -2379,28 +2379,42 @@
       "idx": 339,
       "version": "7",
       "when": 1791010200000,
-      "tag": "0362_ticket_due_dates",
+      "tag": "0362_upgrade_state",
       "breakpoints": true
     },
     {
       "idx": 340,
       "version": "7",
       "when": 1791010300000,
-      "tag": "0363_ticket_sharing",
+      "tag": "0363_post_comment_attachments",
       "breakpoints": true
     },
     {
       "idx": 341,
       "version": "7",
       "when": 1791010400000,
-      "tag": "0364_integration_destinations",
+      "tag": "0364_ticket_due_dates",
       "breakpoints": true
     },
     {
       "idx": 342,
       "version": "7",
       "when": 1791010500000,
-      "tag": "0365_integration_user_mappings",
+      "tag": "0365_ticket_sharing",
+      "breakpoints": true
+    },
+    {
+      "idx": 343,
+      "version": "7",
+      "when": 1791010600000,
+      "tag": "0366_integration_destinations",
+      "breakpoints": true
+    },
+    {
+      "idx": 344,
+      "version": "7",
+      "when": 1791010700000,
+      "tag": "0367_integration_user_mappings",
       "breakpoints": true
     }
   ]

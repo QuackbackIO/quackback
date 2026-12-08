@@ -70,6 +70,18 @@ export function createId<E extends EntityType>(entity: E): EntityIdMap[E] {
 // ============================================
 
 /**
+ * A value that is not a TypeID reached an ID column on its way to the
+ * database. The message leaves the value out; the parser's own error is the
+ * `cause`.
+ */
+export class InvalidTypeIdError extends Error {
+  constructor(cause?: unknown) {
+    super('Value is not a valid ID', { cause })
+    this.name = 'InvalidTypeIdError'
+  }
+}
+
+/**
  * Convert a TypeID string to its underlying UUID
  *
  * @param typeIdString - A TypeID string (e.g., 'post_01h455vb4pex5vsknk084sn02q')
