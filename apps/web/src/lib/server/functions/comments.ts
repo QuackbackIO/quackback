@@ -28,6 +28,11 @@ import {
   unpinComment,
 } from '@/lib/server/domains/comments/comment.pin'
 import { ForbiddenError, NotFoundError } from '@/lib/shared/errors'
+import { isAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
+import {
+  signInToAttachRefusal,
+  withAttachmentRefusals,
+} from '@/lib/server/domains/files/files.refusal'
 import { getOptionalAuth, requireAuth, hasAuthCredentials } from './auth-helpers'
 import {
   createCommentSchema,
@@ -47,6 +52,11 @@ const userEditCommentSchema = z.object({
   commentId: z.string(),
   content: z.string(),
   contentJson: z.unknown().nullable().optional(),
+  /** The comment's whole set of files. Omitted leaves them alone; [] clears. */
+  attachments: z
+    .array(z.object({ fileId: z.string() }))
+    .max(50)
+    .optional(),
 })
 
 const userDeleteCommentSchema = z.object({
@@ -71,6 +81,9 @@ export const runCreateComment = createServerOnlyFn(async function runCreateComme
 ) {
   log.info({ post_id: data.postId }, 'create comment')
   await assertNotBlocked(auth.principal.id)
+  // Only a signed-in person attaches files; an anonymous visitor is told so.
+  const signIn = signInToAttachRefusal(auth.principal.type, data.attachments)
+  if (signIn) return signIn
   // Block anonymous users unless the workspace master switch allows
   // anonymous interaction. Per-board comment tiers are still checked
   // downstream; this is the workspace-wide ceiling collapsed in
@@ -90,33 +103,38 @@ export const runCreateComment = createServerOnlyFn(async function runCreateComme
 
   const actor = await policyActorFromAuth(auth)
 
-  const result = await createComment(
-    {
-      postId: data.postId as PostId,
-      content: data.content,
-      contentJson: (data.contentJson ?? undefined) as
-        import('@/lib/shared/db-types').TiptapContent | undefined,
-      parentId: data.parentId as PostCommentId | undefined,
-      statusId: data.statusId as PostStatusId | undefined,
-      isPrivate: data.isPrivate,
-    },
-    {
-      principalId: auth.principal.id,
-      userId: auth.user.id as UserId,
-      name: auth.user.name,
-      email: auth.user.email,
-      role: auth.principal.role,
-    },
-    actor,
-    {
-      headers: getRequestHeaders(),
-      // A teammate's status change from the comment form is one change: its
-      // followers get one email and one notice, carrying the comment.
-      ...(data.statusId
-        ? { statusChange: { notifySubscribers: data.notifySubscribers ?? true } }
-        : {}),
-    }
+  const created = await withAttachmentRefusals(() =>
+    createComment(
+      {
+        postId: data.postId as PostId,
+        content: data.content,
+        contentJson: (data.contentJson ?? undefined) as
+          import('@/lib/shared/db-types').TiptapContent | undefined,
+        parentId: data.parentId as PostCommentId | undefined,
+        statusId: data.statusId as PostStatusId | undefined,
+        isPrivate: data.isPrivate,
+        attachments: data.attachments,
+      },
+      {
+        principalId: auth.principal.id,
+        userId: auth.user.id as UserId,
+        name: auth.user.name,
+        email: auth.user.email,
+        role: auth.principal.role,
+      },
+      actor,
+      {
+        headers: getRequestHeaders(),
+        // A teammate's status change from the comment form is one change: its
+        // followers get one email and one notice, carrying the comment.
+        ...(data.statusId
+          ? { statusChange: { notifySubscribers: data.notifySubscribers ?? true } }
+          : {}),
+      }
+    )
   )
+  if (isAttachmentRefusal(created)) return created
+  const result = created
 
   // Events are dispatched by the service layer
 
@@ -264,24 +282,37 @@ export const userEditCommentFn = createServerFn({ method: 'POST' })
     if (!access.granted) {
       throw new ForbiddenError('PORTAL_ACCESS_REQUIRED', 'Portal access required')
     }
-    const ctx = await requireAuth()
-    const { assertCommentViewable } = await import('@/lib/server/domains/posts/post.access')
-    const policyActor = await policyActorFromAuth(ctx)
-    await assertCommentViewable(data.commentId as PostCommentId, policyActor)
+    return runUserEditComment(await requireAuth(), data)
+  })
 
-    const actor = {
-      principalId: ctx.principal.id,
-      role: ctx.principal.role,
-      permissions: ctx.permissions,
-    }
+/** The author edits their comment, and its files when `attachments` is sent. */
+export const runUserEditComment = createServerOnlyFn(async function runUserEditComment(
+  ctx: Awaited<ReturnType<typeof requireAuth>>,
+  data: UserEditCommentInput
+) {
+  const signIn = signInToAttachRefusal(ctx.principal.type, data.attachments)
+  if (signIn) return signIn
+  const { assertCommentViewable } = await import('@/lib/server/domains/posts/post.access')
+  const policyActor = await policyActorFromAuth(ctx)
+  await assertCommentViewable(data.commentId as PostCommentId, policyActor)
 
-    const result = await userEditComment(data.commentId as PostCommentId, data.content, actor, {
+  const actor = {
+    principalId: ctx.principal.id,
+    role: ctx.principal.role,
+    permissions: ctx.permissions,
+  }
+
+  const result = await withAttachmentRefusals(() =>
+    userEditComment(data.commentId as PostCommentId, data.content, actor, {
       contentJson: (data.contentJson ?? undefined) as
         import('@/lib/shared/db-types').TiptapContent | undefined,
+      attachments: data.attachments,
     })
-    log.info({ comment_id: data.commentId }, 'comment edited')
-    return commentForClient(result)
-  })
+  )
+  if (isAttachmentRefusal(result)) return result
+  log.info({ comment_id: data.commentId }, 'comment edited')
+  return commentForClient(result)
+})
 
 export const userDeleteCommentFn = createServerFn({ method: 'POST' })
   .validator(userDeleteCommentSchema)

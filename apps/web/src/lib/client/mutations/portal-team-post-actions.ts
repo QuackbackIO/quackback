@@ -450,6 +450,7 @@ export function usePortalTeamPostActions({
             title: input.title,
             content: input.content,
             contentJson: input.contentJson ?? null,
+            attachments: input.attachments,
           })
           invalidatePortal()
           toast.success(

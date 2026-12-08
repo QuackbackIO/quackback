@@ -10,6 +10,7 @@ import {
   widgetGetPostAttachmentLinksFn,
 } from '@/lib/server/functions/widget/posts'
 import { widgetCreateCommentFn } from '@/lib/server/functions/widget/comments'
+import { throwIfAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
 import { getWidgetAuthHeaders, generateOneTimeToken } from '@/lib/client/widget-auth'
 import { buildPortalUrl } from './build-portal-url'
 import { widgetQueryKeys, widgetQueryKeyPrefixEquals } from '@/lib/client/hooks/use-widget-vote'
@@ -124,10 +125,12 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
   const submitComment = useCallback(
     async (content: string, contentJson: TiptapContent | null, parentId?: string) => {
       await ensureSessionThen(async () => {
-        const result = await widgetCreateCommentFn({
-          data: { postId, content, contentJson: contentJson ?? undefined, parentId },
-          headers: getWidgetAuthHeaders(),
-        })
+        const result = throwIfAttachmentRefusal(
+          await widgetCreateCommentFn({
+            data: { postId, content, contentJson: contentJson ?? undefined, parentId },
+            headers: getWidgetAuthHeaders(),
+          })
+        )
         emitEvent('comment:created', {
           postId,
           commentId: result.comment.id,

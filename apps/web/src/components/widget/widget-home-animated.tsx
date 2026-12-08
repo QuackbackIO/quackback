@@ -908,27 +908,31 @@ export function WidgetHomeAnimated({
         }
       }
 
-      const [{ getWidgetAuthHeaders }, { widgetCreatePublicPostFn }] = await Promise.all([
-        import('@/lib/client/widget-auth'),
-        import('@/lib/server/functions/widget/posts'),
-      ])
+      const [{ getWidgetAuthHeaders }, { widgetCreatePublicPostFn }, { throwIfAttachmentRefusal }] =
+        await Promise.all([
+          import('@/lib/client/widget-auth'),
+          import('@/lib/server/functions/widget/posts'),
+          import('@/lib/shared/files/attachment-refusal'),
+        ])
       // Headers and session version are captured together: the vote the
       // server casts belongs to whichever principal made this request, even
       // if the host identifies or clears the visitor while it is in flight.
       const headers = getWidgetAuthHeaders()
       const votedPostsKey = widgetQueryKeys.votedPosts.bySession(getSessionVersion())
       const details = detailsRef.current
-      const result = await widgetCreatePublicPostFn({
-        data: {
-          boardId: selectedBoardId,
-          title: typedTitle.trim(),
-          content: (details?.html() ?? '').trim(),
-          contentJson: details?.json() as TiptapContent | undefined,
-          metadata: metadata ?? undefined,
-          ...fieldAnswers.payload,
-        },
-        headers,
-      })
+      const result = throwIfAttachmentRefusal(
+        await widgetCreatePublicPostFn({
+          data: {
+            boardId: selectedBoardId,
+            title: typedTitle.trim(),
+            content: (details?.html() ?? '').trim(),
+            contentJson: details?.json() as TiptapContent | undefined,
+            metadata: metadata ?? undefined,
+            ...fieldAnswers.payload,
+          },
+          headers,
+        })
+      )
 
       emitEvent('post:created', {
         id: result.id,
