@@ -322,6 +322,7 @@ const configSchema = z
     aiReasoningEffort: z.string().optional(),
     aiMaxTokensParam: z.string().optional(),
     aiCombinedToolsAndSchema: envBoolean,
+    aiStructuredOutputStream: envBoolean,
 
     // Feedback post translation
     /** New feedback post translations per workspace per day (UTC). Default 2,000. */
@@ -524,6 +525,7 @@ function buildConfigFromEnv(): unknown {
     aiReasoningEffort: env('AI_REASONING_EFFORT'),
     aiMaxTokensParam: env('AI_MAX_TOKENS_PARAM'),
     aiCombinedToolsAndSchema: env('AI_COMBINED_TOOLS_AND_SCHEMA'),
+    aiStructuredOutputStream: env('AI_STRUCTURED_OUTPUT_STREAM'),
 
     // Feedback post translation
     postTranslationDailyLimit: env('POST_TRANSLATION_DAILY_LIMIT'),
@@ -859,6 +861,9 @@ export const config = {
   },
   get aiCombinedToolsAndSchema() {
     return loadConfig().aiCombinedToolsAndSchema
+  },
+  get aiStructuredOutputStream() {
+    return loadConfig().aiStructuredOutputStream
   },
 
   // Telemetry
