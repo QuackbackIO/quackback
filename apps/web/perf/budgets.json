@@ -1056,8 +1056,8 @@
     "ui:admin-nav-inbox-to-roadmap": {
       "dbQueries": 26,
       "serverRequests": 3,
-      "requests": 45,
-      "jsRequests": 42,
+      "requests": 46,
+      "jsRequests": 43,
       "jsKB": 80.5,
       "htmlTransferKB": 0,
       "componentRenders": 448
