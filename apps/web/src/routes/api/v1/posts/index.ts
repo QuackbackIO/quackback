@@ -14,6 +14,7 @@ import {
   parseOptionalTypeId,
   parseTypeIdArray,
 } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import type { BoardId, PrincipalId, PostStatusId, PostTagId } from '@quackback/ids'
 import { segmentIdsForPrincipal } from '@/lib/server/domains/segments/segment-membership.service'
@@ -26,7 +27,7 @@ const createPostSchema = z.object({
   content: z.string().max(10000).optional().default(''),
   statusId: z.string().optional(),
   tagIds: z.array(z.string()).optional(),
-  createdAt: z.string().datetime().optional(),
+  createdAt: apiDateTime().optional(),
   authorPrincipalId: z.string().optional(),
 })
 

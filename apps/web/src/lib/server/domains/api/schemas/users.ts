@@ -80,12 +80,15 @@ const UpdateUserResponseSchema = IdentifyUserResponseSchema.omit({ created: true
 // Response schemas
 const PortalUsersListResponseSchema = z
   .object({
-    data: z.object({
-      items: z.array(PortalUserListItemSchema),
-      total: z.number(),
-      hasMore: z.boolean(),
-      page: z.number(),
-      limit: z.number(),
+    data: z.array(PortalUserListItemSchema),
+    meta: z.object({
+      pagination: z.object({
+        cursor: z.string().nullable().meta({
+          description: 'Cursor for fetching the next page (null if no more pages)',
+        }),
+        hasMore: z.boolean(),
+        total: z.number().meta({ description: 'Number of users matching the filters' }),
+      }),
     }),
   })
   .meta({ description: 'Paginated portal users response' })
@@ -145,10 +148,10 @@ registerPath('/users', {
         description: 'Sort order',
       },
       {
-        name: 'page',
+        name: 'cursor',
         in: 'query',
-        schema: { type: 'integer', default: 1 },
-        description: 'Page number',
+        schema: { type: 'string' },
+        description: 'Pagination cursor from the previous page',
       },
       {
         name: 'limit',

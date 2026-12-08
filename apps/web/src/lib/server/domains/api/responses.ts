@@ -208,6 +208,25 @@ function unmappedNotFoundMessage(message: string): string {
 }
 
 /**
+ * Whether the database refused a value as one it cannot hold: SQLSTATE class
+ * 22 (data exception), such as a null character in text, a number outside its
+ * column's range or a date out of range. The driver's error sits under the
+ * query builder's, and sometimes under a service's own wrapper, so the cause
+ * chain is searched a few levels deep.
+ */
+export function isUnstorableValueError(error: unknown): boolean {
+  let current = error
+  for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth++) {
+    const { code, severity } = current as { code?: unknown; severity?: unknown }
+    if (typeof code === 'string' && typeof severity === 'string' && /^22[0-9A-Z]{3}$/.test(code)) {
+      return true
+    }
+    current = (current as { cause?: unknown }).cause
+  }
+  return false
+}
+
+/**
  * Handle domain errors and convert to appropriate API responses
  */
 export function handleDomainError(error: unknown): Response {
@@ -219,6 +238,15 @@ export function handleDomainError(error: unknown): Response {
   // RateLimitError next — retryAfter isn't accessible through the generic code-string path
   if (error && typeof error === 'object' && 'retryAfter' in error) {
     return rateLimitedResponse((error as { retryAfter: number }).retryAfter)
+  }
+
+  // A value the database cannot hold is the caller's to correct. Logged, since
+  // a schema that let it through is worth tightening.
+  if (isUnstorableValueError(error)) {
+    log.warn({ err: error }, 'request value refused by the database')
+    return validationErrorResponse(
+      'The request contains a value that cannot be stored, such as a null character or a number out of range'
+    )
   }
 
   if (error && typeof error === 'object' && 'code' in error) {

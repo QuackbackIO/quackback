@@ -72,4 +72,12 @@ describe('parseCursor', () => {
   it.each(['garbage', 'not-an-id', 'post_123'])('refuses cursor=%s', (cursor) => {
     expect(() => parseCursor(url(`cursor=${cursor}`))).toThrow('Invalid cursor format')
   })
+
+  it('reads another id parameter by name and names it when refusing', () => {
+    const id = generateId('conversation_msg')
+    expect(parseCursor(url(`before=${id}`), 'before')).toBe(id)
+    expect(parseCursor(url(''), 'before')).toBeUndefined()
+    expect(() => parseCursor(url('before=abc'), 'before')).toThrow('Invalid before format')
+    expect(() => parseCursor(url('before=abc'), 'before')).toThrow(ValidationError)
+  })
 })

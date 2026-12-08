@@ -17,7 +17,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
-import { ForbiddenErrorSchema } from './errors'
+import { ForbiddenErrorSchema, errorResponses } from './errors'
 
 // PostTag schema
 const IsPublicSchema = z.boolean().meta({
@@ -30,6 +30,10 @@ const TagSchema = z.object({
   id: TypeIdSchema.meta({ example: 'post_tag_01h455vb4pex5vsknk084sn02q' }),
   name: z.string().meta({ example: 'Bug' }),
   color: HexColorSchema.meta({ example: '#ef4444' }),
+  description: z.string().nullable().meta({
+    description: 'What the tag is for, shown to your team. null when none is set.',
+    example: 'Something is broken',
+  }),
   isPublic: IsPublicSchema,
   createdAt: TimestampSchema,
 })
@@ -95,6 +99,7 @@ registerPath('/tags', {
       },
     },
     responses: {
+      ...errorResponses(409),
       201: {
         description: 'PostTag created',
         content: {
@@ -177,6 +182,7 @@ registerPath('/tags/{tagId}', {
       },
     },
     responses: {
+      ...errorResponses(409),
       200: {
         description: 'PostTag updated',
         content: {
