@@ -221,6 +221,12 @@ bun run dev
 
 ## Reverse Proxy
 
+`docker-compose.prod.yml` publishes the app's plain-http port on every host interface, and Docker publishes ports past host firewalls such as ufw. Close it to everything but your proxy:
+
+- **Proxy on the same host** (the Nginx and Caddy examples below): set `APP_BIND=127.0.0.1` in `.env` and restart. The app then answers only on `localhost:3000`.
+- **Proxy in another container**: `127.0.0.1` on the host is not reachable from a container, so do not rely on `APP_BIND`. Put the proxy on the app's Compose network, point it at `app:3000`, and remove the `ports:` entry from the `app` service so nothing is published.
+- **Proxy on another machine**: keep the default and restrict the port with your network's own firewall or security group.
+
 ### Nginx
 
 ```nginx
