@@ -212,7 +212,7 @@ export function RoadmapSidebar({
                         selectedRoadmapId === roadmap.id ? 'text-primary' : ''
                       )}
                     />
-                    <span className="flex-1">
+                    <span className="min-w-0 flex-1 truncate">
                       <OwnDirection>{roadmap.name}</OwnDirection>
                     </span>
                     {roadmap.visibility !== 'public' && (

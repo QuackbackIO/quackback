@@ -183,7 +183,7 @@ export const InboxFiltersPanel = memo(function InboxFiltersPanel({
                     className="h-2.5 w-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: segment.color }}
                   />
-                  <span className="min-w-0 flex-1 text-start">
+                  <span className="min-w-0 flex-1 truncate text-start">
                     <OwnDirection>{segment.name}</OwnDirection>
                   </span>
                   {count != null && (

@@ -335,7 +335,7 @@ function ScopeFilterSection({
                 className="h-2.5 w-2.5 shrink-0 rounded-full"
                 style={{ backgroundColor: r.color }}
               />
-              <span className="min-w-0 flex-1 text-start">
+              <span className="min-w-0 flex-1 truncate text-start">
                 <OwnDirection>{r.name}</OwnDirection>
               </span>
               {showCounts && (
@@ -385,7 +385,7 @@ function ScopeMenuSection({
               className="h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ backgroundColor: r.color }}
             />
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 flex-1 truncate">
               <OwnDirection>{r.name}</OwnDirection>
             </span>
             {showCounts && (
@@ -507,7 +507,7 @@ function ViewsFilterSection({
                   ) : (
                     <FunnelIcon className={cn('size-4 shrink-0', active && 'text-primary')} />
                   )}
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-0 flex-1 truncate">
                     <OwnDirection>{v.name}</OwnDirection>
                   </span>
                 </button>
@@ -944,7 +944,7 @@ export function InboxScopeMenu({
                   ) : (
                     <FunnelIcon className="h-4 w-4" />
                   )}
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-0 flex-1 truncate">
                     <OwnDirection>{v.name}</OwnDirection>
                   </span>
                 </DropdownMenuItem>

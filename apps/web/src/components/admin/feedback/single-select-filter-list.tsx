@@ -71,7 +71,7 @@ export function FilterList<T extends { id: string; name: string; icon?: RowIcon 
             ) : (
               <>
                 {item.icon && <item.icon className={MENU_ICON} aria-hidden="true" />}
-                <span className="min-w-0 flex-1 text-start">
+                <span className="min-w-0 flex-1 truncate text-start">
                   <OwnDirection>{item.name}</OwnDirection>
                 </span>
               </>
