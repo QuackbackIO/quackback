@@ -40,8 +40,8 @@ const LEDGER: Record<string, Entry> = {
   // attachPrincipal / detachPrincipal.
   'lib/server/domains/companies/company.service.ts': { writes: 2, reevaluates: true },
   'lib/server/domains/users/user.create.ts': { writes: 1, reevaluates: true },
-  // identify update, identify create, updatePortalUser.
-  'lib/server/domains/users/user.identify.ts': { writes: 3, reevaluates: true },
+  // The one update write identify and updatePortalUser share; identify create.
+  'lib/server/domains/users/user.identify.ts': { writes: 2, reevaluates: true },
   // Email cleared, email changed, name changed.
   'lib/server/domains/users/user.update.ts': { writes: 3, reevaluates: true },
   // The name write re-evaluates; the other two write only the avatar key.
