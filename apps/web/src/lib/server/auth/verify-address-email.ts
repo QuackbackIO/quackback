@@ -10,15 +10,11 @@ export async function sendVerifyAddressCode(email: string, code: string): Promis
   const settings = await db.query.settings.findFirst({
     columns: { name: true },
   })
-  // A request email: the asking person's own language, then the browser that asked.
-  const { recipientEmailLocale, requestAcceptLanguage } =
-    await import('@/lib/server/email/email-locale')
+  const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
   await sendVerifyAddressEmail({
     to: email,
     code,
-    i18n: await recipientEmailLocale(await addressCheckReader(email), {
-      acceptLanguage: await requestAcceptLanguage(),
-    }),
+    i18n: await recipientEmailLocale(await addressCheckReader(email)),
     workspaceName: settings?.name ?? undefined,
   })
 }

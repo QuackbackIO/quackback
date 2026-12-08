@@ -42,6 +42,10 @@ import type { PostId } from '@quackback/ids'
 import {
   LazyRichTextEditor,
   RichTextEditorPlaceholder,
+  AttachFilesButton,
+  AttachFilesField,
+  lazyTray,
+  useAttachFiles,
 } from '@/components/ui/lazy-rich-text-editor'
 import { useWidgetMediaUpload, WidgetSessionError } from './use-widget-image-upload'
 import { lazyWithPreload } from '@/lib/client/lazy-with-preload'
@@ -58,7 +62,11 @@ import {
 } from './widget-compose'
 import { shownName } from '@/lib/shared/greeting-name'
 import type { BoardCustomField } from '@/lib/shared/db-types'
+import { Written } from '@/components/shared/written'
 import { useBoardFieldAnswers, WidgetBoardFields } from './widget-board-fields'
+import { useListedPostTitle } from '@/lib/client/hooks/use-post-translations'
+import { usePostTranslationOn } from '@/lib/client/hooks/use-root-context'
+import { contentLangProps } from '@/lib/shared/i18n'
 
 interface WidgetPost {
   id: string
@@ -140,6 +148,12 @@ interface SearchResult {
   posts: WidgetPost[]
 }
 
+// The file tray loads once an identified visitor picks a file.
+const LazyWidgetOwnerAttachmentsField = lazyTray(
+  () => import('./widget-owner-attachments-field'),
+  'WidgetOwnerAttachmentsField'
+)
+
 // The server's refusal for a read-only board, matched by its message. Kept
 // local so this file shares no module with the lazy chunks.
 const isReadOnlyRefusal = (err: unknown): boolean =>
@@ -195,6 +209,7 @@ const WidgetPostRow = memo(
     ensureSessionThen,
     onAuthRequired,
     onSelect,
+    translate = false,
   }: {
     post: WidgetPost
     statusMap: Map<string, StatusInfo>
@@ -208,8 +223,20 @@ const WidgetPostRow = memo(
     ensureSessionThen: (callback: () => void | Promise<void>) => Promise<void>
     onAuthRequired?: () => void
     onSelect?: () => void
+    /**
+     * Show the title in the widget's language when the workspace translates
+     * feedback posts: the feedback lists, not the composer's similar ideas.
+     */
+    translate?: boolean
   }) {
+    const intl = useIntl()
     const status = post.statusId ? (statusMap.get(post.statusId) ?? null) : null
+    const listed = useListedPostTitle(
+      'widget',
+      post.id,
+      post.title,
+      usePostTranslationOn() && translate
+    )
     return (
       // Two sibling controls, never nested: a button-role ancestor would make
       // the vote button presentational to assistive tech. The open button's
@@ -258,13 +285,13 @@ const WidgetPostRow = memo(
                   className="size-1.5 rounded-full shrink-0"
                   style={{ backgroundColor: status.color }}
                 />
-                {status.name}
+                <span>{status.name}</span>
               </span>
             )}
             {showBoard && post.board && (
               <span className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground/60">
                 <Squares2X2Icon className="h-2.5 w-2.5 text-muted-foreground/40" />
-                {post.board.name}
+                <span>{post.board.name}</span>
               </span>
             )}
             {post.commentCount > 0 && (
@@ -283,8 +310,9 @@ const WidgetPostRow = memo(
           </div>
           <p
             className={`font-medium text-foreground line-clamp-1 ${compact ? 'text-xs' : 'text-sm'}`}
+            {...(listed.translated ? contentLangProps(intl.locale) : {})}
           >
-            {post.title}
+            {listed.title}
           </p>
         </button>
       </div>
@@ -295,6 +323,7 @@ const WidgetPostRow = memo(
     prev.statusMap === next.statusMap &&
     prev.showBoard === next.showBoard &&
     prev.compact === next.compact &&
+    prev.translate === next.translate &&
     prev.canVote === next.canVote &&
     prev.votingClosed === next.votingClosed &&
     prev.noAccessReason === next.noAccessReason
@@ -398,7 +427,8 @@ function TitleInput({
         onType(e.target.value)
       }}
       onFocus={onFocus}
-      className="flex-1 bg-transparent border-0 outline-none text-foreground placeholder:text-muted-foreground/50 placeholder:font-normal caret-primary-ink transition-[font-size,font-weight] duration-200 ease-[cubic-bezier(0.42,0,0.58,1)]"
+      dir="auto"
+      className="typed-field flex-1 bg-transparent border-0 outline-none text-foreground placeholder:text-muted-foreground/50 placeholder:font-normal caret-primary-ink transition-[font-size,font-weight] duration-200 ease-[cubic-bezier(0.42,0,0.58,1)]"
       style={{
         fontSize: expanded ? '1rem' : '0.875rem',
         fontWeight: expanded ? 600 : 400,
@@ -663,6 +693,9 @@ export function WidgetHomeAnimated({
   const signInRequired = !isIdentified && !!selectedBoardId && !canPost
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Only an identified visitor attaches files, never an anonymous one.
+  const attach = useAttachFiles()
+  const canAttach = isIdentified && canPost
 
   // The editor swallows onImageUpload rejections, so a failed session mint
   // would otherwise look like the attach did nothing (GH #464). Other upload
@@ -830,6 +863,7 @@ export function WidgetHomeAnimated({
     setEditorContent(null)
     setError(null)
     fieldAnswers.reset()
+    attach.reset()
   }
 
   // Host `open({ view: 'feedback' })` lands here: the list, not a composer
@@ -844,12 +878,13 @@ export function WidgetHomeAnimated({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     const typedTitle = title.get()
-    if (!typedTitle.trim() || !selectedBoardId || isSubmitting) return
+    if (!typedTitle.trim() || !selectedBoardId || isSubmitting || attach.holdSubmit) return
     // The server refuses a post without the board's required answers.
     if (canPost && !fieldAnswers.check()) return
 
     setIsSubmitting(true)
     setError(null)
+    attach.setRefusal(null)
 
     try {
       if (!canPost) {
@@ -888,27 +923,32 @@ export function WidgetHomeAnimated({
         }
       }
 
-      const [{ getWidgetAuthHeaders }, { widgetCreatePublicPostFn }] = await Promise.all([
-        import('@/lib/client/widget-auth'),
-        import('@/lib/server/functions/widget/posts'),
-      ])
+      const [{ getWidgetAuthHeaders }, { widgetCreatePublicPostFn }, { throwIfAttachmentRefusal }] =
+        await Promise.all([
+          import('@/lib/client/widget-auth'),
+          import('@/lib/server/functions/widget/posts'),
+          import('@/lib/shared/files/attachment-refusal'),
+        ])
       // Headers and session version are captured together: the vote the
       // server casts belongs to whichever principal made this request, even
       // if the host identifies or clears the visitor while it is in flight.
       const headers = getWidgetAuthHeaders()
       const votedPostsKey = widgetQueryKeys.votedPosts.bySession(getSessionVersion())
       const details = detailsRef.current
-      const result = await widgetCreatePublicPostFn({
-        data: {
-          boardId: selectedBoardId,
-          title: typedTitle.trim(),
-          content: (details?.html() ?? '').trim(),
-          contentJson: details?.json() as TiptapContent | undefined,
-          metadata: metadata ?? undefined,
-          ...fieldAnswers.payload,
-        },
-        headers,
-      })
+      const result = throwIfAttachmentRefusal(
+        await widgetCreatePublicPostFn({
+          data: {
+            boardId: selectedBoardId,
+            title: typedTitle.trim(),
+            content: (details?.html() ?? '').trim(),
+            contentJson: details?.json() as TiptapContent | undefined,
+            metadata: metadata ?? undefined,
+            ...fieldAnswers.payload,
+            ...(canAttach && attach.attachments?.length ? { attachments: attach.attachments } : {}),
+          },
+          headers,
+        })
+      )
 
       emitEvent('post:created', {
         id: result.id,
@@ -942,6 +982,16 @@ export function WidgetHomeAnimated({
 
       collapseForm()
     } catch (err) {
+      // A file the server would not take is worded under the files.
+      // The module is loaded by now (the submit above imported it); if even
+      // that failed, the error is not a refusal and gets the generic line.
+      const refusal = await import('@/lib/shared/files/attachment-refusal')
+        .then((m) => m.attachmentRefusalCodeOf(err))
+        .catch(() => null)
+      if (refusal) {
+        attach.setRefusal(refusal)
+        return
+      }
       // The board's fields changed since the widget loaded them: fetch them
       // again so the composer shows the questions the board asks now.
       if (isFieldsRefusal(err)) {
@@ -1069,9 +1119,13 @@ export function WidgetHomeAnimated({
                     }}
                     onImageUpload={uploadMedia}
                     onVideoUpload={uploadMedia}
-                    className="text-sm"
+                    // Each paragraph reads in its own direction, like the title.
+                    className="typed-field text-sm"
                   />
                 </Suspense>
+                {canAttach && (
+                  <AttachFilesField control={attach} Field={LazyWidgetOwnerAttachmentsField} />
+                )}
               </FadeInOnMount>
 
               <WidgetBoardFields answers={fieldAnswers} />
@@ -1126,9 +1180,9 @@ export function WidgetHomeAnimated({
                         defaultMessage="Posting as {name}"
                         values={{
                           name: (
-                            <span className="font-medium text-foreground">
+                            <Written className="font-medium text-foreground">
                               {shownName(user.name, user.email)}
-                            </span>
+                            </Written>
                           ),
                         }}
                       />
@@ -1145,6 +1199,13 @@ export function WidgetHomeAnimated({
                     )}
                   </p>
                   <div className="flex items-center gap-1.5">
+                    {canAttach && (
+                      <AttachFilesButton
+                        control={attach}
+                        disabled={isSubmitting}
+                        className="size-7"
+                      />
+                    )}
                     <button
                       type="button"
                       onClick={collapseForm}
@@ -1155,7 +1216,7 @@ export function WidgetHomeAnimated({
                     {!selectedReadOnly && (
                       <button
                         type="submit"
-                        disabled={!canSubmitForm || isSubmitting}
+                        disabled={!canSubmitForm || isSubmitting || attach.holdSubmit}
                         className="px-3 py-1 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                       >
                         {isSubmitting ? (
@@ -1203,7 +1264,8 @@ export function WidgetHomeAnimated({
                       id: 'widget.home.popular.search.label',
                       defaultMessage: 'Search popular posts',
                     })}
-                    className="flex-1 min-w-0 h-5 bg-transparent text-xs text-foreground placeholder:text-muted-foreground/50 outline-none"
+                    dir="auto"
+                    className="typed-field flex-1 min-w-0 h-5 bg-transparent text-xs text-foreground placeholder:text-muted-foreground/50 outline-none"
                   />
                   <button
                     type="button"
@@ -1274,7 +1336,7 @@ export function WidgetHomeAnimated({
                           : 'bg-muted/50 text-muted-foreground hover:bg-muted'
                       }`}
                     >
-                      {board.name}
+                      <span>{board.name}</span>
                     </button>
                   ))}
                 </div>
@@ -1288,7 +1350,7 @@ export function WidgetHomeAnimated({
                       defaultMessage: 'Scroll left',
                     })}
                   >
-                    <ChevronLeftIcon className="w-3 h-3 text-muted-foreground" />
+                    <ChevronLeftIcon className="rtl:-scale-x-100 w-3 h-3 text-muted-foreground" />
                   </button>
                 )}
                 {pills.canScrollRight && (
@@ -1301,7 +1363,7 @@ export function WidgetHomeAnimated({
                       defaultMessage: 'Scroll right',
                     })}
                   >
-                    <ChevronRightIcon className="w-3 h-3 text-muted-foreground" />
+                    <ChevronRightIcon className="rtl:-scale-x-100 w-3 h-3 text-muted-foreground" />
                   </button>
                 )}
               </div>
@@ -1342,6 +1404,7 @@ export function WidgetHomeAnimated({
                         key={post.id}
                         post={post}
                         statusMap={statusMap}
+                        translate
                         showBoard
                         canVote={rowCanVote(post.board?.id)}
                         votingClosed={rowClosed(post.board?.id)}
@@ -1396,6 +1459,7 @@ export function WidgetHomeAnimated({
                         key={post.id}
                         post={post}
                         statusMap={statusMap}
+                        translate
                         showBoard
                         canVote={rowCanVote(post.board?.id)}
                         votingClosed={rowClosed(post.board?.id)}

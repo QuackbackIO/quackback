@@ -1,11 +1,21 @@
+import { useIntl, type MessageDescriptor } from 'react-intl'
 import { RADIO_TILE_DOT, RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { cn } from '@/lib/shared/utils'
 import type { ThemeMode } from '@/lib/shared/theme'
 
-const OPTIONS: Array<{ value: ThemeMode; label: string }> = [
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-  { value: 'user', label: 'Visitor chooses' },
+const OPTIONS: Array<{ value: ThemeMode; label: MessageDescriptor }> = [
+  {
+    value: 'light',
+    label: { id: 'admin.settings.portal.themeModeTiles.light', defaultMessage: 'Light' },
+  },
+  {
+    value: 'dark',
+    label: { id: 'admin.settings.portal.themeModeTiles.dark', defaultMessage: 'Dark' },
+  },
+  {
+    value: 'user',
+    label: { id: 'admin.settings.portal.themeModeTiles.user', defaultMessage: 'Visitor chooses' },
+  },
 ]
 
 function Swatch({ mode }: { mode: ThemeMode }) {
@@ -29,6 +39,7 @@ export function ThemeModeTiles({
   value: ThemeMode
   onChange: (mode: ThemeMode) => void
 }) {
+  const intl = useIntl()
   return (
     <RadioGroup
       name="theme-mode"
@@ -53,7 +64,7 @@ export function ThemeModeTiles({
             <Swatch mode={option.value} />
             <span className="flex items-center gap-2 text-[13px] font-medium">
               <RadioGroupItem value={option.value} className={RADIO_TILE_DOT} />
-              {option.label}
+              {intl.formatMessage(option.label)}
             </span>
           </label>
         )

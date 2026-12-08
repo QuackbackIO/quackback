@@ -87,6 +87,11 @@ vi.mock('@/lib/server/domains/principals/principal.factory', async (orig) => ({
   syncPrincipalProfile: (...args: unknown[]) => mockSyncPrincipalProfile(...args),
 }))
 
+const mockReevaluate = vi.fn(async (..._args: unknown[]) => undefined)
+vi.mock('@/lib/server/domains/segments/segment-person-change', () => ({
+  reevaluateSegmentsForPerson: (...args: unknown[]) => mockReevaluate(...args),
+}))
+
 vi.mock('@/lib/server/logger', () => ({
   logger: {
     child: () => ({ info: mockLogInfo, warn: mockLogWarn, error: mockLogError, debug: vi.fn() }),
@@ -339,6 +344,23 @@ describe('name sync', () => {
     expect(userWrites()).toEqual([{ name: 'Ada New' }])
     expect(mockSyncPrincipalProfile).toHaveBeenCalledWith(USER_ID, { displayName: 'Ada New' }, tx)
     expect(recordWrites()).toEqual([{ record: { name: 'Ada New' } }])
+  })
+
+  it('re-evaluates dynamic segments for a refreshed name, and only then', async () => {
+    givenUser({ name: 'Ada Old' })
+    givenAccount({ name: 'Ada Old' })
+    givenSignIn({ name: 'Ada New' })
+    await handleProfileRefreshAfter(ctx(), REGISTERED, syncing())
+    expect(mockReevaluate).toHaveBeenCalledWith({ userId: USER_ID }, ['name'], 'sso_profile')
+
+    // An avatar fill alone changes nothing a segment reads.
+    mockReevaluate.mockClear()
+    givenUser({ name: 'Ada New', image: null })
+    givenAccount({ name: 'Ada New' })
+    givenSignIn({ name: 'Ada New', image: NEW_AVATAR })
+    await handleProfileRefreshAfter(ctx(), REGISTERED, syncing())
+    expect(userWrites().at(-1)).toEqual({ image: NEW_AVATAR })
+    expect(mockReevaluate).not.toHaveBeenCalled()
   })
 
   it('refreshes a name sign-up generated', async () => {

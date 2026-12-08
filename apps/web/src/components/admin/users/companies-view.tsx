@@ -1,3 +1,4 @@
+import { useIntl, FormattedMessage, type MessageDescriptor } from 'react-intl'
 import { useState } from 'react'
 import {
   BuildingOffice2Icon,
@@ -33,18 +34,23 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
+import { useDebouncedSearch } from '@/components/shared/search-input'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
 import { Spinner } from '@/components/shared/spinner'
 import { useCompanyAttributes } from '@/lib/client/hooks/use-company-attributes-queries'
 import { buildCompaniesExportUrl } from '@/lib/shared/company-filters'
 import { createCompanyFn, type CompanyWithMemberCountDTO } from '@/lib/server/functions/companies'
 import { toastError } from '@/lib/client/error-notice'
+import { filterOperatorLabel } from './people-filter-words'
+import { useFormatNumber, type NumberFormatter } from '@/components/ui/format-number'
 
-/** Render mrrCents as a whole-dollar currency amount, or a dash when unset. */
-export function formatMonthlySpend(mrrCents: number | null): string {
+/**
+ * Render mrrCents as a whole-dollar currency amount in the page's language
+ * (`useFormatNumber`), or a dash when unset.
+ */
+export function formatMonthlySpend(mrrCents: number | null, formatNumber: NumberFormatter): string {
   if (mrrCents == null) return '-'
-  return (mrrCents / 100).toLocaleString('en-US', {
+  return formatNumber(mrrCents / 100, {
     style: 'currency',
     currency: 'USD',
     maximumFractionDigits: 0,
@@ -56,7 +62,7 @@ export function SourceBadge({ source }: { source: 'api' | 'manual' }) {
   if (source === 'manual') return null
   return (
     <Badge variant="secondary" size="sm">
-      API
+      <FormattedMessage id="admin.people.companies.sourceApi" defaultMessage="API" />
     </Badge>
   )
 }
@@ -104,6 +110,7 @@ function FilterPredicateInput({
   kind: 'string' | 'number' | 'boolean'
   onApply: (encoded: string) => void
 }) {
+  const intl = useIntl()
   const isNumeric = kind === 'number'
   const isBool = kind === 'boolean'
   const operators = isNumeric
@@ -130,7 +137,7 @@ function FilterPredicateInput({
         <SelectContent>
           {operators.map((o) => (
             <SelectItem key={o.value} value={o.value}>
-              {o.label}
+              {filterOperatorLabel(intl, o.label)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -142,15 +149,26 @@ function FilterPredicateInput({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="true">True</SelectItem>
-              <SelectItem value="false">False</SelectItem>
+              <SelectItem value="true">
+                <FormattedMessage id="admin.people.companies.true" defaultMessage="True" />
+              </SelectItem>
+              <SelectItem value="false">
+                <FormattedMessage id="admin.people.companies.false" defaultMessage="False" />
+              </SelectItem>
             </SelectContent>
           </Select>
         ) : (
           <Input
             type={isNumeric ? 'number' : 'text'}
             className="h-7 text-xs"
-            placeholder={isNumeric ? '0' : 'value'}
+            placeholder={
+              isNumeric
+                ? '0'
+                : intl.formatMessage({
+                    id: 'admin.people.companies.valuePlaceholder',
+                    defaultMessage: 'value',
+                  })
+            }
             value={value}
             autoFocus={!isNumeric}
             onChange={(e) => setValue(e.target.value)}
@@ -160,18 +178,38 @@ function FilterPredicateInput({
           />
         ))}
       <Button size="sm" className="w-full h-7 text-xs" disabled={!canApply} onClick={apply}>
-        Apply
+        <FormattedMessage id="admin.people.companies.apply" defaultMessage="Apply" />
       </Button>
     </div>
   )
 }
 
 /** The standard-column filter categories (plan/mrr handled specially by kind). */
-const STANDARD_FILTER_CATEGORIES: { key: string; label: string; kind: 'string' | 'number' }[] = [
-  { key: 'plan', label: 'Plan', kind: 'string' },
-  { key: 'mrr', label: 'Monthly spend', kind: 'number' },
-  { key: 'size', label: 'Size', kind: 'string' },
-  { key: 'industry', label: 'Industry', kind: 'string' },
+const STANDARD_FILTER_CATEGORIES: {
+  key: string
+  label: MessageDescriptor
+  kind: 'string' | 'number'
+}[] = [
+  {
+    key: 'plan',
+    label: { id: 'admin.people.companies.plan', defaultMessage: 'Plan' },
+    kind: 'string',
+  },
+  {
+    key: 'mrr',
+    label: { id: 'admin.people.companies.monthlySpend', defaultMessage: 'Monthly spend' },
+    kind: 'number',
+  },
+  {
+    key: 'size',
+    label: { id: 'admin.people.companies.size', defaultMessage: 'Size' },
+    kind: 'string',
+  },
+  {
+    key: 'industry',
+    label: { id: 'admin.people.companies.industry', defaultMessage: 'Industry' },
+    kind: 'string',
+  },
 ]
 
 /** The Filter control that opens the category menu; lives in the list toolbar. */
@@ -182,6 +220,7 @@ function AddCompanyFilterButton({
   companyAttrs?: string
   onChange: (encoded: string | undefined) => void
 }) {
+  const intl = useIntl()
   const [open, setOpen] = useState(false)
   const [category, setCategory] = useState<{
     key: string
@@ -236,8 +275,14 @@ function AddCompanyFilterButton({
               <button
                 key={cat.key}
                 type="button"
-                onClick={() => setCategory(cat)}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-[13px] text-left hover:bg-muted/50 transition-colors"
+                onClick={() =>
+                  setCategory({
+                    key: cat.key,
+                    label: intl.formatMessage(cat.label),
+                    kind: cat.kind,
+                  })
+                }
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-[13px] text-start hover:bg-muted/50 transition-colors"
               >
                 <span className="flex items-center gap-2">
                   {cat.key === 'mrr' ? (
@@ -245,29 +290,41 @@ function AddCompanyFilterButton({
                   ) : (
                     <TagIcon className="size-4 text-muted-foreground" />
                   )}
-                  {cat.label}
+                  {intl.formatMessage(cat.label)}
                 </span>
-                <ChevronRightIcon className="size-3.5 text-muted-foreground" />
+                <ChevronRightIcon className="rtl:-scale-x-100 size-3.5 text-muted-foreground" />
               </button>
             ))}
             {sourceAvailable && (
               <button
                 type="button"
-                onClick={() => setCategory({ key: 'source', label: 'Source', kind: 'source' })}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-[13px] text-left hover:bg-muted/50 transition-colors"
+                onClick={() =>
+                  setCategory({
+                    key: 'source',
+                    label: intl.formatMessage({
+                      id: 'admin.people.companies.source',
+                      defaultMessage: 'Source',
+                    }),
+                    kind: 'source',
+                  })
+                }
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-[13px] text-start hover:bg-muted/50 transition-colors"
               >
                 <span className="flex items-center gap-2">
                   <TagIcon className="size-4 text-muted-foreground" />
-                  Source
+                  <FormattedMessage id="admin.people.companies.source" defaultMessage="Source" />
                 </span>
-                <ChevronRightIcon className="size-3.5 text-muted-foreground" />
+                <ChevronRightIcon className="rtl:-scale-x-100 size-3.5 text-muted-foreground" />
               </button>
             )}
             {availableCustom.length > 0 && (
               <>
                 <div className="border-b border-border/30 my-1" />
                 <div className="px-2.5 py-1 text-xs font-semibold text-muted-foreground">
-                  Custom attributes
+                  <FormattedMessage
+                    id="admin.people.companies.customAttributes"
+                    defaultMessage="Custom attributes"
+                  />
                 </div>
                 {availableCustom.map((attr) => (
                   <button
@@ -276,13 +333,13 @@ function AddCompanyFilterButton({
                     onClick={() =>
                       setCategory({ key: attr.key, label: attr.label, kind: attrKind(attr.type) })
                     }
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-[13px] text-left hover:bg-muted/50 transition-colors"
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-[13px] text-start hover:bg-muted/50 transition-colors"
                   >
                     <span className="flex items-center gap-2">
                       <TagIcon className="size-4 text-muted-foreground" />
                       {attr.label}
                     </span>
-                    <ChevronRightIcon className="size-3.5 text-muted-foreground" />
+                    <ChevronRightIcon className="rtl:-scale-x-100 size-3.5 text-muted-foreground" />
                   </button>
                 ))}
               </>
@@ -295,7 +352,7 @@ function AddCompanyFilterButton({
               onClick={() => setCategory(null)}
               className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground border-b border-border/50"
             >
-              <ChevronRightIcon className="h-2.5 w-2.5 rotate-180" />
+              <ChevronRightIcon className="rtl:-scale-x-100 h-2.5 w-2.5 rotate-180" />
               {category.label}
             </button>
             {category.kind === 'source' ? (
@@ -305,9 +362,17 @@ function AddCompanyFilterButton({
                     key={source}
                     type="button"
                     onClick={() => apply(`source:eq:${source}`)}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[13px] capitalize hover:bg-muted/50 transition-colors"
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[13px] hover:bg-muted/50 transition-colors"
                   >
-                    {source}
+                    {source === 'api'
+                      ? intl.formatMessage({
+                          id: 'admin.people.companies.sourceApi',
+                          defaultMessage: 'API',
+                        })
+                      : intl.formatMessage({
+                          id: 'admin.people.companies.sourceManual',
+                          defaultMessage: 'Manual',
+                        })}
                   </button>
                 ))}
               </div>
@@ -328,6 +393,7 @@ function CompanyFiltersBar({
   companyAttrs?: string
   onChange: (encoded: string | undefined) => void
 }) {
+  const intl = useIntl()
   const parts = splitParts(companyAttrs)
   if (parts.length === 0) return null
 
@@ -342,8 +408,19 @@ function CompanyFiltersBar({
         const [key, op, ...rest] = part.split(':')
         if (!key || !op) return null
         const value = rest.join(':')
-        const opLabel = OP_LABELS[op] ?? op
-        const label = key === 'mrr' ? 'Spend:' : key === 'plan' ? 'Plan:' : `${key}:`
+        const opLabel = filterOperatorLabel(intl, OP_LABELS[op] ?? op)
+        const label =
+          key === 'mrr'
+            ? intl.formatMessage({
+                id: 'admin.people.companies.chipSpend',
+                defaultMessage: 'Spend:',
+              })
+            : key === 'plan'
+              ? intl.formatMessage({
+                  id: 'admin.people.companies.chipPlan',
+                  defaultMessage: 'Plan:',
+                })
+              : `${key}:`
         const display =
           op === 'is_set' || op === 'is_not_set'
             ? opLabel
@@ -367,7 +444,7 @@ function CompanyFiltersBar({
           onClick={() => onChange(undefined)}
           className="text-xs text-muted-foreground hover:text-foreground px-2 py-1 rounded hover:bg-muted/50 transition-colors"
         >
-          Clear all
+          <FormattedMessage id="admin.people.companies.clearAll" defaultMessage="Clear all" />
         </button>
       )}
     </div>
@@ -383,6 +460,7 @@ function NewCompanyDialog({
   onOpenChange: (open: boolean) => void
   onCreated: (id: string) => void
 }) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
   const [domain, setDomain] = useState('')
@@ -398,7 +476,13 @@ function NewCompanyDialog({
       onCreated(company.id)
     },
     onError: (error) => {
-      toastError(error, 'Failed to create company')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.people.companies.createFailed',
+          defaultMessage: 'Failed to create company',
+        })
+      )
     },
   })
 
@@ -406,7 +490,9 @@ function NewCompanyDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>New company</DialogTitle>
+          <DialogTitle>
+            <FormattedMessage id="admin.people.companies.newCompany" defaultMessage="New company" />
+          </DialogTitle>
         </DialogHeader>
         <form
           className="space-y-4"
@@ -416,18 +502,31 @@ function NewCompanyDialog({
           }}
         >
           <div className="space-y-1.5">
-            <Label htmlFor="company-name">Name</Label>
+            <Label htmlFor="company-name">
+              <FormattedMessage id="admin.people.companies.name" defaultMessage="Name" />
+            </Label>
             <Input
               id="company-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Acme Inc"
+              placeholder={intl.formatMessage({
+                id: 'admin.people.companies.namePlaceholder',
+                defaultMessage: 'Acme Inc',
+              })}
               required
             />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="company-domain">
-              Email domain <span className="text-muted-foreground font-normal">(optional)</span>
+              <FormattedMessage
+                id="admin.people.companies.domain"
+                defaultMessage="Email domain <muted>(optional)</muted>"
+                values={{
+                  muted: (chunks) => (
+                    <span className="text-muted-foreground font-normal">{chunks}</span>
+                  ),
+                }}
+              />
             </Label>
             <Input
               id="company-domain"
@@ -443,10 +542,18 @@ function NewCompanyDialog({
               onClick={() => onOpenChange(false)}
               disabled={create.isPending}
             >
-              Cancel
+              <FormattedMessage id="admin.people.companies.cancel" defaultMessage="Cancel" />
             </Button>
             <Button type="submit" disabled={!name.trim() || create.isPending}>
-              {create.isPending ? 'Creating…' : 'Create company'}
+              {create.isPending
+                ? intl.formatMessage({
+                    id: 'admin.people.companies.creating',
+                    defaultMessage: 'Creating…',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.people.companies.create',
+                    defaultMessage: 'Create company',
+                  })}
             </Button>
           </DialogFooter>
         </form>
@@ -489,6 +596,8 @@ export function CompaniesView({
   onSelectCompany,
   canManage,
 }: CompaniesViewProps) {
+  const formatNumber = useFormatNumber()
+  const intl = useIntl()
   const [createOpen, setCreateOpen] = useState(false)
   const { value: searchValue, setValue: setSearchValue } = useDebouncedSearch({
     externalValue: search,
@@ -511,7 +620,10 @@ export function CompaniesView({
       <AdminListHeader
         searchValue={searchValue}
         onSearchChange={setSearchValue}
-        searchPlaceholder="Search companies…"
+        searchPlaceholder={intl.formatMessage({
+          id: 'admin.people.companies.search',
+          defaultMessage: 'Search companies…',
+        })}
         filters={
           <AddCompanyFilterButton companyAttrs={companyAttrs} onChange={onCompanyAttrsChange} />
         }
@@ -520,10 +632,17 @@ export function CompaniesView({
             <Button variant="outline" size="sm" asChild>
               <a href={buildCompaniesExportUrl(search, companyAttrs)} download>
                 <ArrowDownTrayIcon className="h-3.5 w-3.5" />
-                Export CSV
+                <FormattedMessage id="admin.people.companies.export" defaultMessage="Export CSV" />
               </a>
             </Button>
-            {canManage && <NewButton noun="company" onClick={() => setCreateOpen(true)} />}
+            {canManage && (
+              <NewButton noun="company" onClick={() => setCreateOpen(true)}>
+                <FormattedMessage
+                  id="admin.people.companies.newCompany"
+                  defaultMessage="New company"
+                />
+              </NewButton>
+            )}
           </>
         }
       >
@@ -532,7 +651,11 @@ export function CompaniesView({
         </div>
 
         <div className="mt-2 text-xs text-muted-foreground">
-          {total} {total === 1 ? 'company' : 'companies'}
+          <FormattedMessage
+            id="admin.people.companies.total"
+            defaultMessage={'{count, plural, one {# company} other {# companies}}'}
+            values={{ count: total }}
+          />
         </div>
       </AdminListHeader>
 
@@ -554,11 +677,28 @@ export function CompaniesView({
           <div className="rounded-xl overflow-hidden shadow-sm bg-card border border-border/50">
             <EmptyState
               icon={BuildingOffice2Icon}
-              title={hasActiveFilters ? 'No companies match your filters' : 'No companies yet'}
+              title={
+                hasActiveFilters
+                  ? intl.formatMessage({
+                      id: 'admin.people.companies.emptyFilteredTitle',
+                      defaultMessage: 'No companies match your filters',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.people.companies.emptyTitle',
+                      defaultMessage: 'No companies yet',
+                    })
+              }
               description={
                 hasActiveFilters
-                  ? "Try adjusting your filters to find what you're looking for."
-                  : 'Companies appear here when users are linked to one, via the API or an agent.'
+                  ? intl.formatMessage({
+                      id: 'admin.people.companies.emptyFiltered',
+                      defaultMessage: "Try adjusting your filters to find what you're looking for.",
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.people.companies.empty',
+                      defaultMessage:
+                        'Companies appear here when users are linked to one, via the API or an agent.',
+                    })
               }
               action={
                 hasActiveFilters ? (
@@ -570,7 +710,10 @@ export function CompaniesView({
                     }}
                     className="text-sm text-primary hover:underline"
                   >
-                    Clear filters
+                    <FormattedMessage
+                      id="admin.people.companies.clearFilters"
+                      defaultMessage="Clear filters"
+                    />
                   </button>
                 ) : undefined
               }
@@ -582,33 +725,53 @@ export function CompaniesView({
             {/* Column header */}
             <div className="hidden sm:flex items-center gap-3 px-3 py-2">
               <div className="h-9 w-9 shrink-0" aria-hidden="true" />
-              <span className={cn('min-w-0 flex-1', MENU_LABEL)}>Company</span>
-              <span className={cn('w-24 text-left', MENU_LABEL)}>Plan</span>
-              <span className={cn('w-28 whitespace-nowrap text-right', MENU_LABEL)}>
-                Monthly spend
+              <span className={cn('min-w-0 flex-1', MENU_LABEL)}>
+                <FormattedMessage id="admin.people.companies.company" defaultMessage="Company" />
               </span>
-              <span className={cn('w-16 text-right', MENU_LABEL)}>Users</span>
-              <span className={cn('w-16 text-right', MENU_LABEL)}>Source</span>
+              <span className={cn('w-24 text-start', MENU_LABEL)}>
+                <FormattedMessage id="admin.people.companies.plan" defaultMessage="Plan" />
+              </span>
+              <span className={cn('w-28 whitespace-nowrap text-end', MENU_LABEL)}>
+                <FormattedMessage
+                  id="admin.people.companies.monthlySpend"
+                  defaultMessage="Monthly spend"
+                />
+              </span>
+              <span className={cn('w-16 text-end', MENU_LABEL)}>
+                <FormattedMessage id="admin.people.companies.users" defaultMessage="Users" />
+              </span>
+              <span className={cn('w-16 text-end', MENU_LABEL)}>
+                <FormattedMessage id="admin.people.companies.source" defaultMessage="Source" />
+              </span>
             </div>
             {companies.map((company) => (
               <button
                 key={company.id}
                 type="button"
                 onClick={() => onSelectCompany(company.id)}
-                className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-muted/40 transition-colors"
+                className="w-full flex items-center gap-3 px-3 py-2.5 text-start hover:bg-muted/40 transition-colors"
               >
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
                   <BuildingOffice2Icon className="h-4.5 w-4.5 text-muted-foreground" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="truncate text-sm font-medium text-foreground">{company.name}</div>
-                  <div className="truncate text-xs text-muted-foreground">
-                    {company.domain ?? 'No domain'}
+                  <div className="truncate text-sm font-medium text-foreground" dir="auto">
+                    {company.name}
+                  </div>
+                  <div className="truncate text-xs text-muted-foreground" dir="auto">
+                    {company.domain ??
+                      intl.formatMessage({
+                        id: 'admin.people.companies.noDomain',
+                        defaultMessage: 'No domain',
+                      })}
                   </div>
                 </div>
                 <span className="w-24 shrink-0 hidden sm:block">
                   {company.plan ? (
-                    <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                    <span
+                      className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
+                      dir="auto"
+                    >
                       {company.plan}
                     </span>
                   ) : (
@@ -617,16 +780,16 @@ export function CompaniesView({
                 </span>
                 <span
                   className={cn(
-                    'w-28 shrink-0 text-right text-xs tabular-nums hidden sm:block',
+                    'w-28 shrink-0 text-end text-xs tabular-nums hidden sm:block',
                     company.mrrCents == null ? 'text-muted-foreground/60' : 'text-foreground'
                   )}
                 >
-                  {formatMonthlySpend(company.mrrCents)}
+                  {formatMonthlySpend(company.mrrCents, formatNumber)}
                 </span>
-                <span className="w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+                <span className="w-16 shrink-0 text-end text-xs tabular-nums text-muted-foreground">
                   {company.memberCount}
                 </span>
-                <span className="w-16 shrink-0 text-right hidden sm:block">
+                <span className="w-16 shrink-0 text-end hidden sm:block">
                   <SourceBadge source={company.source} />
                 </span>
               </button>
@@ -645,7 +808,7 @@ export function CompaniesView({
                 onClick={() => onLoadMore?.()}
                 className="text-muted-foreground"
               >
-                Load more
+                <FormattedMessage id="admin.people.companies.loadMore" defaultMessage="Load more" />
               </Button>
             )}
           </div>

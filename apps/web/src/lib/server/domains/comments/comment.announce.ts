@@ -10,7 +10,16 @@
  * moderator. Mirrors announcePublishedPost.
  */
 
-import { db, boards, postComments, posts, principal as principalTable, eq } from '@/lib/server/db'
+import {
+  db,
+  boards,
+  postComments,
+  posts,
+  principal as principalTable,
+  eq,
+  type ConversationAttachment,
+} from '@/lib/server/db'
+import { ownerAttachmentsForApi } from '@/lib/server/domains/files/files.links'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import {
   type PostCommentId,
@@ -58,7 +67,14 @@ export interface PublishedPostRef {
  */
 export async function dispatchCommentCreatedEvent(
   author: PublishedCommentAuthor,
-  comment: { id: PostCommentId; content: string; isPrivate: boolean; contentJson?: unknown },
+  comment: {
+    id: PostCommentId
+    content: string
+    isPrivate: boolean
+    contentJson?: unknown
+    /** As stored; the event names each file by its stable link. */
+    attachments?: ConversationAttachment[] | null
+  },
   post: PublishedPostRef,
   /**
    * Who sent the comment's text, when that is not its author: a teammate or
@@ -82,6 +98,7 @@ export async function dispatchCommentCreatedEvent(
       authorName: author.displayName ?? author.name,
       authorEmail: realEmail(author.email) ?? undefined,
       isPrivate: comment.isPrivate,
+      attachments: ownerAttachmentsForApi({ commentId: comment.id }, comment.attachments),
     },
     {
       id: post.id,
@@ -138,6 +155,7 @@ export async function announcePublishedComment(commentId: PostCommentId): Promis
       content: commentRow.content,
       isPrivate: commentRow.isPrivate ?? false,
       contentJson: commentRow.contentJson,
+      attachments: commentRow.attachments,
     },
     {
       id: postRow.id,

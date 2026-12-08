@@ -39,6 +39,14 @@ vi.mock('@/lib/server/domains/ai/models', async (original) => ({
   getEmbeddingModel: embedding.model,
 }))
 
+// The help center's main language, read from config instead of the settings
+// row, so this suite never waits on another suite's settings write.
+const helpCenter = vi.hoisted(() => ({ main: 'de' }))
+vi.mock('@/lib/server/domains/settings/settings.service', async (original) => ({
+  ...(await original<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getHelpCenterMainLanguage: async () => helpCenter.main,
+}))
+
 import { searchWorkspace } from '../ask-search'
 import { clearSemanticSearchCache, searchWorkspaceSemantically } from '../workspace-semantic-search'
 
@@ -369,10 +377,10 @@ describe.skipIf(!fixture.available)('workspace search (real DB)', () => {
     )
   })
 
-  it('articles: a non-manager finds published public articles, linked to the help center', async () => {
+  it('articles: a non-manager finds published public articles, linked to the help center in its main language', async () => {
     const { results } = await search(member(), { kind: 'article' })
     expect(results.map((result) => result.id)).toEqual([seeded['article.published']])
-    expect(results[0].href).toMatch(/^\/hc\/en\/articles\/\d+-guide-/)
+    expect(results[0].href).toMatch(/^\/hc\/de\/articles\/\d+-guide-/)
     const managed = await search(member(PERMISSIONS.HELP_CENTER_MANAGE), { kind: 'article' })
     expect(managed.results.map((result) => result.id).sort()).toEqual(
       [
@@ -609,6 +617,20 @@ describe.skipIf(!fixture.available)('workspace search (real DB)', () => {
       const rows = await searchWorkspaceSemantically(inner, admin, ['post'], 1)
       expect(rows.map((row) => row.id)).toEqual([titled])
       expect(rows[0].score).toBeCloseTo(1.6, 5)
+    })
+
+    it('links an article found by meaning to the help center in its main language', async () => {
+      await testDb
+        .update(helpCenterArticles)
+        .set({ embedding: vectorSql(1) as never, embeddingModel: 'test-search-model' })
+        .where(inArray(helpCenterArticles.id, [seeded['article.published'] as never]))
+      const { results } = await searchWorkspace('how do I start', member(), flags, {
+        semantic: true,
+        kind: 'article',
+        limit: 50,
+      })
+      const article = results.find((result) => result.id === seeded['article.published'])
+      expect(article?.href).toMatch(/^\/hc\/de\/articles\/\d+-guide-/)
     })
 
     it('never asks for an embedding unless the results page wants meaning', async () => {

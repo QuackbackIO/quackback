@@ -23,4 +23,4 @@ Quackback is designed so product and support teams can run customer feedback and
 
 ## Reporting
 
-For vulnerability reports, email security@quackback.io or open a private security advisory on GitHub. Do not file public issues for sensitive disclosures.
+For vulnerability reports, email security@quackback.io or open a private security advisory on GitHub. Do not file public issues for sensitive disclosures. The full policy, including supported versions and what to expect after a report, is in [SECURITY.md](../SECURITY.md).

@@ -203,6 +203,36 @@ describe('getWidgetSession', () => {
     })
   })
 
+  it('creates an anonymous visitor its anonymous principal, not a signed-in one', async () => {
+    mockGet.mockReturnValue('Bearer valid-token-123')
+    mockSessionFindFirst.mockResolvedValue(
+      widgetSession({
+        user: { id: 'user_1', email: 'temp@anon', name: 'Visitor', image: null, isAnonymous: true },
+      })
+    )
+    mockPrincipalFindFirst.mockResolvedValue(null)
+    mockReturning.mockResolvedValue([{ id: 'principal_mock123', role: 'user', type: 'anonymous' }])
+
+    const result = await getWidgetSession()
+
+    expect(mockValues).toHaveBeenCalledWith(expect.objectContaining({ type: 'anonymous' }))
+    expect(result?.principal.type).toBe('anonymous')
+  })
+
+  it('presents an anonymous visitor with no stored type as anonymous', async () => {
+    mockGet.mockReturnValue('Bearer valid-token-123')
+    mockSessionFindFirst.mockResolvedValue(
+      widgetSession({
+        user: { id: 'user_1', email: 'temp@anon', name: 'Visitor', image: null, isAnonymous: true },
+      })
+    )
+    mockPrincipalFindFirst.mockResolvedValue({ id: 'principal_1', role: 'user', type: null })
+
+    const result = await getWidgetSession()
+
+    expect(result?.principal.type).toBe('anonymous')
+  })
+
   it('should handle null image gracefully', async () => {
     mockGet.mockReturnValue('Bearer valid-token-123')
     mockSessionFindFirst.mockResolvedValue(

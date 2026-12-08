@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import {
   useEffect,
   useId,
@@ -11,7 +12,7 @@ import {
 } from 'react'
 import { Link } from '@tanstack/react-router'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { formatDistanceToNow } from 'date-fns'
+import { getTimeAgo } from '@/components/ui/time-ago'
 import { toast } from 'sonner'
 import { CheckIcon, EnvelopeIcon, XMarkIcon } from '@heroicons/react/24/solid'
 import {
@@ -58,6 +59,7 @@ import {
 } from '@/components/admin/settings/team/add-people'
 import { RoleNotes, RoleSelect, useRoleChoice } from '@/components/admin/settings/team/role-select'
 import { toastError } from '@/lib/client/error-notice'
+import { addRefusalText, type AddRefusalShown } from './add-refusal-words'
 
 const SEARCH_DEBOUNCE_MS = 250
 
@@ -73,6 +75,16 @@ interface PendingInvite {
   invitationId: string
   invitedAt?: string | Date
   roleName: string | null
+}
+
+/**
+ * The chip key of the invitation an unverified person gets, or null for
+ * anyone added directly and for a person with no address to invite.
+ */
+function inviteKeyOf(person: FoundPerson): string | null {
+  return person.status === 'unverified' && person.inviteAddress
+    ? `e:${person.inviteAddress.toLowerCase()}`
+    : null
 }
 
 /** One row of the results list. */
@@ -102,6 +114,7 @@ export interface AddPeopleDialogProps {
  * a person's detail page.
  */
 export function AddPeopleDialog({ open, onOpenChange, ...rest }: AddPeopleDialogProps) {
+  const intl = useIntl()
   // A fresh form each time the dialog opens, so nothing from the last use lingers.
   const [session, setSession] = useState(0)
   const [wasOpen, setWasOpen] = useState(open)
@@ -112,10 +125,25 @@ export function AddPeopleDialog({ open, onOpenChange, ...rest }: AddPeopleDialog
 
   const { workspaceName, ...formProps } = rest
   const title = rest.initialPerson
-    ? `Make ${rest.initialPerson.name} a teammate`
+    ? intl.formatMessage(
+        {
+          id: 'admin.settings.workspace.addPeopleDialog.makeTeammate',
+          defaultMessage: 'Make {name} a teammate',
+        },
+        { name: rest.initialPerson.name }
+      )
     : workspaceName
-      ? `Add people to ${workspaceName}`
-      : 'Add people'
+      ? intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.addPeopleDialog.addPeopleTo',
+            defaultMessage: 'Add people to {workspace}',
+          },
+          { workspace: workspaceName }
+        )
+      : intl.formatMessage({
+          id: 'admin.settings.workspace.addPeopleDialog.addPeople',
+          defaultMessage: 'Add people',
+        })
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -138,6 +166,7 @@ function AddPeopleForm({
 }: Omit<AddPeopleDialogProps, 'open' | 'onOpenChange' | 'workspaceName'> & {
   onClose: () => void
 }) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const [chips, setChips] = useState<AddChip[]>(() =>
     initialPerson ? [{ kind: 'person', ...initialPerson }] : []
@@ -145,12 +174,14 @@ function AddPeopleForm({
   const [query, setQuery] = useState('')
   const [roleValue, setRoleValue] = useState<string>('member')
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<{
-    code: AddRefusal['code'] | null
-    message: string
-    needed?: number
-    free?: number
-  } | null>(null)
+  const [error, setError] = useState<
+    | (AddRefusalShown & {
+        code: AddRefusal['code'] | null
+        needed?: number
+        free?: number
+      })
+    | null
+  >(null)
   const [inviteLinks, setInviteLinks] = useState<Array<{ email: string; link: string }> | null>(
     null
   )
@@ -183,7 +214,13 @@ function AddPeopleForm({
       await invalidate()
       onUndone?.()
     } catch (err) {
-      toastError(err, "Couldn't undo. Try again.")
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.settings.workspace.addPeopleDialog.undoFailed',
+          defaultMessage: "Couldn't undo. Try again.",
+        })
+      )
     }
   }
 
@@ -204,7 +241,9 @@ function AddPeopleForm({
       if (result.ok === false) {
         setError({
           code: result.code,
-          message: result.message,
+          reason: result.reason,
+          email: result.email,
+          principalId: result.principalId,
           needed: result.needed,
           free: result.free,
         })
@@ -218,17 +257,24 @@ function AddPeopleForm({
         i.emailSent === false && i.inviteLink ? [{ email: i.email, link: i.inviteLink }] : []
       )
       const sent = result.invited.filter((i) => i.emailSent !== false)
-      const message = successMessage(result.added, sent, role)
+      const message = successMessage(result.added, sent, role, intl)
       if (message) {
         toast.success(message, {
-          action: { label: 'Undo', onClick: () => void undo(result) },
+          action: {
+            label: intl.formatMessage({
+              id: 'admin.settings.workspace.addPeopleDialog.undo',
+              defaultMessage: 'Undo',
+            }),
+            onClick: () => void undo(result),
+          },
         })
       }
       if (unsent.length > 0) setInviteLinks(unsent)
       else onClose()
     } catch {
-      // A thrown failure is unexpected (network, server fault); its text is not for people.
-      setError({ code: null, message: "Couldn't add people. Try again." })
+      // A thrown failure is unexpected (network, server fault); its text is
+      // not for people, and no reason words it as the general failure.
+      setError({ code: null })
     } finally {
       setSubmitting(false)
     }
@@ -257,7 +303,9 @@ function AddPeopleForm({
         void submit()
       }}
     >
-      {error && !seatError && !roleError && <FormError message={error.message} />}
+      {error && !seatError && !roleError && (
+        <FormError message={addRefusalText(intl, error, chips)} />
+      )}
 
       <PeopleField
         chips={chips}
@@ -268,7 +316,12 @@ function AddPeopleForm({
       />
 
       <div className="space-y-1.5">
-        <Label htmlFor="add-people-role">Role</Label>
+        <Label htmlFor="add-people-role">
+          <FormattedMessage
+            id="admin.settings.workspace.addPeopleDialog.role"
+            defaultMessage="Role"
+          />
+        </Label>
         <RoleSelect
           id="add-people-role"
           value={roleValue}
@@ -292,10 +345,13 @@ function AddPeopleForm({
 
       {chips.length > 0 && !over && (
         <ul
-          aria-label="What happens"
-          className="list-disc space-y-1 pl-[18px] text-[13px] leading-normal text-muted-foreground"
+          aria-label={intl.formatMessage({
+            id: 'admin.settings.workspace.addPeopleDialog.whatHappens',
+            defaultMessage: 'What happens',
+          })}
+          className="list-disc space-y-1 ps-[18px] text-[13px] leading-normal text-muted-foreground"
         >
-          {summarySentences(chips, role).map((line) => (
+          {summarySentences(chips, role, intl).map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
@@ -303,10 +359,18 @@ function AddPeopleForm({
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
-          Cancel
+          <FormattedMessage
+            id="admin.settings.workspace.addPeopleDialog.cancel"
+            defaultMessage="Cancel"
+          />
         </Button>
         <Button type="submit" disabled={chips.length === 0 || over || submitting}>
-          {submitting ? 'Adding…' : primaryLabel(chips)}
+          {submitting
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.addPeopleDialog.adding',
+                defaultMessage: 'Adding…',
+              })
+            : primaryLabel(chips, intl)}
         </Button>
       </DialogFooter>
     </form>
@@ -321,11 +385,17 @@ function InviteLinks({
   links: Array<{ email: string; link: string }>
   onDone: () => void
 }) {
+  const intl = useIntl()
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Email is not set up, so no invitation email went out. Share{' '}
-        {links.length === 1 ? 'this link' : 'these links'} instead.
+        <FormattedMessage
+          id="admin.settings.workspace.addPeopleDialog.shareLinks"
+          defaultMessage={
+            'Email is not set up, so no invitation email went out. {count, plural, one {Share this link instead.} other {Share these links instead.}}'
+          }
+          values={{ count: links.length }}
+        />
       </p>
       <ul className="space-y-2">
         {links.map(({ email, link }) => (
@@ -337,7 +407,13 @@ function InviteLinks({
                 value={link}
                 variant="ghost"
                 size="sm"
-                aria-label={`Copy invitation link for ${email}`}
+                aria-label={intl.formatMessage(
+                  {
+                    id: 'admin.settings.workspace.addPeopleDialog.copyLink',
+                    defaultMessage: 'Copy invitation link for {email}',
+                  },
+                  { email }
+                )}
               />
             </div>
           </li>
@@ -345,7 +421,10 @@ function InviteLinks({
       </ul>
       <DialogFooter>
         <Button type="button" onClick={onDone}>
-          Done
+          <FormattedMessage
+            id="admin.settings.workspace.addPeopleDialog.done"
+            defaultMessage="Done"
+          />
         </Button>
       </DialogFooter>
     </div>
@@ -362,6 +441,7 @@ function SeatMeter({
   /** The server's seat refusal, with its counts when it sent them. */
   serverRefused: { needed?: number; free?: number } | null
 }) {
+  const intl = useIntl()
   const over = check.over
   const percent =
     check.limit != null && check.limit > 0 ? Math.min(100, (check.needed / check.limit) * 100) : 0
@@ -373,12 +453,20 @@ function SeatMeter({
           over ? 'border-warning/40 bg-warning/10' : 'border-border/50 bg-muted/30'
         )}
       >
-        <span className="shrink-0">Team seats</span>
+        <span className="shrink-0">
+          <FormattedMessage
+            id="admin.settings.workspace.addPeopleDialog.teamSeats"
+            defaultMessage="Team seats"
+          />
+        </span>
         {check.limit != null ? (
           <>
             <span
               role="progressbar"
-              aria-label="Team seats"
+              aria-label={intl.formatMessage({
+                id: 'admin.settings.workspace.addPeopleDialog.teamSeats2',
+                defaultMessage: 'Team seats',
+              })}
               aria-valuemin={0}
               aria-valuemax={check.limit}
               aria-valuenow={Math.min(check.needed, check.limit)}
@@ -394,24 +482,33 @@ function SeatMeter({
             </span>
           </>
         ) : (
-          <span className="ml-auto font-mono tabular-nums">{check.needed} used</span>
+          <span className="ms-auto font-mono tabular-nums">
+            <FormattedMessage
+              id="admin.settings.workspace.addPeopleDialog.used"
+              defaultMessage={'{count} used'}
+              values={{ count: check.needed }}
+            />
+          </span>
         )}
       </div>
       {over ? (
         <p role="alert" className="text-[13px] leading-snug text-warning">
-          {seatOverMessage(adding, check)} <BillingLink />.
+          {seatOverMessage(intl, adding, check, { link: billingLink })}
         </p>
       ) : serverRefused ? (
         <p role="alert" className="text-[13px] leading-snug text-warning">
           {serverRefused.needed != null && serverRefused.free != null ? (
-            <>
-              {seatRefusalMessage(serverRefused.needed, serverRefused.free)} <BillingLink />.
-            </>
+            seatRefusalMessage(intl, serverRefused.needed, serverRefused.free, {
+              link: billingLink,
+            })
           ) : (
-            <>
-              The plan has no seats left for {peopleCount(adding)}. Remove someone, or{' '}
-              <BillingLink />.
-            </>
+            <FormattedMessage
+              id="admin.settings.workspace.addPeopleDialog.noSeatsLeft"
+              defaultMessage={
+                'The plan has no seats left for {people}. Remove someone, or <link>add seats in Plan & billing</link>.'
+              }
+              values={{ people: peopleCount(adding, intl), link: billingLink }}
+            />
           )}
         </p>
       ) : null}
@@ -419,14 +516,14 @@ function SeatMeter({
   )
 }
 
-function BillingLink() {
+function billingLink(chunks: ReactNode[]) {
   return (
     <Link
       to="/admin/settings/billing"
       search={{ checkout: undefined, billing_error: undefined }}
       className="underline underline-offset-2"
     >
-      add seats in Plan &amp; billing
+      {chunks}
     </Link>
   )
 }
@@ -448,6 +545,7 @@ function PeopleField({
   query: string
   onQueryChange: (query: string) => void
 }) {
+  const intl = useIntl()
   const inputId = useId()
   const listId = useId()
   const helpId = useId()
@@ -481,11 +579,15 @@ function PeopleField({
     if (result.canSearchPeople) {
       for (const person of result.people) {
         if (chosen.has(`p:${person.principalId}`)) continue
+        // An unverified person is invited at their address, so the address is
+        // what shows they were already chosen.
+        const inviteKey = inviteKeyOf(person)
+        if (inviteKey && chosen.has(inviteKey)) continue
         opts.push({
           kind: 'person',
           id: `person-${person.principalId}`,
           person,
-          disabled: person.status !== 'portal_user',
+          disabled: person.status === 'unverified' ? !inviteKey : person.status !== 'portal_user',
         })
       }
     }
@@ -493,7 +595,10 @@ function PeopleField({
     if (email && settled && isFullEmail(trimmed)) {
       const address = email.address.toLowerCase()
       if (email.status === 'new' && !chosen.has(`e:${address}`)) {
-        opts.push({ kind: 'invite', id: `invite-${address}`, address, disabled: false })
+        // An unverified person already listed with this address is the same invite.
+        if (!opts.some((o) => o.kind === 'person' && inviteKeyOf(o.person) === `e:${address}`)) {
+          opts.push({ kind: 'invite', id: `invite-${address}`, address, disabled: false })
+        }
       } else if (email.status === 'member') {
         opts.push({ kind: 'teammate-email', id: `mate-${address}`, address, disabled: true })
       } else if (
@@ -536,7 +641,10 @@ function PeopleField({
 
   const choose = (option: ResultOption) => {
     if (option.disabled) return
-    if (option.kind === 'person') {
+    if (option.kind === 'person' && option.person.status === 'unverified') {
+      const address = option.person.inviteAddress
+      if (address) onAdd([{ kind: 'email', address: address.toLowerCase() }])
+    } else if (option.kind === 'person') {
       onAdd([
         {
           kind: 'person',
@@ -592,12 +700,24 @@ function PeopleField({
   }
 
   const help = canSearchPeople
-    ? 'Search people who have signed in, or type a full email to invite someone new. You can paste several emails.'
-    : 'Type a full email to invite someone. You can paste several emails.'
+    ? intl.formatMessage({
+        id: 'admin.settings.workspace.addPeopleDialog.helpSearch',
+        defaultMessage:
+          'Search people who have signed in, or type a full email to invite someone new. You can paste several emails.',
+      })
+    : intl.formatMessage({
+        id: 'admin.settings.workspace.addPeopleDialog.helpEmail',
+        defaultMessage: 'Type a full email to invite someone. You can paste several emails.',
+      })
 
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={inputId}>People</Label>
+      <Label htmlFor={inputId}>
+        <FormattedMessage
+          id="admin.settings.workspace.addPeopleDialog.people"
+          defaultMessage="People"
+        />
+      </Label>
       <div
         className="flex min-h-9 w-full flex-wrap items-center gap-1.5 rounded-field border border-input px-2 py-1.5 focus-within:border-muted-foreground"
         onClick={() => inputRef.current?.focus()}
@@ -618,10 +738,19 @@ function PeopleField({
           aria-describedby={helpId}
           placeholder={
             chips.length > 0
-              ? 'Add more people'
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.addPeopleDialog.addMore',
+                  defaultMessage: 'Add more people',
+                })
               : canSearchPeople
-                ? 'Name, username, account ID or email'
-                : 'Email address'
+                ? intl.formatMessage({
+                    id: 'admin.settings.workspace.addPeopleDialog.searchPlaceholder',
+                    defaultMessage: 'Name, username, account ID or email',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.settings.workspace.addPeopleDialog.emailAddress',
+                    defaultMessage: 'Email address',
+                  })
           }
           value={query}
           onChange={(e) => {
@@ -647,13 +776,30 @@ function PeopleField({
         hidden={!showPanel}
         className="max-h-64 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-md"
       >
-        <div id={listId} role="listbox" aria-label={recent ? 'Recently active' : 'People'}>
+        <div
+          id={listId}
+          role="listbox"
+          aria-label={
+            recent
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.addPeopleDialog.recentlyActive',
+                  defaultMessage: 'Recently active',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.workspace.addPeopleDialog.people',
+                  defaultMessage: 'People',
+                })
+          }
+        >
           {recent && options.length > 0 && (
             <div
               role="presentation"
               className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground"
             >
-              Recently active
+              <FormattedMessage
+                id="admin.settings.workspace.addPeopleDialog.recentlyActive"
+                defaultMessage="Recently active"
+              />
             </div>
           )}
           {options.map((option, i) => (
@@ -733,6 +879,7 @@ function ResultRow({
   onHover: () => void
   onChoose: () => void
 }) {
+  const intl = useIntl()
   let icon: ReactNode
   let title: string
   let detail: string | null = null
@@ -750,18 +897,54 @@ function ResultRow({
     detail = p.detail || null
     trailing =
       p.status === 'admin'
-        ? 'Already an Admin'
+        ? intl.formatMessage({
+            id: 'admin.settings.workspace.addPeopleDialog.alreadyAdmin',
+            defaultMessage: 'Already an Admin',
+          })
         : p.status === 'member'
-          ? 'Already a Member'
-          : 'Portal user'
+          ? intl.formatMessage({
+              id: 'admin.settings.workspace.addPeopleDialog.alreadyMember',
+              defaultMessage: 'Already a Member',
+            })
+          : p.status === 'unverified'
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.addPeopleDialog.unverified',
+                defaultMessage: 'Unverified',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.addPeopleDialog.portalUser',
+                defaultMessage: 'Portal user',
+              })
   } else {
     icon = <EnvelopeAvatar />
-    title = option.kind === 'invite' ? `Invite ${option.address}` : option.address
+    title =
+      option.kind === 'invite'
+        ? intl.formatMessage(
+            {
+              id: 'admin.settings.workspace.addPeopleDialog.inviteAddress',
+              defaultMessage: 'Invite {email}',
+            },
+            { email: option.address }
+          )
+        : option.address
     detail =
       option.kind === 'invite'
-        ? `Nobody with this email has signed in. They get an email invitation for ${TEAM_INVITATION_VALID_DAYS} days.`
+        ? intl.formatMessage(
+            {
+              id: 'admin.settings.workspace.addPeopleDialog.nobodySignedIn',
+              defaultMessage:
+                'Nobody with this email has signed in. They get an email invitation for {days} days.',
+            },
+            { days: TEAM_INVITATION_VALID_DAYS }
+          )
         : null
-    trailing = option.kind === 'teammate-email' ? 'Already on the team' : null
+    trailing =
+      option.kind === 'teammate-email'
+        ? intl.formatMessage({
+            id: 'admin.settings.workspace.addPeopleDialog.alreadyOnTeam',
+            defaultMessage: 'Already on the team',
+          })
+        : null
   }
   return (
     <div
@@ -797,10 +980,9 @@ function EnvelopeAvatar() {
 }
 
 function PendingInviteRow({ invite }: { invite: PendingInvite }) {
+  const intl = useIntl()
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
-  const when = invite.invitedAt
-    ? formatDistanceToNow(new Date(invite.invitedAt), { addSuffix: true })
-    : null
+  const when = invite.invitedAt ? getTimeAgo(invite.invitedAt, intl.locale) : null
 
   const resend = async () => {
     setState('sending')
@@ -811,13 +993,31 @@ function PendingInviteRow({ invite }: { invite: PendingInvite }) {
       setState('sent')
       if (result.emailSent === false && result.inviteLink) {
         const link = result.inviteLink
-        toast('Email is not set up, so no email went out.', {
-          action: { label: 'Copy link', onClick: () => void navigator.clipboard?.writeText(link) },
-        })
+        toast(
+          intl.formatMessage({
+            id: 'admin.settings.workspace.addPeopleDialog.emailIsNotSet',
+            defaultMessage: 'Email is not set up, so no email went out.',
+          }),
+          {
+            action: {
+              label: intl.formatMessage({
+                id: 'admin.settings.workspace.addPeopleDialog.copyLinkAction',
+                defaultMessage: 'Copy link',
+              }),
+              onClick: () => void navigator.clipboard?.writeText(link),
+            },
+          }
+        )
       }
     } catch (err) {
       setState('idle')
-      toastError(err, "Couldn't resend. Try again.")
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.settings.workspace.addPeopleDialog.resendFailed',
+          defaultMessage: "Couldn't resend. Try again.",
+        })
+      )
     }
   }
 
@@ -827,13 +1027,23 @@ function PendingInviteRow({ invite }: { invite: PendingInvite }) {
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{invite.address}</span>
         <span className="block text-xs text-muted-foreground">
-          {`${['Invited', when, invite.roleName && `as ${invite.roleName}`].filter(Boolean).join(' ')}, not accepted yet`}
+          {intl.formatMessage(
+            {
+              id: 'admin.settings.workspace.addPeopleDialog.invitedNotAccepted',
+              defaultMessage:
+                'Invited{when, select, none {} other { {when}}}{role, select, none {} other { as {role}}}, not accepted yet',
+            },
+            { when: when ?? 'none', role: invite.roleName ?? 'none' }
+          )}
         </span>
       </span>
       {state === 'sent' ? (
         <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
           <CheckIcon className="size-3.5" />
-          Sent
+          <FormattedMessage
+            id="admin.settings.workspace.addPeopleDialog.sent"
+            defaultMessage="Sent"
+          />
         </span>
       ) : (
         <Button
@@ -843,7 +1053,10 @@ function PendingInviteRow({ invite }: { invite: PendingInvite }) {
           disabled={state === 'sending'}
           onClick={() => void resend()}
         >
-          Resend invite
+          <FormattedMessage
+            id="admin.settings.workspace.addPeopleDialog.resendInvite"
+            defaultMessage="Resend invite"
+          />
         </Button>
       )}
     </div>
@@ -851,6 +1064,7 @@ function PendingInviteRow({ invite }: { invite: PendingInvite }) {
 }
 
 function Chip({ chip, onRemove }: { chip: AddChip; onRemove: () => void }) {
+  const intl = useIntl()
   const label = chip.kind === 'person' ? chip.name : chip.address
   return (
     <span
@@ -862,13 +1076,26 @@ function Chip({ chip, onRemove }: { chip: AddChip; onRemove: () => void }) {
       {chip.kind === 'person' ? (
         <Avatar src={chip.avatarUrl} name={chip.name} className="size-5 text-[11px]" />
       ) : (
-        <EnvelopeIcon className="ml-0.5 size-4 text-muted-foreground" aria-hidden />
+        <EnvelopeIcon className="ms-0.5 size-4 text-muted-foreground" aria-hidden />
       )}
       <span className="truncate">{label}</span>
-      {chip.kind === 'email' && <span className="text-[11px] text-muted-foreground">invite</span>}
+      {chip.kind === 'email' && (
+        <span className="text-[11px] text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.workspace.addPeopleDialog.invite"
+            defaultMessage="invite"
+          />
+        </span>
+      )}
       <button
         type="button"
-        aria-label={`Remove ${label}`}
+        aria-label={intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.addPeopleDialog.removeChip',
+            defaultMessage: 'Remove {name}',
+          },
+          { name: label }
+        )}
         onClick={(e) => {
           e.stopPropagation()
           onRemove()

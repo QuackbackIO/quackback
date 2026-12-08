@@ -2,6 +2,8 @@
  * Server functions for post operations
  */
 
+import type { ConversationAttachment } from '@/lib/server/db'
+import { ownerAttachmentsForClient } from '@/lib/server/domains/files/files.links'
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
@@ -50,6 +52,8 @@ import {
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
 import { logger } from '@/lib/server/logger'
 import { NotFoundError } from '@/lib/shared/errors'
+import { isAttachmentRefusal } from '@/lib/shared/files/attachment-refusal'
+import { withAttachmentRefusals } from '@/lib/server/domains/files/files.refusal'
 import { postIdSchema } from '@quackback/ids/zod'
 import { STATUS_CHANGE_MAX_POSTS } from '@/lib/shared/status-change-limit'
 import { statusEmailFollowerSummary } from '@/lib/server/events/targets'
@@ -74,8 +78,14 @@ function serializePostDates<
   deletedAt: string | null
   eta: string | null
 } {
+  // A written post comes back as its row, whose attachments name stored
+  // objects: a client gets the stable links instead.
+  const row = post as { id?: PostId; attachments?: ConversationAttachment[] | null }
   return {
     ...post,
+    ...(row.id && 'attachments' in row
+      ? { attachments: ownerAttachmentsForClient({ postId: row.id }, row.attachments) }
+      : {}),
     createdAt: toIsoString(post.createdAt),
     updatedAt: toIsoString(post.updatedAt),
     deletedAt: toIsoStringOrNull(post.deletedAt),
@@ -125,6 +135,11 @@ const createPostSchema = z.object({
   statusId: z.string().optional(),
   tagIds: z.array(z.string()).optional().default([]),
   authorPrincipalId: z.string().optional(),
+  /** Files to attach, by id: the caller's own uploads. */
+  attachments: z
+    .array(z.object({ fileId: z.string() }))
+    .max(50)
+    .optional(),
 })
 
 const getPostSchema = z.object({
@@ -137,6 +152,11 @@ const updatePostSchema = z.object({
   content: z.string().max(10000).optional(),
   contentJson: tiptapContentSchema.optional(),
   pinned: z.boolean().optional(),
+  /** The post's whole set of files. Omitted leaves them alone; [] clears. */
+  attachments: z
+    .array(z.object({ fileId: z.string() }))
+    .max(50)
+    .optional(),
 })
 
 const setPostOwnerSchema = z.object({
@@ -465,18 +485,28 @@ export const createPostFn = createServerFn({ method: 'POST' })
       }
     }
 
-    const result = await createPost(
-      {
-        title: data.title,
-        content: data.content,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : undefined,
-        boardId: data.boardId as BoardId,
-        statusId: data.statusId as PostStatusId | undefined,
-        tagIds: data.tagIds as PostTagId[] | undefined,
-      },
-      author,
-      { headers: getRequestHeaders() }
+    const result = await withAttachmentRefusals(() =>
+      createPost(
+        {
+          title: data.title,
+          content: data.content,
+          contentJson: data.contentJson
+            ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+            : undefined,
+          boardId: data.boardId as BoardId,
+          statusId: data.statusId as PostStatusId | undefined,
+          tagIds: data.tagIds as PostTagId[] | undefined,
+          attachments: data.attachments,
+        },
+        author,
+        {
+          headers: getRequestHeaders(),
+          // The caller attaches their own uploads, whoever the post is for.
+          attachmentSender: { principalId: auth.principal.id, canAttachAnyFile: false },
+        }
+      )
     )
+    if (isAttachmentRefusal(result)) return result
     log.info({ post_id: result.id }, 'post created')
 
     // Events are now dispatched by the service layer
@@ -493,21 +523,28 @@ export const updatePostFn = createServerFn({ method: 'POST' })
     log.info({ post_id: data.id }, 'update post')
     const auth = await requireAuth({ permission: PERMISSIONS.POST_EDIT })
 
-    const result = await updatePost(
-      data.id as PostId,
-      {
-        title: data.title,
-        content: data.content,
-        contentJson: data.contentJson ? sanitizeTiptapContent(data.contentJson) : undefined,
-        pinned: data.pinned,
-      },
-      {
-        principalId: auth.principal.id,
-        userId: auth.user.id as UserId,
-        email: auth.user.email,
-        displayName: auth.user.name,
-      }
+    const result = await withAttachmentRefusals(() =>
+      updatePost(
+        data.id as PostId,
+        {
+          title: data.title,
+          content: data.content,
+          contentJson: data.contentJson
+            ? sanitizeTiptapContent(data.contentJson, { keepPipelineMedia: true })
+            : undefined,
+          pinned: data.pinned,
+          attachments: data.attachments,
+        },
+        {
+          principalId: auth.principal.id,
+          userId: auth.user.id as UserId,
+          email: auth.user.email,
+          displayName: auth.user.name,
+        },
+        { attachmentSender: { principalId: auth.principal.id, canAttachAnyFile: false } }
+      )
     )
+    if (isAttachmentRefusal(result)) return result
     log.info({ post_id: result.id }, 'post updated')
     return serializePostDates(result)
   })
@@ -664,7 +701,9 @@ export const changePostStatusFn = createServerFn({ method: 'POST' })
           ? {
               content: data.comment,
               contentJson: data.commentJson
-                ? sanitizeTiptapContent(data.commentJson as TiptapContent)
+                ? sanitizeTiptapContent(data.commentJson as TiptapContent, {
+                    keepPipelineMedia: true,
+                  })
                 : undefined,
               author: {
                 principalId: auth.principal.id,

@@ -11,17 +11,23 @@ import { createChangelog } from '@/lib/server/domains/changelog/changelog.servic
 import { listChangelogs } from '@/lib/server/domains/changelog/changelog.query'
 import { publishedAtToPublishState } from '@/lib/shared/schemas/changelog'
 import { parseTypeIdArray } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import { db, principal, eq } from '@/lib/server/db'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PostId } from '@quackback/ids'
 import { formatChangelogResponse } from './-serialize'
+import {
+  changelogEntriesInLanguage,
+  changelogTranslationSummariesFor,
+  parseChangelogLocale,
+} from '@/lib/server/domains/changelog/changelog-translation-api'
 import { parseCursor, parseLimit, readJsonBody } from '@/lib/server/domains/api/request'
 
 // Input validation schema
 const createChangelogSchema = z.object({
   title: z.string().min(1, 'Title is required').max(200),
   content: z.string().min(1, 'Content is required'),
-  publishedAt: z.string().datetime().optional(),
+  publishedAt: apiDateTime().optional(),
   linkedPostIds: z.array(z.string()).optional(),
   announceOnLauncher: z.boolean().optional(),
 })
@@ -51,10 +57,23 @@ export const Route = createFileRoute('/api/v1/changelog/')({
             status = 'draft'
           }
 
+          const localeParam = url.searchParams.get('locale')
+          const locale = localeParam ? parseChangelogLocale(localeParam) : null
+
           const result = await listChangelogs({ status, cursor, limit })
+          const ids = result.items.map((entry) => entry.id)
+          const [texts, translations] = await Promise.all([
+            changelogEntriesInLanguage(result.items, locale),
+            changelogTranslationSummariesFor(ids),
+          ])
 
           return successResponse(
-            result.items.map((entry) => formatChangelogResponse(entry)),
+            result.items.map((entry) =>
+              formatChangelogResponse(entry, {
+                text: texts.get(entry.id),
+                translations: translations.get(entry.id),
+              })
+            ),
             {
               pagination: {
                 cursor: result.nextCursor,

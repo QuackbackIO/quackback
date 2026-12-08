@@ -1,5 +1,5 @@
-import { memo, useEffect, useMemo, useState } from 'react'
-import { useIntl } from 'react-intl'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
+import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
@@ -11,8 +11,14 @@ import type { BoardId, ConversationId, PostId } from '@quackback/ids'
 import {
   captureVisitorContactEmailFn,
   createPostFromConversationFn,
+  listConversationFilesForPostFn,
   sharePostFn,
 } from '@/lib/server/functions/conversation'
+import {
+  attachmentRefusalCodeOf,
+  throwIfAttachmentRefusal,
+} from '@/lib/shared/files/attachment-refusal'
+import { MAX_OWNER_ATTACHMENTS } from '@/lib/shared/files/file-types'
 import { findSimilarPostsFn } from '@/lib/server/functions/public-posts'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { useDebouncedValue } from '@/lib/client/hooks/use-debounced-value'
@@ -36,6 +42,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+
+// The file ticks load with the first conversation that has files to offer.
+const ConvertToPostFiles = lazy(() => import('./convert-to-post-files'))
 
 interface ConvertToPostDialogProps {
   conversationId: ConversationId
@@ -67,7 +76,7 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
   open: controlledOpen,
   onOpenChange,
 }: ConvertToPostDialogProps) {
-  const intl = useIntl()
+  const intl = useOptionalIntl()
   const [internalOpen, setInternalOpen] = useState(false)
   const open = controlledOpen ?? internalOpen
   const setOpen = onOpenChange ?? setInternalOpen
@@ -75,6 +84,8 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
   const [content, setContent] = useState(defaultContent)
   const [boardId, setBoardId] = useState<string>('')
   const [captureEmail, setCaptureEmail] = useState('')
+  // Files to carry onto the new post: none until the agent ticks one.
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
   // Offer the optional email field only for an anonymous visitor with no email
   // on file — that's the only case a contact address is worth capturing.
   const showEmailCapture = Boolean(visitorIsAnonymous) && !visitorContactEmail
@@ -87,6 +98,7 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
       setTitle(defaultTitle)
       setContent(defaultContent)
       setCaptureEmail('')
+      setTicked(new Set())
       if (defaultBoardId) setBoardId(defaultBoardId)
     }
   }, [open, defaultTitle, defaultContent, defaultBoardId])
@@ -103,6 +115,22 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
     }
   }, [boards, boardId])
 
+  // The files on the conversation's customer-visible messages, once it opens.
+  const { data: files = [] } = useQuery({
+    queryKey: ['admin', 'inbox', 'convertFiles', conversationId],
+    queryFn: () => listConversationFilesForPostFn({ data: { conversationId } }),
+    enabled: open,
+    staleTime: 30_000,
+  })
+  const tickedCount = files.filter((f) => ticked.has(f.fileId)).length
+  const toggleFile = (fileId: string, on: boolean) =>
+    setTicked((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(fileId)
+      else next.delete(fileId)
+      return next
+    })
+
   // Debounced dedupe: find existing posts similar to the draft title.
   const debouncedTitle = useDebouncedValue(title.trim(), 350)
   const { data: similar = [] } = useQuery({
@@ -113,23 +141,62 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
   })
 
   const convert = useMutation({
-    mutationFn: (vars: { asUpvoteOfPostId?: PostId; sourceMessageContent?: string }) =>
-      createPostFromConversationFn({
-        data: {
-          conversationId,
-          boardId: boardId as BoardId,
-          title: title.trim(),
-          content: content.trim() || undefined,
-          asUpvoteOfPostId: vars.asUpvoteOfPostId,
-          sourceMessageContent: vars.sourceMessageContent,
-        },
-      }),
+    mutationFn: async (vars: { asUpvoteOfPostId?: PostId; sourceMessageContent?: string }) =>
+      throwIfAttachmentRefusal(
+        await createPostFromConversationFn({
+          data: {
+            conversationId,
+            boardId: boardId as BoardId,
+            title: title.trim(),
+            content: content.trim() || undefined,
+            asUpvoteOfPostId: vars.asUpvoteOfPostId,
+            sourceMessageContent: vars.sourceMessageContent,
+            // Files go only on a new post, never onto one being upvoted, and
+            // only those the conversation still offers.
+            fileIds: vars.asUpvoteOfPostId
+              ? undefined
+              : files.filter((f) => ticked.has(f.fileId)).map((f) => f.fileId),
+          },
+        })
+      ),
     onSuccess: (res) => {
-      toast.success(res.created ? 'Post created from conversation' : 'Upvoted existing post')
+      toast.success(
+        intl.formatMessage(
+          res.created
+            ? {
+                id: 'admin.inbox.convertToPostDialog.created',
+                defaultMessage: 'Post created from conversation',
+              }
+            : {
+                id: 'admin.inbox.convertToPostDialog.upvoted',
+                defaultMessage: 'Upvoted existing post',
+              }
+        )
+      )
       setOpen(false)
       onConverted?.()
     },
     onError: (error) => {
+      const refusal = attachmentRefusalCodeOf(error)
+      if (refusal) {
+        toast.error(
+          refusal === 'TOO_MANY_ATTACHMENTS'
+            ? intl.formatMessage(
+                { id: 'files.tray.capReached', defaultMessage: 'You can attach up to {max} files' },
+                { max: MAX_OWNER_ATTACHMENTS }
+              )
+            : refusal === 'FILE_EXPIRED'
+              ? intl.formatMessage({
+                  id: 'admin.inbox.convertToPostDialog.fileUnavailable',
+                  defaultMessage: 'A file is no longer available.',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.convertToPostDialog.fileInvalid',
+                  defaultMessage: "A file can't be added to the post.",
+                })
+        )
+        return
+      }
       const testConversation =
         (error as { code?: string }).code === 'CANNOT_CONVERT_TEST_CONVERSATION' ||
         error.message === 'Test conversations cannot be tracked as feedback'
@@ -152,11 +219,22 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
   const share = useMutation({
     mutationFn: (postId: PostId) => sharePostFn({ data: { conversationId, postId } }),
     onSuccess: () => {
-      toast.success('Post shared in conversation')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.inbox.convertToPostDialog.postSharedInConversation',
+          defaultMessage: 'Post shared in conversation',
+        })
+      )
       setOpen(false)
       onConverted?.()
     },
-    onError: () => toast.error('Failed to share post'),
+    onError: () =>
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.convertToPostDialog.failedToSharePost',
+          defaultMessage: 'Failed to share post',
+        })
+      ),
   })
 
   // Best-effort contact-email capture: fired alongside a track action and never
@@ -186,25 +264,47 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
             type="button"
             className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted transition-colors"
           >
-            <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" /> Track as feedback
+            <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />{' '}
+            {intl.formatMessage({
+              id: 'admin.inbox.convertToPostDialog.trackAsFeedback',
+              defaultMessage: 'Track as feedback',
+            })}
           </button>
         </DialogTrigger>
       )}
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Track as a feedback post</DialogTitle>
+          <DialogTitle>
+            {intl.formatMessage({
+              id: 'admin.inbox.convertToPostDialog.trackAsAFeedback',
+              defaultMessage: 'Track as a feedback post',
+            })}
+          </DialogTitle>
           <DialogDescription>
-            Create a post from this conversation, attributed to the customer. They'll see it in the
-            conversation and get status updates.
+            {intl.formatMessage({
+              id: 'admin.inbox.convertToPostDialog.createAPostFrom',
+              defaultMessage:
+                "Create a post from this conversation, attributed to the customer. They'll see it in the conversation and get status updates.",
+            })}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="convert-board">Board</Label>
+            <Label htmlFor="convert-board">
+              {intl.formatMessage({
+                id: 'admin.inbox.convertToPostDialog.board',
+                defaultMessage: 'Board',
+              })}
+            </Label>
             <Select value={boardId} onValueChange={setBoardId}>
               <SelectTrigger id="convert-board">
-                <SelectValue placeholder="Select a board" />
+                <SelectValue
+                  placeholder={intl.formatMessage({
+                    id: 'admin.inbox.convertToPostDialog.selectABoard',
+                    defaultMessage: 'Select a board',
+                  })}
+                />
               </SelectTrigger>
               <SelectContent>
                 {boards.map((b) => (
@@ -217,7 +317,12 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="convert-title">Title</Label>
+            <Label htmlFor="convert-title">
+              {intl.formatMessage({
+                id: 'admin.inbox.convertToPostDialog.title',
+                defaultMessage: 'Title',
+              })}
+            </Label>
             <Input
               id="convert-title"
               value={title}
@@ -227,7 +332,12 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="convert-content">Details</Label>
+            <Label htmlFor="convert-content">
+              {intl.formatMessage({
+                id: 'admin.inbox.convertToPostDialog.details',
+                defaultMessage: 'Details',
+              })}
+            </Label>
             <Textarea
               id="convert-content"
               value={content}
@@ -237,17 +347,35 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
             />
           </div>
 
+          {files.length > 0 && (
+            <Suspense fallback={null}>
+              <ConvertToPostFiles
+                files={files}
+                ticked={ticked}
+                atCap={tickedCount >= MAX_OWNER_ATTACHMENTS}
+                onToggle={toggleFile}
+                disabled={convert.isPending || share.isPending}
+              />
+            </Suspense>
+          )}
+
           {showEmailCapture && (
             <div className="space-y-1.5">
               <Label htmlFor="convert-contact-email">
-                Capture an email so the visitor gets status updates (optional)
+                {intl.formatMessage({
+                  id: 'admin.inbox.convertToPostDialog.captureAnEmailSo',
+                  defaultMessage: 'Capture an email so the visitor gets status updates (optional)',
+                })}
               </Label>
               <Input
                 id="convert-contact-email"
                 type="email"
                 value={captureEmail}
                 maxLength={320}
-                placeholder="visitor@example.com"
+                placeholder={intl.formatMessage({
+                  id: 'admin.inbox.convertToPostDialog.visitorExampleCom',
+                  defaultMessage: 'visitor@example.com',
+                })}
                 onChange={(e) => setCaptureEmail(e.target.value)}
               />
             </div>
@@ -256,8 +384,19 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
           {similar.length > 0 && (
             <div className="rounded-lg border border-border/60 p-2.5">
               <p className="mb-1.5 text-xs font-medium text-muted-foreground">
-                Similar posts: upvote instead of creating a duplicate?
+                {intl.formatMessage({
+                  id: 'admin.inbox.convertToPostDialog.similarPostsUpvoteInstead',
+                  defaultMessage: 'Similar posts: upvote instead of creating a duplicate?',
+                })}
               </p>
+              {tickedCount > 0 && (
+                <p className="mb-1.5 text-xs text-muted-foreground">
+                  {intl.formatMessage({
+                    id: 'admin.inbox.convertToPostDialog.filesNewPostOnly',
+                    defaultMessage: 'Files are added only to a new post.',
+                  })}
+                </p>
+              )}
               <div className="flex flex-col gap-1">
                 {similar.map((p) => (
                   <div key={p.id} className="flex items-center gap-2">
@@ -276,7 +415,11 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
                         })
                       }}
                     >
-                      <ChevronUpIcon className="h-3.5 w-3.5" /> Upvote
+                      <ChevronUpIcon className="h-3.5 w-3.5" />{' '}
+                      {intl.formatMessage({
+                        id: 'admin.inbox.convertToPostDialog.upvote',
+                        defaultMessage: 'Upvote',
+                      })}
                     </Button>
                     <Button
                       type="button"
@@ -285,7 +428,11 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
                       disabled={busy}
                       onClick={() => share.mutate(p.id as PostId)}
                     >
-                      <ChatBubbleLeftRightIcon className="h-3.5 w-3.5" /> Share
+                      <ChatBubbleLeftRightIcon className="h-3.5 w-3.5" />{' '}
+                      {intl.formatMessage({
+                        id: 'admin.inbox.convertToPostDialog.share',
+                        defaultMessage: 'Share',
+                      })}
                     </Button>
                   </div>
                 ))}
@@ -296,7 +443,10 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
 
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
-            Cancel
+            {intl.formatMessage({
+              id: 'admin.inbox.convertToPostDialog.cancel',
+              defaultMessage: 'Cancel',
+            })}
           </Button>
           <Button
             type="button"
@@ -306,7 +456,10 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
               convert.mutate({})
             }}
           >
-            Track as feedback
+            {intl.formatMessage({
+              id: 'admin.inbox.convertToPostDialog.trackAsFeedback',
+              defaultMessage: 'Track as feedback',
+            })}
           </Button>
         </DialogFooter>
       </DialogContent>

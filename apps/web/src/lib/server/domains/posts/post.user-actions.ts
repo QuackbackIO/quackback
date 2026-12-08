@@ -29,6 +29,13 @@ import { DEFAULT_PORTAL_CONFIG, type PortalConfig } from '@/lib/server/domains/s
 import type { UserEditPostInput } from './post.types'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { rehostExternalImages } from '@/lib/server/content/rehost-images'
+import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
+import {
+  attachFilesToPost,
+  carriesHeldMediaFile,
+  namesHeldMediaFile,
+  prepareAttachments,
+} from '@/lib/server/domains/files/files.attach'
 import { authorWindow } from './post.author-window'
 import { announceAuthorEdit } from './post.author-edit-announce'
 import { contentHoldReason } from '@/lib/server/content/content-holds'
@@ -192,13 +199,34 @@ export async function userEditPost(
   )
 
   const authorIsTeam = isTeamMember(actor.role)
-  const nextJson = input.contentJson ?? markdownToTiptapJson(input.content.trim())
+  // The author takes files in, inline or attached: only their own uploads.
+  const sender = { principalId: actor.principalId, canAttachAnyFile: false }
+  // Uploaded files the body shows are copied into content storage; any it
+  // can't keep refuse the edit. Those the post already named pass through.
+  const promoted = await promoteInlineFiles(
+    input.contentJson ?? markdownToTiptapJson(input.content.trim()),
+    {
+      contentType: 'post',
+      sender,
+      previous: existingPost.contentJson,
+    }
+  )
+  const nextJson = promoted.content
+  // The files the post will carry: the set sent, or the ones it has. An image or video
+  // among them is held as an inline one is.
+  const attachesImage =
+    !authorIsTeam &&
+    !!config.moderationDefault?.holdImages &&
+    (input.attachments
+      ? await namesHeldMediaFile(input.attachments)
+      : carriesHeldMediaFile(existingPost.attachments))
   const holdReason = authorIsTeam
     ? null
     : contentHoldReason(
         config.moderationDefault,
         nextJson,
-        `${input.title.trim()}\n${input.content.trim()}`
+        `${input.title.trim()}\n${input.content.trim()}`,
+        attachesImage
       )
 
   // Store the document the edit describes, with external images copied in, as
@@ -208,37 +236,63 @@ export async function userEditPost(
     principalId: existingPost.principalId,
   })
 
-  const { before, updatedPost, rehold } = await db.transaction(async (tx) => {
-    const locked = await lockAndCheck(tx, postId, 'edit', actor, config)
-    const rehold = Boolean(holdReason && locked.moderationState === 'published')
-
-    // Record edit history if enabled
-    if (config.features.showPublicEditHistory) {
-      await tx.insert(postEditHistory).values({
-        postId: postId,
-        editorPrincipalId: actor.principalId,
-        previousTitle: locked.title,
-        previousContent: locked.content,
-        previousContentJson: locked.contentJson,
+  // Files are checked and copied last, once nothing else can refuse the edit,
+  // and before the transaction: a copy is a storage call.
+  // A refused file deletes the inline copies made above.
+  const preparedAttachments = input.attachments
+    ? await prepareAttachments(input.attachments, sender, { postId }).catch(async (err) => {
+        await promoted.discard()
+        throw err
       })
-    }
+    : null
 
-    const [updated] = await tx
-      .update(posts)
-      .set({
-        title: input.title.trim(),
-        content: projectContentJsonToMarkdown(contentJson, input.content.trim()),
-        contentJson,
-        updatedAt: new Date(),
-        ...(rehold ? { moderationState: 'pending' as const } : {}),
+  // A refused edit (the recheck under the lock) deletes the copies made above.
+  const { before, updatedPost, rehold } = await promoted.run(() =>
+    db
+      .transaction(async (tx) => {
+        const locked = await lockAndCheck(tx, postId, 'edit', actor, config)
+        const rehold = Boolean(holdReason && locked.moderationState === 'published')
+
+        // Record edit history if enabled
+        if (config.features.showPublicEditHistory) {
+          await tx.insert(postEditHistory).values({
+            postId: postId,
+            editorPrincipalId: actor.principalId,
+            previousTitle: locked.title,
+            previousContent: locked.content,
+            previousContentJson: locked.contentJson,
+          })
+        }
+
+        const [updated] = await tx
+          .update(posts)
+          .set({
+            title: input.title.trim(),
+            content: projectContentJsonToMarkdown(contentJson, input.content.trim()),
+            contentJson,
+            // New words may be in another language; post translation names it again.
+            contentLanguage: null,
+            updatedAt: new Date(),
+            ...(rehold ? { moderationState: 'pending' as const } : {}),
+          })
+          .where(eq(posts.id, postId))
+          .returning()
+        if (!updated) {
+          throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
+        }
+        if (!preparedAttachments) return { before: locked, updatedPost: updated, rehold }
+        const attachments = await attachFilesToPost(tx, preparedAttachments, postId)
+        return {
+          before: locked,
+          updatedPost: { ...updated, attachments: attachments.length > 0 ? attachments : null },
+          rehold,
+        }
       })
-      .where(eq(posts.id, postId))
-      .returning()
-    if (!updated) {
-      throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
-    }
-    return { before: locked, updatedPost: updated, rehold }
-  })
+      .catch(async (err) => {
+        await preparedAttachments?.discard()
+        throw err
+      })
+  )
 
   if (rehold) {
     await recordAuditEvent({

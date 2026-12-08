@@ -94,6 +94,27 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'Memoizes the import of the bundled PDF and raster engine (a WebAssembly module), so it initializes once per process. It holds library code, not data: every workspace would load the same module, and each preview opens its own document from its own bytes and frees it.',
   },
   {
+    file: 'apps/web/src/lib/shared/intl-calendar.ts',
+    name: 'PENDING',
+    category: 'fleet-wide',
+    reason:
+      'CLDR locale and time zone data from the bundled formatjs data modules, held only until the shipped formatter classes register at start. The data ships with the app and is the same for every workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/shared/intl-calendar.ts',
+    name: 'SHIPPED',
+    category: 'fleet-wide',
+    reason:
+      'The bundled formatjs formatter classes, registered once at start. They are the same code for every workspace, so a cross-workspace read returns the class any workspace would use.',
+  },
+  {
+    file: 'apps/web/src/lib/shared/intl-calendar.ts',
+    name: 'SHIPPED_LANGUAGES',
+    category: 'fleet-wide',
+    reason:
+      'The product languages whose bundled CLDR data has loaded (all of them on the server at start). Which languages format with shipped data is a property of the build, the same for every workspace.',
+  },
+  {
     file: 'apps/web/src/lib/shared/content-emoji.ts',
     name: 'byChar',
     category: 'fleet-wide',
@@ -174,12 +195,38 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       "The per-token inbound alert rate budget. Each key is the request's workspaceKey() joined to the token's hash, so a hit is only ever for the same token in the same workspace, and it holds only a count and a time.",
   },
   {
+    file: 'apps/web/src/lib/server/domains/posts/post-translation.service.ts',
+    name: 'inFlight',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceScopedKey',
+    reason:
+      'One model call per post and reader language at a time: a second request for the same ' +
+      'translation waits for the first. Each key is workspaceScopedKey() of the post ids and ' +
+      "language, so a hit only ever joins the same workspace's own call, and the entry is removed " +
+      'when the call settles.',
+  },
+  {
     file: 'apps/web/src/lib/server/domains/status/status.inbound-alert.ts',
     name: 'inFlight',
     category: 'workspace-scoped-key',
     keyedBy: 'workspaceKey',
     reason:
       "Deliveries for one monitor queued one at a time. Each key is the request's workspaceKey() joined to the monitor id, so a hit only ever waits behind the same monitor's own alert, and it holds only a promise that resolves to nothing.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.uptime-cache.ts',
+    name: 'entries',
+    category: 'workspace-scoped-key',
+    keyedBy: 'currentWorkspaceNamespace',
+    reason:
+      "Each component's public uptime series, kept for a minute. Each key starts with the request's currentWorkspaceNamespace(), then the window and the component's id and check, so a hit only ever returns the same workspace's own public series. Entries expire after the window and the map is bounded to 10,000.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/prober-coverage.ts',
+    name: 'watchTimers',
+    category: 'process-lifetime',
+    reason:
+      'The timers of the watch that warns when no process checks this location. It runs only on a single-database worker, and belongs to the process, not a workspace; a cross-workspace hit returns timer handles, which name no workspace.',
   },
   {
     file: 'apps/web/src/lib/server/domains/status/status.ingest-liveness.ts',
@@ -284,11 +331,20 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'instance built for someone else.',
   },
   {
-    file: 'apps/web/src/lib/server/domains/conversation/conversation-translation.service.ts',
+    file: 'apps/web/src/lib/server/domains/changelog/changelog-email-version.ts',
+    name: 'rendered',
+    category: 'workspace-keyed',
+    reason:
+      "A changelog entry's email body rendered to HTML, by entry, language and the text's last " +
+      'change, so a broadcast renders each language once. Keyed per workspace like every content cache.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/ai/translate-call.ts',
     name: 'overAllowanceWarned',
     category: 'workspace-keyed',
     reason:
-      'Remembers which allowance windows already logged the over-allowance warning. Window start ' +
+      'Remembers which allowance windows already logged the over-allowance warning, per translation ' +
+      'pipeline step. Window start ' +
       'times are shared by every workspace on calendar months, so a cross-workspace hit would ' +
       "silence another workspace's one warning for the period.",
   },
@@ -756,6 +812,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     reason: 'Message catalogues keyed by locale, imported from static files in the bundle.',
   },
   {
+    file: 'apps/web/src/lib/shared/country.ts',
+    name: 'regionNames',
+    category: 'content-addressed',
+    reason:
+      'Intl.DisplayNames instances keyed by locale. Each is a pure function of that locale and ' +
+      'the fixed region type, so a cross-workspace hit returns the names the requesting ' +
+      'workspace would have built for the same locale.',
+  },
+  {
     file: 'apps/web/src/lib/shared/utils/date.ts',
     name: 'monthYearFormatters',
     category: 'content-addressed',
@@ -1190,6 +1255,26 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'Once-per-process latch so startTelemetry() from the worker boot path and from bootstrap.ts ' +
       'on the first page cannot arm two hourly intervals. The ping itself is already ' +
       'cross-replica-deduped by withSweepLock; this only stops a second timer in the same process.',
+  },
+  {
+    file: 'apps/web/src/lib/server/upgrade/instance-lease.ts',
+    name: 'running',
+    category: 'process-lifetime',
+    reason:
+      "This process's lease on the database: its instance id, the wait before its next renewal and " +
+      'the tick in flight. Never started under pooled tenancy (startInstanceLease returns before ' +
+      'setting it), so it only ever exists in a single-database process; a cross-workspace hit ' +
+      'returns a timer and a random instance id, which name no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/upgrade/startup-gate.ts',
+    name: 'gate',
+    category: 'process-lifetime',
+    reason:
+      'Two facts about the process, not about any workspace: whether its first app-floor check has ' +
+      'an answer (a promise and a flag, armed only by the single-database instance lease) and ' +
+      'whether shutdown has begun. A cross-workspace hit returns a settled promise or a boolean, ' +
+      'which name no workspace.',
   },
   {
     file: 'apps/web/src/lib/server/startup.ts',

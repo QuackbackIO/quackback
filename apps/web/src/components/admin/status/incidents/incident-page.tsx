@@ -5,10 +5,9 @@
  *   visitors will see" (the draft title and message, editable without
  *   stopping the clock) with Post, Snooze and Not an outage, the monitor's
  *   evidence, and the activity in order. Once posted it opens the report.
- * - **Posted** (an incident id): the report. Add update opens the incident
- *   editor.
+ * - **Posted** (an incident id): the report, updated on the page.
  */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useNavigate } from '@tanstack/react-router'
 import { useIntl } from 'react-intl'
@@ -19,11 +18,12 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import { PageHeader } from '@/components/shared/page-header'
+import { Written } from '@/components/shared/written'
 import { cn } from '@/lib/shared/utils'
 import { toastError } from '@/lib/client/error-notice'
 import { useStatusDowntimeAction } from '@/lib/client/mutations/status'
 import { statusDowntimeQueries, type StatusDowntimeIncident } from '@/lib/client/queries/status'
-import { COMPONENT_STATUS_LABELS } from '../status-admin-colors'
+import { componentStatusLabel } from '../status-admin-colors'
 import { StatusNoAccess, useStatusAccess } from '../status-access'
 import { StatusCard } from '../status-cards'
 import { durationLabel, failedLine, latencyLabel } from '../monitors/monitor-labels'
@@ -42,11 +42,15 @@ import { NotPostedActions, PastIncidentAction } from './not-posted-actions'
 import { LinkedConversations } from './linked-conversations'
 import { statusLinkQueries } from '@/lib/client/queries/status-links'
 import { GroupAffectedMonitors, groupMonitorsLine } from './group-monitors'
+import { dotLine } from '../written-parts'
+import { rootCauseText } from '../root-cause-text'
 
 export function IncidentPage({ incidentId }: { incidentId: string }) {
   const access = useStatusAccess()
   if (!access.canPublish) return <StatusNoAccess view="open" />
   if (incidentId.startsWith('status_downtime_')) return <NotPostedPage id={incidentId} />
+  // A link whose id is no incident's at all names nothing to load.
+  if (!incidentId.startsWith('status_incident_')) return <IncidentNotFound />
   return <IncidentReport incidentId={incidentId} />
 }
 
@@ -113,7 +117,7 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
   const toReport = (incidentId: string) =>
     void navigate({ to: '/admin/status/incidents/$incidentId', params: { incidentId } })
   const description = [
-    d.rootCause,
+    d.rootCause && rootCauseText(intl, d.rootCause),
     ongoing
       ? intl.formatMessage(
           {
@@ -139,8 +143,6 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
           defaultMessage: 'Confirm first',
         }),
   ]
-    .filter(Boolean)
-    .join(' · ')
 
   return (
     <div className="max-w-5xl w-full flex flex-col gap-4 px-6 pt-4 pb-10">
@@ -161,9 +163,7 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
             {notPostedLabel(intl)}
           </span>
         }
-        description={[description, groupMonitorsLine(intl, d.group, d.id)]
-          .filter(Boolean)
-          .join(' · ')}
+        description={dotLine([...description, groupMonitorsLine(intl, d.group, d.id)])}
         actions={
           deadline ? (
             <span
@@ -192,8 +192,10 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
                   defaultMessage: 'Title',
                 })}
               </Label>
+              {/* The post is the workspace's words, in its own direction. */}
               <Input
                 id="np-title"
+                dir="auto"
                 value={title}
                 maxLength={200}
                 disabled={!editable}
@@ -209,6 +211,7 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
               </Label>
               <Textarea
                 id="np-body"
+                dir="auto"
                 value={body}
                 rows={3}
                 maxLength={5000}
@@ -223,7 +226,7 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
                   defaultMessage: 'Impact',
                 })}
               </dt>
-              <dd>{COMPONENT_STATUS_LABELS[d.downStatus]}</dd>
+              <dd>{componentStatusLabel(intl, d.downStatus)}</dd>
               <dt className="text-muted-foreground">
                 {intl.formatMessage({
                   id: 'admin.status.incidents.affected',
@@ -235,9 +238,11 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
                   <GroupAffectedMonitors group={d.group} />
                 ) : (
                   <>
-                    {d.publicName}
+                    <Written>{d.publicName}</Written>
                     {d.publicName !== d.monitorName && (
-                      <span className="block text-xs text-muted-foreground">{d.monitorName}</span>
+                      <Written as="div" className="text-xs text-muted-foreground">
+                        {d.monitorName}
+                      </Written>
                     )}
                   </>
                 )}
@@ -277,7 +282,7 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
               <Button
                 size="sm"
                 variant="ghost"
-                className="ml-auto"
+                className="ms-auto"
                 disabled={!valid || draftAction.isPending}
                 onClick={() => void saveDraft()}
               >
@@ -328,11 +333,11 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
 function Evidence({ d }: { d: StatusDowntimeIncident }) {
   const intl = useIntl()
   const formatDate = useLocalDateFormatter()
-  const rows: Array<[string, string]> = []
+  const rows: Array<[string, ReactNode]> = []
   if (d.rootCause) {
     rows.push([
       intl.formatMessage({ id: 'admin.status.incidents.rootCause', defaultMessage: 'Root cause' }),
-      d.rootCause,
+      rootCauseText(intl, d.rootCause),
     ])
   }
   if (d.confirmedAt) {

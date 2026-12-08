@@ -528,6 +528,40 @@ describe('widget help reads pick a language the help center has', () => {
     expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('fr', READER)
   })
 
+  it('lists collections in another regional form of the visitor language when only that one is enabled', async () => {
+    hoisted.run.getHelpCenterConfig.mockResolvedValue({
+      locales: { default: 'en', additional: ['pt-br'], chrome: {} },
+    })
+    await widgetListPublicCategoriesFn({ data: { locale: 'pt-pt' } })
+    expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('pt-br', READER)
+  })
+
+  it('opens a sibling-language article without calling it untranslated', async () => {
+    hoisted.run.getHelpCenterConfig.mockResolvedValue({
+      locales: { default: 'en', additional: ['pt-br'], chrome: {} },
+    })
+    const article = await widgetResolvePublicArticleRefFn({
+      data: { ref: 'getting-started', locale: 'pt-pt' },
+    })
+    expect(article?.resolvedLocale).toBe('pt-br')
+  })
+
+  it('keeps a main-language reader on the main language when a sibling is an extra language', async () => {
+    hoisted.run.getHelpCenterConfig.mockResolvedValue({
+      locales: { default: 'pt-br', additional: ['pt-pt'], chrome: {} },
+    })
+    await widgetListPublicCategoriesFn({ data: { locale: 'pt-br' } })
+    expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('pt-br', READER)
+  })
+
+  it('never lists Simplified Chinese for a Traditional Chinese reader', async () => {
+    hoisted.run.getHelpCenterConfig.mockResolvedValue({
+      locales: { default: 'en', additional: ['zh-cn'], chrome: {} },
+    })
+    await widgetListPublicCategoriesFn({ data: { locale: 'zh-tw' } })
+    expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('en', READER)
+  })
+
   it('uses the help center default when no locale is sent', async () => {
     hoisted.run.getHelpCenterConfig.mockResolvedValue({
       locales: { default: 'nl', additional: [], chrome: {} },
@@ -555,5 +589,35 @@ describe('widget help reads pick a language the help center has', () => {
       READER
     )
     expect(article?.resolvedLocale).toBe('en')
+  })
+})
+
+describe('widget composer files', () => {
+  it('a new post and a comment hand their files, with the widget identity, to the shared helpers', async () => {
+    const attachments = [{ fileId: 'file_1' }]
+
+    await widgetCreatePublicPostFn({ data: { boardId: 'board_1', title: 'Idea', attachments } })
+    await widgetCreateCommentFn({ data: { postId: 'post_1', content: 'Hi', attachments } })
+
+    expect(hoisted.run.createPublicPost).toHaveBeenCalledWith(
+      WIDGET_CTX,
+      expect.objectContaining({ attachments })
+    )
+    expect(hoisted.run.createComment).toHaveBeenCalledWith(
+      WIDGET_CTX,
+      expect.objectContaining({ attachments })
+    )
+    expectWidgetAuthOnly()
+  })
+
+  it('passes an attachment refusal back to the widget as the value it is', async () => {
+    const refusal = { ok: false, code: 'ATTACHMENTS_SIGN_IN', message: 'Sign in to attach files.' }
+    hoisted.run.createComment.mockResolvedValueOnce(refusal)
+
+    await expect(
+      widgetCreateCommentFn({
+        data: { postId: 'post_1', content: 'Hi', attachments: [{ fileId: 'file_1' }] },
+      })
+    ).resolves.toEqual(refusal)
   })
 })

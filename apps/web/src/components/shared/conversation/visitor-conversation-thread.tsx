@@ -1079,6 +1079,8 @@ export function VisitorConversationThread({
           contentJson: doc,
           attachments: hasAttachments ? pendingAttachments : undefined,
           blockReply,
+          // A new conversation records the language this surface speaks.
+          locale: conversationId ? undefined : intl.locale,
         },
         headers: getAuthHeaders(),
       })
@@ -1136,6 +1138,7 @@ export function VisitorConversationThread({
     blockStates,
     composerLock.disabled,
     sendThrottle,
+    intl,
   ])
 
   // Enter-to-send routes through the editor's keymap, whose closure is baked in
@@ -1361,7 +1364,8 @@ export function VisitorConversationThread({
                     id: 'widget.messenger.csat.commentPlaceholder',
                     defaultMessage: 'Add a comment (optional)',
                   })}
-                  className="w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring/20"
+                  dir="auto"
+                  className="typed-field w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring/20"
                 />
                 <button
                   type="button"
@@ -1489,7 +1493,7 @@ export function VisitorConversationThread({
                 key={a.slug}
                 type="button"
                 onClick={() => helpSearch?.onSelect(a.slug)}
-                className="flex items-center gap-1.5 rounded-md border border-border/50 bg-muted/20 px-2 py-1.5 text-left text-xs hover:bg-muted/40 transition-colors"
+                className="flex items-center gap-1.5 rounded-md border border-border/50 bg-muted/20 px-2 py-1.5 text-start text-xs hover:bg-muted/40 transition-colors"
               >
                 <BookOpenIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <span className="truncate">{a.title}</span>
@@ -1629,6 +1633,7 @@ export function VisitorConversationThread({
                   // re-clicking. First mount focuses only when the surface asks
                   // (a fresh "new conversation" landing).
                   key={composer.resetSignal}
+                  className="written"
                   borderless
                   minHeight="1.5rem"
                   disabled={sending}

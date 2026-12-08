@@ -31,6 +31,8 @@ export default defineConfig({
       // Isolated git worktrees live here; they are separate checkouts with
       // their own deps and must not be run by the parent repo's suite.
       '**/.claude/**',
+      // Mutation-test sandboxes: copies of the tree a mutation run works in.
+      '**/.stryker-tmp/**',
       '**/*-integration.test.ts',
       // Widget package has its own vitest.config.ts with happy-dom — run via
       // `bun run --cwd packages/widget test`. Don't double-run from the root.
@@ -70,7 +72,8 @@ export default defineConfig({
         './packages/db/src/schema-version.ts'
       ),
       '@quackback/db/schema-ops': path.resolve(__dirname, './packages/db/src/schema-ops.ts'),
-      '@quackback/db/migrate': path.resolve(__dirname, './packages/db/src/migrate-runtime.ts'),
+      '@quackback/db/upgrade-state': path.resolve(__dirname, './packages/db/src/upgrade-state.ts'),
+      '@quackback/db/migrate': path.resolve(__dirname, './packages/db/src/upgrade.ts'),
       '@quackback/db/schema': path.resolve(__dirname, './packages/db/src/schema/index.ts'),
       '@quackback/db/types': path.resolve(__dirname, './packages/db/src/types.ts'),
       '@quackback/db/email/personal-email-domains': path.resolve(

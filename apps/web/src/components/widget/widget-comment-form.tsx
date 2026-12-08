@@ -6,6 +6,20 @@ import { COMMENT_EDITOR_FEATURES } from '@/components/public/comment-editor-feat
 import type { TiptapContent } from '@/lib/shared/db-types'
 import { shownName } from '@/lib/shared/greeting-name'
 import { errorText } from '@/lib/client/error-text'
+import { Written } from '@/components/shared/written'
+import {
+  AttachFilesButton,
+  AttachFilesField,
+  lazyTray,
+  useAttachFiles,
+} from '@/components/ui/lazy-rich-text-editor'
+import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
+
+// The tray loads once a file is picked.
+const LazyWidgetOwnerAttachmentsField = lazyTray(
+  () => import('./widget-owner-attachments-field'),
+  'WidgetOwnerAttachmentsField'
+)
 
 interface WidgetUser {
   id: string
@@ -22,7 +36,11 @@ const isBlockedRefusal = (err: unknown): boolean =>
 interface WidgetCommentFormProps {
   isIdentified: boolean
   user: WidgetUser | null
-  onSubmit: (content: string, contentJson: TiptapContent | null) => Promise<void>
+  onSubmit: (
+    content: string,
+    contentJson: TiptapContent | null,
+    attachments?: Array<{ fileId: string }>
+  ) => Promise<void>
   onImageUpload?: (file: File) => Promise<string>
 }
 
@@ -45,23 +63,36 @@ export function WidgetCommentForm({
   const editorJsonRef = useRef<TiptapContent | null>(null)
   const [editorResetKey, setEditorResetKey] = useState(0)
 
-  const canSubmit = commentText.trim().length > 0
+  // Only an identified visitor attaches files, never an anonymous one.
+  const attach = useAttachFiles()
+  const canSubmit = commentText.trim().length > 0 && !attach.holdSubmit
 
   const handleSubmit = useCallback(async () => {
     const content = commentText.trim()
-    if (!content || isSubmitting) return
+    if (!content || isSubmitting || attach.holdSubmit) return
 
     setIsSubmitting(true)
     setError(null)
+    attach.setRefusal(null)
 
     try {
       await ensureSessionThen(async () => {
-        await onSubmit(content, editorJsonRef.current)
+        await onSubmit(
+          content,
+          editorJsonRef.current,
+          isIdentified && attach.attachments?.length ? attach.attachments : undefined
+        )
+        attach.reset()
         setCommentText('')
         editorJsonRef.current = null
         setEditorResetKey((k) => k + 1)
       })
     } catch (err) {
+      const refusal = attachmentRefusalCodeOf(err)
+      if (refusal) {
+        attach.setRefusal(refusal)
+        return
+      }
       setError(
         isBlockedRefusal(err)
           ? intl.formatMessage({
@@ -79,7 +110,7 @@ export function WidgetCommentForm({
     } finally {
       setIsSubmitting(false)
     }
-  }, [commentText, isSubmitting, ensureSessionThen, onSubmit, intl])
+  }, [commentText, isSubmitting, ensureSessionThen, onSubmit, intl, attach, isIdentified])
 
   return (
     <div className="mb-3">
@@ -96,6 +127,7 @@ export function WidgetCommentForm({
         <RichTextEditor
           key={editorResetKey}
           value={commentText}
+          className="typed-field"
           borderless
           minHeight="52px"
           features={COMMENT_EDITOR_FEATURES}
@@ -113,13 +145,21 @@ export function WidgetCommentForm({
         />
       </div>
 
+      {isIdentified && (
+        <AttachFilesField
+          control={attach}
+          Field={LazyWidgetOwnerAttachmentsField}
+          className="mt-1.5"
+        />
+      )}
+
       <div className="flex items-center gap-2 mt-1.5">
         <p className="text-xs text-muted-foreground/50 flex-1">
           {isIdentified ? (
             <FormattedMessage
               id="widget.commentForm.postingAs"
               defaultMessage="Posting as {name}"
-              values={{ name: shownName(user?.name, user?.email) }}
+              values={{ name: <Written>{shownName(user?.name, user?.email)}</Written> }}
             />
           ) : (
             <FormattedMessage
@@ -128,6 +168,9 @@ export function WidgetCommentForm({
             />
           )}
         </p>
+        {isIdentified && (
+          <AttachFilesButton control={attach} disabled={isSubmitting} className="size-7" />
+        )}
         <button
           type="button"
           onClick={handleSubmit}

@@ -41,6 +41,7 @@ describe('assessReplaySafety — safe shapes', () => {
       'CREATE OR REPLACE FUNCTION f() RETURNS trigger AS $fn$ BEGIN RETURN NULL; END; $fn$ LANGUAGE plpgsql;',
     ],
     ['INSERT ... ON CONFLICT', `INSERT INTO "t" ("id") VALUES ('a') ON CONFLICT DO NOTHING;`],
+    ['DROP EXPRESSION IF EXISTS', 'ALTER TABLE "t" ALTER COLUMN "v" DROP EXPRESSION IF EXISTS;'],
   ])('%s is safe', (_name, sql) => {
     expect(assess(sql).verdict).toBe('safe')
   })
@@ -51,6 +52,15 @@ describe('assessReplaySafety — safe shapes', () => {
       CREATE TRIGGER "trg" AFTER INSERT ON "t" FOR EACH ROW EXECUTE FUNCTION f();
     `
     expect(assess(sql).verdict).toBe('safe')
+  })
+
+  it('does NOT treat DROP EXPRESSION without IF EXISTS, or beside another action, as safe', () => {
+    expect(assess('ALTER TABLE "t" ALTER COLUMN "v" DROP EXPRESSION;').verdict).toBe('errors')
+    expect(
+      assess(
+        'ALTER TABLE "t" ALTER COLUMN "v" DROP EXPRESSION IF EXISTS, ADD CONSTRAINT "c" CHECK (true);'
+      ).verdict
+    ).not.toBe('safe')
   })
 
   it('does NOT treat a bare CREATE TRIGGER as safe', () => {
@@ -339,6 +349,9 @@ describe('the real corpus', () => {
     // 0338 adds status_components.visibility and manual_status, each with its
     // backfill, only while the column is absent, so a second run never
     // overwrites a value set since.
+    // 0358 adds changelog_entries.locale and labels existing entries with the
+    // main language only while the column is absent, so a second run never
+    // relabels an entry written in another language since.
     const vouching = files.filter(
       (f) => assessReplaySafety(f, readFileSync(join(MIGRATIONS_DIR, f), 'utf8')).vouched.length > 0
     )
@@ -372,9 +385,9 @@ describe('the real corpus', () => {
       '0313_email_senders.sql',
       '0316_personal_key_reply_cutoff.sql',
       '0323_clear_legacy_header_settings.sql',
-      '0326_kb_articles_locale.sql',
       '0327_kb_categories_locale.sql',
       '0338_status_monitoring_schema.sql',
+      '0359_changelog_translations.sql',
     ])
   })
 

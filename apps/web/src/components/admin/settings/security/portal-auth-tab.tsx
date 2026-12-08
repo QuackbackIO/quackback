@@ -1,7 +1,8 @@
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { useState, useTransition, useRef } from 'react'
 import { Link, useRouter } from '@tanstack/react-router'
 import { ArrowPathIcon, ArrowRightIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/solid'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -13,7 +14,9 @@ import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { updatePortalAccessFn } from '@/lib/server/functions/portal-access'
 import { updatePortalConfigFn } from '@/lib/server/functions/settings'
 import { listSegmentsFn } from '@/lib/server/functions/admin'
-import { InvitePeopleDialog } from '@/components/admin/users/invite-people-dialog'
+import { settingsQueries } from '@/lib/client/queries/settings'
+import { InvitePeopleDialog, InviteSentNotice } from '@/components/admin/users/invite-people-dialog'
+import { AreaMessages } from '@/components/shared/area-messages'
 import { usePortalInvites } from '@/components/admin/users/use-portal-invites'
 import { SegmentMultiSelect } from '@/components/admin/segments/segment-multi-select'
 import { cn } from '@/lib/shared/utils'
@@ -53,17 +56,27 @@ type Visibility = 'public' | 'private'
 const VISIBILITY_OPTIONS = [
   {
     value: 'public',
-    title: 'Everyone',
-    description: 'Anyone can view your portal without signing in.',
+    title: { id: 'admin.settings.workspace.portalAuthTab.everyone', defaultMessage: 'Everyone' },
+    description: {
+      id: 'admin.settings.workspace.portalAuthTab.everyoneDescription',
+      defaultMessage: 'Anyone can view your portal without signing in.',
+    },
   },
   {
     value: 'private',
-    title: 'Only your team and users you invite',
-    description: 'Everyone else sees a sign-in page.',
+    title: {
+      id: 'admin.settings.workspace.portalAuthTab.invitedOnly',
+      defaultMessage: 'Only your team and users you invite',
+    },
+    description: {
+      id: 'admin.settings.workspace.portalAuthTab.invitedOnlyDescription',
+      defaultMessage: 'Everyone else sees a sign-in page.',
+    },
   },
-] satisfies { value: Visibility; title: string; description: string }[]
+] satisfies { value: Visibility; title: MessageDescriptor; description: MessageDescriptor }[]
 
 export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabProps) {
+  const intl = useIntl()
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
 
@@ -128,6 +141,14 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
     portalConfig.features?.allowAnonymous ?? true
   )
 
+  // The page's loader reads the portal config from the query cache, and these
+  // controls seed from it when the tab mounts again, so every save marks it
+  // stale. Returned from each onSuccess so the save stays pending until the
+  // refetch settles, as in `lib/client/mutations/settings.ts`.
+  const queryClient = useQueryClient()
+  const refreshPortalConfig = () =>
+    queryClient.invalidateQueries({ queryKey: settingsQueries.portalConfig().queryKey })
+
   // Each save is an autosave mutation: the header shows its status and a
   // failure reverts the control and shows the one toast.
   const anonMutation = useMutation({
@@ -140,9 +161,11 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
       return { previous }
     },
     onSuccess: () => {
+      const refreshed = refreshPortalConfig()
       startTransition(() => {
         router.invalidate()
       })
+      return refreshed
     },
     onError: (_error, _next, context) => {
       if (context) setAllowAnonymous(context.previous)
@@ -159,9 +182,11 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
       return { previous }
     },
     onSuccess: () => {
+      const refreshed = refreshPortalConfig()
       startTransition(() => {
         router.invalidate()
       })
+      return refreshed
     },
     onError: (_error, _next, context) => {
       if (context) setOpenSignup(context.previous)
@@ -202,9 +227,11 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
       return { previous }
     },
     onSuccess: () => {
+      const refreshed = refreshPortalConfig()
       startTransition(() => {
         router.invalidate()
       })
+      return refreshed
     },
     onError: (_error, _next, context) => {
       // Revert all fields on error
@@ -266,12 +293,22 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
 
     // Basic client-side validation matching server normalization rules
     if (raw.includes('://') || raw.includes('@') || /\s/.test(raw) || !raw.includes('.')) {
-      setDomainInputError('Enter a valid domain, e.g. acme.com')
+      setDomainInputError(
+        intl.formatMessage({
+          id: 'admin.settings.workspace.portalAuthTab.invalidDomain',
+          defaultMessage: 'Enter a valid domain, e.g. acme.com',
+        })
+      )
       return
     }
 
     if (allowedDomainsRef.current.includes(raw)) {
-      setDomainInputError('Domain already in the list')
+      setDomainInputError(
+        intl.formatMessage({
+          id: 'admin.settings.workspace.portalAuthTab.domainInList',
+          defaultMessage: 'Domain already in the list',
+        })
+      )
       return
     }
 
@@ -306,13 +343,26 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
       {/* Portal visibility: the who-can-view choice and the anonymous switch.
           The four authorization channels each get their own SettingsCard below
           (only when private) so each one stands on its own. */}
-      <SettingsCard title="Portal visibility" description="Choose who can view your portal.">
+      <SettingsCard
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.portalAuthTab.portalVisibility',
+          defaultMessage: 'Portal visibility',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.workspace.portalAuthTab.chooseWhoCanView',
+          defaultMessage: 'Choose who can view your portal.',
+        })}
+      >
         <div className="space-y-4">
           <VisibilityTiles
             name="portal-visibility"
             value={visibility}
             onChange={handleVisibilitySelect}
-            options={VISIBILITY_OPTIONS}
+            options={VISIBILITY_OPTIONS.map((option) => ({
+              ...option,
+              title: intl.formatMessage(option.title),
+              description: intl.formatMessage(option.description),
+            }))}
             disabled={isAccessBusy}
             className="sm:grid-cols-2"
           />
@@ -321,15 +371,30 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
               appears at the exact moment an admin picks the private option. */}
           {visibility === 'private' && (
             <p className="text-[13px] text-muted-foreground">
-              <span className="font-medium text-foreground">Your team always has access.</span> Use
-              the cards below to authorize additional visitors.
+              <span className="font-medium text-foreground">
+                <FormattedMessage
+                  id="admin.settings.workspace.portalAuthTab.yourTeamAlwaysHas"
+                  defaultMessage="Your team always has access."
+                />
+              </span>{' '}
+              <FormattedMessage
+                id="admin.settings.workspace.portalAuthTab.useTheCardsBelow"
+                defaultMessage="Use the cards below to authorize additional visitors."
+              />
             </p>
           )}
 
           <div className="border-t border-border/50 pt-1">
             <SettingRow
-              label="Allow anonymous interaction"
-              description="When off, all boards require sign-in for voting, commenting, and submitting posts."
+              label={intl.formatMessage({
+                id: 'admin.settings.workspace.portalAuthTab.allowAnonymousInteraction',
+                defaultMessage: 'Allow anonymous interaction',
+              })}
+              description={intl.formatMessage({
+                id: 'admin.settings.workspace.portalAuthTab.whenOffAllBoards',
+                defaultMessage:
+                  'When off, all boards require sign-in for voting, commenting, and submitting posts.',
+              })}
               htmlFor="allow-anonymous"
               className="pb-0"
               control={
@@ -338,7 +403,10 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
                   checked={allowAnonymous}
                   onCheckedChange={(checked) => anonMutation.mutate(checked)}
                   disabled={anonBusy || isPending}
-                  aria-label="Allow anonymous interaction"
+                  aria-label={intl.formatMessage({
+                    id: 'admin.settings.workspace.portalAuthTab.allowAnonymousInteraction2',
+                    defaultMessage: 'Allow anonymous interaction',
+                  })}
                 />
               }
             />
@@ -351,11 +419,21 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
           read still has to decide whether anyone can join it. */}
       <SettingsCard>
         <SettingRow
-          label="Let visitors create an account"
+          label={intl.formatMessage({
+            id: 'admin.settings.workspace.portalAuthTab.letVisitorsCreateAn',
+            defaultMessage: 'Let visitors create an account',
+          })}
           description={
             openSignup
-              ? 'Anyone can create an account to post, vote and comment.'
-              : 'Only users you invite, and users already holding an account, can sign in.'
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.portalAuthTab.openSignupOn',
+                  defaultMessage: 'Anyone can create an account to post, vote and comment.',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.workspace.portalAuthTab.openSignupOff',
+                  defaultMessage:
+                    'Only users you invite, and users already holding an account, can sign in.',
+                })
           }
           htmlFor="portal-open-signup-toggle"
           className="py-0"
@@ -365,7 +443,10 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
               checked={openSignup}
               onCheckedChange={(checked) => signupMutation.mutate(checked)}
               disabled={signupBusy || isPending}
-              aria-label="Let visitors create an account"
+              aria-label={intl.formatMessage({
+                id: 'admin.settings.workspace.portalAuthTab.letVisitorsCreateAn2',
+                defaultMessage: 'Let visitors create an account',
+              })}
             />
           }
         />
@@ -377,8 +458,15 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
       {visibility === 'private' && (
         <>
           <SettingsCard
-            title="Allowed email domains"
-            description="Anyone signed in with a verified email on these domains can view the portal."
+            title={intl.formatMessage({
+              id: 'admin.settings.workspace.portalAuthTab.allowedEmailDomains',
+              defaultMessage: 'Allowed email domains',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.workspace.portalAuthTab.anyoneSignedInWith',
+              defaultMessage:
+                'Anyone signed in with a verified email on these domains can view the portal.',
+            })}
           >
             <div className="space-y-4">
               <div className="flex gap-2">
@@ -392,7 +480,10 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
                     onKeyDown={handleDomainKeyDown}
                     placeholder="acme.com"
                     disabled={isAccessBusy}
-                    aria-label="Add email domain"
+                    aria-label={intl.formatMessage({
+                      id: 'admin.settings.workspace.portalAuthTab.addEmailDomain',
+                      defaultMessage: 'Add email domain',
+                    })}
                     aria-invalid={!!domainInputError}
                     className={cn(domainInputError && 'border-destructive')}
                   />
@@ -408,13 +499,23 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
                   disabled={!domainInput.trim() || isAccessBusy}
                   className="h-9 shrink-0"
                 >
-                  <PlusIcon className="mr-1 h-3.5 w-3.5" />
-                  Add
+                  <PlusIcon className="me-1 h-3.5 w-3.5" />
+                  <FormattedMessage
+                    id="admin.settings.workspace.portalAuthTab.add"
+                    defaultMessage="Add"
+                  />
                 </Button>
               </div>
 
               {allowedDomains.length > 0 ? (
-                <ul className="space-y-1.5" role="list" aria-label="Allowed domains">
+                <ul
+                  className="space-y-1.5"
+                  role="list"
+                  aria-label={intl.formatMessage({
+                    id: 'admin.settings.workspace.portalAuthTab.allowedDomains',
+                    defaultMessage: 'Allowed domains',
+                  })}
+                >
                   {allowedDomains.map((domain) => (
                     <li
                       key={domain}
@@ -425,8 +526,14 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
                         type="button"
                         onClick={() => handleRemoveDomain(domain)}
                         disabled={isAccessBusy}
-                        className="ml-2 rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40 transition-colors"
-                        aria-label={`Remove ${domain}`}
+                        className="ms-2 rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40 transition-colors"
+                        aria-label={intl.formatMessage(
+                          {
+                            id: 'admin.settings.workspace.portalAuthTab.removeDomain',
+                            defaultMessage: 'Remove {domain}',
+                          },
+                          { domain }
+                        )}
                       >
                         <XMarkIcon className="h-3.5 w-3.5" />
                       </button>
@@ -435,8 +542,10 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
                 </ul>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  No domains yet. Add one to grant access to everyone with a verified address at
-                  that domain.
+                  <FormattedMessage
+                    id="admin.settings.workspace.portalAuthTab.noDomainsYetAdd"
+                    defaultMessage="No domains yet. Add one to grant access to everyone with a verified address at that domain."
+                  />
                 </p>
               )}
             </div>
@@ -445,18 +554,36 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
           <PortalInvitesSection />
 
           <SettingsCard
-            title="Allowed segments"
-            description="Members of these segments can view the portal. Segments are defined on the Users page."
+            title={intl.formatMessage({
+              id: 'admin.settings.workspace.portalAuthTab.allowedSegments',
+              defaultMessage: 'Allowed segments',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.workspace.portalAuthTab.membersOfTheseSegments',
+              defaultMessage:
+                'Members of these segments can view the portal. Segments are defined on the Users page.',
+            })}
           >
             {segmentsQuery.isLoading ? (
-              <p className="text-xs text-muted-foreground">Loading segments…</p>
+              <p className="text-xs text-muted-foreground">
+                <FormattedMessage
+                  id="admin.settings.workspace.portalAuthTab.loadingSegments"
+                  defaultMessage="Loading segments…"
+                />
+              </p>
             ) : segmentsQuery.isError ? (
               <p className="text-xs text-destructive">
-                Could not load segments. Reload the page to try again.
+                <FormattedMessage
+                  id="admin.settings.workspace.portalAuthTab.couldNotLoadSegments"
+                  defaultMessage="Could not load segments. Reload the page to try again."
+                />
               </p>
             ) : (segmentsQuery.data ?? []).length === 0 ? (
               <p className="text-xs text-muted-foreground">
-                No segments defined yet. Create segments on the Users page.
+                <FormattedMessage
+                  id="admin.settings.workspace.portalAuthTab.noSegmentsDefinedYet"
+                  defaultMessage="No segments defined yet. Create segments on the Users page."
+                />
               </p>
             ) : (
               <div className="space-y-3">
@@ -475,8 +602,13 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
                 />
                 {allowedSegmentIds.length > 0 && (
                   <p className="text-xs text-muted-foreground">
-                    Members of {allowedSegmentIds.length} selected segment
-                    {allowedSegmentIds.length === 1 ? '' : 's'} can access this portal.
+                    <FormattedMessage
+                      id="admin.settings.workspace.portalAuthTab.segmentMembers"
+                      defaultMessage={
+                        'Members of {count, plural, one {# selected segment} other {# selected segments}} can access this portal.'
+                      }
+                      values={{ count: allowedSegmentIds.length }}
+                    />
                   </p>
                 )}
               </div>
@@ -485,8 +617,15 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
 
           <SettingsCard>
             <SettingRow
-              label="Widget sign-in"
-              description="Let users signed in through the widget continue in the full portal."
+              label={intl.formatMessage({
+                id: 'admin.settings.workspace.portalAuthTab.widgetSignIn',
+                defaultMessage: 'Widget sign-in',
+              })}
+              description={intl.formatMessage({
+                id: 'admin.settings.workspace.portalAuthTab.letUsersSignedIn',
+                defaultMessage:
+                  'Let users signed in through the widget continue in the full portal.',
+              })}
               htmlFor="widget-signin-toggle"
               className="py-0"
               control={
@@ -529,17 +668,27 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
  * the cluttered per-row controls live in their natural home next to People.
  */
 function PortalInvitesSection() {
+  const intl = useIntl()
   const portal = usePortalInvites()
   const totalCount = portal.invites.length
 
   return (
     <SettingsCard
-      title="Email invites"
-      description="Invite users by email. They get a magic link to sign in."
+      title={intl.formatMessage({
+        id: 'admin.settings.workspace.portalAuthTab.emailInvites',
+        defaultMessage: 'Email invites',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.settings.workspace.portalAuthTab.inviteUsersByEmail',
+        defaultMessage: 'Invite users by email. They get a magic link to sign in.',
+      })}
       action={
         <Button type="button" size="sm" variant="outline" onClick={portal.openDialog}>
-          <PlusIcon className="mr-1.5 h-3.5 w-3.5" />
-          Invite users
+          <PlusIcon className="me-1.5 h-3.5 w-3.5" />
+          <FormattedMessage
+            id="admin.settings.workspace.portalAuthTab.inviteUsers"
+            defaultMessage="Invite users"
+          />
         </Button>
       }
     >
@@ -553,24 +702,26 @@ function PortalInvitesSection() {
 
         {/* Inline success summary after a send — modal closes, this fades. */}
         {portal.lastSentSummary && (
-          <p className="text-xs text-success" role="status">
-            {portal.lastSentSummary}
-          </p>
+          <AreaMessages area="adminPeople">
+            <InviteSentNotice sent={portal.lastSentSummary} />
+          </AreaMessages>
         )}
       </div>
 
-      <InvitePeopleDialog
-        open={portal.dialogOpen}
-        onOpenChange={portal.onOpenChange}
-        emailsInput={portal.emailsInput}
-        messageInput={portal.messageInput}
-        emailError={portal.emailError}
-        batchResults={portal.batchResults}
-        sendBusy={portal.sendBusy}
-        onEmailsChange={portal.onEmailsChange}
-        onMessageChange={portal.onMessageChange}
-        onSend={portal.onSend}
-      />
+      <AreaMessages area="adminPeople">
+        <InvitePeopleDialog
+          open={portal.dialogOpen}
+          onOpenChange={portal.onOpenChange}
+          emailsInput={portal.emailsInput}
+          messageInput={portal.messageInput}
+          emailError={portal.emailError}
+          batchResults={portal.batchResults}
+          sendBusy={portal.sendBusy}
+          onEmailsChange={portal.onEmailsChange}
+          onMessageChange={portal.onMessageChange}
+          onSend={portal.onSend}
+        />
+      </AreaMessages>
     </SettingsCard>
   )
 }
@@ -590,11 +741,17 @@ function InviteSummary({
   pendingCount: number
   acceptedCount: number
 }) {
+  const intl = useIntl()
   if (loading) {
     return (
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" />
-        <span>Loading invites…</span>
+        <span>
+          <FormattedMessage
+            id="admin.settings.workspace.portalAuthTab.loadingInvites"
+            defaultMessage="Loading invites…"
+          />
+        </span>
       </div>
     )
   }
@@ -602,28 +759,59 @@ function InviteSummary({
   if (totalCount === 0) {
     return (
       <p className="text-xs text-muted-foreground">
-        No invites sent yet. Use Invite users to send the first one.
+        <FormattedMessage
+          id="admin.settings.workspace.portalAuthTab.noInvitesSentYet"
+          defaultMessage="No invites sent yet. Use Invite users to send the first one."
+        />
       </p>
     )
   }
 
   const summary = [
-    pendingCount > 0 ? `${pendingCount} pending` : null,
-    acceptedCount > 0 ? `${acceptedCount} accepted` : null,
+    pendingCount > 0
+      ? intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.portalAuthTab.pendingCount',
+            defaultMessage: '{count} pending',
+          },
+          { count: pendingCount }
+        )
+      : null,
+    acceptedCount > 0
+      ? intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.portalAuthTab.acceptedCount',
+            defaultMessage: '{count} accepted',
+          },
+          { count: acceptedCount }
+        )
+      : null,
   ]
     .filter(Boolean)
     .join(' · ')
 
   return (
     <div className="flex items-center justify-between gap-3">
-      <p className="text-xs text-muted-foreground">{summary || `${totalCount} invites`}</p>
+      <p className="text-xs text-muted-foreground">
+        {summary ||
+          intl.formatMessage(
+            {
+              id: 'admin.settings.workspace.portalAuthTab.inviteCount',
+              defaultMessage: '{count, plural, one {# invite} other {# invites}}',
+            },
+            { count: totalCount }
+          )}
+      </p>
       <Link
         to="/admin/users"
         search={{ invites: 'pending' as const }}
         className={`${INLINE_LINK} inline-flex items-center gap-1 text-xs`}
       >
-        Manage invites
-        <ArrowRightIcon className="h-3 w-3" />
+        <FormattedMessage
+          id="admin.settings.workspace.portalAuthTab.manageInvites"
+          defaultMessage="Manage invites"
+        />
+        <ArrowRightIcon className="rtl:-scale-x-100 h-3 w-3" />
       </Link>
     </div>
   )

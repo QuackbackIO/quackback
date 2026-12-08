@@ -845,6 +845,7 @@ describe('MCP HTTP Handler', () => {
       expect(toolNames).toContain('suggest_post')
       expect(toolNames).toContain('share_post')
       expect(toolNames).toContain('set_conversation_status')
+      expect(toolNames).toContain('set_person_language')
       expect(toolNames).toContain('list_tickets')
       expect(toolNames).toContain('get_ticket')
       expect(toolNames).toContain('create_ticket')
@@ -859,7 +860,7 @@ describe('MCP HTTP Handler', () => {
       expect(toolNames).toContain('navigate_workspace')
       // Settings change directly through update_settings; no tool files a settings card.
       expect(toolNames).not.toContain('propose_settings_change')
-      expect(toolNames).toHaveLength(67)
+      expect(toolNames).toHaveLength(69)
     })
 
     it('should handle resources/list request', async () => {
@@ -988,7 +989,8 @@ describe('MCP HTTP Handler', () => {
           title: 'Title only post',
           content: '',
         }),
-        expect.any(Object)
+        expect.any(Object),
+        expect.objectContaining({ attachmentSender: expect.any(Object) })
       )
     })
 
@@ -1339,7 +1341,8 @@ describe('MCP HTTP Handler', () => {
       expect(mockCreateComment).toHaveBeenCalledWith(
         expect.objectContaining({ isPrivate: true }),
         expect.any(Object),
-        expect.any(Object)
+        expect.any(Object),
+        expect.objectContaining({ attachmentSender: expect.any(Object) })
       )
     })
 

@@ -59,7 +59,7 @@ export function MonitorIncidentLine({
         </span>
       )}
       {!downtime.incidentId && (
-        <Button variant="outline" size="sm" className="ml-auto h-7" asChild>
+        <Button variant="outline" size="sm" className="ms-auto h-7" asChild>
           <Link to="/admin/status/incidents/$incidentId" params={{ incidentId: downtime.id }}>
             {intl.formatMessage({
               id: 'admin.status.monitors.incident.open',
@@ -72,14 +72,11 @@ export function MonitorIncidentLine({
         <Button
           variant="outline"
           size="sm"
-          className="ml-auto h-7"
+          className="ms-auto h-7"
           onClick={() =>
             void navigate({
-              to: '.',
-              search: (prev: Record<string, unknown>) => ({
-                ...prev,
-                incident: downtime.incidentId!,
-              }),
+              to: '/admin/status/incidents/$incidentId',
+              params: { incidentId: downtime.incidentId! },
             })
           }
         >

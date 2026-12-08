@@ -387,7 +387,12 @@ describe('PATCH /api/v1/help-center/articles/:id', () => {
     expect(response.status).toBe(200)
     const json = await response.json()
     expect(json.data.title).toBe('Updated Title')
-    expect(updateArticle).toHaveBeenCalledWith('article_1', { title: 'Updated Title' }, undefined)
+    expect(updateArticle).toHaveBeenCalledWith(
+      'article_1',
+      { title: 'Updated Title' },
+      undefined,
+      'principal_1'
+    )
   })
 
   it('reassigns author when authorId is provided', async () => {
@@ -411,7 +416,7 @@ describe('PATCH /api/v1/help-center/articles/:id', () => {
     })
 
     expect(response.status).toBe(200)
-    expect(updateArticle).toHaveBeenCalledWith('article_1', {}, 'principal_2')
+    expect(updateArticle).toHaveBeenCalledWith('article_1', {}, 'principal_2', 'principal_1')
   })
 
   it('returns 400 when authorId format is invalid', async () => {

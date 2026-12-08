@@ -57,8 +57,11 @@ services:
     networks:
       - default
       - browser
+    # Published on every host interface (IPv4 and IPv6) while APP_BIND is unset.
+    # Docker publishes ports past host firewalls, so set APP_BIND=127.0.0.1 when
+    # a reverse proxy on this host is the only thing that should reach the app.
     ports:
-      - '${APP_PORT:-3000}:3000'
+      - '${APP_BIND:-}:${APP_PORT:-3000}:3000'
     depends_on:
       postgres:
         condition: service_healthy
@@ -85,6 +88,9 @@ services:
       dockerfile: Dockerfile
     container_name: quackback-db
     restart: unless-stopped
+    # Docker gives a container 64 MB of shared memory. A parallel index build
+    # asks for up to maintenance_work_mem of it and fails without more room.
+    shm_size: 256mb
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}

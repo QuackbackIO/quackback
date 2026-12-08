@@ -1,3 +1,4 @@
+import { useIntl } from 'react-intl'
 import { useState, useTransition } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
@@ -48,6 +49,7 @@ export function SignInProvidersTab({
   customOidcProviderTier,
   ssoLive = customOidcProviderTier,
 }: SignInProvidersTabProps) {
+  const intl = useIntl()
   const router = useRouter()
   const queryClient = useQueryClient()
   const [isPending, startTransition] = useTransition()
@@ -221,18 +223,40 @@ export function SignInProvidersTab({
       {noAuthEnabled && (
         <WarningBox
           variant="warning"
-          title="No sign-in method enabled"
-          description="Visitors and team admins can't sign in. Enable at least one provider or configure an identity provider below."
+          title={intl.formatMessage({
+            id: 'admin.settings.workspace.signInProvidersTab.noSignInMethod',
+            defaultMessage: 'No sign-in method enabled',
+          })}
+          description={intl.formatMessage({
+            id: 'admin.settings.workspace.signInProvidersTab.visitorsAndTeamAdmins',
+            defaultMessage:
+              "Visitors and team admins can't sign in. Enable at least one provider or configure an identity provider below.",
+          })}
         />
       )}
 
       {/* Card 1: Built-in (password + magic link). Single toggle per row;
           writes to authConfig.oauth for both portal and team sign-in. */}
-      <SettingsCard title="Email" description="Built-in sign-in for users.">
+      <SettingsCard
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.signInProvidersTab.email',
+          defaultMessage: 'Email',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.workspace.signInProvidersTab.builtInSignIn',
+          defaultMessage: 'Built-in sign-in for users.',
+        })}
+      >
         <SettingRows>
           <MethodRow
-            label="Password"
-            description="Sign in with email and password."
+            label={intl.formatMessage({
+              id: 'admin.settings.workspace.signInProvidersTab.password',
+              defaultMessage: 'Password',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.workspace.signInProvidersTab.signInWithEmail',
+              defaultMessage: 'Sign in with email and password.',
+            })}
             checked={passwordEnabled}
             onCheckedChange={(v) => saveBuiltin('password', v)}
             disabled={busy || isLastMethod('password')}
@@ -240,14 +264,24 @@ export function SignInProvidersTab({
           {/* Nested under Password: 2FA enforcement builds on top of the password
               (TOTP enrols over it). The left rule and indent mark it as a child
               setting of the Password row, not a peer. */}
-          <div className="ml-1 border-l-2 border-border/60 pl-4">
+          <div className="ms-1 border-s-2 border-border/60 ps-4">
             <MethodRow
               muted={!passwordEnabled}
-              label="Require two-factor authentication"
+              label={intl.formatMessage({
+                id: 'admin.settings.workspace.signInProvidersTab.requireTwoFactorAuthentication',
+                defaultMessage: 'Require two-factor authentication',
+              })}
               description={
                 passwordEnabled
-                  ? 'Users must enter a code from their authenticator app after their password.'
-                  : 'Turn on Password sign-in to require a second factor.'
+                  ? intl.formatMessage({
+                      id: 'admin.settings.workspace.signInProvidersTab.twoFactorOn',
+                      defaultMessage:
+                        'Users must enter a code from their authenticator app after their password.',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.settings.workspace.signInProvidersTab.twoFactorOff',
+                      defaultMessage: 'Turn on Password sign-in to require a second factor.',
+                    })
               }
               checked={twoFactorRequired}
               onCheckedChange={(v) => saveTwoFactor(v)}
@@ -255,13 +289,27 @@ export function SignInProvidersTab({
             />
           </div>
           <MethodRow
-            label="Email magic link"
+            label={intl.formatMessage({
+              id: 'admin.settings.workspace.signInProvidersTab.emailMagicLink',
+              defaultMessage: 'Email magic link',
+            })}
             description={
               !emailConfigured
-                ? 'Configure SMTP, Amazon SES or Resend to enable email delivery.'
+                ? intl.formatMessage({
+                    id: 'admin.settings.workspace.signInProvidersTab.configureEmail',
+                    defaultMessage:
+                      'Configure SMTP, Amazon SES or Resend to enable email delivery.',
+                  })
                 : magicLinkStandsIn
-                  ? 'One-click link or 6-digit code by email. On while single sign-on is paused.'
-                  : 'One-click link or 6-digit code by email.'
+                  ? intl.formatMessage({
+                      id: 'admin.settings.workspace.signInProvidersTab.magicLinkPaused',
+                      defaultMessage:
+                        'One-click link or 6-digit code by email. On while single sign-on is paused.',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.settings.workspace.signInProvidersTab.magicLink',
+                      defaultMessage: 'One-click link or 6-digit code by email.',
+                    })
             }
             checked={magicLinkEnabled}
             onCheckedChange={(v) => saveBuiltin('magicLink', v)}
@@ -273,8 +321,14 @@ export function SignInProvidersTab({
       {/* Card 2: Social sign-in. Configure credentials once; the toggle
           enables the provider on both portal and admin sign-in screens. */}
       <SettingsCard
-        title="Social sign-in"
-        description="Let users sign in with Google, GitHub, and more."
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.signInProvidersTab.socialSignIn',
+          defaultMessage: 'Social sign-in',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.workspace.signInProvidersTab.letUsersSignIn',
+          defaultMessage: 'Let users sign in with Google, GitHub, and more.',
+        })}
       >
         <OAuthProviderGrid
           enabled={oauthState}

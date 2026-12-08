@@ -6,7 +6,8 @@
  * read for them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 
 let permissions: string[] = []
 const queried: string[] = []
@@ -53,20 +54,20 @@ afterEach(cleanup)
 describe('StatusTemplatesView access', () => {
   it('lists templates for a publisher without offering to add, edit or delete them', () => {
     permissions = ['status_page.publish']
-    const { container } = render(<StatusTemplatesView />)
+    const { container } = renderInEnglish(<StatusTemplatesView />)
 
     expect(screen.getByText('API outage')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /New template/ })).toBeNull()
-    // No row actions (edit, delete) at all.
-    expect(container.querySelectorAll('.group button')).toHaveLength(0)
+    // No name link and no row menu at all.
+    expect(container.querySelectorAll('[class~="group/row"] button')).toHaveLength(0)
     expect(queried).not.toContain('status/components')
   })
 
   it('offers the actions to a role that can manage the page', () => {
     permissions = ['status_page.publish', 'status_page.manage']
-    const { container } = render(<StatusTemplatesView />)
+    const { container } = renderInEnglish(<StatusTemplatesView />)
 
     expect(screen.getByRole('button', { name: /New template/ })).toBeTruthy()
-    expect(container.querySelectorAll('.group button')).toHaveLength(2)
+    expect(container.querySelectorAll('[class~="group/row"] button')).toHaveLength(2)
   })
 })

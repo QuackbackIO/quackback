@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { englishIntl, renderInEnglish } from '@/test/english-intl'
 
 /**
  * The preview in an email's sheet: the subject, the email in a frame that runs
@@ -47,7 +48,7 @@ const { previewChoices } = await import('../email-rows')
 
 function renderPreview(purposes: string[], name = 'New comment') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <EmailPreview name={name} purposes={purposes as never} />
     </QueryClientProvider>
@@ -185,8 +186,12 @@ describe('previewDocument', () => {
 describe('previewChoices', () => {
   it('lists one choice per purpose and template, named for what tells them apart', () => {
     expect(
-      previewChoices(['tickets.resolved', 'tickets.resolved_watching']).map((c) => c.label)
+      previewChoices(englishIntl, ['tickets.resolved', 'tickets.resolved_watching']).map(
+        (c) => c.label
+      )
     ).toEqual(['Customer', 'Team'])
-    expect(previewChoices(['support.team_reply']).map((c) => c.templateIndex)).toEqual([0, 1])
+    expect(previewChoices(englishIntl, ['support.team_reply']).map((c) => c.templateIndex)).toEqual(
+      [0, 1]
+    )
   })
 })

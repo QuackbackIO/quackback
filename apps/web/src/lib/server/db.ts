@@ -310,6 +310,8 @@ export {
   workflowRuns,
   workflowRunEvents,
   workflowVersions,
+  workflowBlockTranslations,
+  postTranslations,
   // Schema tables - integrations
   integrationEventMappings,
   integrationEventMappingsRelations,
@@ -333,6 +335,8 @@ export {
   changelogEntriesRelations,
   changelogEntryPosts,
   changelogEntryPostsRelations,
+  changelogEntryTranslations,
+  changelogEntryTranslationsRelations,
   changelogCategories,
   changelogCategoriesRelations,
   changelogEntryCategories,
@@ -607,6 +611,19 @@ export {
   type ConcurrentIndexSpec,
 } from '@quackback/db/schema-ops'
 
+// Instance leases, the served-version record and the app floor.
+export {
+  APP_VERSION,
+  AppBelowFloorError,
+  INSTANCE_LEASE_RENEW_SECONDS,
+  evaluateAppFloor,
+  readMinAppVersion,
+  recordServedVersion,
+  releaseInstanceLease,
+  upsertInstanceLease,
+  type UpgradeStateReader,
+} from '@quackback/db/upgrade-state'
+
 // Re-export schema types not covered by @quackback/db/types
 export type {
   AssistantInvolvementSource,
@@ -631,6 +648,7 @@ export type {
   TranslationCheckProblem,
   TranslationCheckResult,
   TranslationSourceText,
+  ChangelogSourceText,
 } from '@quackback/db'
 export type { Domain, DomainStatus } from '@quackback/db'
 export type { FileRecord, NewFileRecord } from '@quackback/db'
@@ -691,6 +709,9 @@ export type {
   WorkflowRun,
   WorkflowRunEvent,
   WorkflowVersion,
+  WorkflowBlockTranslation,
+  PostTranslation,
+  WorkflowBlockTranslatedLabels,
   WorkflowClass,
   WorkflowStatus,
   WorkflowRunState,

@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { usePermissions } from '@/lib/client/hooks/use-root-context'
 import type { PermissionKey } from '@/lib/shared/permissions'
 import { cn } from '@/lib/shared/utils'
@@ -33,12 +34,16 @@ export function emailGroupAnchor(group: EmailGroupAnchorKey): string {
  * so it does not add a chunk to each page that uses it.
  */
 export function AllEmailsLink({ group }: { group: EmailGroupAnchorKey }) {
+  const intl = useOptionalIntl()
   const permissions = usePermissions()
   if (!EMAIL_LINK_PERMISSIONS.some((permission) => permissions.has(permission))) return null
   return (
-    <Button variant="ghost" size="sm" asChild>
+    <Button variant="ghost" size="sm" className="-me-3" asChild>
       <Link to="/admin/settings/email" search={{ tab: 'emails' }} hash={emailGroupAnchor(group)}>
-        All emails ›
+        {intl.formatMessage({
+          id: 'admin.shell.settingsCard.allEmails',
+          defaultMessage: 'All emails ›',
+        })}
       </Link>
     </Button>
   )

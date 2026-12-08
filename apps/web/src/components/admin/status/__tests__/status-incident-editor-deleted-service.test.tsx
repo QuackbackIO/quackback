@@ -5,6 +5,7 @@
  * autosave sends it again, to be silently dropped) and say what happened.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { englishIntl } from '@/test/english-intl'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 
@@ -67,41 +68,64 @@ const mockUpdate = vi.fn()
 const refetch = vi.fn()
 const invalidateQueries = vi.fn()
 
+const wide = true
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-query')>()),
   useQuery: (opts: { queryKey: string[] }) => {
     if (opts.queryKey.includes('choices')) return { data: choices, isLoading: false }
     if (opts.queryKey.includes('templates')) return { data: [] }
+    if (opts.queryKey.includes('report') || opts.queryKey.includes('links'))
+      return { data: undefined }
     return { data: detail, isLoading: false, isError: false, isFetching: false, refetch }
   },
   useQueryClient: () => ({ invalidateQueries: invalidateQueries }),
 }))
-vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }))
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  useNavigate: () => vi.fn(),
+  useHydrated: () => true,
+  Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
+}))
+vi.mock('@/lib/client/queries/status-links', () => ({
+  statusLinkQueries: { incident: (id: string) => ({ queryKey: ['links', id] }) },
+  statusLinkKeys: { incident: (id: string) => ['links', id] },
+}))
+// Wide enough for the details column, where these tests edit them.
+vi.mock('@/lib/client/hooks/use-media-query', () => ({ useMediaQuery: () => wide }))
+vi.mock('../incidents/linked-conversations', () => ({ LinkedConversations: () => null }))
+vi.mock('../status-access', () => ({
+  useStatusAccess: () => ({ canPublish: true, canManage: true }),
+  StatusNoAccess: () => null,
+}))
 vi.mock('@/lib/client/queries/status', () => ({
   statusIncidentQueries: { detail: (id: string) => ({ queryKey: ['status', 'detail', id] }) },
   statusComponentQueries: { choices: () => ({ queryKey: ['status', 'components', 'choices'] }) },
   statusTemplateQueries: { list: () => ({ queryKey: ['status', 'templates'] }) },
+  statusDowntimeQueries: { report: (id: string) => ({ queryKey: ['status', 'report', id] }) },
   statusKeys: { components: () => ['status', 'components'] },
 }))
 vi.mock('@/lib/client/mutations/status', () => ({
   useUpdateStatusIncident: () => ({ mutateAsync: mockUpdate, isPending: false }),
   usePostStatusIncidentUpdate: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteStatusIncident: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 
-import { StatusIncidentModal, deletedServicesNotice } from '../status-incident-editor'
+import { deletedServicesNotice } from '../status-incident-editor'
+import { IncidentReport } from '../incidents/incident-report'
 
 function renderEditor() {
   return render(
     <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>
-      <StatusIncidentModal incidentId={INCIDENT_ID} />
+      <IncidentReport incidentId={INCIDENT_ID} />
     </IntlProvider>
   )
 }
 
 /** The checkbox on a service's row in the (first) affected-services list. */
 function serviceBox(name: string) {
-  const row = screen.getAllByText(name)[0].closest('div') as HTMLElement
-  return row.querySelector('[role="checkbox"]') as HTMLElement
+  let row: HTMLElement | null = screen.getAllByText(name)[0]
+  while (row && !row.querySelector('[role="checkbox"]')) row = row.parentElement
+  return row!.querySelector('[role="checkbox"]') as HTMLElement
 }
 
 beforeEach(() => {
@@ -122,7 +146,7 @@ describe('incident editor, service deleted elsewhere', () => {
     detail = incident(apiOnly)
     view.rerender(
       <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>
-        <StatusIncidentModal incidentId={INCIDENT_ID} />
+        <IncidentReport incidentId={INCIDENT_ID} />
       </IntlProvider>
     )
 
@@ -160,16 +184,16 @@ describe('incident editor, service deleted elsewhere', () => {
 
 describe('deletedServicesNotice', () => {
   it('names the services, or counts the ones it no longer knows', () => {
-    expect(deletedServicesNotice(['Webhooks'])).toBe(
+    expect(deletedServicesNotice(englishIntl, ['Webhooks'])).toBe(
       'Webhooks was deleted and removed from this incident.'
     )
-    expect(deletedServicesNotice(['Webhooks', 'API'])).toBe(
+    expect(deletedServicesNotice(englishIntl, ['Webhooks', 'API'])).toBe(
       'Webhooks and API were deleted and removed from this incident.'
     )
-    expect(deletedServicesNotice([undefined])).toBe(
+    expect(deletedServicesNotice(englishIntl, [undefined])).toBe(
       'A service was deleted and removed from this incident.'
     )
-    expect(deletedServicesNotice(['Webhooks', undefined])).toBe(
+    expect(deletedServicesNotice(englishIntl, ['Webhooks', undefined])).toBe(
       '2 services were deleted and removed from this incident.'
     )
   })

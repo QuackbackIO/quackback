@@ -2,10 +2,11 @@ import { lazy, Suspense, useEffect, type ComponentProps } from 'react'
 import { createFileRoute, Outlet, useRouterState } from '@tanstack/react-router'
 import { IntlProvider } from 'react-intl'
 import { SearchPaletteProvider } from '@/components/admin/ask/search-palette'
-import { isFullPageAdminPath } from '@/components/admin/admin-full-page'
+import { isFullPageAdminPath, isLauncherShownAdminPath } from '@/components/admin/admin-full-page'
 import { AdminWorkspaceFrame } from '@/components/admin/admin-workspace-frame'
+import { AdminAreaMessages } from '@/components/admin/admin-area-messages'
 import { useAdminPresence } from '@/lib/client/hooks/use-admin-presence'
-import { DEFAULT_LOCALE, loadAdminMessages } from '@/lib/shared/i18n'
+import { DEFAULT_LOCALE, loadAdminMessages, seedAdminAreas } from '@/lib/shared/i18n'
 import { fetchUserAvatar } from '@/lib/server/functions/portal'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { isProductEnabled } from '@/lib/shared/types/settings'
@@ -34,6 +35,7 @@ import {
   useHasPermission,
 } from '@/lib/client/hooks/use-root-context'
 import { useToasterLocale } from '@/components/ui/use-toaster-locale'
+import { ErrorNoticeLanguage } from '@/lib/client/error-notice-words'
 import adminThemeCss from '@/styles/admin-theme.css?url'
 
 /** What the admin pages read from the role guard's answer. */
@@ -153,7 +155,12 @@ export const Route = createFileRoute('/admin')({
         }),
         getLatestVersion(),
         getPlanNotice().catch(() => null),
-        loadAdminMessages(locale),
+        // The plan limits strip's words ride the layout's catalogue, and only
+        // with plan billing on.
+        Promise.all([
+          loadAdminMessages(locale),
+          planLimitsOn ? seedAdminAreas(locale, 'adminPlanLimits') : { areaMessages: undefined },
+        ]).then(([admin, planLimitsWords]) => ({ ...admin, ...planLimitsWords.areaMessages })),
         // Only cloud loads the help launcher, so only cloud asks whether to hide it.
         context.cloudEnabled
           ? import('@/lib/server/functions/onboarding-progress')
@@ -223,8 +230,8 @@ function useEntityIdFromUrl(key: 'post' | 'entry' | 'article'): string | undefin
 /**
  * The post, changelog entry and article modals any admin page opens from the
  * URL. They read the location and permissions themselves, so opening one (a
- * search-only navigation) renders them and not the layout around them. Each
- * opens its dialog at once and loads its content inside it (entity-modals.tsx).
+ * search-only navigation) renders them and not the layout around them. Each opens
+ * at once, its content loading inside it (entity-modals.tsx) with the page's area strings.
  */
 function EntityModals({
   currentUser,
@@ -245,7 +252,7 @@ function EntityModals({
   const helpCenterEnabled = useProductEnabled('helpCenter')
 
   return (
-    <>
+    <AdminAreaMessages>
       {currentUser && feedbackEnabled && postId && !onRoadmap && (
         <PostModal postId={postId} currentUser={currentUser} />
       )}
@@ -255,7 +262,7 @@ function EntityModals({
       {helpCenterEnabled && canManageHelpCenter && articleId && (
         <ArticleModal articleId={articleId} />
       )}
-    </>
+    </AdminAreaMessages>
   )
 }
 
@@ -300,6 +307,7 @@ function AdminLayout() {
 
   return (
     <IntlProvider locale={locale} defaultLocale={DEFAULT_LOCALE} messages={messages}>
+      <ErrorNoticeLanguage />
       <SearchPaletteProvider>
         <AdminProductTourProvider>
           <TooltipProvider delay={0}>
@@ -354,6 +362,20 @@ function PlanStrip({
   )
 }
 
+/**
+ * The Cloud help launcher. The corner launcher shows on Home only (elsewhere
+ * it covers page controls such as the inbox send button), and stays hidden in
+ * the launch window too (it reads like the workspace's own Messenger). Help,
+ * Contact us opens the panel from any page. It reads the path itself so only
+ * it renders again when that changes.
+ */
+function AdminHelpLauncher({ inLaunchWindow }: { inLaunchWindow: boolean }) {
+  const onHome = useRouterState({
+    select: (s) => isLauncherShownAdminPath(s.location.pathname),
+  })
+  return <CloudQuackbackWidget launcherHidden={inLaunchWindow || !onHome} />
+}
+
 function AdminContent({
   initialUserData,
   latestVersion,
@@ -377,9 +399,7 @@ function AdminContent({
   const fullPage = useRouterState({ select: (s) => isFullPageAdminPath(s.location.pathname) })
   return (
     <>
-      {/* In the launch window the corner launcher stays hidden (it reads like the
-          workspace's own Messenger); Help, Contact us opens it. */}
-      <CloudQuackbackWidget launcherHidden={inLaunchWindow} />
+      <AdminHelpLauncher inLaunchWindow={inLaunchWindow} />
       <AdminWorkspaceFrame
         collapsed={fullPage}
         sidebar={
@@ -403,7 +423,9 @@ function AdminContent({
         }
       >
         <FileViewerProvider onJumpToMessage={scrollToMessage}>
-          <Outlet />
+          <AdminAreaMessages>
+            <Outlet />
+          </AdminAreaMessages>
         </FileViewerProvider>
       </AdminWorkspaceFrame>
       <EntityModals currentUser={currentUser} />

@@ -4,9 +4,10 @@
  * holds back cannot be changed, and an item cannot be translated into its own
  * language.
  */
-import type { KbArticleId, KbCategoryId } from '@quackback/ids'
+import type { KbArticleId, KbCategoryId, PrincipalId } from '@quackback/ids'
 import { ValidationError } from '@/lib/shared/errors'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
+import { chooseContentVersion, readsAsPageLanguage } from '@/lib/shared/content-language'
 import { contentJsonToMarkdown, markdownToTiptapJson } from '@/lib/server/markdown-tiptap'
 import { assertHelpCenterLocaleEditable } from '@/lib/server/domains/plan-limits/plan-limits.locales'
 import { getHelpCenterConfig } from '@/lib/server/domains/settings/settings.service'
@@ -114,18 +115,25 @@ export async function readArticleInLanguage(
     description: article.description,
     content: contentJsonToMarkdown(article.contentJson as never, article.content),
   }
-  if (requested === article.locale) return { ...own, fallback: false }
-  const row = await getArticleTranslation(article.id, requested)
-  if (!row || (!opts.includeDrafts && row.status !== 'published')) {
-    return { ...own, fallback: true }
-  }
+  // The shared reader rule (content-language.ts); a manager also reads drafts.
+  const row = readsAsPageLanguage(article.locale, requested)
+    ? null
+    : await getArticleTranslation(article.id, requested)
+  const readable = row && (opts.includeDrafts || row.status === 'published') ? [row] : []
+  const choice = chooseContentVersion<{ locale: string; row: typeof row }>(
+    { locale: article.locale, row: null },
+    readable.map((r) => ({ locale: r.locale, row: r })),
+    requested
+  )
+  const chosen = choice.version.row
+  if (!chosen) return { ...own, fallback: choice.fellBack }
   return {
-    locale: requested,
+    locale: choice.locale,
     requestedLocale: requested,
     fallback: false,
-    title: row.title,
-    description: row.description,
-    content: contentJsonToMarkdown(row.contentJson, row.content),
+    title: chosen.title,
+    description: chosen.description,
+    content: contentJsonToMarkdown(chosen.contentJson, chosen.content),
   }
 }
 
@@ -148,18 +156,23 @@ export async function writeArticleTranslation(
     content: string
     contentJson?: TiptapContent | null
     status?: 'draft' | 'published'
-  }
+  },
+  /** Who is writing, for the uploads the body may show. */
+  writerPrincipalId?: PrincipalId
 ): Promise<ArticleTranslationSummary> {
   await editableArticleLanguage(articleId, locale)
-  const row = await upsertArticleTranslation({
-    articleId,
-    locale,
-    title: input.title,
-    description: input.description ?? null,
-    content: input.content,
-    contentJson: input.contentJson ?? markdownToTiptapJson(input.content),
-    status: input.status,
-  })
+  const row = await upsertArticleTranslation(
+    {
+      articleId,
+      locale,
+      title: input.title,
+      description: input.description ?? null,
+      content: input.content,
+      contentJson: input.contentJson ?? markdownToTiptapJson(input.content),
+      status: input.status,
+    },
+    { writerPrincipalId }
+  )
   const source = await getArticleSource(articleId)
   return summarizeTranslation(row, source?.revision ?? row.sourceRevision)
 }

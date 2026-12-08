@@ -469,6 +469,7 @@ went stale the moment a queue moved.
 | `event-reactions`                 | —              | 1           | 3        | 60s   |
 | `event-summaries`                 | —              | 2           | 3        | 60s   |
 | `segment-evaluation`              | dynamic        | 2           | 3        | 60s   |
+| `segment-person-evaluation`       | —              | 2           | 60       | 60s   |
 | `file-preview`                    | —              | 2           | 2        | 120s  |
 | `file-retention`                  | `40 4 * * *`   | 1           | 3        | 60s   |
 | `staged-upload-sweep`             | `50 4 * * *`   | 1           | 3        | 60s   |

@@ -2332,6 +2332,62 @@
       "when": 1791009500000,
       "tag": "0355_kb_translation_failures",
       "breakpoints": true
+    },
+    {
+      "idx": 333,
+      "version": "7",
+      "when": 1791009600000,
+      "tag": "0356_conversation_visitor_locale",
+      "breakpoints": true
+    },
+    {
+      "idx": 334,
+      "version": "7",
+      "when": 1791009700000,
+      "tag": "0357_workflow_block_translations",
+      "breakpoints": true
+    },
+    {
+      "idx": 335,
+      "version": "7",
+      "when": 1791009800000,
+      "tag": "0358_post_translations",
+      "breakpoints": true
+    },
+    {
+      "idx": 336,
+      "version": "7",
+      "when": 1791009900000,
+      "tag": "0359_changelog_translations",
+      "breakpoints": true
+    },
+    {
+      "idx": 337,
+      "version": "7",
+      "when": 1791010000000,
+      "tag": "0360_kb_search_vector_v2",
+      "breakpoints": true
+    },
+    {
+      "idx": 338,
+      "version": "7",
+      "when": 1791010100000,
+      "tag": "0361_kb_search_vector_v2_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 339,
+      "version": "7",
+      "when": 1791010200000,
+      "tag": "0362_upgrade_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 340,
+      "version": "7",
+      "when": 1791010300000,
+      "tag": "0363_post_comment_attachments",
+      "breakpoints": true
     }
   ]
 }

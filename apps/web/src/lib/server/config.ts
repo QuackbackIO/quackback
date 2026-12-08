@@ -315,14 +315,26 @@ const configSchema = z
     aiAssistantVision: z.string().optional(),
     aiInboxTranslationModel: z.string().optional(),
     aiClassificationModel: z.string().optional(),
+    aiPostTranslationModel: z.string().optional(),
+    aiWorkflowTranslationModel: z.string().optional(),
     aiRequireParameters: envBoolean,
     aiReasoningExclude: envBoolean,
     aiReasoningEffort: z.string().optional(),
     aiMaxTokensParam: z.string().optional(),
     aiCombinedToolsAndSchema: envBoolean,
 
+    // Feedback post translation
+    /** New feedback post translations per workspace per day (UTC). Default 2,000. */
+    postTranslationDailyLimit: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.coerce.number().int().positive().optional()
+    ),
+
     // Telemetry (optional)
     disableTelemetry: envBoolean,
+
+    // Update check (optional)
+    disableUpdateCheck: envBoolean,
 
     // Product analytics for the admin app (optional, off unless a key is set)
     posthogKey: z.preprocess(emptyToUndefined, z.string().optional()),
@@ -505,14 +517,22 @@ function buildConfigFromEnv(): unknown {
     aiAssistantVision: env('AI_ASSISTANT_VISION'),
     aiInboxTranslationModel: env('AI_INBOX_TRANSLATION_MODEL'),
     aiClassificationModel: env('AI_CLASSIFICATION_MODEL'),
+    aiPostTranslationModel: env('AI_POST_TRANSLATION_MODEL'),
+    aiWorkflowTranslationModel: env('AI_WORKFLOW_TRANSLATION_MODEL'),
     aiRequireParameters: env('AI_REQUIRE_PARAMETERS'),
     aiReasoningExclude: env('AI_REASONING_EXCLUDE'),
     aiReasoningEffort: env('AI_REASONING_EFFORT'),
     aiMaxTokensParam: env('AI_MAX_TOKENS_PARAM'),
     aiCombinedToolsAndSchema: env('AI_COMBINED_TOOLS_AND_SCHEMA'),
 
+    // Feedback post translation
+    postTranslationDailyLimit: env('POST_TRANSLATION_DAILY_LIMIT'),
+
     // Telemetry
     disableTelemetry: env('DISABLE_TELEMETRY'),
+
+    // Update check
+    disableUpdateCheck: env('DISABLE_UPDATE_CHECK'),
 
     // Product analytics
     posthogKey: env('POSTHOG_KEY'),
@@ -816,6 +836,15 @@ export const config = {
   get aiClassificationModel() {
     return loadConfig().aiClassificationModel
   },
+  get aiPostTranslationModel() {
+    return loadConfig().aiPostTranslationModel
+  },
+  get aiWorkflowTranslationModel() {
+    return loadConfig().aiWorkflowTranslationModel
+  },
+  get postTranslationDailyLimit() {
+    return loadConfig().postTranslationDailyLimit
+  },
   get aiRequireParameters() {
     return loadConfig().aiRequireParameters
   },
@@ -835,6 +864,14 @@ export const config = {
   // Telemetry
   get disableTelemetry() {
     return loadConfig().disableTelemetry
+  },
+
+  /**
+   * Operator opt-out of the admin app's update check. Separate from telemetry
+   * on purpose: turning one off never silences the other.
+   */
+  get disableUpdateCheck() {
+    return loadConfig().disableUpdateCheck
   },
 
   /**

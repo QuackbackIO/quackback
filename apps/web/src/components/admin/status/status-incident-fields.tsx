@@ -3,10 +3,12 @@
  * affected-services checklist (report/schedule dialogs + editor sidebar)
  * and the quiet template picker.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { DocumentTextIcon } from '@heroicons/react/24/outline'
 import { Badge } from '@/components/ui/badge'
+import { cn } from '@/lib/shared/utils'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { StatusSelect } from '@/components/shared/sidebar-primitives'
@@ -16,8 +18,8 @@ import {
   type StatusComponentChoices,
 } from '@/lib/client/queries/status'
 import {
-  COMPONENT_STATUS_OPTIONS,
-  LIFECYCLE_LABELS,
+  componentStatusOptions,
+  lifecycleLabel,
   defaultAffectedStatus,
   type StatusComponentStatus,
   type StatusIncidentImpact,
@@ -52,11 +54,16 @@ export function AffectedComponentsField({
   kind,
   value,
   onChange,
+  stacked = false,
 }: {
   kind: StatusIncidentKind
   value: AffectedRow[]
   onChange: (next: AffectedRow[]) => void
+  /** Each checked service's status on a line under its name, for a narrow
+   *  column, so a name never gives way to its status. */
+  stacked?: boolean
 }) {
+  const intl = useIntl()
   const { data, isLoading, isError, refetch } = useQuery(statusComponentQueries.choices())
   const components = useMemo(() => flattenComponents(data), [data])
   const byId = useMemo(() => new Map(value.map((v) => [v.componentId, v.componentStatus])), [value])
@@ -73,21 +80,39 @@ export function AffectedComponentsField({
     onChange(value.map((v) => (v.componentId === id ? { ...v, componentStatus: status } : v)))
   }
 
-  if (isLoading) return <p className="text-xs text-muted-foreground">Loading services…</p>
+  if (isLoading)
+    return (
+      <p className="text-xs text-muted-foreground">
+        <FormattedMessage
+          id="admin.status.incidentFields.loadingServices"
+          defaultMessage="Loading services…"
+        />
+      </p>
+    )
   // A failed load is not an empty list: saying "No services yet" would send
   // the admin off to create services that already exist.
   if (isError) {
     return (
       <p className="text-xs text-destructive">
-        Couldn't load services.{' '}
+        <FormattedMessage
+          id="admin.status.incidentFields.loadFailed"
+          defaultMessage="Couldn't load services."
+        />{' '}
         <button type="button" className="underline" onClick={() => void refetch()}>
-          Try again
+          <FormattedMessage id="admin.status.incidentFields.tryAgain" defaultMessage="Try again" />
         </button>
       </p>
     )
   }
   if (components.length === 0) {
-    return <p className="text-xs text-muted-foreground">No services yet. Create one first.</p>
+    return (
+      <p className="text-xs text-muted-foreground">
+        <FormattedMessage
+          id="admin.status.incidentFields.noServicesYetCreate"
+          defaultMessage="No services yet. Create one first."
+        />
+      </p>
+    )
   }
 
   return (
@@ -98,21 +123,50 @@ export function AffectedComponentsField({
         return (
           <div
             key={c.id}
-            className="flex items-center gap-3 border-b border-border/40 px-3 py-2 last:border-b-0"
+            className={cn(
+              'flex gap-3 border-b border-border/40 px-3 py-2 last:border-b-0',
+              stacked ? 'items-start' : 'items-center'
+            )}
           >
-            <Checkbox checked={checked} onCheckedChange={() => toggle(c.id)} />
-            <span className="flex-1 min-w-0 truncate text-sm">
-              {c.name}
-              {c.groupName && (
-                <span className="ml-1.5 text-xs text-muted-foreground">· {c.groupName}</span>
-              )}
-            </span>
-            {checked && (
-              <StatusSelect
-                value={status}
-                options={COMPONENT_STATUS_OPTIONS}
-                onChange={(v) => setStatus(c.id, v as StatusComponentStatus)}
-              />
+            <Checkbox
+              checked={checked}
+              onCheckedChange={() => toggle(c.id)}
+              className={stacked ? 'mt-0.5' : undefined}
+            />
+            {stacked ? (
+              <div className="min-w-0 flex-1">
+                <span className="block break-words text-sm">
+                  <span dir="auto">{c.name}</span>
+                  {c.groupName && (
+                    <span className="ms-1.5 text-xs text-muted-foreground">· {c.groupName}</span>
+                  )}
+                </span>
+                {checked && (
+                  <div className="mt-0.5">
+                    <StatusSelect
+                      value={status}
+                      options={componentStatusOptions(intl)}
+                      onChange={(v) => setStatus(c.id, v as StatusComponentStatus)}
+                    />
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <span className="flex-1 min-w-0 truncate text-sm">
+                  <span dir="auto">{c.name}</span>
+                  {c.groupName && (
+                    <span className="ms-1.5 text-xs text-muted-foreground">· {c.groupName}</span>
+                  )}
+                </span>
+                {checked && (
+                  <StatusSelect
+                    value={status}
+                    options={componentStatusOptions(intl)}
+                    onChange={(v) => setStatus(c.id, v as StatusComponentStatus)}
+                  />
+                )}
+              </>
             )}
           </div>
         )
@@ -163,10 +217,14 @@ export function TemplatePickerButton({
               onApply(t)
               setOpen(false)
             }}
-            className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-muted/50 transition-colors"
+            className="w-full rounded px-2 py-1.5 text-start text-sm hover:bg-muted/50 transition-colors"
           >
-            <span className="block font-medium">{t.name}</span>
-            <span className="block text-xs text-muted-foreground truncate">{t.title}</span>
+            <span className="block font-medium">
+              <span dir="auto">{t.name}</span>
+            </span>
+            <span className="block text-xs text-muted-foreground truncate">
+              <span dir="auto">{t.title}</span>
+            </span>
           </button>
         ))}
       </PopoverContent>
@@ -191,13 +249,38 @@ const LIFECYCLE_VARIANT: Record<StatusIncidentLifecycle, 'success' | 'warning' |
  * as muted text instead of a badge.
  */
 export function LifecycleBadge({ status }: { status: StatusIncidentLifecycle }) {
+  const intl = useIntl()
   if (status === 'resolved' || status === 'completed') {
-    return <span className="text-xs text-muted-foreground">{LIFECYCLE_LABELS[status]}</span>
+    return <span className="text-xs text-muted-foreground">{lifecycleLabel(intl, status)}</span>
   }
   return (
     <Badge variant={LIFECYCLE_VARIANT[status]} size="sm">
-      {LIFECYCLE_LABELS[status]}
+      {lifecycleLabel(intl, status)}
     </Badge>
+  )
+}
+
+/** The tone of each lifecycle badge variant as quiet text: warn, ok or muted ink. */
+const LIFECYCLE_TEXT: Record<'success' | 'warning' | 'secondary', string> = {
+  warning: 'text-warning',
+  success: 'text-success',
+  secondary: 'text-muted-foreground',
+}
+
+/** A lifecycle as a dot and a label in its tone, for a table's status column. */
+export function LifecycleText({ status }: { status: StatusIncidentLifecycle }) {
+  const intl = useIntl()
+  return (
+    <span
+      data-lifecycle={status}
+      className={cn(
+        'inline-flex min-w-0 items-center gap-1.5 text-xs font-medium',
+        LIFECYCLE_TEXT[LIFECYCLE_VARIANT[status]]
+      )}
+    >
+      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
+      <span className="truncate">{lifecycleLabel(intl, status)}</span>
+    </span>
   )
 }
 

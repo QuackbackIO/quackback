@@ -161,6 +161,27 @@ describe('admin theme stylesheet', () => {
       expect(rule).toContain('box-shadow: none;')
     })
 
+    it('draws no ring around a scroll area that is focusable only so it can scroll', () => {
+      const head =
+        ":root:has([data-admin-shell]) [data-slot='scroll-area-viewport'][tabindex='-1']:focus-visible,"
+      const start = css.indexOf(head)
+      expect(start).toBeGreaterThanOrEqual(0)
+      const selector = css
+        .slice(start, css.indexOf('{', start))
+        .replace(/\s+/g, ' ')
+        .replace(/\( /g, '(')
+        .replace(/ \)/g, ')')
+      expect(selector).toContain(
+        ":root:has([data-admin-shell]) [data-slot='scroll-area-viewport']:focus-visible:has([tabindex]:not([tabindex='-1']), a[href], button, input, select, textarea)"
+      )
+      expect(selector).toContain(
+        ':root:has([data-admin-shell]) :is(div, section, aside, main, nav, ul, ol, pre, table):not([tabindex], [contenteditable]):focus-visible'
+      )
+      const rule = css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start))
+      expect(rule).toContain('outline: none;')
+      expect(rule).toContain('box-shadow: none;')
+    })
+
     it('never paints a focus rule in duck', () => {
       const rules = css.replace(/\/\*[\s\S]*?\*\//g, '')
       for (const m of rules.matchAll(/([^{}]+){([^{}]*)}/g)) {

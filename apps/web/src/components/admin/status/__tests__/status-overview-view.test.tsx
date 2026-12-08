@@ -43,11 +43,16 @@ vi.mock('@tanstack/react-router', () => ({
     children,
     to,
     params,
+    ...rest
   }: {
     children: React.ReactNode
     to: string
     params?: Record<string, string>
-  }) => <a href={to.replace('$monitorId', params?.monitorId ?? '')}>{children}</a>,
+  } & React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a {...rest} href={to.replace('$monitorId', params?.monitorId ?? '')}>
+      {children}
+    </a>
+  ),
 }))
 vi.mock('@/routes/admin/status', () => ({
   Route: { fullPath: '/admin/status', useSearch: () => ({}) },
@@ -165,34 +170,43 @@ describe('<StatusOverviewView>', () => {
     permissions = ['status_page.publish', 'status_page.manage']
   })
 
-  it('renders the standard page header with its actions', () => {
+  it('renders the standard page header with one primary action', () => {
     const { container } = renderOverview()
     expect(container.querySelector('[data-page-header] h1')?.textContent).toBe('Overview')
     const header = container.querySelector('[data-page-header]') as HTMLElement
-    expect(header.textContent).toContain('View public page')
-    expect(header.textContent).toContain('Settings')
     expect(header.textContent).toContain('Schedule maintenance')
     expect(header.textContent).toContain('Report incident')
-  })
-
-  it('links the public page and the settings from the header', () => {
-    renderOverview()
-    expect(screen.getByRole('link', { name: /View public page/ }).getAttribute('href')).toBe(
-      '/status'
-    )
-    expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe(
+    // Settings is an icon; the public page link lives with what visitors see.
+    expect(header.textContent).not.toContain('Settings')
+    expect(header.textContent).not.toContain('View public page')
+    expect(within(header).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe(
       '/admin/settings/status'
     )
   })
 
+  it('links the public page from the Visitors card', () => {
+    const { container } = renderOverview()
+    const card = container.querySelector('[data-overview-summary]') as HTMLElement
+    expect(
+      within(card)
+        .getByRole('link', { name: /View public page/ })
+        .getAttribute('href')
+    ).toBe('/status')
+    expect(screen.getAllByRole('link', { name: /View public page/ })).toHaveLength(1)
+  })
+
   describe('on a calm day', () => {
-    it('is one quiet line: monitors up and what the status page shows', () => {
+    it('says what visitors see, then the monitors behind it, quietly', () => {
       const { container } = renderOverview()
       const summary = container.querySelector('[data-overview-summary]') as HTMLElement
       expect(summary.hasAttribute('data-calm')).toBe(true)
-      expect(summary.textContent).toContain('All 2 checked monitors up')
-      expect(summary.textContent).toContain('status page shows All systems operational')
-      expect(summary.textContent).toContain('2 Up · 1 Manual · nothing needs a decision')
+      expect(within(summary).getByText('Visitors currently see')).toBeTruthy()
+      expect(within(summary).getByRole('heading').textContent).toBe('All systems operational')
+      // Counts read mid-line in lower case, with no tail on a calm day.
+      expect(summary.querySelector('[data-overview-monitors]')?.textContent).toBe(
+        'All 2 checked monitors up · 1 manual'
+      )
+      expect(summary.textContent).not.toContain('nothing needs a decision')
     })
 
     it('shows no decision, no Post and no monitors card', () => {
@@ -213,9 +227,12 @@ describe('<StatusOverviewView>', () => {
       })
       const { container } = renderOverview()
       const uptime = container.querySelector('[data-overview-uptime]') as HTMLElement
+      // Uptime sits in the Visitors card.
+      expect(uptime.closest('[data-overview-summary]')).toBeTruthy()
       expect(uptime.textContent).toContain('Uptime, last 30 days')
       expect(uptime.textContent).toContain('99.50%')
-      const recent = screen.getByText('Recent incidents').closest('section') as HTMLElement
+      const recent = container.querySelector('[data-overview-recent]') as HTMLElement
+      expect(within(recent).getByRole('button', { name: 'View all' })).toBeTruthy()
       expect(within(recent).getByText('Search indexing delayed')).toBeTruthy()
       expect(within(recent).getByText(/Resolved/)).toBeTruthy()
     })
@@ -234,8 +251,10 @@ describe('<StatusOverviewView>', () => {
       const { container } = renderOverview()
       const summary = container.querySelector('[data-overview-summary]') as HTMLElement
       expect(summary.hasAttribute('data-calm')).toBe(false)
-      expect(summary.textContent).toContain('1 monitor down')
-      expect(summary.textContent).toContain('status page shows Major system outage')
+      expect(summary.querySelector('[data-overview-monitors]')?.textContent).toBe(
+        '1 monitor down · 1 up'
+      )
+      expect(within(summary).getByRole('heading').textContent).toBe('Major system outage')
       const row = container.querySelector('[data-problem-monitor]') as HTMLElement
       expect(row.textContent).toContain('Checkout API health')
       expect(row.textContent).toContain('HTTP 503')
@@ -246,7 +265,9 @@ describe('<StatusOverviewView>', () => {
       overview = makeOverview({ monitors: [monitor('c3', 'Support desk', 'manual')] })
       const { container } = renderOverview()
       const summary = container.querySelector('[data-overview-summary]') as HTMLElement
-      expect(summary.textContent).toContain('Visitors currently see All systems operational')
+      expect(within(summary).getByText('Visitors currently see')).toBeTruthy()
+      expect(within(summary).getByRole('heading').textContent).toBe('All systems operational')
+      expect(summary.querySelector('[data-overview-monitors]')?.textContent).toBe('1 manual')
     })
   })
 
@@ -255,9 +276,17 @@ describe('<StatusOverviewView>', () => {
       overview = outage()
       const { container } = renderOverview()
       const card = container.querySelector('[data-decision-card]') as HTMLElement
-      expect(within(card).getByText('Needs a decision')).toBeTruthy()
-      expect(within(card).getByRole('heading').textContent).toBe('Checkout API health is down')
+      // Said once: Not posted, not also Needs a decision.
+      expect(within(card).queryByText('Needs a decision')).toBeNull()
+      const heading = within(card).getByRole('heading')
+      expect(heading.textContent).toBe('Checkout API health is down')
+      // The Friendly name reads in its own direction inside the sentence.
+      expect(heading.querySelector('.written')?.textContent).toBe('Checkout API health')
+      // The sentence is one flex item, so the heading's gap does not widen its space.
+      expect(heading.lastElementChild?.textContent).toBe('Checkout API health is down')
       expect(card.textContent).toMatch(/Down 5 min, since [^·]+ · HTTP 503 · Not posted/)
+      // A stored cause that is not one of ours shows as written.
+      expect([...card.querySelectorAll('.written')].map((e) => e.textContent)).toContain('HTTP 503')
       expect(card.textContent).toMatch(/Posts in 5 min, at [^,]+, unless someone acts\./)
     })
 
@@ -350,7 +379,7 @@ describe('<StatusOverviewView>', () => {
         '/admin/status/monitors/c0'
       )
       expect(within(card).queryByText('Website')).toBeNull()
-      fireEvent.click(within(card).getByRole('button', { name: /2 Up · 1 Manual/ }))
+      fireEvent.click(within(card).getByRole('button', { name: /2 up · 1 manual/ }))
       expect(within(card).getByText('Website')).toBeTruthy()
       expect(within(card).getByRole('link', { name: /All monitors/ })).toBeTruthy()
     })
@@ -388,6 +417,12 @@ describe('<StatusOverviewView>', () => {
       const also = screen.getByText('Also on the status page').closest('section') as HTMLElement
       expect(within(also).getByText('Weekly database patching')).toBeTruthy()
       expect(within(also).queryByRole('button', { name: 'Start now' })).toBeNull()
+      // The public page stays one click away during an outage.
+      expect(
+        within(also)
+          .getByRole('link', { name: /View public page/ })
+          .getAttribute('href')
+      ).toBe('/status')
     })
   })
 
@@ -403,22 +438,27 @@ describe('<StatusOverviewView>', () => {
       autoStart: true,
       autoComplete: true,
       startedAt: '2026-10-12T13:00:00.000Z',
-      affectedComponents: [{ componentId: 'c1', name: 'Website' }],
+      affectedComponents: [
+        { componentId: 'c1', name: 'Website' },
+        { componentId: 'c2', name: 'API' },
+      ],
       updates: [{ id: `${id}-u`, body: 'Under way.', createdAt: '2026-10-12T13:00:00.000Z' }],
     })
     overview = makeOverview({
       liveMaintenance: [window('m1', 'Database failover', 'in_progress')],
       upcomingMaintenance: [window('m2', 'Network upgrade', 'scheduled')],
     })
-    renderOverview()
+    const { container } = renderOverview()
 
     const live = screen.getByText('Maintenance in progress').closest('section') as HTMLElement
     expect(within(live).getByText('Database failover')).toBeTruthy()
     expect(within(live).getByText('In progress')).toBeTruthy()
-    expect(within(live).getByRole('button', { name: 'Post update' })).toBeTruthy()
+    // Post update is there, but not gold: Report incident is the one primary.
+    expect(within(live).getByRole('button', { name: 'Post update' }).className).toMatch(/border/)
+    expect(live.querySelector('[data-affected-services]')?.textContent).toBe('Website, API')
     expect(within(live).queryByText('Network upgrade')).toBeNull()
 
-    const upcoming = screen.getByText('Upcoming maintenance').closest('section') as HTMLElement
+    const upcoming = container.querySelector('[data-overview-upcoming]') as HTMLElement
     expect(within(upcoming).getByText('Network upgrade')).toBeTruthy()
     expect(within(upcoming).queryByText('Database failover')).toBeNull()
     expect(within(upcoming).getByRole('button', { name: 'Start now' })).toBeTruthy()
@@ -450,8 +490,21 @@ describe('<StatusOverviewView>', () => {
     renderOverview()
 
     expect(screen.getByText("Couldn't load the overview")).toBeTruthy()
+    // The public page stays one click away while the overview cannot be read.
+    expect(screen.getByRole('link', { name: /View public page/ }).getAttribute('href')).toBe(
+      '/status'
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(refetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the public page link while the overview loads', () => {
+    overview = undefined
+    overviewQuery = { isLoading: true }
+    renderOverview()
+    expect(screen.getByRole('link', { name: /View public page/ }).getAttribute('href')).toBe(
+      '/status'
+    )
   })
 
   it('offers to add the first service, without a paragraph', () => {

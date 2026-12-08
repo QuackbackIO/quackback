@@ -1,0 +1,893 @@
+[
+  {
+    "en": "post",
+    "tr": "gönderi",
+    "note": "Feedback post on a board. Plural gönderiler. Verb 'post' (publish a comment) = gönder / paylaş."
+  },
+  {
+    "en": "feedback",
+    "tr": "geri bildirim",
+    "note": "Portal module and the general concept. Never 'feedback' in Turkish text."
+  },
+  {
+    "en": "board",
+    "tr": "pano",
+    "note": "Feedback board. 'panoya', 'panodaki'."
+  },
+  {
+    "en": "roadmap",
+    "tr": "yol haritası",
+    "note": "'yol haritasında'. Module label: Yol haritası."
+  },
+  {
+    "en": "changelog",
+    "tr": "Yenilikler",
+    "note": "Module name, capital Y as a name. In running text: yenilikler sayfası."
+  },
+  {
+    "en": "changelog entry",
+    "tr": "yenilik",
+    "note": "One entry: '{count} yenilik'. Verb 'publish an entry' = yeniliği yayınla."
+  },
+  {
+    "en": "release",
+    "tr": "sürüm"
+  },
+  {
+    "en": "announcement",
+    "tr": "duyuru"
+  },
+  {
+    "en": "idea",
+    "tr": "fikir"
+  },
+  {
+    "en": "request",
+    "tr": "istek",
+    "note": "Generic request. A support ticket is 'talep' (see ticket)."
+  },
+  {
+    "en": "comment",
+    "tr": "yorum",
+    "note": "Verb: yorum yap."
+  },
+  {
+    "en": "reply (noun)",
+    "tr": "yanıt"
+  },
+  {
+    "en": "reply (verb)",
+    "tr": "yanıtla"
+  },
+  {
+    "en": "vote (noun)",
+    "tr": "oy",
+    "note": "'{count} oy' (singular after a number)."
+  },
+  {
+    "en": "upvote (verb/button)",
+    "tr": "oy ver",
+    "note": "Upvoted (state) = oy verildi; Upvoted tab = Oy verdiklerim."
+  },
+  {
+    "en": "voter",
+    "tr": "oy veren",
+    "note": "Plural oy verenler."
+  },
+  {
+    "en": "proxy vote",
+    "tr": "başkası adına oy",
+    "note": "A teammate votes on behalf of a customer."
+  },
+  {
+    "en": "subscribe",
+    "tr": "abone ol"
+  },
+  {
+    "en": "subscribed",
+    "tr": "abone olundu",
+    "note": "Status label; in sentences: abonesiniz."
+  },
+  {
+    "en": "unsubscribe",
+    "tr": "abonelikten çık"
+  },
+  {
+    "en": "subscriber",
+    "tr": "abone",
+    "note": "Plural aboneler."
+  },
+  {
+    "en": "follow",
+    "tr": "takip et"
+  },
+  {
+    "en": "status (post status)",
+    "tr": "durum"
+  },
+  {
+    "en": "planned",
+    "tr": "Planlandı",
+    "note": "Default post status."
+  },
+  {
+    "en": "in progress",
+    "tr": "Devam ediyor"
+  },
+  {
+    "en": "completed",
+    "tr": "Tamamlandı"
+  },
+  {
+    "en": "under review",
+    "tr": "İnceleniyor"
+  },
+  {
+    "en": "backlog",
+    "tr": "Bekleyenler"
+  },
+  {
+    "en": "closed",
+    "tr": "Kapalı"
+  },
+  {
+    "en": "open",
+    "tr": "Açık",
+    "note": "State. Verb open = aç."
+  },
+  {
+    "en": "merge",
+    "tr": "birleştir",
+    "note": "Merged = birleştirildi; merged into = ... ile birleştirildi."
+  },
+  {
+    "en": "duplicate",
+    "tr": "yinelenen",
+    "note": "As a post state. Verb 'duplicate' (copy) = kopyasını oluştur."
+  },
+  {
+    "en": "moderation",
+    "tr": "moderasyon"
+  },
+  {
+    "en": "approval",
+    "tr": "onay"
+  },
+  {
+    "en": "spam",
+    "tr": "spam"
+  },
+  {
+    "en": "category",
+    "tr": "kategori"
+  },
+  {
+    "en": "portal",
+    "tr": "portal",
+    "note": "Customer-facing site. 'portalda', 'portala'."
+  },
+  {
+    "en": "segment",
+    "tr": "segment"
+  },
+  {
+    "en": "tag",
+    "tr": "etiket"
+  },
+  {
+    "en": "label",
+    "tr": "etiket",
+    "note": "Same word as tag when it is a tag-like label; a field label/caption = ad."
+  },
+  {
+    "en": "help center",
+    "tr": "Yardım merkezi",
+    "note": "Module label: Yardım merkezi; in text: yardım merkezi."
+  },
+  {
+    "en": "article",
+    "tr": "makale"
+  },
+  {
+    "en": "collection",
+    "tr": "koleksiyon",
+    "note": "Help center grouping of articles."
+  },
+  {
+    "en": "knowledge",
+    "tr": "bilgi"
+  },
+  {
+    "en": "knowledge base",
+    "tr": "bilgi bankası"
+  },
+  {
+    "en": "knowledge source",
+    "tr": "bilgi kaynağı",
+    "note": "Plural bilgi kaynakları."
+  },
+  {
+    "en": "source",
+    "tr": "kaynak"
+  },
+  {
+    "en": "snippet (saved text)",
+    "tr": "hazır metin",
+    "note": "Copilot/inbox snippets. Plural hazır metinler."
+  },
+  {
+    "en": "snippet (code)",
+    "tr": "kod parçacığı",
+    "note": "Install snippet."
+  },
+  {
+    "en": "draft",
+    "tr": "taslak"
+  },
+  {
+    "en": "publish",
+    "tr": "yayınla",
+    "note": "Published (state) = Yayında."
+  },
+  {
+    "en": "unpublish",
+    "tr": "yayından kaldır"
+  },
+  {
+    "en": "schedule",
+    "tr": "zamanla",
+    "note": "Scheduled = Zamanlandı."
+  },
+  {
+    "en": "archive (verb)",
+    "tr": "arşivle",
+    "note": "Noun: arşiv. Archived = Arşivlendi."
+  },
+  {
+    "en": "inbox",
+    "tr": "Gelen kutusu",
+    "note": "Module label; in text: gelen kutusu."
+  },
+  {
+    "en": "conversation",
+    "tr": "konuşma"
+  },
+  {
+    "en": "message",
+    "tr": "mesaj"
+  },
+  {
+    "en": "thread",
+    "tr": "ileti dizisi"
+  },
+  {
+    "en": "ticket",
+    "tr": "talep",
+    "note": "Support ticket. Plural talepler."
+  },
+  {
+    "en": "ticket type",
+    "tr": "talep türü"
+  },
+  {
+    "en": "tracker",
+    "tr": "takip aracı",
+    "note": "Issue tracker (Jira, Linear). Plural takip araçları."
+  },
+  {
+    "en": "note",
+    "tr": "not",
+    "note": "Internal note."
+  },
+  {
+    "en": "mention",
+    "tr": "bahsetme",
+    "note": "Verb: @ ile bahset; 'sizden bahsetti'."
+  },
+  {
+    "en": "assign",
+    "tr": "ata"
+  },
+  {
+    "en": "assignee",
+    "tr": "atanan kişi"
+  },
+  {
+    "en": "unassigned",
+    "tr": "Atanmamış"
+  },
+  {
+    "en": "owner (responsible)",
+    "tr": "sorumlu",
+    "note": "Person in charge of a conversation/post."
+  },
+  {
+    "en": "owner (workspace role)",
+    "tr": "sahip"
+  },
+  {
+    "en": "snooze",
+    "tr": "ertele",
+    "note": "Snoozed = Ertelendi; snooze until = şu zamana kadar ertele."
+  },
+  {
+    "en": "resolve",
+    "tr": "çöz",
+    "note": "Resolved = Çözüldü."
+  },
+  {
+    "en": "close",
+    "tr": "kapat"
+  },
+  {
+    "en": "reopen",
+    "tr": "yeniden aç"
+  },
+  {
+    "en": "pending",
+    "tr": "Beklemede"
+  },
+  {
+    "en": "priority",
+    "tr": "öncelik"
+  },
+  {
+    "en": "queue",
+    "tr": "kuyruk"
+  },
+  {
+    "en": "routing",
+    "tr": "yönlendirme",
+    "note": "Verb: yönlendir."
+  },
+  {
+    "en": "handoff",
+    "tr": "devretme",
+    "note": "Hand off to a teammate = ekip arkadaşına devret."
+  },
+  {
+    "en": "escalate",
+    "tr": "üst kademeye aktar",
+    "note": "Escalated = Üst kademeye aktarıldı."
+  },
+  {
+    "en": "triage",
+    "tr": "ön değerlendirme",
+    "note": "Verb: ön değerlendirmeden geçir; sometimes 'sınıflandır' reads better."
+  },
+  {
+    "en": "office hours",
+    "tr": "çalışma saatleri"
+  },
+  {
+    "en": "SLA",
+    "tr": "SLA",
+    "note": "Stays English. 'SLA süresi', 'SLA ihlali' (breach)."
+  },
+  {
+    "en": "breach (SLA)",
+    "tr": "ihlal",
+    "note": "Breached = ihlal edildi."
+  },
+  {
+    "en": "CSAT",
+    "tr": "CSAT",
+    "note": "Stays English."
+  },
+  {
+    "en": "rating",
+    "tr": "puan"
+  },
+  {
+    "en": "macro",
+    "tr": "makro"
+  },
+  {
+    "en": "attachment",
+    "tr": "ek"
+  },
+  {
+    "en": "channel",
+    "tr": "kanal"
+  },
+  {
+    "en": "email",
+    "tr": "e-posta",
+    "note": "Always hyphenated. Email address = e-posta adresi."
+  },
+  {
+    "en": "chat",
+    "tr": "sohbet"
+  },
+  {
+    "en": "suggestion",
+    "tr": "öneri"
+  },
+  {
+    "en": "view (saved view)",
+    "tr": "görünüm"
+  },
+  {
+    "en": "filter",
+    "tr": "filtre",
+    "note": "Verb: filtrele."
+  },
+  {
+    "en": "search",
+    "tr": "ara",
+    "note": "Noun: arama."
+  },
+  {
+    "en": "teammate",
+    "tr": "ekip arkadaşı",
+    "note": "A person on the workspace team. Plural ekip arkadaşları."
+  },
+  {
+    "en": "team",
+    "tr": "ekip"
+  },
+  {
+    "en": "member",
+    "tr": "üye"
+  },
+  {
+    "en": "agent (human support agent)",
+    "tr": "temsilci",
+    "note": "Sender label 'Agent' for a human = Temsilci."
+  },
+  {
+    "en": "customer",
+    "tr": "müşteri"
+  },
+  {
+    "en": "user",
+    "tr": "kullanıcı"
+  },
+  {
+    "en": "visitor",
+    "tr": "ziyaretçi"
+  },
+  {
+    "en": "contact",
+    "tr": "kişi",
+    "note": "Customer record. 'Contacts' list = Kişiler."
+  },
+  {
+    "en": "person / people",
+    "tr": "kişi / kişiler"
+  },
+  {
+    "en": "lead",
+    "tr": "potansiyel müşteri",
+    "note": "Short labels may use 'Aday'. Prefer potansiyel müşteri."
+  },
+  {
+    "en": "requester",
+    "tr": "talep sahibi"
+  },
+  {
+    "en": "company",
+    "tr": "şirket",
+    "note": "Plural şirketler."
+  },
+  {
+    "en": "organization",
+    "tr": "kuruluş"
+  },
+  {
+    "en": "attribute",
+    "tr": "nitelik",
+    "note": "Custom attribute = özel nitelik."
+  },
+  {
+    "en": "field",
+    "tr": "alan",
+    "note": "Custom field = özel alan."
+  },
+  {
+    "en": "property",
+    "tr": "özellik"
+  },
+  {
+    "en": "audience",
+    "tr": "hedef kitle"
+  },
+  {
+    "en": "invite",
+    "tr": "davet et",
+    "note": "Noun: davet."
+  },
+  {
+    "en": "role",
+    "tr": "rol"
+  },
+  {
+    "en": "permission",
+    "tr": "izin"
+  },
+  {
+    "en": "admin (role)",
+    "tr": "yönetici"
+  },
+  {
+    "en": "admin (app)",
+    "tr": "yönetim paneli"
+  },
+  {
+    "en": "AI",
+    "tr": "yapay zeka",
+    "note": "Write 'yapay zeka' (no circumflex). Do not abbreviate to YZ. Product name 'Quackback AI' stays."
+  },
+  {
+    "en": "Quackback AI",
+    "tr": "Quackback AI",
+    "note": "Product name of the AI agent. Never translate."
+  },
+  {
+    "en": "agent (AI agent)",
+    "tr": "yapay zeka asistanı",
+    "note": "Nav label 'Agent' = Asistan. Use asistan for both 'assistant' and the AI 'agent'; never ajan."
+  },
+  {
+    "en": "assistant",
+    "tr": "asistan"
+  },
+  {
+    "en": "Copilot",
+    "tr": "Copilot",
+    "note": "Feature name. Stays English."
+  },
+  {
+    "en": "guidance",
+    "tr": "yönergeler",
+    "note": "Tab and concept. Singular yönerge."
+  },
+  {
+    "en": "procedure",
+    "tr": "prosedür"
+  },
+  {
+    "en": "persona",
+    "tr": "kişilik"
+  },
+  {
+    "en": "bot",
+    "tr": "bot"
+  },
+  {
+    "en": "model (AI)",
+    "tr": "model"
+  },
+  {
+    "en": "automation",
+    "tr": "otomasyon"
+  },
+  {
+    "en": "workflow",
+    "tr": "iş akışı"
+  },
+  {
+    "en": "trigger",
+    "tr": "tetikleyici",
+    "note": "Verb: tetikle."
+  },
+  {
+    "en": "rule",
+    "tr": "kural"
+  },
+  {
+    "en": "condition",
+    "tr": "koşul"
+  },
+  {
+    "en": "action",
+    "tr": "eylem"
+  },
+  {
+    "en": "test (verb)",
+    "tr": "test et"
+  },
+  {
+    "en": "status page",
+    "tr": "durum sayfası"
+  },
+  {
+    "en": "incident",
+    "tr": "olay",
+    "note": "Status-page incident. Plural olaylar."
+  },
+  {
+    "en": "outage",
+    "tr": "kesinti"
+  },
+  {
+    "en": "maintenance",
+    "tr": "bakım",
+    "note": "Scheduled maintenance = planlı bakım."
+  },
+  {
+    "en": "monitor (noun)",
+    "tr": "izleme",
+    "note": "An uptime check. Plural izlemeler; 'Edit monitor' = İzlemeyi düzenle."
+  },
+  {
+    "en": "monitoring (incident phase)",
+    "tr": "İzleniyor"
+  },
+  {
+    "en": "uptime",
+    "tr": "çalışma süresi",
+    "note": "'%{pct} çalışma süresi'."
+  },
+  {
+    "en": "operational",
+    "tr": "Çalışıyor"
+  },
+  {
+    "en": "degraded",
+    "tr": "Düşük performans"
+  },
+  {
+    "en": "component",
+    "tr": "bileşen"
+  },
+  {
+    "en": "service",
+    "tr": "hizmet"
+  },
+  {
+    "en": "check (status check)",
+    "tr": "kontrol"
+  },
+  {
+    "en": "heartbeat",
+    "tr": "heartbeat",
+    "note": "Monitor type, stays English in labels."
+  },
+  {
+    "en": "widget",
+    "tr": "widget",
+    "note": "Stays English. Suffix: widget'ı, widget'a."
+  },
+  {
+    "en": "Messenger",
+    "tr": "Messenger",
+    "note": "The in-app chat module name. Stays English."
+  },
+  {
+    "en": "launcher",
+    "tr": "başlatıcı",
+    "note": "The button that opens the Messenger."
+  },
+  {
+    "en": "settings",
+    "tr": "Ayarlar",
+    "note": "Nav label; in text: ayarlar."
+  },
+  {
+    "en": "preferences",
+    "tr": "tercihler"
+  },
+  {
+    "en": "appearance",
+    "tr": "görünüm"
+  },
+  {
+    "en": "theme",
+    "tr": "tema"
+  },
+  {
+    "en": "brand / branding",
+    "tr": "marka / marka kimliği"
+  },
+  {
+    "en": "language",
+    "tr": "dil"
+  },
+  {
+    "en": "translation",
+    "tr": "çeviri"
+  },
+  {
+    "en": "workspace",
+    "tr": "çalışma alanı"
+  },
+  {
+    "en": "integration",
+    "tr": "entegrasyon"
+  },
+  {
+    "en": "webhook",
+    "tr": "webhook",
+    "note": "Stays English. Plural webhook'lar."
+  },
+  {
+    "en": "API key",
+    "tr": "API anahtarı"
+  },
+  {
+    "en": "token",
+    "tr": "token",
+    "note": "Stays English."
+  },
+  {
+    "en": "domain",
+    "tr": "alan adı",
+    "note": "Custom domain = özel alan adı."
+  },
+  {
+    "en": "sender",
+    "tr": "gönderen"
+  },
+  {
+    "en": "template",
+    "tr": "şablon"
+  },
+  {
+    "en": "digest",
+    "tr": "özet"
+  },
+  {
+    "en": "notification",
+    "tr": "bildirim"
+  },
+  {
+    "en": "plan (billing)",
+    "tr": "plan"
+  },
+  {
+    "en": "billing",
+    "tr": "faturalandırma"
+  },
+  {
+    "en": "seat",
+    "tr": "kullanıcı lisansı",
+    "note": "'{count} kullanıcı lisansı'."
+  },
+  {
+    "en": "trial",
+    "tr": "deneme süresi"
+  },
+  {
+    "en": "analytics",
+    "tr": "analiz"
+  },
+  {
+    "en": "report",
+    "tr": "rapor"
+  },
+  {
+    "en": "dashboard",
+    "tr": "gösterge paneli"
+  },
+  {
+    "en": "import",
+    "tr": "içe aktar"
+  },
+  {
+    "en": "export",
+    "tr": "dışa aktar"
+  },
+  {
+    "en": "upload",
+    "tr": "yükle"
+  },
+  {
+    "en": "install",
+    "tr": "kur",
+    "note": "Install the widget = widget'ı kurun."
+  },
+  {
+    "en": "embed",
+    "tr": "yerleştir"
+  },
+  {
+    "en": "preview",
+    "tr": "önizleme"
+  },
+  {
+    "en": "sign in",
+    "tr": "giriş yap",
+    "note": "Never 'oturum aç' mixed in; one form everywhere."
+  },
+  {
+    "en": "sign out",
+    "tr": "çıkış yap"
+  },
+  {
+    "en": "sign up",
+    "tr": "kaydol",
+    "note": "Create account = hesap oluştur."
+  },
+  {
+    "en": "account",
+    "tr": "hesap"
+  },
+  {
+    "en": "password",
+    "tr": "şifre"
+  },
+  {
+    "en": "magic link",
+    "tr": "giriş bağlantısı"
+  },
+  {
+    "en": "SSO / single sign-on",
+    "tr": "SSO / çoklu oturum açma",
+    "note": "Short labels: SSO."
+  },
+  {
+    "en": "verification",
+    "tr": "doğrulama",
+    "note": "Verify = doğrula."
+  },
+  {
+    "en": "save",
+    "tr": "Kaydet"
+  },
+  {
+    "en": "cancel",
+    "tr": "İptal"
+  },
+  {
+    "en": "delete",
+    "tr": "Sil"
+  },
+  {
+    "en": "remove",
+    "tr": "Kaldır"
+  },
+  {
+    "en": "edit",
+    "tr": "Düzenle"
+  },
+  {
+    "en": "add",
+    "tr": "Ekle"
+  },
+  {
+    "en": "create",
+    "tr": "Oluştur"
+  },
+  {
+    "en": "update",
+    "tr": "Güncelle"
+  },
+  {
+    "en": "copy",
+    "tr": "Kopyala",
+    "note": "Copied = Kopyalandı."
+  },
+  {
+    "en": "done",
+    "tr": "Bitti"
+  },
+  {
+    "en": "continue",
+    "tr": "Devam et"
+  },
+  {
+    "en": "back",
+    "tr": "Geri"
+  },
+  {
+    "en": "next",
+    "tr": "İleri"
+  },
+  {
+    "en": "retry / try again",
+    "tr": "Tekrar dene"
+  },
+  {
+    "en": "learn more",
+    "tr": "Daha fazla bilgi"
+  },
+  {
+    "en": "untitled",
+    "tr": "Adsız"
+  },
+  {
+    "en": "loading…",
+    "tr": "Yükleniyor…"
+  }
+]

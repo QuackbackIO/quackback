@@ -1,10 +1,13 @@
 import { useState, useTransition } from 'react'
+import { useIntl } from 'react-intl'
 import { useRouter } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { Switch } from '@/components/ui/switch'
 import { UpgradeModal } from '@/components/admin/upgrade'
 import { updateDeveloperConfigFn } from '@/lib/server/functions/settings'
+import { settingsQueries } from '@/lib/client/queries/settings'
 import { isPlanRefusal } from '@/lib/shared/describe-upgrade'
 
 interface McpServerSettingsProps {
@@ -47,7 +50,9 @@ export function McpServerSettings({
   initialEnabled,
   initialDynamicRegistrationEnabled,
 }: McpServerSettingsProps) {
+  const intl = useIntl()
   const router = useRouter()
+  const queryClient = useQueryClient()
   const [isPending, startTransition] = useTransition()
   const [saving, setSaving] = useState(false)
   const [upgradeOpen, setUpgradeOpen] = useState(false)
@@ -61,6 +66,9 @@ export function McpServerSettings({
     setSaving(true)
     try {
       await updateDeveloperConfigFn({ data })
+      // The page seeds these switches from the cached developer config when
+      // the tab mounts again, so the save has to mark it stale.
+      await queryClient.invalidateQueries({ queryKey: settingsQueries.developerConfig().queryKey })
       startTransition(() => {
         router.invalidate()
       })
@@ -82,13 +90,22 @@ export function McpServerSettings({
     <>
       <SettingRows>
         <SettingRow
-          label="MCP server"
+          label={intl.formatMessage({
+            id: 'admin.settings.developers.mcp.server',
+            defaultMessage: 'MCP server',
+          })}
           htmlFor="mcp-toggle"
-          description="Let AI coding tools work with your feedback over MCP."
+          description={intl.formatMessage({
+            id: 'admin.settings.developers.mcp.serverDescription',
+            defaultMessage: 'Let AI coding tools work with your feedback over MCP.',
+          })}
           control={
             <BusySwitch
               id="mcp-toggle"
-              label="MCP server"
+              label={intl.formatMessage({
+                id: 'admin.settings.developers.mcp.server',
+                defaultMessage: 'MCP server',
+              })}
               checked={enabled}
               disabled={isBusy}
               busy={isBusy}
@@ -104,13 +121,23 @@ export function McpServerSettings({
           }
         />
         <SettingRow
-          label="Dynamic client registration"
+          label={intl.formatMessage({
+            id: 'admin.settings.developers.mcp.dynamicRegistration',
+            defaultMessage: 'Dynamic client registration',
+          })}
           htmlFor="dynamic-registration-toggle"
-          description="Let new OAuth apps register themselves. Already-connected apps keep working when this is off."
+          description={intl.formatMessage({
+            id: 'admin.settings.developers.mcp.dynamicRegistrationDescription',
+            defaultMessage:
+              'Let new OAuth apps register themselves. Already-connected apps keep working when this is off.',
+          })}
           control={
             <BusySwitch
               id="dynamic-registration-toggle"
-              label="Dynamic client registration"
+              label={intl.formatMessage({
+                id: 'admin.settings.developers.mcp.dynamicRegistration',
+                defaultMessage: 'Dynamic client registration',
+              })}
               checked={dynamicRegistration}
               disabled={isBusy}
               busy={isBusy}

@@ -4,10 +4,11 @@
  * search. They call the same service functions as the editor and the REST API.
  */
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/server'
 import type { CallToolResult } from '@modelcontextprotocol/server'
-import type { KbArticleId, KbCategoryId } from '@quackback/ids'
+import type { KbArticleId, KbCategoryId, PrincipalId } from '@quackback/ids'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
 import { getArticleById } from '@/lib/server/domains/help-center/help-center.service'
 import { getArticleTranslation } from '@/lib/server/domains/help-center/help-center-translations.service'
@@ -28,8 +29,7 @@ import {
 import type { McpAuthContext } from '../types'
 import { registerTool, jsonResult, errorResult, WRITE, articleResult } from './helpers'
 
-export const LOCALE_DESCRIBE =
-  'A product language code (en, de, fr, es, ar, ru, pt-br, zh-cn, zh-tw, nl, pl, th, uk).'
+export const LOCALE_DESCRIBE = `A product language code (${SUPPORTED_LOCALES.join(', ')}).`
 
 const translateArticleSchema = {
   articleId: z.string().describe('Article TypeID'),
@@ -107,6 +107,8 @@ export async function updateArticleLanguage(args: {
   description?: string
   content?: string
   publishedAt?: string | null
+  /** Who is writing, for the uploads the body may show. */
+  writerPrincipalId?: PrincipalId
 }): Promise<CallToolResult> {
   const articleId = parseTypeId<KbArticleId>(args.articleId, 'article', 'article ID')
   if (args.removeLocale) {
@@ -140,12 +142,17 @@ export async function updateArticleLanguage(args: {
     args.content !== undefined || !existing
       ? { content: args.content ?? '' }
       : { content: existing.content, contentJson: existing.contentJson }
-  const summary = await writeArticleTranslation(articleId, locale, {
-    title,
-    description: args.description ?? existing?.description ?? null,
-    ...body,
-    status,
-  })
+  const summary = await writeArticleTranslation(
+    articleId,
+    locale,
+    {
+      title,
+      description: args.description ?? existing?.description ?? null,
+      ...body,
+      status,
+    },
+    args.writerPrincipalId
+  )
   return jsonResult({ articleId, translation: summary })
 }
 

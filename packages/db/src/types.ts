@@ -368,7 +368,47 @@ export interface ActivationMilestones {
   publicBoardLinkCopiedAt?: string
   /** A workspace admin copied the status page link. */
   statusLinkCopiedAt?: string
+  /**
+   * When each module got its first customer, stamped the first time the app
+   * saw it. A stamp stays when the record behind it is later deleted.
+   */
+  firstWins?: Partial<Record<LaunchWinModule, string>>
+  /** A workspace admin copied the help center link. */
+  helpCenterLinkCopiedAt?: string
+  /**
+   * When the team first tried each module as its test customer: posted a test
+   * idea, gave it a status, sent a test message, replied to it, saw the AI
+   * agent answer it, and got the status email subscribers get. Stamps stay
+   * when the test data behind them is deleted.
+   */
+  tried?: Partial<Record<TryItMark, string>>
 }
+
+/** One thing the team did while trying a module as its test customer. */
+export type TryItMark =
+  | 'feedbackPosted'
+  | 'feedbackStatused'
+  | 'supportStarted'
+  | 'supportReplied'
+  | 'agentAnswered'
+  | 'statusEmailSent'
+export const TRY_IT_MARKS: readonly TryItMark[] = [
+  'feedbackPosted',
+  'feedbackStatused',
+  'supportStarted',
+  'supportReplied',
+  'agentAnswered',
+  'statusEmailSent',
+]
+
+/** A module with its own first customer in the launch plan. */
+export type LaunchWinModule = 'feedback' | 'support' | 'helpCenter' | 'status'
+const LAUNCH_WIN_MODULES: readonly LaunchWinModule[] = [
+  'feedback',
+  'support',
+  'helpCenter',
+  'status',
+]
 
 export type SetupCompletionSource = 'wizard' | 'managed' | 'legacy'
 
@@ -537,9 +577,25 @@ export function normalizeSetupStateV2(value: unknown): SetupState | null {
       : undefined
     const publicBoardLinkCopiedAt = asIsoString(storedMilestones?.publicBoardLinkCopiedAt)
     const statusLinkCopiedAt = asIsoString(storedMilestones?.statusLinkCopiedAt)
+    const storedWins = isRecord(storedMilestones?.firstWins) ? storedMilestones.firstWins : {}
+    const firstWins: Partial<Record<LaunchWinModule, string>> = {}
+    for (const module of LAUNCH_WIN_MODULES) {
+      const at = asIsoString(storedWins[module])
+      if (at) firstWins[module] = at
+    }
+    const helpCenterLinkCopiedAt = asIsoString(storedMilestones?.helpCenterLinkCopiedAt)
+    const storedTried = isRecord(storedMilestones?.tried) ? storedMilestones.tried : {}
+    const tried: Partial<Record<TryItMark, string>> = {}
+    for (const mark of TRY_IT_MARKS) {
+      const at = asIsoString(storedTried[mark])
+      if (at) tried[mark] = at
+    }
     const activationMilestones = {
       ...(publicBoardLinkCopiedAt ? { publicBoardLinkCopiedAt } : {}),
       ...(statusLinkCopiedAt ? { statusLinkCopiedAt } : {}),
+      ...(Object.keys(firstWins).length > 0 ? { firstWins } : {}),
+      ...(helpCenterLinkCopiedAt ? { helpCenterLinkCopiedAt } : {}),
+      ...(Object.keys(tried).length > 0 ? { tried } : {}),
     }
     return {
       version: 2,
@@ -873,6 +929,12 @@ export interface FilePreviewMeta {
   renditionKey?: string
   /** An Office file that carries a VBA project. */
   macro?: boolean
+  /**
+   * Public copies made to show the file inline in content, by content prefix
+   * (`post-images` -> key), so showing it again reuses the copy. Never sent to
+   * a client: `withFilePreview` leaves it out.
+   */
+  promoted?: Record<string, string>
 }
 
 // A source the AI assistant grounded a message in (conversation_messages.citations).

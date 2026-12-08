@@ -13,6 +13,8 @@ import {
   createRequestBodySchema,
   asSchema,
 } from '../openapi'
+import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
+import { INT4_MAX } from '@/lib/shared/schemas/taxonomy'
 import { TimestampSchema, NullableTimestampSchema } from './common'
 import { errorResponses } from './errors'
 
@@ -92,7 +94,7 @@ const CreateCategoryBodySchema = createRequestBodySchema({
     .meta({ description: 'Generated from the name when omitted' }),
   description: z.string().max(2000).optional(),
   isPublic: z.boolean().optional(),
-  position: z.number().int().min(0).optional(),
+  position: z.number().int().min(0).max(INT4_MAX).optional(),
   parentId: TypeIdSchema.nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
 })
@@ -102,7 +104,7 @@ const UpdateCategoryBodySchema = createRequestBodySchema({
   slug: z.string().max(200).optional(),
   description: z.string().max(2000).nullable().optional(),
   isPublic: z.boolean().optional(),
-  position: z.number().int().min(0).optional(),
+  position: z.number().int().min(0).max(INT4_MAX).optional(),
   parentId: TypeIdSchema.nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
 })
@@ -343,8 +345,7 @@ registerPath('/help-center/articles/{articleId}', {
         in: 'query',
         required: false,
         schema: { type: 'string' },
-        description:
-          'Read the article in this language (en, de, fr, es, ar, ru, pt-br, zh-cn, zh-tw, nl, pl, th, uk)',
+        description: `Read the article in this language (${SUPPORTED_LOCALES.join(', ')})`,
       },
     ],
     responses: {

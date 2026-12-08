@@ -1,9 +1,11 @@
+import { FormattedMessage, useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
+import { ROADMAP_FILTER_MESSAGES, ROADMAP_SORT_OPTIONS } from './roadmap-filters-messages'
 import { useMemo, useState } from 'react'
 import { Squares2X2Icon, TagIcon, UserGroupIcon, ChevronRightIcon } from '@heroicons/react/24/solid'
 import { cn } from '@/lib/shared/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { AdminListHeader } from '@/components/admin/admin-list-header'
-import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
+import { useDebouncedSearch } from '@/components/shared/search-input'
 import { FilterAddButton, FilterChip, type FilterOption } from '@/components/shared/filter-chip'
 import type { RoadmapFilters } from '@/lib/shared/types'
 import type { PostTag } from '@/lib/shared/db-types'
@@ -36,27 +38,30 @@ type IconComponent = React.ComponentType<{ className?: string }>
 
 type RoadmapFilterType = 'board' | 'tags' | 'segment'
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-const SORT_OPTIONS = [
-  { value: 'votes', label: 'Votes' },
-  { value: 'newest', label: 'Newest' },
-  { value: 'oldest', label: 'Oldest' },
-]
-
 const FILTER_ICON_MAP: Record<RoadmapFilterType, IconComponent> = {
   board: Squares2X2Icon,
   tags: TagIcon,
   segment: UserGroupIcon,
 }
 
-const FILTER_CATEGORIES: { key: FilterCategory; label: string; icon: IconComponent }[] = [
-  { key: 'board', label: 'Board', icon: Squares2X2Icon },
-  { key: 'tags', label: 'Tag', icon: TagIcon },
-  { key: 'segment', label: 'Segment', icon: UserGroupIcon },
-]
+const FILTER_CATEGORIES: { key: FilterCategory; label: MessageDescriptor; icon: IconComponent }[] =
+  [
+    {
+      key: 'board',
+      label: ROADMAP_FILTER_MESSAGES.board,
+      icon: Squares2X2Icon,
+    },
+    {
+      key: 'tags',
+      label: ROADMAP_FILTER_MESSAGES.tag,
+      icon: TagIcon,
+    },
+    {
+      key: 'segment',
+      label: ROADMAP_FILTER_MESSAGES.segment,
+      icon: UserGroupIcon,
+    },
+  ]
 
 const MENU_BUTTON_STYLES =
   'w-full flex items-center gap-2 px-2.5 py-1.5 text-[13px] hover:bg-muted/50 transition-colors'
@@ -94,7 +99,8 @@ function computeActiveFilters(
   boards: FilterBarBoard[],
   tags: PostTag[],
   segments: SegmentListItem[] | undefined,
-  onFiltersChange: (updates: Partial<RoadmapFilters>) => void
+  onFiltersChange: (updates: Partial<RoadmapFilters>) => void,
+  intl: IntlShape
 ): ActiveFilter[] {
   const result: ActiveFilter[] = []
 
@@ -106,7 +112,7 @@ function computeActiveFilters(
       result.push({
         key: `board-${id}`,
         type: 'board',
-        label: 'Board:',
+        label: intl.formatMessage(ROADMAP_FILTER_MESSAGES.chipBoard),
         value: board.name,
         valueId: id,
         options: boardOptions,
@@ -130,7 +136,7 @@ function computeActiveFilters(
       result.push({
         key: `tag-${id}`,
         type: 'tags',
-        label: 'Tag:',
+        label: intl.formatMessage(ROADMAP_FILTER_MESSAGES.chipTag),
         value: tag.name,
         valueId: id,
         options: tagOptions,
@@ -158,7 +164,7 @@ function computeActiveFilters(
       result.push({
         key: `segment-${id}`,
         type: 'segment',
-        label: 'Segment:',
+        label: intl.formatMessage(ROADMAP_FILTER_MESSAGES.chipSegment),
         value: segment.name,
         valueId: id,
         color: segment.color,
@@ -198,6 +204,7 @@ function AddFilterButton({
   onToggleTag: (id: string) => void
   onToggleSegment?: (id: string) => void
 }) {
+  const intl = useIntl()
   const [open, setOpen] = useState(false)
   const [activeCategory, setActiveCategory] = useState<FilterCategory | null>(null)
 
@@ -237,15 +244,15 @@ function AddFilterButton({
                   onClick={() => setActiveCategory(category.key)}
                   className={cn(
                     'w-full flex items-center justify-between gap-2 px-2.5 py-1.5',
-                    'text-[13px] text-left',
+                    'text-[13px] text-start',
                     'hover:bg-muted/50 transition-colors'
                   )}
                 >
                   <span className="flex items-center gap-2">
                     <Icon className="size-4 text-muted-foreground" />
-                    {category.label}
+                    {intl.formatMessage(category.label)}
                   </span>
-                  <ChevronRightIcon className="h-3 w-3 text-muted-foreground" />
+                  <ChevronRightIcon className="rtl:-scale-x-100 h-3 w-3 text-muted-foreground" />
                 </button>
               )
             })}
@@ -257,8 +264,8 @@ function AddFilterButton({
               onClick={() => setActiveCategory(null)}
               className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] text-muted-foreground hover:text-foreground border-b border-border/50"
             >
-              <ChevronRightIcon className="h-2.5 w-2.5 rotate-180" />
-              Back
+              <ChevronRightIcon className="rtl:-scale-x-100 h-2.5 w-2.5 rotate-180" />
+              <FormattedMessage {...ROADMAP_FILTER_MESSAGES.back} />
             </button>
             <div className="max-h-[250px] overflow-y-auto py-1">
               {activeCategory === 'board' &&
@@ -331,17 +338,26 @@ export function RoadmapFiltersBar({
     onChange: (next) => onFiltersChange({ search: next }),
   })
 
+  const intl = useIntl()
+  const sortOptions = useMemo(
+    () =>
+      ROADMAP_SORT_OPTIONS.map((option) => ({
+        value: option.value,
+        label: intl.formatMessage(option.label),
+      })),
+    [intl]
+  )
   const activeFilters = useMemo(
-    () => computeActiveFilters(filters, boards, tags, segments, onFiltersChange),
-    [filters, boards, tags, segments, onFiltersChange]
+    () => computeActiveFilters(filters, boards, tags, segments, onFiltersChange, intl),
+    [filters, boards, tags, segments, onFiltersChange, intl]
   )
 
   return (
     <AdminListHeader
       searchValue={searchValue}
       onSearchChange={setSearchValue}
-      searchPlaceholder="Search posts…"
-      sortOptions={SORT_OPTIONS}
+      searchPlaceholder={intl.formatMessage(ROADMAP_FILTER_MESSAGES.search)}
+      sortOptions={sortOptions}
       activeSort={filters.sort ?? 'votes'}
       onSortChange={(sort) => onFiltersChange({ sort: sort as RoadmapFilters['sort'] })}
       filters={
@@ -372,7 +388,7 @@ export function RoadmapFiltersBar({
                 'transition-colors'
               )}
             >
-              Clear all
+              <FormattedMessage {...ROADMAP_FILTER_MESSAGES.clearAll} />
             </button>
           )}
         </div>

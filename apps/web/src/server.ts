@@ -1,9 +1,13 @@
+import '@/lib/shared/intl-calendar-install'
+import '@/lib/shared/intl-data/all'
 import handler, { createServerEntry } from '@tanstack/react-start/server-entry'
 import { assertBootConfigurationOrExit } from '@/lib/server/boot-config'
 import { installEmailSettings, logStartupBanner } from '@/lib/server/startup'
 import { finishResponse } from '@/lib/server/finish-response'
+import { withRequestBodyLimit } from '@/lib/server/request-body-limit'
 import { installRuntimeErrorLog } from '@/lib/server/runtime-error-log'
 import { isRemoteProber } from '@/lib/server/process-role'
+import { instanceLeaseSettled } from '@/lib/server/upgrade/startup-gate'
 
 // FIRST, and above the warmup below on purpose. A misconfigured process must
 // refuse before it opens a single socket, and the warmup opens several. This
@@ -48,6 +52,15 @@ export default createServerEntry({
     // Settled long before the first request in practice; awaited so a request
     // that wins the race still sends with the installed email settings.
     await installEmailSettings()
-    return finishResponse(request, await handler.fetch(request))
+    // The first app-floor check. A build older than the database allows exits
+    // there, so it must not answer a request first. Resolved for good within
+    // moments of boot, and bounded when the database is slow to answer. It
+    // reads nothing of the request, so the body is still untouched when the
+    // cap below wraps it.
+    await instanceLeaseSettled()
+    // Every body is capped for its path before anything reads it (see
+    // request-body-limit.ts).
+    const response = await withRequestBodyLimit(request, async (limited) => handler.fetch(limited))
+    return finishResponse(request, response)
   },
 })

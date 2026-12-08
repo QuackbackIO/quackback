@@ -203,7 +203,7 @@ export async function readyEmailCopy(
       reason: intl.formatMessage(
         {
           id: 'email.onboarding.ready.reason',
-          defaultMessage: 'You are getting this because you just set up {workspace}.',
+          defaultMessage: "You're receiving this because you just set up {workspace}.",
         },
         { workspace }
       ),
@@ -271,7 +271,7 @@ export async function nudgeEmailCopy(
       reason: intl.formatMessage(
         {
           id: 'email.onboarding.nudge.reason',
-          defaultMessage: 'You are getting this because you set up {workspace} this week.',
+          defaultMessage: "You're receiving this because you set up {workspace} this week.",
         },
         { workspace }
       ),
@@ -336,7 +336,7 @@ export async function stalledEmailCopy(
       reason: intl.formatMessage(
         {
           id: 'email.onboarding.stalled.reason',
-          defaultMessage: 'You are getting this because you set up {workspace} recently.',
+          defaultMessage: "You're receiving this because you set up {workspace} recently.",
         },
         { workspace }
       ),
@@ -346,23 +346,18 @@ export async function stalledEmailCopy(
 }
 
 /**
- * The invitation in the inviting teammate's language: the invitee has no
- * account yet, so the team's own language is the best guess at theirs.
+ * The invitation in the workspace's main language: an invitee has not chosen
+ * a language here or been detected in one, which leaves the main language in
+ * the email order (`emailLocaleOf`).
  */
-export async function invitationCopyForRequest(
+export async function invitationCopyInMainLanguage(
   inviterName: string | null | undefined,
   inviteeName: string | null | undefined,
   workspaceName: string
 ) {
-  const { getRequestHeaders } = await import('@tanstack/react-start/server')
-  let acceptLanguage: string | null = null
-  try {
-    acceptLanguage = getRequestHeaders().get('accept-language')
-  } catch {
-    acceptLanguage = null
-  }
-  const { resolveLocale } = await import('@/lib/shared/i18n')
-  const locale = resolveLocale(acceptLanguage)
+  const { getMainLanguage } = await import('@/lib/server/domains/settings/settings.service')
+  const { emailLocaleOf } = await import('@/lib/server/email/email-locale')
+  const locale = emailLocaleOf({ mainLanguage: await getMainLanguage() })
   return invitationEmailCopy({ locale, inviterName, inviteeName, workspaceName })
 }
 

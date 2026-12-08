@@ -24,6 +24,8 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
 })
 
 import {
+  SendingIdentityRefusedError,
+  assertSendingIdentityPermitted,
   isSendingIdentityPermitted,
   permittedSendingIdentity,
   platformSendingDomains,
@@ -109,6 +111,30 @@ describe('a workspace cannot send from another workspace’s verified domain', (
       await expect(permittedSendingIdentity('noreply@fleet.example')).resolves.toBeNull()
     })
     vi.unstubAllEnvs()
+  })
+
+  it('refuses out loud on the create path, naming the address', async () => {
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('EMAIL_FROM', 'Platform <noreply@platform.example>')
+    await withWorkspace('inst_alpha', async () => {
+      await expect(assertSendingIdentityPermitted('support@inst_alpha.example.com')).resolves.toBe(
+        'support@inst_alpha.example.com'
+      )
+      const refusal = assertSendingIdentityPermitted('support@tenant-a.example')
+      await expect(refusal).rejects.toBeInstanceOf(SendingIdentityRefusedError)
+      await expect(refusal).rejects.toMatchObject({
+        name: 'SendingIdentityRefusedError',
+        statusCode: 400,
+        address: 'support@tenant-a.example',
+        message:
+          'This workspace cannot send as support@tenant-a.example. Add and verify its domain under sending domains first.',
+      })
+    })
+    vi.unstubAllEnvs()
+  })
+
+  it('has no identity for a send with no From configured', async () => {
+    await expect(permittedSendingIdentity(null, workspaceB)).resolves.toBeNull()
   })
 
   it('permits anything on a single-workspace install', () => {

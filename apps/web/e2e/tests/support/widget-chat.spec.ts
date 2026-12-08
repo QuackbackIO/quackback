@@ -6,6 +6,7 @@
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
+import { expectNoNewA11yViolations } from '../../support/a11y'
 import { pollFor, supportDb } from '../../support/db'
 import { fakeAi } from '../../support/fake-ai-client'
 import {
@@ -43,6 +44,8 @@ test.describe('widget chat: the core loop', () => {
     async ({ page, asPerson, marker }) => {
       // A fresh browser is a fresh anonymous visitor: the first send mints the session.
       const widget = await openWidget(page)
+      await expect(widgetTab(widget, 'Messages')).toBeVisible({ timeout: 15_000 })
+      await expectNoNewA11yViolations(page, 'widget-home', { framesOnly: true })
       await widgetTab(widget, 'Messages').click()
       await widget.getByRole('button', { name: /Ask a question/ }).click()
       await expect(composer(widget)).toBeVisible({ timeout: 15_000 })
@@ -348,6 +351,8 @@ test.describe('widget chat: the live thread', () => {
 
       const followUp = `${marker} follow-up`
       await visitorType(widget, followUp)
+      // Sent: the composer is empty again, so the text left is the bubble's.
+      await expect(composer(widget)).not.toContainText(followUp, { timeout: 15_000 })
       await expect(widget.getByText(followUp)).toBeVisible({ timeout: 15_000 })
       // Live in the teammate's open thread, no reload.
       await expect(admin.getByText(followUp).first()).toBeVisible({ timeout: 15_000 })

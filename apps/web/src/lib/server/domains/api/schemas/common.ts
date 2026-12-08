@@ -17,14 +17,24 @@ export const TimestampSchema = z.string().datetime().meta({
 /** A person's language: the one they chose, and the one they were detected in. */
 export const PersonLanguageSchema = z
   .object({
+    language: z.string().nullable().meta({
+      description:
+        "The person's language, as a product language code: the one they chose (or that was set for them with PATCH /users/{principalId}), else the one last detected, else the one their sign-in provider gave, each skipped when the product does not have it. null when none is known. Emails use it when source is chosen or detected, and the workspace's main language otherwise.",
+      example: 'de',
+    }),
+    source: z.enum(['chosen', 'detected', 'identity_provider']).nullable().meta({
+      description:
+        'Where language came from: chosen (by the person, or set for them), detected (their browser, the widget host page or your app at their latest sign-in or identify), or identity_provider (their sign-in provider). null when language is null.',
+      example: 'chosen',
+    }),
     chosen: z.string().nullable().meta({
       description:
-        "The language tag the person chose, or null for Automatic. Usually one of the product languages, picked in Preferences; a teammate's inbox translation setting can store another tag (such as ja). Only the person sets it.",
+        "The language tag the person chose, or null for Automatic. Usually one of the product languages, picked in Preferences or set with PATCH /users/{principalId}; a teammate's inbox translation setting can store another tag (such as eo).",
       example: 'de',
     }),
     detected: z.string().nullable().meta({
       description:
-        "The language the person's browser, the widget's host page or your app last reported, or null. Used for emails when the person chose none.",
+        "The language the person's browser, the widget's host page or your app last reported, or null.",
       example: 'fr',
     }),
   })
@@ -45,8 +55,9 @@ export const HexColorSchema = z
     example: '#3b82f6',
   })
 
-// Slug schema
-export const SlugSchema = z.string().min(1).max(100).meta({
+// Slug schema, as returned. A stored slug can be longer than the limit on one
+// a caller sends, because a suffix is added when the slug is already taken.
+export const SlugSchema = z.string().min(1).meta({
   description: 'URL-friendly identifier',
   example: 'feature-requests',
 })

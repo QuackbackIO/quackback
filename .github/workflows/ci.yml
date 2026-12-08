@@ -139,6 +139,9 @@ jobs:
     env:
       SECRET_KEY: e2e-smoke-secret-key-for-ci-only-at-least-32-chars
       BASE_URL: http://acme.localhost:3000
+      # Opens the test-only seams (the widget host page at /e2e/widget); they
+      # also need the loopback BASE_URL above.
+      E2E_HARNESS: '1'
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -376,6 +379,9 @@ jobs:
     env:
       SECRET_KEY: e2e-full-secret-key-for-ci-only-at-least-32-chars
       BASE_URL: http://acme.localhost:3000
+      # Opens the test-only seams (the widget host page at /e2e/widget); they
+      # also need the loopback BASE_URL above.
+      E2E_HARNESS: '1'
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -510,6 +516,9 @@ jobs:
     env:
       SECRET_KEY: e2e-full-secret-key-for-ci-only-at-least-32-chars
       BASE_URL: http://acme.localhost:3000
+      # Opens the test-only seams (the widget host page at /e2e/widget); they
+      # also need the loopback BASE_URL above.
+      E2E_HARNESS: '1'
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -889,7 +898,7 @@ jobs:
     needs: support-changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.support-changes.outputs.support == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -954,9 +963,12 @@ jobs:
           FULL_RUN: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
         run: |
           tier=(--grep '@isolated.*@(smoke|core)|@(smoke|core).*@isolated')
-          if [ "$FULL_RUN" = 'true' ]; then tier=(--grep @isolated); fi
+          # The full run also sweeps every translated admin page in all
+          # thirteen languages (about 9 minutes on one worker).
+          limit=1200000
+          if [ "$FULL_RUN" = 'true' ]; then tier=(--grep @isolated); limit=1800000; fi
           ./node_modules/.bin/playwright test -c playwright.support.config.ts \
-            "${tier[@]}" --grep-invert @quarantine --workers=1 --pass-with-no-tests --global-timeout=1200000
+            "${tier[@]}" --grep-invert @quarantine --workers=1 --pass-with-no-tests --global-timeout=$limit
       - name: Server log
         if: failure()
         run: tail -n 300 apps/web/e2e/.auth/support/app.log || true

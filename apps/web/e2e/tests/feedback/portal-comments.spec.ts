@@ -9,6 +9,7 @@
  */
 import { generateId } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
+import { expectNoNewA11yViolations } from '../../support/a11y'
 import { supportDb } from '../../support/db'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { withSettings } from '../../support/isolated-settings'
@@ -82,6 +83,7 @@ test.describe('portal comments', () => {
         const row = await waitForComment(post.uuid, text)
         await expect(commentEl(cass.page, row.typeId)).toContainText(text)
         await expect(cass.page.getByRole('heading', { name: '2 Comments' })).toBeVisible()
+        await expectNoNewA11yViolations(cass.page, 'post-page')
         // Newest first: the new comment sits above the older one.
         const ids = await renderedCommentIds(cass.page)
         expect(ids.indexOf(row.typeId)).toBeGreaterThanOrEqual(0)

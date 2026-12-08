@@ -97,7 +97,7 @@ export const PLAN_FEATURE_LINKS: Partial<Record<PlanFeatureKey, { label: string;
     customCss: { label: 'Custom CSS', href: PORTAL_SETTINGS_PATH },
     aiAssistant: { label: 'AI assistant', href: '/admin/settings/ai/setup' },
     aiArticleTranslation: {
-      label: 'AI article translation',
+      label: 'AI translation',
       href: '/admin/settings/help-center',
     },
   }

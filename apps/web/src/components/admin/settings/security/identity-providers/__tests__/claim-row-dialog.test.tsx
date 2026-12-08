@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
 import type { IdentityProviderClaimMapping } from '@/lib/shared/oidc-claim-mapping'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ClaimRowDialog } from '../claim-row-dialog'
 import { availableAddTargets } from '../provider-shared'
@@ -66,7 +67,7 @@ describe('ClaimRowDialog', () => {
   it('discards local edits on Cancel without committing', async () => {
     const onCommit = vi.fn()
     const onOpenChange = vi.fn()
-    render(
+    renderInEnglish(
       <ClaimRowDialog
         open
         mode="edit"
@@ -87,7 +88,7 @@ describe('ClaimRowDialog', () => {
 
   it('resets Name to the default path through the dialog', async () => {
     const onCommit = vi.fn()
-    render(
+    renderInEnglish(
       <ClaimRowDialog
         open
         mode="edit"
@@ -107,7 +108,7 @@ describe('ClaimRowDialog', () => {
 
   it('empty Apply on a default identifier commits path null', async () => {
     const onCommit = vi.fn()
-    render(
+    renderInEnglish(
       <ClaimRowDialog
         open
         mode="edit"
@@ -126,7 +127,7 @@ describe('ClaimRowDialog', () => {
 
   it('selecting sub from an empty identifier dialog persists explicit sub', async () => {
     const onCommit = vi.fn()
-    render(
+    renderInEnglish(
       <ClaimRowDialog
         open
         mode="edit"
@@ -146,7 +147,7 @@ describe('ClaimRowDialog', () => {
   })
 
   it('names the target in the title when editing, with no picker and no metadata-key field', () => {
-    render(
+    renderInEnglish(
       <ClaimRowDialog
         open
         mode="edit"
@@ -172,7 +173,7 @@ describe('ClaimRowDialog', () => {
       mapping: { attributes: { map: [{ claimPath: 'dept', attributeKey: 'department' }] } },
       definitions: DEFS,
     })
-    render(
+    renderInEnglish(
       <ClaimRowDialog
         open
         mode="add"
@@ -194,7 +195,7 @@ describe('ClaimRowDialog', () => {
   })
 
   it('includes sub in identity suggestions', async () => {
-    render(
+    renderInEnglish(
       <ClaimRowDialog
         open
         mode="edit"
@@ -219,7 +220,7 @@ describe('ClaimRowDialog', () => {
     }
     ssoTestRef.lastCapture = ssoTestRef.lastSuccess
     const onCommit = vi.fn()
-    render(
+    renderInEnglish(
       <ClaimRowDialog
         open
         mode="edit"
@@ -242,7 +243,7 @@ describe('ClaimRowDialog', () => {
 
   it('does not reset in-progress edits when the parent re-renders', () => {
     const targets = availableAddTargets({ mapping: null, definitions: DEFS })
-    const { rerender } = render(
+    const { rerender } = renderInEnglish(
       <ClaimRowDialog
         open
         mode="edit"
@@ -276,7 +277,7 @@ describe('ClaimRowDialog', () => {
 
   it('commits a People edit with the row baseline index', async () => {
     const onCommit = vi.fn()
-    render(
+    renderInEnglish(
       <ClaimRowDialog
         open
         mode="edit"
@@ -334,7 +335,7 @@ function renderAvatarDialog(
 ) {
   const onCommit = vi.fn()
   const onOpenChange = vi.fn()
-  render(
+  renderInEnglish(
     <ClaimRowDialog
       open
       mode="edit"
@@ -540,7 +541,7 @@ describe('ClaimRowDialog profile fields', () => {
     ['email', 'Email', /^Set when the account is created\.$/],
     ['name', 'Name', /^Set when the account is created\. If missing/],
   ] as const)('titles %s like every field and describes it', (field, label, helper) => {
-    render(
+    renderInEnglish(
       <ClaimRowDialog
         open
         mode="edit"
@@ -561,7 +562,7 @@ describe('ClaimRowDialog profile fields', () => {
 describe('ClaimRowDialog username', () => {
   it('keeps an explicit preferred_username, which reads only that claim', async () => {
     const onCommit = vi.fn()
-    render(
+    renderInEnglish(
       <ClaimRowDialog
         open
         mode="edit"
@@ -589,7 +590,7 @@ describe('ClaimRowDialog username', () => {
 
   it('explains when the username is used and what it reads unmapped', async () => {
     const onCommit = vi.fn()
-    render(
+    renderInEnglish(
       <ClaimRowDialog
         open
         mode="edit"

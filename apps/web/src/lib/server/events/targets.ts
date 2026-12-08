@@ -8,6 +8,7 @@ import type {
   ConversationId,
   ConversationMessageId,
   PostId,
+  PostCommentId,
   PrincipalId,
   SegmentId,
   StatusIncidentId,
@@ -61,6 +62,12 @@ import { truncate } from './hook-utils'
 import { commentPlainText } from '@/lib/server/markdown-tiptap'
 import { type HookContext } from './hook-context'
 import { hookOrigins } from './hook-origins'
+import {
+  commentFileLinksForEmail,
+  emailFileLinks,
+  fileLinksConfig,
+  postFileLinksForEmail,
+} from './email-file-links'
 import { sectionUrl, type SectionOrigins } from '@/lib/shared/section-links'
 import {
   isModerationDecisionEventType,
@@ -747,6 +754,10 @@ async function buildEmailEventConfig(
       previousStatus,
       newStatus,
       ...statusCommentConfig(comment),
+      // The comment's files, read from it: the event names only its text.
+      ...(comment
+        ? fileLinksConfig(await commentFileLinksForEmail(comment.id as PostCommentId, origins))
+        : {}),
     }
   }
 
@@ -758,6 +769,7 @@ async function buildEmailEventConfig(
       commenterName: await feedbackCommenterName(event.actor, comment),
       commentPreview: truncate(commentPlainText(comment), 200),
       isTeamMember: await isActorTeamMember(event.actor),
+      ...fileLinksConfig(emailFileLinks(comment.attachments, origins)),
     }
   }
 
@@ -985,6 +997,14 @@ export async function getMentionTargets(
         ]),
       ])
       const token = tokenMap.get(row.id as PrincipalId)
+      // The files of the post or comment the mention is in; a private
+      // comment's only for a teammate.
+      const origins = hookOrigins(context)
+      const fileLinks = comment
+        ? await commentFileLinksForEmail(comment.commentId as PostCommentId, origins, {
+            includePrivate: isTeamMember(row.role),
+          })
+        : await postFileLinksForEmail(event.data.postId as PostId, origins)
       targets.push(
         emailTarget(
           { principalId: row.id as PrincipalId, email: mentionTo },
@@ -997,6 +1017,7 @@ export async function getMentionTargets(
             preferencesUrl: `${context.portalBaseUrl}/settings/preferences`,
             eventType: event.type,
             mentionerName,
+            ...fileLinksConfig(fileLinks),
             ...sender,
           }
         )
@@ -2479,27 +2500,25 @@ async function filterChangelogReaders(
   return candidates.filter((s) => readers.has(s.principalId))
 }
 
+/** One person a changelog announcement is emailed to, at their delivery address. */
+export interface ChangelogEmailRecipient {
+  subscriber: Subscriber
+  to: ContactEmail
+}
+
 /**
- * Get subscriber targets for changelog.published events: the UNION of the
- * dedicated `changelog_subscriptions` table (primary, opt-out source) and
- * the legacy linked-post subscribers (additive — "subscribers of a feature
- * also hear it shipped"). An explicit changelog unsubscribe always wins over
- * the linked-post source, even for a principal who never had a
- * `changelog_subscriptions` row: {@link unsubscribeChangelog} upserts one.
+ * Who a changelog announcement reaches, less the person announcing it: every
+ * subscriber who may read the entry (in-app), and of those the ones it is
+ * emailed to, at their delivery address. The publish fan-out and the
+ * editor's count by language both read it, so the count is the send.
+ * `segmentIds` stands in for the entry's stored targeting (the editor's
+ * unsaved choice).
  */
-export async function getChangelogSubscriberTargets(
-  event: EventData,
-  context: HookContext
-): Promise<HookTarget[]> {
-  if (event.type !== 'changelog.published') return []
-
-  const changelogId = event.data.changelog.id
-  if (!changelogId) return []
-
-  // With the Changelog product off the entry has nowhere to be read.
-  const { isFeatureEnabled } = await import('@/lib/server/domains/settings/settings.service')
-  if (!(await isFeatureEnabled('changelog'))) return []
-
+export async function changelogAudienceOf(
+  changelogId: ChangelogId,
+  actor: EventActor,
+  opts: { segmentIds?: readonly string[] } = {}
+): Promise<{ subscribers: Subscriber[]; emailRecipients: ChangelogEmailRecipient[] }> {
   const {
     changelogEntries,
     changelogEntryPosts,
@@ -2509,8 +2528,6 @@ export async function getChangelogSubscriberTargets(
     eq: eqOp,
   } = await import('@/lib/server/db')
   const { getChangelogSettings } = await import('@/lib/server/domains/settings/settings.changelog')
-  const { batchGenerateChangelogUnsubscribeTokens } =
-    await import('@/lib/server/domains/subscriptions/subscription.service')
 
   // 1. Legacy linked-post subscribers (additive source).
   const linkedPosts = await db.query.changelogEntryPosts.findMany({
@@ -2581,12 +2598,16 @@ export async function getChangelogSubscriberTargets(
   // holding at least one targeted segment. An empty list broadcasts to every
   // subscriber — same "segment list, [] = everyone" convention as the
   // segment-gate primitive.
-  const entryRows = await db
-    .select({ segmentIds: changelogEntries.segmentIds })
-    .from(changelogEntries)
-    .where(eqOp(changelogEntries.id, changelogId as import('@quackback/ids').ChangelogId))
-    .limit(1)
-  const targetedSegmentIds = entryRows[0]?.segmentIds ?? []
+  const targetedSegmentIds =
+    opts.segmentIds ??
+    (
+      await db
+        .select({ segmentIds: changelogEntries.segmentIds })
+        .from(changelogEntries)
+        .where(eqOp(changelogEntries.id, changelogId as import('@quackback/ids').ChangelogId))
+        .limit(1)
+    )[0]?.segmentIds ??
+    []
   if (targetedSegmentIds.length > 0) {
     const memberRows = await db
       .select({ principalId: userSegments.principalId })
@@ -2610,11 +2631,85 @@ export async function getChangelogSubscriberTargets(
     },
     'found unique changelog subscribers (dedicated + linked-post union)'
   )
-  if (subscribers.length === 0) return []
-
   // Filter out the actor
   const nonActorSubscribers = subscribers.filter(
-    (subscriber) => !isActorSubscriber(subscriber, event.actor)
+    (subscriber) => !isActorSubscriber(subscriber, actor)
+  )
+
+  // Email targets — gated on the per-principal notification matrix
+  // (changelog_published/email, which subsumes emailMuted) and the
+  // changelog.emailsDisabled kill switch (in-app notification targets below
+  // are unaffected by emailsDisabled — that switch is email-specific).
+  const { emailsDisabled } = await getChangelogSettings()
+  const eligibleSubscribers =
+    emailsDisabled || nonActorSubscribers.length === 0
+      ? []
+      : await (async () => {
+          const principalIds = nonActorSubscribers.map((s) => s.principalId)
+          const prefsMap = await batchGetNotificationPreferences(principalIds)
+          return nonActorSubscribers.filter((subscriber) => {
+            const prefs = prefsMap.get(subscriber.principalId)
+            return prefs ? shouldNotify(prefs, 'changelog_published', 'email') : true
+          })
+        })()
+
+  // A blocked person gets no automated email (the delivery skips them too), so
+  // they are no recipient and the count by language leaves them out.
+  const blocked = new Set<string>()
+  if (eligibleSubscribers.length > 0) {
+    const blockedRows = await db
+      .select({ id: principal.id })
+      .from(principal)
+      .where(
+        and(
+          inArray(
+            principal.id,
+            eligibleSubscribers.map((s) => s.principalId as PrincipalId)
+          ),
+          isNotNull(principal.blockedAt)
+        )
+      )
+    for (const row of blockedRows) blocked.add(String(row.id))
+  }
+
+  // Both address fields already came back with the subscriber rows, so the
+  // delivery address is decided here rather than in a second batched query.
+  const emailRecipients: ChangelogEmailRecipient[] = []
+  for (const subscriber of eligibleSubscribers) {
+    if (blocked.has(subscriber.principalId)) continue
+    const to = contactRecipientFrom({
+      accountEmail: subscriber.email,
+      contactEmail: subscriber.contactEmail,
+    })
+    if (to) emailRecipients.push({ subscriber, to })
+  }
+  return { subscribers: nonActorSubscribers, emailRecipients }
+}
+
+/**
+ * Get subscriber targets for changelog.published events: the UNION of the
+ * dedicated `changelog_subscriptions` table (primary, opt-out source) and
+ * the legacy linked-post subscribers (additive — "subscribers of a feature
+ * also hear it shipped"). An explicit changelog unsubscribe always wins over
+ * the linked-post source, even for a principal who never had a
+ * `changelog_subscriptions` row: {@link unsubscribeChangelog} upserts one.
+ */
+export async function getChangelogSubscriberTargets(
+  event: EventData,
+  context: HookContext
+): Promise<HookTarget[]> {
+  if (event.type !== 'changelog.published') return []
+
+  const changelogId = event.data.changelog.id
+  if (!changelogId) return []
+
+  // With the Changelog product off the entry has nowhere to be read.
+  const { isFeatureEnabled } = await import('@/lib/server/domains/settings/settings.service')
+  if (!(await isFeatureEnabled('changelog'))) return []
+
+  const { subscribers: nonActorSubscribers, emailRecipients } = await changelogAudienceOf(
+    changelogId as ChangelogId,
+    event.actor
   )
   if (nonActorSubscribers.length === 0) return []
 
@@ -2623,36 +2718,14 @@ export async function getChangelogSubscriberTargets(
   // The email button and the bell open the entry itself, not the index.
   const changelogUrl = sectionUrl('changelog', `/changelog/${changelogId}`, hookOrigins(context))
 
-  // Email targets — gated on the per-principal notification matrix
-  // (changelog_published/email, which subsumes emailMuted) and the
-  // changelog.emailsDisabled kill switch (in-app notification targets below
-  // are unaffected by emailsDisabled — that switch is email-specific).
-  const { emailsDisabled } = await getChangelogSettings()
-  const eligibleSubscribers = emailsDisabled
-    ? []
-    : await (async () => {
-        const principalIds = nonActorSubscribers.map((s) => s.principalId)
-        const prefsMap = await batchGetNotificationPreferences(principalIds)
-        return nonActorSubscribers.filter((subscriber) => {
-          const prefs = prefsMap.get(subscriber.principalId)
-          return prefs ? shouldNotify(prefs, 'changelog_published', 'email') : true
-        })
-      })()
-
-  if (eligibleSubscribers.length > 0) {
+  if (emailRecipients.length > 0) {
+    const { batchGenerateChangelogUnsubscribeTokens } =
+      await import('@/lib/server/domains/subscriptions/subscription.service')
     const [sender, tokenMap] = await Promise.all([
       surfaceSender('changelog'),
-      batchGenerateChangelogUnsubscribeTokens(eligibleSubscribers.map((s) => s.principalId)),
+      batchGenerateChangelogUnsubscribeTokens(emailRecipients.map((r) => r.subscriber.principalId)),
     ])
-
-    // Both address fields already came back with the subscriber rows, so the
-    // delivery address is decided here rather than in a second batched query.
-    for (const subscriber of eligibleSubscribers) {
-      const to = contactRecipientFrom({
-        accountEmail: subscriber.email,
-        contactEmail: subscriber.contactEmail,
-      })
-      if (!to) continue
+    for (const { subscriber, to } of emailRecipients) {
       targets.push(
         emailTarget(
           { principalId: subscriber.principalId, email: to },
@@ -2661,6 +2734,9 @@ export async function getChangelogSubscriberTargets(
             workspaceName: context.workspaceName,
             logoUrl: context.logoUrl ?? undefined,
             preferencesUrl: `${context.portalBaseUrl}/settings/preferences`,
+            // The entry's own text; the email picks the version in the
+            // reader's language by changelogId when it is sent.
+            changelogId,
             changelogTitle: event.data.changelog.title,
             changelogUrl,
             contentPreview: event.data.changelog.contentPreview,

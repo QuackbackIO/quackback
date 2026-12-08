@@ -8,6 +8,7 @@ import {
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId, parseTypeIdArray } from '@/lib/server/domains/api/validation'
+import { apiDateTime } from '@/lib/server/domains/api/date-input'
 import {
   getChangelogById,
   updateChangelog,
@@ -17,14 +18,19 @@ import type { PublishState } from '@/lib/shared/schemas/changelog'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { ChangelogId, PostId } from '@quackback/ids'
 import { formatChangelogResponse } from './-serialize'
+import {
+  changelogEntriesInLanguage,
+  listChangelogTranslationSummaries,
+  parseChangelogLocale,
+} from '@/lib/server/domains/changelog/changelog-translation-api'
 import { readJsonBody } from '@/lib/server/domains/api/request'
 
 // Input validation schema
 const updateChangelogSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   content: z.string().min(1).optional(),
-  publishedAt: z.string().datetime().nullable().optional(),
-  displayDate: z.string().datetime().nullable().optional(),
+  publishedAt: apiDateTime().nullable().optional(),
+  displayDate: apiDateTime().nullable().optional(),
   linkedPostIds: z.array(z.string()).optional(),
   announceOnLauncher: z.boolean().optional(),
 })
@@ -46,8 +52,16 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId')({
             'changelog entry ID'
           )
 
+          const localeParam = new URL(request.url).searchParams.get('locale')
+          const locale = localeParam ? parseChangelogLocale(localeParam) : null
           const entry = await getChangelogById(entryId)
-          return successResponse(formatChangelogResponse(entry))
+          const [texts, translations] = await Promise.all([
+            changelogEntriesInLanguage([entry], locale),
+            listChangelogTranslationSummaries(entryId),
+          ])
+          return successResponse(
+            formatChangelogResponse(entry, { text: texts.get(entryId), translations })
+          )
         } catch (error) {
           return handleDomainError(error)
         }

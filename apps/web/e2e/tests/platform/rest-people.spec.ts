@@ -360,11 +360,21 @@ test.describe('REST portal users', () => {
         { language: 'de-DE', preferredLanguage: 'fr' },
         200
       )
-      expect(withLanguage.language).toEqual({ chosen: null, detected: 'de' })
+      expect(withLanguage.language).toEqual({
+        language: 'de',
+        source: 'detected',
+        chosen: null,
+        detected: 'de',
+      })
       const listed = (
         await expectJson(await admin.api.get(`/api/v1/users/${created.principalId}`), 200)
       ).data
-      expect(listed.language).toEqual({ chosen: null, detected: 'de' })
+      expect(listed.language).toEqual({
+        language: 'de',
+        source: 'detected',
+        chosen: null,
+        detected: 'de',
+      })
 
       const nameless = await identify(admin.api, `${marker}-nameless@customers.example`)
       expect(nameless.name).toBe(`${marker}-nameless`)
@@ -1137,8 +1147,11 @@ test.describe('REST teammates', () => {
         'Custom role grants ride the member role; use role admin without a roleId to promote'
       )
 
-      // A portal user who has signed in joins the team; one who has not is refused.
-      const signedIn = await identify(admin.api, `${marker}-in@customers.example`)
+      // A portal user with a verified email who has signed in joins the team;
+      // one with an unverified email, or one who has not signed in, is refused.
+      const signedIn = await identify(admin.api, `${marker}-in@customers.example`, {
+        emailVerified: true,
+      })
       await mintSession(signedIn.userId)
       try {
         const joined = await expectJson(
@@ -1152,8 +1165,23 @@ test.describe('REST teammates', () => {
         await supportDb()`UPDATE principal SET role = 'user'
                           WHERE id = ${toUuid(signedIn.principalId)}`
       }
+      const unproven = await identify(admin.api, `${marker}-un@customers.example`, {
+        name: `Unproven ${marker}`,
+      })
+      await mintSession(unproven.userId)
+      const unverified = await expectJson(
+        await admin.api.patch(`/api/v1/principals/${unproven.principalId}`, {
+          data: { role: 'member' },
+        }),
+        400
+      )
+      expect(unverified.error.message).toBe(
+        `Unproven ${marker} needs a verified email address to join the team.`
+      )
+      expect(await principalRole(unproven.principalId)).toBe('user')
       const never = await identify(admin.api, `${marker}-out@customers.example`, {
         name: `Never ${marker}`,
+        emailVerified: true,
       })
       const refused = await expectJson(
         await admin.api.patch(`/api/v1/principals/${never.principalId}`, {

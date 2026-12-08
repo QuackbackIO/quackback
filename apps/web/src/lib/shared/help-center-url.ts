@@ -27,8 +27,8 @@ export function parseHcIdSlug(param: string): { urlId: number; slug: string } | 
 /**
  * The language a `/hc/{locale}/...` address names, or null for any other path.
  * A help center page in a language reads in that language, whatever the
- * browser asks for. The route itself rejects a language the help center does
- * not offer.
+ * browser asks for. The route itself sends a language the help center does
+ * not offer on to one it does.
  */
 export function hcPathLocale(pathname: string): SupportedLocale | null {
   const match = /^\/hc\/([A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?)(?:\/|$)/.exec(pathname)
@@ -43,6 +43,16 @@ export function hcArticlePath(opts: { locale: string; urlId: number; slug: strin
 /** Public collection URL: `/hc/{locale}/collections/{urlId}-{slug}`. */
 export function hcCollectionPath(opts: { locale: string; urlId: number; slug: string }): string {
   return `/hc/${opts.locale}/collections/${formatHcIdSlug(opts.urlId, opts.slug)}`
+}
+
+/**
+ * A help center path ready for a redirect's Location header. Slugs are stored
+ * as typed, so they may hold spaces or letters outside ASCII, which a header
+ * cannot carry: percent-encode those, as a browser would, and leave the rest
+ * (including any `%`) as it is.
+ */
+export function hcLocationHref(path: string): string {
+  return path.replace(/[^!-~]/gu, encodeURIComponent)
 }
 
 /**
@@ -81,6 +91,31 @@ export function parseHcLocalePath(
   return { locale: mainLanguage, canonicalPath: pathname }
 }
 
+/** The language and script a locale is written in, e.g. `pt-Latn` for `pt-pt`. */
+function writtenForm(locale: string): string | null {
+  try {
+    const { language, script } = new Intl.Locale(locale).maximize()
+    return `${language}-${script ?? ''}`
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The help center language a reader of `locale` gets from `offered`: that
+ * language itself, else another regional form of the same written language
+ * (a European Portuguese reader gets Brazilian Portuguese articles rather
+ * than the main language's). Simplified and Traditional Chinese are written
+ * in different scripts, so neither stands in for the other. Null when no
+ * offered language fits.
+ */
+export function closestOfferedLocale(locale: string, offered: readonly string[]): string | null {
+  if (offered.includes(locale)) return locale
+  const form = writtenForm(locale)
+  if (!form) return null
+  return offered.find((candidate) => writtenForm(candidate) === form) ?? null
+}
+
 /**
  * Browser-detect + manual-override resolution for the bare `/hc` entry
  * point (domains/languages §2). A manual choice (the `hc_locale` cookie,
@@ -89,8 +124,9 @@ export function parseHcLocalePath(
  * Preferences (`chosenLocale`): it opens its own home when the help center
  * offers it, and otherwise keeps the person on the default-locale homepage,
  * never sending them on by the browser. Visitors with neither fall back to
- * Accept-Language detection. Returns null when the visitor should stay on the
- * default-locale homepage.
+ * Accept-Language detection. A chosen or detected language the help center
+ * lacks opens another regional form of it when one is offered. Returns null
+ * when the visitor should stay on the default-locale homepage.
  */
 export function resolveHcLandingLocale(params: {
   cookieLocale: string | null
@@ -103,15 +139,15 @@ export function resolveHcLandingLocale(params: {
     params
   if (enabledAdditionalLocales.length === 0) return null
 
-  for (const choice of [cookieLocale, chosenLocale]) {
-    if (!choice) continue
-    if (choice === defaultLocale) return null
-    return enabledAdditionalLocales.includes(choice) ? choice : null
+  if (cookieLocale) {
+    return enabledAdditionalLocales.includes(cookieLocale) ? cookieLocale : null
+  }
+  if (chosenLocale) {
+    if (chosenLocale === defaultLocale) return null
+    return closestOfferedLocale(chosenLocale, enabledAdditionalLocales)
   }
 
   const detected = matchAcceptLanguage(acceptLanguage)
-  if (detected && detected !== defaultLocale && enabledAdditionalLocales.includes(detected)) {
-    return detected
-  }
-  return null
+  if (!detected || detected === defaultLocale) return null
+  return closestOfferedLocale(detected, enabledAdditionalLocales)
 }

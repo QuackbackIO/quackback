@@ -1,3 +1,5 @@
+import { errorText } from '@/lib/client/error-text'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState, useCallback, lazy, Suspense } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { ModalFooter } from '@/components/shared/modal-footer'
@@ -10,7 +12,13 @@ import { useSimilarPosts } from '@/lib/client/hooks/use-similar-posts'
 import { usePostMediaUpload } from '@/lib/client/hooks/use-image-upload'
 import { DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { FolderIcon, TagIcon, UserIcon } from '@heroicons/react/24/outline'
-import { LazyRichTextEditor } from '@/components/ui/lazy-rich-text-editor'
+import {
+  LazyRichTextEditor,
+  AttachFilesButton,
+  AttachFilesField,
+  LazyAgentOwnerAttachmentsField,
+  useAttachFiles,
+} from '@/components/ui/lazy-rich-text-editor'
 import { Skeleton } from '@/components/ui/skeleton'
 // Defer framer-motion via the public similar-posts-card lazy boundary so the
 // admin/feedback bundle no longer pulls framer-motion into the SSR bundle.
@@ -36,6 +44,7 @@ import type { EditorDocument } from '@/components/ui/rich-text-editor'
 import type { Board, PostTag, PostStatusEntity } from '@/lib/shared/db-types'
 import type { CurrentUser } from '@/lib/shared/types/inbox'
 import { Form } from '@/components/ui/form'
+import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 
 interface CreatePostDialogContentProps {
   boards: Board[]
@@ -61,6 +70,7 @@ export function CreatePostDialogContent({
   open,
   setOpen,
 }: CreatePostDialogContentProps) {
+  const intl = useIntl()
   const defaultStatusId = statuses.find((s) => s.isDefault)?.id || statuses[0]?.id || ''
   const [contentJson, setContentJson] = useState<JSONContent | null>(null)
 
@@ -106,7 +116,10 @@ export function CreatePostDialogContent({
     [form]
   )
 
+  const attach = useAttachFiles()
+
   const handleSubmit = form.handleSubmit((data) => {
+    if (attach.holdSubmit) return
     createPostMutation.mutate(
       {
         title: data.title,
@@ -117,12 +130,14 @@ export function CreatePostDialogContent({
         // No details written means no document: the post carries its title alone.
         ...(contentJson ? { contentJson } : {}),
         authorPrincipalId,
+        ...(attach.attachments?.length ? { attachments: attach.attachments } : {}),
       } as CreatePostInput & { authorPrincipalId?: string },
       {
         onSuccess: () => {
           setOpen(false)
           onPostCreated?.()
         },
+        onError: (err) => attach.setRefusal(attachmentRefusalCodeOf(err)),
       }
     )
   })
@@ -146,7 +161,12 @@ export function CreatePostDialogContent({
       className="w-[95vw] max-w-5xl p-0 gap-0 overflow-hidden"
       onKeyDown={handleKeyDown}
     >
-      <DialogTitle className="sr-only">Create new post</DialogTitle>
+      <DialogTitle className="sr-only">
+        <FormattedMessage
+          id="admin.feedback.createPost.createNewPost"
+          defaultMessage="Create new post"
+        />
+      </DialogTitle>
 
       <Form {...form}>
         <form onSubmit={handleSubmit}>
@@ -154,16 +174,25 @@ export function CreatePostDialogContent({
             {/* Left column: Title + Content */}
             <div className="flex-1 min-w-0 flex flex-col">
               <div className="px-4 sm:px-6 py-4 space-y-2 flex-1">
-                {createPostMutation.isError && (
+                {createPostMutation.isError && !attach.refusal && (
                   <FormError
-                    message={createPostMutation.error.message}
+                    message={errorText(
+                      createPostMutation.error,
+                      intl.formatMessage({
+                        id: 'admin.feedback.createPost.createFailed',
+                        defaultMessage: "Couldn't create the post",
+                      })
+                    )}
                     className="px-3 py-2 mb-4"
                   />
                 )}
 
                 <TitleInput
                   control={form.control}
-                  placeholder="What's the feedback about?"
+                  placeholder={intl.formatMessage({
+                    id: 'admin.feedback.createPost.whatsTheFeedbackAbout',
+                    defaultMessage: "What's the feedback about?",
+                  })}
                   autoFocus
                 />
 
@@ -184,7 +213,10 @@ export function CreatePostDialogContent({
                           <LazyRichTextEditor
                             value={contentJson || ''}
                             onDocumentChange={handleContentChange}
-                            placeholder="Add more details… Type / for commands"
+                            placeholder={intl.formatMessage({
+                              id: 'admin.feedback.createPost.addMoreDetailsType',
+                              defaultMessage: 'Add more details… Type / for commands',
+                            })}
                             minHeight="200px"
                             borderless
                             toolbarPosition="bottom"
@@ -211,6 +243,8 @@ export function CreatePostDialogContent({
                     </FormItem>
                   )}
                 />
+                <AttachFilesField control={attach} Field={LazyAgentOwnerAttachmentsField} />
+                <AttachFilesButton control={attach} disabled={createPostMutation.isPending} />
               </div>
 
               {/* Similar posts card */}
@@ -226,13 +260,18 @@ export function CreatePostDialogContent({
             </div>
 
             {/* Right sidebar: Metadata (lg+) */}
-            <aside className="hidden lg:block w-64 shrink-0 border-l border-border/30 bg-muted/5">
+            <aside className="hidden lg:block w-64 shrink-0 border-s border-border/30 bg-muted/5">
               <div className="p-4 space-y-5">
                 {/* Author */}
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <UserIcon className="h-4 w-4" />
-                    <span>Author</span>
+                    <span>
+                      <FormattedMessage
+                        id="admin.feedback.createPost.author"
+                        defaultMessage="Author"
+                      />
+                    </span>
                   </div>
                   <AuthorSelector
                     value={authorPrincipalId}
@@ -248,7 +287,12 @@ export function CreatePostDialogContent({
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <FolderIcon className="h-4 w-4" />
-                    <span>Board</span>
+                    <span>
+                      <FormattedMessage
+                        id="admin.feedback.createPost.board"
+                        defaultMessage="Board"
+                      />
+                    </span>
                   </div>
                   <FormField
                     control={form.control}
@@ -258,15 +302,27 @@ export function CreatePostDialogContent({
                         <Select onValueChange={field.onChange} value={field.value as string}>
                           <FormControl>
                             <SelectTrigger size="sm" className="w-full text-xs">
-                              <SelectValue placeholder="Select board">
-                                {selectedBoard?.name || 'Select board'}
+                              <SelectValue
+                                placeholder={intl.formatMessage({
+                                  id: 'admin.feedback.createPost.selectBoard',
+                                  defaultMessage: 'Select board',
+                                })}
+                              >
+                                {selectedBoard ? (
+                                  <span dir="auto">{selectedBoard.name}</span>
+                                ) : (
+                                  intl.formatMessage({
+                                    id: 'admin.feedback.createPost.selectBoard',
+                                    defaultMessage: 'Select board',
+                                  })
+                                )}
                               </SelectValue>
                             </SelectTrigger>
                           </FormControl>
                           <SelectContent>
                             {boards.map((board) => (
                               <SelectItem key={board.id} value={board.id}>
-                                {board.name}
+                                <span dir="auto">{board.name}</span>
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -279,7 +335,12 @@ export function CreatePostDialogContent({
 
                 {/* Status */}
                 <div className="space-y-1.5">
-                  <span className="text-sm text-muted-foreground">Status</span>
+                  <span className="text-sm text-muted-foreground">
+                    <FormattedMessage
+                      id="admin.feedback.createPost.status"
+                      defaultMessage="Status"
+                    />
+                  </span>
                   <FormField
                     control={form.control}
                     name="statusId"
@@ -298,7 +359,7 @@ export function CreatePostDialogContent({
                                       className="h-2 w-2 rounded-full shrink-0"
                                       style={{ backgroundColor: selectedStatus.color }}
                                     />
-                                    {selectedStatus.name}
+                                    <span dir="auto">{selectedStatus.name}</span>
                                   </div>
                                 )}
                               </SelectValue>
@@ -312,7 +373,7 @@ export function CreatePostDialogContent({
                                     className="h-2 w-2 rounded-full"
                                     style={{ backgroundColor: status.color }}
                                   />
-                                  {status.name}
+                                  <span dir="auto">{status.name}</span>
                                 </div>
                               </SelectItem>
                             ))}
@@ -329,7 +390,12 @@ export function CreatePostDialogContent({
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-2 text-sm text-muted-foreground">
                       <TagIcon className="h-4 w-4" />
-                      <span>Tags</span>
+                      <span>
+                        <FormattedMessage
+                          id="admin.feedback.createPost.tags"
+                          defaultMessage="Tags"
+                        />
+                      </span>
                     </div>
                     <Controller
                       control={form.control}
@@ -358,7 +424,7 @@ export function CreatePostDialogContent({
                                     }
                                   }}
                                 >
-                                  {tag.name}
+                                  <span dir="auto">{tag.name}</span>
                                 </Badge>
                               )
                             })}
@@ -391,16 +457,28 @@ export function CreatePostDialogContent({
                     <Select onValueChange={field.onChange} value={field.value as string}>
                       <FormControl>
                         <SelectTrigger size="sm" className="text-xs">
-                          <FolderIcon className="h-3.5 w-3.5 mr-1 text-muted-foreground" />
-                          <SelectValue placeholder="Board">
-                            {selectedBoard?.name || 'Board'}
+                          <FolderIcon className="h-3.5 w-3.5 me-1 text-muted-foreground" />
+                          <SelectValue
+                            placeholder={intl.formatMessage({
+                              id: 'admin.feedback.createPost.board',
+                              defaultMessage: 'Board',
+                            })}
+                          >
+                            {selectedBoard ? (
+                              <span dir="auto">{selectedBoard.name}</span>
+                            ) : (
+                              intl.formatMessage({
+                                id: 'admin.feedback.createPost.board',
+                                defaultMessage: 'Board',
+                              })
+                            )}
                           </SelectValue>
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
                         {boards.map((board) => (
                           <SelectItem key={board.id} value={board.id}>
-                            {board.name}
+                            <span dir="auto">{board.name}</span>
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -419,14 +497,19 @@ export function CreatePostDialogContent({
                     >
                       <FormControl>
                         <SelectTrigger size="sm" className="text-xs">
-                          <SelectValue placeholder="Status">
+                          <SelectValue
+                            placeholder={intl.formatMessage({
+                              id: 'admin.feedback.createPost.status2',
+                              defaultMessage: 'Status',
+                            })}
+                          >
                             {selectedStatus && (
                               <div className="flex items-center gap-1.5">
                                 <span
                                   className="h-2 w-2 rounded-full shrink-0"
                                   style={{ backgroundColor: selectedStatus.color }}
                                 />
-                                {selectedStatus.name}
+                                <span dir="auto">{selectedStatus.name}</span>
                               </div>
                             )}
                           </SelectValue>
@@ -440,7 +523,7 @@ export function CreatePostDialogContent({
                                 className="h-2 w-2 rounded-full"
                                 style={{ backgroundColor: status.color }}
                               />
-                              {status.name}
+                              <span dir="auto">{status.name}</span>
                             </div>
                           </SelectItem>
                         ))}
@@ -477,7 +560,7 @@ export function CreatePostDialogContent({
                                 }
                               }}
                             >
-                              {tag.name}
+                              <span dir="auto">{tag.name}</span>
                             </Badge>
                           )
                         })}
@@ -491,9 +574,23 @@ export function CreatePostDialogContent({
 
           <ModalFooter
             onCancel={() => setOpen(false)}
-            submitLabel={createPostMutation.isPending ? 'Creating…' : 'Create post'}
+            submitLabel={
+              createPostMutation.isPending
+                ? intl.formatMessage({
+                    id: 'admin.feedback.createPost.creating',
+                    defaultMessage: 'Creating…',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.feedback.createPost.createPost',
+                    defaultMessage: 'Create post',
+                  })
+            }
             isPending={createPostMutation.isPending}
-            hintAction="to create"
+            submitDisabled={attach.holdSubmit}
+            hintAction={intl.formatMessage({
+              id: 'admin.feedback.createPost.hintToCreate',
+              defaultMessage: 'to create',
+            })}
           />
         </form>
       </Form>

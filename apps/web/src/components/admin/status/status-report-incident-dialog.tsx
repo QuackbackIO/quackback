@@ -9,6 +9,7 @@
  * historical timestamps appear, notify disappears (backfills never email,
  * enforced server-side), and the incident is created already resolved.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { PlusIcon } from '@heroicons/react/24/solid'
@@ -36,7 +37,7 @@ import {
   type AffectedRow,
 } from './status-incident-fields'
 import { deriveImpact } from '@/lib/shared/status-calc'
-import { IMPACT_LABELS, type StatusIncidentImpact } from './status-admin-colors'
+import { impactLabel, type StatusIncidentImpact } from './status-admin-colors'
 import { toastError } from '@/lib/client/error-notice'
 
 export function ReportIncidentDialog({
@@ -49,6 +50,7 @@ export function ReportIncidentDialog({
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
+  const intl = useIntl()
   const [internalOpen, setInternalOpen] = useState(false)
   const isControlled = openProp !== undefined
   const open = isControlled ? openProp : internalOpen
@@ -122,11 +124,17 @@ export function ReportIncidentDialog({
       setOpen(false)
       reset()
       void navigate({
-        to: '/admin/status',
-        search: { view: 'open', incident: created.id },
+        to: '/admin/status/incidents/$incidentId',
+        params: { incidentId: created.id },
       })
     } catch (error) {
-      toastError(error, 'Failed to report incident')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.status.reportIncidentDialog.failedToReportIncident',
+          defaultMessage: 'Failed to report incident',
+        })
+      )
     }
   }
 
@@ -141,27 +149,55 @@ export function ReportIncidentDialog({
       {!isControlled && (
         <DialogTrigger asChild>
           <Button size="sm" variant={variant}>
-            <PlusIcon className="h-4 w-4 mr-1.5" />
-            Report incident
+            <PlusIcon className="h-4 w-4 me-1.5" />
+            <FormattedMessage
+              id="admin.status.reportIncidentDialog.reportIncident"
+              defaultMessage="Report incident"
+            />
           </Button>
         </DialogTrigger>
       )}
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{backfill ? 'Log a past incident' : 'Report an incident'}</DialogTitle>
+          <DialogTitle>
+            {backfill
+              ? intl.formatMessage({
+                  id: 'admin.status.reportIncidentDialog.logAPastIncident',
+                  defaultMessage: 'Log a past incident',
+                })
+              : intl.formatMessage({
+                  id: 'admin.status.reportIncidentDialog.reportAnIncident',
+                  defaultMessage: 'Report an incident',
+                })}
+          </DialogTitle>
           <DialogDescription>
             {backfill
-              ? 'Adds a resolved incident to your incident history. It does not change uptime or service status, and subscribers are not emailed.'
-              : 'Publishes to your status page and emails subscribers once.'}
+              ? intl.formatMessage({
+                  id: 'admin.status.reportIncidentDialog.addsAResolvedIncident',
+                  defaultMessage:
+                    'Adds a resolved incident to your incident history. It does not change uptime or service status, and subscribers are not emailed.',
+                })
+              : intl.formatMessage({
+                  id: 'admin.status.reportIncidentDialog.publishesToYourStatus',
+                  defaultMessage: 'Publishes to your status page and emails subscribers once.',
+                })}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label htmlFor="report-title">Title</Label>
+              <Label htmlFor="report-title">
+                <FormattedMessage
+                  id="admin.status.reportIncidentDialog.title"
+                  defaultMessage="Title"
+                />
+              </Label>
               <TemplatePickerButton
-                label="Start from template"
+                label={intl.formatMessage({
+                  id: 'admin.status.reportIncidentDialog.startFromTemplate',
+                  defaultMessage: 'Start from template',
+                })}
                 onApply={(t) => {
                   setTitle(t.title)
                   setBody(t.body)
@@ -177,28 +213,46 @@ export function ReportIncidentDialog({
             </div>
             <Input
               id="report-title"
+              dir="auto"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Elevated error rates on the API"
+              placeholder={intl.formatMessage({
+                id: 'admin.status.reportIncidentDialog.elevatedErrorRatesOn',
+                defaultMessage: 'Elevated error rates on the API',
+              })}
               required
               autoFocus
             />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="report-body">What's happening?</Label>
+            <Label htmlFor="report-body">
+              <FormattedMessage
+                id="admin.status.reportIncidentDialog.whatsHappening"
+                defaultMessage="What's happening?"
+              />
+            </Label>
             <Textarea
               id="report-body"
+              dir="auto"
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              placeholder="Share what's happening and what you're doing about it…"
+              placeholder={intl.formatMessage({
+                id: 'admin.status.reportIncidentDialog.shareWhatsHappeningAnd',
+                defaultMessage: "Share what's happening and what you're doing about it…",
+              })}
               className="min-h-24"
               required
             />
           </div>
 
           <div className="space-y-2">
-            <Label>Affected services</Label>
+            <Label>
+              <FormattedMessage
+                id="admin.status.reportIncidentDialog.affectedServices"
+                defaultMessage="Affected services"
+              />
+            </Label>
             <AffectedComponentsField kind="incident" value={affected} onChange={setAffected} />
           </div>
 
@@ -206,13 +260,28 @@ export function ReportIncidentDialog({
             <div className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
               <ExclamationTriangleIcon className="h-3.5 w-3.5 shrink-0" />
               <span>
-                Impact:{' '}
-                <span className="font-semibold text-foreground">
-                  {IMPACT_LABELS[effectiveImpact]}
-                </span>{' '}
+                <FormattedMessage
+                  id="admin.status.reportIncidentDialog.impactIs"
+                  defaultMessage="Impact: <b></b>"
+                  values={{
+                    b: () => (
+                      <span className="font-semibold text-foreground">
+                        {impactLabel(intl, effectiveImpact)}
+                      </span>
+                    ),
+                  }}
+                />{' '}
                 {templateImpact
-                  ? '· pinned by the applied template. You can change it after publishing.'
-                  : '· derived from the worst affected service. You can pin it after publishing.'}
+                  ? intl.formatMessage({
+                      id: 'admin.status.reportIncidentDialog.pinnedByTheApplied',
+                      defaultMessage:
+                        '· pinned by the applied template. You can change it after publishing.',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.status.reportIncidentDialog.derivedFromTheWorst',
+                      defaultMessage:
+                        '· derived from the worst affected service. You can pin it after publishing.',
+                    })}
               </span>
             </div>
           )}
@@ -220,7 +289,12 @@ export function ReportIncidentDialog({
           {backfill ? (
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label>Started at</Label>
+                <Label>
+                  <FormattedMessage
+                    id="admin.status.reportIncidentDialog.startedAt"
+                    defaultMessage="Started at"
+                  />
+                </Label>
                 <DateTimePicker
                   value={backfillStart}
                   onChange={setBackfillStart}
@@ -228,7 +302,12 @@ export function ReportIncidentDialog({
                 />
               </div>
               <div className="space-y-2">
-                <Label>Resolved at</Label>
+                <Label>
+                  <FormattedMessage
+                    id="admin.status.reportIncidentDialog.resolvedAt"
+                    defaultMessage="Resolved at"
+                  />
+                </Label>
                 {/* No minDate: the picker would move a time before the start up
                     to the start. The admin's value stays, with the error below. */}
                 <DateTimePicker
@@ -239,7 +318,10 @@ export function ReportIncidentDialog({
               </div>
               {backfillOutOfOrder && (
                 <p className="col-span-2 text-xs text-destructive">
-                  It must be resolved after it started.
+                  <FormattedMessage
+                    id="admin.status.reportIncidentDialog.itMustBeResolved"
+                    defaultMessage="It must be resolved after it started."
+                  />
                 </p>
               )}
             </div>
@@ -252,9 +334,15 @@ export function ReportIncidentDialog({
                 data-in-label
               />
               <span className="text-sm">
-                Email subscribers
+                <FormattedMessage
+                  id="admin.status.reportIncidentDialog.emailSubscribers"
+                  defaultMessage="Email subscribers"
+                />
                 <span className="block text-xs text-muted-foreground">
-                  One email at publish. Updates and the resolve never email.
+                  <FormattedMessage
+                    id="admin.status.reportIncidentDialog.oneEmailAtPublish"
+                    defaultMessage="One email at publish. Updates and the resolve never email."
+                  />
                 </span>
               </span>
             </label>
@@ -263,21 +351,41 @@ export function ReportIncidentDialog({
           <DialogFooter className="sm:justify-between gap-2">
             <button
               type="button"
-              className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground text-left"
+              className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground text-start"
               onClick={() => setBackfill((b) => !b)}
             >
-              {backfill ? 'Report a live incident instead' : 'Log a past incident instead'}
+              {backfill
+                ? intl.formatMessage({
+                    id: 'admin.status.reportIncidentDialog.reportALiveIncident',
+                    defaultMessage: 'Report a live incident instead',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.status.reportIncidentDialog.logAPastIncident2',
+                    defaultMessage: 'Log a past incident instead',
+                  })}
             </button>
             <div className="flex items-center gap-2">
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-                Cancel
+                <FormattedMessage
+                  id="admin.status.reportIncidentDialog.cancel"
+                  defaultMessage="Cancel"
+                />
               </Button>
               <Button type="submit" disabled={!canSubmit || createMutation.isPending}>
                 {createMutation.isPending
-                  ? 'Creating…'
+                  ? intl.formatMessage({
+                      id: 'admin.status.reportIncidentDialog.creating',
+                      defaultMessage: 'Creating…',
+                    })
                   : backfill
-                    ? 'Log past incident'
-                    : 'Publish incident'}
+                    ? intl.formatMessage({
+                        id: 'admin.status.reportIncidentDialog.logPast',
+                        defaultMessage: 'Log past incident',
+                      })
+                    : intl.formatMessage({
+                        id: 'admin.status.reportIncidentDialog.publish',
+                        defaultMessage: 'Publish incident',
+                      })}
               </Button>
             </div>
           </DialogFooter>

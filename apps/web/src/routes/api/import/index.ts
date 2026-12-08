@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import type { ImportRefusal } from '@/lib/shared/import-refusal'
 import type { Role } from '@/lib/shared/roles'
 import Papa from 'papaparse'
 import type { ImportInput } from '@/lib/server/domains/import/types'
@@ -13,7 +14,7 @@ const log = logger.child({ component: 'import' })
 const MAX_FILE_SIZE = 10 * 1024 * 1024 // 10MB
 // Content-Length covers the whole multipart body (boundaries + fields), so
 // allow a little framing slack; the post-parse file-size check is authoritative.
-const MAX_REQUEST_SIZE = MAX_FILE_SIZE + 64 * 1024
+export const MAX_REQUEST_SIZE = MAX_FILE_SIZE + 64 * 1024
 const MAX_ROWS = 10000
 
 /**
@@ -53,14 +54,14 @@ export async function handleImportPost(request: Request): Promise<Response> {
     )
     if (!held.has(PERMISSIONS.SETTINGS_MANAGE)) {
       log.warn({ role: validation.principal.role }, 'import access denied')
-      return Response.json({ error: 'Only admins can import data' }, { status: 403 })
+      return refuse({ error: 'Only admins can import data', code: 'NOT_ALLOWED' }, 403)
     }
 
     // Cheap pre-check: reject an oversized body before buffering it. A missing
     // or garbage Content-Length is inconclusive and falls through to the
     // post-parse file-size backstop below.
     if (contentLengthExceeds(request, MAX_REQUEST_SIZE)) {
-      return Response.json({ error: 'Request body exceeds 10MB limit' }, { status: 413 })
+      return refuse({ error: 'Request body exceeds 10MB limit', code: 'REQUEST_TOO_LARGE' }, 413)
     }
 
     // Parse multipart form data
@@ -77,22 +78,22 @@ export async function handleImportPost(request: Request): Promise<Response> {
 
     // Validate file
     if (!file) {
-      return Response.json({ error: 'No file provided' }, { status: 400 })
+      return refuse({ error: 'No file provided', code: 'NO_FILE' })
     }
 
     if (file.size > MAX_FILE_SIZE) {
-      return Response.json({ error: 'File size exceeds 10MB limit' }, { status: 400 })
+      return refuse({ error: 'File size exceeds 10MB limit', code: 'TOO_LARGE' })
     }
 
     if (!file.type.includes('csv') && !file.name.endsWith('.csv')) {
-      return Response.json({ error: 'File must be a CSV' }, { status: 400 })
+      return refuse({ error: 'File must be a CSV', code: 'NOT_CSV' })
     }
 
     // Validate boardId TypeID format
     let boardId: BoardId | null = null
     if (boardIdParam) {
       if (!isValidTypeId(boardIdParam, 'board')) {
-        return Response.json({ error: 'Invalid board ID format' }, { status: 400 })
+        return refuse({ error: 'Invalid board ID format', code: 'BOARD_ID_INVALID' })
       }
       boardId = boardIdParam as BoardId
     }
@@ -103,13 +104,13 @@ export async function handleImportPost(request: Request): Promise<Response> {
       try {
         await getBoardById(boardId)
       } catch {
-        return Response.json({ error: 'Board not found' }, { status: 400 })
+        return refuse({ error: 'Board not found', code: 'BOARD_NOT_FOUND' })
       }
     } else {
       // Use first board if none specified
       const boards = await listBoards()
       if (boards.length === 0) {
-        return Response.json({ error: 'No boards found. Create a board first.' }, { status: 400 })
+        return refuse({ error: 'No boards found. Create a board first.', code: 'NO_BOARDS' })
       }
       targetBoardId = boards[0].id
     }
@@ -126,20 +127,22 @@ export async function handleImportPost(request: Request): Promise<Response> {
     })
 
     if (parseResult.errors.length > 0) {
-      return Response.json(
-        { error: `CSV parsing error: ${parseResult.errors[0].message}` },
-        { status: 400 }
-      )
+      return refuse({
+        error: `CSV parsing error: ${parseResult.errors[0].message}`,
+        code: 'UNREADABLE',
+        detail: parseResult.errors[0].message,
+      })
     }
 
     // Check for required headers
     const headers = parseResult.meta.fields || []
     const missingHeaders = REQUIRED_HEADERS.filter((h) => !headers.includes(h))
     if (missingHeaders.length > 0) {
-      return Response.json(
-        { error: `Missing required columns: ${missingHeaders.join(', ')}` },
-        { status: 400 }
-      )
+      return refuse({
+        error: `Missing required columns: ${missingHeaders.join(', ')}`,
+        code: 'MISSING_COLUMNS',
+        columns: missingHeaders,
+      })
     }
 
     // Count total rows (excluding header)
@@ -150,11 +153,15 @@ export async function handleImportPost(request: Request): Promise<Response> {
     const totalRows = fullParse.data.length
 
     if (totalRows === 0) {
-      return Response.json({ error: 'CSV file is empty' }, { status: 400 })
+      return refuse({ error: 'CSV file is empty', code: 'EMPTY' })
     }
 
     if (totalRows > MAX_ROWS) {
-      return Response.json({ error: `File exceeds maximum of ${MAX_ROWS} rows` }, { status: 400 })
+      return refuse({
+        error: `File exceeds maximum of ${MAX_ROWS} rows`,
+        code: 'TOO_MANY_ROWS',
+        maxRows: MAX_ROWS,
+      })
     }
 
     // Encode CSV as base64 for the import service
@@ -190,6 +197,11 @@ export async function handleImportPost(request: Request): Promise<Response> {
     // The real error is in the log line above; its message can quote SQL.
     return internalRouteErrorResponse()
   }
+}
+
+/** A refused import: the English sentence for API clients and the code the admin page words. */
+function refuse(refusal: ImportRefusal, status = 400): Response {
+  return Response.json(refusal, { status })
 }
 
 export const Route = createFileRoute('/api/import/')({

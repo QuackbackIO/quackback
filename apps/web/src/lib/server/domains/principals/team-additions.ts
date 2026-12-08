@@ -10,6 +10,7 @@ import { and, db, eq, inArray, invitation, sql, user } from '@/lib/server/db'
 import type { InviteId, PrincipalId, RoleId, UserId } from '@quackback/ids'
 import { ConflictError, ValidationError } from '@/lib/shared/errors'
 import { realEmail } from '@/lib/shared/anonymous-email'
+import { MAX_TEAM_ADDITIONS, type AddRefusalReason } from '@/lib/shared/team-people'
 import { recordAuditEvent, type AuditActor } from '@/lib/server/audit/log'
 import { cacheDel } from '@/lib/server/cache'
 import { logger } from '@/lib/server/logger'
@@ -18,6 +19,7 @@ import { mapWithConcurrency } from '@/lib/server/utils/concurrency'
 import {
   classifyTeamCandidate,
   loadTeamCandidates,
+  unverifiedRefusalMessage,
   promotePortalUsers,
   retirePendingInvitesFor,
   revokeRetiredInviteTokens,
@@ -38,8 +40,7 @@ import {
 
 const log = logger.child({ component: 'team-additions' })
 
-/** Most people (ids plus emails) one add request may carry. */
-export const MAX_TEAM_ADDITIONS = 50
+export { MAX_TEAM_ADDITIONS }
 /** Invitation emails sent at once after commit. */
 const SEND_CONCURRENCY = 5
 
@@ -92,8 +93,16 @@ function firstDuplicate(values: string[]): string | undefined {
 /** The item a refusal is about, carried on the error so callers can point at it. */
 export type RefusedItem = { email: string } | { principalId: string }
 
-function about<E extends Error>(error: E, item: RefusedItem): E & RefusedItem {
-  return Object.assign(error, item)
+/**
+ * Mark a refusal with the item it is about and its reason, so a client can
+ * word it without reading the English message.
+ */
+function about<E extends Error>(
+  error: E,
+  item: RefusedItem | null,
+  reason: AddRefusalReason
+): E & { reason: AddRefusalReason } {
+  return Object.assign(error, item ?? {}, { reason })
 }
 
 function assertPromotable(
@@ -105,25 +114,41 @@ function assertPromotable(
   if (!candidate) {
     throw about(
       new ValidationError('NOT_ELIGIBLE', 'One of the selected people no longer exists'),
-      item
+      item,
+      'missing'
     )
   }
   const who = candidate.name || 'This person'
   if (candidate.id === granter.principalId) {
-    throw about(new ConflictError('ALREADY_MEMBER', 'You are already on the team'), item)
+    throw about(new ConflictError('ALREADY_MEMBER', 'You are already on the team'), item, 'self')
   }
   switch (classifyTeamCandidate(candidate)) {
     case 'teammate':
-      throw about(new ConflictError('ALREADY_MEMBER', `${who} is already on the team`), item)
+      throw about(
+        new ConflictError('ALREADY_MEMBER', `${who} is already on the team`),
+        item,
+        'member'
+      )
     case 'not_a_person':
-      throw about(new ValidationError('NOT_ELIGIBLE', `${who} can't be added to the team`), item)
+      throw about(
+        new ValidationError('NOT_ELIGIBLE', `${who} can't be added to the team`),
+        item,
+        'not_a_person'
+      )
     case 'not_signed_in':
       throw about(
         new ValidationError(
           'NOT_ELIGIBLE',
           `${who} hasn't signed in yet. Invite them by email instead.`
         ),
-        item
+        item,
+        'not_signed_in'
+      )
+    case 'unverified':
+      throw about(
+        new ValidationError('NOT_ELIGIBLE', unverifiedRefusalMessage(candidate.name)),
+        item,
+        'unverified'
       )
     case 'eligible':
       return candidate
@@ -142,16 +167,22 @@ function assertEmailsInvitable(
     if (standing?.status === 'pending_invite') {
       throw about(
         new ConflictError('INVITE_PENDING', `${email} already has a pending invitation`),
-        item
+        item,
+        'invite_pending'
       )
     }
     if (standing?.status === 'member') {
-      throw about(new ConflictError('ALREADY_MEMBER', `${email} is already on the team`), item)
+      throw about(
+        new ConflictError('ALREADY_MEMBER', `${email} is already on the team`),
+        item,
+        'member'
+      )
     }
     if (standing?.principalId && promoting.has(standing.principalId)) {
       throw about(
         new ValidationError('VALIDATION_ERROR', `${email} is listed more than once`),
-        item
+        item,
+        'duplicate'
       )
     }
   }
@@ -159,7 +190,7 @@ function assertEmailsInvitable(
 
 /**
  * Add people to the team in one go: `principalIds` (portal users who have
- * signed in) join at once, `emails` are invited. Everything is validated
+ * signed in and whose email is verified) join at once, `emails` are invited. Everything is validated
  * before any write. The write transaction takes the seat-ledger lock, then
  * re-checks the emails (a racing add cannot leave two pending invites for one
  * address), retires any pending team invite addressed to a person joining
@@ -184,17 +215,29 @@ export async function addTeamMembers(
   const total = principalIds.length + emails.length
 
   if (total === 0) {
-    throw new ValidationError('VALIDATION_ERROR', 'Choose at least one person to add')
+    throw about(
+      new ValidationError('VALIDATION_ERROR', 'Choose at least one person to add'),
+      null,
+      'empty'
+    )
   }
   if (total > MAX_TEAM_ADDITIONS) {
-    throw new ValidationError(
-      'VALIDATION_ERROR',
-      `Add at most ${MAX_TEAM_ADDITIONS} people at a time`
+    throw about(
+      new ValidationError('VALIDATION_ERROR', `Add at most ${MAX_TEAM_ADDITIONS} people at a time`),
+      null,
+      'too_many'
     )
   }
   const dupe = firstDuplicate(principalIds) ?? firstDuplicate(emails)
   if (dupe) {
-    throw new ValidationError('VALIDATION_ERROR', `${dupe} is listed more than once`)
+    const item = principalIds.includes(dupe as PrincipalId)
+      ? { principalId: dupe }
+      : { email: dupe }
+    throw about(
+      new ValidationError('VALIDATION_ERROR', `${dupe} is listed more than once`),
+      item,
+      'duplicate'
+    )
   }
 
   const assignedRoleName = await assertInviteGrant(input.role, input.roleId, granter)
@@ -207,9 +250,11 @@ export async function addTeamMembers(
 
   for (const email of emails) {
     if (!realEmail(email)) {
-      throw about(new ValidationError('NOT_ELIGIBLE', `${email} cannot receive an invitation`), {
-        email,
-      })
+      throw about(
+        new ValidationError('NOT_ELIGIBLE', `${email} cannot receive an invitation`),
+        { email },
+        'not_invitable'
+      )
     }
   }
   assertEmailsInvitable(emails, await classifyInviteEmails(emails), promoting)

@@ -18,14 +18,12 @@ import { Avatar } from '@/components/ui/avatar'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { JsonLd } from '@/components/json-ld'
 import { buildArticleJsonLd, buildBreadcrumbJsonLd } from '@/lib/shared/json-ld'
-import { stripMarkdownPreview } from '@/lib/shared/utils'
+import { cn, stripMarkdownPreview } from '@/lib/shared/utils'
 import { isPortalSupportSurfaceEnabled } from '@/lib/shared/support-surfaces'
-import { hcArticlePath, hcCollectionPath } from '@/lib/shared/help-center-url'
+import { hcArticlePath, hcCollectionPath, hcLocationHref } from '@/lib/shared/help-center-url'
 import { helpCenterHeadPortal } from '@/components/help-center/help-center-head'
-import {
-  HelpCenterFallbackNotice,
-  contentLangProps,
-} from '@/components/help-center/help-center-category-grid'
+import { HelpCenterFallbackNotice } from '@/components/help-center/help-center-category-grid'
+import { contentLangProps } from '@/lib/shared/i18n'
 import type { JSONContent } from '@tiptap/react'
 import {
   useBaseUrl,
@@ -47,11 +45,13 @@ export const Route = createFileRoute('/_portal/hc/$locale/articles/$idSlug/')({
     }
     if (data.canonicalIdSlug !== params.idSlug) {
       throw redirect({
-        href: hcArticlePath({
-          locale: params.locale,
-          urlId: data.article.urlId,
-          slug: data.article.slug,
-        }),
+        href: hcLocationHref(
+          hcArticlePath({
+            locale: params.locale,
+            urlId: data.article.urlId,
+            slug: data.article.slug,
+          })
+        ),
         statusCode: 301,
       })
     }
@@ -113,6 +113,7 @@ function ArticleDetailPage() {
     allCategories,
     categoryId: category.id,
     articleTitle: article.title,
+    articleLocale: article.locale,
     locale,
     rootLabel: intl.formatMessage({
       id: 'portal.hc.breadcrumbs.root',
@@ -131,7 +132,9 @@ function ArticleDetailPage() {
     slug: category.slug,
   })
   const articleHref = hcArticlePath({ locale, urlId: article.urlId, slug: article.slug })
-  const textLang = contentLangProps(article.locale, locale)
+  // The title, description and body read in the article's language and its
+  // direction, whatever the page's language is.
+  const textLang = contentLangProps(article.locale)
 
   return (
     <>
@@ -232,7 +235,13 @@ function ArticleDetailPage() {
               </div>
             )}
 
-            <div {...textLang} className="prose prose-neutral dark:prose-invert max-w-none">
+            <div
+              {...textLang}
+              className={cn(
+                !textLang.dir && 'written',
+                'prose prose-neutral dark:prose-invert max-w-none'
+              )}
+            >
               {article.contentJson && isRichTextContent(article.contentJson) ? (
                 <EmbedHydration>
                   <RichTextContent content={article.contentJson as JSONContent} />
@@ -253,7 +262,7 @@ function ArticleDetailPage() {
           </article>
 
           <div className="hidden w-56 shrink-0 xl:block">
-            <HelpCenterToc headings={headings} />
+            <HelpCenterToc headings={headings} locale={article.locale} />
           </div>
         </div>
       </div>

@@ -826,6 +826,25 @@ export interface WidgetConfig {
    *  are recognised. Absent resolves to on where the plan includes visitor
    *  analytics. Only has effect while `visitorAnalytics` resolves to on. */
   visitorDeviceTracking?: boolean
+  /**
+   * Refuse an identity token that carries no expiry. Set once, when the
+   * workspace's signing secret is first created, and by nothing else: no
+   * settings page reads or writes it. Absent means such a token is accepted
+   * and recorded in `tokenExpiryWarning`.
+   */
+  requireTokenExpiry?: boolean
+  /**
+   * The last time an identity token was accepted with no expiry, or with one
+   * more than a day ahead. Written by the identify path, at most once an hour.
+   */
+  tokenExpiryWarning?: WidgetTokenExpiryWarning
+}
+
+/** See {@link WidgetConfig.tokenExpiryWarning}. */
+export interface WidgetTokenExpiryWarning {
+  /** ISO time the token was accepted. */
+  at: string
+  kind: 'missing' | 'too_long'
 }
 
 /**
@@ -1022,10 +1041,24 @@ export interface HelpCenterLocalesConfig {
  */
 export interface LanguageConfig {
   mainLanguage: string
+  /**
+   * Feedback posts are translated for a reader whose page language differs
+   * from the post's, in their browser, by AI. Off until a teammate turns it on.
+   */
+  translatePosts: boolean
+  /**
+   * The languages changelog entries can have versions in, besides the main
+   * language. Separate from the help center's extra languages. An entry
+   * keeps the language it was written in when the main language changes, so
+   * an entry offers the main language and these, less its own.
+   */
+  changelogLanguages: string[]
 }
 
 export const DEFAULT_LANGUAGE_CONFIG: LanguageConfig = {
   mainLanguage: 'en',
+  translatePosts: false,
+  changelogLanguages: [],
 }
 
 export const DEFAULT_HELP_CENTER_LOCALES_CONFIG: HelpCenterLocalesConfig = {

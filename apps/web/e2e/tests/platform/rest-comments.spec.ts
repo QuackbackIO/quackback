@@ -36,6 +36,7 @@ import {
 test.describe.configure({ timeout: 90_000 })
 
 const CREATED_KEYS = [
+  'attachments',
   'authorName',
   'content',
   'createdAt',
@@ -406,6 +407,7 @@ test.describe('REST comments: read', () => {
       }
       expect(Object.keys(rootBody).sort()).toEqual(
         [
+          'attachments',
           'authorName',
           'content',
           'contentJson',
@@ -457,6 +459,7 @@ test.describe('REST comments: read', () => {
       const { data } = await expectJson(await api.get(`/api/v1/comments/${live.id}`), 200)
       expect(Object.keys(data).sort()).toEqual(
         [
+          'attachments',
           'authorEmail',
           'authorName',
           'content',

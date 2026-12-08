@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type Key,
 } from 'react'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { lazyWithPreload } from '@/lib/client/lazy-with-preload'
 import { cn } from '@/lib/shared/utils'
 
@@ -50,7 +51,7 @@ export interface RichTextEditorEmptyStateProps extends Omit<
  * drawing it never loads the editor.
  */
 export function RichTextEditorEmptyState({
-  placeholder = 'Write something...',
+  placeholder,
   className,
   disabled = false,
   minHeight = '120px',
@@ -59,6 +60,7 @@ export function RichTextEditorEmptyState({
   toolbarPosition = borderless ? 'none' : 'bottom',
   ...rest
 }: RichTextEditorEmptyStateProps) {
+  const intl = useOptionalIntl()
   return (
     <div
       className={cn(
@@ -84,7 +86,13 @@ export function RichTextEditorEmptyState({
         )}
         style={{ '--editor-min-height': minHeight } as CSSProperties}
       >
-        <p className="text-muted-foreground">{placeholder}</p>
+        <p className="text-muted-foreground">
+          {placeholder ??
+            intl.formatMessage({
+              id: 'ui.editor.placeholder',
+              defaultMessage: 'Write something...',
+            })}
+        </p>
       </div>
       {toolbarPosition === 'bottom' && (
         <div aria-hidden className={cn('pt-1', borderless ? 'pb-0' : 'px-3 pb-2')}>
@@ -158,3 +166,16 @@ export function DeferredRichTextEditor({
     </Suspense>
   )
 }
+
+// A composer's file picker (paperclip, input, lazy tray) is reached through
+// this module, so it rides in the editor loader's chunk: every composer that
+// attaches files loads that chunk already, and the picker adds no request.
+export {
+  AttachFilesButton,
+  AttachFilesField,
+  LazyAgentOwnerAttachmentsField,
+  LazyPortalOwnerAttachmentsField,
+  lazyTray,
+  useAttachFiles,
+  type AttachFiles,
+} from '@/components/shared/files/attach-files-control'

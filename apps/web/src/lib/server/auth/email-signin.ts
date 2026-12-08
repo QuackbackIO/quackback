@@ -62,10 +62,9 @@ export async function requestEmailSignin(opts: {
    */
   linkOrigin?: string
 }): Promise<void> {
-  // "Require SSO", in front of the mint. The link minted below is redeemed at
-  // `/magic-link/verify`, whose address travels inside the token, so the
-  // hook layer that enforces this for every other email path never sees it.
-  // Same rule and same owner-scoped fail-open as `hooks.before`.
+  // "Require SSO", in front of the mint, so nothing is mailed that the verify
+  // side (`handleMagicLinkVerifySsoGate`) would refuse. Same rule and same
+  // owner-scoped fail-open as `hooks.before`.
   const { loadSsoDomains } = await import('./sso-managed-email')
   const { isHardBound } = await import('./auth-restrictions')
   const { providers, registered } = await loadSsoDomains()
@@ -101,14 +100,10 @@ export async function requestEmailSignin(opts: {
   // Read before the branch, not inside it: both outcomes mail something, and
   // both name this workspace. The logo comes with the email branding.
   const settings = await db.query.settings.findFirst({ columns: { name: true } })
-  // A request email: the account's own language when the address has one,
-  // then the browser that asked. Read for both outcomes alike.
-  const { recipientEmailLocale, requestAcceptLanguage } =
-    await import('@/lib/server/email/email-locale')
-  const i18n = await recipientEmailLocale(
-    { email: opts.email },
-    { acceptLanguage: await requestAcceptLanguage() }
-  )
+  // The account's own language when the address has one, else the main
+  // language. Read for both outcomes alike.
+  const { recipientEmailLocale } = await import('@/lib/server/email/email-locale')
+  const i18n = await recipientEmailLocale({ email: opts.email })
 
   // `openSignup`, in front of the mint rather than around it.
   //

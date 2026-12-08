@@ -29,6 +29,21 @@ import { SimilarPostsSection } from './similar-posts-section'
 import { PostActionsMenu } from './post-actions-menu'
 import type { PostId } from '@quackback/ids'
 import { InlineModerationActions } from '@/components/shared/inline-moderation-actions'
+import {
+  AttachFilesButton,
+  AttachFilesField,
+  LazyPortalOwnerAttachmentsField,
+  useAttachFiles,
+} from '@/components/ui/lazy-rich-text-editor'
+import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
+
+// Loaded only for a post that has files: the cards and their viewer are not
+// part of a post page without any.
+const SessionPostAttachments = lazy(() =>
+  import('@/components/shared/files/post-attachments').then((m) => ({
+    default: m.SessionPostAttachments,
+  }))
+)
 
 export function PostContentSectionSkeleton(): React.ReactElement {
   return (
@@ -84,6 +99,10 @@ interface PostContentSectionProps {
   onEditSave?: (data: EditPostInput) => void
   onEditCancel?: () => void
   onImageUpload?: (file: File) => Promise<string>
+  /** When set, the edit attaches files: a signed-in person on the portal. */
+  canAttachFiles?: boolean
+  /** The last save's error; a refused file is worded under the files. */
+  editError?: unknown
   isSaving?: boolean
   /** Editor features for inline editing (defaults to simple user-friendly options) */
   editorFeatures?: EditorFeatures
@@ -93,6 +112,21 @@ interface PostContentSectionProps {
   moderationBusy?: boolean
   onApprove?: () => void
   onReject?: () => void
+  /**
+   * The post's words as the reader sees them, in their language when the
+   * workspace translates feedback posts (TranslatedPostContentSection).
+   * Without it the section shows the author's words.
+   */
+  reading?: PostReading
+}
+
+export interface PostReading {
+  title: string
+  contentJson: unknown
+  /** `lang` and `dir` for translated words; nothing on the original. */
+  langProps: { lang?: string; dir?: 'ltr' | 'rtl' }
+  /** The line under the title (Translated from ..., Show original, Translate). */
+  line: React.ReactNode
 }
 
 /** Default editor features for end users */
@@ -125,6 +159,8 @@ export function PostContentSection({
   onEditSave,
   onEditCancel,
   onImageUpload,
+  canAttachFiles = false,
+  editError,
   isSaving = false,
   editorFeatures = DEFAULT_USER_EDITOR_FEATURES,
   canModerate = false,
@@ -132,6 +168,7 @@ export function PostContentSection({
   moderationBusy = false,
   onApprove,
   onReject,
+  reading,
 }: PostContentSectionProps): React.ReactElement {
   const intl = useIntl()
   const [editTitle, setEditTitle] = useState(post.title)
@@ -139,14 +176,22 @@ export function PostContentSection({
     getInitialContentJson(post)
   )
   const [editMarkdown, setEditMarkdown] = useState(post.content ?? '')
+  // The post's files, edited with its words.
+  const attach = useAttachFiles(post.attachments)
+  const { reset: resetAttach, setRefusal: setAttachRefusal } = attach
 
   useEffect(() => {
     if (isEditing) {
       setEditTitle(post.title)
       setEditContentJson(getInitialContentJson(post))
       setEditMarkdown(post.content ?? '')
+      resetAttach()
     }
   }, [isEditing, post.title, post.contentJson])
+
+  useEffect(() => {
+    setAttachRefusal(attachmentRefusalCodeOf(editError))
+  }, [editError, setAttachRefusal])
 
   const showActionsMenu = (canEdit || canDelete) && onEditStart && onDelete && !isEditing
 
@@ -156,19 +201,23 @@ export function PostContentSection({
   }, [])
 
   function handleSave(): void {
-    if (!editTitle.trim() || !onEditSave) return
+    if (!editTitle.trim() || !onEditSave || attach.holdSubmit) return
 
     onEditSave({
       title: editTitle.trim(),
       content: editMarkdown,
       contentJson: editContentJson ?? undefined,
+      ...(canAttachFiles && attach.state?.changed ? { attachments: attach.attachments } : {}),
     })
   }
 
   const handleKeyDown = useKeyboardSubmit(handleSave, onEditCancel)
 
   const isValid = editTitle.trim().length > 0
-  const hasChanges = editTitle !== post.title || editMarkdown !== (post.content ?? '')
+  const hasChanges =
+    editTitle !== post.title ||
+    editMarkdown !== (post.content ?? '') ||
+    (canAttachFiles && !!attach.state?.changed)
 
   // When editing, use a different layout with footer
   if (isEditing) {
@@ -196,11 +245,12 @@ export function PostContentSection({
             maxLength={200}
             autoFocus
             disabled={isSaving}
+            dir="auto"
             aria-label={intl.formatMessage({
               id: 'portal.postDetail.edit.titleLabel',
               defaultMessage: 'Post title',
             })}
-            className="w-full bg-transparent border-0 outline-none text-xl sm:text-2xl font-semibold text-foreground placeholder:text-muted-foreground placeholder:font-normal caret-primary-ink mb-4"
+            className="typed-field w-full bg-transparent border-0 outline-none text-xl sm:text-2xl font-semibold text-foreground placeholder:text-muted-foreground placeholder:font-normal caret-primary-ink mb-4"
           />
 
           {/* Rich text editor — lazy-loaded so its chunk never lands in the
@@ -220,12 +270,24 @@ export function PostContentSection({
               features={editorFeatures}
               onImageUpload={onImageUpload}
               onVideoUpload={onImageUpload}
+              className="typed-field"
             />
           </Suspense>
+          {canAttachFiles && (
+            <AttachFilesField
+              control={attach}
+              Field={LazyPortalOwnerAttachmentsField}
+              initial={post.attachments}
+              className="mt-4"
+            />
+          )}
         </div>
 
         {/* Footer with actions */}
         <div className="flex items-center justify-end gap-2 px-6 py-3 border-t bg-muted/30">
+          {canAttachFiles && (
+            <AttachFilesButton control={attach} disabled={isSaving} className="me-auto" />
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -235,7 +297,11 @@ export function PostContentSection({
           >
             <FormattedMessage id="portal.postDetail.edit.cancel" defaultMessage="Cancel" />
           </Button>
-          <Button size="sm" onClick={handleSave} disabled={!isValid || !hasChanges || isSaving}>
+          <Button
+            size="sm"
+            onClick={handleSave}
+            disabled={!isValid || !hasChanges || isSaving || attach.holdSubmit}
+          >
             {isSaving ? (
               <FormattedMessage id="portal.postDetail.edit.saving" defaultMessage="Saving..." />
             ) : (
@@ -269,7 +335,13 @@ export function PostContentSection({
         </div>
       </div>
 
-      <h1 className="text-xl sm:text-2xl font-semibold text-foreground mb-4">{post.title}</h1>
+      <h1
+        className="written text-xl sm:text-2xl font-semibold text-foreground mb-4"
+        {...reading?.langProps}
+      >
+        {reading?.title ?? post.title}
+      </h1>
+      {reading?.line}
 
       {post.moderationState === 'pending' && (
         <InlineModerationActions
@@ -283,11 +355,23 @@ export function PostContentSection({
         />
       )}
 
-      <PostContent
-        content={post.content}
-        contentJson={post.contentJson}
-        className="prose prose-sm prose-neutral dark:prose-invert max-w-none text-foreground"
-      />
+      <div {...reading?.langProps}>
+        <PostContent
+          content={post.content}
+          contentJson={reading ? reading.contentJson : post.contentJson}
+          className="written prose prose-sm prose-neutral dark:prose-invert max-w-none text-foreground"
+        />
+      </div>
+
+      {post.attachments?.length ? (
+        <Suspense fallback={null}>
+          <SessionPostAttachments
+            postId={post.id}
+            attachments={post.attachments}
+            className="mt-4"
+          />
+        </Suspense>
+      ) : null}
 
       <SimilarPostsSection postTitle={post.title} currentPostId={post.id as PostId} />
     </div>

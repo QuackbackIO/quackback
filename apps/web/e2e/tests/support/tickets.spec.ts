@@ -276,9 +276,15 @@ test.describe('tickets: status', () => {
       expect(row.status_name).toBe('Resolved')
       expect(row.status_category).toBe('closed')
 
-      const subject = `Your ticket ${ticket.reference} was resolved`
-      await waitForMail({ to: customerEmail, subject })
-      await waitForMail({ to: people.people.agentB.email, subject })
+      await waitForMail({
+        to: customerEmail,
+        subject: `Your ticket ${ticket.reference} was resolved`,
+      })
+      // A watching teammate gets the watcher wording, not the requester's.
+      await waitForMail({
+        to: people.people.agentB.email,
+        subject: `Ticket ${ticket.reference} was resolved`,
+      })
 
       const requester = await signedInAs(browser, customer.userId)
       await openRequesterThread(requester, conversationId)
@@ -1175,7 +1181,7 @@ test.describe('tickets: status settings', () => {
       await admin.getByRole('menuitem', { name: 'Delete' }).click()
       await admin.getByRole('alertdialog').getByRole('button', { name: 'Delete status' }).click()
       await expect(
-        admin.getByText('Cannot delete status. 1 ticket(s) use it. Reassign them first.')
+        admin.getByText('Cannot delete status. 1 ticket uses it. Reassign it first.')
       ).toBeVisible()
       await expect(admin.getByRole('alertdialog')).toBeHidden()
       expect((await rows()).map((r) => r.name)).toEqual([second, renamed])

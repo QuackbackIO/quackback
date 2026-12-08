@@ -176,7 +176,9 @@ export function KnowledgeRow({
     >
       <Icon className="size-4 shrink-0 text-muted-foreground" />
       <div className="flex min-w-0 flex-1 items-baseline gap-2">
+        {/* A title is the workspace's words (a document, a question, a site). */}
         <span
+          dir="auto"
           className={cn(
             'truncate text-sm font-medium',
             muted ? 'text-muted-foreground' : 'text-foreground'

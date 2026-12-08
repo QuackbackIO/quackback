@@ -4,6 +4,7 @@
  * and the @-mention reconcile. Split out of post.user-actions.ts.
  */
 import { db, boards, principal, eq, type Post } from '@/lib/server/db'
+import { publishedAttachments } from '@/lib/server/domains/files/files.links'
 import type { PrincipalId } from '@quackback/ids'
 import { dispatchPostUpdated, buildEventActor } from '@/lib/server/events/dispatch'
 import { extractMentions, extractMentionExcerpts } from './extract-mentions'
@@ -54,7 +55,13 @@ export async function announceAuthorEdit(
     if (changedFields.length > 0) {
       dispatchPostUpdated(
         eventActor,
-        { id: updated.id, title: updated.title, boardId: board.id, boardSlug: board.slug },
+        {
+          id: updated.id,
+          title: updated.title,
+          boardId: board.id,
+          boardSlug: board.slug,
+          ...publishedAttachments({ postId: updated.id }, updated),
+        },
         changedFields
       )
     }

@@ -26,6 +26,9 @@ import {
   type ClickUpSpace,
   type ClickUpList,
 } from '@/integrations/clickup/server/functions'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
+import { errorText } from '@/lib/client/error-text'
 
 interface EventMapping {
   id: string
@@ -40,11 +43,60 @@ interface ClickUpConfigProps {
   enabled: boolean
 }
 
+const WORDS = {
+  eventDescription: {
+    id: 'admin.integrationProviders.clickup.eventDescription',
+    defaultMessage: 'Automatically create a ClickUp task when new feedback is submitted',
+  },
+  spacesFailed: {
+    id: 'admin.integrationProviders.clickup.spacesFailed',
+    defaultMessage: 'Failed to load spaces. Please try again.',
+  },
+  listsFailed: {
+    id: 'admin.integrationProviders.clickup.listsFailed',
+    defaultMessage: 'Failed to load lists. Please try again.',
+  },
+  space: { id: 'admin.integrationProviders.clickup.space', defaultMessage: 'Space' },
+  loadingSpaces: {
+    id: 'admin.integrationProviders.clickup.loadingSpaces',
+    defaultMessage: 'Loading spaces…',
+  },
+  selectSpace: {
+    id: 'admin.integrationProviders.clickup.selectSpace',
+    defaultMessage: 'Select a space',
+  },
+  spaceHint: {
+    id: 'admin.integrationProviders.clickup.spaceHint',
+    defaultMessage: 'Select the space that contains the list for new feedback tasks.',
+  },
+  list: { id: 'admin.integrationProviders.clickup.list', defaultMessage: 'List' },
+  loadingLists: {
+    id: 'admin.integrationProviders.clickup.loadingLists',
+    defaultMessage: 'Loading lists…',
+  },
+  selectList: {
+    id: 'admin.integrationProviders.clickup.selectList',
+    defaultMessage: 'Select a list',
+  },
+  selectSpaceFirst: {
+    id: 'admin.integrationProviders.clickup.selectSpaceFirst',
+    defaultMessage: 'Select a space first',
+  },
+  destination: {
+    id: 'admin.integrationProviders.clickup.destination',
+    defaultMessage: 'New feedback tasks will be created in this list.',
+  },
+  finishSetup: {
+    id: 'admin.integrationProviders.clickup.finishSetup',
+    defaultMessage: 'Turn status sync off and on to finish setup.',
+  },
+} satisfies Record<string, MessageDescriptor>
+
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: 'Create task from new feedback',
-    description: 'Automatically create a ClickUp task when new feedback is submitted',
+    label: PROVIDER_WORDS.createTaskEvent,
+    description: WORDS.eventDescription,
   },
 ]
 
@@ -54,12 +106,17 @@ export function ClickUpConfig({
   initialEventMappings,
   enabled,
 }: ClickUpConfigProps) {
+  const intl = useIntl()
   const updateMutation = useUpdateIntegration()
 
   const [spaces, setSpaces] = useState<ClickUpSpace[]>([])
   const [loadingSpaces, setLoadingSpaces] = useState(false)
   const [spaceError, setSpaceError] = useState<string | null>(null)
-  const [selectedSpace, setSelectedSpace] = useState((initialConfig.teamId as string) || '')
+  // Older installs saved the chosen space over teamId, which holds the workspace.
+  const [selectedSpace, setSelectedSpace] = useState(
+    (initialConfig.spaceId as string) ||
+      (initialConfig.channelId ? (initialConfig.teamId as string) : '')
+  )
 
   const [lists, setLists] = useState<ClickUpList[]>([])
   const [loadingLists, setLoadingLists] = useState(false)
@@ -84,24 +141,27 @@ export function ClickUpConfig({
       const result = await fetchClickUpSpacesFn()
       setSpaces(result)
     } catch {
-      setSpaceError('Failed to load spaces. Please try again.')
+      setSpaceError(intl.formatMessage(WORDS.spacesFailed))
     } finally {
       setLoadingSpaces(false)
     }
-  }, [])
+  }, [intl])
 
-  const fetchLists = useCallback(async (spaceId: string) => {
-    setLoadingLists(true)
-    setListError(null)
-    try {
-      const result = await fetchClickUpListsFn({ data: { spaceId } })
-      setLists(result)
-    } catch {
-      setListError('Failed to load lists. Please try again.')
-    } finally {
-      setLoadingLists(false)
-    }
-  }, [])
+  const fetchLists = useCallback(
+    async (spaceId: string) => {
+      setLoadingLists(true)
+      setListError(null)
+      try {
+        const result = await fetchClickUpListsFn({ data: { spaceId } })
+        setLists(result)
+      } catch {
+        setListError(intl.formatMessage(WORDS.listsFailed))
+      } finally {
+        setLoadingLists(false)
+      }
+    },
+    [intl]
+  )
 
   useEffect(() => {
     fetchSpaces()
@@ -125,14 +185,14 @@ export function ClickUpConfig({
     setSelectedSpace(spaceId)
     setSelectedList('')
     setLists([])
-    updateMutation.mutate({ id: integrationId, config: { teamId: spaceId, channelId: '' } })
+    updateMutation.mutate({ id: integrationId, config: { spaceId, channelId: '' } })
   }
 
   const handleListChange = (listId: string) => {
     setSelectedList(listId)
     updateMutation.mutate({
       id: integrationId,
-      config: { teamId: selectedSpace, channelId: listId },
+      config: { spaceId: selectedSpace, channelId: listId },
     })
   }
 
@@ -155,10 +215,10 @@ export function ClickUpConfig({
       <div className="flex items-center justify-between">
         <div>
           <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            Integration enabled
+            {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
           </Label>
           <p className="text-xs text-muted-foreground">
-            Turn off to pause all ClickUp task syncing
+            {intl.formatMessage(PROVIDER_WORDS.pauseTaskSyncing, { name: 'ClickUp' })}
           </p>
         </div>
         <Switch
@@ -171,7 +231,7 @@ export function ClickUpConfig({
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label htmlFor="space-select">Space</Label>
+          <Label htmlFor="space-select">{intl.formatMessage(WORDS.space)}</Label>
           <Button
             variant="ghost"
             size="sm"
@@ -180,7 +240,7 @@ export function ClickUpConfig({
             className="h-8 gap-1.5 text-xs"
           >
             <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingSpaces ? 'animate-spin' : ''}`} />
-            Refresh
+            {intl.formatMessage(PROVIDER_WORDS.refresh)}
           </Button>
         </div>
         {spaceError ? (
@@ -195,10 +255,10 @@ export function ClickUpConfig({
               {loadingSpaces ? (
                 <div className="flex items-center gap-2">
                   <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>Loading spaces...</span>
+                  <span>{intl.formatMessage(WORDS.loadingSpaces)}</span>
                 </div>
               ) : (
-                <SelectValue placeholder="Select a space" />
+                <SelectValue placeholder={intl.formatMessage(WORDS.selectSpace)} />
               )}
             </SelectTrigger>
             <SelectContent>
@@ -213,13 +273,11 @@ export function ClickUpConfig({
             </SelectContent>
           </Select>
         )}
-        <p className="text-xs text-muted-foreground">
-          Select the space that contains the list for new feedback tasks.
-        </p>
+        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.spaceHint)}</p>
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="list-select">List</Label>
+        <Label htmlFor="list-select">{intl.formatMessage(WORDS.list)}</Label>
         {listError ? (
           <p className="text-sm text-destructive">{listError}</p>
         ) : (
@@ -232,11 +290,15 @@ export function ClickUpConfig({
               {loadingLists ? (
                 <div className="flex items-center gap-2">
                   <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>Loading lists...</span>
+                  <span>{intl.formatMessage(WORDS.loadingLists)}</span>
                 </div>
               ) : (
                 <SelectValue
-                  placeholder={selectedSpace ? 'Select a list' : 'Select a space first'}
+                  placeholder={
+                    selectedSpace
+                      ? intl.formatMessage(WORDS.selectList)
+                      : intl.formatMessage(WORDS.selectSpaceFirst)
+                  }
                 />
               )}
             </SelectTrigger>
@@ -249,14 +311,14 @@ export function ClickUpConfig({
             </SelectContent>
           </Select>
         )}
-        <p className="text-xs text-muted-foreground">
-          New feedback tasks will be created in this list.
-        </p>
+        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
       </div>
 
       <div className="space-y-3">
-        <Label className="text-base font-medium">Events</Label>
-        <p className="text-xs text-muted-foreground">Choose which events trigger task creation</p>
+        <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
+        <p className="text-xs text-muted-foreground">
+          {intl.formatMessage(PROVIDER_WORDS.chooseTaskEvents)}
+        </p>
         <div className="space-y-3 pt-2">
           {EVENT_CONFIG.map((event) => (
             <div
@@ -264,8 +326,10 @@ export function ClickUpConfig({
               className="flex items-center justify-between rounded-lg border border-border/50 p-3"
             >
               <div>
-                <div className="font-medium text-sm">{event.label}</div>
-                <div className="text-xs text-muted-foreground">{event.description}</div>
+                <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
+                <div className="text-xs text-muted-foreground">
+                  {intl.formatMessage(event.description)}
+                </div>
               </div>
               <Switch
                 checked={eventSettings[event.id] ?? false}
@@ -280,15 +344,20 @@ export function ClickUpConfig({
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
-          <span>Saving...</span>
+          <span>{intl.formatMessage(PROVIDER_WORDS.saving)}</span>
         </div>
       )}
 
       {updateMutation.isError && (
         <div className="text-sm text-destructive">
-          {updateMutation.error?.message || 'Failed to save changes'}
+          {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
+
+      {initialConfig.statusSyncEnabled === true &&
+        initialConfig.webhookSecretFromProvider !== true && (
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.finishSetup)}</p>
+        )}
 
       <StatusSyncConfig
         integrationId={integrationId}

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { render as baseRender, screen, fireEvent, waitFor } from '@testing-library/react'
+import { EnglishIntl } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { createAutosaveMutationCache } from '@/lib/client/autosave'
@@ -21,6 +22,7 @@ vi.mock('@/lib/server/functions/portal-access', () => ({
 
 vi.mock('@/lib/server/functions/settings', () => ({
   updatePortalConfigFn: vi.fn(),
+  fetchPortalConfig: vi.fn(),
 }))
 
 vi.mock('@/lib/server/functions/admin', () => ({
@@ -65,7 +67,12 @@ function render(ui: React.ReactElement) {
     mutationCache: createAutosaveMutationCache(),
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return baseRender(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+  const result = baseRender(
+    <EnglishIntl>
+      <QueryClientProvider client={client}>{ui}</QueryClientProvider>
+    </EnglishIntl>
+  )
+  return { ...result, client }
 }
 
 beforeEach(() => {
@@ -141,5 +148,37 @@ describe('PortalAuthTab: widget sign-in', () => {
       />
     )
     expect(screen.getByRole('switch', { name: 'Widget sign-in' })).toBeInTheDocument()
+  })
+})
+
+describe('PortalAuthTab: a saved toggle refreshes the cached portal config', () => {
+  // The page's loader reads the portal config through the query cache, and
+  // each control seeds its state from it when the tab mounts again. A save
+  // that left the cache alone showed the old value on the way back.
+  const portalConfigKey = ['settings', 'portalConfig']
+
+  it.each([
+    { name: 'Allow anonymous interaction', config: portal },
+    { name: 'Let visitors create an account', config: portal },
+    {
+      name: 'Widget sign-in',
+      config: { ...portal, access: { visibility: 'private' } } as PortalConfig,
+    },
+  ])('invalidates it after saving "$name"', async ({ name, config }) => {
+    vi.mocked(updatePortalConfigFn).mockResolvedValue(config as never)
+    vi.mocked(updatePortalAccessFn).mockResolvedValue(undefined as never)
+    const { client } = render(<PortalAuthTab portalConfig={config} teamOpenSignup />)
+    client.setQueryData(portalConfigKey, config)
+    expect(client.getQueryState(portalConfigKey)?.isInvalidated).toBe(false)
+
+    fireEvent.click(screen.getByRole('switch', { name }))
+
+    await waitFor(() =>
+      expect(
+        vi.mocked(updatePortalConfigFn).mock.calls.length +
+          vi.mocked(updatePortalAccessFn).mock.calls.length
+      ).toBe(1)
+    )
+    await waitFor(() => expect(client.getQueryState(portalConfigKey)?.isInvalidated).toBe(true))
   })
 })
