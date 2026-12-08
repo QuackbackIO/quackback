@@ -142,6 +142,8 @@ import {
 import {
   conversationAttributeDefinitions,
   conversationMessageFlags,
+  conversationMessages,
+  files,
   conversationMessageReactions,
   conversationParticipants,
   conversations,
@@ -163,6 +165,7 @@ import {
   bulkUpdateConversationsFn,
   captureVisitorContactEmailFn,
   createPostFromConversationFn,
+  listConversationFilesForPostFn,
   deleteConversationMessageFn,
   dismissInboxTranslationSuggestionFn,
   editConversationMessageFn,
@@ -726,6 +729,56 @@ describe('conversation server functions check visibility (real DB, rolled back)'
         (err: { code?: string }) => err
       )
       expect(outcome?.code).not.toBe('CONVERSATION_NOT_FOUND')
+    })
+  })
+
+  describe('listConversationFilesForPostFn', () => {
+    it("is NotFound for a hidden conversation, and lists a visible one's files", async () => {
+      const w = await seedWorld()
+      const hidden = await w.conversation(w.teamY)
+      const visible = await w.conversation(w.teamX)
+      const fileId = createId('file')
+      const [message] = await testDb
+        .insert(conversationMessages)
+        .values({
+          conversationId: visible.id,
+          principalId: w.visitor,
+          senderType: 'visitor',
+          content: 'Acme log',
+          attachments: [
+            {
+              url: `/api/storage/files/2026/12/${fileId}-log.txt`,
+              name: 'log.txt',
+              contentType: 'text/plain',
+              size: 3,
+              fileId,
+              family: 'text',
+            },
+          ],
+        })
+        .returning()
+      await testDb.insert(files).values({
+        id: fileId,
+        storageKey: `files/2026/12/${fileId}-log.txt`,
+        name: 'log.txt',
+        contentType: 'text/plain',
+        declaredType: 'text/plain',
+        family: 'text',
+        size: 3,
+        sha256: '0'.repeat(64),
+        source: 'widget',
+        uploadedById: w.visitor,
+        messageId: message!.id,
+        attachedAt: new Date(),
+      })
+      await expect(
+        listConversationFilesForPostFn({ data: { conversationId: hidden.id } })
+      ).rejects.toMatchObject(NOT_FOUND)
+      await expect(
+        listConversationFilesForPostFn({ data: { conversationId: visible.id } })
+      ).resolves.toEqual([
+        { fileId, name: 'log.txt', contentType: 'text/plain', size: 3, family: 'text' },
+      ])
     })
   })
 

@@ -141,6 +141,28 @@ describe('PATCH /api/v1/posts/:postId', () => {
     )
   })
 
+  it.each(['', 'garbage', 'post_01kqhxq697fvgat0h1abc12345'])(
+    'refuses an owner that is not a principal id (%j) before anything is written',
+    async (ownerPrincipalId) => {
+      mockWithApiKeyAuth.mockResolvedValue(keyAuth(['write:feedback']))
+      const res = await patch({ ownerPrincipalId })
+      expect(res.status).toBe(400)
+      expect((await res.json()).error.message).toBe('Invalid owner principal ID format')
+      expect(mockUpdatePost).not.toHaveBeenCalled()
+    }
+  )
+
+  it('passes a null owner on as null (clear the owner) and a principal id as given', async () => {
+    mockWithApiKeyAuth.mockResolvedValue(keyAuth(['write:feedback']))
+    expect((await patch({ ownerPrincipalId: null })).status).toBe(200)
+    expect(mockUpdatePost.mock.calls[0]?.[1]).toMatchObject({ ownerPrincipalId: null })
+    expect((await patch({ ownerPrincipalId: KEY_PRINCIPAL })).status).toBe(200)
+    expect(mockUpdatePost.mock.calls[1]?.[1]).toMatchObject({ ownerPrincipalId: KEY_PRINCIPAL })
+    // A body that does not name the owner leaves it alone.
+    expect((await patch({ title: 'Renamed' })).status).toBe(200)
+    expect(mockUpdatePost.mock.calls[2]?.[1].ownerPrincipalId).toBeUndefined()
+  })
+
   it('updates and returns the post for a writer', async () => {
     mockWithApiKeyAuth.mockResolvedValue(keyAuth(['write:feedback']))
     const res = await patch({ title: 'Renamed' })
@@ -165,7 +187,10 @@ describe('PATCH /api/v1/posts/:postId', () => {
       POST_ID,
       expect.objectContaining({ statusId: STATUS_ID }),
       expect.objectContaining({ principalId: KEY_PRINCIPAL }),
-      { notifySubscribers: false }
+      {
+        notifySubscribers: false,
+        attachmentSender: { principalId: KEY_PRINCIPAL, canAttachAnyFile: true },
+      }
     )
   })
 
@@ -224,7 +249,8 @@ describe('PATCH /api/v1/posts/:postId', () => {
     await patch({ statusId: STATUS_ID, comment: 'Shipping soon', title: 'Renamed' })
     expect(mockAssertValid).toHaveBeenCalledWith(
       POST_ID,
-      expect.objectContaining({ title: 'Renamed', statusId: STATUS_ID })
+      expect.objectContaining({ title: 'Renamed', statusId: STATUS_ID }),
+      { principalId: KEY_PRINCIPAL, canAttachAnyFile: true }
     )
     expect(mockAssertValid.mock.invocationCallOrder[0]).toBeLessThan(
       mockChangeStatus.mock.invocationCallOrder[0]!

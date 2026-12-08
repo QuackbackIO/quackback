@@ -151,6 +151,66 @@ describe('sendTicketEventEmail', () => {
     expect(call.text).toContain('was shared with you')
   })
 
+  describe('to a teammate who watches the ticket', () => {
+    const watcher = async (overrides: Record<string, unknown>) => {
+      await sendTicketEventEmail({
+        ...baseParams,
+        to: 'sam@acme.example.com',
+        ctaUrl: 'https://acme.example.com/admin/inbox/ticket_1',
+        ...overrides,
+      } as Parameters<typeof sendTicketEventEmail>[0])
+      const call = sendMailMock.mock.calls[0][0]
+      // The html escapes an apostrophe; read it as the reader sees it.
+      const html = (call.html as string).replace(/&#x27;|&#39;/g, "'")
+      return { subject: call.subject as string, body: `${html}\n${call.text}` }
+    }
+    const customerWords = [
+      'Your ticket',
+      'your ticket',
+      'you opened ticket',
+      'View your ticket',
+      "isn't fixed for you",
+    ]
+
+    it('says a watched ticket was resolved, with no customer words', async () => {
+      const { subject, body } = await watcher({
+        kind: 'status_resolved',
+        purpose: 'tickets.resolved_watching',
+        statusChange: { previousLabel: 'In progress', newLabel: 'Resolved' },
+      })
+      expect(subject).toBe('Ticket #142 was resolved')
+      expect(body).toContain("A ticket you're watching was resolved")
+      expect(body).toContain('Open inbox')
+      expect(body).toContain("You're receiving this because you're watching ticket #142.")
+      for (const words of customerWords) expect(subject + body).not.toContain(words)
+    })
+
+    it('says a watched ticket was closed when the close is generic', async () => {
+      const { subject, body } = await watcher({
+        kind: 'status_resolved',
+        purpose: 'tickets.resolved_watching',
+        closedGeneric: true,
+      })
+      expect(subject).toBe('Ticket #142 was closed')
+      expect(body).toContain("A ticket you're watching was closed")
+      for (const words of customerWords) expect(subject + body).not.toContain(words)
+    })
+
+    it('says a watched ticket has a new reply, with no customer words', async () => {
+      const { subject, body } = await watcher({
+        kind: 'reply',
+        purpose: 'tickets.reply',
+        authorName: 'Riley',
+        messageBody: 'Fixed in the next build.',
+      })
+      expect(subject).toBe('New reply on #142: Export fails on large CSV')
+      expect(body).toContain("New reply on a ticket you're watching")
+      expect(body).toContain('Open inbox')
+      expect(body).toContain("You're receiving this because you're watching ticket #142.")
+      for (const words of customerWords) expect(subject + body).not.toContain(words)
+    })
+  })
+
   it('forwards threading headers, replyTo, and the from override when provided', async () => {
     await sendTicketEventEmail({
       ...baseParams,

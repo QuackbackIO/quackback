@@ -26,6 +26,7 @@ import type {
 } from '@/lib/server/domains/channel-accounts/github-connection'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import { recordAuditEvent, actorFromAuth } from '@/lib/server/audit/log'
+import { recordAdminChange } from '@/lib/server/audit/admin-change'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
@@ -290,9 +291,19 @@ export const removeIntegrationDestinationFn = createServerFn({ method: 'POST' })
 export const setIntegrationDestinationEnabledFn = createServerFn({ method: 'POST' })
   .validator(setDestinationEnabledSchema)
   .handler(async ({ data }): Promise<{ ok: true }> => {
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const ctx = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
     const { setDestinationEnabled } = await import('@/lib/server/integrations/destination-admin')
-    await setDestinationEnabled(data.destinationId, data.enabled)
+    const destination = await setDestinationEnabled(data.destinationId, data.enabled)
+    await recordAdminChange(ctx, {
+      event: 'integration.updated',
+      target: { type: 'integration', id: destination.integrationId },
+      metadata: {
+        destinationId: destination.id,
+        externalId: destination.externalId,
+        changed: ['enabled'],
+        enabled: data.enabled,
+      },
+    })
     return { ok: true }
   })
 
@@ -303,9 +314,20 @@ export const setIntegrationDestinationEnabledFn = createServerFn({ method: 'POST
 export const setIntegrationDestinationConfigFn = createServerFn({ method: 'POST' })
   .validator(setDestinationConfigSchema)
   .handler(async ({ data }): Promise<{ ok: true }> => {
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const ctx = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
     const { updateDestinationConfig } = await import('@/lib/server/integrations/destination-admin')
-    await updateDestinationConfig(data.destinationId, data.config)
+    const destination = await updateDestinationConfig(data.destinationId, data.config)
+    // Only the keys: a config value is the teammate's choice, never needed to read the row.
+    await recordAdminChange(ctx, {
+      event: 'integration.updated',
+      target: { type: 'integration', id: destination.integrationId },
+      metadata: {
+        destinationId: destination.id,
+        externalId: destination.externalId,
+        changed: ['config'],
+        configKeys: Object.keys(data.config).sort(),
+      },
+    })
     return { ok: true }
   })
 
@@ -317,9 +339,25 @@ export const setIntegrationDestinationConfigFn = createServerFn({ method: 'POST'
 export const setIntegrationDestinationTicketIssuesFn = createServerFn({ method: 'POST' })
   .validator(setDestinationTicketIssuesSchema)
   .handler(async ({ data }): Promise<DestinationTicketIssues> => {
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const ctx = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
     const { setDestinationTicketIssues } =
       await import('@/lib/server/integrations/destination-admin')
     const { destinationId, ...settings } = data
-    return setDestinationTicketIssues(destinationId, settings)
+    const saved = await setDestinationTicketIssues(destinationId, settings)
+    const destination = await db.query.integrationDestinations.findFirst({
+      where: eq(integrationDestinations.id, destinationId as IntegrationDestinationId),
+    })
+    await recordAdminChange(ctx, {
+      event: 'integration.updated',
+      target: { type: 'integration', id: destination?.integrationId ?? null },
+      metadata: {
+        destinationId,
+        externalId: destination?.externalId ?? null,
+        changed: ['ticketIssues'],
+        ticketIssues: saved.enabled,
+        teamIds: saved.teamIds,
+        ticketTypeIds: saved.ticketTypeIds,
+      },
+    })
+    return saved
   })

@@ -106,6 +106,14 @@ export const saveAuthProviderCredentialsFn = createServerFn({ method: 'POST' })
     const { resetAuth } = await import('@/lib/server/auth/index')
     resetAuth()
 
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'auth_provider.credentials.saved',
+      target: { type: 'auth_provider', id: provider.id },
+      // Which fields were saved, never what they hold.
+      metadata: { credentialType: data.credentialType, fields: Object.keys(cleaned).sort() },
+    })
+
     return { success: true }
   })
 
@@ -117,7 +125,7 @@ export const deleteAuthProviderCredentialsFn = createServerFn({ method: 'POST' }
   .validator(deleteSchema)
   .handler(async ({ data }) => {
     log.debug({ credential_type: data.credentialType }, 'delete auth provider credentials')
-    await requireAuth({ permission: PERMISSIONS.AUTH_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.AUTH_MANAGE })
 
     const { getAuthProvider } = await import('@/lib/server/auth/auth-providers')
     const provider = getAuthProvider(data.credentialType)
@@ -159,6 +167,16 @@ export const deleteAuthProviderCredentialsFn = createServerFn({ method: 'POST' }
     // Reset auth instance
     const { resetAuth } = await import('@/lib/server/auth/index')
     resetAuth()
+
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'auth_provider.credentials.deleted',
+      target: { type: 'auth_provider', id: provider.id },
+      metadata: {
+        credentialType: data.credentialType,
+        signInMethodDisabled: !!oauthConfig[provider.id],
+      },
+    })
 
     return { success: true }
   })

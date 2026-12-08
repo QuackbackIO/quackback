@@ -77,7 +77,7 @@ describe('<MonitorForm>', () => {
     expect(screen.getByLabelText('URL')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Test now' })).toBeTruthy()
     expect(screen.getByText('When it goes Down')).toBeTruthy()
-    expect(screen.getByText('Checked every 1 min from this server.')).toBeTruthy()
+    expect(screen.getByText('From this server')).toBeTruthy()
   })
 
   it("lets the workspace's own words keep their direction", () => {
@@ -101,7 +101,7 @@ describe('<MonitorForm>', () => {
     expect(screen.queryByLabelText('URL')).toBeNull()
     expect(screen.queryByText('Advanced')).toBeNull()
     expect(screen.getByLabelText('Host')).toBeTruthy()
-    expect(screen.getByLabelText('Port')).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Port' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Test now' })).toBeTruthy()
     expect(screen.queryByText('Certificate expiry warning')).toBeNull()
     expect(screen.getByText('Use TLS and check the certificate')).toBeTruthy()
@@ -142,7 +142,7 @@ describe('<MonitorForm>', () => {
     } as unknown as StatusComponentAdmin
     renderForm(health(), original)
     expect((screen.getByLabelText('Host') as HTMLInputElement).value).toBe('mail.example.com')
-    expect((screen.getByLabelText('Port') as HTMLInputElement).value).toBe('994')
+    expect((screen.getByRole('textbox', { name: 'Port' }) as HTMLInputElement).value).toBe('994')
     expect(screen.getByText('Certificate expiry warning')).toBeTruthy()
   })
 
@@ -154,7 +154,7 @@ describe('<MonitorForm>', () => {
     expect(screen.getByLabelText('Record type')).toBeTruthy()
     expect(screen.getByLabelText('DNS server')).toBeTruthy()
     expect(screen.queryByText('Certificate expiry warning')).toBeNull()
-    expect(screen.getByText('Checked every 1 min from this server.')).toBeTruthy()
+    expect(screen.getByText('From this server')).toBeTruthy()
   })
 
   it('collapses to the names, group and visibility on Manual', () => {
@@ -166,6 +166,46 @@ describe('<MonitorForm>', () => {
     expect(screen.queryByText('When it goes Down')).toBeNull()
     expect(screen.getByLabelText('Friendly name')).toBeTruthy()
     expect(screen.getByLabelText('Name on status page')).toBeTruthy()
+  })
+
+  it("shows the chosen type's hint once, under the type picker", () => {
+    const { container } = renderForm()
+    expect(screen.getByText('Checks the status code')).toBeTruthy()
+    expect(screen.queryByText('Checks a name resolves')).toBeNull()
+    fireEvent.click(tile(container, 'dns'))
+    expect(screen.getByText('Checks a name resolves')).toBeTruthy()
+    expect(screen.queryByText('Checks the status code')).toBeNull()
+  })
+
+  it('gives Manual a whole row when the type picker is two columns wide', () => {
+    const { container } = renderForm()
+    expect(tile(container, 'manual').className).toContain('col-span-2')
+    expect(tile(container, 'http').className).not.toContain('col-span-2')
+  })
+
+  it('locks the checked types with a lock when the plan has no room left', () => {
+    const { container } = renderForm(health({ maxMonitors: 3, usedMonitors: 3 }))
+    expect(tile(container, 'http').querySelector('svg')).toBeTruthy()
+    expect(
+      tile(container, 'http').querySelector('[role="radio"]')!.hasAttribute('data-disabled')
+    ).toBe(true)
+    expect(tile(container, 'manual').querySelector('svg')).toBeNull()
+  })
+
+  it('asks how it shows when Down in the When it goes Down card, not the status page card', () => {
+    const { container } = renderForm()
+    const statusCard = container.querySelector('[data-status-page-card]') as HTMLElement
+    const whenDown = container.querySelector('[data-when-down-card]') as HTMLElement
+    expect(statusCard.textContent).not.toContain('When down, show as')
+    expect(whenDown.textContent).toContain('When down, show as')
+    expect(whenDown.textContent).toContain('Confirm first')
+    expect(whenDown.textContent).toContain('Post automatically')
+  })
+
+  it('folds Advanced into the Check card', () => {
+    const { container } = renderForm()
+    const check = container.querySelector('[data-check-card]') as HTMLElement
+    expect(check.textContent).toContain('Advanced')
   })
 
   it('says what is missing on save and sends nothing', () => {
@@ -272,7 +312,7 @@ describe('<MonitorForm>', () => {
     it('says where checks run from while there is one location the plan allows', () => {
       const { container } = renderForm(withLocations([NL, VA], 1))
       expect(container.querySelector('[data-checked-from-locations]')).toBeNull()
-      expect(screen.getByText('Checked every 1 min from this server.')).toBeTruthy()
+      expect(screen.getByText('From this server')).toBeTruthy()
     })
 
     it('checks from every location by default, Down when a majority fail', () => {
@@ -283,7 +323,7 @@ describe('<MonitorForm>', () => {
       }
       expect(screen.getByText('of 3 locations fail')).toBeTruthy()
       expect(screen.getByLabelText('Locations that must fail').textContent).toBe('2')
-      expect(screen.queryByText('Checked every 1 min from this server.')).toBeNull()
+      expect(screen.queryByText('From this server')).toBeNull()
 
       fireEvent.click(box(container, 'Singapore'))
       expect(screen.getByText('of 2 locations fail')).toBeTruthy()

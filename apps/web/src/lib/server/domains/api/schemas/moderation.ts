@@ -16,6 +16,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
+import { ConflictErrorSchema } from './errors'
 
 // A pending post row in the moderation queue.
 const PendingPostSchema = z.object({
@@ -71,6 +72,10 @@ const moderationErrors = {
   404: {
     description: 'Not found',
     content: { 'application/json': { schema: NotFoundErrorSchema } },
+  },
+  409: {
+    description: 'The post or comment is not pending review',
+    content: { 'application/json': { schema: ConflictErrorSchema } },
   },
 }
 

@@ -124,8 +124,8 @@ export function ReportIncidentDialog({
       setOpen(false)
       reset()
       void navigate({
-        to: '/admin/status',
-        search: { view: 'open', incident: created.id },
+        to: '/admin/status/incidents/$incidentId',
+        params: { incidentId: created.id },
       })
     } catch (error) {
       toastError(
