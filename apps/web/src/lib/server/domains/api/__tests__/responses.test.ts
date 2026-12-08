@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { runWithLogContext } from '@/lib/server/log-context'
+import { InvalidTypeIdError } from '@quackback/ids'
 import { ForbiddenError, ValidationError, ConflictError, NotFoundError } from '@/lib/shared/errors'
 
 // Type for error response body
@@ -309,6 +310,30 @@ describe('API Responses', () => {
       expect(isUnstorableValueError(wrapped)).toBe(false)
       expect(isUnstorableValueError(lookAlike)).toBe(false)
       expect(handleDomainError(wrapped).status).toBe(500)
+      expect(handleDomainError(lookAlike).status).toBe(500)
+    })
+
+    it('answers a malformed id that reached an id column with 400, at any depth of the cause chain', async () => {
+      const malformed = new InvalidTypeIdError(new Error('Suffix should have 26 characters, got 0'))
+      const wrapped = Object.assign(new Error('Failed to update'), {
+        code: 'DATABASE_ERROR',
+        cause: new Error('Failed query: update', { cause: malformed }),
+      })
+
+      for (const error of [malformed, wrapped]) {
+        const response = handleDomainError(error)
+        expect(response.status).toBe(400)
+        const body = (await response.json()) as ErrorBody
+        expect(body.error.code).toBe('VALIDATION_ERROR')
+        expect(body.error.message).toMatch(/not a valid ID/)
+        expect(JSON.stringify(body)).not.toMatch(/Suffix|update/)
+      }
+    })
+
+    it('keeps an error that only resembles a malformed id as a 500', () => {
+      const lookAlike = Object.assign(new Error('Value is not a valid ID'), {
+        name: 'InvalidTypeIdError',
+      })
       expect(handleDomainError(lookAlike).status).toBe(500)
     })
 
