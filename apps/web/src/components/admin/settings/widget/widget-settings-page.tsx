@@ -64,7 +64,6 @@ import { useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 import { useAdminBoards } from '@/lib/client/hooks/use-admin-catalogues'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { supportTeamName } from '@/lib/shared/support-contact-name'
 
 export function WidgetSettingsPage() {
   const widgetConfigQuery = useSuspenseQuery(settingsQueries.widgetConfig())
@@ -196,7 +195,9 @@ export function WidgetSettingsPage() {
           replay={focus.replay}
           replyAlerts={replyAlerts}
           updates={updates}
-          teamName={supportTeamName(config.messenger?.teamName, settings?.name) ?? ''}
+          // Resolved in place, like supportTeamName: importing that module here
+          // splits it into its own chunk and costs the admin inbox a request.
+          teamName={config.messenger?.teamName?.trim() || settings?.name?.trim() || ''}
         />
       </div>
     </SettingsPage>
