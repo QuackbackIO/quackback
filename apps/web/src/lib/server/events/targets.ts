@@ -29,6 +29,7 @@ import {
   boards,
   userSegments,
   conversations,
+  conversationMessages,
   tickets,
   ticketConversations,
   conversationMessageMentions,
@@ -1682,6 +1683,17 @@ export async function getTicketNoteAddedTargets(event: EventData): Promise<HookT
   const recipients = watchers.filter((id) => !mentioned.has(id))
   if (recipients.length === 0) return null
 
+  // The event carries markdown, where a mention is a directive holding the
+  // principal id. The bell reads the stored doc instead, so it shows `@Label`.
+  const [stored] = await db
+    .select({
+      content: conversationMessages.content,
+      contentJson: conversationMessages.contentJson,
+    })
+    .from(conversationMessages)
+    .where(eq(conversationMessages.id, messageId as ConversationMessageId))
+    .limit(1)
+
   return {
     type: 'notification',
     target: { principalIds: recipients },
@@ -1689,7 +1701,7 @@ export async function getTicketNoteAddedTargets(event: EventData): Promise<HookT
       ticketId: ticket.id,
       title,
       authorName: authorName ?? 'A teammate',
-      preview: truncate(content, 140),
+      preview: truncate(stored ? commentPlainText(stored) : content, 140),
     },
   }
 }
