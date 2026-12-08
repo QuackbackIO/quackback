@@ -193,6 +193,13 @@ export const Route = createFileRoute('/widget/')({
     // (name + image only), so the anonymous SSR baseline is correct for everyone.
     let team: { name: string; avatarUrl: string | null }[] = []
     let showPoweredBy = true
+    // The language the widget shows, resolved once for the seeds that read in it.
+    const widgetLocale =
+      changelogTabEnabled || helpTabEnabled
+        ? getWidgetLocaleFn({
+            data: { explicitLocale: (location.search as { locale?: string }).locale },
+          })
+        : null
     const [portalData, portalOrigin] = await Promise.all([
       feedbackProductEnabled
         ? queryClient.ensureQueryData(
@@ -233,10 +240,8 @@ export const Route = createFileRoute('/widget/')({
         : Promise.resolve(),
       // Seeded in the language the widget will show, which the layout's
       // loader resolves the same way.
-      changelogTabEnabled
-        ? getWidgetLocaleFn({
-            data: { explicitLocale: (location.search as { locale?: string }).locale },
-          })
+      changelogTabEnabled && widgetLocale
+        ? widgetLocale
             .then(({ locale }) =>
               queryClient.ensureInfiniteQueryData(
                 widgetChangelogListQuery(INITIAL_SESSION_VERSION, locale)
@@ -249,10 +254,8 @@ export const Route = createFileRoute('/widget/')({
             .ensureQueryData(widgetHelpCategoriesQuery(INITIAL_SESSION_VERSION, DEFAULT_LOCALE))
             .catch(() => {})
         : Promise.resolve(),
-      helpTabEnabled
-        ? getWidgetLocaleFn({
-            data: { explicitLocale: (location.search as { locale?: string }).locale },
-          })
+      helpTabEnabled && widgetLocale
+        ? widgetLocale
             .then(({ locale }) => widgetListPublicArticlesFn({ data: { limit: 4, locale } }))
             .then((res) => {
               topArticles = res.items.map((a) => ({ slug: a.slug, title: a.title }))
