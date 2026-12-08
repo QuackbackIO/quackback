@@ -250,7 +250,10 @@ export const Route = createFileRoute('/widget/')({
             .catch(() => {})
         : Promise.resolve(),
       helpTabEnabled
-        ? widgetListPublicArticlesFn({ data: { limit: 4 } })
+        ? getWidgetLocaleFn({
+            data: { explicitLocale: (location.search as { locale?: string }).locale },
+          })
+            .then(({ locale }) => widgetListPublicArticlesFn({ data: { limit: 4, locale } }))
             .then((res) => {
               topArticles = res.items.map((a) => ({ slug: a.slug, title: a.title }))
             })

@@ -155,6 +155,7 @@ vi.mock('@/lib/server/domains/help-center/help-center-locale.query', () => ({
   listPublicCategoriesWithFallback: hoisted.run.listPublicCategoriesWithFallback,
   listPublicArticlesForCategoryWithFallback: hoisted.run.listPublicArticlesForCategoryWithFallback,
   getPublicArticleByIdForLocale: vi.fn(),
+  localizeArticles: async (items: unknown[]) => items,
   getPublicArticleBySlugForLocale: hoisted.run.getPublicArticleBySlugForLocale,
 }))
 vi.mock('@/lib/server/domains/help-center/help-center.article.query', () => ({
