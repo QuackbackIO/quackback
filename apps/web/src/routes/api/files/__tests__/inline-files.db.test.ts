@@ -639,14 +639,15 @@ describe.skipIf(!fixture.available)('uploaded files named inside content', () =>
           },
         ],
         [
-          'updateComment',
+          'userEditComment',
           async () => {
             const post = await createPostVia({ content: 'thread' })
             const made = await createCommentVia(post.data.id, { content: 'first' })
-            const { updateComment } = await import('@/lib/server/domains/comments/comment.service')
+            const { userEditComment } =
+              await import('@/lib/server/domains/comments/comment.permissions')
             return {
               write: (doc, writer) =>
-                updateComment(made.data.id as never, { content: 'x', contentJson: doc }, writer),
+                userEditComment(made.data.id as never, 'x', writer, { contentJson: doc }),
               stored: async () =>
                 (
                   await testDb
