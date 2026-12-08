@@ -265,6 +265,8 @@ describe.skipIf(!fixture.available)('POST /api/v1/setup (real DB, rolled back)',
     const created = (await auditEvents('api_key.created')).at(0)
     expect(await auditEvents('api_key.created')).toHaveLength(1)
     expect(await auditEvents('apikey.created')).toHaveLength(0)
+    expect(created?.actorEmail).toBe(BODY.adminEmail.toLowerCase())
+    expect(created?.actorType).toBe('user')
     expect((created?.metadata as { source: string | null }).source).toBe('setup_token')
     expect((created?.afterValue as { scopes: unknown }).scopes).toEqual(key?.scopes)
   })

@@ -1,9 +1,9 @@
 /**
  * Identity / admin-plane event declarations (WO-6a). These are NEW event types
  * that never existed in the legacy EVENT_TYPES union — they emit directly via
- * emit() from their domain services, not through the legacy dispatch* path. Most
- * are audit-relevant (exposure.audit: true), so emit() writes the audit_log row
- * in the same transaction as the mutation.
+ * emit() from their domain services, not through the legacy dispatch* path. Those
+ * declared with exposure.audit: true get their audit_log row written by emit()
+ * in the same transaction as the mutation; the API key events do not (see below).
  *
  * This is the first slice of coverage for the ~30 previously-silent entity
  * families; the remaining families (boards, tags, companies, segments, teams,
