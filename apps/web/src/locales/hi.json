@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} ने लिखा:",
   "email.statusChange.headlineAuthor": "आपका फ़ीडबैक अब {status} है",
   "email.statusChange.bodyAuthor": "{workspace} पर आपके फ़ीडबैक की स्थिति अपडेट कर दी गई है।",
+  "email.fileLinks.heading": "अटैचमेंट",
   "email.newComment.subject": "\"{post}\" पर नई टिप्पणी",
   "email.newComment.headingAuthor": "आपके फ़ीडबैक पर नई टिप्पणी",
   "email.newComment.headingFollower": "आपकी फ़ॉलो की हुई पोस्ट पर नई टिप्पणी",

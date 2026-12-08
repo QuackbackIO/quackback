@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} şunu yazdı:",
   "email.statusChange.headlineAuthor": "Geri bildiriminizin durumu artık şu: {status}",
   "email.statusChange.bodyAuthor": "{workspace} çalışma alanında geri bildiriminizin durumu güncellendi.",
+  "email.fileLinks.heading": "Ekler",
   "email.newComment.subject": "Yeni yorum: “{post}”",
   "email.newComment.headingAuthor": "Geri bildiriminize yeni yorum",
   "email.newComment.headingFollower": "Takip ettiğiniz bir gönderiye yeni yorum",

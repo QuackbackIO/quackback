@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name}のコメント：",
   "email.statusChange.headlineAuthor": "フィードバックのステータスが{status}になりました",
   "email.statusChange.bodyAuthor": "{workspace}でフィードバックのステータスが更新されました。",
+  "email.fileLinks.heading": "添付ファイル",
   "email.newComment.subject": "「{post}」に新しいコメントがあります",
   "email.newComment.headingAuthor": "フィードバックに新しいコメントがあります",
   "email.newComment.headingFollower": "フォロー中の投稿に新しいコメントがあります",

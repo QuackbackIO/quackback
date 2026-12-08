@@ -1970,6 +1970,7 @@
   "email.statusChange.commentBy": "{name} 寫道：",
   "email.statusChange.headlineAuthor": "你的意見回饋狀態已更新為 {status}",
   "email.statusChange.bodyAuthor": "你在 {workspace} 的意見回饋狀態已更新。",
+  "email.fileLinks.heading": "附件",
   "email.newComment.subject": "「{post}」有新留言",
   "email.newComment.headingAuthor": "你的意見回饋有新留言",
   "email.newComment.headingFollower": "你追蹤的貼文有新留言",

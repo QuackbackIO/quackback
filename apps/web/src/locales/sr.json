@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} пише:",
   "email.statusChange.headlineAuthor": "Статус ваших повратних информација је сада {status}",
   "email.statusChange.bodyAuthor": "Статус ваших повратних информација је ажуриран у радном простору {workspace}.",
+  "email.fileLinks.heading": "Прилози",
   "email.newComment.subject": "Нови коментар на „{post}“",
   "email.newComment.headingAuthor": "Нови коментар на ваше повратне информације",
   "email.newComment.headingFollower": "Нови коментар на предлог који пратите",

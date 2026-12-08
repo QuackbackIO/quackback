@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} a scris:",
   "email.statusChange.headlineAuthor": "Feedbackul dvs. are acum starea {status}",
   "email.statusChange.bodyAuthor": "Starea feedbackului dvs. a fost actualizată în {workspace}.",
+  "email.fileLinks.heading": "Atașamente",
   "email.newComment.subject": "Comentariu nou la „{post}”",
   "email.newComment.headingAuthor": "Comentariu nou la feedbackul dvs.",
   "email.newComment.headingFollower": "Comentariu nou la o postare pe care o urmăriți",

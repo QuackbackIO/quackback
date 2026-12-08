@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} yozdi:",
   "email.statusChange.headlineAuthor": "Fikr-mulohazangiz holati endi {status}",
   "email.statusChange.bodyAuthor": "{workspace} ish maydonida fikr-mulohazangiz holati yangilandi.",
+  "email.fileLinks.heading": "Ilovalar",
   "email.newComment.subject": "«{post}» taklifiga yangi izoh",
   "email.newComment.headingAuthor": "Fikr-mulohazangizga yangi izoh",
   "email.newComment.headingFollower": "Siz kuzatib borayotgan taklifga yangi izoh",

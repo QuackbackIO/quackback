@@ -4,6 +4,7 @@ import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
 import { MENTION_MESSAGES as M } from './note-mention'
 import { typography, colors } from './shared-styles'
 import { AccentColumn, BrandButton } from './brand'
+import { FileLinks, type EmailFileLink } from './file-links'
 
 export interface PostMentionEmailProps {
   mentionerName: string
@@ -15,6 +16,8 @@ export interface PostMentionEmailProps {
   unsubscribeUrl?: string
   preferencesUrl?: string
   logoUrl?: string
+  /** The files of the post or comment the mention is in, linked by their stable links. */
+  attachments?: readonly EmailFileLink[]
   i18n?: EmailLocale
 }
 
@@ -27,6 +30,7 @@ export function PostMentionEmail({
   unsubscribeUrl,
   preferencesUrl,
   logoUrl,
+  attachments,
   i18n = ENGLISH_EMAIL,
 }: PostMentionEmailProps) {
   const { t } = i18n
@@ -86,6 +90,8 @@ export function PostMentionEmail({
           </Column>
         </Row>
       ) : null}
+
+      <FileLinks files={attachments} i18n={i18n} />
 
       {/* CTA Button */}
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>

@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} ha scritto:",
   "email.statusChange.headlineAuthor": "Il tuo feedback ora è {status}",
   "email.statusChange.bodyAuthor": "Lo stato del tuo feedback è stato aggiornato in {workspace}.",
+  "email.fileLinks.heading": "Allegati",
   "email.newComment.subject": "Nuovo commento su \"{post}\"",
   "email.newComment.headingAuthor": "Nuovo commento sul tuo feedback",
   "email.newComment.headingFollower": "Nuovo commento su un post che segui",

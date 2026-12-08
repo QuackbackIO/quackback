@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} бичсэн нь:",
   "email.statusChange.headlineAuthor": "Таны санал хүсэлтийн төлөв одоо {status}",
   "email.statusChange.bodyAuthor": "{workspace} ажлын орчинд таны санал хүсэлтийн төлөв шинэчлэгдлээ.",
+  "email.fileLinks.heading": "Хавсралтууд",
   "email.newComment.subject": "«{post}» саналд шинэ сэтгэгдэл",
   "email.newComment.headingAuthor": "Таны санал хүсэлтэд шинэ сэтгэгдэл ирлээ",
   "email.newComment.headingFollower": "Таны дагадаг саналд шинэ сэтгэгдэл ирлээ",

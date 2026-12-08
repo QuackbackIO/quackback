@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} đã viết:",
   "email.statusChange.headlineAuthor": "Góp ý của bạn hiện có trạng thái {status}",
   "email.statusChange.bodyAuthor": "Trạng thái góp ý của bạn đã được cập nhật trên {workspace}.",
+  "email.fileLinks.heading": "Tệp đính kèm",
   "email.newComment.subject": "Bình luận mới về “{post}”",
   "email.newComment.headingAuthor": "Bình luận mới về góp ý của bạn",
   "email.newComment.headingFollower": "Bình luận mới về bài đăng bạn theo dõi",

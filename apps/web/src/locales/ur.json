@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} نے لکھا:",
   "email.statusChange.headlineAuthor": "آپ کے فیڈبیک کا اسٹیٹس اب {status} ہے",
   "email.statusChange.bodyAuthor": "{workspace} پر آپ کے فیڈبیک کا اسٹیٹس اپ ڈیٹ ہو گیا ہے۔",
+  "email.fileLinks.heading": "منسلکات",
   "email.newComment.subject": "\"{post}\" پر نیا تبصرہ",
   "email.newComment.headingAuthor": "آپ کے فیڈبیک پر نیا تبصرہ",
   "email.newComment.headingFollower": "آپ کی فالو کی ہوئی پوسٹ پر نیا تبصرہ",

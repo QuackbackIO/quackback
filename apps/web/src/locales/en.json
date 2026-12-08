@@ -2011,6 +2011,7 @@
   "email.statusChange.bodyFollower": "The status of a post you follow has been updated on {workspace}.",
   "email.statusChange.cta": "View feedback",
   "email.statusChange.commentBy": "{name} wrote:",
+  "email.fileLinks.heading": "Attachments",
   "email.newComment.subject": "New comment on \"{post}\"",
   "email.newComment.headingAuthor": "New comment on your feedback",
   "email.newComment.headingFollower": "New comment on a post you follow",

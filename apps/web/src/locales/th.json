@@ -2436,6 +2436,7 @@
   "email.statusChange.commentBy": "{name} เขียนว่า:",
   "email.statusChange.headlineAuthor": "สถานะความคิดเห็นของคุณคือ {status} แล้ว",
   "email.statusChange.bodyAuthor": "สถานะความคิดเห็นของคุณได้รับการอัปเดตบน {workspace} แล้ว",
+  "email.fileLinks.heading": "ไฟล์แนบ",
   "email.newComment.subject": "ความเห็นใหม่ใน \"{post}\"",
   "email.newComment.headingAuthor": "ความเห็นใหม่ในความคิดเห็นของคุณ",
   "email.newComment.headingFollower": "ความเห็นใหม่ในโพสต์ที่คุณติดตาม",

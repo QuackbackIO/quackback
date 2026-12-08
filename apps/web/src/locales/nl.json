@@ -1970,6 +1970,7 @@
   "email.statusChange.commentBy": "{name} schreef:",
   "email.statusChange.headlineAuthor": "De status van je feedback is nu {status}",
   "email.statusChange.bodyAuthor": "De status van je feedback is bijgewerkt op {workspace}.",
+  "email.fileLinks.heading": "Bijlagen",
   "email.newComment.subject": "Nieuwe reactie op ‘{post}’",
   "email.newComment.headingAuthor": "Nieuwe reactie op je feedback",
   "email.newComment.headingFollower": "Nieuwe reactie op een bericht dat je volgt",

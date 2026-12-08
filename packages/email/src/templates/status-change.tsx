@@ -4,6 +4,7 @@ import { typography, colors } from './shared-styles'
 import { withLineBreaks } from './line-breaks'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
 import { AccentColumn, BrandButton } from './brand'
+import { FileLinks, type EmailFileLink } from './file-links'
 
 export const STATUS_CHANGE_MESSAGES = defineEmailMessages({
   headlineAuthor: {
@@ -55,6 +56,8 @@ interface StatusChangeEmailProps {
 export interface StatusChangeComment {
   authorName: string
   text: string
+  /** The comment's files, linked by their stable links. */
+  attachments?: readonly EmailFileLink[]
 }
 
 function capitalizeStatus(status: string): string {
@@ -133,6 +136,7 @@ export function StatusChangeEmail({
           </Column>
         </Row>
       ) : null}
+      <FileLinks files={comment?.attachments} i18n={i18n} />
 
       {/* CTA Button */}
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
