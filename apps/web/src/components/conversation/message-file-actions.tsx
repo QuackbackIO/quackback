@@ -7,7 +7,10 @@
  */
 import { useCallback } from 'react'
 import { useIntl } from 'react-intl'
-import { PaperClipIcon, XMarkIcon } from '@heroicons/react/24/solid'
+import { XMarkIcon } from '@heroicons/react/24/solid'
+// Outline, like the bubble's own Edit item: the solid clip would split into a chunk of its own on
+// every page that shows a message.
+import { PaperClipIcon } from '@heroicons/react/24/outline'
 import { toast } from 'sonner'
 import type { ConversationMessageId } from '@quackback/ids'
 import type { AgentConversationMessageDTO, UploadedFile } from '@/lib/shared/conversation/types'
