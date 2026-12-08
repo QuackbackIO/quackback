@@ -78,29 +78,32 @@ const M = CONVERSATION_MESSAGES
 
 export type ConversationMailDirection = 'agent_reply' | 'visitor_message' | 'agent_started'
 
+/** One line, with any leading `Re:` tokens (any case, repeated) removed. */
+function withoutReplyPrefix(subject: string): string {
+  return singleLineSubject(subject)
+    .replace(/^\s*(re:\s*)+/i, '')
+    .trim()
+}
+
 /**
- * Strip any leading `Re:` tokens (any case, repeated) and prefix a single `Re:`.
+ * Strip any leading `Re:` tokens and prefix a single `Re:`.
  * The stored subject can come from a multi-line message, so it is made one line first.
  */
 export function conversationReplySubject(subject: string | null | undefined): string | null {
   if (subject == null) return null
-  const stripped = singleLineSubject(subject)
-    .replace(/^\s*(re:\s*)+/i, '')
-    .trim()
+  const stripped = withoutReplyPrefix(subject)
   if (!stripped) return null
   return singleLineSubject(`Re: ${stripped}`)
 }
 
 /**
- * The conversation's subject as the heading of a message that opens the thread:
- * one line, with no `Re:` since there is nothing yet to reply to.
+ * The subject of a message that opens the thread: one line, never prefixed with `Re:`
+ * since there is nothing yet to reply to. For an agent-started conversation the subject
+ * is the agent's own first line, so it is kept as typed.
  */
 function openingSubject(subject: string | null | undefined): string | null {
   if (subject == null) return null
-  const stripped = singleLineSubject(subject)
-    .replace(/^\s*(re:\s*)+/i, '')
-    .trim()
-  return stripped || null
+  return singleLineSubject(subject) || null
 }
 
 /** Human correspondence template: email-channel agent replies and agent-started mail. */
@@ -121,10 +124,7 @@ export function teamAlertSubject(
   i18n: EmailLocale = ENGLISH_EMAIL
 ): string {
   const topic =
-    (subject &&
-      singleLineSubject(subject)
-        .replace(/^\s*(re:\s*)+/i, '')
-        .trim()) ||
+    (subject && withoutReplyPrefix(subject)) ||
     preview?.replace(/\s+/g, ' ').trim().slice(0, 80) ||
     i18n.t(M.newMessage)
   return `${visitorName}: ${topic}`
