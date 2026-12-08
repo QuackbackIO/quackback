@@ -1,7 +1,7 @@
 import { FormattedMessage, defineMessages, useIntl, type MessageDescriptor } from 'react-intl'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
-import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
+import { useDebouncedSearch } from '@/components/shared/search-input'
 import { Spinner } from '@/components/shared/spinner'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'

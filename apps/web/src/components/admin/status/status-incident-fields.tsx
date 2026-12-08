@@ -8,6 +8,7 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { DocumentTextIcon } from '@heroicons/react/24/outline'
 import { Badge } from '@/components/ui/badge'
+import { cn } from '@/lib/shared/utils'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { StatusSelect } from '@/components/shared/sidebar-primitives'
@@ -223,6 +224,30 @@ export function LifecycleBadge({ status }: { status: StatusIncidentLifecycle }) 
     <Badge variant={LIFECYCLE_VARIANT[status]} size="sm">
       {lifecycleLabel(intl, status)}
     </Badge>
+  )
+}
+
+/** The tone of each lifecycle badge variant as quiet text: warn, ok or muted ink. */
+const LIFECYCLE_TEXT: Record<'success' | 'warning' | 'secondary', string> = {
+  warning: 'text-warning',
+  success: 'text-success',
+  secondary: 'text-muted-foreground',
+}
+
+/** A lifecycle as a dot and a label in its tone, for a table's status column. */
+export function LifecycleText({ status }: { status: StatusIncidentLifecycle }) {
+  const intl = useIntl()
+  return (
+    <span
+      data-lifecycle={status}
+      className={cn(
+        'inline-flex min-w-0 items-center gap-1.5 text-xs font-medium',
+        LIFECYCLE_TEXT[LIFECYCLE_VARIANT[status]]
+      )}
+    >
+      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
+      <span className="truncate">{lifecycleLabel(intl, status)}</span>
+    </span>
   )
 }
 

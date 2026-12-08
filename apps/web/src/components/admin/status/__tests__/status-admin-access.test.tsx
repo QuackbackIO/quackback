@@ -40,11 +40,7 @@ vi.mock('@/lib/client/queries/status', () => ({
   statusDowntimeQueries: { badge: () => ({ queryKey: ['status', 'incidents', 'badge'] }) },
 }))
 vi.mock('../status-overview-view', () => ({ StatusOverviewView: () => <p>overview view</p> }))
-vi.mock('../status-incident-list', () => ({ StatusIncidentList: () => <p>incident list</p> }))
-vi.mock('../incidents/incidents-open-view', () => ({ IncidentsOpenView: () => <p>open view</p> }))
-vi.mock('../incidents/incidents-history-view', () => ({
-  IncidentsHistoryView: () => <p>history view</p>,
-}))
+vi.mock('../incidents/incidents-view', () => ({ IncidentsView: () => <p>incidents view</p> }))
 vi.mock('../status-templates-view', () => ({ StatusTemplatesView: () => <p>templates view</p> }))
 vi.mock('../status-subscribers-view', () => ({
   StatusSubscribersView: () => <p>subscribers view</p>,

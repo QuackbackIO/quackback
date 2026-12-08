@@ -165,7 +165,11 @@ test.describe('report and lifecycle', () => {
       // Gone from the Open list; publicly listed as past, not active.
       await ui.keyboard.press('Escape')
       await openAdmin(ui, '/admin/status?view=open')
-      await searchList(ui, marker, ui.getByText('No incidents match your search'))
+      await searchList(
+        ui,
+        marker,
+        ui.locator('[data-open-incidents]').getByText('No open incidents')
+      )
       const snapshot = await publicSnapshot(admin)
       expect(snapshot.activeIncidents.map((i) => i.id)).not.toContain(inc.id)
       expect(recentIds(snapshot)).toContain(inc.id)
@@ -715,9 +719,9 @@ test.describe('delete and lists', () => {
         `${marker} delete`,
         ui.getByRole('heading', { name: `${marker} delete me` })
       )
-      const row = ui.locator('div.group', { hasText: `${marker} delete me` })
+      const row = ui.locator('[data-open-row]', { hasText: `${marker} delete me` })
       await row.hover()
-      await row.getByRole('button').click()
+      await row.getByRole('button', { name: 'Actions', exact: true }).click()
       await ui.getByRole('menuitem', { name: 'Delete' }).click()
       const confirm = ui.getByRole('alertdialog').or(ui.getByRole('dialog'))
       await expect(confirm.getByText('Delete incident?')).toBeVisible()
@@ -744,7 +748,7 @@ test.describe('delete and lists', () => {
   )
 
   test(
-    'STA-A-32 incident lists: tabs, search and sort',
+    'STA-A-32 incidents page: open card with sort, past incidents and one search',
     { tag: '@nightly' },
     async ({ asPerson, marker }) => {
       const svc = await createService(admin, `${marker} List`)
@@ -765,25 +769,28 @@ test.describe('delete and lists', () => {
 
       const ui = await asPerson('admin')
       await openAdmin(ui, '/admin/status?view=open')
-      await searchList(ui, marker, ui.getByRole('heading', { name: `${marker} minor one` }))
-      await expect(ui.getByRole('heading', { name: `${marker} critical one` })).toBeVisible()
-      await expect(ui.getByRole('heading', { name: `${marker} resolved one` })).toHaveCount(0)
-      const titles = ui.locator('h3', { hasText: marker })
-      await expect(titles).toHaveText([`${marker} minor one`, `${marker} critical one`])
-      await ui.getByRole('button', { name: /Newest/ }).click()
+      const open = ui.locator('[data-open-incidents]')
+      const past = ui.locator('[data-past-incidents]')
+      await searchList(ui, marker, open.getByRole('heading', { name: `${marker} minor one` }))
+      // Open incidents are in the top card, newest first; the resolved one is only in Past.
+      const openTitles = open.locator('h3', { hasText: marker })
+      await expect(openTitles).toHaveText([`${marker} minor one`, `${marker} critical one`])
+      await open.getByRole('button', { name: /Newest/ }).click()
       await ui.getByRole('menuitemradio', { name: 'Impact' }).click()
-      await expect(titles).toHaveText([`${marker} critical one`, `${marker} minor one`])
+      await expect(openTitles).toHaveText([`${marker} critical one`, `${marker} minor one`])
+      await expect(past.locator('h3', { hasText: marker })).toHaveText([`${marker} resolved one`])
 
-      // Search matches an update body, case-insensitively, on All.
+      // The same search box matches an update body, case-insensitively, in Past.
       await openAdmin(ui, '/admin/status?view=all')
       await searchList(
         ui,
         `${marker}-NEEDLE`.toUpperCase(),
-        ui.getByRole('heading', { name: `${marker} resolved one` })
+        past.getByRole('heading', { name: `${marker} resolved one` })
       )
-      await expect(titles).toHaveCount(1)
+      await expect(ui.locator('h3', { hasText: marker })).toHaveCount(1)
       await ui.getByPlaceholder('Search incidents…').fill(`${marker}-nothing-here`)
       await expect(ui.getByText('No incidents match your search')).toBeVisible()
+      await expect(open.getByText('No open incidents')).toBeVisible()
     }
   )
 

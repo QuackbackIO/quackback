@@ -189,6 +189,8 @@ export function StatusTableSection({
 /**
  * A one-line row. `handle` goes in the gutter; `children` are the cells, one
  * per column between the gutter and the menu; `menu` is the last column.
+ * `onClick` makes the whole row open its item; clicks in the menu column
+ * stay there.
  */
 export function StatusTableRow({
   grid,
@@ -196,6 +198,7 @@ export function StatusTableRow({
   handle,
   menu,
   children,
+  onClick,
   rowRef,
   style,
   className,
@@ -207,6 +210,7 @@ export function StatusTableRow({
   handle?: ReactNode
   menu?: ReactNode
   children: ReactNode
+  onClick?: () => void
   rowRef?: Ref<HTMLDivElement>
   style?: CSSProperties
   className?: string
@@ -216,6 +220,7 @@ export function StatusTableRow({
       ref={rowRef}
       style={style}
       {...data}
+      onClick={onClick}
       className={cn(
         ROW_BASE,
         rowStart(gutter),
@@ -226,7 +231,12 @@ export function StatusTableRow({
     >
       {gutter && <Gutter handle={handle} />}
       {children}
-      <span className="col-end-[-1] flex justify-end">{menu}</span>
+      <span
+        className="col-end-[-1] flex justify-end"
+        onClick={onClick ? (e) => e.stopPropagation() : undefined}
+      >
+        {menu}
+      </span>
     </div>
   )
 }
