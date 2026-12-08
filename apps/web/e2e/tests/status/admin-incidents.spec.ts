@@ -76,7 +76,9 @@ test.describe('report and lifecycle', () => {
       const notify = dialog.getByRole('checkbox', { name: /Email subscribers/ })
       await expect(notify).toBeChecked()
       await expect(
-        dialog.getByText('One email at publish and one when it is resolved. Other updates email only if you choose.')
+        dialog.getByText(
+          'One email at publish and one when it is resolved. Other updates email only if you choose.'
+        )
       ).toBeVisible()
       await notify.click()
       await dialog.getByRole('button', { name: 'Publish incident' }).click()
