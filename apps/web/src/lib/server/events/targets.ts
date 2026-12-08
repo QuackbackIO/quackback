@@ -8,6 +8,7 @@ import type {
   ConversationId,
   ConversationMessageId,
   PostId,
+  PostCommentId,
   PrincipalId,
   SegmentId,
   StatusIncidentId,
@@ -61,6 +62,12 @@ import { truncate } from './hook-utils'
 import { commentPlainText } from '@/lib/server/markdown-tiptap'
 import { type HookContext } from './hook-context'
 import { hookOrigins } from './hook-origins'
+import {
+  commentFileLinksForEmail,
+  emailFileLinks,
+  fileLinksConfig,
+  postFileLinksForEmail,
+} from './email-file-links'
 import { sectionUrl, type SectionOrigins } from '@/lib/shared/section-links'
 import {
   isModerationDecisionEventType,
@@ -747,6 +754,10 @@ async function buildEmailEventConfig(
       previousStatus,
       newStatus,
       ...statusCommentConfig(comment),
+      // The comment's files, read from it: the event names only its text.
+      ...(comment
+        ? fileLinksConfig(await commentFileLinksForEmail(comment.id as PostCommentId, origins))
+        : {}),
     }
   }
 
@@ -758,6 +769,7 @@ async function buildEmailEventConfig(
       commenterName: await feedbackCommenterName(event.actor, comment),
       commentPreview: truncate(commentPlainText(comment), 200),
       isTeamMember: await isActorTeamMember(event.actor),
+      ...fileLinksConfig(emailFileLinks(comment.attachments, origins)),
     }
   }
 
@@ -985,6 +997,14 @@ export async function getMentionTargets(
         ]),
       ])
       const token = tokenMap.get(row.id as PrincipalId)
+      // The files of the post or comment the mention is in; a private
+      // comment's only for a teammate.
+      const origins = hookOrigins(context)
+      const fileLinks = comment
+        ? await commentFileLinksForEmail(comment.commentId as PostCommentId, origins, {
+            includePrivate: isTeamMember(row.role),
+          })
+        : await postFileLinksForEmail(event.data.postId as PostId, origins)
       targets.push(
         emailTarget(
           { principalId: row.id as PrincipalId, email: mentionTo },
@@ -997,6 +1017,7 @@ export async function getMentionTargets(
             preferencesUrl: `${context.portalBaseUrl}/settings/preferences`,
             eventType: event.type,
             mentionerName,
+            ...fileLinksConfig(fileLinks),
             ...sender,
           }
         )

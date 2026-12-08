@@ -1,7 +1,7 @@
 'use client'
 
 import { useIntl, FormattedMessage } from 'react-intl'
-import { Suspense, lazy, memo, useState, useCallback } from 'react'
+import { Suspense, memo, useState, useCallback } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { CustomerContextPanel } from '@/components/admin/feedback/customer-context-panel'
 import { ModalFooter } from '@/components/shared/modal-footer'
@@ -78,14 +78,13 @@ import {
   getInitialContentJson,
 } from '@/components/admin/feedback/detail/post-utils'
 import { toastError } from '@/lib/client/error-notice'
-
-// Loaded only for a post that has files: the cards and their viewer are not
-// part of a post page without any.
-const SessionPostAttachments = lazy(() =>
-  import('@/components/shared/files/post-attachments').then((m) => ({
-    default: m.SessionPostAttachments,
-  }))
-)
+import {
+  AttachFilesButton,
+  AttachFilesField,
+  LazyAgentOwnerAttachmentsField,
+  useAttachFiles,
+} from '@/components/ui/lazy-rich-text-editor'
+import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 
 interface PostModalContentProps {
   postId: PostId
@@ -147,6 +146,9 @@ export const PostModalContent = memo(function PostModalContent({
   const [title, setTitle] = useState(post.title)
   const [contentJson, setContentJson] = useState<JSONContent | null>(getInitialContentJson(post))
   const [contentMarkdown, setContentMarkdown] = useState(post.content ?? '')
+  // The post's files, edited with the words: loaded for a post that has files,
+  // or once one is picked.
+  const attach = useAttachFiles(post.attachments)
 
   // UI state
   const [isUpdating, setIsUpdating] = useState(false)
@@ -172,6 +174,7 @@ export const PostModalContent = memo(function PostModalContent({
     formSource.title !== post.title ||
     formSource.contentJson !== post.contentJson
   ) {
+    if (formSource.id !== post.id) attach.reset()
     setFormSource({ id: post.id, title: post.title, contentJson: post.contentJson })
     setTitle(post.title)
     setContentJson(getInitialContentJson(post))
@@ -385,12 +388,14 @@ export const PostModalContent = memo(function PostModalContent({
       return
     }
 
+    if (attach.holdSubmit) return
     try {
       await updatePost.mutateAsync({
         postId: post.id as PostId,
         title: title.trim(),
         content: contentMarkdown,
         contentJson: contentJson ?? null,
+        attachments: attach.attachments,
       })
       toast.success(
         intl.formatMessage({
@@ -400,6 +405,11 @@ export const PostModalContent = memo(function PostModalContent({
       )
       onClose()
     } catch (err) {
+      const refusal = attachmentRefusalCodeOf(err)
+      if (refusal) {
+        attach.setRefusal(refusal)
+        return
+      }
       toastError(
         err,
         intl.formatMessage({
@@ -411,7 +421,10 @@ export const PostModalContent = memo(function PostModalContent({
   }
 
   // Check if there are changes
-  const hasChanges = title !== post.title || contentMarkdown !== (post.content ?? '')
+  const hasChanges =
+    title !== post.title ||
+    contentMarkdown !== (post.content ?? '') ||
+    (attach.state?.changed ?? false)
 
   const handleKeyDown = useKeyboardSubmit(hasChanges ? handleSubmit : () => {})
 
@@ -587,15 +600,17 @@ export const PostModalContent = memo(function PostModalContent({
                 onVideoUpload={uploadMedia}
               />
 
-              {post.attachments?.length ? (
-                <Suspense fallback={null}>
-                  <SessionPostAttachments
-                    postId={postId}
-                    attachments={post.attachments}
-                    className="mt-4"
-                  />
-                </Suspense>
-              ) : null}
+              <AttachFilesField
+                control={attach}
+                Field={LazyAgentOwnerAttachmentsField}
+                initial={post.attachments}
+                className="mt-2"
+              />
+              <AttachFilesButton
+                control={attach}
+                disabled={updatePost.isPending}
+                className="mt-1"
+              />
 
               {/* AI section — summary + similar posts */}
               <div className="mt-8 space-y-3">
@@ -758,7 +773,7 @@ export const PostModalContent = memo(function PostModalContent({
         isPending={updatePost.isPending}
         submitType="button"
         onSubmit={handleSubmit}
-        submitDisabled={!hasChanges}
+        submitDisabled={!hasChanges || attach.holdSubmit}
       />
 
       {/* Delete confirmation dialog */}

@@ -26,6 +26,14 @@ import {
   removeReactionFn,
 } from '@/lib/server/functions/comments'
 import { useEditComment } from '@/lib/client/mutations/portal-comments'
+import {
+  AttachFilesButton,
+  AttachFilesField,
+  useAttachFiles,
+  LazyRichTextEditor,
+  RichTextEditorPlaceholder,
+} from '@/components/ui/lazy-rich-text-editor'
+import { attachmentRefusalCodeOf } from '@/lib/shared/files/attachment-refusal'
 import type { CommentReactionCount } from '@/lib/shared'
 import type { PublicCommentView } from '@/lib/client/queries/portal-detail'
 import { cn } from '@/lib/shared/utils'
@@ -33,11 +41,12 @@ import { StatusBadge } from '@/components/ui/status-badge'
 import { CommentContent, useCommentDoc } from '@/components/public/comment-content'
 import { AuthorHoverCard } from '@/components/public/author-hover-card'
 import { AdminAuthorHoverCard } from '@/components/admin/admin-author-hover-card'
-import { CommentForm, type CreateCommentMutation } from './comment-form'
 import {
-  LazyRichTextEditor,
-  RichTextEditorPlaceholder,
-} from '@/components/ui/lazy-rich-text-editor'
+  CommentForm,
+  type CreateCommentMutation,
+  attachFieldFor,
+  type AttachFrom,
+} from './comment-form'
 import { COMMENT_EDITOR_FEATURES } from './comment-editor-features'
 import type { ReplyPolicy, TiptapContent } from '@/lib/shared/db-types'
 import type { PostCommentId, PostId, PrincipalId } from '@quackback/ids'
@@ -192,6 +201,8 @@ interface CommentThreadProps {
   restoringCommentId?: PostCommentId | null
   /** When set, comment composers expose image insert. */
   onImageUpload?: (file: File) => Promise<string>
+  /** When set, a signed-in commenter attaches files, on new comments and edits. */
+  attachFrom?: AttachFrom
   canModerate?: boolean
 }
 
@@ -223,6 +234,7 @@ export function CommentThread({
   onRestoreComment,
   restoringCommentId,
   onImageUpload,
+  attachFrom,
   canModerate = false,
 }: CommentThreadProps) {
   const intl = useIntl()
@@ -248,6 +260,7 @@ export function CommentThread({
           currentStatusId={currentStatusId}
           isTeamMember={isTeamMember}
           onImageUpload={onImageUpload}
+          attachFrom={attachFrom}
         />
       )
     }
@@ -332,6 +345,7 @@ export function CommentThread({
             onRestoreComment,
             restoringCommentId,
             onImageUpload,
+            attachFrom,
             canModerate,
           })}
         </div>
@@ -371,6 +385,7 @@ interface CommentItemProps {
   /** Whether this comment is rendered inside a PrivateNoteCard (suppresses per-comment private styling) */
   insidePrivateCard?: boolean
   onImageUpload?: (file: File) => Promise<string>
+  attachFrom?: AttachFrom
   canModerate?: boolean
 }
 
@@ -424,6 +439,7 @@ function CommentItem({
   restoringCommentId,
   insidePrivateCard = false,
   onImageUpload,
+  attachFrom,
   canModerate = false,
 }: CommentItemProps) {
   const intl = useIntl()
@@ -450,6 +466,9 @@ function CommentItem({
     commentId: comment.id as PostCommentId,
     postId,
   })
+  // The comment's files, edited with its words.
+  const editAttach = useAttachFiles(comment.attachments)
+  const EditAttachField = attachFrom ? attachFieldFor(attachFrom) : null
 
   useEffect(() => {
     setReactions(comment.reactions)
@@ -506,11 +525,20 @@ function CommentItem({
   async function handleSaveEdit(): Promise<void> {
     const trimmed = editContent.trim()
     if (!trimmed) return
+    if (editAttach.holdSubmit) return
     setEditError(null)
     try {
-      await editMutation.mutateAsync({ content: trimmed, contentJson: editJsonRef.current })
+      await editMutation.mutateAsync({
+        content: trimmed,
+        contentJson: editJsonRef.current,
+        attachments: editAttach.attachments,
+      })
       setIsEditing(false)
+      editAttach.reset()
     } catch (err) {
+      const refusal = attachmentRefusalCodeOf(err)
+      editAttach.setRefusal(refusal)
+      if (refusal) return
       setEditError(
         errorText(
           err,
@@ -781,6 +809,7 @@ function CommentItem({
                     setEditContent(comment.content)
                     editJsonRef.current = comment.contentJson ?? null
                     setEditError(null)
+                    editAttach.reset()
                   }
                 }}
               >
@@ -806,13 +835,20 @@ function CommentItem({
                   <RichTextEditorPlaceholder minHeight="64px" />
                 )}
               </div>
+              {EditAttachField && (
+                <AttachFilesField
+                  control={editAttach}
+                  Field={EditAttachField}
+                  initial={comment.attachments}
+                />
+              )}
               {editError && <p className="text-xs text-destructive mt-1">{editError}</p>}
               <div className="flex items-center gap-2 mt-2">
                 <Button
                   size="sm"
                   className="h-7 px-3 text-xs"
                   onClick={handleSaveEdit}
-                  disabled={editMutation.isPending || !editContent.trim()}
+                  disabled={editMutation.isPending || editAttach.holdSubmit || !editContent.trim()}
                 >
                   <CheckIcon className="h-3 w-3 me-1" />
                   {editMutation.isPending
@@ -834,6 +870,7 @@ function CommentItem({
                     setEditContent(comment.content)
                     editJsonRef.current = comment.contentJson ?? null
                     setEditError(null)
+                    editAttach.reset()
                   }}
                   disabled={editMutation.isPending}
                 >
@@ -843,6 +880,13 @@ function CommentItem({
                     defaultMessage: 'Cancel',
                   })}
                 </Button>
+                {EditAttachField && (
+                  <AttachFilesButton
+                    control={editAttach}
+                    disabled={editMutation.isPending}
+                    className="size-7"
+                  />
+                )}
               </div>
             </div>
           ) : (
@@ -852,7 +896,7 @@ function CommentItem({
               className="written text-sm mt-1.5 ms-10 text-foreground leading-relaxed"
             />
           )}
-          {!isDeleted && comment.attachments?.length ? (
+          {!isDeleted && !(isEditing && EditAttachField) && comment.attachments?.length ? (
             <Suspense fallback={null}>
               <SessionCommentAttachments
                 commentId={comment.id}
@@ -1100,6 +1144,7 @@ function CommentItem({
                     isTeamMember={isTeamMember}
                     defaultPrivate={comment.isPrivate}
                     onImageUpload={onImageUpload}
+                    attachFrom={attachFrom}
                   />
                 </div>
               )}
@@ -1141,6 +1186,7 @@ function CommentItem({
                   restoringCommentId={restoringCommentId}
                   insidePrivateCard={insidePrivateCard}
                   onImageUpload={onImageUpload}
+                  attachFrom={attachFrom}
                   canModerate={canModerate}
                 />
               ))}

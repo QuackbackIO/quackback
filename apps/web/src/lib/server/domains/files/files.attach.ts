@@ -162,16 +162,38 @@ function preparedSet(
   }
 }
 
-function invalidAttachment(): ValidationError {
-  return new ValidationError('VALIDATION_ERROR', 'Invalid attachment')
+/**
+ * Why `prepareAttachments` refused a set, beside its `VALIDATION_ERROR` code
+ * (which the public API keeps): a composer words each reason its own way.
+ */
+export type AttachmentErrorReason = 'invalid' | 'too_many'
+
+function attachmentError(reason: AttachmentErrorReason, message: string): ValidationError {
+  return Object.assign(new ValidationError('VALIDATION_ERROR', message), {
+    attachmentReason: reason,
+  })
+}
+
+/** The reason an error from `prepareAttachments` gives, if it is one of its own. */
+export function attachmentErrorReason(error: unknown): AttachmentErrorReason | null {
+  if (!(error instanceof ValidationError)) return null
+  const reason = (error as { attachmentReason?: unknown }).attachmentReason
+  return reason === 'invalid' || reason === 'too_many' ? reason : null
+}
+
+/** The refusal any file a sender may not attach gets, whatever the reason. */
+export function invalidAttachment(): ValidationError {
+  return attachmentError('invalid', 'Invalid attachment')
+}
+
+/** The refusal a set over `MAX_OWNER_ATTACHMENTS` gets. */
+export function tooManyAttachments(): ValidationError {
+  return attachmentError('too_many', `Too many attachments (max ${MAX_OWNER_ATTACHMENTS})`)
 }
 
 /** The file changed hands between the two steps; sending the request again resolves it. */
 function attachmentChanged(): ValidationError {
-  return new ValidationError(
-    'VALIDATION_ERROR',
-    'This file was attached somewhere else just now. Try again.'
-  )
+  return attachmentError('invalid', 'This file was attached somewhere else just now. Try again.')
 }
 
 function ownerOf(row: Pick<FileRecord, 'postId' | 'commentId'>, owner: AttachmentOwner): boolean {
@@ -294,12 +316,7 @@ export async function prepareAttachments(
   options: PrepareAttachmentsOptions = {}
 ): Promise<PreparedAttachments> {
   const raw = requested ?? []
-  if (raw.length > MAX_OWNER_ATTACHMENTS) {
-    throw new ValidationError(
-      'VALIDATION_ERROR',
-      `Too many attachments (max ${MAX_OWNER_ATTACHMENTS})`
-    )
-  }
+  if (raw.length > MAX_OWNER_ATTACHMENTS) throw tooManyAttachments()
   const order: FileId[] = []
   for (const entry of raw) {
     const id = entry?.fileId

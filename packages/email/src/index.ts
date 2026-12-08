@@ -66,6 +66,7 @@ import {
   type StatusChangeComment,
 } from './templates/status-change'
 import { NewCommentEmail, NEW_COMMENT_MESSAGES } from './templates/new-comment'
+import type { EmailFileLink } from './templates/file-links'
 import { ConversationMessageEmail } from './templates/conversation-message'
 import { ConversationReplyEmail } from './templates/conversation-reply'
 import {
@@ -1583,6 +1584,8 @@ interface SendNewCommentParams {
   logoUrl?: string
   /** The reader wrote the post. Absent or false: they follow it, and are not told "your feedback". */
   isPostAuthor?: boolean
+  /** The comment's files, by their stable links (never a storage link). */
+  attachments?: readonly EmailFileLink[]
   /** Send from the workspace's address for this kind of email, once verified.
    *  Absent = the platform default (EMAIL_FROM). */
   from?: SendingIdentity
@@ -1605,6 +1608,7 @@ export async function sendNewCommentEmail(params: SendNewCommentParams): Promise
     preferencesUrl,
     logoUrl,
     isPostAuthor = false,
+    attachments,
     from,
     fromDisplayName,
     i18n = ENGLISH_EMAIL,
@@ -1625,6 +1629,7 @@ export async function sendNewCommentEmail(params: SendNewCommentParams): Promise
       preferencesUrl,
       logoUrl,
       isPostAuthor,
+      attachments,
     }),
     extraHeaders: listUnsubscribeHeaders(unsubscribeUrl),
     from,
@@ -2338,6 +2343,8 @@ export interface SendPostMentionEmailArgs {
   unsubscribeUrl?: string
   preferencesUrl?: string
   logoUrl?: string
+  /** The files of the post or comment, by their stable links (never a storage link). */
+  attachments?: readonly EmailFileLink[]
   /** Send from the workspace's address for this kind of email, once verified.
    *  Absent = the platform default (EMAIL_FROM). */
   from?: SendingIdentity
@@ -2358,6 +2365,7 @@ export async function sendPostMentionEmail(args: SendPostMentionEmailArgs): Prom
     unsubscribeUrl,
     preferencesUrl,
     logoUrl,
+    attachments,
     from,
     fromDisplayName,
     i18n = ENGLISH_EMAIL,
@@ -2379,6 +2387,7 @@ export async function sendPostMentionEmail(args: SendPostMentionEmailArgs): Prom
       unsubscribeUrl,
       preferencesUrl,
       logoUrl,
+      attachments,
     }),
     extraHeaders: listUnsubscribeHeaders(unsubscribeUrl),
     from,
@@ -2867,6 +2876,7 @@ export { SignupNotAllowedEmail } from './templates/signup-not-allowed'
 export { StatusChangeEmail } from './templates/status-change'
 export { NewCommentEmail } from './templates/new-comment'
 export { PostMentionEmail } from './templates/post-mention'
+export { FileLinks, MAX_EMAIL_FILE_LINKS, type EmailFileLink } from './templates/file-links'
 export { ChangelogPublishedEmail } from './templates/changelog-published'
 export { PasswordResetEmail } from './templates/password-reset'
 export { RecoveryCodeUsedEmail } from './templates/recovery-code-used'

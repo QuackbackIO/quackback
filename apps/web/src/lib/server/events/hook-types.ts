@@ -10,6 +10,7 @@ import type { EventData } from './types'
 import type { ContactEmail } from '@/lib/server/email/recipient'
 import type { PrincipalId } from '@quackback/ids'
 import type { TicketEmailKind, TicketEmailPurpose } from '@quackback/email/purposes'
+import type { EmailFileLink } from '@quackback/email'
 
 /**
  * Result of running a hook.
@@ -142,6 +143,12 @@ export interface EmailConfig {
   isPostAuthor?: boolean
   /** post.mentioned: who mentioned the recipient (null when unknown). */
   mentionerName?: string | null
+  /**
+   * The files of the comment (or, for a post mention, the post) the email
+   * shows, by their absolute stable links. Absent when there are none, and on
+   * a job queued before emails listed files.
+   */
+  attachments?: EmailFileLink[]
   logoUrl?: string
   /** Link to the portal's per-type x per-channel notification preferences
    *  page. Not token-based — requires the recipient to be logged in. */

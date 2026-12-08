@@ -245,7 +245,7 @@ it.each(['create', 'upvote'] as const)(
           widgetMetadata: { source: 'live_chat', conversationId },
         }),
         { principalId: ordinary, actor },
-        { unusableFiles: 'strip' }
+        { unusableFiles: 'strip', copyFilesOwnedElsewhere: true }
       )
       expect(mutations.addVoteOnBehalf).not.toHaveBeenCalled()
     } else {
