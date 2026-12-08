@@ -989,7 +989,8 @@ describe('MCP HTTP Handler', () => {
           title: 'Title only post',
           content: '',
         }),
-        expect.any(Object)
+        expect.any(Object),
+        expect.objectContaining({ attachmentSender: expect.any(Object) })
       )
     })
 
@@ -1340,7 +1341,8 @@ describe('MCP HTTP Handler', () => {
       expect(mockCreateComment).toHaveBeenCalledWith(
         expect.objectContaining({ isPrivate: true }),
         expect.any(Object),
-        expect.any(Object)
+        expect.any(Object),
+        expect.objectContaining({ attachmentSender: expect.any(Object) })
       )
     })
 

@@ -13,10 +13,15 @@ export interface ContentHoldFlags {
   holdLinks?: boolean
 }
 
+/**
+ * `attachesImage` is whether the submission carries an image as an attached
+ * file: held exactly as an image inside the text is.
+ */
 export function contentHoldReason(
   flags: ContentHoldFlags | undefined,
   contentJson: TiptapContent | null | undefined,
-  fallbackText?: string
+  fallbackText?: string,
+  attachesImage = false
 ): ContentHoldReason | null {
   if (!flags) return null
   const origin = (() => {
@@ -26,7 +31,7 @@ export function contentHoldReason(
       return undefined
     }
   })()
-  const images = flags.holdImages === true && hasImageNode(contentJson)
+  const images = flags.holdImages === true && (attachesImage || hasImageNode(contentJson))
   const links = flags.holdLinks === true && hasExternalLink(contentJson, fallbackText, origin)
   if (images && links) return 'images+links'
   if (images) return 'images'

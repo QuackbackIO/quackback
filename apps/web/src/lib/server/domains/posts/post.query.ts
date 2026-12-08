@@ -225,6 +225,8 @@ export async function getCommentsWithReplies(
   // Build nested tree using the utility function
   const commentsWithAuthor = allComments.map((c) => ({
     ...c,
+    // As a client may hold them: stable links, no storage keys.
+    attachments: ownerAttachmentsForClient({ commentId: c.id }, c.attachments),
     authorName: c.author?.displayName ?? null,
     statusChange: toStatusChange(c.statusChangeFrom, c.statusChangeTo),
   }))
@@ -358,6 +360,8 @@ export async function getPaginatedCommentsWithReplies(
 
   const commentsWithAuthor = allComments.map((c) => ({
     ...c,
+    // As a client may hold them: stable links, no storage keys.
+    attachments: ownerAttachmentsForClient({ commentId: c.id }, c.attachments),
     authorName: c.author?.displayName ?? null,
     statusChange: toStatusChange(c.statusChangeFrom, c.statusChangeTo),
   }))

@@ -17,7 +17,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/shared/utils/cn'
 import type { ConversationAttachment } from '@/lib/shared/conversation/types'
 import type { AttachmentLinksResult } from '@/lib/shared/files/attachment-links'
-import { getPostAttachmentLinksFn } from '@/lib/server/functions/post-attachments'
+import {
+  getCommentAttachmentLinksFn,
+  getPostAttachmentLinksFn,
+} from '@/lib/server/functions/post-attachments'
 import { AttachmentList } from './attachment-list'
 import { FileViewerContext, useFileViewer, type FileViewerApi } from './file-viewer-context'
 
@@ -122,6 +125,25 @@ export function SessionPostAttachments({
     <PostAttachments
       attachments={attachments}
       loadLinks={() => getPostAttachmentLinksFn({ data: { postId } })}
+      className={className}
+    />
+  )
+}
+
+/** A comment's files for a reader on the browser's session: the portal and the admin. */
+export function SessionCommentAttachments({
+  commentId,
+  attachments,
+  className,
+}: {
+  commentId: string
+  attachments: ConversationAttachment[] | null | undefined
+  className?: string
+}) {
+  return (
+    <PostAttachments
+      attachments={attachments}
+      loadLinks={() => getCommentAttachmentLinksFn({ data: { commentId } })}
       className={className}
     />
   )

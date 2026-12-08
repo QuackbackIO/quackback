@@ -50,6 +50,14 @@ import { contentHoldReason } from '@/lib/server/content/content-holds'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import type { CommentPermissionCheckResult } from './comment.types'
 import { logger } from '@/lib/server/logger'
+import {
+  attachFilesToComment,
+  carriesImageFile,
+  namesImageFile,
+  prepareAttachments,
+} from '@/lib/server/domains/files/files.attach'
+import { publishedAttachments } from '@/lib/server/domains/files/files.links'
+import type { AttachmentSender } from '@/lib/server/domains/files/files.service'
 
 const log = logger.child({ component: 'comment-permissions' })
 
@@ -197,7 +205,17 @@ export async function userEditComment(
   commentId: PostCommentId,
   content: string,
   actor: CommentActor,
-  options?: { contentJson?: TiptapContent | null }
+  options?: {
+    contentJson?: TiptapContent | null
+    /**
+     * The comment's whole set of files: files it already carries stay, new
+     * ones are taken, the rest are dropped. `[]` clears; omitted leaves them
+     * alone.
+     */
+    attachments?: ReadonlyArray<{ fileId: string }>
+    /** Who is attaching them. Defaults to the actor's own uploads. */
+    attachmentSender?: AttachmentSender
+  }
 ): Promise<PostComment> {
   log.debug({ comment_id: commentId }, 'user edit comment')
   // Check permission first
@@ -235,61 +253,91 @@ export async function userEditComment(
   })
 
   const portalConfig = await getPortalConfig()
+  // The files the comment will carry: the set sent, or the ones it has. An
+  // image among them is held as an inline one is.
+  const attachesImage =
+    !authorIsTeamMember &&
+    !!portalConfig.moderationDefault?.holdImages &&
+    (options?.attachments
+      ? await namesImageFile(options.attachments)
+      : carriesImageFile(existingComment.attachments))
   const holdReason = authorIsTeamMember
     ? null
-    : contentHoldReason(portalConfig.moderationDefault, prepared.contentJson, prepared.content)
+    : contentHoldReason(
+        portalConfig.moderationDefault,
+        prepared.contentJson,
+        prepared.content,
+        attachesImage
+      )
   const wasPublished = existingComment.moderationState === 'published'
   const nextModerationState =
     holdReason && wasPublished ? ('pending' as const) : existingComment.moderationState
 
-  const updatedComment = await db.transaction(async (tx) => {
-    if (actor.principalId) {
-      await tx.insert(postCommentEditHistory).values({
-        commentId,
-        editorPrincipalId: actor.principalId,
-        previousContent: existingComment.content,
-        previousContentJson: existingComment.contentJson ?? null,
-      })
-    }
+  // Files are checked and copied last, once nothing else can refuse the edit,
+  // and before the transaction: a copy is a storage call.
+  const preparedAttachments = options?.attachments
+    ? await prepareAttachments(
+        options.attachments,
+        options.attachmentSender ?? { principalId: actor.principalId, canAttachAnyFile: false },
+        { commentId }
+      )
+    : null
 
-    const [result] = await tx
-      .update(postComments)
-      .set({
-        content: prepared.content,
-        contentJson: prepared.contentJson,
-        updatedAt: new Date(),
-        ...(nextModerationState !== existingComment.moderationState
-          ? { moderationState: nextModerationState }
-          : {}),
-      })
-      .where(eq(postComments.id, commentId))
-      .returning()
+  const updatedComment = await db
+    .transaction(async (tx) => {
+      if (actor.principalId) {
+        await tx.insert(postCommentEditHistory).values({
+          commentId,
+          editorPrincipalId: actor.principalId,
+          previousContent: existingComment.content,
+          previousContentJson: existingComment.contentJson ?? null,
+        })
+      }
 
-    if (!result) {
-      throw new NotFoundError('COMMENT_NOT_FOUND', `Comment with ID ${commentId} not found`)
-    }
+      const [result] = await tx
+        .update(postComments)
+        .set({
+          content: prepared.content,
+          contentJson: prepared.contentJson,
+          updatedAt: new Date(),
+          ...(nextModerationState !== existingComment.moderationState
+            ? { moderationState: nextModerationState }
+            : {}),
+        })
+        .where(eq(postComments.id, commentId))
+        .returning()
 
-    if (wasPublished && nextModerationState === 'pending' && !result.isPrivate) {
-      const counted = await tx
-        .update(posts)
-        .set({ commentCount: sql`GREATEST(${posts.commentCount} - 1, 0)` })
-        .where(
-          and(
-            eq(posts.id, existingComment.postId),
+      if (!result) {
+        throw new NotFoundError('COMMENT_NOT_FOUND', `Comment with ID ${commentId} not found`)
+      }
+
+      if (wasPublished && nextModerationState === 'pending' && !result.isPrivate) {
+        const counted = await tx
+          .update(posts)
+          .set({ commentCount: sql`GREATEST(${posts.commentCount} - 1, 0)` })
+          .where(
             and(
-              notTestPrincipal(posts.principalId),
-              notTestPrincipal(
-                sql`(SELECT ${principal.id} FROM ${principal} WHERE ${eq(principal.id, result.principalId)})`
-              )
-            )!
+              eq(posts.id, existingComment.postId),
+              and(
+                notTestPrincipal(posts.principalId),
+                notTestPrincipal(
+                  sql`(SELECT ${principal.id} FROM ${principal} WHERE ${eq(principal.id, result.principalId)})`
+                )
+              )!
+            )
           )
-        )
-        .returning({ id: posts.id })
-      if (counted.length > 0) await adjustCanonicalCommentCount(existingComment.postId, -1, tx)
-    }
+          .returning({ id: posts.id })
+        if (counted.length > 0) await adjustCanonicalCommentCount(existingComment.postId, -1, tx)
+      }
 
-    return result
-  })
+      if (!preparedAttachments) return result
+      const attachments = await attachFilesToComment(tx, preparedAttachments, commentId)
+      return { ...result, attachments: attachments.length > 0 ? attachments : null }
+    })
+    .catch(async (err) => {
+      await preparedAttachments?.discard()
+      throw err
+    })
 
   if (wasPublished && nextModerationState === 'pending') {
     await recordAuditEvent({
@@ -305,19 +353,30 @@ export async function userEditComment(
     })
   }
 
+  const changedFields: string[] = []
+  if (
+    updatedComment.content !== existingComment.content ||
+    JSON.stringify(updatedComment.contentJson) !== JSON.stringify(existingComment.contentJson)
+  )
+    changedFields.push('content')
+  // The set was sent, so it was rewritten; re-sending the same set says so too.
+  if (preparedAttachments) changedFields.push('attachments')
+
   dispatchCommentUpdated(
     buildEventActor({ principalId: actor.principalId }),
     {
       id: updatedComment.id,
       content: updatedComment.content,
       isPrivate: updatedComment.isPrivate ?? undefined,
+      ...publishedAttachments({ commentId }, updatedComment),
     },
     {
       id: existingComment.post.id,
       title: existingComment.post.title,
       boardId: existingComment.post.board.id,
       boardSlug: existingComment.post.board.slug,
-    }
+    },
+    changedFields
   )
 
   return updatedComment
