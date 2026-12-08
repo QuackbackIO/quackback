@@ -1,13 +1,8 @@
-import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
+import { FormattedMessage } from 'react-intl'
 import { memo } from 'react'
 import { PostCard } from '@/components/public/post-card'
 import { Square2StackIcon } from '@heroicons/react/24/outline'
 import type { PostListItem, PostStatusEntity } from '@/lib/shared/db-types'
-
-/** The words a row adds to its card. */
-const messages = {
-  select: { id: 'admin.feedback.row.select', defaultMessage: 'Select {title}' },
-} satisfies Record<string, MessageDescriptor>
 
 interface FeedbackRowProps {
   post: PostListItem
@@ -15,12 +10,6 @@ interface FeedbackRowProps {
   duplicateCount?: number
   /** Opens a post; stable across renders so the row renders only for its own post. */
   onOpen: (postId: string) => void
-  /** Multi-select for the bulk bar; without it the row has no checkbox. */
-  selected?: boolean
-  /** Stable across renders, like onOpen. */
-  onSelectChange?: (post: PostListItem, selected: boolean) => void
-  /** The pointer or focus reached a row's checkbox (start loading the bulk bar). */
-  onSelectIntent?: () => void
 }
 
 /**
@@ -32,29 +21,10 @@ export const FeedbackRow = memo(function FeedbackRow({
   statuses,
   duplicateCount,
   onOpen,
-  selected = false,
-  onSelectChange,
-  onSelectIntent,
 }: FeedbackRowProps) {
-  const intl = useIntl()
-  // The select box is always there, first in the row, and hidden by opacity
-  // only (globals.css .qb-row-select): keyboard and screen reader users reach
-  // it in order. Its space is the row's left padding.
+  // The row's full-width hover fill lives in globals.css (.qb-feedback-row).
   return (
-    <div
-      className={onSelectChange ? 'relative flex items-center ps-9' : 'relative flex items-center'}
-    >
-      {onSelectChange && (
-        <input
-          type="checkbox"
-          className="qb-row-select"
-          checked={selected}
-          onChange={(e) => onSelectChange(post, e.target.checked)}
-          onPointerEnter={onSelectIntent}
-          onFocus={onSelectIntent}
-          aria-label={intl.formatMessage(messages.select, { title: post.title })}
-        />
-      )}
+    <div className="qb-feedback-row">
       <div className="relative flex-1 min-w-0">
         <PostCard
           // Core post data

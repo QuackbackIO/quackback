@@ -21,7 +21,7 @@ export const CONVERSATION_MESSAGES = defineEmailMessages({
   openInbox: { id: 'email.conversation.openInbox', defaultMessage: 'Open inbox' },
   memberReason: {
     id: 'email.conversation.memberReason',
-    defaultMessage: 'You received this email because you are a member of this workspace.',
+    defaultMessage: "You're receiving this because you are a member of this workspace.",
   },
   replyFrom: { id: 'email.conversation.replyFrom', defaultMessage: 'New reply from {workspace}' },
   messageFrom: {
@@ -44,11 +44,11 @@ export const CONVERSATION_MESSAGES = defineEmailMessages({
   viewConversation: { id: 'email.conversation.view', defaultMessage: 'View conversation' },
   replyReason: {
     id: 'email.conversation.replyReason',
-    defaultMessage: 'You received this email because you have an open conversation with this team.',
+    defaultMessage: "You're receiving this because you have an open conversation with this team.",
   },
   messageReason: {
     id: 'email.conversation.messageReason',
-    defaultMessage: 'You received this email because {workspace} sent you a message.',
+    defaultMessage: "You're receiving this because {workspace} sent you a message.",
   },
   agentFrom: { id: 'email.conversation.agentFrom', defaultMessage: '{name} from {workspace}' },
   continueByReply: {

@@ -41,6 +41,7 @@ import { runWithLogContext } from '@/lib/server/log-context'
 import { countingQueryLogger } from '@/lib/server/request-metrics'
 import { ensureWorkspaceSchemaCurrent } from '@/lib/server/fleet/ensure-schema-current'
 import { assertSchemaFloor } from '@/lib/server/fleet/schema-floor'
+import { assertAppFloor, recordServedVersion } from '@quackback/db/upgrade-state'
 import {
   evaluateSecretKeyCanary,
   evaluateWorkspaceIdentity,
@@ -398,12 +399,30 @@ async function verifyWorkspaceDatabase(
     // lists, missing column). Catch up to this build, then the MIN_SCHEMA_VERSION
     // floor — asking a database we have not identified what version it is at
     // would be answering the second question before the first.
+    //
+    // Before either, the app floor: is this build too OLD for the database? A
+    // build below `min_app_version` must not migrate, seed or serve it, so the
+    // question comes ahead of the catch-up. One read on the connection this
+    // checkout already opened, once per pool; this is the whole of what a
+    // pooled replica does here, and it holds no lease in the workspace
+    // database, because a heartbeat would keep an idle workspace awake.
+    await assertAppFloor(sql)
     await ensureWorkspaceSchemaCurrent({
       workspaceKey: workspace.workspaceKey,
       sql,
       directConnectionString: withPassword(workspace.database.directUrl, password),
     })
     await assertSchemaFloor(workspace.workspaceKey, sql)
+    // That this build has served this database: its first boot and the
+    // last-served version. A record, never a gate, so checkout does not wait
+    // for it: the pool is handed out while its two or three statements run
+    // behind the first request, and a failure is only logged.
+    void recordServedVersion(sql).catch((err) =>
+      log.warn(
+        { workspaceKey: workspace.workspaceKey, err },
+        'could not record the served app version'
+      )
+    )
     log.info(
       {
         workspaceKey: workspace.workspaceKey,

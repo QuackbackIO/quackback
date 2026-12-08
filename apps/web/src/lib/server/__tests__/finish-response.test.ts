@@ -8,6 +8,8 @@ import zlib from 'node:zlib'
 import { finishResponse } from '../finish-response'
 import { onResponseBodyEnd } from '../response-hooks'
 
+vi.mock('@/lib/server/config', () => ({ config: { baseUrl: 'https://acme.example' } }))
+
 const html = '<!doctype html><html><body>' + '<p>hello</p>'.repeat(300) + '</body></html>'
 const htmlResponse = () => new Response(html, { headers: { 'content-type': 'text/html' } })
 const request = (acceptEncoding?: string) =>
@@ -16,6 +18,26 @@ const request = (acceptEncoding?: string) =>
   })
 
 describe('finishResponse', () => {
+  it('adds the default security headers and keeps the ones the route set', async () => {
+    const page = await finishResponse(request(), htmlResponse())
+    expect(page.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(page.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin')
+    expect(page.headers.get('strict-transport-security')).toBe('max-age=86400')
+    expect(page.headers.get('content-security-policy')).toBe("frame-ancestors 'self'")
+
+    const framed = new Response(html, {
+      headers: {
+        'content-type': 'text/html',
+        'content-security-policy': 'frame-ancestors *',
+        'referrer-policy': 'no-referrer',
+      },
+    })
+    const sent = await finishResponse(new Request('http://localhost/widget'), framed)
+    expect(sent.headers.get('content-security-policy')).toBe('frame-ancestors *')
+    expect(sent.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(sent.headers.get('x-content-type-options')).toBe('nosniff')
+  })
+
   it('compresses for a client that accepts it', async () => {
     const sent = await finishResponse(request('br'), htmlResponse())
     expect(sent.headers.get('content-encoding')).toBe('br')

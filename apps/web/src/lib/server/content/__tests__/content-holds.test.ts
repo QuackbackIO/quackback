@@ -43,6 +43,15 @@ describe('contentHoldReason', () => {
     expect(contentHoldReason({ holdImages: true }, textDoc)).toBeNull()
   })
 
+  it('holds a video as it holds an image', () => {
+    const videoDoc = {
+      type: 'doc',
+      content: [{ type: 'video', attrs: { src: 'https://acme.example/v.mp4' } }],
+    } as TiptapContent
+    expect(contentHoldReason({ holdImages: true }, videoDoc)).toBe('images')
+    expect(contentHoldReason({ holdImages: false }, videoDoc)).toBeNull()
+  })
+
   it('holds links when holdLinks is on', () => {
     expect(contentHoldReason({ holdLinks: true }, linkDoc)).toBe('links')
     expect(contentHoldReason({ holdLinks: true }, textDoc)).toBeNull()

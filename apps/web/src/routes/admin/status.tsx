@@ -18,14 +18,22 @@ const searchSchema = z.object({
       'subscribers',
     ])
     .optional(),
-  incident: z.string().optional(), // Incident ID for the composer modal view
+  // An incident's old editor link (`?incident=<id>`): it opens the incident's page.
+  incident: z.string().optional(),
 })
 
 export const Route = createFileRoute('/admin/status')({
   validateSearch: searchSchema,
-  beforeLoad: ({ context }) => {
+  beforeLoad: ({ context, search }) => {
     if (!isProductEnabled(context.settings?.featureFlags, 'status')) {
       throw redirect({ to: getFirstEnabledAdminProductPath(context.settings?.featureFlags) })
+    }
+    if (search.incident) {
+      throw redirect({
+        to: '/admin/status/incidents/$incidentId',
+        params: { incidentId: search.incident },
+        replace: true,
+      })
     }
   },
   loader: ({ context }) =>

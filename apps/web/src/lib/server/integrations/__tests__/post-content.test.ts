@@ -61,3 +61,54 @@ describe('shared integration media content', () => {
     )
   })
 })
+
+describe('markdown links and images in post content', () => {
+  const site = 'https://acme.example'
+
+  it.each([
+    [
+      'An image ![shot](/api/storage/a.png) and a [link](/b/x "Title") done.',
+      'An image ![shot](https://acme.example/api/storage/a.png) and a [link](https://acme.example/b/x "Title") done.',
+    ],
+    [
+      '![alt](https://cdn.example/a.png "A title") ![second](/x.png   "spaced   title")',
+      '![alt](https://cdn.example/a.png "A title") ![second](https://acme.example/x.png "spaced title")',
+    ],
+    [
+      'Link with parens [a](https://x.test/a_(b)) after',
+      'Link with parens [a](https://x.test/a_(b)) after',
+    ],
+    [
+      'Nested [![img](/i.png)](/target) y',
+      'Nested [![img](https://acme.example/i.png)](/target) y',
+    ],
+    ['Brackets [a]b](/c.png) and ![a]b](/d.png)', 'Brackets [a]b](/c.png) and ![a]b](/d.png)'],
+  ])('%j', (source, expected) => {
+    expect(buildIntegrationPostContent(source, site)).toBe(expected)
+  })
+
+  it('embeds a linked video only when asked to', () => {
+    const source = 'Video link [clip](/api/storage/v.mp4) and ![vid](/api/storage/w.webm)'
+    expect(buildIntegrationPostContent(source, site)).toBe(
+      'Video link [clip](https://acme.example/api/storage/v.mp4) and ![vid](https://acme.example/api/storage/w.webm)'
+    )
+    expect(buildIntegrationPostContent(source, site, { embedVideos: true })).toBe(
+      'Video link ![Video: clip](https://acme.example/api/storage/v.mp4) and ![vid](https://acme.example/api/storage/w.webm)'
+    )
+  })
+})
+
+describe('post content scan time on long input', () => {
+  const BUDGET_MS = 5_000
+  const repeatTo = (unit: string, length: number) => unit.repeat(Math.floor(length / unit.length))
+
+  it.each([
+    ['unclosed image targets', '![]('],
+    ['unclosed link targets', '[](['],
+  ])('builds 3,000 characters of %s within the budget', (_name, unit) => {
+    const source = repeatTo(unit, 3_000)
+    const started = performance.now()
+    buildIntegrationPostContent(source, 'https://acme.example')
+    expect(performance.now() - started).toBeLessThan(BUDGET_MS)
+  })
+})

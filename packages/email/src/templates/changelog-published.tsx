@@ -18,7 +18,7 @@ export const CHANGELOG_PUBLISHED_MESSAGES = defineEmailMessages({
   cta: { id: 'email.changelog.cta', defaultMessage: 'View update' },
   reason: {
     id: 'email.changelog.reason',
-    defaultMessage: "You received this email because you're subscribed to changelog updates.",
+    defaultMessage: "You're receiving this because you're subscribed to changelog updates.",
   },
   unsubscribe: {
     id: 'email.changelog.unsubscribe',

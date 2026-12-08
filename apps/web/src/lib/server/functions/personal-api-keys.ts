@@ -20,6 +20,7 @@ import {
 } from '@/lib/shared/api-key-refusal'
 import type { ApiKeyFilter, ApiKeyId } from '@/lib/server/domains/api-keys/api-key.service'
 import { toApiKeyRefusal } from '@/lib/server/domains/api-keys/api-key-refusal'
+import { apiKeyAuditView } from '@/lib/server/domains/api-keys/api-key-audit'
 import { logger } from '@/lib/server/logger'
 import { ForbiddenError } from '@/lib/shared/errors'
 
@@ -91,6 +92,13 @@ export const createMyApiKeyFn = createServerFn({ method: 'POST' })
         },
         auth.principal.id
       )
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'api_key.created',
+        target: { type: 'api_key', id: result.apiKey.id },
+        after: apiKeyAuditView(result.apiKey),
+        metadata: { kind: 'personal' },
+      })
       log.info({ api_key_id: result.apiKey.id }, 'personal api key created')
       return { ok: true as const, ...result }
     } catch (error) {
@@ -106,6 +114,13 @@ export const renameMyApiKeyFn = createServerFn({ method: 'POST' })
     const { updateApiKeyName } = await import('@/lib/server/domains/api-keys/api-key.service')
     try {
       const apiKey = await updateApiKeyName(data.id as ApiKeyId, data.name, own(auth.principal.id))
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'api_key.updated',
+        target: { type: 'api_key', id: apiKey.id },
+        after: apiKeyAuditView(apiKey),
+        metadata: { kind: 'personal', changed: ['name'] },
+      })
       return { ok: true as const, apiKey }
     } catch (error) {
       return refusalOr(error)
@@ -121,6 +136,13 @@ export const rotateMyApiKeyFn = createServerFn({ method: 'POST' })
     const { rotateApiKey } = await import('@/lib/server/domains/api-keys/api-key.service')
     try {
       const result = await rotateApiKey(data.id as ApiKeyId, own(auth.principal.id))
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'api_key.rotated',
+        target: { type: 'api_key', id: data.id },
+        after: apiKeyAuditView(result.apiKey),
+        metadata: { kind: 'personal' },
+      })
       log.info({ api_key_id: result.apiKey.id }, 'personal api key rotated')
       return { ok: true as const, ...result }
     } catch (error) {
@@ -133,9 +155,20 @@ export const revokeMyApiKeyFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const auth = await requireAuth()
     if (!isTeamMember(auth.principal.role)) throw new ForbiddenError('FORBIDDEN', NOT_A_TEAMMATE)
-    const { revokeApiKey } = await import('@/lib/server/domains/api-keys/api-key.service')
+    const { revokeApiKey, getApiKeyById } =
+      await import('@/lib/server/domains/api-keys/api-key.service')
     try {
+      // Read for the audit row only, and used only once the revoke, which is
+      // limited to the caller's own keys, has succeeded.
+      const revoked = await getApiKeyById(data.id as ApiKeyId).catch(() => null)
       await revokeApiKey(data.id as ApiKeyId, own(auth.principal.id))
+      const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+      await recordAdminChange(auth, {
+        event: 'api_key.revoked',
+        target: { type: 'api_key', id: data.id },
+        ...(revoked ? { before: apiKeyAuditView(revoked) } : {}),
+        metadata: { kind: 'personal' },
+      })
       log.info({ api_key_id: data.id }, 'personal api key revoked')
       return { ok: true as const, id: data.id as ApiKeyId }
     } catch (error) {

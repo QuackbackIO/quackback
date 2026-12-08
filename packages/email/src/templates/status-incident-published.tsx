@@ -16,7 +16,7 @@ export const STATUS_EMAIL_MESSAGES = defineEmailMessages({
   viewLive: { id: 'email.status.viewLive', defaultMessage: 'View live status' },
   reason: {
     id: 'email.status.reason',
-    defaultMessage: "You received this email because you're subscribed to status updates.",
+    defaultMessage: "You're receiving this because you're subscribed to status updates.",
   },
   unsubscribe: {
     id: 'email.status.unsubscribe',

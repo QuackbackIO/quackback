@@ -49,7 +49,7 @@ const { FILES_PREFIX } = await import('@/lib/server/domains/files/files.service'
 
 const DAY = 86_400_000
 const FILE_KEY = 'files/2026/10/0b5c3f43-8d0a-4c4e-9a59-2f1d1f6c1a11-report.pdf'
-const LEGACY_KEY = 'attachments/2026/08/contract.pdf'
+const LEGACY_KEY = 'contracts/2026/08/contract.pdf'
 
 /** 2026-10-01T09:30:00Z, a fixed instant mid-day. */
 const NOW = Date.UTC(2026, 9, 1, 9, 30)
@@ -83,6 +83,9 @@ describe('which keys carry an expiring token', () => {
     expect(hasExpiringReadToken(`${FILES_PREFIX}/2026/10/x.pdf`)).toBe(true)
     expect(hasExpiringReadToken(FILE_KEY)).toBe(true)
     expect(hasExpiringReadToken(LEGACY_KEY)).toBe(false)
+    // Where a post or comment keeps its files: private, and its links expire too.
+    expect(hasExpiringReadToken('attachments/2026/12/x.txt')).toBe(true)
+    expect(hasExpiringReadToken('attachments-old/2026/12/x.txt')).toBe(false)
     expect(hasExpiringReadToken('chat-images/2026/10/a.png')).toBe(false)
     // A prefix match on the segment, not on the string.
     expect(hasExpiringReadToken('files-old/2026/10/x.pdf')).toBe(false)
@@ -231,12 +234,12 @@ describe('workspace binding', () => {
 
 describe('every other prefix is unchanged', () => {
   it('mints the historical non-expiring token, pinned', () => {
-    // HMAC-SHA256('fixture-secret', 'read|attachments/2026/08/contract.pdf'),
+    // HMAC-SHA256('fixture-secret', 'read|contracts/2026/08/contract.pdf'),
     // first 32 hex characters. Stored content embeds these; a changed message
     // is a fleet of dead links.
     const url = getPublicUrlOrNull(LEGACY_KEY)
-    expect(url).toBe(`/api/storage/${LEGACY_KEY}?read=9439058d60edef4b0c050819ec3fd732`)
-    expect(legacySigned(LEGACY_KEY)).toBe('9439058d60edef4b0c050819ec3fd732')
+    expect(url).toBe(`/api/storage/${LEGACY_KEY}?read=9e4b880267d4f0a7a0f815665726c912`)
+    expect(legacySigned(LEGACY_KEY)).toBe('9e4b880267d4f0a7a0f815665726c912')
   })
 
   it('never expires and ignores an exp parameter', () => {
