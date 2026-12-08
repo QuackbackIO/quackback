@@ -63,6 +63,7 @@ import {
 import { conversationAvailable } from '@/lib/shared/conversation/presence'
 import { ConversationTeamHeader } from '@/components/shared/conversation/conversation-team-header'
 import { resolveReplyTime } from '@/lib/shared/widget/reply-time'
+import { resolveWidgetAssistant } from '@/lib/shared/widget/assistant-presence'
 import { isStatusPagePublished } from '@/lib/shared/status-settings'
 import { Avatar } from '@/components/ui/avatar'
 import {
@@ -348,14 +349,12 @@ export const Route = createFileRoute('/widget/')({
       // Teammate avatars for the Home header cluster (empty when disabled).
       team,
       // AI-assistant display identity — fronts unassigned conversations in the
-      // Messages list and the Home messages card. Null when disabled.
-      assistant:
-        messengerTabEnabled && settings?.publicWidgetConfig?.messenger?.assistant?.enabled
-          ? {
-              name: settings.publicWidgetConfig.messenger.assistant.name?.trim() || 'Quackback AI',
-              avatarUrl: settings.publicWidgetConfig.messenger.assistant.avatarUrl || null,
-            }
-          : null,
+      // Messages list and the Home messages card. Null when disabled or paused
+      // (the team fronts conversations then).
+      assistant: resolveWidgetAssistant(
+        messengerTabEnabled,
+        settings?.publicWidgetConfig?.messenger?.assistant
+      ),
       defaultBoard: settings?.publicWidgetConfig?.defaultBoard,
       portalAccess: {
         isPrivate: settings?.publicPortalConfig?.portalAccess?.isPrivate ?? false,
