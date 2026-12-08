@@ -1644,6 +1644,11 @@ export async function getTicketRepliedTargets(event: EventData): Promise<HookTar
   }
 }
 
+/** A markdown mention directive (`[@ id="..." label="Name"]`) read as `@Name`. */
+function mentionDirectivesToText(markdown: string): string {
+  return markdown.replace(/\[@ id="[^"]*" label="([^"]*)"\]/g, '@$1')
+}
+
 /**
  * Notification target for `ticket.note_added`: watching TEAM MEMBERS only —
  * a requester-watcher is structurally excluded by the role filter, so an
@@ -1685,14 +1690,32 @@ export async function getTicketNoteAddedTargets(event: EventData): Promise<HookT
 
   // The event carries markdown, where a mention is a directive holding the
   // principal id. The bell reads the stored doc instead, so it shows `@Label`.
-  const [stored] = await db
-    .select({
-      content: conversationMessages.content,
-      contentJson: conversationMessages.contentJson,
-    })
-    .from(conversationMessages)
-    .where(eq(conversationMessages.id, messageId as ConversationMessageId))
-    .limit(1)
+  // A missing row or a failed read never costs the bell: the event's own
+  // content is read as plain text instead.
+  let note: Parameters<typeof commentPlainText>[0] = { content: mentionDirectivesToText(content) }
+  if (messageId) {
+    try {
+      const [stored] = await db
+        .select({
+          content: conversationMessages.content,
+          contentJson: conversationMessages.contentJson,
+        })
+        .from(conversationMessages)
+        .where(
+          and(
+            eq(conversationMessages.id, messageId as ConversationMessageId),
+            eq(conversationMessages.ticketId, ticket.id as TicketId)
+          )
+        )
+        .limit(1)
+      if (stored) note = stored
+    } catch (error) {
+      log.warn(
+        { err: error, ticketId: ticket.id, messageId },
+        'ticket note preview: stored note read failed, using the event content'
+      )
+    }
+  }
 
   return {
     type: 'notification',
@@ -1701,7 +1724,7 @@ export async function getTicketNoteAddedTargets(event: EventData): Promise<HookT
       ticketId: ticket.id,
       title,
       authorName: authorName ?? 'A teammate',
-      preview: truncate(stored ? commentPlainText(stored) : content, 140),
+      preview: truncate(commentPlainText(note), 140),
     },
   }
 }
