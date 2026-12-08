@@ -438,6 +438,17 @@
   }
 }
 
+/* Typography wraps inline code in literal backticks. The monospace face
+   marks code on its own, in the widget, the help center and every other prose
+   block, so the backticks only show up as stray characters. The selector is
+   more specific than Typography's, so it wins wherever it sits. */
+@layer utilities {
+  .prose code:not(pre code)::before,
+  .prose code:not(pre code)::after {
+    content: none;
+  }
+}
+
 /* The main colour as text, icon or caret. The workspace theme (portal, widget,
    sign-in pages) declares --primary-ink, its readable shade (4.5:1 on the page
    and its cards), on the document in light and dark, so overlays portaled out
@@ -445,14 +456,6 @@
    light pages draw --accent-ink, so the gold fill never sits on white at
    ~1.5:1, and dark pages keep the gold. */
 @layer utilities {
-  /* Typography wraps inline code in literal backticks. The monospace face
-     marks code on its own, in the widget, the help center and every other
-     prose block, so the backticks only show up as stray characters. */
-  .prose :where(code):not(:where(pre *))::before,
-  .prose :where(code):not(:where(pre *))::after {
-    content: none;
-  }
-
   html:not(.dark) .text-primary {
     color: var(--primary-ink, var(--accent-ink));
   }
