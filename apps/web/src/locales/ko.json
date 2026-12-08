@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name}님이 작성:",
   "email.statusChange.headlineAuthor": "피드백 상태가 업데이트됐어요. 현재 상태: {status}",
   "email.statusChange.bodyAuthor": "{workspace}에서 피드백 상태가 업데이트됐어요.",
+  "email.fileLinks.heading": "첨부 파일",
   "email.newComment.subject": "“{post}”에 새 댓글",
   "email.newComment.headingAuthor": "내 피드백에 새 댓글이 달렸어요",
   "email.newComment.headingFollower": "팔로우 중인 게시물에 새 댓글이 달렸어요",

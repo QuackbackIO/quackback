@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} kirjoitti:",
   "email.statusChange.headlineAuthor": "Palautteesi tila on nyt {status}",
   "email.statusChange.bodyAuthor": "Palautteesi tila on päivitetty työtilassa {workspace}.",
+  "email.fileLinks.heading": "Liitteet",
   "email.newComment.subject": "Uusi kommentti julkaisuun ”{post}”",
   "email.newComment.headingAuthor": "Uusi kommentti palautteeseesi",
   "email.newComment.headingFollower": "Uusi kommentti seuraamaasi julkaisuun",

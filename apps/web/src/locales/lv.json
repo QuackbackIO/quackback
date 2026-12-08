@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} rakstīja:",
   "email.statusChange.headlineAuthor": "Jūsu ieraksta statuss tagad ir {status}",
   "email.statusChange.bodyAuthor": "Jūsu ieraksta statuss darbvietā {workspace} ir atjaunināts.",
+  "email.fileLinks.heading": "Pielikumi",
   "email.newComment.subject": "Jauns komentārs pie „{post}“",
   "email.newComment.headingAuthor": "Jauns komentārs pie jūsu atsauksmēm",
   "email.newComment.headingFollower": "Jauns komentārs pie ieraksta, kuram sekojat",

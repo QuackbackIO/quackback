@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} skrev:",
   "email.statusChange.headlineAuthor": "Tilbakemeldingen din har nå statusen {status}",
   "email.statusChange.bodyAuthor": "Statusen på tilbakemeldingen din er oppdatert på {workspace}.",
+  "email.fileLinks.heading": "Vedlegg",
   "email.newComment.subject": "Ny kommentar på «{post}»",
   "email.newComment.headingAuthor": "Ny kommentar på tilbakemeldingen din",
   "email.newComment.headingFollower": "Ny kommentar på et innlegg du følger",

@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} έγραψε:",
   "email.statusChange.headlineAuthor": "Το feedback σας είναι πλέον σε κατάσταση {status}",
   "email.statusChange.bodyAuthor": "Η κατάσταση του feedback σας ενημερώθηκε στον χώρο εργασίας {workspace}.",
+  "email.fileLinks.heading": "Συνημμένα",
   "email.newComment.subject": "Νέο σχόλιο στην ανάρτηση «{post}»",
   "email.newComment.headingAuthor": "Νέο σχόλιο στο feedback σας",
   "email.newComment.headingFollower": "Νέο σχόλιο σε ανάρτηση που παρακολουθείτε",

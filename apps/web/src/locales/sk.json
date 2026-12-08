@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} napísal(a):",
   "email.statusChange.headlineAuthor": "Stav vašej spätnej väzby je teraz {status}",
   "email.statusChange.bodyAuthor": "Stav vašej spätnej väzby bol aktualizovaný v pracovnom priestore {workspace}.",
+  "email.fileLinks.heading": "Prílohy",
   "email.newComment.subject": "Nový komentár k príspevku „{post}“",
   "email.newComment.headingAuthor": "Nový komentár k vašej spätnej väzbe",
   "email.newComment.headingFollower": "Nový komentár k sledovanému príspevku",

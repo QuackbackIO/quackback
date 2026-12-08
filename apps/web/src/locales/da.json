@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} skrev:",
   "email.statusChange.headlineAuthor": "Din feedback har nu status som {status}",
   "email.statusChange.bodyAuthor": "Status for din feedback er blevet opdateret på {workspace}.",
+  "email.fileLinks.heading": "Vedhæftede filer",
   "email.newComment.subject": "Ny kommentar til »{post}«",
   "email.newComment.headingAuthor": "Ny kommentar til din feedback",
   "email.newComment.headingFollower": "Ny kommentar til et opslag, du følger",

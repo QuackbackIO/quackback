@@ -1970,6 +1970,7 @@
   "email.statusChange.commentBy": "{name} napisał(a):",
   "email.statusChange.headlineAuthor": "Status Twojego zgłoszenia to teraz {status}",
   "email.statusChange.bodyAuthor": "Status Twojego zgłoszenia został zaktualizowany w obszarze roboczym {workspace}.",
+  "email.fileLinks.heading": "Załączniki",
   "email.newComment.subject": "Nowy komentarz do „{post}”",
   "email.newComment.headingAuthor": "Nowy komentarz do Twojego zgłoszenia",
   "email.newComment.headingFollower": "Nowy komentarz do obserwowanego zgłoszenia",

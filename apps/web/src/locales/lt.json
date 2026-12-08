@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} rašė:",
   "email.statusChange.headlineAuthor": "Jūsų atsiliepimų būsena: „{status}“",
   "email.statusChange.bodyAuthor": "Atsiliepimų būsena atnaujinta darbo srityje „{workspace}“.",
+  "email.fileLinks.heading": "Priedai",
   "email.newComment.subject": "Naujas komentaras įraše „{post}“",
   "email.newComment.headingAuthor": "Naujas komentaras apie jūsų atsiliepimą",
   "email.newComment.headingFollower": "Naujas komentaras jūsų sekamame įraše",

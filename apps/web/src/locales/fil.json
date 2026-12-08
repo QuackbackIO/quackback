@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "Isinulat ni {name}:",
   "email.statusChange.headlineAuthor": "Ang feedback mo ay {status} na",
   "email.statusChange.bodyAuthor": "Na-update na ang status ng feedback mo sa {workspace}.",
+  "email.fileLinks.heading": "Mga attachment",
   "email.newComment.subject": "Bagong komento sa \"{post}\"",
   "email.newComment.headingAuthor": "Bagong komento sa iyong feedback",
   "email.newComment.headingFollower": "Bagong komento sa isang post na sinusundan mo",

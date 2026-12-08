@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} ezt írta:",
   "email.statusChange.headlineAuthor": "A visszajelzésed állapota most: {status}",
   "email.statusChange.bodyAuthor": "Frissült a visszajelzésed állapota a(z) {workspace} munkaterületen.",
+  "email.fileLinks.heading": "Mellékletek",
   "email.newComment.subject": "Új hozzászólás: „{post}”",
   "email.newComment.headingAuthor": "Új hozzászólás a visszajelzésedhez",
   "email.newComment.headingFollower": "Új hozzászólás egy általad követett bejegyzéshez",

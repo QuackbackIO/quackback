@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} kirjutas:",
   "email.statusChange.headlineAuthor": "Sinu tagasiside olek on nüüd {status}",
   "email.statusChange.bodyAuthor": "Sinu tagasiside olekut on tööruumis {workspace} uuendatud.",
+  "email.fileLinks.heading": "Manused",
   "email.newComment.subject": "Uus kommentaar postitusele „{post}“",
   "email.newComment.headingAuthor": "Uus kommentaar sinu tagasisidele",
   "email.newComment.headingFollower": "Uus kommentaar postitusele, mida jälgid",

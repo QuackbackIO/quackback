@@ -1970,6 +1970,7 @@
   "email.statusChange.commentBy": "{name} пише:",
   "email.statusChange.headlineAuthor": "Статус вашого відгуку тепер: {status}",
   "email.statusChange.bodyAuthor": "Статус вашого відгуку оновлено в робочому просторі {workspace}.",
+  "email.fileLinks.heading": "Вкладення",
   "email.newComment.subject": "Новий коментар до «{post}»",
   "email.newComment.headingAuthor": "Новий коментар до вашого відгуку",
   "email.newComment.headingFollower": "Новий коментар до публікації, за якою ви стежите",

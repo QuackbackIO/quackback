@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} написа:",
   "email.statusChange.headlineAuthor": "Статусът на обратната ви връзка вече е {status}",
   "email.statusChange.bodyAuthor": "Статусът на обратната ви връзка е актуализиран в {workspace}.",
+  "email.fileLinks.heading": "Прикачени файлове",
   "email.newComment.subject": "Нов коментар към „{post}“",
   "email.newComment.headingAuthor": "Нов коментар към обратната ви връзка",
   "email.newComment.headingFollower": "Нов коментар към публикация, която следвате",

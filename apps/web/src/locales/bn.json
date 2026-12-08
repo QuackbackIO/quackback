@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} লিখেছেন:",
   "email.statusChange.headlineAuthor": "আপনার ফিডব্যাকের স্ট্যাটাস এখন {status}",
   "email.statusChange.bodyAuthor": "{workspace}-এ আপনার ফিডব্যাকের স্ট্যাটাস আপডেট করা হয়েছে।",
+  "email.fileLinks.heading": "সংযুক্তি",
   "email.newComment.subject": "\"{post}\"-এ নতুন মন্তব্য",
   "email.newComment.headingAuthor": "আপনার ফিডব্যাকে নতুন মন্তব্য",
   "email.newComment.headingFollower": "আপনার ফলো করা পোস্টে নতুন মন্তব্য",

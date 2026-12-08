@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} menulis:",
   "email.statusChange.headlineAuthor": "Masukan Anda kini {status}",
   "email.statusChange.bodyAuthor": "Status masukan Anda telah diperbarui di {workspace}.",
+  "email.fileLinks.heading": "Lampiran",
   "email.newComment.subject": "Komentar baru pada \"{post}\"",
   "email.newComment.headingAuthor": "Komentar baru pada masukan Anda",
   "email.newComment.headingFollower": "Komentar baru pada postingan yang Anda ikuti",

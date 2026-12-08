@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} כתב:",
   "email.statusChange.headlineAuthor": "סטטוס המשוב שלכם הוא עכשיו {status}",
   "email.statusChange.bodyAuthor": "סטטוס המשוב שלכם עודכן ב-{workspace}.",
+  "email.fileLinks.heading": "קבצים מצורפים",
   "email.newComment.subject": "תגובה חדשה לפוסט \"{post}\"",
   "email.newComment.headingAuthor": "תגובה חדשה למשוב שלכם",
   "email.newComment.headingFollower": "תגובה חדשה לפוסט שאתם עוקבים אחריו",

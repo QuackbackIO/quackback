@@ -1970,6 +1970,7 @@
   "email.statusChange.commentBy": "كتب {name}:",
   "email.statusChange.headlineAuthor": "أصبحت حالة ملاحظاتك الآن {status}",
   "email.statusChange.bodyAuthor": "تم تحديث حالة ملاحظاتك في {workspace}.",
+  "email.fileLinks.heading": "المرفقات",
   "email.newComment.subject": "تعليق جديد على «{post}»",
   "email.newComment.headingAuthor": "تعليق جديد على ملاحظتك",
   "email.newComment.headingFollower": "تعليق جديد على منشور تتابعه",

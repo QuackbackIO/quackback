@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} aliandika:",
   "email.statusChange.headlineAuthor": "Hali ya mrejesho wako sasa ni {status}",
   "email.statusChange.bodyAuthor": "Hali ya mrejesho wako imesasishwa kwenye {workspace}.",
+  "email.fileLinks.heading": "Viambatisho",
   "email.newComment.subject": "Maoni mapya kwenye \"{post}\"",
   "email.newComment.headingAuthor": "Maoni mapya kuhusu mrejesho wako",
   "email.newComment.headingFollower": "Maoni mapya kwenye chapisho unalofuata",

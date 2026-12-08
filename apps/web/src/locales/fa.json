@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} نوشت:",
   "email.statusChange.headlineAuthor": "وضعیت بازخورد شما اکنون {status} است",
   "email.statusChange.bodyAuthor": "وضعیت بازخورد شما در {workspace} به‌روزرسانی شده است.",
+  "email.fileLinks.heading": "پیوست‌ها",
   "email.newComment.subject": "نظر جدید روی «{post}»",
   "email.newComment.headingAuthor": "نظر جدید روی بازخورد شما",
   "email.newComment.headingFollower": "نظر جدید روی پستی که دنبال می‌کنید",

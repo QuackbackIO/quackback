@@ -1962,6 +1962,7 @@
   "email.statusChange.commentBy": "{name} ha escrit:",
   "email.statusChange.headlineAuthor": "La teva opinió ara té l’estat {status}",
   "email.statusChange.bodyAuthor": "S’ha actualitzat l’estat de la teva opinió a l’espai de treball {workspace}.",
+  "email.fileLinks.heading": "Fitxers adjunts",
   "email.newComment.subject": "Comentari nou a «{post}»",
   "email.newComment.headingAuthor": "Comentari nou a la teva opinió",
   "email.newComment.headingFollower": "Comentari nou a una publicació que segueixes",

@@ -1970,6 +1970,7 @@
   "email.statusChange.commentBy": "{name} пишет:",
   "email.statusChange.headlineAuthor": "Статус вашей обратной связи изменился на {status}",
   "email.statusChange.bodyAuthor": "Статус вашей обратной связи обновлён в пространстве {workspace}.",
+  "email.fileLinks.heading": "Вложения",
   "email.newComment.subject": "Новый комментарий к «{post}»",
   "email.newComment.headingAuthor": "Новый комментарий к вашему отзыву",
   "email.newComment.headingFollower": "Новый комментарий к публикации, за которой вы следите",
