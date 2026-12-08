@@ -43,10 +43,13 @@ export interface SyncConversationMentionsInput {
   mentionedIds: Set<PrincipalId>
   authorPrincipalId: PrincipalId
   authorName: string
-  /** Note body (markdown mirror) — the fallback source for the notification preview. */
+  /** Note body (markdown mirror) — used only when there is no doc. */
   content: string
-  /** The note's TipTap doc; preferred over `content` so mentions read as `@Label`. */
-  contentJson?: TiptapContent | null
+  /**
+   * The note's TipTap doc, which the preview is read from so mentions show as
+   * `@Label`. Required: the markdown mirror holds raw mention directives.
+   */
+  contentJson: TiptapContent | null
 }
 
 const NOTE_PREVIEW_MAX = 140

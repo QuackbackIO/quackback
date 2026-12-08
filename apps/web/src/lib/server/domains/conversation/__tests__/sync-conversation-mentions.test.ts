@@ -122,6 +122,7 @@ function defaultInput(
     authorPrincipalId: AUTHOR,
     authorName: 'Jane',
     content: 'please take a look',
+    contentJson: null,
     ...overrides,
   }
 }
