@@ -126,17 +126,24 @@ export const widgetRecordArticleViewFn = createServerFn({ method: 'POST' })
   })
 
 export const widgetListPublicArticlesFn = createServerFn({ method: 'GET' })
-  .validator(listPublicArticlesSchema)
+  .validator(listPublicArticlesSchema.extend({ locale: z.string().optional() }))
   .handler(async ({ data }) => {
     const { getOptionalWidgetAuth } = await import('../widget-auth')
     const { resolveHelpPublicReader, serializeArticle } = await import('../help-center')
     const { listPublicArticles } =
       await import('@/lib/server/domains/help-center/help-center.article.query')
+    const { localizeArticles } =
+      await import('@/lib/server/domains/help-center/help-center-locale.query')
     const reader = await resolveHelpPublicReader(await getOptionalWidgetAuth())
     if (!reader) return { items: [], nextCursor: null, hasMore: false }
-    const result = await listPublicArticles(data, reader)
+    const { locale, ...params } = data
+    const [result, resolved] = await Promise.all([
+      listPublicArticles(params, reader),
+      resolveHelpLocale(locale),
+    ])
+    const items = await localizeArticles(result.items, resolved.locale)
     return {
       ...result,
-      items: result.items.map(serializeArticle),
+      items: items.map(serializeArticle),
     }
   })

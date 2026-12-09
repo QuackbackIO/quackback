@@ -38,7 +38,7 @@ describe('NotificationItem', () => {
       </IntlProvider>
     )
     expect(
-      await screen.findByText('Non publié. En panne depuis sa configuration ; vérifiez l’URL')
+      await screen.findByText('Non publié. En panne depuis sa configuration ; vérifiez ses paramètres')
     ).toBeTruthy()
     expect(screen.queryByText('stored body')).toBeNull()
   })
