@@ -108,7 +108,10 @@ vi.mock('@/lib/server/functions/portal', () => ({
 }))
 // An open portal: the private-portal refusals are covered against a real
 // database in widget-posts-private-portal.db.test.ts.
-vi.mock('@/lib/server/widget/portal-gate', () => ({ isPortalOpenToRequest: async () => true }))
+vi.mock('@/lib/server/widget/portal-gate', () => ({
+  isPortalOpenToRequest: async () => true,
+  isPortalOpenToWidgetRequest: async () => true,
+}))
 vi.mock('@/lib/server/functions/comments', () => ({
   runCreateComment: hoisted.run.createComment,
   runAddReaction: hoisted.run.addReaction,

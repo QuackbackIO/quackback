@@ -1,15 +1,29 @@
 /**
- * The widget's feedback reads answer as the portal's own reads do: a private
- * portal serves its posts, boards, search hits and post translations only to
- * a caller it lets in. Each call carries a real widget Bearer session, and the
- * portal gate reads it from the database exactly as a request would.
+ * The widget's feedback on a private portal. Every read (posts, a post,
+ * boards, search, translations, the visitor's votes) and every write (a post,
+ * a vote, a comment, a reaction) asks one gate: the portal lets the caller in,
+ * or the caller is a widget visitor identified with a verified signed token.
+ * Anonymous visitors and unverified widget sessions get the portal's empty
+ * answers and a refusal as a value, and nothing is written. Each call carries
+ * a real widget Bearer session, and the gate reads it from the database
+ * exactly as a request would.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createId, type BoardId, type PostId, type UserId } from '@quackback/ids'
+import {
+  createId,
+  type BoardId,
+  type PostCommentId,
+  type PostId,
+  type UserId,
+} from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  and,
   boards,
   eq,
+  postCommentReactions,
+  postComments,
+  postVotes,
   posts,
   postStatuses,
   principal,
@@ -75,8 +89,16 @@ vi.mock('@/lib/server/domains/settings/settings.helpers', async (original) => ({
   findSettingsCached: async () => testDb.query.settings.findFirst(),
 }))
 
-const { widgetListPublicPostsFn, widgetFetchPublicPostDetailFn, widgetFetchBoardCapabilitiesFn } =
-  await import('../posts')
+const {
+  widgetListPublicPostsFn,
+  widgetFetchPublicPostDetailFn,
+  widgetFetchBoardCapabilitiesFn,
+  widgetGetVotedPostsFn,
+  widgetCreatePublicPostFn,
+  widgetToggleVoteFn,
+} = await import('../posts')
+const { widgetCreateCommentFn, widgetAddReactionFn, widgetRemoveReactionFn } =
+  await import('../comments')
 const { widgetRequestPostTranslationsFn, widgetRequestPostBodyTranslationFn } =
   await import('../../post-translations')
 const { handleWidgetSearch } = await import('@/routes/api/widget/search')
@@ -84,6 +106,8 @@ const { handleWidgetSearch } = await import('@/routes/api/widget/search')
 const fixture = await createDbTestFixture()
 let board: BoardId
 let post: PostId
+let comment: PostCommentId
+let visitorPrincipal: string
 
 const OPEN_BOARD: BoardAccess = {
   view: 'anonymous',
@@ -97,6 +121,7 @@ const OPEN_BOARD: BoardAccess = {
 async function setPortalAccess(access: {
   visibility: 'public' | 'private'
   widgetSignIn?: boolean
+  allowedDomains?: string[]
 }) {
   const config = JSON.stringify({
     ...DEFAULT_PORTAL_CONFIG,
@@ -113,18 +138,27 @@ async function setPortalAccess(access: {
   cache.clear()
 }
 
-/** A widget session, sent as the widget sends it: a Bearer token. */
-async function widgetVisitor(kind: 'anonymous' | 'verified') {
+/**
+ * A widget session, sent as the widget sends it: a Bearer token.
+ * - anonymous: a visitor the host never identified.
+ * - verified: identified with a verified signed token.
+ * - unverified: identified, but the identify was not verified.
+ * - unmarked: a signed-in widget session with no identify record at all.
+ */
+type Visitor = 'anonymous' | 'verified' | 'unverified' | 'unmarked'
+
+async function widgetVisitor(kind: Visitor) {
   const userId = createId('user') as UserId
   await testDb.insert(user).values({
     id: userId,
     name: 'Acme visitor',
     email: `visitor+${userId}@example.com`,
-    emailVerified: kind === 'verified',
+    emailVerified: kind !== 'anonymous',
     isAnonymous: kind === 'anonymous',
   })
+  visitorPrincipal = createId('principal')
   await testDb.insert(principal).values({
-    id: createId('principal'),
+    id: visitorPrincipal as never,
     userId,
     role: 'user',
     type: kind === 'anonymous' ? 'anonymous' : 'user',
@@ -141,8 +175,10 @@ async function widgetVisitor(kind: 'anonymous' | 'verified') {
     createdAt: new Date(),
     updatedAt: new Date(),
   })
-  if (kind === 'verified') {
-    await testDb.insert(widgetIdentifiedSession).values({ sessionId, hmacVerified: true })
+  if (kind === 'verified' || kind === 'unverified') {
+    await testDb
+      .insert(widgetIdentifiedSession)
+      .values({ sessionId, hmacVerified: kind === 'verified' })
   }
   effects.headers = new Headers({ authorization: `Bearer ${token}` })
 }
@@ -157,14 +193,166 @@ async function search(q: string) {
   return ((await res.json()) as { data: { posts: { id: string }[] } }).data.posts.map((p) => p.id)
 }
 
-async function listed() {
-  const page = (await widgetListPublicPostsFn({ data: { sort: 'new' } as never })) as {
-    items: { id: string }[]
-  }
-  return page.items.map((p) => p.id)
+const REFUSAL = { ok: false, code: 'PORTAL_ACCESS_REQUIRED', message: expect.any(String) }
+
+/** The visitor's rows each write would leave behind. */
+async function visitorRows() {
+  const by = visitorPrincipal as never
+  const [created, votes, comments, reactions] = await Promise.all([
+    testDb.select({ id: posts.id }).from(posts).where(eq(posts.principalId, by)),
+    testDb.select({ id: postVotes.id }).from(postVotes).where(eq(postVotes.principalId, by)),
+    testDb
+      .select({ id: postComments.id })
+      .from(postComments)
+      .where(eq(postComments.principalId, by)),
+    testDb
+      .select({ id: postCommentReactions.id })
+      .from(postCommentReactions)
+      .where(
+        and(eq(postCommentReactions.principalId, by), eq(postCommentReactions.emoji, '\u{1F44D}'))
+      ),
+  ])
+  return created.length + votes.length + comments.length + reactions.length
 }
 
-describe('widget feedback reads on a private portal', () => {
+interface Read {
+  name: string
+  /** What a refused caller gets: the portal's empty answer. */
+  refused: () => Promise<void>
+  /** What a caller the gate lets in gets. */
+  served: () => Promise<void>
+}
+
+const READS: Read[] = [
+  {
+    name: 'post list',
+    refused: async () => {
+      const page = await widgetListPublicPostsFn({ data: { sort: 'new' } as never })
+      expect(page).toEqual({ items: [], hasMore: false, total: 0 })
+    },
+    served: async () => {
+      const page = (await widgetListPublicPostsFn({ data: { sort: 'new' } as never })) as {
+        items: { id: string }[]
+      }
+      expect(page.items.map((p) => p.id)).toContain(post)
+    },
+  },
+  {
+    name: 'post detail',
+    refused: async () => {
+      expect(await widgetFetchPublicPostDetailFn({ data: { postId: post } as never })).toBeNull()
+    },
+    served: async () => {
+      expect(
+        await widgetFetchPublicPostDetailFn({ data: { postId: post } as never })
+      ).toMatchObject({ id: post })
+    },
+  },
+  {
+    name: 'board list',
+    refused: async () => {
+      expect(await widgetFetchBoardCapabilitiesFn()).toEqual({ permissions: {}, boards: [] })
+    },
+    served: async () => {
+      const { boards: visible } = (await widgetFetchBoardCapabilitiesFn()) as {
+        boards: { id: string }[]
+      }
+      expect(visible.map((b) => b.id)).toContain(board)
+    },
+  },
+  {
+    name: 'post search',
+    refused: async () => expect(await search('zebracorn')).toEqual([]),
+    served: async () => expect(await search('zebracorn')).toContain(post),
+  },
+  {
+    name: 'post title translations',
+    refused: async () => {
+      expect(
+        await widgetRequestPostTranslationsFn({ data: { postIds: [post], locale: 'fr' } })
+      ).toEqual({ locale: null, results: [] })
+    },
+    served: async () => {
+      const res = await widgetRequestPostTranslationsFn({ data: { postIds: [post], locale: 'fr' } })
+      expect(res.locale).toBe('fr')
+    },
+  },
+  {
+    name: 'post body translation',
+    refused: async () => {
+      expect(
+        await widgetRequestPostBodyTranslationFn({ data: { postId: post, locale: 'fr' } })
+      ).toEqual({ locale: null, results: [] })
+    },
+    served: async () => {
+      const res = await widgetRequestPostBodyTranslationFn({ data: { postId: post, locale: 'fr' } })
+      expect(res.locale).toBe('fr')
+    },
+  },
+  {
+    name: "the visitor's votes",
+    refused: async () => {
+      await testDb
+        .insert(postVotes)
+        .values({ postId: post, principalId: visitorPrincipal as never })
+      expect(await widgetGetVotedPostsFn()).toEqual({ votedPostIds: [] })
+    },
+    served: async () => {
+      await testDb
+        .insert(postVotes)
+        .values({ postId: post, principalId: visitorPrincipal as never })
+      expect(await widgetGetVotedPostsFn()).toEqual({ votedPostIds: [post] })
+    },
+  },
+]
+
+interface Write {
+  name: string
+  run: () => Promise<unknown>
+  /** What a caller the gate lets in gets back. */
+  served: (result: unknown) => void
+}
+
+const WRITES: Write[] = [
+  {
+    name: 'create post',
+    run: () =>
+      widgetCreatePublicPostFn({
+        data: { boardId: board, title: 'Acme visitor idea', content: 'Please.' } as never,
+      }),
+    served: (result) => expect(result).toMatchObject({ id: expect.any(String) }),
+  },
+  {
+    name: 'vote',
+    run: () => widgetToggleVoteFn({ data: { postId: post } }),
+    served: (result) => expect(result).toMatchObject({ voted: true }),
+  },
+  {
+    name: 'comment',
+    run: () => widgetCreateCommentFn({ data: { postId: post, content: 'Me too.' } as never }),
+    served: (result) => expect(result).toMatchObject({ comment: { id: expect.any(String) } }),
+  },
+  {
+    name: 'add reaction',
+    run: () => widgetAddReactionFn({ data: { commentId: comment, emoji: '\u{1F44D}' } }),
+    served: (result) => expect(result).toMatchObject({ added: true }),
+  },
+  {
+    name: 'remove reaction',
+    run: () => widgetRemoveReactionFn({ data: { commentId: comment, emoji: '\u{1F44D}' } }),
+    served: (result) => expect(result).toMatchObject({ reactions: expect.any(Array) }),
+  },
+]
+
+const REFUSED: Array<{ visitor: Visitor; widgetSignIn: boolean }> = [
+  { visitor: 'anonymous', widgetSignIn: false },
+  { visitor: 'anonymous', widgetSignIn: true },
+  { visitor: 'unverified', widgetSignIn: false },
+  { visitor: 'unverified', widgetSignIn: true },
+  { visitor: 'unmarked', widgetSignIn: false },
+]
+
+describe('widget feedback on a private portal', () => {
   beforeEach(async () => {
     expect(fixture.available).toBe(true)
     cache.clear()
@@ -201,67 +389,80 @@ describe('widget feedback reads on a private portal', () => {
       content: 'Please add a dark mode.',
       statusId: status!.id,
     })
+    comment = createId('post_comment')
+    await testDb
+      .insert(postComments)
+      .values({ id: comment, postId: post, principalId: author, content: 'Yes please.' })
   })
   afterEach(fixture.rollback)
   afterAll(fixture.close)
 
-  it('serves an anonymous widget visitor nothing, as the portal does', async () => {
-    await setPortalAccess({ visibility: 'private' })
-    await widgetVisitor('anonymous')
+  describe.each(REFUSED)(
+    'refuses a $visitor widget visitor (widget sign-in $widgetSignIn)',
+    ({ visitor, widgetSignIn }) => {
+      beforeEach(async () => {
+        await setPortalAccess({ visibility: 'private', widgetSignIn })
+        await widgetVisitor(visitor)
+      })
 
-    expect(await listed()).toEqual([])
-    expect(await widgetFetchPublicPostDetailFn({ data: { postId: post } as never })).toBeNull()
-    const capabilities = (await widgetFetchBoardCapabilitiesFn()) as {
-      permissions: Record<string, unknown>
-      boards: unknown[]
+      it.each(READS)('$name: the empty answer', async ({ refused }) => {
+        await refused()
+      })
+
+      it.each(WRITES)('$name: refused as a value, nothing written', async ({ run }) => {
+        expect(await run()).toEqual(REFUSAL)
+        expect(await visitorRows()).toBe(0)
+      })
     }
-    expect(capabilities).toEqual({ permissions: {}, boards: [] })
-    expect(await search('zebracorn')).toEqual([])
-    expect(
-      await widgetRequestPostTranslationsFn({ data: { postIds: [post], locale: 'fr' } })
-    ).toEqual({ locale: null, results: [] })
-    expect(
-      await widgetRequestPostBodyTranslationFn({ data: { postId: post, locale: 'fr' } })
-    ).toEqual({ locale: null, results: [] })
-  })
+  )
 
-  it('serves a visitor identified with a verified token when widget sign-in lets them in', async () => {
-    await setPortalAccess({ visibility: 'private', widgetSignIn: true })
-    await widgetVisitor('verified')
+  describe.each([false, true])(
+    'lets in a visitor identified with a verified token (widget sign-in %s)',
+    (widgetSignIn) => {
+      beforeEach(async () => {
+        await setPortalAccess({ visibility: 'private', widgetSignIn })
+        await widgetVisitor('verified')
+      })
 
-    expect(await listed()).toContain(post)
-    expect(await widgetFetchPublicPostDetailFn({ data: { postId: post } as never })).toMatchObject({
-      id: post,
-    })
-    const { boards: visible } = (await widgetFetchBoardCapabilitiesFn()) as {
-      boards: { id: string }[]
+      it.each(READS)('$name: served', async ({ served }) => {
+        await served()
+      })
+
+      it.each(WRITES)('$name: written', async ({ name, run, served }) => {
+        if (name === 'remove reaction') {
+          await widgetAddReactionFn({ data: { commentId: comment, emoji: '\u{1F44D}' } })
+        }
+        served(await run())
+      })
     }
-    expect(visible.map((b) => b.id)).toContain(board)
-    expect(await search('zebracorn')).toContain(post)
-    expect(
-      (await widgetRequestPostTranslationsFn({ data: { postIds: [post], locale: 'fr' } })).locale
-    ).toBe('fr')
-  })
+  )
 
-  it('turns away the same identified visitor when widget sign-in is off, as the portal does', async () => {
-    await setPortalAccess({ visibility: 'private', widgetSignIn: false })
-    await widgetVisitor('verified')
+  describe('a portal limited to listed email domains', () => {
+    it('still refuses a verified widget visitor outside them', async () => {
+      await setPortalAccess({ visibility: 'private', allowedDomains: ['acme.test'] })
+      await widgetVisitor('verified')
 
-    expect(await listed()).toEqual([])
-    expect(await widgetFetchPublicPostDetailFn({ data: { postId: post } as never })).toBeNull()
-  })
-
-  it('leaves a public portal open to an anonymous widget visitor', async () => {
-    await setPortalAccess({ visibility: 'public' })
-    await widgetVisitor('anonymous')
-
-    expect(await listed()).toContain(post)
-    expect(await widgetFetchPublicPostDetailFn({ data: { postId: post } as never })).toMatchObject({
-      id: post,
+      await READS[0].refused()
+      expect(await WRITES[0].run()).toEqual(REFUSAL)
+      expect(await visitorRows()).toBe(0)
     })
-    expect(await search('zebracorn')).toContain(post)
-    expect(
-      (await widgetRequestPostTranslationsFn({ data: { postIds: [post], locale: 'fr' } })).locale
-    ).toBe('fr')
+  })
+
+  describe('a public portal', () => {
+    beforeEach(async () => {
+      await setPortalAccess({ visibility: 'public' })
+      await widgetVisitor('anonymous')
+    })
+
+    it.each(READS)('$name: served to an anonymous visitor', async ({ served }) => {
+      await served()
+    })
+
+    it.each(WRITES)('$name: written by an anonymous visitor', async ({ name, run, served }) => {
+      if (name === 'remove reaction') {
+        await widgetAddReactionFn({ data: { commentId: comment, emoji: '\u{1F44D}' } })
+      }
+      served(await run())
+    })
   })
 })

@@ -124,13 +124,13 @@ async function portalReader(): Promise<ReaderContext | null> {
   return { auth: await getOptionalAuth() }
 }
 
-/** The widget: the same gate as the portal, read from the widget's session. */
+/** The widget: the widget's portal gate, read from the widget's session. */
 async function widgetReader(hostLocale: string): Promise<ReaderContext | null> {
-  const [{ isPortalOpenToRequest }, { getOptionalWidgetAuth }] = await Promise.all([
+  const [{ isPortalOpenToWidgetRequest }, { getOptionalWidgetAuth }] = await Promise.all([
     import('@/lib/server/widget/portal-gate'),
     import('./widget-auth'),
   ])
-  if (!(await isPortalOpenToRequest())) return null
+  if (!(await isPortalOpenToWidgetRequest())) return null
   return { auth: await getOptionalWidgetAuth(), hostLocale }
 }
 
