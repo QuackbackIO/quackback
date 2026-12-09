@@ -503,18 +503,6 @@ describe.skipIf(!fixture.available)('posting monitor incidents (real Postgres)',
       expect(await nextEscalationAt()).toBeNull()
     })
 
-    it('is refused for a monitor never Up while its first hold still runs', async () => {
-      monitor = await addMonitor({ firstUpAt: null })
-      const dt = await goDown(monitor)
-      expect(dt.postBlockedReason).toBeNull()
-      expect(await snoozeDowntime(dt.id, person, new Date(Date.now() + 30 * MIN))).toMatchObject({
-        ok: false,
-        code: 'HELD',
-        reason: 'never_up',
-      })
-      expect((await downtime(dt.id)).snoozedUntil).toBeNull()
-    })
-
     it('is refused for a hidden monitor, which never posts', async () => {
       monitor = await addMonitor({ visibility: 'hidden' })
       const dt = await goDown(monitor)

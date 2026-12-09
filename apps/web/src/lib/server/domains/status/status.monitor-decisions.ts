@@ -10,11 +10,9 @@ import {
   inArray,
   statusGroupDrafts,
   statusMonitorDowntimes,
-  type StatusPostBlockedReason,
   type Transaction,
 } from '@/lib/server/db'
 import { canSnoozeHold } from '@/lib/shared/status-monitor-alert'
-import { guardMonitor } from './status.monitor-autopost'
 import { MIN_HOLD_MS } from './status.monitor-timing'
 import { settleDraftOnAttach } from './status.monitor-group'
 import { moveToNewDraft } from './status.monitor-group-post'
@@ -22,7 +20,6 @@ import {
   refusals,
   refuseUnlessNotPosted,
   withLockedDowntime,
-  type ComponentRow,
   type DowntimeActionResult,
 } from './status.monitor-locks'
 
@@ -31,33 +28,12 @@ const MINUTE_MS = 60_000
 export const MAX_SNOOZE_MS = 7 * 24 * 60 * MINUTE_MS
 
 /**
- * Why a Not posted incident waits for a person, so Snooze has no posting time
- * to move: its hold is one that does not clear by itself (`canSnoozeHold`),
- * or every monitor still waiting in it can never pass the unattended post
- * guard while it stays down (never Up, or no fresh check), which the sweep
- * only stamps once its first hold ends. Null when it may still post by itself.
- */
-function heldForAPerson(
-  hold: StatusPostBlockedReason | null,
-  waiting: readonly ComponentRow[]
-): StatusPostBlockedReason | null {
-  if (!canSnoozeHold(hold)) return hold
-  const lasting = waiting.map((monitor): StatusPostBlockedReason | null => {
-    const guarded = guardMonitor(monitor)
-    if (!guarded.verifiable) return 'not_verifiable'
-    return guarded.firstUpAt ? null : 'never_up'
-  })
-  if (lasting.length === 0 || lasting.some((reason) => reason === null)) return null
-  return lasting[0]
-}
-
-/**
  * Snooze until a time: the Not posted incident posts then if the monitor is
  * still Down (and the guard passes), and who snoozed it until when stays on
  * the row for History (no one, for a workflow's Snooze step). Refused once
- * posted, dismissed or recovered, and for one that does not post by itself
- * (`heldForAPerson`), whose hold it would otherwise hide until the guard
- * stamped it again.
+ * posted, dismissed or recovered, and for one held until a person acts
+ * (`canSnoozeHold`): it has no posting time to move, and clearing its hold
+ * would only promise a post until the guard held it again.
  */
 export async function snoozeDowntime(
   id: StatusMonitorDowntimeId,
@@ -79,8 +55,8 @@ export async function snoozeDowntime(
       if (refused) return refused
       if (downtime.endedAt) return refusals.recovered()
       if (monitor?.visibility === 'hidden') return refusals.hidden()
-      const held = heldForAPerson(downtime.postBlockedReason, monitor ? [monitor] : [])
-      if (held) return refusals.held(held)
+      const hold = downtime.postBlockedReason
+      if (hold && !canSnoozeHold(hold)) return refusals.held(hold)
       await tx
         .update(statusMonitorDowntimes)
         .set({
@@ -94,15 +70,12 @@ export async function snoozeDowntime(
       return { ok: true as const }
     },
     // The whole group's incident waits.
-    async (tx, draft, members, target) => {
+    async (tx, draft, _members, target) => {
       const refused = refuseUnlessNotPosted(target.downtime)
       if (refused) return refused
       if (target.downtime.endedAt) return refusals.recovered()
-      const waiting = members
-        .filter((m) => m.downtime.state === 'not_posted' && !m.downtime.endedAt)
-        .map((m) => m.monitor)
-      const held = heldForAPerson(draft.postBlockedReason, waiting)
-      if (held) return refusals.held(held)
+      const hold = draft.postBlockedReason
+      if (hold && !canSnoozeHold(hold)) return refusals.held(hold)
       await tx
         .update(statusGroupDrafts)
         .set({
