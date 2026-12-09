@@ -26,6 +26,7 @@ import {
   statusIncidents,
   statusMonitorDowntimes,
   statusMonitorState,
+  type StatusPostBlockedReason,
 } from '@/lib/server/db'
 import { deriveImpact } from '@/lib/shared/status-calc'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
@@ -43,7 +44,7 @@ export interface OverviewMonitor {
   /** The status the public page shows for it. */
   status: StatusComponentRow['status']
   state: OverviewMonitorState
-  /** When the shown state began; null for a Manual service or before any check. */
+  /** When the shown state began (a Down counts from its downtime's first failed check); null for a Manual service or before any check. */
   since: string | null
   /** Why an open downtime failed; null without one. */
   rootCause: string | null
@@ -61,6 +62,8 @@ export interface OverviewDecision {
   monitors: string[]
   startedAt: string
   postAt: string | null
+  /** Why the unattended post guard is holding it back; null when it is not. */
+  postBlockedReason: StatusPostBlockedReason | null
   rootCause: string | null
   recipients: number
   /** What the status page shows once Post publishes it. */
@@ -120,6 +123,7 @@ export async function getOverviewMonitors(
         state: statusMonitorDowntimes.state,
         rootCause: statusMonitorDowntimes.rootCause,
         postAt: statusMonitorDowntimes.postAt,
+        postBlockedReason: statusMonitorDowntimes.postBlockedReason,
         draftTitle: statusMonitorDowntimes.draftTitle,
         draftBody: statusMonitorDowntimes.draftBody,
         reopenIncidentId: statusMonitorDowntimes.reopenIncidentId,
@@ -138,12 +142,16 @@ export async function getOverviewMonitors(
 
   const monitors = components.map((c): OverviewMonitor => {
     const state = stateOf(c, stateById.get(c.id)?.state)
+    // A Down counts from the downtime's start, the clock the decision card and
+    // the incident use, not from when the monitor confirmed it.
     const since =
       state === 'paused'
         ? c.pausedAt
         : state === 'manual'
           ? null
-          : (stateById.get(c.id)?.stateChangedAt ?? null)
+          : state === 'down'
+            ? (openById.get(c.id)?.startedAt ?? stateById.get(c.id)?.stateChangedAt ?? null)
+            : (stateById.get(c.id)?.stateChangedAt ?? null)
     return {
       id: c.id,
       name: c.name,
@@ -211,6 +219,7 @@ export async function getOverviewMonitors(
         monitors: group.names,
         startedAt: toIsoString(d.startedAt),
         postAt: toIsoStringOrNull(group.postAt),
+        postBlockedReason: group.postBlockedReason,
         rootCause: d.rootCause,
         recipients: recipients[i],
         preview: group.preview,
@@ -224,6 +233,7 @@ export async function getOverviewMonitors(
       monitors: [],
       startedAt: toIsoString(d.startedAt),
       postAt: toIsoStringOrNull(d.postAt),
+      postBlockedReason: d.postBlockedReason,
       rootCause: d.rootCause,
       recipients: recipients[i],
       preview: {
@@ -265,6 +275,7 @@ async function groupDecision(draftId: StatusGroupDraftId, words: MonitorPublicWo
     componentIds: down.map((m) => m.monitor.id),
     names: down.map((m) => m.monitor.name),
     postAt: draft.postAt,
+    postBlockedReason: draft.postBlockedReason,
     preview: {
       title: joins || reopens ? incident!.title : draftWords.title,
       body: joins ? words.alsoAffecting(names) : reopens ? words.returned() : draftWords.body,

@@ -64,6 +64,7 @@ import {
   setWebsiteAvailability,
 } from '../web-source.service'
 import { syncWebsite } from '../website-sync'
+import { WebPageAlreadyAddedError } from '../web-page-fetch'
 import { WEBSITE_SYNC_QUEUE, onWebsiteSyncFailure, runWebsiteSyncJob } from '../website-sync-jobs'
 import { WEBSITE_SYNC_INTERVAL_MS, hasWebsitesDue, sweepWebsitesDue } from '../website-sync-sweep'
 import { FAILING_SPAN_BEFORE_REMOVAL_MS } from '../website-sync'
@@ -510,13 +511,78 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
     expect((await pagesOf(id)).map((p) => p.url).sort()).toEqual([`${HOST}/`, `${HOST}/b`])
   })
 
-  it('re-adding an address already held keeps no empty website', async () => {
-    await addSite()
+  it('adding a whole site again is refused, naming the site that holds it', async () => {
+    const id = await addSite()
     const before = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
-    const seed = await addWebSourceFromUrl({ url: `${HOST}/`, crawl: true, availability: BOTH })
-    expect(seed.url).toBe(`${HOST}/`)
+    const refused = await addWebSourceFromUrl({
+      url: `${HOST}/`,
+      crawl: true,
+      availability: BOTH,
+    }).catch((err: unknown) => err)
+    expect(refused).toBeInstanceOf(WebPageAlreadyAddedError)
+    expect(refused).toMatchObject({ website: { id, mode: 'site' } })
     const after = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
     expect(after).toHaveLength(before.length)
+  })
+
+  describe('a whole site whose seed another website holds', () => {
+    const urls = async () => (await testDb.select().from(assistantWebSources)).map((p) => p.url)
+
+    it('is kept when the holder skips the path the new site reads', async () => {
+      serve({
+        [`${HOST}/`]: page('Home', 'Welcome.', ['/docs']),
+        [`${HOST}/docs`]: page('Docs', 'Docs index.', ['/docs/x']),
+        [`${HOST}/docs/x`]: page('X', 'Deep page.'),
+      })
+      await addWebSourceFromUrl({
+        url: `${HOST}/`,
+        crawl: true,
+        availability: BOTH,
+        excludePaths: ['/docs/*'],
+      })
+      expect(await urls()).not.toContain(`${HOST}/docs/x`)
+
+      await addWebSourceFromUrl({ url: `${HOST}/docs`, crawl: true, availability: BOTH })
+
+      expect(await urls()).toContain(`${HOST}/docs/x`)
+    })
+
+    it('is kept when the holder only refreshes the pages it has', async () => {
+      const id = await addSite()
+      await testDb
+        .update(assistantWebsites)
+        .set({ refreshOnly: true })
+        .where(eq(assistantWebsites.id, id))
+      served[`${HOST}/`] = page('Home', 'Welcome home.', ['/a', '/b', '/new'])
+      served[`${HOST}/new`] = page('New', 'Fresh page.')
+
+      await addWebSourceFromUrl({ url: `${HOST}/`, crawl: true, availability: BOTH })
+
+      expect(await urls()).toContain(`${HOST}/new`)
+    })
+
+    it('is kept when the holder stopped at its page cap', async () => {
+      serve({
+        [`${HOST}/`]: page('Home', 'Welcome.', ['/a', '/b']),
+        [`${HOST}/a`]: page('A', 'Alpha.'),
+        [`${HOST}/b`]: page('B', 'Beta.'),
+      })
+      await addWebSourceFromUrl({ url: `${HOST}/`, crawl: true, availability: BOTH, maxPages: 2 })
+      expect(await urls()).not.toContain(`${HOST}/b`)
+
+      await addWebSourceFromUrl({ url: `${HOST}/`, crawl: true, availability: BOTH })
+
+      expect(await urls()).toContain(`${HOST}/b`)
+    })
+
+    it('is kept when a single page holds the seed: its crawl may find more', async () => {
+      serve({ [`${HOST}/a`]: page('A', 'Alpha text.', ['/b']), [`${HOST}/b`]: page('B', 'Beta.') })
+      await addWebSourceFromUrl({ url: `${HOST}/a`, availability: BOTH })
+      const before = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
+      await addWebSourceFromUrl({ url: `${HOST}/a`, crawl: true, availability: BOTH })
+      const after = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
+      expect(after).toHaveLength(before.length + 1)
+    })
   })
 
   it('an unreadable seed stores nothing, website included', async () => {

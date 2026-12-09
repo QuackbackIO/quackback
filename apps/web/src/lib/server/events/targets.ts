@@ -29,8 +29,10 @@ import {
   boards,
   userSegments,
   conversations,
+  conversationMessages,
   tickets,
   ticketConversations,
+  conversationMessageMentions,
   type StatusIncidentImpact,
 } from '@/lib/server/db'
 import {
@@ -1433,28 +1435,43 @@ export function getPostOwnerAssignedTargets(event: EventData): HookTarget | null
 }
 
 /**
+ * The mentioned teammates whose own scope still holds the note's thread: its
+ * conversation, or its ticket for a note on a ticket's own thread.
+ */
+function noteMentionRecipients(data: {
+  conversationId?: string
+  ticketId?: string
+  mentionedPrincipalIds: string[]
+}): Promise<PrincipalId[]> {
+  const candidates = data.mentionedPrincipalIds as PrincipalId[]
+  if (data.ticketId) {
+    return inScopeRecipients({ kind: 'ticket', id: data.ticketId as TicketId }, candidates)
+  }
+  if (data.conversationId) return conversationRecipients(data.conversationId, candidates)
+  return Promise.resolve([])
+}
+
+/**
  * Notification target for `conversation.note_mentioned` (WO-3 slice 3):
  * `mentionedPrincipalIds` is already eligibility-filtered (team-only, in
  * scope) and author-excluded by the emit site (sync-conversation-mentions.ts).
- * The scope check runs again here, against where the conversation is when the
- * notice goes out, so a mention of a teammate it has since moved away from
- * stays silent. Exported (like its siblings) for direct unit testing.
+ * The scope check runs again here, against where the conversation (or ticket)
+ * is when the notice goes out, so a mention of a teammate it has since moved
+ * away from stays silent. Exported (like its siblings) for direct unit testing.
  */
 export async function getConversationNoteMentionedTargets(
   event: EventData
 ): Promise<HookTarget | null> {
   if (event.type !== 'conversation.note_mentioned') return null
-  const { conversationId, conversationMessageId, mentionedPrincipalIds, authorName, preview } =
-    event.data
-  const recipients = await conversationRecipients(
-    conversationId,
-    mentionedPrincipalIds as PrincipalId[]
-  )
+  const { conversationId, ticketId, conversationMessageId, authorName, preview } = event.data
+  const recipients = await noteMentionRecipients(event.data)
   if (recipients.length === 0) return null
   return {
     type: 'notification',
     target: { principalIds: recipients },
-    config: { conversationId, conversationMessageId, authorName, preview },
+    config: ticketId
+      ? { ticketId, conversationMessageId, authorName, preview }
+      : { conversationId, conversationMessageId, authorName, preview },
   }
 }
 
@@ -1480,11 +1497,10 @@ export async function getConversationNoteMentionedEmailTargets(
   context: HookContext
 ): Promise<HookTarget[]> {
   if (event.type !== 'conversation.note_mentioned') return []
-  const { conversationId, mentionedPrincipalIds, authorName, preview } = event.data
-  const inScope = await conversationRecipients(
-    conversationId,
-    mentionedPrincipalIds as PrincipalId[]
-  )
+  const { conversationId, ticketId, authorName, preview } = event.data
+  const itemId = ticketId ?? conversationId
+  if (!itemId) return []
+  const inScope = await noteMentionRecipients(event.data)
   if (inScope.length === 0) return []
 
   const { recipients, emailMap } = await resolveEligibleRecipients(inScope, 'chat_mention')
@@ -1492,10 +1508,10 @@ export async function getConversationNoteMentionedEmailTargets(
 
   const config = {
     workspaceName: context.workspaceName,
-    conversationId,
+    ...(ticketId ? { ticketId } : { conversationId }),
     authorName,
     preview,
-    ctaUrl: inboxUrl(context.portalBaseUrl, conversationId),
+    ctaUrl: inboxUrl(context.portalBaseUrl, itemId),
     logoUrl: context.logoUrl ?? undefined,
     preferencesUrl: `${context.portalBaseUrl}/settings/preferences`,
   } satisfies NoteMentionEmailConfig
@@ -1613,6 +1629,9 @@ export async function getTicketStatusChangedTargets(event: EventData): Promise<H
       title,
       stageLabel,
       previousStageLabel,
+      // The English 'Closed' above is the stored wording; the flag lets the bell
+      // word a close that has no public stage in the reader's language.
+      ...(stage ? {} : { closedGeneric: true }),
       requesterPrincipalId: (requesterPrincipalId as string | undefined) ?? null,
       // The requester and anyone the ticket was shared with get the portal
       // thread; teammates the admin inbox.
@@ -1661,7 +1680,7 @@ export async function getTicketRepliedTargets(event: EventData): Promise<HookTar
       title,
       authorName: authorName ?? (senderType === 'visitor' ? 'The requester' : 'A teammate'),
       ...(requesterAuthorName && requesterAuthorName !== authorName ? { requesterAuthorName } : {}),
-      preview: truncate(content, 140),
+      preview: truncate(mentionDirectivesToText(content), 140),
       requesterPrincipalId: requesterPrincipalId ?? null,
       portalPrincipalIds: [...(await customersAmong(recipients))],
     },
@@ -1669,22 +1688,83 @@ export async function getTicketRepliedTargets(event: EventData): Promise<HookTar
 }
 
 /**
+ * A markdown mention directive (`[@ id="..." label="Name"]`) read as `@Name`.
+ * The label may hold quotes (the client writes it unescaped), the directive may
+ * carry more attributes or no label at all; a directive without a label reads
+ * as `@someone`. The principal id never survives.
+ */
+export function mentionDirectivesToText(markdown: string): string {
+  return markdown.replace(
+    /\[@ id="[^"]*"(?: label="([\s\S]*?)")?(?: \w+="[^"]*")*\]/g,
+    (_directive, label?: string) => `@${label || 'someone'}`
+  )
+}
+
+/**
  * Notification target for `ticket.note_added`: watching TEAM MEMBERS only —
  * a requester-watcher is structurally excluded by the role filter, so an
  * internal note can never leak to a customer through the watcher path.
- * Actor excluded.
+ * Actor excluded. A watcher the note @-mentions is left out too: they get the
+ * mention notice (conversation.note_mentioned) instead of a second, generic
+ * one. addTicketNote writes the mention rows before it emits this event.
  */
 export async function getTicketNoteAddedTargets(event: EventData): Promise<HookTarget | null> {
   if (event.type !== 'ticket.note_added') return null
-  const { ticket, content, title, authorName } = event.data
+  const { ticket, messageId, content, title, authorName } = event.data
 
-  const recipients = await actorExcludedTicketWatchers(
+  const watchers = await actorExcludedTicketWatchers(
     ticket.id as TicketId,
     event.actor.principalId,
     {
       agentsOnly: true,
     }
   )
+  if (watchers.length === 0) return null
+
+  // Both reads below key on the event's message id. Without one, or when it
+  // is malformed or a read fails, the bell still rings: every watcher hears
+  // it and the preview is the event's own content read as plain text.
+  // The event carries markdown, where a mention is a directive holding the
+  // principal id, so the preview prefers the stored doc, which shows `@Label`.
+  let mentioned = new Set<PrincipalId>()
+  let note: Parameters<typeof commentPlainText>[0] = { content: mentionDirectivesToText(content) }
+  if (messageId) {
+    try {
+      const id = messageId as ConversationMessageId
+      const [mentionRows, [stored]] = await Promise.all([
+        db
+          .select({ principalId: conversationMessageMentions.principalId })
+          .from(conversationMessageMentions)
+          .where(
+            and(
+              eq(conversationMessageMentions.conversationMessageId, id),
+              inArray(conversationMessageMentions.principalId, watchers)
+            )
+          ),
+        db
+          .select({
+            content: conversationMessages.content,
+            contentJson: conversationMessages.contentJson,
+          })
+          .from(conversationMessages)
+          .where(
+            and(
+              eq(conversationMessages.id, id),
+              eq(conversationMessages.ticketId, ticket.id as TicketId)
+            )
+          )
+          .limit(1),
+      ])
+      mentioned = new Set(mentionRows.map((r) => r.principalId))
+      if (stored) note = stored
+    } catch (error) {
+      log.warn(
+        { err: error, ticketId: ticket.id, messageId },
+        'ticket note bell: note lookup failed, using the event content'
+      )
+    }
+  }
+  const recipients = watchers.filter((id) => !mentioned.has(id))
   if (recipients.length === 0) return null
 
   return {
@@ -1694,7 +1774,7 @@ export async function getTicketNoteAddedTargets(event: EventData): Promise<HookT
       ticketId: ticket.id,
       title,
       authorName: authorName ?? 'A teammate',
-      preview: truncate(content, 140),
+      preview: truncate(mentionDirectivesToText(commentPlainText(note)), 140),
     },
   }
 }
@@ -2000,7 +2080,7 @@ interface BaseTicketConfigParams {
   context: HookContext
   messageBody?: string
   authorName?: string
-  statusChange?: { previousLabel: string | null; newLabel: string }
+  statusChange?: { previousLabel: string | null; newLabel: string | null }
   /** B22: a null-stage close ("Won't do"/"Duplicate") renders generic "was
    *  closed" copy instead of the "was resolved" copy (see ticketEventCopy). */
   closedGeneric?: boolean
@@ -2109,7 +2189,7 @@ async function buildRequesterOrAgentTargets(params: {
   authorName?: string
   /** The author's name on the requester's copy, when it differs from `authorName`. */
   requesterAuthorName?: string
-  statusChange?: { previousLabel: string | null; newLabel: string }
+  statusChange?: { previousLabel: string | null; newLabel: string | null }
   /** B22: forwarded onto the email config (see BaseTicketConfigParams). */
   closedGeneric?: boolean
 }): Promise<HookTarget[]> {
@@ -2280,7 +2360,7 @@ export async function getTicketRepliedEmailTargets(
     title,
     assignedTeamId,
     context,
-    messageBody: content,
+    messageBody: mentionDirectivesToText(content),
     authorName: authorName ?? undefined,
     requesterAuthorName,
   })
@@ -2398,7 +2478,7 @@ export async function getTicketResolvedEmailTargets(
 
   const { getStageLabels } = await import('@/lib/server/domains/settings/settings.tickets')
   const stageLabels = await getStageLabels()
-  const newLabel = stage ? (stageLabels[stage as keyof typeof stageLabels] ?? stage) : 'Closed'
+  const newLabel = stage ? (stageLabels[stage as keyof typeof stageLabels] ?? stage) : null
   const previousLabel = previousStage
     ? (stageLabels[previousStage as keyof typeof stageLabels] ?? previousStage)
     : null

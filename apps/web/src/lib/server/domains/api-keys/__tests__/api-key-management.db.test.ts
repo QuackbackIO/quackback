@@ -11,7 +11,16 @@ import { API_KEY_SCOPES } from '@/lib/shared/api-key-scopes'
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { createId, type PrincipalId, type RoleId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { apiKeys, eq, permissions, principal, rolePermissions, roles, user } from '@/lib/server/db'
+import {
+  apiKeys,
+  auditLog,
+  eq,
+  permissions,
+  principal,
+  rolePermissions,
+  roles,
+  user,
+} from '@/lib/server/db'
 import {
   ALL_PERMISSIONS,
   PERMISSIONS,
@@ -381,5 +390,34 @@ describe.skipIf(!fixture.available)('expired keys', () => {
     await expect(
       revokeApiKey(apiKey.id, { kind: 'personal', createdById: me })
     ).resolves.toBeUndefined()
+  })
+})
+
+describe.skipIf(!fixture.available)('audit rows for key changes', () => {
+  // The admin functions record each change once, credited to the teammate who made it.
+  // The service must add no row of its own, or every change is listed twice and the
+  // extra row has no actor.
+  it('writes no audit row from the service when a key is created, re-roled or revoked', async () => {
+    const me = await seedTeammate('admin')
+    const { apiKey } = await createApiKey(
+      {
+        name: 'Audited',
+        kind: 'workspace',
+        scopes: API_KEY_SCOPES,
+        roleId: await systemRoleId(SYSTEM_ROLES.MANAGER),
+      },
+      me,
+      ADMIN_GRANTER
+    )
+    await setWorkspaceKeyRole(
+      apiKey.id,
+      await systemRoleId(SYSTEM_ROLES.SUPPORT_LEAD),
+      ADMIN_GRANTER,
+      me
+    )
+    await revokeApiKey(apiKey.id)
+
+    const rows = await testDb.select().from(auditLog).where(eq(auditLog.targetId, apiKey.id))
+    expect(rows).toEqual([])
   })
 })

@@ -1680,7 +1680,10 @@ interface SendConversationMessageEmailParams {
    * agent correspondence; messenger keeps the notification card.
    */
   channel?: string
-  /** Stored `conversations.subject`; when set, visitor-facing mail uses `Re:`. */
+  /**
+   * Stored `conversations.subject`; when set, replies to a visitor use `Re:` and the
+   * first message of an agent-started conversation uses it as is.
+   */
   conversationSubject?: string | null
   /** Team-alert copy: first visitor message vs a follow-up. */
   isFirstMessage?: boolean
@@ -1907,7 +1910,8 @@ export interface SendTicketEventEmailParams {
    *  call its owner. */
   audience?: 'requester' | 'participant'
   /** Stage labels (kind 'status_resolved'). */
-  statusChange?: { previousLabel: string | null; newLabel: string }
+  /** `newLabel` null is a close that has no public stage; the email words it. */
+  statusChange?: { previousLabel: string | null; newLabel: string | null }
   /** B22: kind 'status_resolved' — a null-publicStage close ("Won't do",
    *  "Duplicate") renders generic "was closed" copy instead of "was resolved",
    *  so the internal status name never reaches the customer. */
@@ -1968,6 +1972,7 @@ const TICKET_MESSAGES = defineEmailMessages({
     defaultMessage: '{name} replied to {ticket} "{title}":',
   },
   theTeam: { id: 'email.ticket.theTeam', defaultMessage: 'The team' },
+  closedLabel: { id: 'portal.tickets.stage.closed', defaultMessage: 'Closed' },
   closedSubject: {
     id: 'email.ticket.closedSubject',
     defaultMessage: 'Your ticket {ticket} was closed',
@@ -2362,7 +2367,12 @@ export async function sendTicketEventEmail(
       intro: copy.intro,
       messageBody: params.messageBody,
       authorName: params.authorName,
-      statusChange: params.statusChange,
+      statusChange: params.statusChange && {
+        previousLabel: params.statusChange.previousLabel,
+        newLabel:
+          params.statusChange.newLabel ??
+          (params.i18n ?? ENGLISH_EMAIL).t(TICKET_MESSAGES.closedLabel),
+      },
       factLine: copy.factLine,
       note: copy.note,
       ctaUrl: params.ctaUrl,
@@ -2523,6 +2533,8 @@ export interface SendNoteMentionEmailArgs {
   preview: string
   /** Admin inbox deep link. */
   conversationUrl: string
+  /** The note is on a ticket's own thread. */
+  onTicket?: boolean
   workspaceName: string
   preferencesUrl?: string
   logoUrl?: string
@@ -2536,13 +2548,14 @@ export interface SendNoteMentionEmailArgs {
   i18n?: EmailLocale
 }
 
-/** Alert a teammate @-mentioned in an internal note on a conversation. */
+/** Alert a teammate @-mentioned in an internal note on a conversation or a ticket. */
 export async function sendNoteMentionEmail(args: SendNoteMentionEmailArgs): Promise<EmailResult> {
   const {
     to,
     authorName,
     preview,
     conversationUrl,
+    onTicket,
     workspaceName,
     preferencesUrl,
     logoUrl,
@@ -2562,6 +2575,7 @@ export async function sendNoteMentionEmail(args: SendNoteMentionEmailArgs): Prom
       authorName,
       preview,
       conversationUrl,
+      onTicket,
       workspaceName,
       preferencesUrl,
       logoUrl,

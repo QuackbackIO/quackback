@@ -574,8 +574,8 @@ test.describe('agent replies by email', () => {
         to: customerEmail,
         body: `Checking in about your order ${marker}`,
       })
-      // The opening message is the new thread's subject.
-      expect(mail.Subject).toBe(`Re: Checking in about your order ${marker}`)
+      // The opening message is the new thread's subject, with no Re: since nothing precedes it.
+      expect(mail.Subject).toBe(`Checking in about your order ${marker}`)
       const text = mailText(mail)
       expect(text).toContain(`${ADMIN_NAME} from ${WORKSPACE} sent you a message.`)
       expect(text).toContain(`You're receiving this because ${WORKSPACE} sent you a message.`)

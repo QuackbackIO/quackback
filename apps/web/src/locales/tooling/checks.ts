@@ -192,6 +192,13 @@ export function checkScript(locale: SupportedLocale, english: string, value: str
  */
 export const FORBIDDEN_DASHES = /[–—―]/
 
+/**
+ * Decimal digits other than 0-9 (Persian, Bengali, Arabic-Indic ...). The app
+ * pins Latin digits for every date and number (lib/shared/intl-calendar.ts),
+ * so a catalogue that writes native digits shows two scripts side by side.
+ */
+export const NON_LATIN_DIGITS = /(?![0-9])\p{Nd}/u
+
 export interface Problem {
   key: string
   /** `error` blocks a draft; `warning` is listed for review. */
@@ -269,6 +276,7 @@ export function checkTranslation(
   }
   for (const problem of pluralProblems(locale, value)) error(`plural ${problem}`)
   if (FORBIDDEN_DASHES.test(value)) error('uses a long dash (em dash, en dash or bar)')
+  if (NON_LATIN_DIGITS.test(value)) error('uses digits other than 0-9')
   if (locale !== 'en') {
     if (isCopiedEnglish(locale, english, value)) error('identical to the English')
     const script = checkScript(locale, english, value)
