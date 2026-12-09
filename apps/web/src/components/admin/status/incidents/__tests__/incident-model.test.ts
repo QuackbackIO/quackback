@@ -95,7 +95,7 @@ function downtime(over: Record<string, unknown> = {}) {
     endReason: null as 'recovered' | null,
     rootCause: 'HTTP 503',
     postAt: iso(9, 51),
-    postBlockedReason: null,
+    postBlockedReason: null as 'never_up' | 'not_checked' | null,
     snoozedUntil: null as string | null,
     snoozedByName: null as string | null,
     dismissedAt: null as string | null,
@@ -116,6 +116,15 @@ describe('activity', () => {
       downtime({ snoozedUntil: iso(10, 15), snoozedByName: 'Marco', postAt: iso(10, 15) })
     )
     expect(entries.map((e) => e.kind)).toEqual(['went_down', 'confirmed', 'snoozed', 'will_post'])
+  })
+
+  it('says no post is coming for one that waits for a person, but does for a retried hold', () => {
+    expect(
+      downtimeActivity(downtime({ postBlockedReason: 'never_up' })).map((e) => e.kind)
+    ).toEqual(['went_down', 'confirmed'])
+    expect(
+      downtimeActivity(downtime({ postBlockedReason: 'not_checked' })).map((e) => e.kind)
+    ).toEqual(['went_down', 'confirmed', 'will_post'])
   })
 
   it('reads an auto-posted one that recovered, in time order, with no deadline', () => {

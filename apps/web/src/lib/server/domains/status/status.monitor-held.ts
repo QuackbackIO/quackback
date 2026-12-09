@@ -48,15 +48,16 @@ export function heldForAPerson(
 }
 
 /**
- * The hold the team is shown for a Not posted incident: the stamped one, or
- * the lasting one it will get at its deadline, so no screen promises a post
- * that will not happen.
+ * The hold the team is shown for a Not posted incident: the one it waits for
+ * a person with (`heldForAPerson`, so the screens offer Snooze exactly when
+ * it is accepted), else the stamped one. No screen promises a post that will
+ * not happen.
  */
 export function shownHold(
   stored: StatusPostBlockedReason | null,
   waiting: readonly MonitorFacts[]
 ): StatusPostBlockedReason | null {
-  return stored ?? heldForAPerson(null, waiting)
+  return heldForAPerson(stored, waiting) ?? stored
 }
 
 /** The monitors still waiting in a group's shared incident: what a Post would publish. */

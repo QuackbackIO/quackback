@@ -4,6 +4,7 @@
  * timeline, and how History groups and folds its rows.
  */
 import { useEffect, useState } from 'react'
+import { canSnoozeHold } from '@/lib/shared/status-monitor-alert'
 import type {
   StatusDowntimeIncident,
   StatusHistoryItem,
@@ -156,6 +157,7 @@ type ActivitySource = Pick<
   | 'endReason'
   | 'state'
   | 'postAt'
+  | 'postBlockedReason'
 > & {
   postedAt: string | null
   postedByName: string | null
@@ -166,7 +168,8 @@ type ActivitySource = Pick<
 /**
  * What happened to a monitor incident, in order: went Down, confirmed, each
  * alert sent, who snoozed it, dismissed or posted, how it ended, and, while
- * it is Not posted and ongoing, when it will post.
+ * it is Not posted and ongoing, when it will post, unless it waits for a
+ * person.
  */
 export function downtimeActivity(d: ActivitySource, links?: LinkActivity | null): ActivityEntry[] {
   const timed: Array<Exclude<ActivityEntry, { kind: 'snoozed' }>> = [
@@ -190,7 +193,7 @@ export function downtimeActivity(d: ActivitySource, links?: LinkActivity | null)
     const after = out.findIndex((e) => e.kind === 'confirmed') + 1 || 1
     out.splice(after, 0, { kind: 'snoozed', at: null, by: d.snoozedByName, until: d.snoozedUntil })
   }
-  if (d.state === 'not_posted' && !d.endedAt && d.postAt) {
+  if (d.state === 'not_posted' && !d.endedAt && d.postAt && canSnoozeHold(d.postBlockedReason)) {
     out.push({ kind: 'will_post', at: d.postAt })
   }
   return out
