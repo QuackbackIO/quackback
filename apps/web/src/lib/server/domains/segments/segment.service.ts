@@ -22,8 +22,17 @@ import {
 } from '@/lib/server/db'
 import type { SegmentId, PrincipalId } from '@quackback/ids'
 import { createId } from '@quackback/ids'
-import { NotFoundError, ValidationError, ForbiddenError } from '@/lib/shared/errors'
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+  withRefusalValues,
+} from '@/lib/shared/errors'
 import { recordAuditEvent, type AuditActor } from '@/lib/server/audit/log'
+import { findBoardsReferencingSegment } from '@/lib/server/domains/boards/board.service'
+import { isUniqueViolation } from '@/lib/server/utils/pg-error'
+import { isValidSegmentSlug, SEGMENT_SLUG_MAX } from '@/lib/shared/schemas/segments'
 import { forgetRequestSegmentIds } from '@/lib/server/auth/request-session'
 import { slugify } from '@/lib/shared/utils/slugify'
 import type {
@@ -85,27 +94,47 @@ function rowToSegment(row: {
   }
 }
 
+async function isSlugTaken(slug: string): Promise<boolean> {
+  const collision = await db.query.segments.findFirst({
+    where: and(eq(segments.slug, slug), isNull(segments.deletedAt)),
+    columns: { id: true },
+  })
+  return !!collision
+}
+
 /**
  * Build a unique segment slug from a display name. Probes the DB for
  * collisions and appends a numeric suffix until a free slug is found.
- *
- * `excludeId` lets `updateSegment` regenerate a slug without colliding
- * with the segment it's currently renaming (the row's own slug would
- * otherwise count as a collision and force a `-2` suffix).
  */
-async function uniqueSegmentSlug(name: string, excludeId?: SegmentId): Promise<string> {
+async function uniqueSegmentSlug(name: string): Promise<string> {
   const base = slugify(name) || 'segment'
   let candidate = base
   let counter = 2
-  while (true) {
-    const collision = await db.query.segments.findFirst({
-      where: and(eq(segments.slug, candidate), isNull(segments.deletedAt)),
-      columns: { id: true },
-    })
-    if (!collision || (excludeId && collision.id === excludeId)) return candidate
+  while (await isSlugTaken(candidate)) {
     candidate = `${base}-${counter}`
     counter++
   }
+  return candidate
+}
+
+function duplicateSlug(slug: string): ConflictError {
+  return new ConflictError('DUPLICATE_SLUG', `A segment with slug "${slug}" already exists`)
+}
+
+/** Refuse a malformed slug, or one another live segment holds. */
+async function assertSlugAvailable(slug: string): Promise<void> {
+  if (!isValidSegmentSlug(slug)) {
+    throw new ValidationError(
+      'VALIDATION_ERROR',
+      `Segment slug must be 1 to ${SEGMENT_SLUG_MAX} lowercase letters, digits or hyphens`
+    )
+  }
+  if (await isSlugTaken(slug)) throw duplicateSlug(slug)
+}
+
+/** The fields a segment's audit rows record before and after a change. */
+function auditView(segment: Segment) {
+  return { name: segment.name, slug: segment.slug, description: segment.description }
 }
 
 // ============================================
@@ -166,9 +195,14 @@ export async function getSegment(
 }
 
 /**
- * Create a new segment.
+ * Create a new segment. An explicit slug is stored as given; without one the
+ * slug is derived from the name.
  */
-export async function createSegment(input: CreateSegmentInput): Promise<Segment> {
+export async function createSegment(
+  input: CreateSegmentInput,
+  actor: AuditActor | null = null,
+  headers?: Headers
+): Promise<Segment> {
   if (!input.name?.trim()) {
     throw new ValidationError('VALIDATION_ERROR', 'Segment name is required')
   }
@@ -181,13 +215,15 @@ export async function createSegment(input: CreateSegmentInput): Promise<Segment>
   if (input.type === 'dynamic') assertRunnableSchedule(input.evaluationSchedule)
 
   const id = createId('segment') as SegmentId
-  const slug = await uniqueSegmentSlug(input.name.trim())
+  const name = input.name.trim()
+  if (input.slug !== undefined) await assertSlugAvailable(input.slug)
+  const slug = input.slug ?? (await uniqueSegmentSlug(name))
 
   const [row] = await db
     .insert(segments)
     .values({
       id,
-      name: input.name.trim(),
+      name,
       slug,
       description: input.description?.trim() || null,
       type: input.type,
@@ -197,16 +233,33 @@ export async function createSegment(input: CreateSegmentInput): Promise<Segment>
       weightConfig: input.weightConfig ?? null,
     })
     .returning()
+    .catch((err: unknown) => {
+      throw isUniqueViolation(err) ? duplicateSlug(slug) : err
+    })
 
-  return rowToSegment(row)
+  const segment = rowToSegment(row)
+  if (actor) {
+    await recordAuditEvent({
+      event: 'segment.created',
+      actor,
+      headers,
+      target: { type: 'segment', id },
+      after: auditView(segment),
+    })
+  }
+  return segment
 }
 
 /**
- * Update an existing segment.
+ * Update an existing segment. The slug is the stable key widget tokens and
+ * REST callers address the segment by: it changes only when `input.slug` is
+ * given and differs, never because the name changed.
  */
 export async function updateSegment(
   segmentId: SegmentId,
-  input: UpdateSegmentInput
+  input: UpdateSegmentInput,
+  actor: AuditActor | null = null,
+  headers?: Headers
 ): Promise<Segment> {
   const existing = await getSegment(segmentId)
   if (!existing) {
@@ -227,19 +280,10 @@ export async function updateSegment(
   assertRunnableSchedule(input.evaluationSchedule)
 
   const updates: Partial<typeof segments.$inferInsert> = {}
-  if (input.name !== undefined) {
-    const trimmed = input.name.trim()
-    updates.name = trimmed
-    // Regenerate the slug whenever the display name moves. Widget JWTs and
-    // REST callers address segments by slug, so leaving the slug pinned to
-    // the original name silently breaks every tooltip / integration that
-    // derived its slug from the current display name. uniqueSegmentSlug
-    // excludes the row being renamed so a no-op rename ("X" → "X") doesn't
-    // force a `-2` suffix.
-    const nextSlug = await uniqueSegmentSlug(trimmed, segmentId)
-    if (nextSlug !== existing.slug) {
-      updates.slug = nextSlug
-    }
+  if (input.name !== undefined) updates.name = input.name.trim()
+  if (input.slug !== undefined && input.slug !== existing.slug) {
+    await assertSlugAvailable(input.slug)
+    updates.slug = input.slug
   }
   if (input.description !== undefined) updates.description = input.description
   if (input.color !== undefined) updates.color = input.color
@@ -251,35 +295,79 @@ export async function updateSegment(
     return existing
   }
 
-  const [row] = await db.update(segments).set(updates).where(eq(segments.id, segmentId)).returning()
+  const [row] = await db
+    .update(segments)
+    .set(updates)
+    .where(eq(segments.id, segmentId))
+    .returning()
+    .catch((err: unknown) => {
+      throw isUniqueViolation(err) && updates.slug ? duplicateSlug(updates.slug) : err
+    })
 
-  return rowToSegment(row)
+  const segment = rowToSegment(row)
+  if (actor) {
+    await recordAuditEvent({
+      event: 'segment.updated',
+      actor,
+      headers,
+      target: { type: 'segment', id: segmentId },
+      before: auditView(existing),
+      after: auditView(segment),
+    })
+  }
+  return segment
 }
 
 /**
- * Soft-delete a segment and its membership records.
+ * Soft-delete a segment and its membership records, then remove its
+ * evaluation schedule.
  *
- * Also removes any BullMQ evaluation schedule for the segment.
+ * Refused with SEGMENT_IN_USE while a board's active access lets the segment
+ * in: deleting it would shut that board's members out.
  */
-export async function deleteSegment(segmentId: SegmentId): Promise<void> {
+export async function deleteSegment(
+  segmentId: SegmentId,
+  actor: AuditActor | null = null,
+  headers?: Headers
+): Promise<void> {
   const existing = await getSegment(segmentId)
   if (!existing) {
     throw new NotFoundError('SEGMENT_NOT_FOUND', `Segment ${segmentId} not found`)
   }
 
-  // Clean up BullMQ evaluation schedule before deleting
-  await import('@/lib/server/events/segment-scheduler')
-    .then(({ removeSegmentEvaluationSchedule }) => removeSegmentEvaluationSchedule(segmentId))
-    .catch((err) => log.error({ err }, 'failed to remove segment evaluation schedule'))
-
   await db.transaction(async (tx) => {
     // Shut out evaluations of this segment: one still open would write a
     // membership after the delete below, or deadlock with it.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${segmentSyncLockKey(segmentId)})`)
+    const referencing = await findBoardsReferencingSegment(tx, segmentId)
+    if (referencing.length > 0) {
+      const names = referencing.map((board) => `"${board.name}"`).join(', ')
+      throw withRefusalValues(
+        new ConflictError(
+          'SEGMENT_IN_USE',
+          `This segment controls access to these boards: ${names}. Remove it from those boards first.`
+        ),
+        { names }
+      )
+    }
     await tx.delete(userSegments).where(eq(userSegments.segmentId, segmentId))
     await tx.update(segments).set({ deletedAt: new Date() }).where(eq(segments.id, segmentId))
   })
   forgetRequestSegmentIds()
+
+  await import('@/lib/server/events/segment-scheduler')
+    .then(({ removeSegmentEvaluationSchedule }) => removeSegmentEvaluationSchedule(segmentId))
+    .catch((err) => log.error({ err }, 'failed to remove segment evaluation schedule'))
+
+  if (actor) {
+    await recordAuditEvent({
+      event: 'segment.deleted',
+      actor,
+      headers,
+      target: { type: 'segment', id: segmentId },
+      before: auditView(existing),
+    })
+  }
 }
 
 // ============================================
