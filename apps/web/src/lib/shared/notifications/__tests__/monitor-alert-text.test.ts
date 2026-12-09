@@ -42,7 +42,7 @@ describe('a monitor alert in the bell', () => {
       body: 'Posted automatically at 09:51 AM · Subscribers emailed',
     })
     expect(monitorAlertText(upAlert(), english, ALERT_NOW)).toEqual({
-      title: 'Up again: Checkout API is unavailable',
+      title: 'Up again: Checkout API health',
       body: 'Down 23 min · Resolved automatically',
     })
   })
