@@ -53,6 +53,11 @@ export function getNotificationTarget(
     return { to: '/admin/inbox', search: { i: notification.conversationId } }
   }
 
+  // A mention in a note on a ticket's own thread carries the ticket instead.
+  if (notification.type === 'chat_mention' && notification.ticketId) {
+    return { to: '/admin/inbox', search: { i: notification.ticketId } }
+  }
+
   // A ticket ASSIGNMENT notifies a team member, so it deep-links into the admin
   // unified inbox (which accepts a ticket id via `?i=`, per the `?t=`→`?i=` alias
   // in routes/admin/tickets.tsx). Routing it to the portal thread would 404: that

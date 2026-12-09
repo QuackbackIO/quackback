@@ -1226,6 +1226,7 @@ export async function addAgentNote(
     authorPrincipalId: agent.principalId,
     authorName: noteAuthor.displayName ?? agent.displayName ?? 'A teammate',
     content,
+    contentJson: safeContentJson,
   })
 
   // Agent inbox only — the visitor's conversation channel never receives it.

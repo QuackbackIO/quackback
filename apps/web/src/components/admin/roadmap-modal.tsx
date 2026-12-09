@@ -201,7 +201,7 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
         <ChangeStatusDialog
           open={statusChange.open}
           onOpenChange={(open) => setStatusChange((s) => ({ ...s, open }))}
-          posts={[{ id: post.id as PostId, title: post.title, statusId: post.statusId }]}
+          post={{ id: post.id as PostId, title: post.title, statusId: post.statusId }}
           statusId={statusChange.statusId}
           statuses={statuses}
         />

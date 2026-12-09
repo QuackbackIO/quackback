@@ -82,3 +82,25 @@ describe('StatusFilterList counts', () => {
     expect(screen.getByText('8')).toBeInTheDocument()
   })
 })
+
+describe('FilterList names on a right-to-left page', () => {
+  it('keeps a name in its own direction inside a block that follows the page side', () => {
+    renderInEnglish(
+      <div dir="rtl">
+        <FilterList
+          items={[{ id: 'bugs', name: 'Bug Reports' }]}
+          selectedIds={[]}
+          onSelect={() => {}}
+        />
+      </div>
+    )
+    const name = screen.getByText('Bug Reports')
+    expect(name.getAttribute('dir')).toBe('auto')
+    // A block that stretches across the row and has its own direction lines
+    // a Latin name up with the row's left edge, away from its icon.
+    const row = name.parentElement as HTMLElement
+    expect(row.className).toContain('flex-1')
+    expect(row.hasAttribute('dir')).toBe(false)
+    expect(name.className).not.toContain('flex-1')
+  })
+})

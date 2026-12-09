@@ -432,10 +432,10 @@ export function RoadmapAdmin() {
         <ChangeStatusDialog
           open={addComment.state.open}
           onOpenChange={addComment.onOpenChange}
-          posts={[addComment.state.post]}
+          post={addComment.state.post}
           statusId={addComment.state.statusId}
           statuses={statuses}
-          onDone={(_summary, sent) => {
+          onDone={(sent) => {
             addComment.onDone(sent)
             if (addComment.state) dismissHeldStatusToast(addComment.state.post.id)
           }}

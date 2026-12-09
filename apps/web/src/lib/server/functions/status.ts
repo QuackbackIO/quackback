@@ -690,15 +690,17 @@ export const getStatusIncidentAdminFn = createServerFn({ method: 'GET' })
 
     // Approximate "emailed N subscribers" for the editor's publish marker.
     // The recipient count is not persisted at publish time (the claim only
-    // writes notified_at), so this is the CURRENT active pool for the
-    // affected components — the editor copy hedges accordingly ("~N"). A row
+    // writes notified_at), so this is the active pool for the affected
+    // components among those who had subscribed by then (people who followed
+    // the incident afterwards were not emailed) — the editor copy hedges
+    // accordingly ("~N"), as someone may have left since. A row
     // published with "Email subscribers" off is stamped notified_at without
     // a send, so it has no recipients.
     let notifiedSubscriberCount: number | null = null
     if (incident.notifySubscribers && incident.notifiedAt && !incident.backfilled) {
       notifiedSubscriberCount = await countActiveSubscribersForComponents(
         incident.affectedComponents.map((c) => c.componentId),
-        incident.id
+        incident.notifiedAt
       )
     }
 

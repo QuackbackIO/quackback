@@ -506,7 +506,11 @@ export async function migrateDirect(
         postconditions: early,
         ok: true,
         code: 'already_current',
-        detail: `ledger complete at ${before.count} migrations; post-conditions verified`,
+        detail: `ledger complete at ${before.count} migrations; post-conditions verified${
+          early.observed.buildingIndexes.length > 0
+            ? ` (still being built by another session: ${early.observed.buildingIndexes.join(', ')})`
+            : ''
+        }`,
         durationMs: Date.now() - started,
       }
     }

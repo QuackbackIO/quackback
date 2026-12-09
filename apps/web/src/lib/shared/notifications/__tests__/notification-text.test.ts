@@ -78,6 +78,26 @@ describe('notificationText', () => {
     })
   })
 
+  it('words a close with no public stage with the reader\'s own "Closed"', () => {
+    const n = notification({
+      type: 'ticket_status_changed',
+      title: 'Cannot log in is now Closed',
+      params: {
+        ticketTitle: 'Cannot log in',
+        stageLabel: 'Closed',
+        previousStageLabel: 'Received',
+        closedGeneric: true,
+      },
+    })
+    const closed = pl['portal.tickets.stage.closed']
+    const worded = notificationText(n, polish)
+    expect(worded.title).toContain(closed)
+    expect(worded.body).toContain(closed)
+    expect(worded.title).not.toContain('Closed')
+    expect(worded.body).not.toContain('Closed')
+    expect(notificationText(n, en).title).toBe('Cannot log in is now Closed')
+  })
+
   it('keeps the stored text when a value it needs was never recorded', () => {
     const olderTicketRow = notification({ type: 'ticket_status_changed', params: {} })
     const anonymousMessage = notification({ type: 'chat_message', actorName: null })
