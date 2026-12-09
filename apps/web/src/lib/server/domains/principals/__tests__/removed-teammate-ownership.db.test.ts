@@ -71,7 +71,18 @@ vi.mock('@/lib/server/domains/conversation/routing', () => ({
 }))
 
 import { removeTeamMember } from '../principal.service'
-import { removedTeammateIds, ownerIsRemovedTeammateSql } from '@/lib/server/policy/current-owner'
+import {
+  currentOwnerPrincipal,
+  joinCurrentOwner,
+  ownerIsRemovedTeammateJoinedSql,
+  ownerIsRemovedTeammateSql,
+  removedTeammateIds,
+} from '@/lib/server/policy/current-owner'
+import { getAdminOverview } from '@/lib/server/domains/admin-overview/admin-overview.query'
+import { inScopeRecipients } from '@/lib/server/domains/notifications/recipient-scope'
+import { readInboxItemScope } from '@/lib/server/realtime/inbox-scope-read'
+import { getAssistantHandedOffTargets } from '@/lib/server/events/targets'
+import type { EventData } from '@/lib/server/events/types'
 import { isRemovedTeammate } from '@/lib/shared/roles'
 import { countOpenWorkOwnedBy } from '../open-work'
 import {
@@ -249,14 +260,82 @@ describe('after a teammate is removed', () => {
   })
 })
 
+describe('readers of current work see no owner', () => {
+  async function removedTeammatesConversation() {
+    const { conversation } = await seedConversation({ assignee: leaving.id })
+    await removeTeamMember(leaving.id, admin.id)
+    return conversation
+  }
+
+  it('Home lists their waiting conversation with no owner', async () => {
+    const { conversation } = await seedConversation({ assignee: leaving.id })
+    await testDb
+      .update(conversations)
+      .set({ waitingSince: new Date() })
+      .where(eq(conversations.id, conversation.id))
+    await removeTeamMember(leaving.id, admin.id)
+
+    const overview = await getAdminOverview({
+      actor: actorOf(admin.id),
+      flags: { supportInbox: true, supportTickets: true },
+    })
+    const item = overview.attention.find((i) => i.id === conversation.id)
+    expect(item).toBeDefined()
+    expect(item!.ownerName).toBeNull()
+  })
+
+  it('a teammate whose scope holds the Unassigned queue is told about it', async () => {
+    const scoped = await seedPerson('scoped', 'member', { keys: SCOPED_KEYS })
+    const conversation = await removedTeammatesConversation()
+
+    expect(
+      await inScopeRecipients({ kind: 'conversation', id: conversation.id }, [scoped.id])
+    ).toEqual([scoped.id])
+  })
+
+  it('the live inbox reads it as having no owner', async () => {
+    const conversation = await removedTeammatesConversation()
+
+    expect(await readInboxItemScope({ kind: 'conversation', id: conversation.id })).toEqual({
+      assigneePrincipalId: null,
+      teamId: null,
+    })
+  })
+
+  it('a hand-off from the AI agent reaches a teammate whose scope holds the Unassigned queue', async () => {
+    const scoped = await seedPerson('scoped', 'member', { keys: SCOPED_KEYS })
+    const aiAgent = await seedPerson('ai-agent', 'member', { type: 'service' })
+    const conversation = await removedTeammatesConversation()
+
+    const target = await getAssistantHandedOffTargets({
+      id: 'evt-handoff',
+      type: 'assistant.handed_off',
+      timestamp: new Date().toISOString(),
+      actor: { type: 'service', principalId: aiAgent.id, displayName: 'AI agent' },
+      data: { conversationId: conversation.id, reason: 'escalation requested' },
+    } as EventData)
+
+    expect(target?.target).toMatchObject({ principalIds: expect.arrayContaining([scoped.id]) })
+    // A removed teammate is never belled for work they no longer own.
+    expect((target?.target as { principalIds: string[] }).principalIds).not.toContain(leaving.id)
+  })
+})
+
 describe('service principals keep owning work', () => {
   // The AI agent is a service principal on the member tier; an API key one
-  // on the tier it was made with.
+  // on the tier it was made with. Revoking a key moves it to the user tier,
+  // the tier a removed teammate has, and it still owns its work.
   async function servicePrincipals() {
+    return [...(await assignableServicePrincipals()), await revokedKey()]
+  }
+  async function assignableServicePrincipals() {
     return [
       await seedPerson('ai-agent', 'member', { type: 'service' }),
       await seedPerson('api-key', 'admin', { type: 'service' }),
     ]
+  }
+  function revokedKey() {
+    return seedPerson('revoked-key', 'user', { type: 'service' })
   }
 
   it('their conversations are not Unassigned and still show them as the owner', async () => {
@@ -277,6 +356,17 @@ describe('service principals keep owning work', () => {
       expect(
         all.conversations.find((c) => c.id === conversation.id)?.assignedAgent?.principalId
       ).toBe(holder.id)
+    }
+  })
+
+  it('the live inbox still reads them as the owner', async () => {
+    for (const holder of await servicePrincipals()) {
+      const { conversation } = await seedConversation({ assignee: holder.id })
+
+      expect(await readInboxItemScope({ kind: 'conversation', id: conversation.id })).toEqual({
+        assigneePrincipalId: holder.id,
+        teamId: null,
+      })
     }
   })
 
@@ -304,8 +394,9 @@ describe('service principals keep owning work', () => {
     expect(spies.routeConversation).not.toHaveBeenCalled()
   })
 
+  // A revoked key can no longer be given new work; it only keeps what it has.
   it('they can still be assigned conversations and tickets', async () => {
-    for (const holder of await servicePrincipals()) {
+    for (const holder of await assignableServicePrincipals()) {
       const { conversation } = await seedConversation({})
       const ticket = await seedTicket({ requester: requester.id })
 
@@ -362,6 +453,21 @@ describe('the removed-teammate rule', () => {
         )
       )
     const viaSql = new Set(sqlRows.map((r) => r.id))
+    // The joined form, as the counts and lists read it.
+    const joinedRows = await testDb
+      .select({ id: principal.id })
+      .from(principal)
+      .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(principal.id))
+      .where(
+        and(
+          inArray(
+            principal.id,
+            seeded.map((p) => p.id)
+          ),
+          ownerIsRemovedTeammateJoinedSql()
+        )
+      )
+    const viaJoin = new Set(joinedRows.map((r) => r.id))
 
     const expected = seeded
       .filter((p) => (p.type === 'user' || p.type === 'support') && p.role === 'user')
@@ -371,6 +477,7 @@ describe('the removed-teammate rule', () => {
       expect({ ...p, ts: isRemovedTeammate(p) }).toEqual({ ...p, ts: removed })
       expect({ ...p, batch: batch.has(p.id) }).toEqual({ ...p, batch: removed })
       expect({ ...p, sql: viaSql.has(p.id) }).toEqual({ ...p, sql: removed })
+      expect({ ...p, joined: viaJoin.has(p.id) }).toEqual({ ...p, joined: removed })
     }
   })
 })
