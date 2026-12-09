@@ -65,10 +65,8 @@ const manager = new MarkdownManager({
  * long content without bounding it.
  */
 const MENTION_DIRECTIVE_SOURCE = String.raw`\[@ id="([^"\n]+)"(?: label="([^\n]*?)")?(?: \w+="[^"\n]*")*\]`
-const PLACEHOLDER_OPEN = '\uE000'
-const PLACEHOLDER_CLOSE = '\uE001'
-
-const PLACEHOLDER_SOURCE = `${PLACEHOLDER_OPEN}(\\d+)${PLACEHOLDER_CLOSE}`
+/** A label that quotes another directive ends where that directive starts. */
+const NESTED_DIRECTIVE_START = '[@ id="'
 
 interface MentionDirective {
   raw: string
@@ -76,6 +74,23 @@ interface MentionDirective {
   label?: string
   /** Its place among every directive in the markdown, escaped or not. */
   occurrence: number
+}
+
+/**
+ * Characters the note itself does not use, standing in for directives while
+ * the markdown is parsed: `open`/`close` around a directive that may become a
+ * mention, `keptOpen`/`keptClose` around one that cannot where it sits.
+ */
+interface Markers {
+  open: string
+  close: string
+  keptOpen: string
+  keptClose: string
+}
+
+/** How a mention reads as plain text: `@Name`, or `@someone` without a label. */
+export function mentionAsText(label: string | undefined): string {
+  return `@${label || 'someone'}`
 }
 
 /**
@@ -87,39 +102,126 @@ interface MentionDirective {
  * Each directive is swapped for a private-use placeholder before the markdown
  * is parsed and turned into a mention node afterwards, so markdown never reads
  * it as a link (or, opening a line before a colon, as a link definition). In
- * code it goes back to its own text. The ids are not checked here: callers
- * resolve them against the team before storing (see note-markdown.ts).
+ * code it goes back to its own text. A directive that cannot be a mention
+ * where it sits (a link target, an image's alt, a link definition) is read
+ * again as plain `@Name`, and the other mentions are kept. The ids are not
+ * checked here: callers resolve them against the team before storing (see
+ * note-markdown.ts).
  */
 export function noteMarkdownToTiptapJson(markdown: string): TiptapContent {
-  if (markdown.includes(PLACEHOLDER_OPEN)) return markdownToTiptapJson(markdown)
-  // Directives, by order in the markdown, to leave exactly as written.
+  const markers = pickMarkers(markdown)
+  // Directives, by order in the markdown, that cannot be mentions where they sit.
   const asWritten = new Set<number>()
   for (;;) {
-    const directives: MentionDirective[] = []
+    const live: MentionDirective[] = []
+    const kept: MentionDirective[] = []
     let occurrence = 0
-    const withPlaceholders = markdown.replace(
+    const prepared = markdown.replace(
       new RegExp(MENTION_DIRECTIVE_SOURCE, 'g'),
       (raw: string, id: string, label: string | undefined, offset: number) => {
         const at = occurrence++
-        if (asWritten.has(at) || isEscaped(markdown, offset)) return raw
-        directives.push({ raw, id, occurrence: at, ...(label !== undefined ? { label } : {}) })
-        return `${PLACEHOLDER_OPEN}${directives.length - 1}${PLACEHOLDER_CLOSE}`
+        if (isEscaped(markdown, offset)) return raw
+        const directive = toDirective(raw, id, label, at)
+        if (asWritten.has(at)) {
+          kept.push(directive)
+          // Shaped like the directive (brackets, a space, quotes), so markdown
+          // reads the line around it as it reads the directive itself.
+          return `[@ id="${markers.keptOpen}${kept.length - 1} ${markers.keptClose}"]`
+        }
+        live.push(directive)
+        return `${markers.open}${live.length - 1}${markers.close}`
       }
     )
-    if (directives.length === 0) return markdownToTiptapJson(markdown)
-    const doc = restoreMentions(markdownToTiptapJson(withPlaceholders), directives, false)
-    // A directive somewhere no text node holds it (a link target, an image's
-    // alt) cannot be a mention: read it again as written, and keep the rest.
-    const json = JSON.stringify(doc)
+    if (live.length === 0 && kept.length === 0) return markdownToTiptapJson(markdown)
+    const placed = new Set<number>()
+    const doc = restoreMentions(markdownToTiptapJson(prepared), live, markers, placed, false)
+    // A directive no text node holds (a link target, an image's alt) or that
+    // the parser dropped (a link definition's target): read it again as text.
     const before = asWritten.size
-    for (const match of json.matchAll(new RegExp(PLACEHOLDER_SOURCE, 'g'))) {
-      const directive = directives[Number(match[1])]
-      if (directive) asWritten.add(directive.occurrence)
-    }
+    live.forEach((directive, index) => {
+      if (!placed.has(index)) asWritten.add(directive.occurrence)
+    })
     if (asWritten.size > before) continue
-    // Anything still unplaced: read the note without mentions.
-    return json.includes(PLACEHOLDER_OPEN) ? markdownToTiptapJson(markdown) : doc
+    return writeKept(doc, kept, markers) ?? writeDirectivesAsText(markdownToTiptapJson(markdown))
   }
+}
+
+function toDirective(
+  raw: string,
+  id: string,
+  label: string | undefined,
+  occurrence: number
+): MentionDirective {
+  const nested = label?.indexOf(NESTED_DIRECTIVE_START) ?? -1
+  const clean = nested >= 0 ? label?.slice(0, nested) : label
+  return { raw, id, occurrence, ...(clean ? { label: clean } : {}) }
+}
+
+/** The first characters from the private-use area that the markdown does not hold. */
+function pickMarkers(markdown: string): Markers {
+  const free: string[] = []
+  for (let code = 0xe000; free.length < 4; code++) {
+    const char = String.fromCharCode(code)
+    if (!markdown.includes(char)) free.push(char)
+  }
+  const [open, close, keptOpen, keptClose] = free as [string, string, string, string]
+  return { open, close, keptOpen, keptClose }
+}
+
+/**
+ * Write each kept directive's stand-in, wherever the parser left it (text, an
+ * alt, a link's target), as `@Name`. Returns null when a stand-in or a
+ * placeholder did not come through whole, so the caller can fall back.
+ */
+function writeKept(
+  doc: TiptapContent,
+  kept: readonly MentionDirective[],
+  markers: Markers
+): TiptapContent | null {
+  // A bare URL right before a stand-in takes its `[@` into the link; the
+  // rest is still written as `@Name`.
+  const pattern = new RegExp(
+    `(\\[?@)? id="${markers.keptOpen}(\\d+) ${markers.keptClose}"\\]?`,
+    'g'
+  )
+  const written = new Set<number>()
+  const out = mapStrings(doc, (text) =>
+    text.replace(pattern, (_match: string, start: string | undefined, index: string) => {
+      written.add(Number(index))
+      return `${start ? '' : ' '}${mentionAsText(kept[Number(index)]?.label)}`
+    })
+  )
+  const json = JSON.stringify(out)
+  const leftover = Object.values(markers).some((marker) => json.includes(marker))
+  return leftover || written.size !== kept.length ? null : out
+}
+
+/**
+ * The last resort: the note as plain markdown reads it, with every directive
+ * still in it written as `@Name`, so no line is lost and no id is shown. Where
+ * markdown split a directive apart, its id is dropped from the pieces.
+ */
+function writeDirectivesAsText(doc: TiptapContent): TiptapContent {
+  const pattern = new RegExp(MENTION_DIRECTIVE_SOURCE, 'g')
+  return mapStrings(doc, (text) =>
+    text
+      .replace(pattern, (raw: string, id: string, label: string | undefined) =>
+        mentionAsText(toDirective(raw, id, label, 0).label)
+      )
+      .replace(/ ?\bid="[^"\n]*"/g, '')
+  )
+}
+
+function mapStrings(node: TiptapContent, map: (text: string) => string): TiptapContent {
+  const visit = (value: unknown): unknown => {
+    if (typeof value === 'string') return map(value)
+    if (Array.isArray(value)) return value.map(visit)
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, visit(v)]))
+    }
+    return value
+  }
+  return visit(node) as TiptapContent
 }
 
 /** A `[` preceded by an odd run of backslashes is escaped: markdown reads it as text. */
@@ -129,17 +231,20 @@ function isEscaped(markdown: string, offset: number): boolean {
   return slashes % 2 === 1
 }
 
+/** Turn each placeholder in a text node into its mention, noting which were placed. */
 function restoreMentions(
   node: TiptapContent,
   directives: readonly MentionDirective[],
+  markers: Markers,
+  placed: Set<number>,
   inCode: boolean
 ): TiptapContent {
   if (!Array.isArray(node.content)) return node
   const childInCode = inCode || node.type === 'codeBlock'
   const content = node.content.flatMap((child) =>
-    child.type === 'text' && child.text?.includes(PLACEHOLDER_OPEN)
-      ? splitPlaceholders(child, directives, childInCode)
-      : [restoreMentions(child, directives, childInCode)]
+    child.type === 'text' && child.text?.includes(markers.open)
+      ? splitPlaceholders(child, directives, markers, placed, childInCode)
+      : [restoreMentions(child, directives, markers, placed, childInCode)]
   )
   return { ...node, content }
 }
@@ -147,6 +252,8 @@ function restoreMentions(
 function splitPlaceholders(
   node: TiptapContent,
   directives: readonly MentionDirective[],
+  markers: Markers,
+  placed: Set<number>,
   inCode: boolean
 ): TiptapContent[] {
   const asText = inCode || (node.marks ?? []).some((mark) => mark.type === 'code')
@@ -154,11 +261,14 @@ function splitPlaceholders(
   const out: TiptapContent[] = []
   let text = ''
   let last = 0
-  for (const match of (node.text ?? '').matchAll(new RegExp(PLACEHOLDER_SOURCE, 'g'))) {
-    const directive = directives[Number(match[1])]
+  const pattern = new RegExp(`${markers.open}(\\d+)${markers.close}`, 'g')
+  for (const match of (node.text ?? '').matchAll(pattern)) {
+    const index = Number(match[1])
+    const directive = directives[index]
     text += (node.text ?? '').slice(last, match.index)
     last = match.index + match[0].length
     if (!directive) continue
+    placed.add(index)
     if (asText) {
       text += directive.raw
       continue

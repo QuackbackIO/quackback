@@ -277,6 +277,38 @@ describe('a note written through the API', () => {
     expect(bells.map((b) => b.principalId)).toEqual([mate.id])
   })
 
+  it('keeps a line that names a teammate as a link definition target, as @Name', async () => {
+    const token = await workspaceKey()
+    const mate = await seedPerson('Quinn', 'member')
+    const other = await seedPerson('Casey Mate', 'member')
+    const { conversation } = await seedConversation({})
+    const requester = await seedPerson('requester', 'user')
+    const ticket = await seedTicket({ requester: requester.id })
+
+    const alone = await postNote(
+      ConversationNoteRoute,
+      token,
+      { conversationId: conversation.id as ConversationId },
+      `[FYI]: [@ id="${mate.id}" label="Quinn"]`
+    )
+    expect(await mentionRows(alone.id)).toEqual([])
+    const aloneDoc = await storedDoc(alone.id)
+    expect(aloneDoc).toContain('[FYI]: @Quinn')
+    expect(aloneDoc).not.toContain('principal_')
+
+    const withText = await postNote(
+      TicketNoteRoute,
+      token,
+      { ticketId: ticket.id as TicketId },
+      `[Owner]: [@ id="${mate.id}" label="Quinn"]\nplease take this one [@ id="${other.id}" label="Casey Mate"]`
+    )
+    expect(await mentionRows(withText.id)).toEqual([other.id])
+    const doc = await storedDoc(withText.id)
+    expect(doc).toContain('[Owner]: @Quinn')
+    expect(doc).toContain('please take this one')
+    expect(doc).not.toContain(mate.id)
+  })
+
   it('mentions a teammate on a ticket note', async () => {
     const token = await workspaceKey()
     const mate = await seedPerson('Casey Mate', 'member')

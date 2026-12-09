@@ -5,12 +5,14 @@
  * A mention is the composer's own directive, `[@ id="principal_..." label="Name"]`.
  * Only a current teammate's id becomes a mention node, so it gets the same
  * mention rows and notices as a mention typed in the inbox. Any other id
- * (unknown, a customer, an API key, a removed teammate) is read as the plain
- * text `@Name` (a malformed id too), so a note never holds a mention that points nowhere and never
- * shows an id.
+ * (unknown, a customer, an API key, a removed teammate, a malformed id) is read
+ * as the plain text `@Name`, as is a directive where a mention cannot sit (a
+ * link target, an image's alt), so a note never holds a mention that points
+ * nowhere and never shows an id. Escaped directives and directives in code are
+ * text by design and stay as written.
  */
 import { db, principal, inArray } from '@/lib/server/db'
-import { noteMarkdownToTiptapJson } from '@/lib/server/markdown-tiptap'
+import { mentionAsText, noteMarkdownToTiptapJson } from '@/lib/server/markdown-tiptap'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import { extractMentions } from '@/lib/server/domains/posts/extract-mentions'
 import { isTeamMember } from '@/lib/shared/roles'
@@ -41,8 +43,7 @@ function keepTeammateMentions(node: TiptapContent, teammates: ReadonlySet<string
   if (node.type === 'mention') {
     const id = node.attrs?.id as PrincipalId | undefined
     if (id && teammates.has(id)) return node
-    const label = typeof node.attrs?.label === 'string' ? node.attrs.label : ''
-    const text = `@${label || 'someone'}`
+    const text = mentionAsText(typeof node.attrs?.label === 'string' ? node.attrs.label : undefined)
     return node.marks ? { type: 'text', text, marks: node.marks } : { type: 'text', text }
   }
   if (!Array.isArray(node.content)) return node
