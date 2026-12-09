@@ -1906,7 +1906,8 @@ export interface SendTicketEventEmailParams {
   /** Reply author display name (kind 'reply'). */
   authorName?: string
   /** Stage labels (kind 'status_resolved'). */
-  statusChange?: { previousLabel: string | null; newLabel: string }
+  /** `newLabel` null is a close that has no public stage; the email words it. */
+  statusChange?: { previousLabel: string | null; newLabel: string | null }
   /** B22: kind 'status_resolved' — a null-publicStage close ("Won't do",
    *  "Duplicate") renders generic "was closed" copy instead of "was resolved",
    *  so the internal status name never reaches the customer. */
@@ -1966,6 +1967,7 @@ const TICKET_MESSAGES = defineEmailMessages({
     defaultMessage: '{name} replied to {ticket} "{title}":',
   },
   theTeam: { id: 'email.ticket.theTeam', defaultMessage: 'The team' },
+  closedLabel: { id: 'portal.tickets.stage.closed', defaultMessage: 'Closed' },
   closedSubject: {
     id: 'email.ticket.closedSubject',
     defaultMessage: 'Your ticket {ticket} was closed',
@@ -2260,7 +2262,12 @@ export async function sendTicketEventEmail(
       intro: copy.intro,
       messageBody: params.messageBody,
       authorName: params.authorName,
-      statusChange: params.statusChange,
+      statusChange: params.statusChange && {
+        previousLabel: params.statusChange.previousLabel,
+        newLabel:
+          params.statusChange.newLabel ??
+          (params.i18n ?? ENGLISH_EMAIL).t(TICKET_MESSAGES.closedLabel),
+      },
       factLine: copy.factLine,
       note: copy.note,
       ctaUrl: params.ctaUrl,

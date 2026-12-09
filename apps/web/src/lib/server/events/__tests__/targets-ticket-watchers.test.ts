@@ -298,7 +298,7 @@ describe('getTicketStatusChangedTargets (watchers union)', () => {
     getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
     const target = await getTicketStatusChangedTargets(statusEvent({ stage: null }))
     expect(target?.target).toEqual({ principalIds: ['principal_agent_1'] })
-    expect(target?.config).toMatchObject({ stageLabel: 'Closed' })
+    expect(target?.config).toMatchObject({ stageLabel: 'Closed', closedGeneric: true })
   })
 
   it('a null-stage move that is not a closed crossing, and same-stage moves, stay silent regardless of watchers', async () => {

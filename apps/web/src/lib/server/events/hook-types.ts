@@ -198,7 +198,7 @@ export interface TicketEmailConfig {
   ticketId?: string
   messageBody?: string
   authorName?: string
-  statusChange?: { previousLabel: string | null; newLabel: string }
+  statusChange?: { previousLabel: string | null; newLabel: string | null }
   /** B22: kind 'status_resolved' — a null-publicStage close ("Won't do",
    *  "Duplicate") renders generic "was closed" copy (the internal status name
    *  never reaches the customer). Absent/false keeps the resolved copy. */

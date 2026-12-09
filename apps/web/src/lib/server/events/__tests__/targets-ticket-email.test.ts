@@ -530,7 +530,7 @@ describe('getTicketResolvedEmailTargets', () => {
     expect(targets).toHaveLength(1)
     expect(targets[0].config).toMatchObject({
       kind: 'status_resolved',
-      statusChange: { previousLabel: 'Received', newLabel: 'Closed' },
+      statusChange: { previousLabel: 'Received', newLabel: null },
       closedGeneric: true,
     })
   })
