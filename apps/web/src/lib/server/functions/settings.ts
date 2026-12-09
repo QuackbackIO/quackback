@@ -467,8 +467,8 @@ export const updateAuthConfigFn = createServerFn({ method: 'POST' })
       // in (the client `isLastMethod` guard covers only the UI). A blocked
       // attempt falls through to the failure audit + re-throw below. The save
       // runs the guard on its early read and again on the row it merges onto
-      // under its lock, so two saves that each turn off a different method
-      // cannot leave none between them.
+      // under its lock, as does the credentials removal, so two such saves that
+      // each turn off a different method cannot leave none between them.
       let guardOauth: ((proposedOauth: Record<string, boolean | undefined>) => void) | undefined
       if (data.oauth) {
         const { signInMethodGuard } = await import('@/lib/server/auth/sign-in-method-availability')

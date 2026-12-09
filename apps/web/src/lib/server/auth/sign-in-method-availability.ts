@@ -18,11 +18,13 @@
  *   - email links in place of an identity provider — enabled + secret saved
  *     but tier off (`effectiveSignInMethods`), with email delivery wired.
  *
- * Each check is read-then-write (no lock across the check and the mutation), so
- * two *simultaneous* admin requests each disabling a *different* one of the last
- * two methods could both pass and reach zero. The window is sub-millisecond and
- * the actors are admins; `/auth/recovery` is the documented break-glass, so this
- * is accepted rather than serialized behind an advisory lock.
+ * The one-off checks above read, then the caller writes, with no lock between
+ * them. The callers that change `authConfig.oauth` (`updateAuthConfigFn`
+ * and the credentials removal) instead pass a {@link signInMethodGuard} to
+ * `updateAuthConfig`, which judges the merged config again under the settings
+ * row lock, so two such saves cannot together reach a state each would be
+ * refused alone. The credentials removal saves first and deletes after.
+ * `/auth/recovery` remains the documented break-glass.
  */
 
 import type { IdentityProviderId } from '@quackback/ids'

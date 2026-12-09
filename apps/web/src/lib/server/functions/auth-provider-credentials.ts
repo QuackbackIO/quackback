@@ -136,33 +136,27 @@ export const deleteAuthProviderCredentialsFn = createServerFn({ method: 'POST' }
       )
     }
 
-    // Lockout guard: deleting these credentials disables the provider via the
-    // low-level updateAuthConfig below, which bypasses updateAuthConfigFn's
-    // wouldLeaveNoWorkingSignInMethod check. Enforce the invariant here BEFORE
-    // anything is deleted — only matters when this provider is currently the
-    // enabled method (disabling an already-off provider can't cause a lockout).
+    // Turn the method off first, with the sign-in method guard judged on the
+    // config under the settings row lock. A refusal (LAST_SIGN_IN_METHOD) leaves
+    // the credentials in place. Only a method that is on can be the last one, so
+    // a provider that is off skips the save.
     const { getAuthConfig, updateAuthConfig } =
       await import('@/lib/server/domains/settings/settings.service')
     const authConfig = await getAuthConfig('fresh')
     const oauthConfig = (authConfig.oauth ?? {}) as Record<string, boolean | undefined>
     if (oauthConfig[provider.id]) {
-      const { wouldLeaveNoWorkingSignInMethod } =
-        await import('@/lib/server/auth/sign-in-method-availability')
-      if (await wouldLeaveNoWorkingSignInMethod({ ...oauthConfig, [provider.id]: false })) {
-        const { ConflictError } = await import('@/lib/shared/errors')
-        throw new ConflictError(
-          'LAST_SIGN_IN_METHOD',
-          'Cannot remove the credentials for the only enabled sign-in method. Enable another method first.'
-        )
-      }
+      const { signInMethodGuard } = await import('@/lib/server/auth/sign-in-method-availability')
+      const guard = await signInMethodGuard()
+      await updateAuthConfig(
+        { oauth: { [provider.id]: false } },
+        {
+          assertMerged: (merged) =>
+            guard((merged.oauth ?? {}) as Record<string, boolean | undefined>),
+        }
+      )
     }
 
     await deletePlatformCredentials(data.credentialType)
-
-    // Disable this provider in the unified auth config if it was enabled
-    if (oauthConfig[provider.id]) {
-      await updateAuthConfig({ oauth: { [provider.id]: false } })
-    }
 
     // Reset auth instance
     const { resetAuth } = await import('@/lib/server/auth/index')
