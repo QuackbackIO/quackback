@@ -23,6 +23,8 @@ export interface ProberRuntimeOptions {
   probe?: (probe: MonitorProbe) => Promise<ProbeResult>
   lag?: LagGuard
   renewMs?: number
+  /** How long one read of the stored breaker may take before it is abandoned; for tests. */
+  breakerReadTimeoutMs?: number
   ttlMs?: number
   safetyMs?: number
   reloadMs?: number

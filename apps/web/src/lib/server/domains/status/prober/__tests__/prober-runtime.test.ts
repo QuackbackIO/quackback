@@ -19,6 +19,16 @@ import type { FlushBatch } from '../prober-rollups'
 import type { FreshCheckRequest } from '../prober-fresh-check'
 import { FreshCheckResponder, verifyNow } from '../prober-verify'
 
+const logged = vi.hoisted(() => ({ warn: vi.fn() }))
+
+vi.mock('@/lib/server/logger', () => {
+  const noop = () => {}
+  const log = { trace: noop, debug: noop, info: noop, error: noop, fatal: noop, warn: logged.warn }
+  return { logger: { ...log, child: () => log } }
+})
+
+const warn = logged.warn
+
 const T0 = 1_800_000_000_000
 const MONITOR = 'status_comp_acme' as StatusComponentId
 const OTHER = 'status_comp_other' as StatusComponentId
@@ -85,7 +95,8 @@ interface Harness {
 
 function harness(
   initial: MonitorAssignment[] = [assignment(MONITOR)],
-  reloadMs = 3_600_000
+  reloadMs = 3_600_000,
+  extra: Partial<ConstructorParameters<typeof ProberRuntime>[0]> = {}
 ): Harness {
   const order: string[] = []
   const monitors = { list: initial }
@@ -134,6 +145,7 @@ function harness(
     probe,
     lag,
     reloadMs,
+    ...extra,
   })
   return {
     runtime,
@@ -344,8 +356,33 @@ describe('prober runtime', () => {
     expect(h.backend.lease.renew).toHaveBeenCalledTimes(4)
     expect(h.backend.lease.claim).toHaveBeenCalledTimes(1)
     expect(h.runtime.isLive(0)).toBe(true)
-    // One read at a time: a hung one is not stacked on every tick.
+  })
+
+  it('reads the breaker one at a time while a read is pending', async () => {
+    h = harness(undefined, undefined, { breakerReadTimeoutMs: 1_000_000 })
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(1)
+    h.backend.breaker.openUntil.mockReturnValue(new Promise(() => {}))
+    // Ticks at 10, 20 and 30 s: the first starts a read, the others find it pending.
+    await vi.advanceTimersByTimeAsync(30_000)
     expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(2)
+  })
+
+  it('warns and reads again on a later tick when a breaker read never settles', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    h.backend.breaker.openUntil.mockReturnValue(new Promise(() => {}))
+    warn.mockClear()
+    // The read started at 10 s is given up at 18 s; the tick at 20 s reads again.
+    await vi.advanceTimersByTimeAsync(19_000)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][1]).toMatch(/stored breaker did not finish/)
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(3)
+    expect(h.runtime.isLive(0)).toBe(true)
   })
 
   it('writes nothing from a check that outlasted the safe window', async () => {

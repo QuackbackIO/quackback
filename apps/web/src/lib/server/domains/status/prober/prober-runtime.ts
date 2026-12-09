@@ -73,6 +73,8 @@ const log = logger.child({ component: 'status-prober' })
  */
 export const RELOAD_MS = 15_000
 const STOP_STEP_TIMEOUT_MS = 5_000
+/** How long one read of the stored breaker may take before the runtime stops waiting for it. */
+const BREAKER_READ_TIMEOUT_MS = 8_000
 
 export class ProberRuntime {
   private readonly backend: ProberBackend
@@ -80,6 +82,7 @@ export class ProberRuntime {
   private readonly probe: (probe: MonitorProbe) => Promise<ProbeResult>
   private readonly lag: LagGuard
   private readonly renewMs: number
+  private readonly breakerReadTimeoutMs: number
   private readonly reloadMs: number
   private readonly pooled: boolean
 
@@ -107,6 +110,7 @@ export class ProberRuntime {
     this.probe = options.probe ?? ((probe) => runMonitorProbe(probe))
     this.lag = options.lag ?? new LagMonitor(this.clock)
     this.renewMs = options.renewMs ?? LEASE_RENEW_MS
+    this.breakerReadTimeoutMs = options.breakerReadTimeoutMs ?? BREAKER_READ_TIMEOUT_MS
     this.reloadMs = options.reloadMs ?? RELOAD_MS
     this.shards = new ShardLeases({
       sourceId: this.backend.sourceId,
@@ -221,11 +225,25 @@ export class ProberRuntime {
     return this.leaseTick.then(() => this.refreshBreaker())
   }
 
+  /**
+   * Every read of the stored breaker goes through here, so no two overlap. A
+   * read that does not settle in time is logged and its slot freed: the next
+   * caller reads again instead of waiting on it for good.
+   */
   private refreshBreaker(): Promise<void> {
-    this.breakerRead ??= this.breaker.refresh().finally(() => {
-      this.breakerRead = null
-    })
-    return this.breakerRead
+    if (this.breakerRead) return this.breakerRead
+    const read: Promise<void> = withTimeout(this.breaker.refresh(), this.breakerReadTimeoutMs)
+      .catch((err: unknown) => {
+        log.warn(
+          { err, sourceId: this.backend.sourceId, timeoutMs: this.breakerReadTimeoutMs },
+          'read of the stored breaker did not finish; reading again on the next tick'
+        )
+      })
+      .finally(() => {
+        if (this.breakerRead === read) this.breakerRead = null
+      })
+    this.breakerRead = read
+    return read
   }
 
   /** Stop probing a shard's workspaces. Its lease is not ours any more, so it is not released. */
@@ -452,7 +470,7 @@ export class ProberRuntime {
     if (outcome.reason === 'breaker_open') {
       // Opened elsewhere since our last read: hold it like our own.
       this.breaker.hold(entry, entry.assignment.componentId)
-      void this.breaker.refresh()
+      void this.refreshBreaker()
       return
     }
     // Everything below acts only on what is still current: a reload or a new
