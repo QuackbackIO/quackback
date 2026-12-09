@@ -164,6 +164,17 @@ describe('preview: a teammate mention', () => {
     expect(out).toContain('@Quinn Johnson')
   })
 
+  it.each([
+    ['Sam [@ Ops', 'Sam [@ Ops'],
+    ['A [@ id="x', 'A [@ id="x'],
+    ['of 601 characters holding a quote', `${'a'.repeat(300)}"${'b'.repeat(300)}`],
+  ])('keeps the principal id out for the name %s', (_name, label) => {
+    const out = preview(`Thanks [@ id="${ID}" label="${label}"], on it`)
+    expect(out).toMatch(/^Thanks @/)
+    expect(out).not.toContain('principal_')
+    expect(out).not.toContain('[@ id="')
+  })
+
   it('stays fast on a 200k-character crafted email body', () => {
     const started = performance.now()
     preview(`[@ id="x" label="${'" a="'.repeat(40_000)}`)

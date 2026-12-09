@@ -517,12 +517,19 @@ function normalizeForMarkdown(node: JSONContent): JSONContent {
 
 /**
  * A markdown mention directive. The label may hold quotes (the client writes it
- * unescaped) but never runs into another directive, and both it and the
- * attribute list are bounded, so the pattern costs time linear in the input
+ * unescaped) but never runs into another directive's opening, and both it and
+ * the attribute list are bounded, so the pattern costs time linear in the input
  * even on crafted text.
  */
 const MENTION_DIRECTIVE =
-  /\[@ id="[^"[]*"(?: label="((?:(?!\[@ )[\s\S]){0,512}?)")?(?: \w+="[^"[]*"){0,8}\]/g
+  /\[@ id="[^"[]*"(?: label="((?:(?!\[@ id=")[\s\S]){0,512}?)")?(?: \w+="[^"[]*"){0,8}\]/g
+
+/**
+ * The opening of a directive the passes could not read (a name that holds an
+ * opening, or a label too long to match). It reads as `@`, so the rest of the
+ * label shows and the principal id never does.
+ */
+const MENTION_DIRECTIVE_OPENING = /\[@ id="[^"[]*"(?: label=")?/g
 
 /** Passes over the text, so a directive written inside a label is read too. */
 const MENTION_DIRECTIVE_PASSES = 3
@@ -542,7 +549,7 @@ export function mentionDirectivesToText(markdown: string): string {
     if (next === text) break
     text = next
   }
-  return text
+  return text.replace(MENTION_DIRECTIVE_OPENING, '@')
 }
 
 /**
