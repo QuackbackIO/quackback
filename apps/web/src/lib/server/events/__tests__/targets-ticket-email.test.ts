@@ -366,6 +366,26 @@ describe('getTicketRepliedEmailTargets', () => {
     })
   })
 
+  it('writes a mention in the reply as @Label, never the directive or its principal id', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_requester', 'principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ id: 'principal_requester', email: 'req@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({
+        content:
+          'Thanks [@ id="principal_01m98exay6e8h9qgfsgckp2crm" label="Quinn Johnson"] for this',
+      }),
+      context
+    )
+    expect(targets).toHaveLength(2)
+    for (const t of targets) {
+      expect((t.config as { messageBody: string }).messageBody).toBe(
+        'Thanks @Quinn Johnson for this'
+      )
+    }
+  })
+
   it('emails the requester (portal CTA) and agent watchers (inbox CTA), actor excluded', async () => {
     getTicketNotifiableWatchers.mockResolvedValue([
       'principal_requester',

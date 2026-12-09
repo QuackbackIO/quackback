@@ -495,6 +495,19 @@ describe('tiptapJsonToText', () => {
     expect(tiptapJsonToText(doc)).toContain('[image]')
   })
 
+  test('a mention with an empty or missing label never falls back to its principal id', () => {
+    for (const attrs of [{ id: 'principal_x', label: '' }, { id: 'principal_x' }] as Record<
+      string,
+      string
+    >[]) {
+      const text = tiptapJsonToText({
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'mention', attrs }] }],
+      })
+      expect(text).toBe('@someone')
+    }
+  })
+
   test('renders a mention as @label', () => {
     const doc = {
       type: 'doc',
