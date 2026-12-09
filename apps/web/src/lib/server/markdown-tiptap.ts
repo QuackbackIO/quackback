@@ -68,7 +68,7 @@ const MENTION_DIRECTIVE_SOURCE = String.raw`\[@ id="([^"\n]+)"(?: label="([^\n]*
 const PLACEHOLDER_OPEN = '\uE000'
 const PLACEHOLDER_CLOSE = '\uE001'
 
-const PLACEHOLDER_PATTERN = new RegExp(`${PLACEHOLDER_OPEN}(\\d+)${PLACEHOLDER_CLOSE}`, 'g')
+const PLACEHOLDER_SOURCE = `${PLACEHOLDER_OPEN}(\\d+)${PLACEHOLDER_CLOSE}`
 
 interface MentionDirective {
   raw: string
@@ -112,7 +112,7 @@ export function noteMarkdownToTiptapJson(markdown: string): TiptapContent {
     // alt) cannot be a mention: read it again as written, and keep the rest.
     const json = JSON.stringify(doc)
     const before = asWritten.size
-    for (const match of json.matchAll(PLACEHOLDER_PATTERN)) {
+    for (const match of json.matchAll(new RegExp(PLACEHOLDER_SOURCE, 'g'))) {
       const directive = directives[Number(match[1])]
       if (directive) asWritten.add(directive.occurrence)
     }
@@ -154,7 +154,7 @@ function splitPlaceholders(
   const out: TiptapContent[] = []
   let text = ''
   let last = 0
-  for (const match of (node.text ?? '').matchAll(PLACEHOLDER_PATTERN)) {
+  for (const match of (node.text ?? '').matchAll(new RegExp(PLACEHOLDER_SOURCE, 'g'))) {
     const directive = directives[Number(match[1])]
     text += (node.text ?? '').slice(last, match.index)
     last = match.index + match[0].length
