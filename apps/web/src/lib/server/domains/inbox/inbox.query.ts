@@ -136,7 +136,7 @@ const EMPTY_CURSOR: InboxCursorState = { c: null, t: null }
 
 /** A carried mention time: whole epoch microseconds, exact as a JS number. */
 function micros(value: unknown): number | null {
-  return typeof value === 'number' && Number.isSafeInteger(value) ? value : null
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
 }
 
 function decodeInboxCursor(cursor: string | undefined): InboxCursorState {

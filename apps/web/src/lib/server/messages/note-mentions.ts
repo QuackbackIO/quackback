@@ -14,9 +14,11 @@
  *
  * Both lists read one grouped table per kind, built from the teammate's own
  * mention rows: each thread once, with the time of its latest mention. The
- * work is bounded by how often the teammate was mentioned, never by the size
- * of the messages table, and the same table is both the list's filter and its
- * order key, so the ticket access check lives in one place.
+ * work grows with how often the teammate was mentioned, not with the page
+ * number (a heavily mentioned teammate reads the messages table once per
+ * query, as the conversation-only list does), and the same table is both the
+ * list's filter and its order key, so the ticket access check lives in one
+ * place.
  *
  * Kept in lib/server/messages, neutral ground that both the conversation and
  * ticket list queries import, so the two branches of the Mentions view use
