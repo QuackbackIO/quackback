@@ -17,6 +17,29 @@
  * already covers). A batch refused for a stale epoch is dropped: the
  * workspace has a new owner. A process that dies loses what it buffered, at
  * most one interval of counts; verdicts never wait on a flush.
+ *
+ *
+ * **A lease that lapsed under this process.** A renew that commits too late
+ * (a database stalled on its disk, say) loses the lease, and the runtime
+ * claims the shard again at once. What its workspaces buffered are real
+ * checks that nobody else made, so they are parked (`letGo`) instead of
+ * dropped, and the next claim decides (`claimed`):
+ *
+ * - Every claim, by any process, takes the source's next epochs
+ *   (`prober-lease.ts`, `prober-registry.ts`). A claim whose first epoch
+ *   follows the highest this process was ever granted proves that nobody
+ *   else claimed any shard of the source in between, so nobody else checked
+ *   these monitors: the parked counts are re-stamped with the shard's new
+ *   epoch, and the workspace resumes with them when it is loaded at that
+ *   epoch (`track`). Each check is written once.
+ * - Any gap, or a claim without the shard, means another owner may have
+ *   held it, checked the same monitors and written its own counts for them.
+ *   The parked counts are dropped, so no check slot is counted twice.
+ *
+ * The fence is unchanged: a re-stamped batch carries the epoch this process
+ * now holds, the one stamped into the workspace's claim row, and a later
+ * owner's stamp still refuses it. Re-stamped counts whose workspace is not
+ * loaded again within one interval are dropped.
  */
 import { logger } from '@/lib/server/logger'
 import { scheduleOffsetMs } from '@/lib/server/jobs/runner'
@@ -24,6 +47,7 @@ import { SINGLE_WORKSPACE_KEY } from '@/lib/server/workspaces/after-commit'
 import type { FlushResult } from '../status.monitor-rollups'
 import { e2eMonitorClock } from '@/lib/server/e2e-harness/monitors'
 import type { ProberClock } from './prober-lag'
+import type { LeaseGrant } from './prober-lease'
 import { FlushBuffer, type CheckRecord, type FlushBatch } from './prober-rollups'
 import { nextRunAt } from './prober-schedule'
 
@@ -72,6 +96,13 @@ interface WorkspaceFlush {
   lastThrough: number
 }
 
+/** A workspace of a lapsed shard, with the epoch its counts carry. */
+interface Parked {
+  state: WorkspaceFlush
+  shard: number
+  epoch: number
+}
+
 export interface FlushSchedulerOptions {
   write: (workspaceKey: string, batch: FlushBatch, retry: boolean) => Promise<FlushResult>
   clock: ProberClock
@@ -83,6 +114,9 @@ export interface FlushSchedulerOptions {
 
 export class FlushScheduler {
   private readonly states = new Map<string, WorkspaceFlush>()
+  private readonly parked = new Map<string, Parked>()
+  /** The highest epoch this process has been granted. */
+  private highestEpoch = 0
   private readonly queue: string[] = []
   private running = 0
   private readonly intervalMs: number
@@ -93,18 +127,69 @@ export class FlushScheduler {
     this.concurrency = o.concurrency ?? FLUSH_CONCURRENCY
   }
 
-  /** Start flushing a workspace on its schedule. Idempotent. */
-  track(workspaceKey: string): void {
+  /**
+   * Start flushing a workspace, loaded at `epoch`, on its schedule.
+   * Idempotent. A parked workspace resumes with what it buffered when its
+   * counts were re-stamped with that epoch; otherwise they are dropped.
+   */
+  track(workspaceKey: string, epoch: number): void {
     if (this.states.has(workspaceKey)) return
-    const state: WorkspaceFlush = {
-      buffer: new FlushBuffer(),
-      pending: [],
-      timer: null,
-      flushing: null,
-      lastThrough: 0,
-    }
+    const parked = this.parked.get(workspaceKey)
+    if (parked?.state.timer) clearTimeout(parked.state.timer)
+    this.parked.delete(workspaceKey)
+    const state: WorkspaceFlush =
+      parked?.epoch === epoch
+        ? parked.state
+        : { buffer: new FlushBuffer(), pending: [], timer: null, flushing: null, lastThrough: 0 }
     this.states.set(workspaceKey, state)
     this.arm(workspaceKey, state)
+  }
+
+  /**
+   * Stop flushing a workspace whose shard this process lost. With `lapsed`
+   * (the lease ran out; nobody fenced this process) its counts are parked
+   * for the next claim; otherwise they are dropped.
+   */
+  letGo(workspaceKey: string, lapsed: { shard: number; epoch: number } | null): void {
+    const state = this.states.get(workspaceKey)
+    if (!state || !lapsed) {
+      this.forget(workspaceKey)
+      return
+    }
+    if (state.timer) clearTimeout(state.timer)
+    state.timer = null
+    this.states.delete(workspaceKey)
+    this.parked.set(workspaceKey, { state, ...lapsed })
+  }
+
+  /**
+   * A claim came back with `claimed`; `held` is every shard held now. Parked
+   * counts carry over only when this claim's first epoch follows the
+   * highest this process was ever granted.
+   */
+  claimed(claimed: readonly LeaseGrant[], held: readonly LeaseGrant[]): void {
+    const first = claimed.length > 0 ? Math.min(...claimed.map((g) => g.epoch)) : null
+    const unbroken = first === this.highestEpoch + 1
+    for (const g of claimed) this.highestEpoch = Math.max(this.highestEpoch, g.epoch)
+    for (const [key, parked] of this.parked) {
+      // Carried over at an earlier claim to the epoch held now: it waits for its load.
+      if (held.some((g) => g.shard === parked.shard && g.epoch === parked.epoch)) continue
+      const grant = unbroken ? claimed.find((g) => g.shard === parked.shard) : undefined
+      if (!grant) {
+        this.forget(key)
+        continue
+      }
+      // Sealed with the new epoch when flushed; the unwritten batches are sent with it.
+      for (const pending of parked.state.pending) {
+        pending.batch = { ...pending.batch, epoch: grant.epoch }
+      }
+      parked.epoch = grant.epoch
+      if (parked.state.timer) clearTimeout(parked.state.timer)
+      parked.state.timer = setTimeout(() => {
+        if (this.parked.get(key) === parked) this.parked.delete(key)
+      }, this.intervalMs)
+      parked.state.timer.unref?.()
+    }
   }
 
   record(workspaceKey: string, check: CheckRecord): void {
@@ -113,9 +198,10 @@ export class FlushScheduler {
 
   /** Drop a workspace and what it buffered, for one this prober may no longer write to. */
   forget(workspaceKey: string): void {
-    const state = this.states.get(workspaceKey)
+    const state = this.states.get(workspaceKey) ?? this.parked.get(workspaceKey)?.state
     if (state?.timer) clearTimeout(state.timer)
     this.states.delete(workspaceKey)
+    this.parked.delete(workspaceKey)
   }
 
   /**
@@ -136,6 +222,7 @@ export class FlushScheduler {
     for (const state of this.states.values()) if (state.timer) clearTimeout(state.timer)
     await Promise.all(epochs.map(({ key, epoch }) => this.release(key, epoch)))
     this.states.clear()
+    for (const key of [...this.parked.keys()]) this.forget(key)
   }
 
   /** Seal what is buffered and write it, after any batch still unwritten. */
@@ -171,8 +258,9 @@ export class FlushScheduler {
     while (state.pending.length > 0) {
       const next = state.pending[0]
       let result: FlushResult
+      const retry = next.sent
+      const sentEpoch = next.batch.epoch
       try {
-        const retry = next.sent
         next.sent = true
         result = await this.o.write(workspaceKey, next.batch, retry)
       } catch (err) {
@@ -180,12 +268,18 @@ export class FlushScheduler {
         log.warn({ err, workspaceKey }, 'monitor counts flush failed; retrying next time')
         return
       }
-      state.pending.shift()
       if (result === 'stale_epoch') {
-        state.pending = []
+        if (next.batch.epoch !== sentEpoch) {
+          // Re-stamped for this process's own re-claim while the write ran:
+          // that write was refused, so the batch goes again with the new epoch.
+          next.sent = retry
+          return
+        }
+        state.pending = state.pending.filter((p) => p.batch.epoch > sentEpoch)
         log.info({ workspaceKey }, 'monitor counts not written: another prober owns the workspace')
         return
       }
+      state.pending.shift()
     }
   }
 

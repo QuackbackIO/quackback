@@ -3,7 +3,10 @@
  * them.
  *
  * Every `renewMs` the runtime renews the shards it holds in one call, or
- * claims when it holds fewer than the source has. A shard is live until
+ * claims when it holds fewer than the source has. A pass that took longer
+ * than `renewMs` swallowed at least one of those ticks, so another follows
+ * at once rather than on the next tick, which may come after the lease has
+ * lapsed. A shard is live until
  * `ttlMs - safetyMs` after the moment the renew (or claim) was sent,
  * measured on a monotonic clock: if renewals fail, probing stops `safetyMs`
  * before any other process could claim the shard. A renew that comes back
@@ -28,10 +31,13 @@ export interface ShardLeasesOptions {
   clock: MonotonicClock
   ttlMs: number
   safetyMs: number
+  renewMs: number
   /** Whether the runtime is stopping: nothing is claimed or kept then. */
   stopping: () => boolean
   /** A renew came back without this shard. */
   onLost: (shard: number) => void
+  /** A claim came back with `claimed` (possibly none); `held` is every shard held now. */
+  afterClaim: (claimed: LeaseGrant[], held: LeaseGrant[]) => void
   /** Shards were claimed. */
   onClaimed: () => void
 }
@@ -78,7 +84,16 @@ export class ShardLeases {
     return grants
   }
 
+  /** Renew or claim, and go again at once after a pass that overran `renewMs`. */
   async renewOrClaim(): Promise<void> {
+    for (;;) {
+      const startedAt = this.o.clock.monotonic()
+      await this.pass()
+      if (this.o.stopping() || this.o.clock.monotonic() - startedAt < this.o.renewMs) return
+    }
+  }
+
+  private async pass(): Promise<void> {
     if (this.o.stopping()) return
     const owned = this.grants()
     if (owned.length > 0) {
@@ -123,8 +138,9 @@ export class ShardLeases {
         { sourceId: this.o.sourceId, shards: claimed.grants.map((g) => [g.shard, g.epoch]) },
         'prober claimed shards'
       )
-      this.o.onClaimed()
     }
+    this.o.afterClaim(claimed.grants, this.grants())
+    if (claimed.grants.length > 0) this.o.onClaimed()
   }
 
   /** Give every lease up, waiting at most `timeoutMs`, for shutdown. */

@@ -481,6 +481,76 @@ describe('prober runtime', () => {
     expect(h.probe.mock.calls.length).toBe(before)
   })
 
+  it('renews again at once after a renew that took longer than the interval', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    // The renew at 10 s takes 25 s; the ticks at 20 s and 30 s pass meanwhile.
+    h.backend.lease.renew.mockImplementationOnce(
+      (grants: LeaseGrant[]) =>
+        new Promise<LeaseGrant[]>((resolve) => setTimeout(() => resolve(grants), 25_000))
+    )
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(25_000)
+    // At 35 s, not on the next tick at 40 s.
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(3)
+  })
+
+  describe('counts of a shard whose lease lapsed', () => {
+    const counted = (h: Harness) =>
+      (h.backend.flush.mock.calls as unknown as Array<[string, FlushBatch]>).map(([, batch]) => [
+        batch.epoch,
+        batch.rollups.reduce((n, r) => n + r.counts.checks, 0),
+      ])
+
+    // Whether a claim came between is the flush scheduler's call (prober-flush.test.ts).
+    it('are written under the next epoch when this process claims it with nobody in between', async () => {
+      h = harness()
+      h.runtime.start()
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      const checks = h.probe.mock.calls.length
+      expect(checks).toBeGreaterThanOrEqual(4)
+      h.backend.lease.renew.mockResolvedValueOnce([])
+      h.backend.lease.claim.mockResolvedValueOnce({
+        shardCount: 1,
+        grants: [{ shard: 0, epoch: 5, token: 'tok-5' }],
+      })
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(h.runtime.snapshot().shards).toEqual([{ shard: 0, epoch: 5, token: 'tok-5' }])
+      await h.runtime.stop()
+      expect(counted(h)).toEqual([[5, checks]])
+    })
+
+    it('carry over through a second lapse that comes before the workspace is loaded again', async () => {
+      h = harness()
+      h.runtime.start()
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      const checks = h.probe.mock.calls.length
+      // The load after the first re-claim waits until after the second.
+      let loaded!: () => void
+      const original = h.backend.assignments.getMockImplementation()!
+      h.backend.assignments.mockImplementationOnce(async (args: { grants: LeaseGrant[] }) => {
+        await new Promise<void>((resolve) => (loaded = resolve))
+        return original(args)
+      })
+      h.backend.lease.renew.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+      h.backend.lease.claim
+        .mockResolvedValueOnce({ shardCount: 1, grants: [{ shard: 0, epoch: 5, token: 'tok-5' }] })
+        .mockResolvedValueOnce({ shardCount: 1, grants: [{ shard: 0, epoch: 6, token: 'tok-6' }] })
+      await vi.advanceTimersByTimeAsync(20_000)
+      loaded()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.runtime.snapshot().shards).toEqual([{ shard: 0, epoch: 6, token: 'tok-6' }])
+      await h.runtime.stop()
+      expect(counted(h)).toEqual([[6, checks]])
+    })
+  })
+
   it('stops a shard when a write says a later owner fenced it', async () => {
     h = harness()
     h.probe.mockResolvedValue(result('down'))

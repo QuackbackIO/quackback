@@ -37,7 +37,9 @@
  *
  * **Counts.** Every counted check also goes to the flush buffer
  * (`prober-flush.ts`), which writes each workspace's rollups on its own
- * schedule.
+ * schedule. A shard whose lease lapsed under this process keeps its counts
+ * parked until the next claim shows whether anyone else held it in between;
+ * a shard fenced by a later owner drops them.
  *
  * **Shutdown.** `stop()` gives the leases up first, so a successor can claim
  * at once, then stops the timers, lets in-flight checks settle (none of them
@@ -124,7 +126,9 @@ export class ProberRuntime {
       ttlMs: options.ttlMs ?? LEASE_TTL_MS,
       safetyMs: options.safetyMs ?? LEASE_SAFETY_MS,
       stopping: () => this.stopping,
-      onLost: (shard) => this.dropShard(shard, 'lease lost'),
+      onLost: (shard) => this.dropShard(shard, 'lease lost', { parkCounts: true }),
+      renewMs: this.renewMs,
+      afterClaim: (claimed, held) => this.flusher.claimed(claimed, held),
       // Not awaited: loading many workspaces must never hold up the next renew.
       onClaimed: () => void this.sync(),
     })
@@ -249,14 +253,18 @@ export class ProberRuntime {
     return read
   }
 
-  /** Stop probing a shard's workspaces. Its lease is not ours any more, so it is not released. */
-  private dropShard(shard: number, reason: string): void {
+  /**
+   * Stop probing a shard's workspaces. Its lease is not ours any more, so it
+   * is not released. With `parkCounts` (the lease lapsed; nobody fenced us)
+   * their counts wait for the next claim; otherwise they are dropped.
+   */
+  private dropShard(shard: number, reason: string, { parkCounts = false } = {}): void {
     if (!this.shards.delete(shard)) return
     for (const ws of [...this.workspaces.values()]) {
       if (ws.shard !== shard) continue
       this.retireAll(ws)
       this.workspaces.delete(ws.key)
-      this.flusher.forget(ws.key)
+      this.flusher.letGo(ws.key, parkCounts ? { shard, epoch: ws.epoch } : null)
     }
     log.warn({ sourceId: this.backend.sourceId, shard, reason }, 'prober dropped a shard')
   }
@@ -316,7 +324,7 @@ export class ProberRuntime {
     if (!ws) {
       ws = newWorkspaceState(result)
       this.workspaces.set(ws.key, ws)
-      this.flusher.track(ws.key)
+      this.flusher.track(ws.key, ws.epoch)
     }
     const wanted = new Map(result.monitors.map((m) => [m.componentId as string, m]))
     for (const [id, entry] of ws.monitors) {
