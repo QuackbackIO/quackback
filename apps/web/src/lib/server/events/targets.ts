@@ -3013,9 +3013,11 @@ export async function getStatusSubscriberTargets(
         )
     : []
   // An incident whose services are all hidden is not on the status page
-  // (toPublicIncident), so it is announced to no one, its followers included.
-  // Without this, finding no public service would read as "no services" and
-  // reach every page subscriber.
+  // (toPublicIncident), so it is never announced: without this, finding no
+  // public service would read as "no services" and reach every page
+  // subscriber. Someone who followed it while it was on the page still hears
+  // how it ends; no one else does.
+  let followersOnly = false
   if (affectedComponentIds.length > 0 && affected.length === 0) {
     const [onPage] = await db
       .select({ id: statusComponents.id })
@@ -3027,7 +3029,8 @@ export async function getStatusSubscriberTargets(
         )
       )
       .limit(1)
-    if (!onPage) return []
+    if (!onPage && !isUpdate) return []
+    followersOnly = !onPage
   }
   // Components the plan hides from the public page (past its cap, after the
   // grace) are left out of subscriber notifications the same way: never
@@ -3048,10 +3051,12 @@ export async function getStatusSubscriberTargets(
   // following this incident), with the components each person chose (null:
   // every affected one). A person with several subscriptions follows the
   // widest of them, and is told once.
-  const subscriptions = await getActiveSubscriptionsForComponents(
-    affectedComponentIds as never,
-    incident.id as StatusIncidentId
-  )
+  const subscriptions = (
+    await getActiveSubscriptionsForComponents(
+      affectedComponentIds as never,
+      incident.id as StatusIncidentId
+    )
+  ).filter((s) => !followersOnly || s.scope === 'incident')
   if (subscriptions.length === 0) return []
   const chosenComponents = new Map<string, Set<string> | null>()
   for (const s of subscriptions) {
