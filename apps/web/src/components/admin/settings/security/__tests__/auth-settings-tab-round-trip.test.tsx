@@ -259,7 +259,15 @@ describe('Portal access widget sign-in while its save is on its way', () => {
   const widgetSignIn = () => screen.getByRole('switch', { name: 'Widget sign-in' })
 
   it('shows the value from before on a copy mounted mid-save when the save fails', async () => {
-    server.portal = { ...server.portal, access: { visibility: 'private', widgetSignIn: false } }
+    server.portal = {
+      ...server.portal,
+      access: {
+        visibility: 'private',
+        widgetSignIn: false,
+        allowedDomains: [],
+        allowedSegmentIds: [],
+      },
+    }
     qc.setQueryData(settingsQueries.portalConfig().queryKey, server.portal)
     let fail!: (error: Error) => void
     vi.mocked(updatePortalAccessFn).mockReturnValue(
