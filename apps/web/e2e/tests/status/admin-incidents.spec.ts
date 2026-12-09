@@ -77,7 +77,7 @@ test.describe('report and lifecycle', () => {
       await expect(notify).toBeChecked()
       await expect(
         dialog.getByText(
-          'One email at publish and one when it is resolved. Other updates email only if you choose.'
+          'Subscribers get one email at publish and one when it is resolved. Other updates email them only if you choose.'
         )
       ).toBeVisible()
       await notify.click()
