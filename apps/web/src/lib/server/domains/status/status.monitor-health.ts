@@ -236,6 +236,7 @@ function healthOf(component: HealthComponent, inputs: HealthInputs, now: number)
   const last = inputs.lastChecks.get(component.id)
   const spans = inputs.downtimes.filter((d) => d.componentId === component.id)
   const open = spans.find((d) => d.endedAt === null) ?? null
+  const hidden = component.visibility === 'hidden'
   const shown = displayState(component, state?.state ?? null)
   const hours = inputs.rollups.get(component.id)
   const firstHour = hourOf(now) - 23 * HOUR_MS
@@ -270,10 +271,12 @@ function healthOf(component: HealthComponent, inputs: HealthInputs, now: number)
           id: open.id,
           startedAt: toIsoString(open.startedAt),
           state: open.state,
-          // A hidden monitor's incident never posts, so it has no deadline.
-          postAt: component.visibility === 'hidden' ? null : toIsoStringOrNull(open.postAt),
-          postBlockedReason:
-            open.state === 'not_posted'
+          // A hidden monitor's incident never posts, so it has no deadline and
+          // no reason it was held back (one stamped before it was hidden).
+          postAt: hidden ? null : toIsoStringOrNull(open.postAt),
+          postBlockedReason: hidden
+            ? null
+            : open.state === 'not_posted'
               ? shownHold(
                   open.postBlockedReason,
                   open.groupDraftId

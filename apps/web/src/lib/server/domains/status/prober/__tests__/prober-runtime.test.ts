@@ -395,6 +395,21 @@ describe('prober runtime', () => {
     expect(warn).toHaveBeenCalledTimes(1)
   })
 
+  it('logs no slow-read warning once it has stopped', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    // The read started by the 10 s tick never answers.
+    h.backend.breaker.openUntil.mockReturnValue(new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(2)
+    warn.mockClear()
+    await h.runtime.stop()
+    // Well past the read's 8 s warning time: a stopped prober has nothing to warn about.
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
   it('writes nothing from a check that outlasted the safe window', async () => {
     h = harness()
     h.probe.mockResolvedValue(result('down'))

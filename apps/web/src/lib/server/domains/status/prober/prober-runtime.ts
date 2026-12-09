@@ -95,6 +95,8 @@ export class ProberRuntime {
   private reloadTimer: ReturnType<typeof setInterval> | null = null
   private leaseTick: Promise<void> | null = null
   private breakerRead: Promise<void> | null = null
+  /** Cancels the slow-read warning of the latest breaker read. */
+  private slowWarn: () => void = () => {}
   private syncChain: Promise<void> = Promise.resolve()
   private started = false
   private stopping = false
@@ -197,6 +199,8 @@ export class ProberRuntime {
     if (this.leaseTimer) clearInterval(this.leaseTimer)
     if (this.reloadTimer) clearInterval(this.reloadTimer)
     this.breaker.stop()
+    // A read still pending is no longer ours to wait on: no warning about it.
+    this.slowWarn()
     const flushes = [...this.workspaces.values()].map((ws) => ({ key: ws.key, epoch: ws.epoch }))
     for (const ws of this.workspaces.values()) this.retireAll(ws)
     this.workspaces.clear()
@@ -234,9 +238,9 @@ export class ProberRuntime {
    */
   private refreshBreaker(): Promise<void> {
     if (this.breakerRead) return this.breakerRead
-    const settled = warnWhenBreakerReadSlow(log, this.backend.sourceId, this.breakerReadTimeoutMs)
+    this.slowWarn = warnWhenBreakerReadSlow(log, this.backend.sourceId, this.breakerReadTimeoutMs)
     const read: Promise<void> = this.breaker.refresh().finally(() => {
-      settled()
+      this.slowWarn()
       this.breakerRead = null
     })
     this.breakerRead = read

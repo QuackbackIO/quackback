@@ -227,6 +227,30 @@ describe.skipIf(!fixture.available)('monitor health (real Postgres)', () => {
     expect((await getMonitorDetail(hidden, NOW))!.health.openDowntime?.postAt).toBeNull()
   })
 
+  it('gives a hidden monitor’s open downtime no reason it was held back, since it never posts', async () => {
+    // Both were Up before, so neither waits for a person by itself.
+    const hidden = await monitor({ name: 'Internal', visibility: 'hidden', firstUpAt: ago(HOUR) })
+    const shown = await monitor({ name: 'Public', firstUpAt: ago(HOUR) })
+    // Both were held back while on the page; one was hidden afterwards.
+    for (const id of [hidden, shown]) {
+      await testDb.insert(statusMonitorDowntimes).values({
+        componentId: id,
+        startedAt: ago(5 * MINUTE),
+        confirmedAt: ago(4 * MINUTE),
+        state: 'not_posted',
+        postAt: ago(MINUTE),
+        postBlockedReason: 'maintenance',
+      })
+    }
+
+    const list = await listMonitorHealth(NOW)
+    const open = (id: StatusComponentId) =>
+      list.monitors.find((m) => m.componentId === id)?.openDowntime
+    expect(open(hidden)).toMatchObject({ postAt: null, postBlockedReason: null })
+    expect(open(shown)).toMatchObject({ postBlockedReason: 'maintenance' })
+    expect((await getMonitorDetail(hidden, NOW))!.health.openDowntime?.postBlockedReason).toBeNull()
+  })
+
   it('does not count failed checks in hours a downtime dismissed as Not an outage covers', async () => {
     const api = await monitor({ name: 'API' })
     await testDb.insert(statusMonitorState).values({ componentId: api, state: 'up' })

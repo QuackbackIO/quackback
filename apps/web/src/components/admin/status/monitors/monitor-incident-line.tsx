@@ -3,7 +3,8 @@
  * ("Posts in 5 min, at 09:51, unless someone acts.") or why it will not post by
  * itself, dismissed, or posted, each with a way to open it. Nothing when the
  * monitor has no open downtime. Not posted is plain text, never a red pill;
- * the deadline is amber.
+ * the deadline is amber. A hidden monitor's incident never posts and has no
+ * incident page until it does, so it offers no way to open one.
  */
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useIntl } from 'react-intl'
@@ -13,12 +14,26 @@ import { cn } from '@/lib/shared/utils'
 import type { StatusMonitorHealth } from '@/lib/client/queries/status'
 import { deadlineLine } from '../incidents/incident-labels'
 
+/**
+ * Whether the open incident still waits on someone: not posted, not dismissed,
+ * and on a monitor that is on the status page (a hidden one never posts).
+ */
+export function incidentWaitsOnSomeone(
+  downtime: NonNullable<StatusMonitorHealth['openDowntime']>,
+  hidden: boolean
+): boolean {
+  return !hidden && downtime.state !== 'posted' && downtime.state !== 'dismissed'
+}
+
 export function MonitorIncidentLine({
   downtime,
+  hidden = false,
   now = Date.now(),
   className,
 }: {
   downtime: StatusMonitorHealth['openDowntime']
+  /** The monitor is hidden from the status page. */
+  hidden?: boolean
   now?: number
   className?: string
 }) {
@@ -54,7 +69,7 @@ export function MonitorIncidentLine({
               })}
       </span>
       {deadline !== null && <span className="text-warning">{deadline}</span>}
-      {!downtime.incidentId && (
+      {!downtime.incidentId && !hidden && (
         <Button variant="outline" size="sm" className="ms-auto h-7" asChild>
           <Link to="/admin/status/incidents/$incidentId" params={{ incidentId: downtime.id }}>
             {intl.formatMessage({
