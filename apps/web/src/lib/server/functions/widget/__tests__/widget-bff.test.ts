@@ -71,6 +71,7 @@ const hoisted = vi.hoisted(() => {
     recordArticleFeedback: vi.fn(),
     countPublicArticleView: vi.fn(),
     listPublicArticles: vi.fn(),
+    localizeArticles: vi.fn(),
     resolveHelpPublicReader: vi.fn(),
     resolveHelpPublicViewer: vi.fn(),
     serializeCategory: vi.fn((c: unknown) => c),
@@ -155,6 +156,7 @@ vi.mock('@/lib/server/domains/help-center/help-center-locale.query', () => ({
   listPublicCategoriesWithFallback: hoisted.run.listPublicCategoriesWithFallback,
   listPublicArticlesForCategoryWithFallback: hoisted.run.listPublicArticlesForCategoryWithFallback,
   getPublicArticleByIdForLocale: vi.fn(),
+  localizeArticles: hoisted.run.localizeArticles,
   getPublicArticleBySlugForLocale: hoisted.run.getPublicArticleBySlugForLocale,
 }))
 vi.mock('@/lib/server/domains/help-center/help-center.article.query', () => ({
@@ -256,6 +258,7 @@ beforeEach(() => {
     if (typeof fn.mockResolvedValue === 'function') fn.mockResolvedValue({ ok: true })
   }
   hoisted.run.listPublicArticles.mockResolvedValue({ items: [], nextCursor: null, hasMore: false })
+  hoisted.run.localizeArticles.mockImplementation(async (items: unknown[]) => items)
   hoisted.run.listPublicCategoriesWithFallback.mockResolvedValue([{ id: 'cat_1' }])
   hoisted.run.listPublicArticlesForCategoryWithFallback.mockResolvedValue([{ id: 'art_1' }])
   hoisted.run.getHelpCenterConfig.mockResolvedValue({
@@ -526,6 +529,24 @@ describe('widget help reads pick a language the help center has', () => {
   it('lists collections in the visitor language when it is enabled', async () => {
     await widgetListPublicCategoriesFn({ data: { locale: 'fr' } })
     expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('fr', READER)
+  })
+
+  it("lists the Home popular articles in the visitor's language when it is enabled", async () => {
+    hoisted.run.listPublicArticles.mockResolvedValue({
+      items: [{ id: 'art_1', title: 'Invoices' }],
+      nextCursor: null,
+      hasMore: false,
+    })
+    hoisted.run.localizeArticles.mockResolvedValue([{ id: 'art_1', title: 'Factures' }])
+
+    const res = await widgetListPublicArticlesFn({ data: { limit: 4, locale: 'fr-CA' } })
+
+    expect(hoisted.run.listPublicArticles).toHaveBeenCalledWith({ limit: 4 }, READER)
+    expect(hoisted.run.localizeArticles).toHaveBeenCalledWith(
+      [{ id: 'art_1', title: 'Invoices' }],
+      'fr'
+    )
+    expect(res.items).toEqual([{ id: 'art_1', title: 'Factures' }])
   })
 
   it('lists collections in another regional form of the visitor language when only that one is enabled', async () => {

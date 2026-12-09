@@ -393,3 +393,15 @@ export async function localizeRelatedArticles(
   const translations = await publishedArticleTranslations(related, locale)
   return related.map((a) => articleIn(a, translations, locale))
 }
+
+/**
+ * Public articles from a list read, each in its version in `locale`: the
+ * widget's Home lists them in the visitor's language.
+ */
+export async function localizeArticles<T extends ListedArticle>(
+  articles: T[],
+  locale: string
+): Promise<T[]> {
+  const translations = await publishedArticleTranslations(articles, locale)
+  return articles.map((a) => articleIn(a, translations, locale))
+}

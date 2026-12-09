@@ -29,6 +29,7 @@ const {
   getPublicArticleBySlugForLocale,
   getPublicCategoryBySlugForLocale,
   localizeRelatedArticles,
+  localizeArticles,
 } = await import('../help-center-locale.query')
 const { listPublicArticles } = await import('../help-center.article.query')
 
@@ -213,6 +214,21 @@ describe.skipIf(!fixture.available)('help center reads in one language', () => {
 
     expect(ownLanguage.category.name).toBe('Billing')
     expect(blankName.category.name).toBe('Shipping')
+  })
+
+  it('lists articles from a list read in the language, the untranslated ones in their own', async () => {
+    const cat = await seedCategory('Billing')
+    const invoices = await seedArticle(cat, 'Invoices')
+    await seedArticle(cat, 'Refunds')
+    await translateArticle(invoices.id, 'fr', 'Factures')
+    const { items } = await listPublicArticles({ categoryId: cat })
+
+    const localized = await localizeArticles(items, 'fr')
+
+    expect(localized.map((a) => [a.title, a.locale]).sort()).toEqual([
+      ['Factures', 'fr'],
+      ['Refunds', 'en'],
+    ])
   })
 
   it('names related articles in the language where they have a version there', async () => {
