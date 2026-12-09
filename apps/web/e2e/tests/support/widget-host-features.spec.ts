@@ -110,12 +110,15 @@ test.describe('widget on a host page: replies while the panel is closed', () => 
       await snap(page, '01-reply-preview-closed-launcher')
 
       // Opening from the card lands in that conversation, under the header
-      // that says who answers (this workspace runs the AI assistant first).
+      // that says who answers (this workspace has the AI agent paused, so the
+      // team answers).
       await card.getByText(reply).click()
       const widget = page.frameLocator(FRAME)
       await expect(widget.getByText(reply)).toBeVisible({ timeout: 15_000 })
       await expect(widget.getByText(opening)).toBeVisible()
-      await expect(widget.getByText('The team can also help')).toBeVisible()
+      await expect(widget.getByText('The team can also help')).toHaveCount(0)
+      const [{ name }] = await supportDb()`SELECT name FROM settings LIMIT 1`
+      await expect(widget.getByText(name, { exact: true }).first()).toBeVisible()
       await snap(page, '02-reply-preview-opens-thread')
 
       // Read once on screen: closing leaves no unread count behind. The

@@ -21,6 +21,7 @@ import {
   assistantWebSources,
   assistantWebsites,
   type AssistantWebSource,
+  type AssistantWebsite,
   type AssistantWebsiteMode,
   type Transaction,
   type WebPageFailureReason,
@@ -37,7 +38,13 @@ import {
   websitesWithActiveSync,
 } from './website-sync-jobs'
 import { WebsiteReadError, canonicalPageUrl, readPage, seedQueryParams } from './web-page-fetch'
-import { hostAndPath, hostOf, webPageAlreadyAdded, websiteLabel } from './web-page-holder'
+import {
+  hostAndPath,
+  hostOf,
+  pageHolder,
+  webPageAlreadyAdded,
+  websiteLabel,
+} from './web-page-holder'
 
 export { extractPage, extractPageBlocks, extractLinks, matchesPathFilters } from './web-page-fetch'
 
@@ -102,6 +109,29 @@ export interface AddWebSourceInput {
   maxPages?: number
 }
 
+const sameGlobs = (a: string[], b: string[] = []) =>
+  a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n')
+
+/**
+ * Whether a whole site added at `seedUrl` would read what `holder` already
+ * reads: the same seed and filters, a website that follows links and has not
+ * stopped at its page cap.
+ */
+function crawlsSameSite(
+  holder: AssistantWebsite,
+  seedUrl: string,
+  input: Pick<AddWebSourceInput, 'includePaths' | 'excludePaths'>
+): boolean {
+  return (
+    holder.mode === 'site' &&
+    holder.seedUrl === seedUrl &&
+    !holder.refreshOnly &&
+    !holder.pageLimitReached &&
+    sameGlobs(holder.includePaths, input.includePaths) &&
+    sameGlobs(holder.excludePaths, input.excludePaths)
+  )
+}
+
 /**
  * Add a website: read its address now and queue the rest. The address is read first, following up to
  * `MAX_REDIRECTS` redirects (each hop through the SSRF guard), and the
@@ -118,8 +148,9 @@ export interface AddWebSourceInput {
  * A crawl can take minutes, longer than a request may. An address another
  * website already holds stays with it, and a website that would hold no
  * page of its own is not kept (a crawl's run removes it if it finds none).
- * A single page another website already holds is refused with
- * `WebPageAlreadyAddedError`, naming that website. Returns the seed's page.
+ * A single page is refused with `WebPageAlreadyAddedError`, naming its
+ * holder, and so is a whole site that its holder already reads in full (same
+ * seed and filters, not stopped at its page cap). Returns the seed's page.
  */
 export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<AssistantWebSource> {
   let requested: string
@@ -174,8 +205,16 @@ export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<Ass
   }
   const added = result?.added ?? 0
   if (result && !result.superseded) {
-    if (input.crawl) await db.transaction((tx) => claimWebsiteSync(tx, site.id))
-    else if (added > 0) await finishWebsiteSync(site.id, requestedAt, true)
+    if (input.crawl) {
+      // The same site again, with nothing the holder's crawl would miss: its
+      // crawl would find only pages the holder has.
+      const holder = added === 0 ? (await pageHolder(seedUrl))?.site : null
+      if (holder && crawlsSameSite(holder, seedUrl, input)) {
+        await drop()
+        throw await webPageAlreadyAdded(seedUrl)
+      }
+      await db.transaction((tx) => claimWebsiteSync(tx, site.id))
+    } else if (added > 0) await finishWebsiteSync(site.id, requestedAt, true)
     else {
       // The insert found the page already held: it stays with its holder.
       await drop()

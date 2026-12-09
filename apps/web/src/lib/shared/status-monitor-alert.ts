@@ -4,7 +4,8 @@
  * fills one in lives in the status domain (status.monitor-alert.ts).
  *
  * - **One name per stage**: before Post every surface uses the monitor's
- *   Friendly name; once posted, the incident's public title.
+ *   Friendly name; once posted, the incident's public title. An Up alert
+ *   always names the monitor.
  * - **One deadline line**: "Posts in 5 min, at 09:51, unless someone acts",
  *   shown only while a Not posted incident will post with no person.
  * - **Links, never actions**: every action is a link to the incident page in
@@ -69,7 +70,7 @@ export interface MonitorAlert {
   kind: MonitorAlertKind
   componentId: string
   downtimeId: string | null
-  /** The name this stage uses: the Friendly name, or the public title once posted. */
+  /** The name this stage uses: the Friendly name, or the public title once posted (never for Up). */
   name: string
   friendlyName: string
   /** The posted incident's public title; null while Not posted. */
@@ -205,7 +206,7 @@ export function monitorAlertStatusLine(
     case 'down': {
       if (alert.hidden) return 'Hidden: alerts only, never on the status page'
       if (alert.posted && alert.postedAt) return `Posted at ${clock(alert.postedAt)}`
-      if (alert.neverUp) return 'Not posted. Down since it was set up; check the URL'
+      if (alert.neverUp) return 'Not posted. Down since it was set up; check its settings'
       if (deadlineAhead(alert.postAt, now)) {
         return `Not posted. ${deadlineLine(alert.postAt, now, clock)}`
       }
