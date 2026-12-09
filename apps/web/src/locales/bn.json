@@ -6505,7 +6505,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "ক্রেডেনশিয়াল সংরক্ষণ করা যায়নি",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "ক্রেডেনশিয়াল সরানো যায়নি",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "এই ক্রেডেনশিয়াল সরালে শেষ কার্যকর সাইন-ইন পদ্ধতিটি সরে যাবে। আগে অন্য একটি পদ্ধতি চালু করুন।",
-  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "এই ক্রেডেনশিয়াল সরালে সিঙ্গল সাইন-অনই ঢোকার একমাত্র উপায় থাকবে, কোনো রিকভারি কোড ছাড়া। আগে রিকভারি কোড তৈরি করুন।",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "এই ক্রেডেনশিয়াল সরালে সিঙ্গেল সাইন-অনই ঢোকার একমাত্র উপায় থাকবে, কোনো রিকভারি কোড ছাড়া। আগে রিকভারি কোড তৈরি করুন।",
   "admin.settings.workspace.credentialField.clientId": "ক্লায়েন্ট ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "আপনার ক্লায়েন্ট ID দিন",
   "admin.settings.workspace.credentialField.clientSecret": "ক্লায়েন্ট সিক্রেট",

@@ -6505,7 +6505,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "اسناد محفوظ نہیں ہو سکیں",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "اسناد ہٹائی نہیں جا سکیں",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "یہ اسناد ہٹانے سے سائن ان کا آخری کام کرنے والا طریقہ ہٹ جائے گا۔ پہلے کوئی دوسرا طریقہ فعال کریں۔",
-  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "یہ اسناد ہٹانے سے سنگل سائن آن ہی اندر آنے کا واحد طریقہ رہ جائے گا، بغیر کسی ریکوری کوڈ کے۔ پہلے ریکوری کوڈ بنائیں۔",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "یہ اسناد ہٹانے سے سنگل سائن آن ہی اندر آنے کا واحد طریقہ رہ جائے گا، بغیر کسی ریکوری کوڈ کے۔ پہلے ریکوری کوڈز بنائیں۔",
   "admin.settings.workspace.credentialField.clientId": "کلائنٹ ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "اپنی کلائنٹ ID درج کریں",
   "admin.settings.workspace.credentialField.clientSecret": "کلائنٹ سیکرٹ",

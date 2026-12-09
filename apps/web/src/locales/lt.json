@@ -6522,7 +6522,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Nepavyko išsaugoti prisijungimo duomenų",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Nepavyko pašalinti prisijungimo duomenų",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Pašalinus šiuos prisijungimo duomenis, būtų pašalintas paskutinis veikiantis prisijungimo būdas. Pirmiausia įjunkite kitą būdą.",
-  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Pašalinus šiuos prisijungimo duomenis, vienkartinis prisijungimas liktų vienintelis būdas patekti, be atkūrimo kodų. Pirmiausia sugeneruokite atkūrimo kodus.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Pašalinus šiuos prisijungimo duomenis, bendrasis prisijungimas (SSO) liktų vienintelis būdas patekti, be atkūrimo kodų. Pirmiausia sugeneruokite atkūrimo kodus.",
   "admin.settings.workspace.credentialField.clientId": "Kliento ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Įveskite kliento ID",
   "admin.settings.workspace.credentialField.clientSecret": "Kliento slaptasis raktas",

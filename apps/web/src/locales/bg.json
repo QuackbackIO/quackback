@@ -6522,7 +6522,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Неуспешно запазване на идентификационните данни",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Неуспешно премахване на идентификационните данни",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Премахването на тези идентификационни данни ще премахне последния работещ метод за вход. Първо включете друг метод.",
-  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Премахването на тези идентификационни данни ще остави единния вход като единствения начин за влизане, без кодове за възстановяване. Първо генерирайте кодове за възстановяване.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Премахването на тези идентификационни данни ще остави еднократната идентификация (SSO) като единствения начин за влизане, без кодове за възстановяване. Първо генерирайте кодове за възстановяване.",
   "admin.settings.workspace.credentialField.clientId": "ID на клиента",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Въведете ID на клиента",
   "admin.settings.workspace.credentialField.clientSecret": "Таен ключ на клиента",
