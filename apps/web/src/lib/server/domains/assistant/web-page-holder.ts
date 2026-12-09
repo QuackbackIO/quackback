@@ -15,16 +15,24 @@ import { WebPageAlreadyAddedError } from './web-page-fetch'
 
 const log = logger.child({ component: 'assistant-web-sources' })
 
-/**
- * The refusal for a single page already held at `url`, naming its website.
- * A page gone since the insert met it is not found.
- */
-export async function webPageAlreadyAdded(url: string): Promise<Error> {
+/** The page stored at `url` and the website holding it, or null when no page is stored there. */
+export async function pageHolder(
+  url: string
+): Promise<{ id: string; site: AssistantWebsite | null } | null> {
   const [held] = await db
     .select({ id: assistantWebSources.id, site: assistantWebsites })
     .from(assistantWebSources)
     .leftJoin(assistantWebsites, eq(assistantWebsites.id, assistantWebSources.websiteId))
     .where(eq(assistantWebSources.url, url))
+  return held ?? null
+}
+
+/**
+ * The refusal for a single page already held at `url`, naming its website.
+ * A page gone since the insert met it is not found.
+ */
+export async function webPageAlreadyAdded(url: string): Promise<Error> {
+  const held = await pageHolder(url)
   if (!held) return new NotFoundError('NOT_FOUND', 'Web source not found')
   const { site } = held
   log.info({ url, website_id: site?.id }, 'web page not added: already added')

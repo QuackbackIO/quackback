@@ -277,7 +277,7 @@ async function applyEdit(
       .returning()
     if (!row) return null
 
-    if (row.isInternal && row.conversationId) {
+    if (row.isInternal && (row.conversationId || row.ticketId)) {
       const mentionedIds = extractMentions(safeContentJson)
       await tx
         .delete(conversationMessageMentions)
@@ -309,15 +309,23 @@ async function applyEdit(
   })
   if (!updated) throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
 
-  if (updated.isInternal && updated.conversationId && updated.principalId) {
+  const noteThread = updated.conversationId
+    ? { conversationId: updated.conversationId }
+    : updated.ticketId
+      ? { ticketId: updated.ticketId }
+      : null
+  if (updated.isInternal && noteThread && updated.principalId) {
     const author = (await loadAuthors([updated.principalId])).get(updated.principalId)
     await syncConversationMessageMentions({
+      ...noteThread,
       conversationMessageId: updated.id,
-      conversationId: updated.conversationId,
       mentionedIds: extractMentions(safeContentJson),
       authorPrincipalId: updated.principalId,
       authorName: author?.displayName ?? 'A teammate',
       content,
+      contentJson: safeContentJson,
+      // An edit alerts only mentions the previous text did not already make.
+      alreadyMentionedIds: extractMentions(message.contentJson),
     })
   }
 

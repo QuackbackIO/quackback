@@ -161,8 +161,9 @@ function getKeyPrefix(key: string): string {
  * A personal key (the default) acts as `createdById`. A workspace key needs a
  * `roleId` and the creator's own authority as `granter`: the role is checked
  * against it exactly as re-roling a teammate is, then held by the key itself.
- * `options.source` is the provenance the creation's audit row records
- * (`admin` unless given).
+ * `options.source` is the provenance recorded on the creation event
+ * (`admin` unless given). The service writes no audit row; the caller records
+ * the change, credited to the teammate who made it.
  */
 export async function createApiKey(
   input: CreateApiKeyInput,
@@ -245,9 +246,9 @@ export async function createApiKey(
     return row
   })
 
-  // EVENTING-V2 WO-6a: emit the audit-relevant creation event. A short tx since
-  // this service has no surrounding one; exposure.audit writes the audit_log row
-  // in the same tx (best-effort — a failure must not fail key creation). The
+  // Emit the creation event. A short tx since this service has no surrounding
+  // one (best-effort: a failure must not fail key creation). The event writes
+  // no audit row; callers record that, since they know the acting teammate. The
   // payload carries the scopes as a list; a legacy key with no stored scopes
   // holds every scope.
   const created = toApiKey(apiKey)
@@ -399,9 +400,9 @@ export async function revokeApiKey(id: ApiKeyId, filter: ApiKeyFilter = {}): Pro
     await setPrincipalRole({ principalId: revokedKey.principalId }, 'user')
   }
 
-  // EVENTING-V2 WO-6a: audit-relevant deletion event. The actor isn't threaded
-  // into this signature yet (WO-6 refinement), so it is attributed to the
-  // service plane for now. Best-effort, same as create.
+  // Emit the deletion event. The actor isn't threaded into this signature, so
+  // it is attributed to the service plane; callers record the audit row.
+  // Best-effort, same as create.
   try {
     await db.transaction((tx) =>
       emit(tx, apiKeyDeleted, {

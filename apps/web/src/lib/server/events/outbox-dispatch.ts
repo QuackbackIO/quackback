@@ -63,6 +63,7 @@ export function extractEntityId(event: EventData): string {
     pick(d.ticket) ??
     pick(d.incident) ??
     (typeof d.conversationId === 'string' ? d.conversationId : undefined) ??
+    (typeof d.ticketId === 'string' ? d.ticketId : undefined) ??
     (typeof d.postId === 'string' ? d.postId : undefined) ??
     (typeof d.incidentId === 'string' ? d.incidentId : undefined) ??
     (typeof d.componentId === 'string' ? d.componentId : undefined) ??
