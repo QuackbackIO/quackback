@@ -16,6 +16,8 @@ import { DEFAULT_FEATURE_FLAGS, type FeatureFlags } from '@/lib/shared/types'
 const workspace = vi.hoisted(() => ({
   contextFlags: null as unknown as FeatureFlags,
   serverFlags: null as unknown as FeatureFlags,
+  /** Holds the root route's refresh until the test lets it finish. */
+  refresh: null as Promise<void> | null,
 }))
 const updateFeatureFlagsFn = vi.hoisted(() => vi.fn())
 
@@ -28,6 +30,7 @@ vi.mock('@tanstack/react-router', () => ({
   // Re-running the root route's beforeLoad reads the flags as stored.
   useRouter: () => ({
     invalidate: async () => {
+      await workspace.refresh
       workspace.contextFlags = workspace.serverFlags
     },
   }),
@@ -98,6 +101,7 @@ const helpCenter = () => screen.getByRole('switch', { name: /Help Center/ })
 beforeEach(() => {
   workspace.contextFlags = { ...DEFAULT_FEATURE_FLAGS, helpCenter: false }
   workspace.serverFlags = workspace.contextFlags
+  workspace.refresh = null
   qc = new QueryClient()
 })
 afterEach(() => {
@@ -118,7 +122,16 @@ describe('General module switch while its save is on its way', () => {
     await vi.waitFor(() => expect(helpCenter().getAttribute('aria-checked')).toBe('true'))
     expect(helpCenter()).toHaveProperty('disabled', true)
 
+    // The save lands before the workspace flags are read again: the switch
+    // holds the choice, still disabled, until they are.
+    let refreshed!: () => void
+    workspace.refresh = new Promise<void>((resolve) => (refreshed = resolve))
     save.land()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(helpCenter().getAttribute('aria-checked')).toBe('true')
+    expect(helpCenter()).toHaveProperty('disabled', true)
+
+    refreshed()
     await vi.waitFor(() => expect(helpCenter()).toHaveProperty('disabled', false))
     expect(helpCenter().getAttribute('aria-checked')).toBe('true')
   })

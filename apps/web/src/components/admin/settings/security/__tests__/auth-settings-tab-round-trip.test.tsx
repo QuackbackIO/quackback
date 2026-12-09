@@ -16,6 +16,7 @@ import { QueryClient, QueryClientProvider, useQuery, useSuspenseQuery } from '@t
 import { Suspense } from 'react'
 import { settingsQueries } from '@/lib/client/queries/settings'
 import { updateAuthConfigFn, updatePortalConfigFn } from '@/lib/server/functions/settings'
+import { updatePortalAccessFn } from '@/lib/server/functions/portal-access'
 import {
   DEFAULT_PORTAL_CONFIG,
   type AuthConfig,
@@ -251,5 +252,31 @@ describe('Portal access switch while its save is on its way', () => {
 
     await vi.waitFor(() => expect(anonymous()).toHaveProperty('disabled', false))
     expect(anonymous().getAttribute('aria-checked')).toBe('false')
+  })
+})
+
+describe('Portal access widget sign-in while its save is on its way', () => {
+  const widgetSignIn = () => screen.getByRole('switch', { name: 'Widget sign-in' })
+
+  it('shows the value from before on a copy mounted mid-save when the save fails', async () => {
+    server.portal = { ...server.portal, access: { visibility: 'private', widgetSignIn: false } }
+    qc.setQueryData(settingsQueries.portalConfig().queryKey, server.portal)
+    let fail!: (error: Error) => void
+    vi.mocked(updatePortalAccessFn).mockReturnValue(
+      new Promise((_resolve, reject) => (fail = reject)) as never
+    )
+    renderPage('portal-access')
+    expect(widgetSignIn().getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(widgetSignIn())
+    await vi.waitFor(() => expect(updatePortalAccessFn).toHaveBeenCalledTimes(1))
+    cleanup()
+
+    renderPage('portal-access')
+    await vi.waitFor(() => expect(widgetSignIn().getAttribute('aria-checked')).toBe('true'))
+    expect(widgetSignIn()).toHaveProperty('disabled', true)
+    fail(new Error('boom'))
+
+    await vi.waitFor(() => expect(widgetSignIn()).toHaveProperty('disabled', false))
+    expect(widgetSignIn().getAttribute('aria-checked')).toBe('false')
   })
 })
