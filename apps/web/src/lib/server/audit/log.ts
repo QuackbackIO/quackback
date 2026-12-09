@@ -19,6 +19,9 @@ import {
   inArray,
   notInArray,
   principal,
+  principalRoleAssignments,
+  roles,
+  isNull,
   user,
   type Database,
   type Transaction,
@@ -28,6 +31,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import { fromUuid, type PrincipalId, type UserId } from '@quackback/ids'
 import type { AuditChannel, AuditCredentialKind } from '@/lib/shared/audit-attribution'
 import { getClientIp } from '@/lib/server/domains/api/rate-limit'
+import { presetForLegacyRole } from '@/lib/shared/permissions'
 import type { AuthContext } from '@/lib/server/functions/auth-helpers'
 import { logger } from '@/lib/server/logger'
 import type { JsonValue } from '@/lib/shared/json'
@@ -341,34 +345,48 @@ export async function recordAuditEvent(input: RecordAuditEventInput): Promise<vo
 const TEAM_TIERS = new Set(['admin', 'member'])
 
 /**
- * The name of the workspace role the actor holds now: its assigned role, or
- * the preset its tier stands for. Null when the actor names no principal or
- * is not on the team, and when the read fails, in which case the row keeps
- * only the tier rather than going unwritten.
+ * The name of the workspace role the actor holds now, named as the team and
+ * key lists name it: a person's or a key's assigned role, or, for a workspace
+ * key with no assignment (the Owner and Manager presets ride the tier), the
+ * preset its tier stands for. A person with no assignment reads as their tier
+ * there, so they get no name here either. Null too when the actor names no
+ * principal or is not on the team, and when the read fails, in which case the
+ * row keeps only the tier rather than going unwritten.
  */
 async function actorRoleName(
   actor: AuditActor,
   executor: Database | Transaction
 ): Promise<string | null> {
   if (!actor.role || !TEAM_TIERS.has(actor.role)) return null
-  if (actor.principalId === null || (actor.principalId === undefined && !actor.userId)) return null
+  const { principalId, userId } = actor
+  // An explicit null names no role; left out, the actor's user stands in.
+  if (principalId === null || (!principalId && !userId)) return null
   try {
-    let principalId = actor.principalId
-    if (!principalId && actor.userId) {
-      const [row] = await executor
-        .select({ id: principal.id })
-        .from(principal)
-        .where(eq(principal.userId, actor.userId))
-        .limit(1)
-      principalId = row?.id as PrincipalId | undefined
-    }
-    if (!principalId) return null
-    // Dynamic import: the role modules record audit events through this file,
-    // so a static import would be a load-time cycle.
-    const { currentWorkspaceKeyRoles } =
-      await import('@/lib/server/domains/api-keys/workspace-key-role')
-    const roles = await currentWorkspaceKeyRoles([principalId], executor)
-    return roles.get(principalId)?.name ?? null
+    const who = principalId ? eq(principal.id, principalId) : eq(principal.userId, userId as UserId)
+    const [row] = await executor
+      .select({ type: principal.type, assigned: roles.name })
+      .from(principal)
+      .leftJoin(
+        principalRoleAssignments,
+        and(
+          eq(principalRoleAssignments.principalId, principal.id),
+          isNull(principalRoleAssignments.teamId)
+        )
+      )
+      .leftJoin(roles, eq(roles.id, principalRoleAssignments.roleId))
+      .where(who)
+      .orderBy(desc(principalRoleAssignments.createdAt))
+      .limit(1)
+    if (!row) return null
+    if (row.assigned) return row.assigned
+    const preset = row.type === 'service' ? presetForLegacyRole(actor.role) : null
+    if (!preset) return null
+    const [presetRole] = await executor
+      .select({ name: roles.name })
+      .from(roles)
+      .where(eq(roles.key, preset))
+      .limit(1)
+    return presetRole?.name ?? null
   } catch (error) {
     log.warn({ err: error }, 'audit actor role name lookup failed')
     return null

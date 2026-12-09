@@ -197,15 +197,30 @@ describe.skipIf(!fixture.available)('the role an audit row names for its actor',
   })
 
   it('finds the role of an actor named only by their user, as sign-in events are', async () => {
-    const owner = await seedTeammate('admin')
+    const person = await seedTeammate('member')
+    await setPrincipalRole({ principalId: person.principalId }, 'member', {
+      assignRoleId: await seedCustomRole('Night shift', [PERMISSIONS.POST_CREATE]),
+    })
 
     await recordAuditEvent({
       event: 'auth.signin.success',
-      actor: { userId: owner.userId, email: owner.email, role: 'admin', type: 'user' },
+      actor: { userId: person.userId, email: person.email, role: 'member', type: 'user' },
     })
 
-    const row = await rowFor({ actorEmail: owner.email })
-    expect(row).toMatchObject({ actorRole: 'admin', actorRoleName: 'Owner' })
+    const row = await rowFor({ actorEmail: person.email })
+    expect(row).toMatchObject({ actorRole: 'member', actorRoleName: 'Night shift' })
+  })
+
+  it('keeps the tier for a teammate with no assigned role, as the team list shows them', async () => {
+    const person = await seedTeammate('admin')
+
+    await recordAuditEvent({
+      event: 'auth.signin.success',
+      actor: { userId: person.userId, email: person.email, role: 'admin', type: 'user' },
+    })
+
+    const row = await rowFor({ actorEmail: person.email })
+    expect(row).toMatchObject({ actorRole: 'admin', actorRoleName: null })
   })
 
   it('leaves a row written before role names were recorded with only its tier', async () => {

@@ -96,19 +96,12 @@ describe.skipIf(!available)('admin change audit rows against Postgres', () => {
     )
     expect(rows).toHaveLength(2)
     // Newest first.
-    // The acting admin holds the Owner preset, recorded with each row.
     expect(rows.map((row) => row.metadata)).toEqual([
-      {
-        integrationType: INTEGRATION_TYPE,
-        reconnected: true,
-        configKeys: ['webhookUrl'],
-        actorRoleName: 'Owner',
-      },
+      { integrationType: INTEGRATION_TYPE, reconnected: true, configKeys: ['webhookUrl'] },
       {
         integrationType: INTEGRATION_TYPE,
         reconnected: false,
         configKeys: ['channelId', 'webhookUrl', 'workspaceName'],
-        actorRoleName: 'Owner',
       },
     ])
     for (const row of rows) {
