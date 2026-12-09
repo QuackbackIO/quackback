@@ -382,7 +382,13 @@ export const P = {
     submittedAt: z.string(),
     changedAt: z.string(),
   }),
-  'conversation.note_mentioned': z.looseObject({ conversationId: id }).loose(),
+  // A note on a conversation carries conversationId; a note on a ticket's own
+  // thread carries ticketId instead.
+  'conversation.note_mentioned': z
+    .looseObject({ conversationId: id.optional(), ticketId: id.optional() })
+    .refine((d) => Boolean(d.conversationId ?? d.ticketId), {
+      message: 'conversationId or ticketId is required',
+    }),
   'conversation.customer_unresponsive': z.looseObject({
     conversationId: id,
     conversation: conversationRef,

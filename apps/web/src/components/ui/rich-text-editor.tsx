@@ -1437,6 +1437,8 @@ interface RichTextEditorProps {
    */
   onDocumentChange?: (document: EditorDocument) => void
   placeholder?: string
+  /** The editor's accessible name; the placeholder is not one. */
+  ariaLabel?: string
   className?: string
   disabled?: boolean
   minHeight?: string
@@ -1488,6 +1490,7 @@ function RichTextEditorBase({
   value,
   onDocumentChange,
   placeholder: placeholderProp,
+  ariaLabel,
   className,
   disabled = false,
   minHeight = '120px',
@@ -1569,6 +1572,7 @@ function RichTextEditorBase({
           borderless ? 'py-0' : 'px-3 py-2'
         ),
         style: `--editor-min-height: ${minHeight}`,
+        ...(ariaLabel ? { 'aria-label': ariaLabel } : {}),
         ...(lang ? { lang } : {}),
         ...(dir ? { dir } : {}),
       },
@@ -1602,6 +1606,7 @@ function RichTextEditorBase({
       borderless,
       minHeight,
       intl,
+      ariaLabel,
       lang,
       dir,
     ]
@@ -2035,6 +2040,7 @@ const MemoRichTextEditor = memo(RichTextEditorBase, (prev, next) => {
     prev.onSubmit !== next.onSubmit ||
     prev.disabled !== next.disabled ||
     prev.placeholder !== next.placeholder ||
+    prev.ariaLabel !== next.ariaLabel ||
     prev.minHeight !== next.minHeight ||
     prev.fill !== next.fill ||
     prev.borderless !== next.borderless ||

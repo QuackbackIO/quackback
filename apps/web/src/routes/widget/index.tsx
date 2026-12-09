@@ -63,6 +63,7 @@ import {
 import { conversationAvailable } from '@/lib/shared/conversation/presence'
 import { ConversationTeamHeader } from '@/components/shared/conversation/conversation-team-header'
 import { resolveReplyTime } from '@/lib/shared/widget/reply-time'
+import { resolveWidgetAssistant } from '@/lib/shared/widget/assistant-presence'
 import { isStatusPagePublished } from '@/lib/shared/status-settings'
 import { Avatar } from '@/components/ui/avatar'
 import {
@@ -192,6 +193,13 @@ export const Route = createFileRoute('/widget/')({
     // (name + image only), so the anonymous SSR baseline is correct for everyone.
     let team: { name: string; avatarUrl: string | null }[] = []
     let showPoweredBy = true
+    // The language the widget shows, resolved once for the seeds that read in it.
+    const widgetLocale =
+      changelogTabEnabled || helpTabEnabled
+        ? getWidgetLocaleFn({
+            data: { explicitLocale: (location.search as { locale?: string }).locale },
+          })
+        : null
     const [portalData, portalOrigin] = await Promise.all([
       feedbackProductEnabled
         ? queryClient.ensureQueryData(
@@ -232,10 +240,8 @@ export const Route = createFileRoute('/widget/')({
         : Promise.resolve(),
       // Seeded in the language the widget will show, which the layout's
       // loader resolves the same way.
-      changelogTabEnabled
-        ? getWidgetLocaleFn({
-            data: { explicitLocale: (location.search as { locale?: string }).locale },
-          })
+      changelogTabEnabled && widgetLocale
+        ? widgetLocale
             .then(({ locale }) =>
               queryClient.ensureInfiniteQueryData(
                 widgetChangelogListQuery(INITIAL_SESSION_VERSION, locale)
@@ -248,8 +254,9 @@ export const Route = createFileRoute('/widget/')({
             .ensureQueryData(widgetHelpCategoriesQuery(INITIAL_SESSION_VERSION, DEFAULT_LOCALE))
             .catch(() => {})
         : Promise.resolve(),
-      helpTabEnabled
-        ? widgetListPublicArticlesFn({ data: { limit: 4 } })
+      helpTabEnabled && widgetLocale
+        ? widgetLocale
+            .then(({ locale }) => widgetListPublicArticlesFn({ data: { limit: 4, locale } }))
             .then((res) => {
               topArticles = res.items.map((a) => ({ slug: a.slug, title: a.title }))
             })
@@ -348,14 +355,12 @@ export const Route = createFileRoute('/widget/')({
       // Teammate avatars for the Home header cluster (empty when disabled).
       team,
       // AI-assistant display identity — fronts unassigned conversations in the
-      // Messages list and the Home messages card. Null when disabled.
-      assistant:
-        messengerTabEnabled && settings?.publicWidgetConfig?.messenger?.assistant?.enabled
-          ? {
-              name: settings.publicWidgetConfig.messenger.assistant.name?.trim() || 'Quackback AI',
-              avatarUrl: settings.publicWidgetConfig.messenger.assistant.avatarUrl || null,
-            }
-          : null,
+      // Messages list and the Home messages card. Null when disabled or paused
+      // (the team fronts conversations then).
+      assistant: resolveWidgetAssistant(
+        messengerTabEnabled,
+        settings?.publicWidgetConfig?.messenger?.assistant
+      ),
       defaultBoard: settings?.publicWidgetConfig?.defaultBoard,
       portalAccess: {
         isPrivate: settings?.publicPortalConfig?.portalAccess?.isPrivate ?? false,

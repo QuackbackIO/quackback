@@ -54,7 +54,7 @@ vi.mock('@/lib/server/domains/posts/extract-mentions', () => ({
   extractMentions: () => new Set(),
 }))
 
-vi.mock('./sync-conversation-mentions', () => ({
+vi.mock('../sync-conversation-mentions', () => ({
   syncConversationMessageMentions: vi.fn(),
 }))
 
@@ -170,6 +170,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
   }
 })
 
+import { syncConversationMessageMentions } from '../sync-conversation-mentions'
 import { editConversationMessage } from '../conversation.edit'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 
@@ -223,6 +224,22 @@ beforeEach(() => {
 })
 
 describe('editConversationMessage', () => {
+  it("hands an edited internal note's doc to the mention sync", async () => {
+    messageRow = message({ isInternal: true })
+    const doc = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Note, fixed' }] }],
+    }
+    await editConversationMessage(
+      'conversation_msg_1' as ConversationMessageId,
+      'Note, fixed',
+      doc as never,
+      agentActor
+    )
+    expect(syncConversationMessageMentions).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(syncConversationMessageMentions).mock.calls[0][0].contentJson).toEqual(doc)
+  })
+
   it("refuses a teammate editing someone else's message", async () => {
     messageRow = message()
     await expect(
