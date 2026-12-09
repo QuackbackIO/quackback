@@ -84,8 +84,10 @@ const DIRECTIVE = `[@ id="${ID}" label="Quinn Johnson"]`
 
 /**
  * Seed conversations an older build wrote: a preview holding a whole
- * directive, a preview cut through one, and a subject holding one. Returns the
- * check that each now reads `@Quinn Johnson` with no principal id left.
+ * directive, a preview cut through one, a whole and a cut subject, and a
+ * preview whose conversation has no message the customer can see. Returns the
+ * check that each reads `@Quinn Johnson`, or stops before the cut, with no
+ * principal id left.
  */
 async function fixture(db: BackfillDb) {
   const visitor = createId('principal') as PrincipalId
@@ -96,9 +98,16 @@ async function fixture(db: BackfillDb) {
   const whole = `Looping in ${DIRECTIVE} now`
   const long = `${'a'.repeat(100)} ${DIRECTIVE} and more`
   const seeds = {
-    whole: { message: whole, preview: whole, subject: null },
-    cut: { message: long, preview: `${long.slice(0, 117)}...`, subject: null },
-    subject: { message: 'Hello', preview: 'Hello', subject: `Hi ${DIRECTIVE}` },
+    whole: { message: whole, internal: false, preview: whole, subject: null },
+    cut: { message: long, internal: false, preview: `${long.slice(0, 117)}...`, subject: null },
+    subject: { message: 'Hello', internal: false, preview: 'Hello', subject: `Hi ${DIRECTIVE}` },
+    cutSubject: {
+      message: 'Hello',
+      internal: false,
+      preview: 'Hello',
+      subject: `Hi ${DIRECTIVE.slice(0, 20)}...`,
+    },
+    noVisible: { message: whole, internal: true, preview: `Hi ${DIRECTIVE}`, subject: null },
   }
   const ids = {} as Record<keyof typeof seeds, ConversationId>
   for (const [label, seed] of Object.entries(seeds) as Array<
@@ -117,6 +126,7 @@ async function fixture(db: BackfillDb) {
       conversationId: id,
       senderType: 'agent',
       content: seed.message,
+      isInternal: seed.internal,
     })
   }
 
@@ -135,19 +145,21 @@ async function fixture(db: BackfillDb) {
     }
     const cut = of('cut').preview ?? ''
     return (
-      rows.length === 3 &&
+      rows.length === 5 &&
       of('whole').preview === 'Looping in @Quinn Johnson now' &&
       cut.includes('@Quinn Johnson') &&
       !cut.includes('principal_') &&
-      of('subject').subject === 'Hi @Quinn Johnson'
+      of('subject').subject === 'Hi @Quinn Johnson' &&
+      of('cutSubject').subject === 'Hi...' &&
+      of('noVisible').preview === 'Hi @Quinn Johnson'
     )
   }
 }
 
 export const conversationPreviewMentionsBackfill: BatchedBackfill = {
   name: NAME,
-  // The columns it reads and writes have existed since the live chat tables.
-  requiresMigration: '0085_live_chat',
+  // The tables it reads carry these names, with every column it reads, from here on.
+  requiresMigration: '0127_conversation_tags_rename',
   table: 'conversations',
   batchSize: 500,
   pauseMs: 50,

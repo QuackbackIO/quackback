@@ -13,6 +13,7 @@ import {
   hasExternalLink,
   commentPlainText,
   noteMarkdownToTiptapJson,
+  mentionNodesToText,
 } from '../markdown-tiptap'
 
 describe('markdownToTiptapJson', () => {
@@ -1193,5 +1194,50 @@ describe('noteMarkdownToTiptapJson over generated notes', () => {
       const doc = noteMarkdownToTiptapJson(`${odd}\n\nZZTAIL [@ id="principal_tail" label="T"]`)
       expect(mentions(doc), context).toContainEqual({ id: 'principal_tail', label: 'T' })
     }
+  })
+})
+
+describe('mentionNodesToText', () => {
+  const ID = 'principal_01m98exay6e8h9qgfsgckp2crm'
+
+  test('replaces a mention at any depth with its @Label text, keeping the rest', () => {
+    const doc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [
+                    { type: 'text', text: 'Ask ' },
+                    { type: 'mention', attrs: { id: ID, label: 'Quinn Johnson' } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    const out = mentionNodesToText(doc)
+    expect(JSON.stringify(out)).not.toContain(ID)
+    expect(out.content?.[0].content?.[0].content?.[0].content).toEqual([
+      { type: 'text', text: 'Ask ' },
+      { type: 'text', text: '@Quinn Johnson' },
+    ])
+    // The input doc is left as it was.
+    expect(JSON.stringify(doc)).toContain(ID)
+  })
+
+  test('a mention with no label reads as @someone', () => {
+    const out = mentionNodesToText({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'mention', attrs: { id: ID } }] }],
+    })
+    expect(out.content?.[0].content).toEqual([{ type: 'text', text: '@someone' }])
   })
 })
