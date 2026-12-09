@@ -199,6 +199,19 @@ describe.skipIf(!fixture.available)('segment slugs (real DB)', () => {
       await expect(deleteSegment(id)).rejects.toMatchObject({ code: 'SEGMENT_IN_USE' })
     })
 
+    it('reads a stored matrix missing actions the way the access check does', async () => {
+      const id = await seedSegment(`acme-${suffix()}`)
+      // No submit tier stored: it inherits view's `segments`, so the submit
+      // list grants access.
+      await testDb.insert(boards).values({
+        id: createId('board') as BoardId,
+        name: 'Older board',
+        slug: `b-${suffix()}`,
+        access: { view: 'segments', segments: { submit: [id] } } as unknown as BoardAccess,
+      })
+      await expect(deleteSegment(id)).rejects.toMatchObject({ code: 'SEGMENT_IN_USE' })
+    })
+
     it('allows a segment only an inactive list mentions', async () => {
       const id = await seedSegment(`acme-${suffix()}`)
       await seedBoard('Open board', {
