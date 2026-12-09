@@ -24,6 +24,9 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { cn } from '@/lib/shared/utils'
+import { slugify } from '@/lib/shared/utils/slugify'
+import { isValidSegmentSlug, SEGMENT_SLUG_MAX } from '@/lib/shared/schemas/segments'
+import { errorText } from '@/lib/client/error-text'
 import type { SegmentId } from '@quackback/ids'
 import {
   BUILTIN_FIELDS,
@@ -528,6 +531,12 @@ function RuleBuilder({
 
 export interface SegmentFormValues {
   name: string
+  /**
+   * In `initialValues`, the stored slug. On submit, the slug to set, present
+   * only when the person set a new one: without it, create derives the slug
+   * from the name and update keeps the stored one.
+   */
+  slug?: string
   description: string
   type: 'manual' | 'dynamic'
   rules: {
@@ -558,39 +567,64 @@ export function SegmentFormDialog({
   const intl = useIntl()
   const isEditing = !!initialValues?.id
 
+  const savedSlug = initialValues?.slug ?? null
   const [name, setName] = useState(initialValues?.name ?? '')
+  // null while the slug follows the name (a new segment the person has not
+  // given a slug).
+  const [slug, setSlug] = useState<string | null>(savedSlug)
   const [description, setDescription] = useState(initialValues?.description ?? '')
   const [type, setType] = useState<'manual' | 'dynamic'>(initialValues?.type ?? 'manual')
   const [ruleMatch, setRuleMatch] = useState<'all' | 'any'>(initialValues?.rules?.match ?? 'all')
   const [conditions, setConditions] = useState<RuleCondition[]>(
     (initialValues?.rules?.conditions as RuleCondition[]) ?? []
   )
+  const [submitError, setSubmitError] = useState<string | null>(null)
 
   // Reset when dialog opens with new initial values
   useEffect(() => {
     if (open) {
       setName(initialValues?.name ?? '')
+      setSlug(savedSlug)
       setDescription(initialValues?.description ?? '')
       setType(initialValues?.type ?? 'manual')
       setRuleMatch(initialValues?.rules?.match ?? 'all')
       setConditions((initialValues?.rules?.conditions as RuleCondition[]) ?? [])
+      setSubmitError(null)
     }
   }, [open])
 
+  const slugChanged = slug !== null && slug !== savedSlug
+  const slugInvalid = slugChanged && !isValidSegmentSlug(slug)
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    await onSubmit({
-      name: name.trim(),
-      description: description.trim(),
-      type,
-      rules: {
-        match: ruleMatch,
-        conditions,
-      },
-    })
+    setSubmitError(null)
+    try {
+      await onSubmit({
+        name: name.trim(),
+        slug: slugChanged ? slug : undefined,
+        description: description.trim(),
+        type,
+        rules: {
+          match: ruleMatch,
+          conditions,
+        },
+      })
+    } catch (error) {
+      setSubmitError(
+        errorText(
+          error,
+          intl.formatMessage({
+            id: 'admin.people.segmentForm.saveFailed',
+            defaultMessage: "Couldn't save the segment",
+          })
+        )
+      )
+    }
   }
 
-  const canSubmit = name.trim().length > 0 && (type === 'manual' || conditions.length > 0)
+  const canSubmit =
+    name.trim().length > 0 && !slugInvalid && (type === 'manual' || conditions.length > 0)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -669,6 +703,43 @@ export function SegmentFormDialog({
             />
           </div>
 
+          {/* Slug */}
+          <div className="space-y-1.5">
+            <Label htmlFor="seg-slug">
+              <FormattedMessage id="admin.people.segmentForm.slug" defaultMessage="Slug" />
+            </Label>
+            <Input
+              id="seg-slug"
+              dir="ltr"
+              className="typed-field"
+              value={slug ?? slugify(name)}
+              maxLength={SEGMENT_SLUG_MAX}
+              aria-invalid={slugInvalid || undefined}
+              // Clearing a new segment's slug hands it back to the name.
+              onChange={(e) => setSlug(e.target.value === '' && !isEditing ? null : e.target.value)}
+            />
+            <p
+              className={cn('text-xs', slugInvalid ? 'text-destructive' : 'text-muted-foreground')}
+            >
+              {slugInvalid ? (
+                <FormattedMessage
+                  id="admin.people.segmentForm.slugInvalid"
+                  defaultMessage="Use only lowercase letters, digits and hyphens."
+                />
+              ) : isEditing && slugChanged ? (
+                <FormattedMessage
+                  id="admin.people.segmentForm.slugChangeWarning"
+                  defaultMessage="Widget sign-ins that still send the old slug will stop matching this segment."
+                />
+              ) : (
+                <FormattedMessage
+                  id="admin.people.segmentForm.slugHint"
+                  defaultMessage="Widget sign-ins and the API use the slug to find this segment."
+                />
+              )}
+            </p>
+          </div>
+
           {/* Description */}
           <div className="space-y-1.5">
             <Label htmlFor="seg-desc">
@@ -720,6 +791,12 @@ export function SegmentFormDialog({
                 companyAttributes={companyAttributes}
               />
             </div>
+          )}
+
+          {submitError && (
+            <p role="alert" className="text-sm text-destructive">
+              {submitError}
+            </p>
           )}
 
           <DialogFooter>
