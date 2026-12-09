@@ -1680,7 +1680,10 @@ interface SendConversationMessageEmailParams {
    * agent correspondence; messenger keeps the notification card.
    */
   channel?: string
-  /** Stored `conversations.subject`; when set, visitor-facing mail uses `Re:`. */
+  /**
+   * Stored `conversations.subject`; when set, replies to a visitor use `Re:` and the
+   * first message of an agent-started conversation uses it as is.
+   */
   conversationSubject?: string | null
   /** Team-alert copy: first visitor message vs a follow-up. */
   isFirstMessage?: boolean
