@@ -437,7 +437,7 @@ describe('runAssistantTurnForConversation gate', () => {
       new TierLimitError({ limit: 'aiTokensPerMonth', message: 'over budget' })
     )
     await expect(runAssistantTurnForConversation(CONV)).resolves.toBeUndefined()
-    expect(getMessengerConfig).not.toHaveBeenCalled()
+    expect(assistantMock.loadConversationThread).not.toHaveBeenCalled()
     expect(assistantMock.runAssistantTurn).not.toHaveBeenCalled()
     expect(insertedMessages).toHaveLength(0)
   })

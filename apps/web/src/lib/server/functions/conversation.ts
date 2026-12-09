@@ -463,12 +463,22 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
   const { widgetTranslationFor } = await import('@/lib/shared/widget/translations')
   const { assistantConfigSchema, DEFAULT_ASSISTANT_CONFIG } =
     await import('@/lib/shared/assistant/config')
+  const { assistantLiveness } = await import('@/lib/server/domains/assistant/assistant-liveness')
   const [enabled, messengerConfig, appSettings, widgetConfig] = await Promise.all([
     isConversationsEnabledFor(ctx?.principal.id),
     getMessengerConfig(),
     getSettings(),
     getWidgetConfig(),
   ])
+  // The same verdict that decides whether a turn runs, so the thread never
+  // fronts with an AI that will not answer. A failed check fronts the team.
+  const assistantLive = await assistantLiveness(messengerConfig).then(
+    (liveness) => liveness === 'live',
+    (err: unknown) => {
+      log.warn({ err }, 'assistant liveness check failed; the team fronts the thread')
+      return false
+    }
+  )
   // Per-locale copy override for this visitor's language (base copy is the
   // fallback).
   const t = widgetTranslationFor(widgetConfig.translations, data?.locale)
@@ -492,13 +502,9 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
     // reply-time caption word their expectation from it.
     replyTime: resolveReplyTime(messengerConfig.replyTime),
     // AI-assistant display identity: fronts new conversations (greeting
-    // author + thread header) while the agent is enabled and answering; a
-    // paused agent leaves the team fronting them.
-    assistant: resolveWidgetAssistant(true, {
-      ...messengerConfig.assistant,
-      name: assistantIdentity.name,
-      avatarUrl: assistantIdentity.avatarUrl,
-    }),
+    // author + thread header) only while the agent answers; otherwise the
+    // team fronts them.
+    assistant: resolveWidgetAssistant(assistantLive, assistantIdentity),
     // Whether we already have a contact email for this visitor.
     visitorHasEmail: false,
     // Whether an offline reply could actually reach this visitor by email —
