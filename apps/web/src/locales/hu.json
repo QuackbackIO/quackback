@@ -6522,6 +6522,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Nem sikerült menteni a hitelesítő adatokat",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Nem sikerült eltávolítani a hitelesítő adatokat",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "A hitelesítő adatok eltávolításával az utolsó működő bejelentkezési mód is megszűnne. Előbb kapcsoljon be egy másik módot.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "A hitelesítő adatok eltávolításával az egyszeri bejelentkezés maradna az egyetlen belépési mód, helyreállító kódok nélkül. Előbb hozzon létre helyreállító kódokat.",
   "admin.settings.workspace.credentialField.clientId": "Kliensazonosító",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Add meg a kliensazonosítót",
   "admin.settings.workspace.credentialField.clientSecret": "Kliens titkos kulcsa",

@@ -6559,6 +6559,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "บันทึกข้อมูลรับรองไม่ได้",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "ลบข้อมูลรับรองไม่ได้",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "การนำข้อมูลรับรองนี้ออกจะทำให้วิธีเข้าสู่ระบบสุดท้ายที่ใช้งานได้หายไป โปรดเปิดวิธีอื่นก่อน",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "การนำข้อมูลรับรองนี้ออกจะทำให้การลงชื่อเข้าใช้ครั้งเดียว (SSO) เป็นวิธีเดียวในการเข้าสู่ระบบ โดยไม่มีรหัสกู้คืน โปรดสร้างรหัสกู้คืนก่อน",
   "admin.settings.workspace.credentialField.clientId": "รหัสไคลเอนต์",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "ป้อนรหัสไคลเอนต์",
   "admin.settings.workspace.credentialField.clientSecret": "ข้อมูลลับของไคลเอนต์",

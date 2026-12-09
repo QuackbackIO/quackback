@@ -82,6 +82,25 @@ describe('AuthProviderCredentialsForm remove', () => {
     await waitFor(() => expect(screen.queryByText('Remove GitHub credentials?')).toBeNull())
   })
 
+  it('says to generate recovery codes when removal would leave only single sign-on', async () => {
+    fns.remove.mockRejectedValue(
+      Object.assign(new Error('recovery_codes_required'), {
+        name: 'ForbiddenError',
+        code: 'RECOVERY_CODES_REQUIRED',
+        statusCode: 403,
+      })
+    )
+    renderForm()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove credentials' }))
+    expect(
+      await screen.findByText(
+        'Removing these credentials would leave single sign-on as the only way in, with no recovery codes. Generate recovery codes first.'
+      )
+    ).toBeTruthy()
+    expect(screen.queryByText(/recovery_codes_required/)).toBeNull()
+  })
+
   it('shows the server sentence for any other refusal', async () => {
     fns.remove.mockRejectedValue(
       Object.assign(new Error('Credentials are managed by the platform.'), {

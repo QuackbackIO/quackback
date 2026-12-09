@@ -6522,6 +6522,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Neizdevās saglabāt akreditācijas datus",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Neizdevās noņemt akreditācijas datus",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Noņemot šos akreditācijas datus, tiktu noņemts pēdējais strādājošais pierakstīšanās veids. Vispirms ieslēdziet citu veidu.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Noņemot šos akreditācijas datus, vienotā pierakstīšanās paliktu vienīgais veids, kā piekļūt, bez atkopšanas kodiem. Vispirms ģenerējiet atkopšanas kodus.",
   "admin.settings.workspace.credentialField.clientId": "Klienta ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Ievadiet klienta ID",
   "admin.settings.workspace.credentialField.clientSecret": "Klienta noslēpums",

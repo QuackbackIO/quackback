@@ -6505,6 +6505,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "認証情報を保存できませんでした",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "認証情報を削除できませんでした",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "この認証情報を削除すると、使用できる最後のログイン方法がなくなります。先に別の方法を有効にしてください。",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "この認証情報を削除すると、リカバリーコードがないままシングルサインオンだけがログイン手段になります。先にリカバリーコードを生成してください。",
   "admin.settings.workspace.credentialField.clientId": "クライアントID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "クライアントIDを入力",
   "admin.settings.workspace.credentialField.clientSecret": "クライアントシークレット",

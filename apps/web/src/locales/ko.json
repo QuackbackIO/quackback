@@ -6505,6 +6505,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "자격 증명을 저장하지 못했어요",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "자격 증명을 삭제하지 못했어요",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "이 자격 증명을 제거하면 작동하는 마지막 로그인 방법이 사라져요. 먼저 다른 방법을 켜 주세요.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "이 자격 증명을 제거하면 복구 코드 없이 SSO만 유일한 로그인 방법으로 남아요. 먼저 복구 코드를 생성해 주세요.",
   "admin.settings.workspace.credentialField.clientId": "클라이언트 ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "클라이언트 ID 입력",
   "admin.settings.workspace.credentialField.clientSecret": "클라이언트 시크릿",

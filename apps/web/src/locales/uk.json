@@ -6559,6 +6559,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Не вдалося зберегти облікові дані",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Не вдалося видалити облікові дані",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Якщо прибрати ці облікові дані, зникне останній робочий спосіб входу. Спершу увімкніть інший спосіб.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Якщо прибрати ці облікові дані, єдиний вхід залишиться єдиним способом увійти, без кодів відновлення. Спершу створіть коди відновлення.",
   "admin.settings.workspace.credentialField.clientId": "ID клієнта",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Введіть ID клієнта",
   "admin.settings.workspace.credentialField.clientSecret": "Секрет клієнта",

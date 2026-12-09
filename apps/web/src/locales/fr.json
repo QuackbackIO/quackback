@@ -6559,6 +6559,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Impossible d'enregistrer les identifiants",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Impossible de supprimer les identifiants",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Retirer ces identifiants retirerait la dernière méthode de connexion qui fonctionne. Activez d’abord une autre méthode.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Retirer ces identifiants laisserait l’authentification unique comme seul moyen d’accès, sans codes de récupération. Générez d’abord des codes de récupération.",
   "admin.settings.workspace.credentialField.clientId": "ID client",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Saisissez votre ID client",
   "admin.settings.workspace.credentialField.clientSecret": "Secret client",

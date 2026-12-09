@@ -6559,6 +6559,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Не удалось сохранить учётные данные",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Не удалось удалить учётные данные",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Удаление этих учётных данных уберёт последний работающий способ входа. Сначала включите другой способ.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Если удалить эти учётные данные, единый вход останется единственным способом войти, без кодов восстановления. Сначала создайте коды восстановления.",
   "admin.settings.workspace.credentialField.clientId": "ID клиента",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Введите ID клиента",
   "admin.settings.workspace.credentialField.clientSecret": "Секрет клиента",

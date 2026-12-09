@@ -45,13 +45,11 @@ interface AuthProviderCredentialsFormProps {
 // most admins paste a discovery URL and never touch the manual paths.
 const ADVANCED_FIELD_KEYS = new Set(['authorizationUrl', 'tokenUrl', 'scopes'])
 
-/** The server refused a removal because the provider is the last way in. */
-function isLastMethodRefusal(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 'LAST_SIGN_IN_METHOD'
-  )
+/** The code a refused removal carries, if any. */
+function refusalCode(error: unknown): unknown {
+  return typeof error === 'object' && error !== null
+    ? (error as { code?: unknown }).code
+    : undefined
 }
 
 function CopyableField({ label, value }: { label: string; value: string }) {
@@ -290,15 +288,21 @@ export function AuthProviderCredentialsForm({
         />
         {deleteMutation.isError && (
           <p className="text-sm text-destructive">
-            {isLastMethodRefusal(deleteMutation.error)
+            {refusalCode(deleteMutation.error) === 'LAST_SIGN_IN_METHOD'
               ? lastWorkingMethodText
-              : errorText(
-                  deleteMutation.error,
-                  intl.formatMessage({
-                    id: 'admin.settings.workspace.authProviderCredentialsForm.removeFailed',
-                    defaultMessage: 'Failed to remove credentials',
+              : refusalCode(deleteMutation.error) === 'RECOVERY_CODES_REQUIRED'
+                ? intl.formatMessage({
+                    id: 'admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired',
+                    defaultMessage:
+                      'Removing these credentials would leave single sign-on as the only way in, with no recovery codes. Generate recovery codes first.',
                   })
-                )}
+                : errorText(
+                    deleteMutation.error,
+                    intl.formatMessage({
+                      id: 'admin.settings.workspace.authProviderCredentialsForm.removeFailed',
+                      defaultMessage: 'Failed to remove credentials',
+                    })
+                  )}
           </p>
         )}
       </div>

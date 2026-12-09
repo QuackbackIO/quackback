@@ -6522,6 +6522,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Mandaatide salvestamine ebaõnnestus",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Mandaatide eemaldamine ebaõnnestus",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Nende mandaatide eemaldamine eemaldaks viimase toimiva sisselogimisviisi. Lülita kõigepealt sisse mõni muu viis.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Nende mandaatide eemaldamisel jääks ühekordne sisselogimine ainsaks sissepääsuks, ilma taastekoodideta. Loo kõigepealt taastekoodid.",
   "admin.settings.workspace.credentialField.clientId": "Kliendi ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Sisesta kliendi ID",
   "admin.settings.workspace.credentialField.clientSecret": "Kliendi saladus",

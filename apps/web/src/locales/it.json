@@ -6522,6 +6522,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Impossibile salvare le credenziali",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Impossibile rimuovere le credenziali",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Rimuovere queste credenziali rimuoverebbe l’ultimo metodo di accesso funzionante. Attiva prima un altro metodo.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Rimuovere queste credenziali lascerebbe il single sign-on come unico modo di accesso, senza codici di recupero. Genera prima i codici di recupero.",
   "admin.settings.workspace.credentialField.clientId": "Client ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Inserisci il tuo Client ID",
   "admin.settings.workspace.credentialField.clientSecret": "Client secret",

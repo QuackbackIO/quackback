@@ -6522,6 +6522,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Нэвтрэх мэдээллийг хадгалж чадсангүй",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Нэвтрэх мэдээллийг устгаж чадсангүй",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Эдгээр нэвтрэх мэдээллийг хасвал ажиллаж буй сүүлийн нэвтрэх арга устана. Эхлээд өөр арга идэвхжүүлнэ үү.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Эдгээр нэвтрэх мэдээллийг хасвал нэгдсэн нэвтрэлт л цорын ганц нэвтрэх арга болж үлдэнэ, сэргээх кодгүйгээр. Эхлээд сэргээх код үүсгэнэ үү.",
   "admin.settings.workspace.credentialField.clientId": "Клиентийн ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Клиентийн ID-гаа оруулна уу",
   "admin.settings.workspace.credentialField.clientSecret": "Клиентийн нууц түлхүүр",

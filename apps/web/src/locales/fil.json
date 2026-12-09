@@ -6505,6 +6505,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Hindi ma-save ang mga credential",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Hindi maalis ang mga credential",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Kapag inalis ang mga credential na ito, maaalis ang huling gumaganang paraan ng pag-sign in. Mag-on muna ng ibang paraan.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Kapag inalis ang mga credential na ito, ang single sign-on na lang ang tanging paraan para makapasok, nang walang recovery code. Gumawa muna ng mga recovery code.",
   "admin.settings.workspace.credentialField.clientId": "Client ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Ilagay ang iyong Client ID",
   "admin.settings.workspace.credentialField.clientSecret": "Client Secret",

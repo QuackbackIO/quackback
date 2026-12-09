@@ -6559,6 +6559,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "無法儲存憑證",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "無法移除憑證",
   "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "移除這些憑證會移除最後一種可用的登入方式。請先啟用另一種方式。",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "移除這些憑證後，單一登入將成為唯一的登入方式，且沒有復原碼。請先產生復原碼。",
   "admin.settings.workspace.credentialField.clientId": "用戶端 ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "輸入你的用戶端 ID",
   "admin.settings.workspace.credentialField.clientSecret": "用戶端密鑰",
