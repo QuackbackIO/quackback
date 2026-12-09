@@ -66,6 +66,23 @@ describe('sendNoteMentionEmail', () => {
     expect(call.html).not.toContain('/unsubscribe')
   })
 
+  it('names no conversation for a note on a ticket', async () => {
+    await sendNoteMentionEmail({
+      to: 'agent@example.com',
+      authorName: 'Jane',
+      preview: 'can you check the invoice?',
+      conversationUrl: 'https://w.example/admin/inbox?i=ticket_1',
+      onTicket: true,
+      workspaceName: 'Acme Support',
+    })
+
+    const call = sendMailMock.mock.calls[0][0] as { html: string; text: string }
+    expect(call.html).toContain('https://w.example/admin/inbox?i=ticket_1')
+    expect(call.html).toContain('Open inbox')
+    expect(call.html).not.toContain('Open conversation')
+    expect(call.html).not.toContain('on a conversation')
+  })
+
   it('stamps the RFC 5322 threading headers so repeat alerts collapse into one thread', async () => {
     await sendNoteMentionEmail({
       to: 'agent@example.com',

@@ -31,6 +31,7 @@ import {
   conversations,
   tickets,
   ticketConversations,
+  conversationMessageMentions,
   type StatusIncidentImpact,
 } from '@/lib/server/db'
 import {
@@ -1415,28 +1416,43 @@ export function getPostOwnerAssignedTargets(event: EventData): HookTarget | null
 }
 
 /**
+ * The mentioned teammates whose own scope still holds the note's thread: its
+ * conversation, or its ticket for a note on a ticket's own thread.
+ */
+function noteMentionRecipients(data: {
+  conversationId?: string
+  ticketId?: string
+  mentionedPrincipalIds: string[]
+}): Promise<PrincipalId[]> {
+  const candidates = data.mentionedPrincipalIds as PrincipalId[]
+  if (data.ticketId) {
+    return inScopeRecipients({ kind: 'ticket', id: data.ticketId as TicketId }, candidates)
+  }
+  if (data.conversationId) return conversationRecipients(data.conversationId, candidates)
+  return Promise.resolve([])
+}
+
+/**
  * Notification target for `conversation.note_mentioned` (WO-3 slice 3):
  * `mentionedPrincipalIds` is already eligibility-filtered (team-only, in
  * scope) and author-excluded by the emit site (sync-conversation-mentions.ts).
- * The scope check runs again here, against where the conversation is when the
- * notice goes out, so a mention of a teammate it has since moved away from
- * stays silent. Exported (like its siblings) for direct unit testing.
+ * The scope check runs again here, against where the conversation (or ticket)
+ * is when the notice goes out, so a mention of a teammate it has since moved
+ * away from stays silent. Exported (like its siblings) for direct unit testing.
  */
 export async function getConversationNoteMentionedTargets(
   event: EventData
 ): Promise<HookTarget | null> {
   if (event.type !== 'conversation.note_mentioned') return null
-  const { conversationId, conversationMessageId, mentionedPrincipalIds, authorName, preview } =
-    event.data
-  const recipients = await conversationRecipients(
-    conversationId,
-    mentionedPrincipalIds as PrincipalId[]
-  )
+  const { conversationId, ticketId, conversationMessageId, authorName, preview } = event.data
+  const recipients = await noteMentionRecipients(event.data)
   if (recipients.length === 0) return null
   return {
     type: 'notification',
     target: { principalIds: recipients },
-    config: { conversationId, conversationMessageId, authorName, preview },
+    config: ticketId
+      ? { ticketId, conversationMessageId, authorName, preview }
+      : { conversationId, conversationMessageId, authorName, preview },
   }
 }
 
@@ -1462,11 +1478,10 @@ export async function getConversationNoteMentionedEmailTargets(
   context: HookContext
 ): Promise<HookTarget[]> {
   if (event.type !== 'conversation.note_mentioned') return []
-  const { conversationId, mentionedPrincipalIds, authorName, preview } = event.data
-  const inScope = await conversationRecipients(
-    conversationId,
-    mentionedPrincipalIds as PrincipalId[]
-  )
+  const { conversationId, ticketId, authorName, preview } = event.data
+  const itemId = ticketId ?? conversationId
+  if (!itemId) return []
+  const inScope = await noteMentionRecipients(event.data)
   if (inScope.length === 0) return []
 
   const { recipients, emailMap } = await resolveEligibleRecipients(inScope, 'chat_mention')
@@ -1474,10 +1489,10 @@ export async function getConversationNoteMentionedEmailTargets(
 
   const config = {
     workspaceName: context.workspaceName,
-    conversationId,
+    ...(ticketId ? { ticketId } : { conversationId }),
     authorName,
     preview,
-    ctaUrl: inboxUrl(context.portalBaseUrl, conversationId),
+    ctaUrl: inboxUrl(context.portalBaseUrl, itemId),
     logoUrl: context.logoUrl ?? undefined,
     preferencesUrl: `${context.portalBaseUrl}/settings/preferences`,
   } satisfies NoteMentionEmailConfig
@@ -1632,19 +1647,39 @@ export async function getTicketRepliedTargets(event: EventData): Promise<HookTar
  * Notification target for `ticket.note_added`: watching TEAM MEMBERS only —
  * a requester-watcher is structurally excluded by the role filter, so an
  * internal note can never leak to a customer through the watcher path.
- * Actor excluded.
+ * Actor excluded. A watcher the note @-mentions is left out too: they get the
+ * mention notice (conversation.note_mentioned) instead of a second, generic
+ * one. addTicketNote writes the mention rows before it emits this event.
  */
 export async function getTicketNoteAddedTargets(event: EventData): Promise<HookTarget | null> {
   if (event.type !== 'ticket.note_added') return null
-  const { ticket, content, title, authorName } = event.data
+  const { ticket, messageId, content, title, authorName } = event.data
 
-  const recipients = await actorExcludedTicketWatchers(
+  const watchers = await actorExcludedTicketWatchers(
     ticket.id as TicketId,
     event.actor.principalId,
     {
       agentsOnly: true,
     }
   )
+  if (watchers.length === 0) return null
+  const mentioned = new Set(
+    (
+      await db
+        .select({ principalId: conversationMessageMentions.principalId })
+        .from(conversationMessageMentions)
+        .where(
+          and(
+            eq(
+              conversationMessageMentions.conversationMessageId,
+              messageId as ConversationMessageId
+            ),
+            inArray(conversationMessageMentions.principalId, watchers)
+          )
+        )
+    ).map((r) => r.principalId)
+  )
+  const recipients = watchers.filter((id) => !mentioned.has(id))
   if (recipients.length === 0) return null
 
   return {

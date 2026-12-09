@@ -2428,6 +2428,8 @@ export interface SendNoteMentionEmailArgs {
   preview: string
   /** Admin inbox deep link. */
   conversationUrl: string
+  /** The note is on a ticket's own thread. */
+  onTicket?: boolean
   workspaceName: string
   preferencesUrl?: string
   logoUrl?: string
@@ -2441,13 +2443,14 @@ export interface SendNoteMentionEmailArgs {
   i18n?: EmailLocale
 }
 
-/** Alert a teammate @-mentioned in an internal note on a conversation. */
+/** Alert a teammate @-mentioned in an internal note on a conversation or a ticket. */
 export async function sendNoteMentionEmail(args: SendNoteMentionEmailArgs): Promise<EmailResult> {
   const {
     to,
     authorName,
     preview,
     conversationUrl,
+    onTicket,
     workspaceName,
     preferencesUrl,
     logoUrl,
@@ -2467,6 +2470,7 @@ export async function sendNoteMentionEmail(args: SendNoteMentionEmailArgs): Prom
       authorName,
       preview,
       conversationUrl,
+      onTicket,
       workspaceName,
       preferencesUrl,
       logoUrl,

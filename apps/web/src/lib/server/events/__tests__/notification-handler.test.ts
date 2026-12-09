@@ -955,6 +955,30 @@ describe('notificationHook — conversation.note_mentioned', () => {
     ])
   })
 
+  it('words and links a mention in a ticket note as the ticket', async () => {
+    const target: NotificationTarget = { principalIds: ['principal_one' as never] }
+    const config = {
+      ticketId: 'ticket_1',
+      conversationMessageId: 'conversation_msg_1',
+      authorName: 'Jane',
+      preview: 'please take a look',
+    }
+    const event = makeEvent()
+    event.data = { ...event.data, conversationId: undefined, ticketId: 'ticket_1' } as never
+
+    const result = await notificationHook.run(event, target, config)
+    expect(result.success).toBe(true)
+    expect(batchSpy).toHaveBeenCalledWith([
+      expect.objectContaining({
+        principalId: 'principal_one',
+        type: 'chat_mention',
+        title: 'Jane mentioned you on a ticket',
+        body: 'please take a look',
+        metadata: { ticketId: 'ticket_1', actorName: 'Jane' },
+      }),
+    ])
+  })
+
   it('stamps the notifiedAt watermark AFTER the batch insert succeeds, for exactly the delivered principals', async () => {
     const target: NotificationTarget = {
       principalIds: ['principal_one' as never, 'principal_two' as never],

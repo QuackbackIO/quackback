@@ -221,13 +221,16 @@ export interface TicketEmailConfig {
 
 /**
  * Internal-note @-mention email config. Its own shape rather than a widened
- * EmailConfig (which is post-specific) or TicketEmailConfig (a note mention is
- * conversation-scoped and carries no ticket), matching how every other
+ * EmailConfig (which is post-specific) or TicketEmailConfig (a note mention
+ * carries no requester-facing ticket fields), matching how every other
  * non-post branch of the email hook casts.
  */
 export interface NoteMentionEmailConfig {
   workspaceName: string
-  conversationId: string
+  /** The note's conversation; absent for a note on a ticket's own thread. */
+  conversationId?: string
+  /** Set for a note on a ticket's own thread. */
+  ticketId?: string
   /** Display name of the teammate who wrote the note. */
   authorName: string
   /** Plain-text note preview, already truncated at the emit site. */

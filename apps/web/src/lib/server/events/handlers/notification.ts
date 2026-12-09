@@ -429,13 +429,17 @@ function buildNotifications(
   }
 
   if (event.type === 'conversation.note_mentioned') {
-    const { conversationId, authorName, preview } = config
+    const { conversationId, ticketId, authorName, preview } = config
     return principalIds.map((principalId) => ({
       principalId,
       type: 'chat_mention' as NotificationType,
-      title: `${authorName} mentioned you in a conversation`,
+      title: ticketId
+        ? `${authorName} mentioned you on a ticket`
+        : `${authorName} mentioned you in a conversation`,
       body: preview,
-      metadata: { conversationId, actorName: authorName },
+      metadata: ticketId
+        ? { ticketId, actorName: authorName }
+        : { conversationId, actorName: authorName },
     }))
   }
 
