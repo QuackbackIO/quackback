@@ -210,8 +210,8 @@ describe.skipIf(!fixture.available)('rowInScope agrees with the SQL filters (rea
         .where(and(inArray(conversations.id, allIds), conversationFilter(actor)))
       const sqlVisible = new Set(admitted.map((r) => r.id))
       for (const [label, id] of Object.entries(world.conversationIds)) {
-        // The owner as every scope producer reads it (the inbox stream's
-        // readInboxItemScope, the conversation DTO): a removed teammate is none.
+        // The owner as the inbox reads it (readInboxItemScope, the
+        // conversation DTO): a removed teammate is none.
         const [row] = await testDb
           .select({
             assigneePrincipalId: eligibleOwnerSql(conversations.assignedAgentPrincipalId),

@@ -80,6 +80,10 @@ import {
 import { countInboxScopes } from '@/lib/server/domains/inbox/inbox.query'
 import { assertConversationVisible } from '@/lib/server/domains/conversation/conversation-visibility'
 import {
+  buildRequesterTicketContext,
+  toRequesterTicketDTO,
+} from '@/lib/server/domains/tickets/requester-ticket.dto'
+import {
   assignTicket,
   createTicket,
   getTicket,
@@ -179,6 +183,10 @@ describe('after a teammate is removed', () => {
     const page = await listTickets({ assignee: 'unassigned', limit: 50 }, actorOf(admin.id))
     expect(page.tickets.map((t) => t.id)).toContain(ticket.id)
     expect((await getTicket(ticket.id as TicketId)).assignee.principalId).toBeNull()
+    // The customer's own view of the ticket names no one either.
+    const [row] = await testDb.select().from(tickets).where(eq(tickets.id, ticket.id))
+    const forRequester = toRequesterTicketDTO(row, await buildRequesterTicketContext([row]))
+    expect(forRequester.assignee).toEqual({ principalId: null, displayName: null })
   })
 
   it('routing takes their conversation', async () => {
