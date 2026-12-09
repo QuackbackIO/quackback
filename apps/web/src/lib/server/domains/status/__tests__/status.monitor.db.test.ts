@@ -422,6 +422,21 @@ describe.skipIf(!fixture.available)('monitor transitions (real Postgres)', () =>
       expect(down.map((e) => e.payload)).toMatchObject([{ resumed: false }, { resumed: true }])
     })
 
+    it("a resumed downtime carries the new Down's root cause, not the old one", async () => {
+      await recordSourceVerdict(verdict({ rootCause: 'HTTP 503' }))
+      await recordSourceVerdict(verdict({ verdict: 'up', firstFailedAt: null }))
+      const sample = {
+        method: 'GET',
+        url: 'https://example.com/health',
+        statusLine: 'HTTP/1.1 504 Gateway Timeout',
+        bodyExcerpt: null,
+      }
+      await recordSourceVerdict(verdict({ rootCause: 'HTTP 504', sample }))
+      const rows = await downtimes()
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({ endedAt: null, rootCause: 'HTTP 504', sample })
+    })
+
     it('a Down more than 10 minutes after recovering opens a new downtime', async () => {
       await recordSourceVerdict(verdict())
       await recordSourceVerdict(verdict({ verdict: 'up', firstFailedAt: null }))
