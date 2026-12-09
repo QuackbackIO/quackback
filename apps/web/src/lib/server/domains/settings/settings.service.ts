@@ -225,7 +225,99 @@ export async function getAuthConfig(freshness: SettingsFreshness = 'cached'): Pr
  */
 const STANDARD_OAUTH_PROVIDERS = new Set(['google', 'github', 'microsoft', 'discord'])
 
-export async function updateAuthConfig(input: UpdateAuthConfigInput): Promise<AuthConfig> {
+/**
+ * The auth config once `input` is merged onto `existing`, refused when it
+ * breaks a rule of the config itself. Pure, so a save can judge it on a read
+ * taken outside any lock and again on the row as it stands under the lock.
+ */
+function mergeAuthConfig(
+  existing: AuthConfig,
+  input: UpdateAuthConfigInput,
+  isSsoTestValid: (sso: NonNullable<AuthConfig['ssoOidc']>) => boolean
+): AuthConfig {
+  const updated = deepMerge(existing, input as Partial<AuthConfig>)
+
+  // Coupling invariant: `twoFactor.required=true` is only meaningful
+  // when `oauth.password=true`. The inline enrollment and TOTP
+  // challenge in the auth dialog are triggered exclusively on the
+  // password sign-in path — magic-link, SSO, and non-SSO OAuth all
+  // bypass them. Persisting `required=true` while password is off
+  // stores a toggle that does nothing at runtime, which misleads
+  // admins reading the settings page ("my team is 2FA-protected")
+  // and pollutes audit dumps. Reject the combination at write time;
+  // migration 0061 normalized any pre-existing inert state.
+  //
+  // `password` defaults to `true` when the key is absent (matches
+  // `DEFAULT_AUTH_CONFIG` + `isAuthMethodAllowed`'s `?? true`), so
+  // we only refuse when it's *explicitly* false.
+  if (updated.twoFactor?.required === true && updated.oauth?.password === false) {
+    throw new ValidationError(
+      'TWO_FACTOR_REQUIRES_PASSWORD',
+      'Two-factor enforcement only applies to password sign-in. Enable Password sign-in first, or disable Require 2FA before turning off Password.'
+    )
+  }
+
+  // Partial-write validation: a naked `{ ssoOidc: { enabled: true } }`
+  // shouldn't land in DB if the stored ssoOidc is missing discoveryUrl
+  // / clientId — the runtime would skip registration and the workspace
+  // would have an orphaned half-config.
+  if (updated.ssoOidc) {
+    const isHttps = httpsUrl.safeParse(updated.ssoOidc.discoveryUrl ?? '').success
+    if (updated.ssoOidc.enabled) {
+      if (!updated.ssoOidc.discoveryUrl || !updated.ssoOidc.clientId || !isHttps) {
+        throw new ValidationError(
+          'INVALID_SSO_CONFIG',
+          'SSO requires an https:// discoveryUrl and clientId when enabled.'
+        )
+      }
+    }
+
+    // Stamp `detailsChangedAt` when a connection-affecting field
+    // changed (discoveryUrl / clientId). A brand-new ssoOidc block
+    // (no prior) also counts as "changed" — it has never been tested.
+    // autoCreateUsers / autoProvisionRole / attributeMapping don't
+    // affect the IdP handshake, so they don't reset the timestamp.
+    // The client secret is handled separately by setSsoClientSecretFn.
+    const prevSso = existing.ssoOidc
+    const detailsChanged =
+      !prevSso ||
+      updated.ssoOidc.discoveryUrl !== prevSso.discoveryUrl ||
+      updated.ssoOidc.clientId !== prevSso.clientId
+    if (detailsChanged) {
+      updated.ssoOidc.detailsChangedAt = new Date().toISOString()
+    }
+
+    // Gate the off→on transition: enabling SSO requires a successful
+    // test sign-in performed AFTER the most recent details change.
+    // Transition-only — a config save that round-trips an already-on
+    // `enabled` (e.g. editing autoProvisionRole) is never blocked, and
+    // changing the discovery URL while enabled stamps detailsChangedAt
+    // but doesn't kick the workspace out of SSO.
+    const wasEnabled = prevSso?.enabled === true
+    if (updated.ssoOidc.enabled === true && !wasEnabled && !isSsoTestValid(updated.ssoOidc)) {
+      throw new ValidationError(
+        'SSO_TEST_REQUIRED',
+        'Run a successful test sign-in before enabling SSO.'
+      )
+    }
+  }
+  return updated
+}
+
+export interface UpdateAuthConfigOptions {
+  /**
+   * The caller's own rules for the merged config (the sign-in methods it
+   * leaves, say). Runs on the read taken before the save and again on the
+   * merge under the row lock, so it must not read the database; throw to
+   * refuse.
+   */
+  assertMerged?: (merged: AuthConfig) => void
+}
+
+export async function updateAuthConfig(
+  input: UpdateAuthConfigInput,
+  options: UpdateAuthConfigOptions = {}
+): Promise<AuthConfig> {
   log.info('update auth config')
   try {
     if (input.twoFactor) {
@@ -281,93 +373,34 @@ export async function updateAuthConfig(input: UpdateAuthConfigInput): Promise<Au
       }
     }
 
+    // The slow checks (the test sign-in gate's import, the discovery URL's DNS
+    // lookup) decide on a read taken outside any lock. The write then merges the
+    // patch again onto the row as it stands under the lock, so a save that
+    // committed meanwhile is kept, and the rules below are judged again there.
+    const { isSsoTestValid } = await import('@/lib/server/auth/sso-gates')
     const org = await requireSettings()
     const existing = parseJsonConfig(org.authConfig, DEFAULT_AUTH_CONFIG)
-    const updated = deepMerge(existing, input as Partial<AuthConfig>)
+    const updated = mergeAuthConfig(existing, input, isSsoTestValid)
+    options.assertMerged?.(updated)
 
-    // Coupling invariant: `twoFactor.required=true` is only meaningful
-    // when `oauth.password=true`. The inline enrollment and TOTP
-    // challenge in the auth dialog are triggered exclusively on the
-    // password sign-in path — magic-link, SSO, and non-SSO OAuth all
-    // bypass them. Persisting `required=true` while password is off
-    // stores a toggle that does nothing at runtime, which misleads
-    // admins reading the settings page ("my team is 2FA-protected")
-    // and pollutes audit dumps. Reject the combination at write time;
-    // migration 0061 normalized any pre-existing inert state.
-    //
-    // `password` defaults to `true` when the key is absent (matches
-    // `DEFAULT_AUTH_CONFIG` + `isAuthMethodAllowed`'s `?? true`), so
-    // we only refuse when it's *explicitly* false.
-    if (updated.twoFactor?.required === true && updated.oauth?.password === false) {
-      const { ValidationError } = await import('@/lib/shared/errors')
-      throw new ValidationError(
-        'TWO_FACTOR_REQUIRES_PASSWORD',
-        'Two-factor enforcement only applies to password sign-in. Enable Password sign-in first, or disable Require 2FA before turning off Password.'
-      )
-    }
-
-    // Partial-write validation: a naked `{ ssoOidc: { enabled: true } }`
-    // shouldn't land in DB if the stored ssoOidc is missing discoveryUrl
-    // / clientId — the runtime would skip registration and the workspace
-    // would have an orphaned half-config.
-    if (updated.ssoOidc) {
-      const isHttps = httpsUrl.safeParse(updated.ssoOidc.discoveryUrl ?? '').success
-      if (updated.ssoOidc.enabled) {
-        if (!updated.ssoOidc.discoveryUrl || !updated.ssoOidc.clientId || !isHttps) {
-          throw new ValidationError(
-            'INVALID_SSO_CONFIG',
-            'SSO requires an https:// discoveryUrl and clientId when enabled.'
-          )
-        }
-      }
-
-      // Stamp `detailsChangedAt` when a connection-affecting field
-      // changed (discoveryUrl / clientId). A brand-new ssoOidc block
-      // (no prior) also counts as "changed" — it has never been tested.
-      // autoCreateUsers / autoProvisionRole / attributeMapping don't
-      // affect the IdP handshake, so they don't reset the timestamp.
-      // The client secret is handled separately by setSsoClientSecretFn.
-      const prevSso = existing.ssoOidc
-      const detailsChanged =
-        !prevSso ||
-        updated.ssoOidc.discoveryUrl !== prevSso.discoveryUrl ||
-        updated.ssoOidc.clientId !== prevSso.clientId
-      if (detailsChanged) {
-        updated.ssoOidc.detailsChangedAt = new Date().toISOString()
-      }
-
-      // Gate the off→on transition: enabling SSO requires a successful
-      // test sign-in performed AFTER the most recent details change.
-      // Transition-only — a config save that round-trips an already-on
-      // `enabled` (e.g. editing autoProvisionRole) is never blocked, and
-      // changing the discovery URL while enabled stamps detailsChangedAt
-      // but doesn't kick the workspace out of SSO.
-      const wasEnabled = prevSso?.enabled === true
-      if (updated.ssoOidc.enabled === true && !wasEnabled) {
-        const { isSsoTestValid } = await import('@/lib/server/auth/sso-gates')
-        if (!isSsoTestValid(updated.ssoOidc)) {
-          throw new ValidationError(
-            'SSO_TEST_REQUIRED',
-            'Run a successful test sign-in before enabling SSO.'
-          )
-        }
-      }
-      // Block private/loopback/link-local discovery URLs at write time
-      // so the auth runtime never gets handed an SSRF target. Only when
-      // the URL actually changed — `checkUrlSafety` is a DNS round-trip,
-      // and an unchanged URL was already validated when it was written.
-      const discoveryUrlChanged = !prevSso || updated.ssoOidc.discoveryUrl !== prevSso.discoveryUrl
-      if (discoveryUrlChanged && isHttps && updated.ssoOidc.discoveryUrl) {
-        const { checkUrlSafety } = await import('@/lib/server/content/ssrf-guard')
-        const safety = await checkUrlSafety(updated.ssoOidc.discoveryUrl)
-        if (!safety.safe) {
-          throw new ValidationError(
-            'INVALID_SSO_CONFIG',
-            safety.reason === 'ssrf-rejected'
-              ? 'Discovery URL must point to a public IdP, not a private or loopback address.'
-              : 'Discovery URL is not a valid https:// URL.'
-          )
-        }
+    // Block private/loopback/link-local discovery URLs at write time so the
+    // auth runtime never gets handed an SSRF target. Only when the URL
+    // actually changed: `checkUrlSafety` is a DNS round-trip, and an unchanged
+    // URL was already validated when it was written. The locked merge below
+    // can only store this patch's URL (checked here when new) or one already
+    // stored, so it needs no lookup of its own.
+    const prevUrl = existing.ssoOidc?.discoveryUrl
+    const nextUrl = updated.ssoOidc?.discoveryUrl
+    if (nextUrl && nextUrl !== prevUrl && httpsUrl.safeParse(nextUrl).success) {
+      const { checkUrlSafety } = await import('@/lib/server/content/ssrf-guard')
+      const safety = await checkUrlSafety(nextUrl)
+      if (!safety.safe) {
+        throw new ValidationError(
+          'INVALID_SSO_CONFIG',
+          safety.reason === 'ssrf-rejected'
+            ? 'Discovery URL must point to a public IdP, not a private or loopback address.'
+            : 'Discovery URL is not a valid https:// URL.'
+        )
       }
     }
 
@@ -376,37 +409,29 @@ export async function updateAuthConfig(input: UpdateAuthConfigInput): Promise<Au
     // stale Better-Auth instances until their next cache TTL expiry.
     const { bumpAuthConfigVersionInTx } = await import('@/lib/server/auth/config-version')
     const { resetAuth } = await import('@/lib/server/auth')
-    await db.transaction(async (tx) => {
-      // Everything above decided on a read taken outside any lock, and holds
-      // no lock across its DNS checks. `oidcRedirectStyles` is not this
-      // writer's to change, so take it from the row as it stands now, under
-      // the lock the identity-provider service also writes it under, rather
-      // than writing back the copy read earlier.
-      const [locked] = await tx
-        .select({ authConfig: settings.authConfig })
-        .from(settings)
-        .limit(1)
-        .for('update')
-      const current = parseJsonConfig(locked?.authConfig ?? null, DEFAULT_AUTH_CONFIG)
-      const { oidcRedirectStyles: _stale, ...ours } = updated
+    // Under the row lock the identity-provider service also writes
+    // `oidcRedirectStyles` under. That key is not this writer's to change and is
+    // not in the patch, so the merge keeps it as the row holds it.
+    const stored = await writeLockedSettings({}, async (tx, row) => {
+      const next = mergeAuthConfig(
+        parseJsonConfig(row.authConfig, DEFAULT_AUTH_CONFIG),
+        input,
+        isSsoTestValid
+      )
+      options.assertMerged?.(next)
       await tx
         .update(settings)
-        .set({
-          authConfig: JSON.stringify(
-            current.oidcRedirectStyles
-              ? { ...ours, oidcRedirectStyles: current.oidcRedirectStyles }
-              : ours
-          ),
-        })
-        .where(eq(settings.id, org.id))
-      await bumpAuthConfigVersionInTx(tx)
+        .set({ authConfig: JSON.stringify(next) })
+        .where(eq(settings.id, row.id))
+      // With no executor given, writeLockedSettings runs this in its own transaction.
+      await bumpAuthConfigVersionInTx(tx as Transaction)
+      return next
     })
-    // invalidateSettingsCache drops the Redis cache entry so other pods
-    // re-read the bumped version on next request. The local resetAuth
-    // skips the next-request wait on the calling pod.
+    // writeLockedSettings has dropped the shared settings cache so other pods
+    // re-read the bumped version on next request. The local resetAuth skips the
+    // next-request wait on the calling pod.
     resetAuth()
-    await invalidateSettingsCache()
-    return updated
+    return stored
   } catch (error) {
     log.error({ err: error }, 'update auth config failed')
     wrapDbError('update auth config', error)

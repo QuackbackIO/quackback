@@ -104,6 +104,8 @@ import {
   resolvePairConversationId,
   resolvePairTicketIdForConversation,
 } from './pair-thread.service'
+import { syncConversationMessageMentions } from '../conversation/sync-conversation-mentions'
+import { extractMentions } from '@/lib/server/domains/posts/extract-mentions'
 import { crossPostTicketNote } from './ticket-conversation-link.service'
 import {
   messageCanMoveFirstResponse,
@@ -606,6 +608,19 @@ export async function addTicketNote(
       actor
     )
   }
+  // @-mentions get the same rows and alerts as a mention in a conversation
+  // note: the note is a conversation_messages row either way. Awaited before
+  // the note-added event, whose watcher notice skips anyone this mentioned.
+  // Never throws, so it cannot fail the note.
+  await syncConversationMessageMentions({
+    conversationMessageId: message.id,
+    ticketId: ticket.id,
+    mentionedIds: extractMentions(message.contentJson),
+    authorPrincipalId: principalId,
+    authorName: message.author?.displayName ?? 'A teammate',
+    content: message.content,
+    contentJson: message.contentJson,
+  })
   void emitTicketNoteAdded(actor, ticket, message)
   return { message }
 }

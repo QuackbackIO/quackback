@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SUPPORTED_LOCALES, type SupportedLocale } from '@/lib/shared/i18n'
-import { checkScript } from '../tooling/checks'
+import { NON_LATIN_DIGITS, checkScript } from '../tooling/checks'
 import { CATALOGUES } from './catalogues'
 import { SAME_AS_ENGLISH, SAME_AS_ENGLISH_EVERYWHERE } from './same-as-english'
 
@@ -42,5 +42,12 @@ describe('catalogue scripts', () => {
       scans[locale].noOwn,
       'Translate these, or add the English to SAME_AS_ENGLISH if it is right.'
     ).toEqual([])
+  })
+
+  it.each(locales)('%s writes numbers in Latin digits, as the app formats them', (locale) => {
+    const native = Object.entries(CATALOGUES[locale])
+      .filter(([, value]) => NON_LATIN_DIGITS.test(value))
+      .map(([key]) => key)
+    expect(native).toEqual([])
   })
 })

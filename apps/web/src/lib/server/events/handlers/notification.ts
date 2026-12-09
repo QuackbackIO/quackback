@@ -81,6 +81,8 @@ export interface NotificationConfig {
   title?: string
   stageLabel?: string
   previousStageLabel?: string | null
+  // ticket.status_changed: a close with no public stage (stageLabel is then English 'Closed').
+  closedGeneric?: boolean
   // ticket.status_changed + ticket.replied (watchers): lets buildNotifications
   // mark the requester's row portal-audience and everyone else's admin.
   requesterPrincipalId?: string | null
@@ -430,13 +432,17 @@ function buildNotifications(
   }
 
   if (event.type === 'conversation.note_mentioned') {
-    const { conversationId, authorName, preview } = config
+    const { conversationId, ticketId, authorName, preview } = config
     return principalIds.map((principalId) => ({
       principalId,
       type: 'chat_mention' as NotificationType,
-      title: `${authorName} mentioned you in a conversation`,
+      title: ticketId
+        ? `${authorName} mentioned you on a ticket`
+        : `${authorName} mentioned you in a conversation`,
       body: preview,
-      metadata: { conversationId, actorName: authorName },
+      metadata: ticketId
+        ? { ticketId, actorName: authorName }
+        : { conversationId, actorName: authorName },
     }))
   }
 
@@ -447,6 +453,7 @@ function buildNotifications(
       title,
       stageLabel,
       previousStageLabel,
+      closedGeneric,
       requesterPrincipalId,
     } = config
     const body = previousStageLabel
@@ -466,13 +473,21 @@ function buildNotifications(
       // the row in the reader's language.
       metadata:
         requesterPrincipalId === undefined
-          ? { ticketId, conversationId, ticketTitle: title, stageLabel, previousStageLabel }
+          ? {
+              ticketId,
+              conversationId,
+              ticketTitle: title,
+              stageLabel,
+              previousStageLabel,
+              ...(closedGeneric && { closedGeneric }),
+            }
           : {
               ticketId,
               conversationId,
               ticketTitle: title,
               stageLabel,
               previousStageLabel,
+              ...(closedGeneric && { closedGeneric }),
               audience:
                 requesterPrincipalId && principalId === requesterPrincipalId ? 'portal' : 'admin',
             },

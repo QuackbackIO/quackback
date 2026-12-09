@@ -125,6 +125,7 @@ describe('getTicketStatusChangedTargets', () => {
         title: 'Cannot log in',
         stageLabel: 'Closed',
         previousStageLabel: 'Received',
+        closedGeneric: true,
         requesterPrincipalId: 'principal_requester',
       },
     })

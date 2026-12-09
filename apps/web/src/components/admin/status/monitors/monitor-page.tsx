@@ -233,7 +233,8 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
           now={now}
           className={cn(
             'rounded-lg border px-4 py-2.5',
-            health.openDowntime.state === 'posted'
+            // Only an incident still waiting on someone gets the amber box.
+            health.openDowntime.state === 'posted' || health.openDowntime.state === 'dismissed'
               ? 'border-border/60'
               : 'border-warning/40 bg-warning/5'
           )}

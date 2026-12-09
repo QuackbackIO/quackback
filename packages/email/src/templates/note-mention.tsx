@@ -26,6 +26,7 @@ export const MENTION_MESSAGES = defineEmailMessages({
     defaultMessage: 'Internal notes are visible to your team only.',
   },
   cta: { id: 'email.mention.openConversation', defaultMessage: 'Open conversation' },
+  openInbox: { id: 'email.conversation.openInbox', defaultMessage: 'Open inbox' },
   reason: {
     id: 'email.mention.reason',
     defaultMessage: "You're receiving this because you were mentioned in {workspace}.",
@@ -49,6 +50,8 @@ export interface NoteMentionEmailProps {
   preview: string
   /** Admin inbox deep link — the note is internal, so this is never a portal URL. */
   conversationUrl: string
+  /** The note is on a ticket's own thread, so the copy does not say conversation. */
+  onTicket?: boolean
   workspaceName: string
   preferencesUrl?: string
   logoUrl?: string
@@ -56,7 +59,8 @@ export interface NoteMentionEmailProps {
 }
 
 /**
- * Alert for a teammate @-mentioned in an internal note on a conversation.
+ * Alert for a teammate @-mentioned in an internal note on a conversation or a
+ * ticket.
  *
  * Agent-facing, so there is no unsubscribe token: the only opt-out is the
  * notification-preferences surface, and the footer links straight to it.
@@ -65,6 +69,7 @@ export function NoteMentionEmail({
   authorName,
   preview,
   conversationUrl,
+  onTicket = false,
   workspaceName,
   preferencesUrl,
   logoUrl,
@@ -85,7 +90,7 @@ export function NoteMentionEmail({
       i18n={i18n}
     >
       <Heading style={typography.h1}>{t(M.heading)}</Heading>
-      <Text style={typography.text}>{t(M.body, { name: displayName })}</Text>
+      <Text style={typography.text}>{t(onTicket ? M.preview : M.body, { name: displayName })}</Text>
 
       {paragraphs.length > 0 && (
         <AccentSection
@@ -120,7 +125,7 @@ export function NoteMentionEmail({
       <Text style={{ ...typography.textSmall, color: colors.textMuted }}>{t(M.internal)}</Text>
 
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <BrandButton href={conversationUrl}>{t(M.cta)}</BrandButton>
+        <BrandButton href={conversationUrl}>{t(onTicket ? M.openInbox : M.cta)}</BrandButton>
       </Section>
 
       {preferencesUrl ? (

@@ -16,6 +16,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 
 import {
   addStatusSubscriberByEmail,
+  countActiveSubscribersForComponents,
   importStatusSubscribersFromEmails,
   removeStatusSubscriberByAdmin,
   subscribe,
@@ -109,6 +110,30 @@ async function activeSubscriberCount(): Promise<number> {
     .where(isNull(statusSubscriptions.unsubscribedAt))
   return rows.length
 }
+
+describe('subscriber count as of a past send (Postgres)', () => {
+  beforeEach(fixture.begin)
+  afterEach(fixture.rollback)
+
+  it('leaves out people who subscribed after the cut-off', async () => {
+    const early = await person('early@example.com')
+    const late = await person('late@example.com')
+    await subscribe(early, 'page', [], 'self_serve')
+    await subscribe(late, 'page', [], 'self_serve')
+    const cutOff = new Date('2026-12-01T10:00:00Z')
+    await testDb
+      .update(statusSubscriptions)
+      .set({ createdAt: new Date('2026-12-01T09:00:00Z') })
+      .where(eq(statusSubscriptions.principalId, early))
+    await testDb
+      .update(statusSubscriptions)
+      .set({ createdAt: new Date('2026-12-01T11:00:00Z') })
+      .where(eq(statusSubscriptions.principalId, late))
+
+    expect(await countActiveSubscribersForComponents([])).toBe(2)
+    expect(await countActiveSubscribersForComponents([], cutOff)).toBe(1)
+  })
+})
 
 describe('admin removal (Postgres)', () => {
   beforeEach(async () => {

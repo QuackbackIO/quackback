@@ -19,6 +19,16 @@ import type { FlushBatch } from '../prober-rollups'
 import type { FreshCheckRequest } from '../prober-fresh-check'
 import { FreshCheckResponder, verifyNow } from '../prober-verify'
 
+const logged = vi.hoisted(() => ({ warn: vi.fn() }))
+
+vi.mock('@/lib/server/logger', () => {
+  const noop = () => {}
+  const log = { trace: noop, debug: noop, info: noop, error: noop, fatal: noop, warn: logged.warn }
+  return { logger: { ...log, child: () => log } }
+})
+
+const warn = logged.warn
+
 const T0 = 1_800_000_000_000
 const MONITOR = 'status_comp_acme' as StatusComponentId
 const OTHER = 'status_comp_other' as StatusComponentId
@@ -73,6 +83,7 @@ interface Harness {
     assignments: ReturnType<typeof vi.fn>
     recordSourceVerdict: ReturnType<typeof vi.fn>
     flush: ReturnType<typeof vi.fn>
+    breaker: { open: ReturnType<typeof vi.fn>; openUntil: ReturnType<typeof vi.fn> }
     freshChecks: { pending: ReturnType<typeof vi.fn>; answer: ReturnType<typeof vi.fn> }
   }
   probe: ReturnType<typeof vi.fn>
@@ -84,7 +95,8 @@ interface Harness {
 
 function harness(
   initial: MonitorAssignment[] = [assignment(MONITOR)],
-  reloadMs = 3_600_000
+  reloadMs = 3_600_000,
+  extra: Partial<ConstructorParameters<typeof ProberRuntime>[0]> = {}
 ): Harness {
   const order: string[] = []
   const monitors = { list: initial }
@@ -133,6 +145,7 @@ function harness(
     probe,
     lag,
     reloadMs,
+    ...extra,
   })
   return {
     runtime,
@@ -329,6 +342,57 @@ describe('prober runtime', () => {
     expect(h.backend.lease.renew).toHaveBeenCalledTimes(6)
     expect(h.backend.lease.claim).toHaveBeenCalledTimes(1)
     expect(h.runtime.isLive(0)).toBe(true)
+  })
+
+  it('keeps renewing every 10 s while a read of the stored breaker hangs', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    // From now on the breaker read never answers (its table is locked, say).
+    h.backend.breaker.openUntil.mockReturnValue(new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(4)
+    expect(h.backend.lease.claim).toHaveBeenCalledTimes(1)
+    expect(h.runtime.isLive(0)).toBe(true)
+  })
+
+  it('reads the breaker one at a time while a read is pending', async () => {
+    h = harness(undefined, undefined, { breakerReadTimeoutMs: 1_000_000 })
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(1)
+    h.backend.breaker.openUntil.mockReturnValue(new Promise(() => {}))
+    // Ticks at 10, 20 and 30 s: the first starts a read, the others find it pending.
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(2)
+  })
+
+  it('warns once on a hung breaker read and starts no second read until it settles', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    let answer!: (until: Date | null) => void
+    h.backend.breaker.openUntil.mockReturnValue(
+      new Promise<Date | null>((resolve) => {
+        answer = resolve
+      })
+    )
+    warn.mockClear()
+    // The read started at 10 s is still pending at 18 s and 40 s: one warn, no new read.
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][1]).toMatch(/still pending; no new read/)
+    expect(warn.mock.calls[0][0]).toMatchObject({ timeoutMs: 8_000 })
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(2)
+    expect(h.runtime.isLive(0)).toBe(true)
+    // Once it settles, the next tick reads again.
+    h.backend.breaker.openUntil.mockResolvedValue(null)
+    answer(null)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(3)
+    expect(warn).toHaveBeenCalledTimes(1)
   })
 
   it('writes nothing from a check that outlasted the safe window', async () => {
