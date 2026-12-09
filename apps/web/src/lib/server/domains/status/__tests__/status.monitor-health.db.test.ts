@@ -27,6 +27,7 @@ vi.mock('@/lib/server/config', async (importOriginal) => ({
 }))
 
 import { getMonitorDetail, listMonitorHealth } from '../status.monitor-health'
+import { listMonitorDowntimes } from '../status.monitor-downtimes'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -249,6 +250,16 @@ describe.skipIf(!fixture.available)('monitor health (real Postgres)', () => {
     expect(open(hidden)).toMatchObject({ postAt: null, postBlockedReason: null })
     expect(open(shown)).toMatchObject({ postBlockedReason: 'maintenance' })
     expect((await getMonitorDetail(hidden, NOW))!.health.openDowntime?.postBlockedReason).toBeNull()
+    // The downtimes list (REST) says the same.
+    const page = { offset: 0, limit: 10 }
+    expect((await listMonitorDowntimes(hidden, page)).items[0]).toMatchObject({
+      postAt: null,
+      postBlockedReason: null,
+    })
+    expect((await listMonitorDowntimes(shown, page)).items[0]).toMatchObject({
+      postAt: ago(MINUTE),
+      postBlockedReason: 'maintenance',
+    })
   })
 
   it('does not count failed checks in hours a downtime dismissed as Not an outage covers', async () => {
