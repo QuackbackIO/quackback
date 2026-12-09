@@ -497,6 +497,8 @@ export interface UptimeSeries {
   componentId: StatusComponentId
   days: UptimeDay[]
   uptime: UptimeRanges
+  /** Milliseconds measured over each range; null past the window read. */
+  measuredMs: UptimeRanges
 }
 
 export interface IncidentHistoryParams {

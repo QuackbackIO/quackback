@@ -232,6 +232,60 @@ describe.skipIf(!fixture.available)('public status summary and badges (execution
     })
   })
 
+  describe('a monitor added minutes ago', () => {
+    const FRESH = createId('status_component') as StatusComponentId
+    const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
+
+    beforeEach(async () => {
+      // Added 40 minutes ago, Up, then down for 20 minutes until it recovered.
+      const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000)
+      await testDb.insert(statusComponents).values({
+        id: FRESH,
+        name: 'New API',
+        checkType: 'http',
+        checkConfig: { url: 'https://example.com/new' },
+        intervalSeconds: 60,
+        createdAt: ago(40),
+        firstUpAt: ago(40),
+        position: 5,
+      })
+      await testDb.insert(statusMonitorDowntimes).values({
+        componentId: FRESH,
+        startedAt: ago(40),
+        endedAt: ago(20),
+        endReason: 'recovered',
+      })
+    })
+
+    it('keeps its own figures but stays out of the headline', async () => {
+      const summary = await getPublicStatusSummary(ANONYMOUS_ACTOR)
+      const fresh = summary.components.find((c) => c.id === FRESH)?.uptime?.d90
+      expect(fresh).toBeCloseTo(50, 0)
+      const others = summary.components
+        .filter((c) => c.id !== FRESH)
+        .map((c) => c.uptime?.d90)
+        .filter((v): v is number => typeof v === 'number')
+      expect(others.length).toBeGreaterThan(0)
+      expect(summary.uptime.d90).toBe(mean(others))
+      expect(summary.uptime.h24).toBe(
+        mean(
+          summary.components
+            .filter((c) => c.id !== FRESH)
+            .map((c) => c.uptime?.h24)
+            .filter((v): v is number => typeof v === 'number')
+        )
+      )
+    })
+
+    it('weighs it in the badge by its 40 minutes of measured time', async () => {
+      const summary = await getPublicStatusSummary(ANONYMOUS_ACTOR)
+      const badge = (await getStatusBadge(null, 'd90')).uptimePct!
+      // Below the headline, which leaves it out, but by a sliver of a point.
+      expect(badge).toBeLessThan(summary.uptime.d90!)
+      expect(summary.uptime.d90! - badge).toBeLessThan(0.05)
+    })
+  })
+
   describe('response time', () => {
     it('charts only probed monitors whose chart is turned on', async () => {
       const snapshot = await getStatusPageSnapshot(ANONYMOUS_ACTOR, { pageDescription: null })
