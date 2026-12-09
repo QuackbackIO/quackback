@@ -145,6 +145,7 @@ function outage(decision: Record<string, unknown> = {}) {
         monitors: [],
         startedAt: ago(5),
         postAt: ahead(5),
+        postBlockedReason: null,
         rootCause: 'HTTP 503',
         recipients: 1284,
         preview: {
@@ -288,6 +289,14 @@ describe('<StatusOverviewView>', () => {
       // A stored cause that is not one of ours shows as written.
       expect([...card.querySelectorAll('.written')].map((e) => e.textContent)).toContain('HTTP 503')
       expect(card.textContent).toMatch(/Posts in 5 min, at [^,]+, unless someone acts\./)
+    })
+
+    it('says why a blocked decision will not post, instead of promising a deadline', () => {
+      overview = outage({ postAt: ago(1), postBlockedReason: 'never_up' })
+      const { container } = renderOverview()
+      const card = container.querySelector('[data-decision-card]') as HTMLElement
+      expect(card.textContent).toContain('It will not post by itself.')
+      expect(card.textContent).not.toContain('unless someone acts')
     })
 
     it('shows what visitors see now beside what they see after Post', () => {

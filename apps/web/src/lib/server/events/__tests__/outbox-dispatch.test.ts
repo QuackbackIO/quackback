@@ -82,6 +82,16 @@ describe('writeEventToOutbox (WO-4 bridge)', () => {
       data: { ticket: { id: tid } },
     } as unknown as EventData
     expect(extractEntityId(tkt)).toBe(tid)
+
+    // A mention in a note on a ticket's own thread names only the ticket.
+    const ticketNote = {
+      id: createId('event'),
+      type: 'conversation.note_mentioned',
+      timestamp: '',
+      actor: { type: 'user' },
+      data: { ticketId: tid, conversationMessageId: 'm', mentionedPrincipalIds: [] },
+    } as unknown as EventData
+    expect(extractEntityId(ticketNote)).toBe(tid)
   })
 
   // Adjacent-systems fix: timer-driven events carry a caller-supplied

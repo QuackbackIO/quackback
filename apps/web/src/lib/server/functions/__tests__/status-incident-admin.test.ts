@@ -88,6 +88,12 @@ describe('getStatusIncidentAdminFn recipient count', () => {
     expect(detail.notifiedSubscriberCount).toBe(42)
   })
 
+  it('counts only who had subscribed when it was published', async () => {
+    mockFindIncident.mockResolvedValue(incident({}))
+    await getDetail({ data: { id: INCIDENT_ID } })
+    expect(mockCountSubscribers).toHaveBeenCalledWith([API], new Date('2026-10-10T08:00:00.000Z'))
+  })
+
   it('has none for a row published with "Email subscribers" off', async () => {
     mockFindIncident.mockResolvedValue(incident({ notifySubscribers: false }))
     const detail = await getDetail({ data: { id: INCIDENT_ID } })

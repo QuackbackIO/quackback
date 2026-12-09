@@ -401,7 +401,7 @@ test(
     const ui = await asPerson('admin')
     await openAdmin(ui, `/admin/status/incidents/${downtime.id}`)
     await expect(
-      ui.getByText('Down since it was set up; check the URL. It will not post by itself.')
+      ui.getByText('Down since it was set up; check its settings. It will not post by itself.')
     ).toBeVisible()
     expect(
       (await publicSnapshot(admin)).activeIncidents.some((i) => i.title.includes(marker))
