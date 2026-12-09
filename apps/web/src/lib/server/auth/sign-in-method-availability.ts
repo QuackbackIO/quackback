@@ -200,7 +200,13 @@ export async function wouldLeaveNoWorkingSignInMethod(
 export async function evaluateProposedSignInMethods(
   proposedOauth: Record<string, boolean | undefined>
 ): Promise<{ leavesNoMethod: boolean; leavesSsoOnly: boolean }> {
-  const inputs = await gatherWorkingMethodInputs(proposedOauth)
+  return judgeSignInMethods(await gatherWorkingMethodInputs(proposedOauth))
+}
+
+function judgeSignInMethods(inputs: WorkingMethodInputs): {
+  leavesNoMethod: boolean
+  leavesSsoOnly: boolean
+} {
   return {
     leavesNoMethod: !hasAnyWorkingSignInMethod(inputs),
     // Judged as if single sign-on were live. With it off, email links stand in
@@ -208,6 +214,46 @@ export async function evaluateProposedSignInMethods(
     // workspace becomes the moment it is live again, so reaching SSO-only
     // must still demand break-glass.
     leavesSsoOnly: isSsoOnlySignIn({ ...inputs, tierEnabled: true }),
+  }
+}
+
+/**
+ * The sign-in method rules for an auth-config save, as a check that does no
+ * I/O: everything but the proposed `oauth` map is read once, up front, so the
+ * save can run the check again on the config as it stands under its row lock
+ * (where reading through the shared pool could wait on itself). Throws when
+ * no working method is left, or when the config is SSO-only and no break-glass
+ * recovery code exists.
+ */
+export async function signInMethodGuard(): Promise<
+  (proposedOauth: Record<string, boolean | undefined>) => void
+> {
+  const inputs = await gatherWorkingMethodInputs({})
+  const { ConflictError } = await import('@/lib/shared/errors')
+  // Only a working identity provider can make a config SSO-only, so the
+  // break-glass precondition is asked only when one exists, and its refusal
+  // kept for a config that turns out SSO-only.
+  let noBreakGlass: unknown = null
+  if (inputs.providers.some((p) => p.enabled && p.configured)) {
+    await assertBreakGlassAvailable().catch((error: unknown) => {
+      noBreakGlass = error
+    })
+  }
+  return (proposedOauth) => {
+    const { leavesNoMethod, leavesSsoOnly } = judgeSignInMethods({
+      ...inputs,
+      oauth: proposedOauth,
+    })
+    if (leavesNoMethod) {
+      throw new ConflictError(
+        'LAST_SIGN_IN_METHOD',
+        'Cannot disable the last enabled sign-in method. Enable another method first.'
+      )
+    }
+    // Second route to an SSO-only workspace. Per-domain enforcement already
+    // demands a break-glass recovery code; disabling password + magic link
+    // reaches the same end state, so it must demand the same thing.
+    if (leavesSsoOnly && noBreakGlass) throw noBreakGlass
   }
 }
 
