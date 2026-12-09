@@ -54,16 +54,18 @@ import { breakerHostKey } from './prober-breaker'
 import { BreakerControl, type Recheck } from './prober-breaker-control'
 import {
   MAX_WORKSPACE_CHECKS_IN_FLIGHT,
+  newMonitorEntry,
+  newWorkspaceState,
   type MonitorEntry,
   type ProberRuntimeOptions,
   type WorkspaceState,
   warnWhenBreakerReadSlow,
 } from './prober-runtime-state'
-import { checkOffsetMs, nextRunAt } from './prober-schedule'
+import { nextRunAt } from './prober-schedule'
 import { ShardLeases } from './prober-shards'
 import { checkRecord, flipVerdict, runCheck, type Probed } from './prober-check'
 import { FlushScheduler } from './prober-flush'
-import { applyCheck, commitVerdict, initialThresholdState } from './prober-thresholds'
+import { applyCheck, commitVerdict } from './prober-thresholds'
 
 const log = logger.child({ component: 'status-prober' })
 
@@ -312,13 +314,7 @@ export class ProberRuntime {
       ws = undefined
     }
     if (!ws) {
-      ws = {
-        key: result.workspaceKey,
-        shard: result.shard,
-        epoch: result.epoch,
-        monitors: new Map(),
-        running: 0,
-      }
+      ws = newWorkspaceState(result)
       this.workspaces.set(ws.key, ws)
       this.flusher.track(ws.key)
     }
@@ -332,16 +328,8 @@ export class ProberRuntime {
     for (const [id, assignment] of wanted) {
       if (ws.monitors.has(id)) continue
       this.breaker.hostsChanged()
-      const entry: MonitorEntry = {
-        workspaceKey: ws.key,
-        assignment,
-        host: this.breakerHost(assignment.probe),
-        offsetMs: checkOffsetMs(this.backend.sourceId, id, assignment.intervalMs),
-        timer: null,
-        running: false,
-        retired: false,
-        threshold: initialThresholdState(),
-      }
+      const host = this.breakerHost(assignment.probe)
+      const entry = newMonitorEntry(ws.key, assignment, host, this.backend.sourceId)
       ws.monitors.set(id, entry)
       this.schedule(entry)
     }
