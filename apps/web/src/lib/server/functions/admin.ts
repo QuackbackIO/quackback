@@ -302,6 +302,18 @@ export const forceSignOutUserFn = createServerFn({ method: 'POST' })
   })
 
 /**
+ * How many open conversations and tickets a teammate owns, for the Remove
+ * teammate dialog: once removed, they show as unassigned.
+ */
+export const fetchOpenWorkOwnedByFn = createServerFn({ method: 'GET' })
+  .validator(principalIdSchema)
+  .handler(async ({ data }) => {
+    await requireAuth({ permission: PERMISSIONS.MEMBER_MANAGE })
+    const { countOpenWorkOwnedBy } = await import('@/lib/server/domains/principals/open-work')
+    return { count: await countOpenWorkOwnedBy(data.principalId as PrincipalId) }
+  })
+
+/**
  * Remove a team member (converts to portal user, admin only)
  */
 export const removeTeamMemberFn = createServerFn({ method: 'POST' })

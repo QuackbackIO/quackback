@@ -185,6 +185,36 @@ describe('a person claims by replying', () => {
     })
   })
 
+  it('a teammate reply takes a conversation whose owner was removed from the team', async () => {
+    const conversation = await newConversation(colleague)
+    await testDb.update(principal).set({ role: 'user' }).where(eq(principal.id, colleague))
+
+    await sendAgentMessage(
+      conversation.id,
+      'Hello',
+      { principalId: teammate, displayName: 'Alex' },
+      teammateActor(teammate)
+    )
+
+    expect(await assigneeOf(conversation.id)).toBe(teammate)
+    expect(spies.emitConversationAssigned).toHaveBeenCalledTimes(1)
+  })
+
+  it("an API key reply leaves a removed teammate's conversation as it is", async () => {
+    const conversation = await newConversation(colleague)
+    await testDb.update(principal).set({ role: 'user' }).where(eq(principal.id, colleague))
+    const actor = serviceActorFromApiAuth({
+      principalId: apiKey,
+      role: 'admin',
+      permissions: new Set([PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.CONVERSATION_REPLY]),
+    })
+
+    await sendAgentMessage(conversation.id, 'On it', { principalId: apiKey }, actor)
+
+    expect(await assigneeOf(conversation.id)).toBe(colleague)
+    expect(spies.emitConversationAssigned).not.toHaveBeenCalled()
+  })
+
   it('a teammate reply never takes a conversation assigned to someone else', async () => {
     const conversation = await newConversation(colleague)
 

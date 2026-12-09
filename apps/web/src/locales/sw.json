@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Badilisha kuwa {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Ungependa kumwondoa mwanatimu?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> ataondolewa kwenye timu na kubadilishwa kuwa mtumiaji wa lango. Atapoteza ufikiaji wa dashibodi ya usimamizi lakini bado anaweza kutumia lango la mrejesho.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Mazungumzo na tiketi zilizo wazi anazoshughulikia: {count}. Zitaonekana kama bila mhusika.",
   "admin.settings.workspace.memberActions.removing": "Inaondoa…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Ungependa kuweka upya uthibitishaji wa hatua mbili?",
   "admin.settings.workspace.memberActions.resetDescription": "Usajili wa uthibitishaji wa hatua mbili wa <b>{name}</b> utafutwa na vifaa vyote vinavyoaminika vitabatilishwa. Ataweza kuingia kwa nenosiri pekee hadi ajisajili tena. Tumia hili tu ikiwa amepoteza programu yake ya uthibitishaji na misimbo ya akiba.",

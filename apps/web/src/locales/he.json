@@ -7313,6 +7313,7 @@
   "admin.settings.workspace.memberActions.changeTo": "שינוי ל-{role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "להסיר את חבר הצוות?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> יוסר מהצוות ויהפוך למשתמש פורטל. הוא יאבד את הגישה ללוח הבקרה של הניהול, אבל עדיין יוכל להשתמש בפורטל המשוב.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "שיחות ופניות פתוחות שמוקצות לאדם זה: {count}. הן יוצגו כלא מוקצות.",
   "admin.settings.workspace.memberActions.removing": "מסיר…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "לאפס את האימות הדו-שלבי?",
   "admin.settings.workspace.memberActions.resetDescription": "ההרשמה לאימות הדו-שלבי של <b>{name}</b> תימחק וכל המכשירים המהימנים יבוטלו. הוא יוכל להתחבר עם הסיסמה בלבד עד שיירשם מחדש. השתמשו בזה רק אם הוא איבד את אפליקציית האימות ואת קודי הגיבוי.",

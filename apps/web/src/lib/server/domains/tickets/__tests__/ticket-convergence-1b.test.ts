@@ -675,7 +675,7 @@ describe.skipIf(!fixture.available)('convergence Phase 1b (real DB, rolled back)
   })
 
   describe('agent-authored intake (the API v1 / MCP shape via createTicket)', () => {
-    it('customer + requester + flag creates the pair with an agent-typed opening, born-owned', async () => {
+    it('customer + requester + flag creates the pair with an agent-typed opening', async () => {
       await seedDefaultStatus()
       const requesterP = await seedPrincipal({})
       const agentP = await seedPrincipal({ role: 'member', type: 'service' })
@@ -698,9 +698,9 @@ describe.skipIf(!fixture.available)('convergence Phase 1b (real DB, rolled back)
       expect(conversation.channel).toBe('messenger')
 
       // The opening message is the agent's summary, conversation-parented.
-      // The ticket is born owned by the filing principal (createTicket's
-      // defaults); the conversation is not, because a service principal never
-      // claims a conversation by replying.
+      // Neither side is owned: a service principal is not a teammate, so it is
+      // never the ticket's default owner, and it never claims a conversation
+      // by replying.
       const messages = await testDb
         .select()
         .from(conversationMessages)
@@ -710,7 +710,7 @@ describe.skipIf(!fixture.available)('convergence Phase 1b (real DB, rolled back)
       expect(messages[0].principalId).toBe(agentP)
       expect(conversation.assignedAgentPrincipalId).toBeNull()
       const ticket = await readTicket(dto.id as TicketId)
-      expect(ticket.assigneePrincipalId).toBe(agentP)
+      expect(ticket.assigneePrincipalId).toBeNull()
       // An opening message is never a first response, whichever parent it
       // lands on.
       expect(ticket.firstResponseAt).toBeNull()

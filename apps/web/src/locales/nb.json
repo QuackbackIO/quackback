@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Endre til {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Fjerne teammedlemmet?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> fjernes fra teamet og gjøres om til portalbruker. Vedkommende mister tilgangen til administrasjonspanelet, men kan fortsatt bruke tilbakemeldingsportalen.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Åpne samtaler og saker personen er tildelt: {count}. De vises som ikke tildelt.",
   "admin.settings.workspace.memberActions.removing": "Fjerner…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Tilbakestille tofaktorautentisering?",
   "admin.settings.workspace.memberActions.resetDescription": "Tofaktorregistreringen til <b>{name}</b> blir slettet, og alle klarerte enheter blir trukket tilbake. Vedkommende kan logge inn med bare passordet til tofaktor er registrert på nytt. Bruk dette bare når autentiseringsappen og reservekodene er mistet.",

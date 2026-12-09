@@ -165,7 +165,12 @@ export function toRequesterTicketDTO(
     return ctx.principals.get(id)?.customerAuthor ?? fallbackAuthor(id)
   }
   const requester = publicName(row.requesterPrincipalId)
-  const assignee = publicName(row.assigneePrincipalId)
+  // Someone removed from the team no longer handles the ticket.
+  const assigneeId =
+    row.assigneePrincipalId && ctx.eligibleOwners.has(row.assigneePrincipalId)
+      ? row.assigneePrincipalId
+      : null
+  const assignee = publicName(assigneeId)
   const ticketType = row.ticketTypeId ? ctx.ticketTypes.get(row.ticketTypeId) : undefined
   return {
     id: row.id,
@@ -183,7 +188,7 @@ export function toRequesterTicketDTO(
         }
       : null,
     assignee: {
-      principalId: row.assigneePrincipalId ?? null,
+      principalId: assigneeId,
       displayName: assignee?.displayName ?? null,
     },
     company: row.companyId

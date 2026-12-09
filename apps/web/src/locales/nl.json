@@ -7332,6 +7332,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Wijzigen naar {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Teamlid verwijderen?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> wordt uit het team verwijderd en wordt een portaalgebruiker. Diegene verliest toegang tot het beheerdashboard, maar kan het feedbackportaal blijven gebruiken.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Open gesprekken en tickets die aan deze persoon zijn toegewezen: {count}. Ze worden weergegeven als niet toegewezen.",
   "admin.settings.workspace.memberActions.removing": "Verwijderen…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Tweestapsverificatie resetten?",
   "admin.settings.workspace.memberActions.resetDescription": "De tweestapsverificatie van <b>{name}</b> wordt gewist en vertrouwde apparaten worden ingetrokken. Tot een nieuwe instelling volstaat het wachtwoord om in te loggen. Gebruik dit alleen als de authenticator en back-upcodes kwijt zijn.",

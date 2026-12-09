@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Mainīt uz {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Noņemt komandas biedru?",
   "admin.settings.workspace.memberActions.removeDescription": "Komandas biedrs <b>{name}</b> tiks noņemts no komandas un kļūs par portāla lietotāju. Piekļuve administrēšanas panelim tiks zaudēta, taču atsauksmju portālu joprojām varēs izmantot.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Šai personai piešķirtās atvērtās sarunas un pieteikumi: {count}. Tie tiks rādīti kā nepiešķirti.",
   "admin.settings.workspace.memberActions.removing": "Noņem…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Atiestatīt divu faktoru autentifikāciju?",
   "admin.settings.workspace.memberActions.resetDescription": "Lietotāja <b>{name}</b> divu faktoru autentifikācijas reģistrācija tiks notīrīta, un visas uzticamās ierīces tiks atsauktas. Līdz atkārtotai reģistrācijai pierakstīties varēs tikai ar paroli. Izmantojiet to tikai tad, ja autentifikators un rezerves kodi ir pazaudēti.",

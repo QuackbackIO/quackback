@@ -7332,6 +7332,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Zmień na {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Usunąć członka zespołu?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> zostanie usunięty(-a) z zespołu i stanie się użytkownikiem portalu. Straci dostęp do panelu administracyjnego, ale nadal będzie mógł/mogła korzystać z portalu zgłoszeń.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Otwarte rozmowy i sprawy przypisane do tej osoby: {count}. Będą widoczne jako nieprzypisane.",
   "admin.settings.workspace.memberActions.removing": "Usuwanie…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Zresetować uwierzytelnianie dwuskładnikowe?",
   "admin.settings.workspace.memberActions.resetDescription": "Konfiguracja uwierzytelniania dwuskładnikowego użytkownika <b>{name}</b> zostanie usunięta, a zaufane urządzenia cofnięte. Do ponownej konfiguracji wystarczy samo hasło. Używaj tego tylko po utracie aplikacji uwierzytelniającej i kodów zapasowych.",

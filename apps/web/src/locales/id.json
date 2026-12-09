@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Ubah menjadi {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Keluarkan anggota tim?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> akan dikeluarkan dari tim dan diubah menjadi pengguna portal. Mereka akan kehilangan akses ke dasbor admin, tetapi masih dapat berinteraksi dengan portal masukan.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Percakapan dan tiket terbuka yang ditugaskan kepadanya: {count}. Semuanya akan tampil sebagai belum ditugaskan.",
   "admin.settings.workspace.memberActions.removing": "Mengeluarkan…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Atur ulang autentikasi dua faktor?",
   "admin.settings.workspace.memberActions.resetDescription": "Pendaftaran autentikasi dua faktor milik <b>{name}</b> akan dihapus dan semua perangkat tepercaya dicabut. Mereka dapat masuk hanya dengan kata sandi sampai mendaftar ulang. Gunakan ini hanya jika mereka kehilangan aplikasi autentikator dan kode cadangan.",

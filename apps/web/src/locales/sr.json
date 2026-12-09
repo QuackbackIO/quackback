@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Промени у {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Уклонити члана тима?",
   "admin.settings.workspace.memberActions.removeDescription": "Колега <b>{name}</b> биће уклоњен из тима и претворен у корисника портала. Изгубиће приступ администраторском контролном панелу, али и даље може да користи портал за повратне информације.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Отворени разговори и тикети додељени овој особи: {count}. Приказиваће се као недодељени.",
   "admin.settings.workspace.memberActions.removing": "Уклањање…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Ресетовати двофакторску потврду идентитета?",
   "admin.settings.workspace.memberActions.resetDescription": "Двофакторска регистрација колеге <b>{name}</b> биће обрисана, а сви поуздани уређаји опозвани. До поновне регистрације моћи ће да се пријави само лозинком. Користите ово само ако су апликација за потврду идентитета и резервни кодови изгубљени.",

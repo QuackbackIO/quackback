@@ -7373,6 +7373,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Change to {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Remove team member?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> will be removed from the team and converted to a portal user. They will lose access to the admin dashboard but can still interact with the feedback portal.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Open conversations and tickets they own: {count}. These will show as unassigned.",
   "admin.settings.workspace.memberActions.removing": "Removing…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Reset two-factor authentication?",
   "admin.settings.workspace.memberActions.resetDescription": "<b>{name}</b>'s two-factor enrollment will be cleared and any trusted devices revoked. They'll be able to sign in with just their password until they re-enroll. Use this only when they've lost their authenticator and backup codes.",

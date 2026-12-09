@@ -1,0 +1,287 @@
+/**
+ * Removing a teammate keeps their name on the work they owned, but current
+ * work stops treating them as its owner. Their open conversations and
+ * tickets list under Unassigned, show no owner, can be routed or claimed,
+ * and can no longer be newly given to them. Nothing is cleared, so adding
+ * them back gives the items back to them.
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createId, type PrincipalId, type TicketId } from '@quackback/ids'
+import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+import {
+  conversations,
+  eq,
+  principal,
+  ticketConversations,
+  ticketStatuses,
+  tickets,
+} from '@/lib/server/db'
+import type { Actor } from '@/lib/server/policy/types'
+import {
+  SCOPED_KEYS,
+  seedConversation,
+  seedPerson,
+  seedTeam,
+  seedTicket,
+  type SeededPerson,
+} from '@/lib/server/__tests__/scope-seed'
+
+const spies = vi.hoisted(() => ({ routeConversation: vi.fn() }))
+
+vi.mock('@/lib/server/db', async (original) => ({
+  ...(await original<typeof import('@/lib/server/db')>()),
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+}))
+vi.mock('@/lib/server/cache', async (original) => ({
+  ...(await original<typeof import('@/lib/server/cache')>()),
+  cacheDel: vi.fn(),
+}))
+vi.mock('@/lib/server/domains/principals/membership-sync', () => ({
+  enqueueMembershipSync: vi.fn(async () => {}),
+}))
+vi.mock('@/lib/server/realtime/conversation-channels', async (original) => ({
+  ...(await original<typeof import('@/lib/server/realtime/conversation-channels')>()),
+  publishTicketEvent: vi.fn(),
+  publishConversationEvent: vi.fn(),
+  publishConversationMessage: vi.fn(),
+  publishAgentConversationEvent: vi.fn(),
+  publishConversationUpdate: vi.fn(),
+  publishTyping: vi.fn(),
+}))
+vi.mock('@/lib/server/domains/conversation/conversation.webhooks', () => ({
+  emitConversationCreated: vi.fn(),
+  emitMessageCreated: vi.fn(),
+  emitMessageNoteCreated: vi.fn(),
+  emitMessageDeleted: vi.fn(),
+  emitConversationStatusChanged: vi.fn(),
+  emitConversationAssigned: vi.fn(),
+  emitConversationPriorityChanged: vi.fn(),
+  emitConversationCsatSubmitted: vi.fn(),
+  emitConversationCsatCommentAdded: vi.fn(),
+}))
+vi.mock('@/lib/server/domains/settings/settings.tickets', async (original) => ({
+  ...(await original<typeof import('@/lib/server/domains/settings/settings.tickets')>()),
+  getStageLabels: async () => ({ received: 'Received', resolved: 'Resolved' }),
+}))
+vi.mock('@/lib/server/domains/conversation/routing', () => ({
+  routeConversation: spies.routeConversation,
+}))
+
+import { removeTeamMember } from '../principal.service'
+import { countOpenWorkOwnedBy } from '../open-work'
+import {
+  assignConversation,
+  routeUnassignedConversation,
+} from '@/lib/server/domains/conversation/conversation.service'
+import {
+  conversationToDTO,
+  listConversationsForAgent,
+} from '@/lib/server/domains/conversation/conversation.query'
+import { countInboxScopes } from '@/lib/server/domains/inbox/inbox.query'
+import { assertConversationVisible } from '@/lib/server/domains/conversation/conversation-visibility'
+import {
+  assignTicket,
+  createTicket,
+  getTicket,
+  listTickets,
+} from '@/lib/server/domains/tickets/ticket.service'
+
+const fixture = await createDbTestFixture()
+
+let admin: SeededPerson
+let leaving: SeededPerson
+let colleague: SeededPerson
+let requester: SeededPerson
+
+function actorOf(id: PrincipalId, role: 'admin' | 'member' = 'admin'): Actor {
+  return { principalId: id, principalType: 'user', role, segmentIds: new Set() }
+}
+
+async function storedOwner(id: string) {
+  const [row] = await testDb
+    .select({ owner: conversations.assignedAgentPrincipalId })
+    .from(conversations)
+    .where(eq(conversations.id, id as never))
+  return row!.owner
+}
+
+async function setRole(id: PrincipalId, role: 'admin' | 'member' | 'user') {
+  await testDb.update(principal).set({ role }).where(eq(principal.id, id))
+}
+
+beforeEach(async () => {
+  expect(fixture.available).toBe(true)
+  await fixture.begin()
+  vi.clearAllMocks()
+  spies.routeConversation.mockResolvedValue({ assignedPrincipalId: null })
+  admin = await seedPerson('admin', 'admin')
+  leaving = await seedPerson('leaving', 'member')
+  colleague = await seedPerson('colleague', 'member')
+  requester = await seedPerson('requester', 'user')
+})
+afterEach(fixture.rollback)
+afterAll(fixture.close)
+
+describe('after a teammate is removed', () => {
+  it('their open conversation lists under Unassigned with no owner, and keeps the stored owner', async () => {
+    const { conversation } = await seedConversation({ assignee: leaving.id })
+
+    await removeTeamMember(leaving.id, admin.id)
+
+    const page = await listConversationsForAgent(
+      { status: 'open', unassignedOnly: true, limit: 50 },
+      actorOf(admin.id)
+    )
+    const row = page.conversations.find((c) => c.id === conversation.id)
+    expect(row).toBeDefined()
+    expect(row!.assignedAgent).toBeNull()
+    expect((await conversationToDTO(conversation, 'agent')).assignedAgent).toBeNull()
+    expect(await storedOwner(conversation.id)).toBe(leaving.id)
+  })
+
+  it('their open conversation counts in the Unassigned badge', async () => {
+    const before = (await countInboxScopes(actorOf(admin.id))).unassigned
+    await seedConversation({ assignee: leaving.id })
+
+    await removeTeamMember(leaving.id, admin.id)
+
+    expect((await countInboxScopes(actorOf(admin.id))).unassigned).toBe(before + 1)
+  })
+
+  it('a teammate whose scope holds the Unassigned queue sees it there', async () => {
+    const scoped = await seedPerson('scoped', 'member', { keys: SCOPED_KEYS })
+    const { conversation } = await seedConversation({ assignee: leaving.id })
+
+    await removeTeamMember(leaving.id, admin.id)
+
+    const page = await listConversationsForAgent(
+      { status: 'open', unassignedOnly: true, limit: 50 },
+      {
+        ...actorOf(scoped.id, 'member'),
+        permissions: new Set(SCOPED_KEYS),
+      }
+    )
+    expect(page.conversations.map((c) => c.id)).toContain(conversation.id)
+    // ...and can open it.
+    await expect(
+      assertConversationVisible(conversation.id, {
+        ...actorOf(scoped.id, 'member'),
+        permissions: new Set(SCOPED_KEYS),
+      })
+    ).resolves.toMatchObject({ id: conversation.id })
+  })
+
+  it('their open ticket lists under Unassigned with no owner', async () => {
+    const ticket = await seedTicket({ requester: requester.id, assignee: leaving.id })
+
+    await removeTeamMember(leaving.id, admin.id)
+
+    const page = await listTickets({ assignee: 'unassigned', limit: 50 }, actorOf(admin.id))
+    expect(page.tickets.map((t) => t.id)).toContain(ticket.id)
+    expect((await getTicket(ticket.id as TicketId)).assignee.principalId).toBeNull()
+  })
+
+  it('routing takes their conversation', async () => {
+    const { conversation } = await seedConversation({ assignee: leaving.id })
+    await removeTeamMember(leaving.id, admin.id)
+    spies.routeConversation.mockResolvedValue({ assignedPrincipalId: colleague.id })
+
+    expect(await routeUnassignedConversation(conversation)).toBe(colleague.id)
+    expect(await storedOwner(conversation.id)).toBe(colleague.id)
+  })
+
+  it('nothing can be newly assigned to them', async () => {
+    const { conversation } = await seedConversation({})
+    const ticket = await seedTicket({ requester: requester.id })
+    await removeTeamMember(leaving.id, admin.id)
+
+    await expect(
+      assignConversation(conversation.id, leaving.id, actorOf(admin.id))
+    ).rejects.toMatchObject({
+      code: 'INVALID_ASSIGNEE',
+    })
+    await expect(
+      assignTicket(ticket.id as TicketId, { assigneePrincipalId: leaving.id }, actorOf(admin.id))
+    ).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
+  })
+
+  it('an API key is not an owner either', async () => {
+    const key = await seedPerson('key', 'admin', { type: 'service' })
+    const { conversation } = await seedConversation({})
+
+    await expect(
+      assignConversation(conversation.id, key.id, actorOf(admin.id))
+    ).rejects.toMatchObject({
+      code: 'INVALID_ASSIGNEE',
+    })
+  })
+
+  it('a ticket opened from their conversation goes to the person opening it', async () => {
+    const { conversation } = await seedConversation({ assignee: leaving.id })
+    await removeTeamMember(leaving.id, admin.id)
+
+    const ticket = await createTicket(
+      { type: 'back_office', title: 'Follow up', sourceConversationId: conversation.id },
+      actorOf(admin.id)
+    )
+
+    expect(ticket.assignee.principalId).toBe(admin.id)
+  })
+
+  it('adding them back gives them their items again', async () => {
+    const { conversation } = await seedConversation({ assignee: leaving.id })
+    const ticket = await seedTicket({ requester: requester.id, assignee: leaving.id })
+    await removeTeamMember(leaving.id, admin.id)
+
+    await setRole(leaving.id, 'member')
+
+    expect((await conversationToDTO(conversation, 'agent')).assignedAgent?.principalId).toBe(
+      leaving.id
+    )
+    expect((await getTicket(ticket.id as TicketId)).assignee.principalId).toBe(leaving.id)
+    const unassigned = await listConversationsForAgent(
+      { status: 'open', unassignedOnly: true, limit: 50 },
+      actorOf(admin.id)
+    )
+    expect(unassigned.conversations.map((c) => c.id)).not.toContain(conversation.id)
+  })
+})
+
+describe('countOpenWorkOwnedBy', () => {
+  it('counts open conversations and standalone open tickets, once per linked pair', async () => {
+    const team = await seedTeam('Billing', [leaving.id])
+    const { conversation: open } = await seedConversation({ assignee: leaving.id, team })
+    const { conversation: closed } = await seedConversation({ assignee: leaving.id })
+    await testDb
+      .update(conversations)
+      .set({ status: 'closed' })
+      .where(eq(conversations.id, closed.id))
+    await seedConversation({ assignee: colleague.id })
+    await seedTicket({ requester: requester.id, assignee: leaving.id, type: 'back_office' })
+    await seedTicket({ requester: requester.id, assignee: leaving.id, deleted: true })
+    const pairTicket = await seedTicket({ requester: requester.id, assignee: leaving.id })
+    await testDb.insert(ticketConversations).values({
+      ticketId: pairTicket.id,
+      conversationId: open.id,
+      ticketType: 'customer',
+    })
+    const done = await seedTicket({ requester: requester.id, assignee: leaving.id })
+    const [closedStatus] = await testDb
+      .insert(ticketStatuses)
+      .values({
+        name: 'Done',
+        slug: `done_${createId('ticket')}`,
+        category: 'closed',
+        position: 900,
+      })
+      .returning()
+    await testDb.update(tickets).set({ statusId: closedStatus!.id }).where(eq(tickets.id, done.id))
+
+    // The open conversation (with its linked ticket) and the back-office ticket.
+    expect(await countOpenWorkOwnedBy(leaving.id)).toBe(2)
+  })
+
+  it('is zero for someone who owns nothing', async () => {
+    expect(await countOpenWorkOwnedBy(colleague.id)).toBe(0)
+  })
+})

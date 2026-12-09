@@ -7332,6 +7332,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Passer à {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Retirer ce membre de l'équipe ?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> sera retiré de l'équipe et deviendra un utilisateur du portail. Cette personne perdra l'accès au tableau de bord d'administration mais pourra toujours utiliser le portail de feedback.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Conversations et tickets ouverts qui lui sont attribués : {count}. Ils apparaîtront comme non attribués.",
   "admin.settings.workspace.memberActions.removing": "Retrait…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Réinitialiser la double authentification ?",
   "admin.settings.workspace.memberActions.resetDescription": "L'inscription à la double authentification de <b>{name}</b> sera effacée et les appareils de confiance révoqués. Le mot de passe seul suffira pour se connecter jusqu'à une nouvelle inscription. N'utilisez cela que si l'application d'authentification et les codes de secours sont perdus.",

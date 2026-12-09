@@ -1,5 +1,5 @@
 import { db, principal, conversations, inArray, eq, and } from '@/lib/server/db'
-import { isTeamMember } from '@/lib/shared/roles'
+import { isEligibleOwner } from '@/lib/shared/roles'
 import { listOnlineAgentIds } from '@/lib/server/realtime/presence'
 import { notTestPrincipal } from '@/lib/server/test-data'
 import type { PrincipalId } from '@quackback/ids'
@@ -64,14 +64,15 @@ export const autoAssignActiveStrategy: RoutingStrategy = {
       return { assignedPrincipalId: null, strategyId: AUTO_ASSIGN_ACTIVE }
     }
     // The agents zset only holds principals marked as agents on stream open, but
-    // filter by role defensively so we never assign a conversation to a visitor.
+    // filter defensively so we never assign a conversation to anyone who is not
+    // a current teammate (a visitor, or a teammate removed mid-session).
     const rows = await db
-      .select({ id: principal.id, role: principal.role })
+      .select({ id: principal.id, type: principal.type, role: principal.role })
       .from(principal)
       // Exclude agents who manually set themselves "away" — connected but opted
       // out of routing.
       .where(and(inArray(principal.id, onlineIds), eq(principal.chatAvailability, 'online')))
-    const candidates = rows.filter((r) => isTeamMember(r.role)).map((r) => r.id)
+    const candidates = rows.filter((r) => isEligibleOwner(r)).map((r) => r.id)
     if (candidates.length === 0) {
       return { assignedPrincipalId: null, strategyId: AUTO_ASSIGN_ACTIVE }
     }

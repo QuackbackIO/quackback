@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Şuna değiştir: {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Ekip üyesi çıkarılsın mı?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> ekipten çıkarılacak ve portal kullanıcısına dönüştürülecek. Yönetim paneline erişimini kaybedecek ancak geri bildirim portalını kullanmaya devam edebilecek.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Bu kişiye atanmış açık konuşmalar ve talepler: {count}. Bunlar atanmamış olarak görünecek.",
   "admin.settings.workspace.memberActions.removing": "Kaldırılıyor…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "İki adımlı doğrulama sıfırlansın mı?",
   "admin.settings.workspace.memberActions.resetDescription": "<b>{name}</b> adlı kişinin iki adımlı doğrulama kaydı silinecek ve tüm güvenilir cihazlar iptal edilecek. Yeniden kaydolana kadar yalnızca şifresiyle giriş yapabilecek. Bunu yalnızca kişi doğrulama uygulamasını ve yedek kodlarını kaybettiğinde kullanın.",

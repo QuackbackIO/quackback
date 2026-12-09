@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Změnit na {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Odebrat člena týmu?",
   "admin.settings.workspace.memberActions.removeDescription": "Osoba <b>{name}</b> bude odebrána z týmu a převedena na uživatele portálu. Ztratí přístup do administrace, ale s portálem zpětné vazby bude moci dál pracovat.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Otevřené konverzace a tikety přiřazené této osobě: {count}. Zobrazí se jako nepřiřazené.",
   "admin.settings.workspace.memberActions.removing": "Odebírání…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Resetovat dvoufázové ověření?",
   "admin.settings.workspace.memberActions.resetDescription": "Registrace dvoufázového ověření osoby <b>{name}</b> bude vymazána a všechna důvěryhodná zařízení budou zneplatněna. Do nové registrace se bude moci přihlásit jen heslem. Použijte to jen v případě, že ztratila ověřovací aplikaci i záložní kódy.",

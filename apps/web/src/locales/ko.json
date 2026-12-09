@@ -7313,6 +7313,7 @@
   "admin.settings.workspace.memberActions.changeTo": "{role} 역할로 변경",
   "admin.settings.workspace.memberActions.removeTeamMember": "팀원을 제거할까요?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b>님이 팀에서 제거되고 포털 사용자로 전환돼요. 관리자 대시보드에는 액세스할 수 없지만 피드백 포털은 계속 이용할 수 있어요.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "이 멤버에게 배정된 열린 대화와 티켓: {count}개. 미배정으로 표시돼요.",
   "admin.settings.workspace.memberActions.removing": "제거 중…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "2단계 인증을 초기화할까요?",
   "admin.settings.workspace.memberActions.resetDescription": "<b>{name}</b>님의 2단계 인증 등록이 삭제되고 신뢰할 수 있는 기기도 모두 해제돼요. 다시 등록할 때까지는 비밀번호만으로 로그인할 수 있어요. 인증 앱과 백업 코드를 모두 잃어버렸을 때만 사용해 주세요.",

@@ -7332,6 +7332,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Змінити на {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Прибрати учасника команди?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> буде прибрано з команди, і він стане користувачем порталу. Доступ до панелі адміністратора зникне, але портал відгуків залишиться доступним.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Відкриті розмови та звернення, призначені цій людині: {count}. Вони показуватимуться як непризначені.",
   "admin.settings.workspace.memberActions.removing": "Прибирання…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Скинути двофакторну автентифікацію?",
   "admin.settings.workspace.memberActions.resetDescription": "Налаштування двофакторної автентифікації <b>{name}</b> буде видалено, а довірені пристрої відкликано. До повторного налаштування для входу вистачить пароля. Використовуйте це лише в разі втрати автентифікатора й резервних кодів.",

@@ -133,8 +133,8 @@ describe('assignConversation no-op guard', () => {
   })
 
   it('still updates and announces on a genuine change', async () => {
-    // Queued selects: load conversation, target-role check, assignee name.
-    selectQueue = [[existingRow], [{ role: 'member' }], [{ displayName: 'Bob' }]]
+    // Queued selects: load conversation, target eligibility check, assignee name.
+    selectQueue = [[existingRow], [{ id: bob }], [{ displayName: 'Bob' }]]
     await assignConversation(convId, bob, agent)
     expect(setPayloads[0]).toMatchObject({ assignedAgentPrincipalId: bob })
     expect(insertPayloads[0]).toMatchObject({ senderType: 'system' })

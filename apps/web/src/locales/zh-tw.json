@@ -7332,6 +7332,7 @@
   "admin.settings.workspace.memberActions.changeTo": "變更為 {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "要移除團隊成員嗎？",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b>將從團隊中移除並轉為入口網站使用者。其將失去管理後台的存取權，但仍可使用意見回饋入口網站。",
+  "admin.settings.workspace.memberActions.removeOpenWork": "指派給此成員的未關閉對話和工單：{count}。它們將顯示為未指派。",
   "admin.settings.workspace.memberActions.removing": "移除中…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "要重設雙重驗證嗎？",
   "admin.settings.workspace.memberActions.resetDescription": "<b>{name}</b>的雙重驗證設定將被清除，受信任裝置將被撤銷。在重新設定之前只需密碼即可登入。僅在其遺失驗證器和備用碼時使用。",

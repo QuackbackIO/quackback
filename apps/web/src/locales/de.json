@@ -7332,6 +7332,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Zu {role} ändern",
   "admin.settings.workspace.memberActions.removeTeamMember": "Teammitglied entfernen?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> wird aus dem Team entfernt und zum Portal-Benutzer. Der Zugriff auf das Admin-Dashboard geht verloren, das Feedback-Portal bleibt nutzbar.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Offene Unterhaltungen und Tickets, die dieser Person zugewiesen sind: {count}. Sie werden als nicht zugewiesen angezeigt.",
   "admin.settings.workspace.memberActions.removing": "Wird entfernt …",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Zwei-Faktor-Authentifizierung zurücksetzen?",
   "admin.settings.workspace.memberActions.resetDescription": "Die Zwei-Faktor-Einrichtung von <b>{name}</b> wird gelöscht, und vertrauenswürdige Geräte werden widerrufen. Bis zur erneuten Einrichtung reicht das Passwort zur Anmeldung. Nutze das nur, wenn Authenticator und Backup-Codes verloren sind.",

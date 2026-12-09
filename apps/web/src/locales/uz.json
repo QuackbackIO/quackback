@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "«{role}» roliga oʻzgartirish",
   "admin.settings.workspace.memberActions.removeTeamMember": "Jamoa aʼzosi olib tashlansinmi?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> jamoadan olib tashlanadi va portal foydalanuvchisiga aylantiriladi. U boshqaruv paneliga kira olmaydi, lekin fikr-mulohazalar portalidan foydalanishda davom etadi.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Unga tayinlangan ochiq suhbatlar va murojaatlar: {count}. Ular tayinlanmagan sifatida koʻrsatiladi.",
   "admin.settings.workspace.memberActions.removing": "Olib tashlanmoqda…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Ikki bosqichli tasdiqlash tiklansinmi?",
   "admin.settings.workspace.memberActions.resetDescription": "<b>{name}</b> ismli foydalanuvchining ikki bosqichli tasdiqlash sozlamalari tozalanadi va barcha ishonchli qurilmalar bekor qilinadi. U qayta sozlamaguncha faqat parol bilan kira oladi. Buni faqat autentifikator ilovasi va zaxira kodlari yoʻqolganda ishlating.",

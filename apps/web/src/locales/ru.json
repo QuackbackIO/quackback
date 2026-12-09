@@ -7332,6 +7332,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Сменить на {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Удалить участника команды?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> будет удалён из команды и станет пользователем портала. Доступ к панели администратора пропадёт, но портал отзывов останется доступен.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Открытые разговоры и тикеты, назначенные на этого человека: {count}. Они будут отображаться как неназначенные.",
   "admin.settings.workspace.memberActions.removing": "Удаление…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Сбросить двухфакторную аутентификацию?",
   "admin.settings.workspace.memberActions.resetDescription": "Настройка двухфакторной аутентификации <b>{name}</b> будет удалена, а доверенные устройства отозваны. До повторной настройки для входа хватит пароля. Используйте это только при утере аутентификатора и резервных кодов.",

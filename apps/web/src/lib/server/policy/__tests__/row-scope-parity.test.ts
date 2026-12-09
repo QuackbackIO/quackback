@@ -30,6 +30,7 @@ import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { conversationFilter } from '../conversations'
 import { canViewTicket, ticketFilter } from '../tickets'
 import { rowInScope } from '../row-scope'
+import { eligibleOwnerSql } from '../eligible-owner'
 import { teamIdsForPrincipal } from '@/lib/server/domains/teams'
 import { ANONYMOUS_ACTOR, type Actor } from '../types'
 
@@ -81,6 +82,8 @@ async function seedPrincipal(role: 'member' | 'user' = 'member'): Promise<Princi
 async function seedWorld() {
   const agentA = await seedPrincipal()
   const agentB = await seedPrincipal()
+  // Removed from the team: still stored as an owner, no longer owns anything.
+  const former = await seedPrincipal('user')
   const visitor = await seedPrincipal('user')
   const [teamX, teamY, teamZ] = [0, 1, 2].map(() => createId('team') as TeamId)
   await testDb.insert(teams).values([
@@ -101,6 +104,8 @@ async function seedWorld() {
     teamY: { assignee: null, team: teamY },
     selfB: { assignee: agentB, team: null },
     unassigned: { assignee: null, team: null },
+    formerNoTeam: { assignee: former, team: null },
+    formerTeamX: { assignee: former, team: teamX },
   } as const
 
   const conversationIds = {} as Record<keyof typeof shapes, ConversationId>
@@ -205,9 +210,11 @@ describe.skipIf(!fixture.available)('rowInScope agrees with the SQL filters (rea
         .where(and(inArray(conversations.id, allIds), conversationFilter(actor)))
       const sqlVisible = new Set(admitted.map((r) => r.id))
       for (const [label, id] of Object.entries(world.conversationIds)) {
+        // The owner as every scope producer reads it (the inbox stream's
+        // readInboxItemScope, the conversation DTO): a removed teammate is none.
         const [row] = await testDb
           .select({
-            assigneePrincipalId: conversations.assignedAgentPrincipalId,
+            assigneePrincipalId: eligibleOwnerSql(conversations.assignedAgentPrincipalId),
             teamId: conversations.assignedTeamId,
           })
           .from(conversations)

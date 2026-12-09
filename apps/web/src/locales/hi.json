@@ -7313,6 +7313,7 @@
   "admin.settings.workspace.memberActions.changeTo": "बदलकर {role} करें",
   "admin.settings.workspace.memberActions.removeTeamMember": "टीम सदस्य को हटाएं?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> को टीम से हटाकर पोर्टल उपयोगकर्ता बना दिया जाएगा। उनका एडमिन डैशबोर्ड का ऐक्सेस हट जाएगा, लेकिन वे फ़ीडबैक पोर्टल का इस्तेमाल करते रहेंगे।",
+  "admin.settings.workspace.memberActions.removeOpenWork": "इन्हें असाइन की गई खुली बातचीत और टिकट: {count}। ये असाइन नहीं के रूप में दिखेंगे।",
   "admin.settings.workspace.memberActions.removing": "हटाया जा रहा है…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "टू-फ़ैक्टर ऑथेंटिकेशन रीसेट करें?",
   "admin.settings.workspace.memberActions.resetDescription": "<b>{name}</b> का टू-फ़ैक्टर नामांकन हटा दिया जाएगा और सभी भरोसेमंद डिवाइस रद्द हो जाएंगे। दोबारा नामांकन करने तक वे सिर्फ़ पासवर्ड से साइन इन कर पाएंगे। इसे तभी इस्तेमाल करें जब उनका ऑथेंटिकेटर और बैकअप कोड खो गए हों।",

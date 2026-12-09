@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Pakeisti į „{role}“",
   "admin.settings.workspace.memberActions.removeTeamMember": "Pašalinti komandos narį?",
   "admin.settings.workspace.memberActions.removeDescription": "Komandos narys <b>{name}</b> bus pašalintas iš komandos ir taps portalo naudotoju. Jis praras prieigą prie administravimo skydelio, bet galės ir toliau naudotis atsiliepimų portalu.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Šiam asmeniui priskirti atviri pokalbiai ir užklausos: {count}. Jie bus rodomi kaip nepriskirti.",
   "admin.settings.workspace.memberActions.removing": "Šalinama…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Iš naujo nustatyti dviejų veiksnių autentifikavimą?",
   "admin.settings.workspace.memberActions.resetDescription": "Naudotojo <b>{name}</b> dviejų veiksnių registracija bus išvalyta, o visi patikimi įrenginiai atšaukti. Kol vėl neužsiregistruos, jis galės prisijungti tik slaptažodžiu. Naudokite tai tik tada, kai jis prarado autentifikavimo programėlę ir atsarginius kodus.",

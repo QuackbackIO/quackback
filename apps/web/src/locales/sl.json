@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Spremeni v {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Želite odstraniti člana ekipe?",
   "admin.settings.workspace.memberActions.removeDescription": "Oseba <b>{name}</b> bo odstranjena iz ekipe in spremenjena v uporabnika portala. Izgubila bo dostop do skrbniške nadzorne plošče, še vedno pa bo lahko sodelovala na portalu za povratne informacije.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Odprti pogovori in zahtevki, dodeljeni tej osebi: {count}. Prikazani bodo kot nedodeljeni.",
   "admin.settings.workspace.memberActions.removing": "Odstranjevanje …",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Želite ponastaviti dvostopenjsko preverjanje pristnosti?",
   "admin.settings.workspace.memberActions.resetDescription": "Za osebo <b>{name}</b> bo nastavitev dvostopenjskega preverjanja izbrisana, vse zaupanja vredne naprave pa bodo preklicane. Do ponovne nastavitve se bo lahko prijavila samo z geslom. To uporabite le, če je izgubila aplikacijo za preverjanje pristnosti in varnostne kode.",

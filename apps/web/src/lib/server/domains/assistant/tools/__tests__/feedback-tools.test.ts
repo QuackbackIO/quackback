@@ -124,10 +124,10 @@ describe.skipIf(!fixture.available)('workspace reads with real DB', () => {
       .insert(principal)
       .values({ type: 'anonymous', role: 'user', createdAt: new Date() })
       .returning()
-    // Assigned to someone else with no team, so a scoped viewer cannot see it.
+    // Assigned to another teammate with no team, so a scoped viewer cannot see it.
     const [assignee] = await testDb
       .insert(principal)
-      .values({ type: 'anonymous', role: 'user', createdAt: new Date() })
+      .values({ type: 'user', role: 'member', createdAt: new Date() })
       .returning()
     const [conversation] = await testDb
       .insert(conversations)
