@@ -19,6 +19,7 @@ import {
   eq,
   permissions,
   principal,
+  principalRoleAssignments,
   rolePermissions,
   roles,
   settings,
@@ -269,6 +270,13 @@ describe.skipIf(!fixture.available)('the role an audit row names for its actor',
   it('names a workspace key on the Owner or Manager preset, which rides its tier unassigned', async () => {
     const owner = await workspaceKey('Owner key', SYSTEM_ROLES.OWNER)
     const manager = await workspaceKey('Manager key', SYSTEM_ROLES.MANAGER)
+    // A preset key holds no assignment of its own; drop the seeded rows so the
+    // name can only come from the preset.
+    for (const key of [owner, manager]) {
+      await testDb
+        .delete(principalRoleAssignments)
+        .where(eq(principalRoleAssignments.principalId, key.apiKey.principalId))
+    }
 
     await writeWithKey(owner.plainTextKey)
     await writeWithKey(manager.plainTextKey)
