@@ -23,3 +23,23 @@ export function resolveWidgetAssistant(
     avatarUrl: assistant.avatarUrl || null,
   }
 }
+
+/**
+ * Whether the thread header shows teammate faces: team avatars are on and the
+ * AI does not front the thread. Shares the AI rule above so the portal and the
+ * widget cannot disagree about who answers.
+ */
+export function showsTeamFaces(
+  widget:
+    | {
+        home?: { showTeamAvatars?: boolean }
+        messenger?: { assistant?: Parameters<typeof resolveWidgetAssistant>[1] }
+      }
+    | null
+    | undefined
+): boolean {
+  return (
+    (widget?.home?.showTeamAvatars ?? true) &&
+    resolveWidgetAssistant(true, widget?.messenger?.assistant) === null
+  )
+}
