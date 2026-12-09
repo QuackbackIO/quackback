@@ -116,6 +116,7 @@ beforeEach(() => {
           startedAt: new Date().toISOString(),
           state: 'not_posted',
           postAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+          postBlockedReason: null,
           snoozedUntil: null,
           rootCause: 'HTTP 503',
           incidentId: null,
@@ -165,6 +166,29 @@ describe('<MonitorsListView>', () => {
       r.getAttribute('data-monitor-row')
     )
     expect(rows.filter((r) => r === 'Checkout API')).toHaveLength(1)
+  })
+
+  it('says why a blocked incident will not post, instead of promising a deadline', () => {
+    const [, , , k] = (health as { monitors: Array<Record<string, unknown>> }).monitors
+    k.openDowntime = {
+      ...(k.openDowntime as object),
+      postAt: new Date(Date.now() - 60_000).toISOString(),
+      postBlockedReason: 'never_up',
+    }
+    const { container } = renderList()
+    const pinned = container.querySelector('[data-pinned-monitor]') as HTMLElement
+    expect(pinned.textContent).toContain('It will not post by itself.')
+    expect(pinned.textContent).not.toContain('unless someone acts')
+  })
+
+  it('shows a dismissed incident as dismissed, with no deadline', () => {
+    const [, , , k] = (health as { monitors: Array<Record<string, unknown>> }).monitors
+    k.openDowntime = { ...(k.openDowntime as object), state: 'dismissed' }
+    const { container } = renderList()
+    const pinned = container.querySelector('[data-pinned-monitor]') as HTMLElement
+    expect(pinned.textContent).toContain('Dismissed as Not an outage.')
+    expect(pinned.textContent).not.toContain('Incident not posted.')
+    expect(pinned.textContent).not.toContain('unless someone acts')
   })
 
   it('keeps the page order and folds the healthy group', () => {

@@ -209,6 +209,9 @@ async function main() {
     console.log('✅ Post-conditions verified:')
     for (const check of post.covers) console.log(`   ${check}`)
   }
+  for (const name of post?.observed.buildingIndexes ?? []) {
+    console.log(`⏳ Index ${name} is still being built by another session`)
+  }
 }
 
 /** A migration waited longer than the lock timeout; worded for the operator. */

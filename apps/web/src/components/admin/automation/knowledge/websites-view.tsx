@@ -127,7 +127,7 @@ function pageLabel(url: string): string {
 /** Where a page that is already added lives, and where to change who uses it. */
 function alreadyAddedLabel(intl: IntlShape, { url, website }: AlreadyAdded): string {
   const page = pageLabel(url)
-  if (website?.mode === 'site') {
+  if (website?.mode === 'site' && website.label !== page) {
     return intl.formatMessage(
       {
         id: 'automation.knowledge.websites.alreadyInSite',

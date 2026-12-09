@@ -297,6 +297,15 @@ describe('WebsitesView', () => {
     ],
     [
       {
+        id: 'w3',
+        seedUrl: 'https://acme.com/docs/intro',
+        mode: 'site',
+        label: 'acme.com/docs/intro',
+      },
+      'acme.com/docs/intro is already added. Change who uses it in the list.',
+    ],
+    [
+      {
         id: 'w2',
         seedUrl: 'https://acme.com/docs/intro',
         mode: 'page',
