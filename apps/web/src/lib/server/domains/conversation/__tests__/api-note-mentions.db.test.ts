@@ -238,6 +238,45 @@ describe('a note written through the API', () => {
     expect(doc).toContain('cc @Ghost and @Pat')
   })
 
+  it('keeps a malformed id as plain text instead of refusing the note', async () => {
+    const token = await workspaceKey()
+    const { conversation } = await seedConversation({})
+
+    const note = await postNote(
+      ConversationNoteRoute,
+      token,
+      { conversationId: conversation.id as ConversationId },
+      `ping [@ id="foo" label="Foo"] please`
+    )
+
+    expect(await mentionRows(note.id)).toEqual([])
+    expect(dispatchConversationNoteMentioned).not.toHaveBeenCalled()
+    const doc = await storedDoc(note.id)
+    expect(doc).not.toContain('"mention"')
+    expect(doc).toContain('ping @Foo please')
+  })
+
+  it('still mentions a teammate when the same note holds malformed ids', async () => {
+    const token = await workspaceKey()
+    const mate = await seedPerson('Casey Mate', 'member')
+    const { conversation } = await seedConversation({})
+
+    const note = await postNote(
+      ConversationNoteRoute,
+      token,
+      { conversationId: conversation.id as ConversationId },
+      `[@ id="${mate.id}" label="Casey Mate"] with [@ id="foo" label="Foo"] and ` +
+        `[@ id="principal_01m9zzzzzzzzzzzzzzzzzzzzzz" label="Bad"]`
+    )
+
+    expect(await mentionRows(note.id)).toEqual([mate.id])
+    const doc = await storedDoc(note.id)
+    expect(doc).toContain(' with @Foo and @Bad')
+    expect(doc).not.toContain('principal_01m9z')
+    const bells = await ringBells()
+    expect(bells.map((b) => b.principalId)).toEqual([mate.id])
+  })
+
   it('mentions a teammate on a ticket note', async () => {
     const token = await workspaceKey()
     const mate = await seedPerson('Casey Mate', 'member')

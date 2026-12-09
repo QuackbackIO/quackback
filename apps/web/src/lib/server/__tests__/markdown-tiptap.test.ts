@@ -700,6 +700,45 @@ describe('noteMarkdownToTiptapJson', () => {
     ])
   })
 
+  test('a directive with an empty id stays text', () => {
+    expect(firstParagraph('ping [@ id="" label="Nobody"] now')).toEqual([
+      { type: 'text', text: 'ping [@ id="" label="Nobody"] now' },
+    ])
+  })
+
+  test('an escaped directive stays text, read as plain markdown reads it', () => {
+    const md = `see \\[@ id="${ID}" label="A"] and [@ id="b" label="B"]`
+    const doc = noteMarkdownToTiptapJson(md)
+    expect(firstParagraphOf(doc)).toEqual([
+      { type: 'text', text: `see [@ id="${ID}" label="A"] and ` },
+      { type: 'mention', attrs: expect.objectContaining({ id: 'b', label: 'B' }) },
+    ])
+    const escapedOnly = `see \\[@ id="${ID}" label="A"] now`
+    expect(noteMarkdownToTiptapJson(escapedOnly)).toEqual(markdownToTiptapJson(escapedOnly))
+  })
+
+  test('an escaped backslash before a directive leaves the directive a mention', () => {
+    const nodes = firstParagraph(`a \\\\[@ id="${ID}" label="A"]`)
+    expect(nodes).toEqual([
+      { type: 'text', text: 'a \\' },
+      { type: 'mention', attrs: expect.objectContaining({ id: ID, label: 'A' }) },
+    ])
+  })
+
+  test.each([
+    ['a link target', `see [docs]([@ id="a" label="A"])`],
+    ['an image alt', `![[@ id="a" label="A"]](https://x.test/i.png)`],
+  ])('a directive in %s stays as written, and other mentions still count', (_name, part) => {
+    const doc = noteMarkdownToTiptapJson(`${part} and [@ id="b" label="B"]`)
+    const json = JSON.stringify(doc)
+    expect(json).not.toContain('\uE000')
+    const mentions = firstParagraphOf(doc).filter((n) => n.type === 'mention')
+    expect(mentions).toEqual([
+      { type: 'mention', attrs: expect.objectContaining({ id: 'b', label: 'B' }) },
+    ])
+    expect(json).toContain('[@ id=\\"a\\" label=\\"A\\"]')
+  })
+
   test('a directive inside code stays code, as written', () => {
     const directive = `[@ id="${ID}" label="Q"]`
     const inline = noteMarkdownToTiptapJson(`see \`${directive}\``)

@@ -6,7 +6,7 @@
  * Only a current teammate's id becomes a mention node, so it gets the same
  * mention rows and notices as a mention typed in the inbox. Any other id
  * (unknown, a customer, an API key, a removed teammate) is read as the plain
- * text `@Name`, so a note never holds a mention that points nowhere and never
+ * text `@Name` (a malformed id too), so a note never holds a mention that points nowhere and never
  * shows an id.
  */
 import { db, principal, inArray } from '@/lib/server/db'
@@ -15,16 +15,22 @@ import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import { extractMentions } from '@/lib/server/domains/posts/extract-mentions'
 import { isTeamMember } from '@/lib/shared/roles'
 import type { TiptapContent } from '@/lib/shared/schemas/posts'
-import type { PrincipalId } from '@quackback/ids'
+import { isValidTypeId, type PrincipalId } from '@quackback/ids'
 
 export async function noteMarkdownToContentJson(markdown: string): Promise<TiptapContent> {
   const doc = sanitizeTiptapContent(noteMarkdownToTiptapJson(markdown)) as TiptapContent
-  const ids = extractMentions(doc)
-  if (ids.size === 0) return doc
-  const rows = await db
-    .select({ id: principal.id, type: principal.type, role: principal.role })
-    .from(principal)
-    .where(inArray(principal.id, Array.from(ids)))
+  const mentioned = extractMentions(doc)
+  if (mentioned.size === 0) return doc
+  // A malformed id would make the id column refuse the whole query; it can
+  // never be a teammate, so it is simply not looked up and stays text.
+  const ids = Array.from(mentioned).filter((id) => isValidTypeId(id, 'principal'))
+  const rows =
+    ids.length === 0
+      ? []
+      : await db
+          .select({ id: principal.id, type: principal.type, role: principal.role })
+          .from(principal)
+          .where(inArray(principal.id, ids))
   const teammates = new Set<string>(
     rows.filter((r) => r.type === 'user' && isTeamMember(r.role)).map((r) => r.id)
   )

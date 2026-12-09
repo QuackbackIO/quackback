@@ -58,16 +58,24 @@ const manager = new MarkdownManager({
  * attributes (`char="#"`). The composer writes the label unescaped, so it may
  * hold `"` or `]`; it ends at the last `"` before the closing `]`, the same
  * reading the notification previews use (events/targets.ts). Any other `[@...]`
- * stays text.
+ * stays text, as does a directive with an empty id.
+ *
+ * The lazy label backtracks quadratically on one long line. That is fine for
+ * notes, which are capped at a few thousand characters; do not reuse this for
+ * long content without bounding it.
  */
-const MENTION_DIRECTIVE_SOURCE = String.raw`\[@ id="([^"\n]*)"(?: label="([^\n]*?)")?(?: \w+="[^"\n]*")*\]`
+const MENTION_DIRECTIVE_SOURCE = String.raw`\[@ id="([^"\n]+)"(?: label="([^\n]*?)")?(?: \w+="[^"\n]*")*\]`
 const PLACEHOLDER_OPEN = '\uE000'
 const PLACEHOLDER_CLOSE = '\uE001'
+
+const PLACEHOLDER_PATTERN = new RegExp(`${PLACEHOLDER_OPEN}(\\d+)${PLACEHOLDER_CLOSE}`, 'g')
 
 interface MentionDirective {
   raw: string
   id: string
   label?: string
+  /** Its place among every directive in the markdown, escaped or not. */
+  occurrence: number
 }
 
 /**
@@ -84,19 +92,41 @@ interface MentionDirective {
  */
 export function noteMarkdownToTiptapJson(markdown: string): TiptapContent {
   if (markdown.includes(PLACEHOLDER_OPEN)) return markdownToTiptapJson(markdown)
-  const directives: MentionDirective[] = []
-  const withPlaceholders = markdown.replace(
-    new RegExp(MENTION_DIRECTIVE_SOURCE, 'g'),
-    (raw: string, id: string, label: string | undefined) => {
-      directives.push({ raw, id, ...(label !== undefined ? { label } : {}) })
-      return `${PLACEHOLDER_OPEN}${directives.length - 1}${PLACEHOLDER_CLOSE}`
+  // Directives, by order in the markdown, to leave exactly as written.
+  const asWritten = new Set<number>()
+  for (;;) {
+    const directives: MentionDirective[] = []
+    let occurrence = 0
+    const withPlaceholders = markdown.replace(
+      new RegExp(MENTION_DIRECTIVE_SOURCE, 'g'),
+      (raw: string, id: string, label: string | undefined, offset: number) => {
+        const at = occurrence++
+        if (asWritten.has(at) || isEscaped(markdown, offset)) return raw
+        directives.push({ raw, id, occurrence: at, ...(label !== undefined ? { label } : {}) })
+        return `${PLACEHOLDER_OPEN}${directives.length - 1}${PLACEHOLDER_CLOSE}`
+      }
+    )
+    if (directives.length === 0) return markdownToTiptapJson(markdown)
+    const doc = restoreMentions(markdownToTiptapJson(withPlaceholders), directives, false)
+    // A directive somewhere no text node holds it (a link target, an image's
+    // alt) cannot be a mention: read it again as written, and keep the rest.
+    const json = JSON.stringify(doc)
+    const before = asWritten.size
+    for (const match of json.matchAll(PLACEHOLDER_PATTERN)) {
+      const directive = directives[Number(match[1])]
+      if (directive) asWritten.add(directive.occurrence)
     }
-  )
-  if (directives.length === 0) return markdownToTiptapJson(markdown)
-  const doc = restoreMentions(markdownToTiptapJson(withPlaceholders), directives, false)
-  // A directive somewhere no text node holds it (a link target, an image's
-  // alt) cannot be a mention: read the note without any.
-  return JSON.stringify(doc).includes(PLACEHOLDER_OPEN) ? markdownToTiptapJson(markdown) : doc
+    if (asWritten.size > before) continue
+    // Anything still unplaced: read the note without mentions.
+    return json.includes(PLACEHOLDER_OPEN) ? markdownToTiptapJson(markdown) : doc
+  }
+}
+
+/** A `[` preceded by an odd run of backslashes is escaped: markdown reads it as text. */
+function isEscaped(markdown: string, offset: number): boolean {
+  let slashes = 0
+  while (offset - slashes - 1 >= 0 && markdown[offset - slashes - 1] === '\\') slashes++
+  return slashes % 2 === 1
 }
 
 function restoreMentions(
@@ -121,11 +151,10 @@ function splitPlaceholders(
 ): TiptapContent[] {
   const asText = inCode || (node.marks ?? []).some((mark) => mark.type === 'code')
   const marks = node.marks ? { marks: node.marks } : {}
-  const pattern = new RegExp(`${PLACEHOLDER_OPEN}(\\d+)${PLACEHOLDER_CLOSE}`, 'g')
   const out: TiptapContent[] = []
   let text = ''
   let last = 0
-  for (const match of (node.text ?? '').matchAll(pattern)) {
+  for (const match of (node.text ?? '').matchAll(PLACEHOLDER_PATTERN)) {
     const directive = directives[Number(match[1])]
     text += (node.text ?? '').slice(last, match.index)
     last = match.index + match[0].length

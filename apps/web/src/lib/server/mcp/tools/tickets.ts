@@ -366,7 +366,7 @@ Example: reply_to_ticket({ ticketId: "ticket_01abc...", content: "We've issued y
     permissions: [PERMISSIONS.TICKET_NOTE],
     description: `Add an internal note to a ticket thread. Never visible to the requester — only the support team sees it.
 
-To @mention a teammate, write [@ id="principal_..." label="Name"] in content, with their principal id (for example a ticket's assignee.principalId). They are notified as for a mention written in the inbox. An id that is not a current teammate is kept as the plain text @Name.
+To @mention a teammate, write [@ id="principal_..." label="Name"] in content, with their principal id (for example a ticket's assigneePrincipalId). They are notified as for a mention written in the inbox. An id that is not a current teammate is kept as the plain text @Name.
 
 Attach files already uploaded with upload_file by passing their ids in fileIds (max 10).
 
