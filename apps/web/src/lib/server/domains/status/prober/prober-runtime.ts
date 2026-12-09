@@ -233,12 +233,7 @@ export class ProberRuntime {
   private refreshBreaker(): Promise<void> {
     if (this.breakerRead) return this.breakerRead
     const read: Promise<void> = withTimeout(this.breaker.refresh(), this.breakerReadTimeoutMs)
-      .catch((err: unknown) => {
-        log.warn(
-          { err, sourceId: this.backend.sourceId, timeoutMs: this.breakerReadTimeoutMs },
-          'read of the stored breaker did not finish; reading again on the next tick'
-        )
-      })
+      .catch((err: unknown) => log.warn({ err }, 'read of the stored breaker did not finish'))
       .finally(() => {
         if (this.breakerRead === read) this.breakerRead = null
       })
