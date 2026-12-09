@@ -32,7 +32,7 @@ const mocks = vi.hoisted(() => ({
   del: vi.fn(),
   getAuthConfig: vi.fn(),
   updateAuthConfig: vi.fn(),
-  wouldLeaveNoWorkingSignInMethod: vi.fn(),
+  guard: vi.fn(),
 }))
 
 vi.mock('@/lib/server/functions/auth-helpers', () => ({ requireAuth: mocks.requireAuth }))
@@ -68,7 +68,7 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   updateAuthConfig: mocks.updateAuthConfig,
 }))
 vi.mock('@/lib/server/auth/sign-in-method-availability', () => ({
-  wouldLeaveNoWorkingSignInMethod: mocks.wouldLeaveNoWorkingSignInMethod,
+  signInMethodGuard: async () => mocks.guard,
 }))
 vi.mock('@/lib/server/auth/index', () => ({ resetAuth: vi.fn() }))
 
@@ -97,7 +97,12 @@ beforeEach(() => {
   vi.resetAllMocks()
   mocks.requireAuth.mockResolvedValue(AUTH)
   mocks.getAuthConfig.mockResolvedValue({ oauth: { google: true, github: true } })
-  mocks.wouldLeaveNoWorkingSignInMethod.mockResolvedValue(false)
+  // The save judges the merged config with the caller's guard, as the real one does.
+  mocks.updateAuthConfig.mockImplementation(
+    async (_input: unknown, options?: { assertMerged?: (merged: unknown) => void }) => {
+      options?.assertMerged?.({ oauth: { google: false, github: true } })
+    }
+  )
 })
 
 describe('integration credential audit rows', () => {
@@ -175,10 +180,12 @@ describe('sign-in provider credential audit rows', () => {
   })
 
   it('records nothing when the delete is refused as the last sign-in method', async () => {
-    mocks.wouldLeaveNoWorkingSignInMethod.mockResolvedValue(true)
+    mocks.guard.mockImplementation(() => {
+      throw new Error('Cannot disable the last enabled sign-in method.')
+    })
     await expect(
       deleteAuthProviderCredentialsFn({ data: { credentialType: 'auth_google' } })
-    ).rejects.toThrow('only enabled sign-in method')
+    ).rejects.toThrow('last enabled sign-in method')
     expect(mocks.del).not.toHaveBeenCalled()
     expect(mocks.record).not.toHaveBeenCalled()
   })

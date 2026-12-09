@@ -9,14 +9,22 @@ import { getEventDefinition } from '../catalogue'
  * outbox row); the emit mechanism itself is covered by emit.test.ts.
  */
 describe('admin-plane catalogue events (WO-6a)', () => {
-  it('declares apikey.created / apikey.deleted / settings.updated as audit events', () => {
-    for (const type of ['apikey.created', 'apikey.deleted', 'settings.updated']) {
+  it('declares settings.updated as an audit event', () => {
+    for (const type of ['settings.updated']) {
       const def = getEventDefinition(type)
       expect(def, type).toBeDefined()
       expect(def!.exposure.audit, `${type} should be audited`).toBe(true)
       // Admin events are internal — never webhook/workflow surfaced.
       expect(def!.exposure.webhook).toBe(false)
       expect(def!.exposure.workflow).toBe(false)
+    }
+  })
+
+  it('leaves auditing of API key changes to the admin functions that know the actor', () => {
+    for (const type of ['apikey.created', 'apikey.updated', 'apikey.deleted']) {
+      const def = getEventDefinition(type)
+      expect(def, type).toBeDefined()
+      expect(def!.exposure.audit, `${type} must not write its own audit row`).toBe(false)
     }
   })
 

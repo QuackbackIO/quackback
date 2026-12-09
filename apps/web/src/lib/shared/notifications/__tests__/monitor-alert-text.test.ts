@@ -42,7 +42,7 @@ describe('a monitor alert in the bell', () => {
       body: 'Posted automatically at 09:51 AM · Subscribers emailed',
     })
     expect(monitorAlertText(upAlert(), english, ALERT_NOW)).toEqual({
-      title: 'Up again: Checkout API is unavailable',
+      title: 'Up again: Checkout API health',
       body: 'Down 23 min · Resolved automatically',
     })
   })
@@ -56,7 +56,7 @@ describe('a monitor alert in the bell', () => {
       params: { monitorAlert: downAlert({ neverUp: true, postAt: null }) },
     }
     expect(notificationText(row, french, monitorAlertText).body).toBe(
-      'Non publié. En panne depuis sa configuration ; vérifiez l’URL'
+      'Non publié. En panne depuis sa configuration ; vérifiez ses paramètres'
     )
     expect(notificationText({ ...row, params: {} }, french, monitorAlertText)).toEqual({
       title: 'Down: Checkout API health',

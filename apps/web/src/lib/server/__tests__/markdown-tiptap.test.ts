@@ -434,6 +434,23 @@ describe('githubMarkdownToTiptapJson', () => {
 })
 
 describe('tiptapJsonToText', () => {
+  test('keeps an emoji node as its character', () => {
+    const doc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Nice ' },
+            { type: 'emoji', attrs: { emoji: '🎉' } },
+            { type: 'text', text: ' work' },
+          ],
+        },
+      ],
+    }
+    expect(tiptapJsonToText(doc)).toBe('Nice 🎉 work')
+  })
+
   test('joins multiple paragraphs with a newline', () => {
     const doc = {
       type: 'doc',
@@ -476,6 +493,19 @@ describe('tiptapJsonToText', () => {
       ],
     }
     expect(tiptapJsonToText(doc)).toContain('[image]')
+  })
+
+  test('a mention with an empty or missing label never falls back to its principal id', () => {
+    for (const attrs of [{ id: 'principal_x', label: '' }, { id: 'principal_x' }] as Record<
+      string,
+      string
+    >[]) {
+      const text = tiptapJsonToText({
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'mention', attrs }] }],
+      })
+      expect(text).toBe('@someone')
+    }
   })
 
   test('renders a mention as @label', () => {
