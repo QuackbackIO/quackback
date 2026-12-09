@@ -213,6 +213,7 @@ jobs:
             tests/admin/inbox.spec.ts \
             tests/admin/workflows.spec.ts \
             tests/public/portal-support.spec.ts \
+            tests/public/handoff-links.spec.ts \
             tests/widget/messenger.spec.ts \
             tests/widget/surfaces.spec.ts \
             tests/widget/identified.spec.ts \
