@@ -196,6 +196,18 @@ describe.skipIf(!fixture.available)('the role an audit row names for its actor',
     expect(row).toMatchObject({ actorRole: 'member', actorRoleName: 'Admin' })
   })
 
+  it('finds the role of an actor named only by their user, as sign-in events are', async () => {
+    const owner = await seedTeammate('admin')
+
+    await recordAuditEvent({
+      event: 'auth.signin.success',
+      actor: { userId: owner.userId, email: owner.email, role: 'admin', type: 'user' },
+    })
+
+    const row = await rowFor({ actorEmail: owner.email })
+    expect(row).toMatchObject({ actorRole: 'admin', actorRoleName: 'Owner' })
+  })
+
   it('leaves a row written before role names were recorded with only its tier', async () => {
     const email = `old-row-${suffix()}@example.com`
     await testDb.insert(auditLog).values({

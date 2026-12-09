@@ -269,8 +269,8 @@ export interface AuditActor {
    * The principal whose workspace role the row names: a teammate, or a
    * workspace API key's own principal. Not stored: the writer reads that
    * role's name (a custom role, or the preset the tier stands for) and keeps
-   * it on the row as it was at the time. Without it the row keeps only the
-   * tier in `role`.
+   * it on the row as it was at the time. Left out, it is the principal of
+   * `userId`; null names no role, and the row keeps only the tier in `role`.
    */
   principalId?: PrincipalId | null
 }
@@ -350,14 +350,25 @@ async function actorRoleName(
   actor: AuditActor,
   executor: Database | Transaction
 ): Promise<string | null> {
-  if (!actor.principalId || !actor.role || !TEAM_TIERS.has(actor.role)) return null
+  if (!actor.role || !TEAM_TIERS.has(actor.role)) return null
+  if (actor.principalId === null || (actor.principalId === undefined && !actor.userId)) return null
   try {
+    let principalId = actor.principalId
+    if (!principalId && actor.userId) {
+      const [row] = await executor
+        .select({ id: principal.id })
+        .from(principal)
+        .where(eq(principal.userId, actor.userId))
+        .limit(1)
+      principalId = row?.id as PrincipalId | undefined
+    }
+    if (!principalId) return null
     // Dynamic import: the role modules record audit events through this file,
     // so a static import would be a load-time cycle.
     const { currentWorkspaceKeyRoles } =
       await import('@/lib/server/domains/api-keys/workspace-key-role')
-    const roles = await currentWorkspaceKeyRoles([actor.principalId], executor)
-    return roles.get(actor.principalId)?.name ?? null
+    const roles = await currentWorkspaceKeyRoles([principalId], executor)
+    return roles.get(principalId)?.name ?? null
   } catch (error) {
     log.warn({ err: error }, 'audit actor role name lookup failed')
     return null
