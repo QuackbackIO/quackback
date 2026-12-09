@@ -30,7 +30,6 @@ import {
   withRefusalValues,
 } from '@/lib/shared/errors'
 import { recordAuditEvent, type AuditActor } from '@/lib/server/audit/log'
-import { findBoardsReferencingSegment } from '@/lib/server/domains/boards/board.service'
 import { isUniqueViolation } from '@/lib/server/utils/pg-error'
 import { isValidSegmentSlug, SEGMENT_SLUG_MAX } from '@/lib/shared/schemas/segments'
 import { forgetRequestSegmentIds } from '@/lib/server/auth/request-session'
@@ -334,6 +333,7 @@ export async function deleteSegment(
   if (!existing) {
     throw new NotFoundError('SEGMENT_NOT_FOUND', `Segment ${segmentId} not found`)
   }
+  const { findBoardsReferencingSegment } = await import('@/lib/server/domains/boards/board.service')
 
   await db.transaction(async (tx) => {
     // Shut out evaluations of this segment: one still open would write a

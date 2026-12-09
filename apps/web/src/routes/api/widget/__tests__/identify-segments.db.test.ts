@@ -2,7 +2,8 @@
  * A widget identify whose signed token carries a new plan moves the person
  * between dynamic segments before it answers, so the session it returns
  * already sees what the new plan's segment opens. Real route handler, real
- * re-evaluation, real database.
+ * re-evaluation, real database. A segment claimed by slug stays claimed when
+ * the segment is renamed, and a slug that matches no segment is logged.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHmac } from 'crypto'
@@ -23,6 +24,20 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 }))
 
 const SECRET = 'identify-segments-secret'
+
+const logSpies = vi.hoisted(() => ({
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+}))
+vi.mock('@/lib/server/logger', () => {
+  const child = () => ({ ...logSpies, child })
+  return { logger: { ...logSpies, child }, createLogger: () => ({ ...logSpies, child }) }
+})
+vi.mock('@/lib/server/events/segment-scheduler', () => ({
+  removeSegmentEvaluationSchedule: vi.fn(async () => undefined),
+}))
 
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: vi.fn(() => (opts: unknown) => ({ options: opts })),
@@ -46,6 +61,7 @@ vi.mock('@/lib/server/integrations/user-sync-notify', () => ({
 }))
 
 import { Route } from '../identify'
+import { updateSegment } from '@/lib/server/domains/segments/segment.service'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -95,7 +111,7 @@ async function inSegment(email: string, segmentId: SegmentId): Promise<boolean> 
   return rows.some((r) => r.segmentId === segmentId)
 }
 
-describe.skipIf(!fixture.available)('widget identify re-evaluates dynamic segments', () => {
+describe.skipIf(!fixture.available)('widget identify and segments', () => {
   beforeEach(() => fixture.begin())
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
@@ -124,5 +140,38 @@ describe.skipIf(!fixture.available)('widget identify re-evaluates dynamic segmen
 
     await identify({ sub, email, plan: 'free' })
     expect(await inSegment(email, pro)).toBe(false)
+  })
+
+  it('keeps a membership claimed by slug after the segment is renamed and edited', async () => {
+    const slug = `acme-${suffix()}`
+    const acme = createId('segment') as SegmentId
+    await testDb.insert(segments).values({ id: acme, name: 'Acme', slug, type: 'manual' })
+    const sub = `sub-${suffix()}`
+    const email = `${sub}@example.com`
+
+    await identify({ sub, email, segments: [slug] })
+    expect(await inSegment(email, acme)).toBe(true)
+
+    await updateSegment(acme, { name: 'Acme Corporation' })
+    await updateSegment(acme, { name: 'Acme Corporation', description: 'Tenant' })
+    await identify({ sub, email, segments: [slug] })
+    expect(await inSegment(email, acme)).toBe(true)
+  })
+
+  it('warns about claimed slugs that match no segment', async () => {
+    const known = `acme-${suffix()}`
+    await testDb
+      .insert(segments)
+      .values({ id: createId('segment') as SegmentId, name: 'Acme', slug: known, type: 'manual' })
+    const unknown = `globex-${suffix()}`
+    const sub = `sub-${suffix()}`
+    logSpies.warn.mockClear()
+
+    await identify({ sub, email: `${sub}@example.com`, segments: [known, unknown] })
+
+    expect(logSpies.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ unknownSlugs: [unknown], principalId: expect.any(String) }),
+      expect.any(String)
+    )
   })
 })
