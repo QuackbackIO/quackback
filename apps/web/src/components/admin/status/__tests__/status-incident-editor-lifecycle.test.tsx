@@ -141,6 +141,21 @@ describe('incident editor, the publish email', () => {
     expect(screen.queryByText(/emailed ~/)).toBeNull()
     expect(screen.queryByText('Published')).toBeNull()
   })
+  it('gives the number the send recorded, without the "~"', () => {
+    detail = incident({ notifiedRecipientCount: 5, notifiedSubscriberCount: null })
+    renderEditor()
+
+    expect(screen.getAllByText('Published · emailed 5 subscribers').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/~/)).toBeNull()
+  })
+
+  it('says nobody was emailed when the send chose nobody', () => {
+    detail = incident({ notifiedRecipientCount: 0, notifiedSubscriberCount: null })
+    renderEditor()
+
+    expect(screen.getAllByText('Published · no subscribers emailed').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Published')).toBeNull()
+  })
 })
 
 describe('incident editor, notifying subscribers of an update', () => {
@@ -215,6 +230,30 @@ describe('incident editor, notifying subscribers of an update', () => {
     })
     renderEditor()
     expect(screen.getAllByText('Emailed subscribers')).toHaveLength(1)
+  })
+
+  it('gives the number each emailed update reached once the send recorded it', () => {
+    const emailed = (id: string, count: number | null) => ({
+      id,
+      status: 'monitoring',
+      body: 'Watching.',
+      notifiedAt: '2026-10-10T09:00:00.000Z',
+      notifiedRecipientCount: count,
+      createdAt: `2026-10-10T09:0${id.slice(-1)}:00.000Z`,
+    })
+    detail = incident({
+      updates: [
+        ...incident().updates,
+        emailed('status_incident_update_2', 3),
+        emailed('status_incident_update_3', 1),
+        emailed('status_incident_update_4', 0),
+      ],
+    })
+    renderEditor()
+    expect(screen.getAllByText('Emailed 3 subscribers')).toHaveLength(1)
+    expect(screen.getAllByText('Emailed 1 subscriber')).toHaveLength(1)
+    expect(screen.getAllByText('No subscribers emailed')).toHaveLength(1)
+    expect(screen.queryByText('Emailed subscribers')).toBeNull()
   })
 })
 

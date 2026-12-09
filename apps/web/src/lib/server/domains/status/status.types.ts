@@ -221,6 +221,9 @@ export interface StatusIncidentUpdateRow {
   createdBy: PrincipalId | null
   /** When subscribers were emailed this update; null when it was not emailed. */
   notifiedAt: Date | null
+  /** How many subscriber emails this update queued; null when it was not
+   *  emailed, not yet sent, or sent before the number was recorded. */
+  notifiedRecipientCount: number | null
   createdAt: Date
 }
 
@@ -248,6 +251,9 @@ export interface StatusIncidentWithDetails {
   notifiedAt: Date | null
   /** The publisher's "Email subscribers" choice; false means never emailed. */
   notifySubscribers: boolean
+  /** How many subscriber emails the publish queued; null when it was not
+   *  emailed, not yet sent, or sent before the number was recorded. */
+  notifiedRecipientCount: number | null
   createdBy: PrincipalId | null
   createdAt: Date
   updatedAt: Date

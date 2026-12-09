@@ -188,6 +188,7 @@ describe('activity', () => {
         backfilled: false,
         notifySubscribers: true,
         notifiedAt: iso(9, 51),
+        notifiedRecipientCount: null,
       },
       [d] as never,
       { principal_1: 'Dana' }
@@ -217,6 +218,7 @@ describe('activity', () => {
         backfilled: false,
         notifySubscribers: true,
         notifiedAt: iso(9, 51),
+        notifiedRecipientCount: null,
       },
       [d] as never,
       {},
@@ -288,6 +290,23 @@ describe('Timeline email lines', () => {
       'emailed',
       'backfilled',
     ])
+  })
+  it('carries the number each send recorded: the publish row the incident’s, an update its own', () => {
+    const recipients = reportTimeline(
+      {
+        updates: updates.map((u, i) => ({
+          ...u,
+          notifiedRecipientCount: [99, 4, null][i] ?? null,
+        })),
+        backfilled: false,
+        notifySubscribers: true,
+        notifiedAt: iso(9, 0),
+        notifiedRecipientCount: 7,
+      } as never,
+      [],
+      {}
+    ).map((e) => (e.type === 'public' ? e.recipients : 'internal'))
+    expect(recipients).toEqual([null, 4, 7])
   })
 })
 

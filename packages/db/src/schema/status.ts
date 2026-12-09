@@ -247,6 +247,10 @@ export const statusIncidents = pgTable(
     // an older version's sweep (which doesn't read this column) never sends
     // it; this column, not notified_at, says whether it was emailed.
     notifySubscribers: boolean('notify_subscribers').default(true).notNull(),
+    // How many subscriber emails the publish queued, written by the event
+    // dispatcher with the queued emails. Null when not (yet) emailed, and on
+    // rows published before it was recorded.
+    notifiedRecipientCount: integer('notified_recipient_count'),
     // When the title, scheduled window or affected services last changed
     // through an edit that posts no update; null until such an edit. The
     // status feed announces an edit made after the latest update.
@@ -309,6 +313,10 @@ export const statusIncidentUpdates = pgTable(
     // When subscribers were emailed this update; null when it was not emailed.
     // Stamped on the transaction that posts the update and writes its event.
     notifiedAt: timestamp('notified_at', { withTimezone: true }),
+    // How many subscriber emails this update queued, written by the event
+    // dispatcher with the queued emails. Null when not (yet) emailed, and on
+    // rows posted before it was recorded.
+    notifiedRecipientCount: integer('notified_recipient_count'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

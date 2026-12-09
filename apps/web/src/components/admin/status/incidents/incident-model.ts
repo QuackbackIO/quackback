@@ -212,6 +212,9 @@ export type ReportEntry =
       /** What became of the email: the publishing update says how it was
        *  published, a later one only whether it was emailed. */
       email: UpdateEmail | null
+      /** How many subscribers the send emailed, as it recorded the number;
+       *  null when it has not (an older send, or one still to run). */
+      recipients: number | null
     }
 
 export type UpdateEmail = 'emailed' | 'published' | 'published_not_emailed' | 'backfilled'
@@ -224,7 +227,7 @@ export type UpdateEmail = 'emailed' | 'published' | 'published_not_emailed' | 'b
 export function reportTimeline(
   incident: Pick<
     StatusIncidentAdmin,
-    'updates' | 'backfilled' | 'notifySubscribers' | 'notifiedAt'
+    'updates' | 'backfilled' | 'notifySubscribers' | 'notifiedAt' | 'notifiedRecipientCount'
   >,
   downtimes: StatusReportDowntime[],
   authorNames: Record<string, string>,
@@ -251,6 +254,8 @@ export function reportTimeline(
     // A monitor incident's update with no author was written by the monitor.
     auto: u.createdBy === null && downtimes.length > 0,
     email: u === publishing ? publishEmail(incident) : u.notifiedAt ? 'emailed' : null,
+    recipients:
+      (u === publishing ? incident.notifiedRecipientCount : u.notifiedRecipientCount) ?? null,
   }))
   return [...internal, ...updates].sort((a, b) => {
     const diff = Date.parse(b.at) - Date.parse(a.at)
