@@ -105,11 +105,6 @@ describe('WidgetShell Escape', () => {
     const button = screen.getByRole('button', { name: 'User menu' })
     expect(button.hasAttribute('aria-haspopup')).toBe(false)
     expect(button.getAttribute('aria-expanded')).toBe('false')
-    fireEvent.click(button)
-    expect(button.getAttribute('aria-expanded')).toBe('true')
-    const panelId = button.getAttribute('aria-controls') ?? ''
-    expect(document.getElementById(panelId)).toBeTruthy()
-
     // A real key press runs microtasks after each listener, so the menu must
     // have claimed the key before the shell's document capture listener ends.
     let claimedInCapture: boolean | null = null
@@ -117,6 +112,11 @@ describe('WidgetShell Escape', () => {
       claimedInCapture = e.defaultPrevented
     }
     document.addEventListener('keydown', probe, true)
+    fireEvent.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    const panelId = button.getAttribute('aria-controls') ?? ''
+    expect(document.getElementById(panelId)).toBeTruthy()
+
     await pressEscape(button)
     document.removeEventListener('keydown', probe, true)
     expect(claimedInCapture).toBe(true)
@@ -127,5 +127,29 @@ describe('WidgetShell Escape', () => {
 
     await pressEscape(button)
     expect(auth.closeWidget).toHaveBeenCalledTimes(1)
+  })
+
+  it('the menu closes when focus moves outside it, so Escape reaches the next layer', async () => {
+    auth.user = { name: 'Ada', email: 'ada@example.com', avatarUrl: null }
+    const field = renderWithField()
+    const button = screen.getByRole('button', { name: 'User menu' })
+    fireEvent.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+
+    // Focus staying on the button or landing inside the menu keeps it open.
+    fireEvent.focusIn(button)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+
+    fireEvent.focusIn(field)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+
+    // The key now goes to whatever holds focus, not to the menu.
+    let claimedBeforeTarget = false
+    field.addEventListener('keydown', (e) => {
+      claimedBeforeTarget = e.defaultPrevented
+    })
+    field.focus()
+    await pressEscape(field)
+    expect(claimedBeforeTarget).toBe(false)
   })
 })

@@ -584,10 +584,18 @@ function UserAvatarPopover({
       setOpen(false)
       buttonRef.current?.focus()
     }
+    // Like any disclosure, the menu closes when focus lands on something
+    // outside it, so a later Escape belongs to whatever holds focus. focusin
+    // names the new element even where a blur has no relatedTarget (an editor).
+    function handleFocusIn(e: FocusEvent) {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) setOpen(false)
+    }
     document.addEventListener('mousedown', handleClick)
+    document.addEventListener('focusin', handleFocusIn)
     window.addEventListener('keydown', handleKeyDown, true)
     return () => {
       document.removeEventListener('mousedown', handleClick)
+      document.removeEventListener('focusin', handleFocusIn)
       window.removeEventListener('keydown', handleKeyDown, true)
     }
   }, [open])
