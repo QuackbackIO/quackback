@@ -253,39 +253,47 @@ describe.skipIf(!store.available)('a renew that commits late (real Postgres)', (
     }
   })
 
-  it('drops the checks counted before the lease lapsed when another owner claimed it in between', async () => {
-    const { runtime, probes } = prober('owner-a', {
-      ttlMs: STALL_TTL_MS,
-      safetyMs: 300,
-      renewMs: 300,
-    })
-    let release!: () => void
-    try {
-      runtime.start()
-      await until(() => probes.count >= 15, '15 checks')
-      const held = holdLeaseRow(
-        new Promise<void>((resolve) => (release = resolve)),
-        // Another owner claims the lapsed shard (the next epoch, stamped into
-        // the workspace's fence) and holds it briefly without writing.
-        async (tx) => {
-          await tx`update status_monitor_leases
+  it.each([
+    ['still holds it when this process claims again', 600],
+    ['let it lapse before this process claims again', -1_000],
+  ])(
+    'drops the checks counted before the lease lapsed when another owner claimed it in between and %s',
+    async (_, othersLeaseMs) => {
+      const { runtime, probes } = prober('owner-a', {
+        ttlMs: STALL_TTL_MS,
+        safetyMs: 300,
+        renewMs: 300,
+      })
+      let release!: () => void
+      try {
+        runtime.start()
+        await until(() => probes.count >= 15, '15 checks')
+        const held = holdLeaseRow(
+          new Promise<void>((resolve) => (release = resolve)),
+          // Another owner claims the lapsed shard (the next epoch, stamped into
+          // the workspace's fence) and writes nothing. Either this process's
+          // next claim finds it held and comes back empty, or it gets the shard
+          // at once at the epoch after the other owner's.
+          async (tx) => {
+            await tx`update status_monitor_leases
             set owner = 'owner-b', lease_token = gen_random_uuid()::text, epoch = epoch + 1,
-                locked_until = clock_timestamp() + interval '600 milliseconds'`
-          await tx`update status_monitor_prober_claims set prober_epoch = prober_epoch + 1`
-        }
-      )
-      await held.locked
-      await pastStalledRenew()
-      const before = probes.count
-      release()
-      await held.done
-      await until(() => loadedAt(runtime, 3), 'the claim after the other owner')
-      await runtime.stop()
-      // Only checks after this process claimed again are written.
-      expect(await storedChecks()).toBeLessThanOrEqual(probes.count - before)
-    } finally {
-      release?.()
-      await runtime.stop()
+                locked_until = clock_timestamp() + ${othersLeaseMs}::int * interval '1 millisecond'`
+            await tx`update status_monitor_prober_claims set prober_epoch = prober_epoch + 1`
+          }
+        )
+        await held.locked
+        await pastStalledRenew()
+        const before = probes.count
+        release()
+        await held.done
+        await until(() => loadedAt(runtime, 3), 'the claim after the other owner')
+        await runtime.stop()
+        // Only checks after this process claimed again are written.
+        expect(await storedChecks()).toBeLessThanOrEqual(probes.count - before)
+      } finally {
+        release?.()
+        await runtime.stop()
+      }
     }
-  })
+  )
 })

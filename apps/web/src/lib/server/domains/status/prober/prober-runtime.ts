@@ -225,9 +225,10 @@ export class ProberRuntime {
   // ---- Lease -------------------------------------------------------------
 
   /**
-   * One renew-or-claim pass, then a read of the stored breaker. Neither runs
-   * twice at once, and the next renew never waits for the read: a slow read
-   * must not hold the lease up until it lapses.
+   * A renew-or-claim pass (followed at once by another when it overran the
+   * renew interval), then a read of the stored breaker. Neither runs twice
+   * at once, and the next renew never waits for the read: a slow read must
+   * not hold the lease up until it lapses.
    */
   tickLease(): Promise<void> {
     this.leaseTick ??= this.shards.renewOrClaim().finally(() => {
