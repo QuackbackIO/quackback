@@ -28,7 +28,7 @@ export const STATUS_DOWN_ALERT_MESSAGES = defineEmailMessages({
   },
   neverUp: {
     id: 'email.statusDownAlert.neverUp',
-    defaultMessage: 'Not posted. Down since it was set up; check the URL.',
+    defaultMessage: 'Not posted. Down since it was set up; check its settings.',
   },
   notPosted: { id: 'email.statusDownAlert.notPosted', defaultMessage: 'Not posted.' },
   posted: { id: 'email.statusDownAlert.posted', defaultMessage: 'Posted at {time}.' },

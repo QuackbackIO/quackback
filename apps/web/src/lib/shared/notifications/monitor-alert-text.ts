@@ -46,7 +46,7 @@ export function monitorAlertText(
       } else if (alert.neverUp) {
         body = intl.formatMessage({
           id: `${ID}.neverUp`,
-          defaultMessage: 'Not posted. Down since it was set up; check the URL',
+          defaultMessage: 'Not posted. Down since it was set up; check its settings',
         })
       } else if (deadlineAhead(alert.postAt, now)) {
         body = intl.formatMessage(
