@@ -649,8 +649,9 @@ describe('hasImageNode / hasExternalLink / commentPlainText', () => {
 
 describe('noteMarkdownToTiptapJson', () => {
   const ID = 'principal_01m98exay6e8h9qgfsgckp2crm'
-  const firstParagraph = (md: string) =>
-    noteMarkdownToTiptapJson(md).content?.[0]?.content as unknown as Array<Record<string, unknown>>
+  const firstParagraphOf = (doc: { content?: Array<{ content?: unknown }> }) =>
+    doc.content?.[0]?.content as unknown as Array<Record<string, unknown>>
+  const firstParagraph = (md: string) => firstParagraphOf(noteMarkdownToTiptapJson(md))
 
   test('reads the composer mention directive as a mention node', () => {
     expect(firstParagraph(`Heads up [@ id="${ID}" label="Quinn Johnson"] please look`)).toEqual([
@@ -699,14 +700,30 @@ describe('noteMarkdownToTiptapJson', () => {
     ])
   })
 
-  test('a directive inside code stays code', () => {
-    const doc = noteMarkdownToTiptapJson(`\`[@ id="${ID}" label="Q"]\``)
-    expect(JSON.stringify(doc)).not.toContain('"mention"')
+  test('a directive inside code stays code, as written', () => {
+    const directive = `[@ id="${ID}" label="Q"]`
+    const inline = noteMarkdownToTiptapJson(`see \`${directive}\``)
+    expect(JSON.stringify(inline)).not.toContain('"mention"')
+    expect(firstParagraphOf(inline)).toContainEqual(expect.objectContaining({ text: directive }))
+    const block = noteMarkdownToTiptapJson(`\`\`\`\n${directive}\n\`\`\``)
+    expect(JSON.stringify(block)).not.toContain('"mention"')
+    expect(JSON.stringify(block)).toContain(JSON.stringify(directive).slice(1, -1))
+  })
+
+  test('a mention keeps the marks around it', () => {
+    expect(firstParagraph(`**[@ id="${ID}" label="Q"]**`)).toEqual([
+      { type: 'mention', attrs: { id: ID, label: 'Q' }, marks: [{ type: 'bold' }] },
+    ])
   })
 
   test('posts and comments keep the directive as text', () => {
-    const md = `Hi [@ id="${ID}" label="Quinn"]`
-    expect(JSON.stringify(markdownToTiptapJson(md))).not.toContain('"mention"')
-    expect(JSON.stringify(commentMarkdownToTiptapJson(md))).not.toContain('"mention"')
+    const directive = `[@ id="${ID}" label="Quinn"]`
+    for (const doc of [
+      markdownToTiptapJson(`Hi ${directive}`),
+      commentMarkdownToTiptapJson(`Hi ${directive}`),
+    ]) {
+      expect(JSON.stringify(doc)).not.toContain('"mention"')
+      expect(firstParagraphOf(doc)).toEqual([{ type: 'text', text: `Hi ${directive}` }])
+    }
   })
 })

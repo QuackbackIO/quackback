@@ -18,7 +18,6 @@ import { Table } from '@tiptap/extension-table'
 import TableRow from '@tiptap/extension-table-row'
 import TableCell from '@tiptap/extension-table-cell'
 import TableHeader from '@tiptap/extension-table-header'
-import Mention from '@tiptap/extension-mention'
 import type { TiptapContent } from '@/lib/server/db'
 import type { JSONContent } from '@tiptap/core'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
@@ -61,58 +60,91 @@ const manager = new MarkdownManager({
  * reading the notification previews use (events/targets.ts). Any other `[@...]`
  * stays text.
  */
-const MENTION_DIRECTIVE_RE = /^\[@ id="([^"]*)"(?: label="([^\n]*?)")?((?: \w+="[^"]*")*)\]/
-const MENTION_EXTRA_ATTR_RE = / (\w+)="([^"]*)"/g
+const MENTION_DIRECTIVE_SOURCE = String.raw`\[@ id="([^"\n]*)"(?: label="([^\n]*?)")?(?: \w+="[^"\n]*")*\]`
+const PLACEHOLDER_OPEN = '\uE000'
+const PLACEHOLDER_CLOSE = '\uE001'
 
-/**
- * Mention node that reads the composer's directive back into a mention node.
- * Stricter than the stock tokenizer, which turns any `[@...]` into a mention
- * even with no id, and cuts a label at its first `"` or `]`.
- */
-const NoteMention = Mention.extend({
-  markdownTokenizer: {
-    name: 'mention',
-    level: 'inline',
-    start: (src: string) => src.indexOf('[@ id="'),
-    tokenize: (src: string) => {
-      const match = MENTION_DIRECTIVE_RE.exec(src)
-      if (!match) return undefined
-      const [raw, id, label, extra] = match
-      const attributes: Record<string, string> = { id }
-      if (label !== undefined) attributes.label = label
-      for (const [, key, value] of extra.matchAll(MENTION_EXTRA_ATTR_RE)) {
-        attributes[key === 'char' ? 'mentionSuggestionChar' : key] = value
-      }
-      return { type: 'mention', raw, content: '', attributes }
-    },
-  },
-})
-
-/**
- * A line that opens with a directive and a colon (`[@ ...]: can you look?`)
- * would read as a link reference definition and vanish. Escaping the colon
- * keeps it a paragraph; the escape renders as a plain `:`.
- */
-const LEADING_MENTION_COLON_RE = /^( {0,3}\[@ id="[^\n]*?"\]):/gm
-
-/**
- * Markdown manager for internal notes: the shared set plus mention nodes, so a
- * note written through the API or MCP can @mention teammates as the inbox
- * composer does. Posts, comments and every other surface keep the plain
- * manager above, where the directive stays text.
- */
-const noteManager = new MarkdownManager({
-  extensions: [...SERVER_EXTENSIONS, NoteMention],
-  markedOptions: { gfm: true },
-})
+interface MentionDirective {
+  raw: string
+  id: string
+  label?: string
+}
 
 /**
  * Parse an internal note's markdown into TipTap JSON, reading each mention
- * directive as a mention node. The ids are not checked here: callers resolve
- * them against the team before storing (see note-markdown.ts).
+ * directive as a mention node, so a note written through the API or MCP can
+ * @mention teammates as the inbox composer does. Posts, comments and replies
+ * keep {@link markdownToTiptapJson}, where the directive stays text.
+ *
+ * Each directive is swapped for a private-use placeholder before the markdown
+ * is parsed and turned into a mention node afterwards, so markdown never reads
+ * it as a link (or, opening a line before a colon, as a link definition). In
+ * code it goes back to its own text. The ids are not checked here: callers
+ * resolve them against the team before storing (see note-markdown.ts).
  */
 export function noteMarkdownToTiptapJson(markdown: string): TiptapContent {
-  return noteManager.parse(markdown.replace(LEADING_MENTION_COLON_RE, '$1\\:')) as TiptapContent
+  if (markdown.includes(PLACEHOLDER_OPEN)) return markdownToTiptapJson(markdown)
+  const directives: MentionDirective[] = []
+  const withPlaceholders = markdown.replace(
+    new RegExp(MENTION_DIRECTIVE_SOURCE, 'g'),
+    (raw: string, id: string, label: string | undefined) => {
+      directives.push({ raw, id, ...(label !== undefined ? { label } : {}) })
+      return `${PLACEHOLDER_OPEN}${directives.length - 1}${PLACEHOLDER_CLOSE}`
+    }
+  )
+  if (directives.length === 0) return markdownToTiptapJson(markdown)
+  const doc = restoreMentions(markdownToTiptapJson(withPlaceholders), directives, false)
+  // A directive somewhere no text node holds it (a link target, an image's
+  // alt) cannot be a mention: read the note without any.
+  return JSON.stringify(doc).includes(PLACEHOLDER_OPEN) ? markdownToTiptapJson(markdown) : doc
+}
+
+function restoreMentions(
+  node: TiptapContent,
+  directives: readonly MentionDirective[],
+  inCode: boolean
+): TiptapContent {
+  if (!Array.isArray(node.content)) return node
+  const childInCode = inCode || node.type === 'codeBlock'
+  const content = node.content.flatMap((child) =>
+    child.type === 'text' && child.text?.includes(PLACEHOLDER_OPEN)
+      ? splitPlaceholders(child, directives, childInCode)
+      : [restoreMentions(child, directives, childInCode)]
+  )
+  return { ...node, content }
+}
+
+function splitPlaceholders(
+  node: TiptapContent,
+  directives: readonly MentionDirective[],
+  inCode: boolean
+): TiptapContent[] {
+  const asText = inCode || (node.marks ?? []).some((mark) => mark.type === 'code')
+  const marks = node.marks ? { marks: node.marks } : {}
+  const pattern = new RegExp(`${PLACEHOLDER_OPEN}(\\d+)${PLACEHOLDER_CLOSE}`, 'g')
+  const out: TiptapContent[] = []
+  let text = ''
+  let last = 0
+  for (const match of (node.text ?? '').matchAll(pattern)) {
+    const directive = directives[Number(match[1])]
+    text += (node.text ?? '').slice(last, match.index)
+    last = match.index + match[0].length
+    if (!directive) continue
+    if (asText) {
+      text += directive.raw
+      continue
+    }
+    if (text) out.push({ type: 'text', text, ...marks })
+    text = ''
+    const attrs =
+      directive.label !== undefined
+        ? { id: directive.id, label: directive.label }
+        : { id: directive.id }
+    out.push({ type: 'mention', attrs, ...marks })
+  }
+  text += (node.text ?? '').slice(last)
+  if (text) out.push({ type: 'text', text, ...marks })
+  return out
 }
 
 /**
