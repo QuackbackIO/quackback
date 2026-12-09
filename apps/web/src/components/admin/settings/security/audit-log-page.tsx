@@ -1110,6 +1110,30 @@ const ACTOR_TYPE_WORDS: Partial<Record<string, MessageDescriptor>> = defineMessa
   },
 })
 
+/**
+ * The actor's role under their name: the role they held by name (an assigned
+ * or custom role, or a workspace key's role) when the row recorded one, else
+ * the tier older rows carry.
+ */
+export function actorRoleLabel(
+  row: Pick<AuditEventRow, 'actorRole' | 'actorRoleName'>,
+  intl: Pick<IntlShape, 'formatMessage'>
+): string | null {
+  if (row.actorRoleName) return row.actorRoleName
+  if (!row.actorRole) return null
+  return intl.formatMessage(
+    {
+      id: 'admin.settings.workspace.auditLogPage.actorRole',
+      defaultMessage:
+        '{role, select, admin {Admin} member {Member} user {Portal user} other {{raw}}}',
+    },
+    {
+      role: row.actorRole,
+      raw: row.actorRole.charAt(0).toUpperCase() + row.actorRole.slice(1),
+    }
+  )
+}
+
 function ActorCell({ row }: { row: AuditEventRow }) {
   const intl = useIntl()
   // Anonymous + service principals don't have an email, fall back to
@@ -1126,19 +1150,7 @@ function ActorCell({ row }: { row: AuditEventRow }) {
         <FormattedMessage id="admin.settings.workspace.auditLogPage.none" defaultMessage="None" />
       </span>
     )
-  const role = row.actorRole
-    ? intl.formatMessage(
-        {
-          id: 'admin.settings.workspace.auditLogPage.actorRole',
-          defaultMessage:
-            '{role, select, admin {Admin} member {Member} user {Portal user} other {{raw}}}',
-        },
-        {
-          role: row.actorRole,
-          raw: row.actorRole.charAt(0).toUpperCase() + row.actorRole.slice(1),
-        }
-      )
-    : null
+  const role = actorRoleLabel(row, intl)
   const subtitle = [role, row.authMethod].filter(Boolean).join(' · ')
   return (
     <div className="flex flex-col">

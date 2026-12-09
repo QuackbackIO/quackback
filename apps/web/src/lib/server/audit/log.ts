@@ -20,6 +20,7 @@ import {
   notInArray,
   principal,
   user,
+  type Database,
   type Transaction,
 } from '@/lib/server/db'
 import { createHash } from 'node:crypto'
@@ -264,7 +265,21 @@ export interface AuditActor {
   type?: AuditActorType | null
   /** Auth method for sign-in events; null for all others. */
   authMethod?: AuditAuthMethod | null
+  /**
+   * The principal whose workspace role the row names: a teammate, or a
+   * workspace API key's own principal. Not stored: the writer reads that
+   * role's name (a custom role, or the preset the tier stands for) and keeps
+   * it on the row as it was at the time. Without it the row keeps only the
+   * tier in `role`.
+   */
+  principalId?: PrincipalId | null
 }
+
+/**
+ * The `metadata` key that holds the actor's role name, as it was when the
+ * event happened. Rows written before it existed have only the tier.
+ */
+export const ACTOR_ROLE_NAME_KEY = 'actorRoleName'
 
 export interface AuditTarget {
   type: string
@@ -290,6 +305,7 @@ export function actorFromAuth(auth: AuthContext): AuditActor {
     email: auth.user.email,
     role: auth.principal.role,
     type: auth.principal.type as AuditActorType,
+    principalId: auth.principal.id,
     // authMethod is generally unknowable from a session-cookie context;
     // sign-in events that DO know the method should set it explicitly.
   }
@@ -312,7 +328,7 @@ function capRequestId(value: string | null): string | null {
 }
 
 export async function recordAuditEvent(input: RecordAuditEventInput): Promise<void> {
-  const values = auditInsertValues(input)
+  const values = auditInsertValues(input, await actorRoleName(input.actor, db))
 
   try {
     await db.insert(auditLog).values(values)
@@ -321,7 +337,46 @@ export async function recordAuditEvent(input: RecordAuditEventInput): Promise<vo
   }
 }
 
-function auditInsertValues(input: RecordAuditEventInput): typeof auditLog.$inferInsert {
+/** A teammate's tier; only these name a workspace role. */
+const TEAM_TIERS = new Set(['admin', 'member'])
+
+/**
+ * The name of the workspace role the actor holds now: its assigned role, or
+ * the preset its tier stands for. Null when the actor names no principal or
+ * is not on the team, and when the read fails, in which case the row keeps
+ * only the tier rather than going unwritten.
+ */
+async function actorRoleName(
+  actor: AuditActor,
+  executor: Database | Transaction
+): Promise<string | null> {
+  if (!actor.principalId || !actor.role || !TEAM_TIERS.has(actor.role)) return null
+  try {
+    // Dynamic import: the role modules record audit events through this file,
+    // so a static import would be a load-time cycle.
+    const { currentWorkspaceKeyRoles } =
+      await import('@/lib/server/domains/api-keys/workspace-key-role')
+    const roles = await currentWorkspaceKeyRoles([actor.principalId], executor)
+    return roles.get(actor.principalId)?.name ?? null
+  } catch (error) {
+    log.warn({ err: error }, 'audit actor role name lookup failed')
+    return null
+  }
+}
+
+/** The row's metadata, with the actor's role name when there is one. */
+function metadataWithRoleName(
+  metadata: Record<string, unknown> | undefined,
+  roleName: string | null
+): Record<string, unknown> | null {
+  if (!roleName) return metadata ?? null
+  return { ...(metadata ?? {}), [ACTOR_ROLE_NAME_KEY]: roleName }
+}
+
+function auditInsertValues(
+  input: RecordAuditEventInput,
+  roleName: string | null = null
+): typeof auditLog.$inferInsert {
   const ip = input.headers ? getClientIp(input.headers) : null
   const userAgent = input.headers?.get('user-agent') ?? null
   const requestId = capRequestId(
@@ -343,7 +398,7 @@ function auditInsertValues(input: RecordAuditEventInput): typeof auditLog.$infer
     targetId: input.target?.id ?? null,
     beforeValue: input.before ?? null,
     afterValue: input.after ?? null,
-    metadata: input.metadata ?? null,
+    metadata: metadataWithRoleName(input.metadata, roleName),
     // How the change arrived, from the boundary the caller runs under (see
     // attribution.ts), so no call site has to pass it.
     ...auditAttributionColumns(),
@@ -380,12 +435,13 @@ export async function recordAuditRollup(
   const failed = input.outcome === 'failure'
   const failures = failed ? 1 : 0
   try {
+    const roleName = await actorRoleName(input.actor, db)
     await db
       .insert(auditLog)
       .values({
-        ...auditInsertValues(input),
+        ...auditInsertValues(input, roleName),
         id: rollupRowId(rollupKey) as typeof auditLog.$inferInsert.id,
-        metadata: { ...(input.metadata ?? {}), count: 1, failures },
+        metadata: { ...metadataWithRoleName(input.metadata, roleName), count: 1, failures },
       })
       .onConflictDoUpdate({
         target: auditLog.id,
@@ -410,7 +466,7 @@ export async function recordAuditEventInTransaction(
 ): Promise<string> {
   const [row] = await tx
     .insert(auditLog)
-    .values(auditInsertValues(input))
+    .values(auditInsertValues(input, await actorRoleName(input.actor, tx)))
     .returning({ id: auditLog.id })
   return row.id
 }
@@ -425,6 +481,11 @@ export interface AuditEventRow {
   actorUserId: string | null
   actorEmail: string | null
   actorRole: string | null
+  /**
+   * The name of the workspace role the actor held when the event happened
+   * (from `metadata`), or null on rows that recorded only the tier.
+   */
+  actorRoleName: string | null
   actorIp: string | null
   actorUserAgent: string | null
   eventType: string
@@ -518,6 +579,7 @@ export async function queryAuditEvents(filters: QueryAuditEventsFilters): Promis
     actorUserId: row.actorUserId,
     actorEmail: row.actorEmail,
     actorRole: row.actorRole,
+    actorRoleName: storedActorRoleName(row.metadata),
     actorIp: row.actorIp,
     actorUserAgent: row.actorUserAgent,
     eventType: row.eventType,
@@ -539,6 +601,12 @@ export async function queryAuditEvents(filters: QueryAuditEventsFilters): Promis
       ? (names.get(row.onBehalfOfPrincipalId) ?? null)
       : null,
   }))
+}
+
+function storedActorRoleName(metadata: unknown): string | null {
+  if (!metadata || typeof metadata !== 'object') return null
+  const name = (metadata as Record<string, unknown>)[ACTOR_ROLE_NAME_KEY]
+  return typeof name === 'string' && name ? name : null
 }
 
 /**
