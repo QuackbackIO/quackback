@@ -362,6 +362,51 @@ describe('verifySchemaPostconditions', () => {
     await sql.unsafe(`DROP INDEX widgets_deferred_code_idx`)
   })
 
+  it('reports an index another session is still building as building, not a violation', async () => {
+    // A real build, not a flipped flag: the catalogue reads the same for a
+    // build in progress and a killed one, and only the progress view tells
+    // them apart.
+    const BUILDING = 'widgets_name_code_idx'
+
+    // Made before the build starts (it takes a lock the build would block). A real leftover on the same table: a build that was killed, not one that
+    // is running. Matching by table instead of by index would hide it.
+    const LEFTOVER = 'widgets_code_leftover_idx'
+    await sql.unsafe(`CREATE INDEX ${LEFTOVER} ON widgets (code, name)`)
+    await invalidate(LEFTOVER)
+    const live = await startLiveBuild(
+      BUILDING,
+      `CREATE INDEX CONCURRENTLY ${BUILDING} ON widgets (name, code)`
+    )
+    let report: Awaited<ReturnType<typeof verifySchemaPostconditions>>
+    try {
+      report = await verifySchemaPostconditions(sql)
+    } finally {
+      await live.finish()
+    }
+
+    expect(report.violations.filter((v) => v.detail.includes(BUILDING))).toEqual([])
+    expect(report.violations.some((v) => v.detail.includes(LEFTOVER))).toBe(true)
+    expect(report.observed.invalidIndexes.map((i) => i.name)).toEqual([LEFTOVER])
+    expect(report.observed.buildingIndexes).toEqual([BUILDING])
+    expect(await indexState(BUILDING)).toBe('valid')
+  }, 30_000)
+
+  it('keeps a required boot index that another session is building as a violation', async () => {
+    const BOOT = CONCURRENT_INDEX_SPECS[0]!.name
+    const live = await startLiveBuild(BOOT, `CREATE INDEX CONCURRENTLY ${BOOT} ON widgets (name)`)
+    let report: Awaited<ReturnType<typeof verifySchemaPostconditions>>
+    try {
+      report = await verifySchemaPostconditions(sql)
+    } finally {
+      await live.finish()
+    }
+
+    const named = report.violations.filter((v) => v.detail.includes(BOOT))
+    expect(named.map((v) => v.kind)).toEqual(['invalid_index'])
+    expect(named[0]!.detail).toContain('still being built by another session')
+    expect(report.observed.buildingIndexes).toEqual([])
+  }, 30_000)
+
   it('derives what must exist from the creator list, not from a second list', async () => {
     // A hand-maintained "expected indexes" list would drift the day someone
     // added a spec. This asserts the two are the same object, so they cannot.

@@ -527,7 +527,9 @@ export async function listInvalidIndexes(sql: postgres.Sql): Promise<InvalidInde
            i.indisready                 AS isready,
            EXISTS (SELECT 1 FROM pg_constraint con WHERE con.conindid = i.indexrelid)
                                         AS constraint_backed,
-           EXISTS (SELECT 1 FROM pg_stat_progress_create_index p WHERE p.index_relid = i.indexrelid)
+           EXISTS (SELECT 1 FROM pg_stat_progress_create_index p
+                    WHERE p.index_relid = i.indexrelid
+                      AND p.datid = (SELECT oid FROM pg_database WHERE datname = current_database()))
                                         AS building
       FROM pg_index i
       JOIN pg_class ic     ON ic.oid = i.indexrelid
@@ -657,7 +659,9 @@ export async function ensureConcurrentIndexes(
     // sweep and here) still cannot certify an invalid index.
     const [existing] = await sql.unsafe<{ indisvalid: boolean; building: boolean }[]>(
       `SELECT i.indisvalid,
-              EXISTS (SELECT 1 FROM pg_stat_progress_create_index p WHERE p.index_relid = i.indexrelid)
+              EXISTS (SELECT 1 FROM pg_stat_progress_create_index p
+                 WHERE p.index_relid = i.indexrelid
+                   AND p.datid = (SELECT oid FROM pg_database WHERE datname = current_database()))
                 AS building
          FROM pg_index i
         WHERE i.indexrelid = to_regclass($1)`,
@@ -712,7 +716,7 @@ export interface PostconditionViolation {
  * can see what green did and did not mean, without reading this file.
  */
 export const POSTCONDITION_CHECKS = [
-  'no invalid index in any user schema',
+  'no invalid index in any user schema, other than one another session is still building',
   'every concurrent index present',
   'every required extension installed',
   'every table this build declares exists',
@@ -727,6 +731,11 @@ export interface PostconditionReport {
   /** Everything observed, for the run log — reported whether or not it passed. */
   observed: {
     invalidIndexes: InvalidIndex[]
+    /**
+     * Indexes another session is still building (`CREATE INDEX CONCURRENTLY` in
+     * progress). Not usable yet, and not a violation: the build is still running.
+     */
+    buildingIndexes: string[]
     missingIndexes: string[]
     /**
      * Background indexes ({@link DEFERRED_INDEX_SPECS}) that are missing or
@@ -816,7 +825,21 @@ export async function verifySchemaPostconditions(
   const deferredNames = new Set(deferredSpecs.map((s) => s.name))
   const invalid = await listInvalidIndexes(sql)
   // An invalid background index is a build the job will heal, not a broken database.
-  const invalidIndexes = invalid.filter((i) => !deferredNames.has(i.name))
+  // An index another session is still building is invalid in the catalogue until
+  // its last phase commits; the heal leaves it to that builder, so it is
+  // reported as building. If the build dies, the next check sees a leftover with
+  // no builder and reports it.
+  //
+  // A required boot index is the exception: it is unusable until the build
+  // commits and may never commit, so it stays a violation (a caller that retries
+  // finds it valid or heals it) rather than certifying a database whose index
+  // may not exist.
+  const bootNames = new Set(CONCURRENT_INDEX_SPECS.map((s) => s.name))
+  const isExemptBuild = (i: InvalidIndex) => i.building && !bootNames.has(i.name)
+  const buildingIndexes = invalid
+    .filter((i) => isExemptBuild(i) && !deferredNames.has(i.name))
+    .map((i) => i.name)
+  const invalidIndexes = invalid.filter((i) => !isExemptBuild(i) && !deferredNames.has(i.name))
 
   const present = await sql.unsafe<{ relname: string }[]>(`
     SELECT ic.relname
@@ -871,7 +894,7 @@ export async function verifySchemaPostconditions(
       kind: 'invalid_index',
       detail: `${i.schema}.${i.name} on ${i.table} is INVALID (indisready=${i.isReady}${
         i.constraintBacked ? ', constraint-backed' : ''
-      })`,
+      }${i.building ? ', still being built by another session' : ''})`,
     })),
     ...missingIndexes.map((name): PostconditionViolation => ({
       kind: 'missing_index',
@@ -899,6 +922,7 @@ export async function verifySchemaPostconditions(
     covers: POSTCONDITION_CHECKS,
     observed: {
       invalidIndexes,
+      buildingIndexes,
       missingIndexes,
       pendingIndexes,
       extensions,
