@@ -11,7 +11,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { EventData } from '../types'
 
 // --- db: the pair lookup (pairConversationId) resolves the converged
-// Messages deep link; every select here returns the pair row. ---
+// Messages deep link, and the note-added target reads the stored note; every
+// select here returns one row carrying both. ---
+let storedNote: { content: string; contentJson: unknown } = {
+  content: 'Repro confirmed on staging.',
+  contentJson: null,
+}
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
@@ -21,7 +26,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
         chain[m] = () => chain
       }
       chain.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
-        Promise.resolve([{ conversationId: 'conversation_1' }]).then(res, rej)
+        Promise.resolve([{ conversationId: 'conversation_1', ...storedNote }]).then(res, rej)
       return chain
     },
   },
@@ -56,6 +61,7 @@ const {
 } = await import('../targets')
 
 beforeEach(() => {
+  storedNote = { content: 'Repro confirmed on staging.', contentJson: null }
   replyAuthorNameForRequester
     .mockReset()
     .mockImplementation(async (_id, fallback) => fallback ?? undefined)
@@ -256,6 +262,28 @@ describe('getTicketNoteAddedTargets', () => {
     })
     // The all-watchers lookup is never consulted — the agent-only query is the source.
     expect(getTicketNotifiableWatchers).not.toHaveBeenCalled()
+  })
+
+  it('shows a mention in the note as @Label, never the markdown directive or its principal id', async () => {
+    getTicketAgentWatchersForEvent.mockResolvedValue(['principal_agent_1'])
+    storedNote = {
+      content: 'Heads up [@ id="principal_mate" label="Casey Mate"] please look',
+      contentJson: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'Heads up ' },
+              { type: 'mention', attrs: { id: 'principal_mate', label: 'Casey Mate' } },
+              { type: 'text', text: ' please look' },
+            ],
+          },
+        ],
+      },
+    }
+    const target = await getTicketNoteAddedTargets(noteEvent({ content: storedNote.content }))
+    expect((target?.config as { preview: string }).preview).toBe('Heads up @Casey Mate please look')
   })
 
   it('returns null when no agent watches (a requester-only watcher set stays silent)', async () => {

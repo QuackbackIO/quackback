@@ -363,6 +363,79 @@ describe('ticket watchers hear only about tickets in their scope', () => {
     expect(recipientsOf(target)).toEqual([w.manager.id])
   })
 
+  describe('note bell preview', () => {
+    const mentionDoc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Stored: ' },
+            { type: 'mention', attrs: { id: 'principal_mate', label: 'Casey Mate' } },
+          ],
+        },
+      ],
+    }
+
+    async function storedNote(ticketId: TicketId, authorId: PrincipalId) {
+      const [row] = await testDb
+        .insert(conversationMessages)
+        .values({
+          ticketId,
+          principalId: authorId,
+          senderType: 'agent',
+          content: 'Stored: [@ id="principal_mate" label="Casey Mate"]',
+          contentJson: mentionDoc,
+          isInternal: true,
+        })
+        .returning()
+      return row.id as ConversationMessageId
+    }
+
+    function noteEvent(id: TicketId, messageId: ConversationMessageId | undefined, actor: string) {
+      return {
+        id: 'evt-preview',
+        type: 'ticket.note_added',
+        timestamp: '2026-01-01T00:00:00Z',
+        actor: { type: 'user', principalId: actor },
+        data: {
+          ticket: ticketRef(id),
+          messageId,
+          content: 'Event: [@ id="principal_mate" label="Casey Mate"] body',
+          title: 'Cannot log in',
+          authorName: 'S',
+        },
+      } as unknown as EventData
+    }
+
+    const previewOf = (target: HookTarget | null) =>
+      (target?.config as { preview: string } | undefined)?.preview
+
+    it("reads the stored note of this ticket, so a mention shows as '@Label'", async () => {
+      const w = await seedWorld()
+      const id = await watchedTicket(w)
+      const messageId = await storedNote(id, w.actor.id)
+      const target = await getTicketNoteAddedTargets(noteEvent(id, messageId, w.actor.id))
+      expect(previewOf(target)).toBe('Stored: @Casey Mate')
+    })
+
+    it("ignores a note that belongs to another ticket and reads the event's content as text", async () => {
+      const w = await seedWorld()
+      const id = await watchedTicket(w)
+      const other = await seedTicket({ requester: w.requester.id, team: w.billing })
+      const foreign = await storedNote(other.id as TicketId, w.actor.id)
+      const target = await getTicketNoteAddedTargets(noteEvent(id, foreign, w.actor.id))
+      expect(previewOf(target)).toBe('Event: @Casey Mate body')
+    })
+
+    it('still rings when the event carries no message id', async () => {
+      const w = await seedWorld()
+      const id = await watchedTicket(w)
+      const target = await getTicketNoteAddedTargets(noteEvent(id, undefined, w.actor.id))
+      expect(previewOf(target)).toBe('Event: @Casey Mate body')
+    })
+  })
+
   it('a watcher hears again once the ticket comes back to their scope', async () => {
     const w = await seedWorld()
     const id = await watchedTicket(w)
@@ -382,6 +455,28 @@ describe('ticket watchers hear only about tickets in their scope', () => {
       },
     } as unknown as EventData)
     expect(recipientsOf(target)).toEqual(sorted(w.manager.id, w.elsewhere.id))
+  })
+
+  it.each([
+    ['carries no message id', undefined],
+    ['carries a malformed message id', 'not-a-message-id'],
+  ])('note bell: still rings when the event %s', async (_case, messageId) => {
+    const w = await seedWorld()
+    const id = await watchedTicket(w)
+    const target = await getTicketNoteAddedTargets({
+      id: 'evt-n-noid',
+      type: 'ticket.note_added',
+      timestamp: '2026-01-01T00:00:00Z',
+      actor: { type: 'user', principalId: w.actor.id },
+      data: {
+        ticket: ticketRef(id),
+        ...(messageId === undefined ? {} : { messageId }),
+        content: 'Internal',
+        title: 'Cannot log in',
+        authorName: 'S',
+      },
+    } as unknown as EventData)
+    expect(recipientsOf(target)).toEqual(sorted(w.manager.id, w.onTeam.id))
   })
 })
 

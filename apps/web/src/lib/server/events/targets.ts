@@ -29,6 +29,7 @@ import {
   boards,
   userSegments,
   conversations,
+  conversationMessages,
   tickets,
   ticketConversations,
   conversationMessageMentions,
@@ -1643,6 +1644,11 @@ export async function getTicketRepliedTargets(event: EventData): Promise<HookTar
   }
 }
 
+/** A markdown mention directive (`[@ id="..." label="Name"]`) read as `@Name`. */
+function mentionDirectivesToText(markdown: string): string {
+  return markdown.replace(/\[@ id="[^"]*" label="([^"]*)"\]/g, '@$1')
+}
+
 /**
  * Notification target for `ticket.note_added`: watching TEAM MEMBERS only —
  * a requester-watcher is structurally excluded by the role filter, so an
@@ -1663,22 +1669,50 @@ export async function getTicketNoteAddedTargets(event: EventData): Promise<HookT
     }
   )
   if (watchers.length === 0) return null
-  const mentioned = new Set(
-    (
-      await db
-        .select({ principalId: conversationMessageMentions.principalId })
-        .from(conversationMessageMentions)
-        .where(
-          and(
-            eq(
-              conversationMessageMentions.conversationMessageId,
-              messageId as ConversationMessageId
-            ),
-            inArray(conversationMessageMentions.principalId, watchers)
+
+  // Both reads below key on the event's message id. Without one, or when it
+  // is malformed or a read fails, the bell still rings: every watcher hears
+  // it and the preview is the event's own content read as plain text.
+  // The event carries markdown, where a mention is a directive holding the
+  // principal id, so the preview prefers the stored doc, which shows `@Label`.
+  let mentioned = new Set<PrincipalId>()
+  let note: Parameters<typeof commentPlainText>[0] = { content: mentionDirectivesToText(content) }
+  if (messageId) {
+    try {
+      const id = messageId as ConversationMessageId
+      const [mentionRows, [stored]] = await Promise.all([
+        db
+          .select({ principalId: conversationMessageMentions.principalId })
+          .from(conversationMessageMentions)
+          .where(
+            and(
+              eq(conversationMessageMentions.conversationMessageId, id),
+              inArray(conversationMessageMentions.principalId, watchers)
+            )
+          ),
+        db
+          .select({
+            content: conversationMessages.content,
+            contentJson: conversationMessages.contentJson,
+          })
+          .from(conversationMessages)
+          .where(
+            and(
+              eq(conversationMessages.id, id),
+              eq(conversationMessages.ticketId, ticket.id as TicketId)
+            )
           )
-        )
-    ).map((r) => r.principalId)
-  )
+          .limit(1),
+      ])
+      mentioned = new Set(mentionRows.map((r) => r.principalId))
+      if (stored) note = stored
+    } catch (error) {
+      log.warn(
+        { err: error, ticketId: ticket.id, messageId },
+        'ticket note bell: note lookup failed, using the event content'
+      )
+    }
+  }
   const recipients = watchers.filter((id) => !mentioned.has(id))
   if (recipients.length === 0) return null
 
@@ -1689,7 +1723,7 @@ export async function getTicketNoteAddedTargets(event: EventData): Promise<HookT
       ticketId: ticket.id,
       title,
       authorName: authorName ?? 'A teammate',
-      preview: truncate(content, 140),
+      preview: truncate(commentPlainText(note), 140),
     },
   }
 }
