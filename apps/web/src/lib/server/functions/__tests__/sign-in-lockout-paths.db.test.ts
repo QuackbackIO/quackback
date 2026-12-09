@@ -330,6 +330,10 @@ const disableProvider = () =>
     },
   })
 const clearProviderSecret = () => clearSsoClientSecretFn()
+const disableProviderByRegistrationId = () =>
+  upsertIdentityProviderFn({
+    data: { registrationId: 'sso', label: 'Company SSO', clientId: 'client', enabled: false },
+  })
 const enableProvider = () =>
   upsertIdentityProviderFn({
     data: {
@@ -422,49 +426,54 @@ describe.skipIf(!available)('identity provider taken away while the password goe
 })
 
 describe.skipIf(!available)('a provider turned on, then the password turned off', () => {
-  it('still refuses a disable that read the provider as off', async () => {
-    await seed({ oauth: { password: true }, provider: 'disabled' })
-    const holders: Array<{ release: () => Promise<void> }> = []
-    try {
-      // The enable takes the provider row and queues for the settings row.
-      const settingsRow = await hold((tx) =>
-        tx.select({ id: settings.id }).from(settings).limit(1).for('update')
-      )
-      holders.push(settingsRow)
-      await settingsRow.locked
-      const enabling = enableProvider()
-      await waitForBlockedBy(settingsRow.pid, 1)
-      // Next in line for the provider row after the enable.
-      const providerRow = await hold((tx) =>
-        tx
-          .select({ id: identityProvider.id })
-          .from(identityProvider)
-          .where(eq(identityProvider.id, IDP_ID))
-          .for('update')
-      )
-      holders.push(providerRow)
-      await waitForBlockedBy(settingsRow.pid, 2)
-      // The disable reads the provider as off and queues behind both.
-      const disabling = disableProvider().then(
-        () => 'ok',
-        (error: unknown) => error
-      )
-      await waitForBlockedBy(settingsRow.pid, 3)
+  for (const [label, disable] of [
+    ['by id', disableProvider],
+    ['by registration id', disableProviderByRegistrationId],
+  ] as const) {
+    it(`still refuses a disable that read the provider as off (${label})`, async () => {
+      await seed({ oauth: { password: true }, provider: 'disabled' })
+      const holders: Array<{ release: () => Promise<void> }> = []
+      try {
+        // The enable takes the provider row and queues for the settings row.
+        const settingsRow = await hold((tx) =>
+          tx.select({ id: settings.id }).from(settings).limit(1).for('update')
+        )
+        holders.push(settingsRow)
+        await settingsRow.locked
+        const enabling = enableProvider()
+        await waitForBlockedBy(settingsRow.pid, 1)
+        // Next in line for the provider row after the enable.
+        const providerRow = await hold((tx) =>
+          tx
+            .select({ id: identityProvider.id })
+            .from(identityProvider)
+            .where(eq(identityProvider.id, IDP_ID))
+            .for('update')
+        )
+        holders.push(providerRow)
+        await waitForBlockedBy(settingsRow.pid, 2)
+        // The disable reads the provider as off and queues behind both.
+        const disabling = disable().then(
+          () => 'ok',
+          (error: unknown) => error
+        )
+        await waitForBlockedBy(settingsRow.pid, 3)
 
-      await settingsRow.release()
-      await enabling
-      await providerRow.locked
-      await waitForBlockedBy(providerRow.pid, 1)
-      // With the provider on, turning the password off is allowed.
-      await turnPasswordOff()
-      await providerRow.release()
+        await settingsRow.release()
+        await enabling
+        await providerRow.locked
+        await waitForBlockedBy(providerRow.pid, 1)
+        // With the provider on, turning the password off is allowed.
+        await turnPasswordOff()
+        await providerRow.release()
 
-      expect(await disabling).toMatchObject({ code: 'LAST_SIGN_IN_METHOD' })
-      expect(await workingMethods()).toBe(1)
-    } finally {
-      for (const holder of holders) await holder.release()
-    }
-  })
+        expect(await disabling).toMatchObject({ code: 'LAST_SIGN_IN_METHOD' })
+        expect(await workingMethods()).toBe(1)
+      } finally {
+        for (const holder of holders) await holder.release()
+      }
+    })
+  }
 
   it('still refuses a secret clear that found no provider', async () => {
     await seed({ oauth: { password: true }, providerSecretOnly: true })
