@@ -206,7 +206,7 @@ export function monitorAlertStatusLine(
     case 'down': {
       if (alert.hidden) return 'Hidden: alerts only, never on the status page'
       if (alert.posted && alert.postedAt) return `Posted at ${clock(alert.postedAt)}`
-      if (alert.neverUp) return 'Not posted. Down since it was set up; check the URL'
+      if (alert.neverUp) return 'Not posted. Down since it was set up; check its settings'
       if (deadlineAhead(alert.postAt, now)) {
         return `Not posted. ${deadlineLine(alert.postAt, now, clock)}`
       }

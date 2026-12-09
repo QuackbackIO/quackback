@@ -41,7 +41,7 @@ describe('where a Down alert says the incident stands', () => {
 
   it('says why nothing will post on its own', () => {
     expect(line({ neverUp: true, postAt: null })).toBe(
-      'Not posted. Down since it was set up; check the URL'
+      'Not posted. Down since it was set up; check its settings'
     )
     expect(line({ hidden: true, postAt: null })).toBe(
       'Hidden: alerts only, never on the status page'
