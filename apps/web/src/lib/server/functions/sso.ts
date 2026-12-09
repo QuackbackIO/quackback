@@ -23,6 +23,8 @@ import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import type { IdentityProviderId } from '@quackback/ids'
+import type { Transaction } from '@/lib/server/db'
+import type { RemovalCheck } from '@/lib/server/domains/settings/identity-providers.service'
 import { ConflictError, ForbiddenError, ValidationError } from '@/lib/shared/errors'
 import { httpsUrl } from '@/lib/shared/schemas/auth'
 import { actorFromAuth, withAuditEvent } from '@/lib/server/audit/log'
@@ -80,11 +82,15 @@ export const clearSsoClientSecretFn = createServerFn({ method: 'POST' }).handler
       // Clearing the secret unconfigures the 'sso' provider; refuse if it's the
       // workspace's only working sign-in method (a no-public-button 'sso' isn't
       // caught by the verified-domain checks above).
+      // The check above refuses early; the same rule is judged again inside the
+      // delete, under the settings row lock, so a save turning another method
+      // off at the same moment cannot leave none.
       const { listIdentityProviders } =
         await import('@/lib/server/domains/settings/identity-providers.service')
       const ssoProvider = (await listIdentityProviders()).find((p) => p.registrationId === 'sso')
+      let assertCanClear: ((tx: Transaction) => Promise<void>) | undefined
       if (ssoProvider) {
-        const { checkIsOnlyWorkingSignInMethod } =
+        const { checkIsOnlyWorkingSignInMethod, identityProviderRemovalGuard } =
           await import('@/lib/server/auth/sign-in-method-availability')
         if (await checkIsOnlyWorkingSignInMethod(ssoProvider.id)) {
           throw new ConflictError(
@@ -92,11 +98,18 @@ export const clearSsoClientSecretFn = createServerFn({ method: 'POST' }).handler
             'Cannot remove the only enabled sign-in method. Enable another method first.'
           )
         }
+        const guard = await identityProviderRemovalGuard('remove')
+        assertCanClear = (tx) =>
+          guard(tx, { id: ssoProvider.id, registrationId: 'sso', configured: true })
       }
       const { deletePlatformCredentials } =
         await import('@/lib/server/domains/platform-credentials/platform-credential.service')
       const { SSO_CREDENTIAL_TYPE } = await import('@/lib/server/auth/sso-secret')
-      await deletePlatformCredentials(SSO_CREDENTIAL_TYPE)
+      await deletePlatformCredentials(SSO_CREDENTIAL_TYPE, {
+        beforeCommit: async (tx, removed) => {
+          if (removed) await assertCanClear?.(tx)
+        },
+      })
       return { success: true }
     }
   )
@@ -311,15 +324,20 @@ export const upsertIdentityProviderFn = createServerFn({ method: 'POST' })
 
     // Refuse to disable the workspace's only working sign-in method (lockout).
     // Only a true→false transition on a currently-usable provider can do it.
-    if (data.enabled === false && prior?.enabled && prior.configured) {
-      const { checkIsOnlyWorkingSignInMethod } =
+    // This refuses early; the save judges the same rule again under the
+    // settings row lock, so a save turning another method off at the same
+    // moment cannot leave none.
+    let assertCanTakeOutOfService: RemovalCheck | undefined
+    if (data.enabled === false && prior?.enabled) {
+      const { checkIsOnlyWorkingSignInMethod, identityProviderRemovalGuard } =
         await import('@/lib/server/auth/sign-in-method-availability')
-      if (await checkIsOnlyWorkingSignInMethod(prior.id, existing)) {
+      if (prior.configured && (await checkIsOnlyWorkingSignInMethod(prior.id, existing))) {
         throw new ConflictError(
           'LAST_SIGN_IN_METHOD',
           'Cannot disable the only enabled sign-in method. Enable another method first.'
         )
       }
+      assertCanTakeOutOfService = await identityProviderRemovalGuard('disable')
     }
 
     // Field-level diff over the whole DTO. Recording only label + enabled left
@@ -341,6 +359,7 @@ export const upsertIdentityProviderFn = createServerFn({ method: 'POST' })
         upsertIdentityProvider({
           ...data,
           checkRoleGrants: roleRuleGrantCheck(auth.permissions),
+          assertCanTakeOutOfService,
         })
     )
   })
@@ -461,8 +480,11 @@ export const deleteIdentityProviderFn = createServerFn({ method: 'POST' })
     const auth = await requireAuth({ permission: PERMISSIONS.AUTH_MANAGE })
 
     // Refuse to remove the workspace's only working sign-in method — doing so
-    // would lock everyone out. Mirrors the UI's disabled Remove button.
-    const { checkIsOnlyWorkingSignInMethod } =
+    // would lock everyone out. Mirrors the UI's disabled Remove button. This
+    // refuses early; the delete judges the same rule again under the settings
+    // row lock, so a save turning another method off at the same moment
+    // cannot leave none.
+    const { checkIsOnlyWorkingSignInMethod, identityProviderRemovalGuard } =
       await import('@/lib/server/auth/sign-in-method-availability')
     if (await checkIsOnlyWorkingSignInMethod(data.id)) {
       throw new ConflictError(
@@ -470,6 +492,7 @@ export const deleteIdentityProviderFn = createServerFn({ method: 'POST' })
         'Cannot remove the only enabled sign-in method. Enable another method first.'
       )
     }
+    const assertCanRemove = await identityProviderRemovalGuard('remove')
 
     return withAuditEvent(
       {
@@ -481,7 +504,7 @@ export const deleteIdentityProviderFn = createServerFn({ method: 'POST' })
       async () => {
         const { deleteIdentityProvider } =
           await import('@/lib/server/domains/settings/identity-providers.service')
-        await deleteIdentityProvider(data.id)
+        await deleteIdentityProvider(data.id, { assertCanRemove })
         return { success: true }
       }
     )

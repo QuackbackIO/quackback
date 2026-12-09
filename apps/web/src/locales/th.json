@@ -6557,6 +6557,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "บันทึก",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "ยกเลิก",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "บันทึกข้อมูลรับรองไม่ได้",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "ลบข้อมูลรับรองไม่ได้",
   "admin.settings.workspace.credentialField.clientId": "รหัสไคลเอนต์",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "ป้อนรหัสไคลเอนต์",
   "admin.settings.workspace.credentialField.clientSecret": "ข้อมูลลับของไคลเอนต์",

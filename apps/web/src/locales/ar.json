@@ -6557,6 +6557,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "حفظ",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "إلغاء",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "تعذّر حفظ بيانات الاعتماد",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "تعذّرت إزالة بيانات الاعتماد",
   "admin.settings.workspace.credentialField.clientId": "معرّف العميل",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "أدخل معرّف العميل",
   "admin.settings.workspace.credentialField.clientSecret": "سرّ العميل",

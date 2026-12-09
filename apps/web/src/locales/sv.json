@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Spara",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Avbryt",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Det gick inte att spara uppgifterna",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Det gick inte att ta bort uppgifterna",
   "admin.settings.workspace.credentialField.clientId": "Klient-ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Ange ditt klient-ID",
   "admin.settings.workspace.credentialField.clientSecret": "Klienthemlighet",

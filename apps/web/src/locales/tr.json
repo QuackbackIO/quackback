@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Kaydet",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "İptal",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Kimlik bilgileri kaydedilemedi",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Kimlik bilgileri kaldırılamadı",
   "admin.settings.workspace.credentialField.clientId": "İstemci kimliği",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "İstemci kimliğinizi girin",
   "admin.settings.workspace.credentialField.clientSecret": "İstemci gizli anahtarı",

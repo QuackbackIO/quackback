@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Hifadhi",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Ghairi",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Imeshindwa kuhifadhi vitambulisho",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Imeshindwa kuondoa vitambulisho",
   "admin.settings.workspace.credentialField.clientId": "Kitambulisho cha mteja (Client ID)",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Weka Client ID yako",
   "admin.settings.workspace.credentialField.clientSecret": "Siri ya mteja (Client Secret)",

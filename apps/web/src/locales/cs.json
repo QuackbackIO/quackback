@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Uložit",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Zrušit",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Přihlašovací údaje se nepodařilo uložit",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Přihlašovací údaje se nepodařilo odebrat",
   "admin.settings.workspace.credentialField.clientId": "ID klienta",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Zadejte ID klienta",
   "admin.settings.workspace.credentialField.clientSecret": "Tajný klíč klienta",

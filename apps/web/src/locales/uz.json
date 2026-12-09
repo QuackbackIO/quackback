@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Saqlash",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Bekor qilish",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Kirish maʼlumotlarini saqlab boʻlmadi",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Kirish maʼlumotlarini olib tashlab boʻlmadi",
   "admin.settings.workspace.credentialField.clientId": "Client ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Client ID ni kiriting",
   "admin.settings.workspace.credentialField.clientSecret": "Client Secret",

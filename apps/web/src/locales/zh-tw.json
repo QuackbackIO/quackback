@@ -6557,6 +6557,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "儲存",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "取消",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "無法儲存憑證",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "無法移除憑證",
   "admin.settings.workspace.credentialField.clientId": "用戶端 ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "輸入你的用戶端 ID",
   "admin.settings.workspace.credentialField.clientSecret": "用戶端密鑰",

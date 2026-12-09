@@ -6557,6 +6557,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Zapisz",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Anuluj",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Nie udało się zapisać danych uwierzytelniających",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Nie udało się usunąć danych uwierzytelniających",
   "admin.settings.workspace.credentialField.clientId": "Identyfikator klienta",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Wpisz identyfikator klienta",
   "admin.settings.workspace.credentialField.clientSecret": "Sekret klienta",

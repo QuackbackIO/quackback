@@ -60,6 +60,20 @@ describe('AuthProviderCredentialsForm remove', () => {
     expect(fns.remove).toHaveBeenCalledWith({ data: { credentialType: 'auth_github' } })
   })
 
+  it('shows why a removal was refused', async () => {
+    fns.remove.mockRejectedValue(
+      Object.assign(
+        new Error('Cannot disable the last enabled sign-in method. Enable another method first.'),
+        { name: 'ConflictError', code: 'LAST_SIGN_IN_METHOD', statusCode: 409 }
+      )
+    )
+    renderForm()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove credentials' }))
+    expect(await screen.findByText(/Cannot disable the last enabled sign-in method/)).toBeTruthy()
+    await waitFor(() => expect(screen.queryByText('Remove GitHub credentials?')).toBeNull())
+  })
+
   it('keeps the credentials when the confirmation is cancelled', async () => {
     renderForm()
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))

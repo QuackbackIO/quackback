@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Запазване",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Отказ",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Неуспешно запазване на идентификационните данни",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Неуспешно премахване на идентификационните данни",
   "admin.settings.workspace.credentialField.clientId": "ID на клиента",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Въведете ID на клиента",
   "admin.settings.workspace.credentialField.clientSecret": "Таен ключ на клиента",

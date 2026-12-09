@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Mentés",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Mégse",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Nem sikerült menteni a hitelesítő adatokat",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Nem sikerült eltávolítani a hitelesítő adatokat",
   "admin.settings.workspace.credentialField.clientId": "Kliensazonosító",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Add meg a kliensazonosítót",
   "admin.settings.workspace.credentialField.clientSecret": "Kliens titkos kulcsa",

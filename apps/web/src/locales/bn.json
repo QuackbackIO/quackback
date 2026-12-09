@@ -6503,6 +6503,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "সংরক্ষণ করুন",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "বাতিল করুন",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "ক্রেডেনশিয়াল সংরক্ষণ করা যায়নি",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "ক্রেডেনশিয়াল সরানো যায়নি",
   "admin.settings.workspace.credentialField.clientId": "ক্লায়েন্ট ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "আপনার ক্লায়েন্ট ID দিন",
   "admin.settings.workspace.credentialField.clientSecret": "ক্লায়েন্ট সিক্রেট",

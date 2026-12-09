@@ -159,7 +159,23 @@ export interface UpsertIdentityProviderInput {
    * save without one is refused.
    */
   checkRoleGrants?: RoleRuleGrantCheck
+  /**
+   * Runs inside the save's transaction when it takes an enabled provider out
+   * of service, after the settings row is locked, with the provider as it
+   * stood before. Throw to refuse; the save rolls back.
+   */
+  assertCanTakeOutOfService?: RemovalCheck
 }
+
+/**
+ * A check on taking a provider out of service (the auth layer's
+ * `identityProviderRemovalGuard`), run inside the write's transaction once the
+ * settings row is locked, with the provider as it stood before the write.
+ */
+export type RemovalCheck = (
+  tx: Transaction,
+  before: { id: IdentityProviderId; registrationId: string; enabled: boolean }
+) => Promise<void>
 
 // ============================================================================
 // Pure predicates (no DB) — THE canonical visibility logic.
@@ -670,6 +686,9 @@ export async function upsertIdentityProvider(
           .returning()
       }
       await bumpAuthConfigVersionInTx(tx)
+      if (existing?.enabled && !row.enabled) {
+        await input.assertCanTakeOutOfService?.(tx, existing)
+      }
       return row
     })
 
@@ -695,7 +714,10 @@ export async function upsertIdentityProvider(
  * version + resets auth + drops the configured-types cache). No-op when
  * the provider doesn't exist.
  */
-export async function deleteIdentityProvider(id: IdentityProviderId): Promise<void> {
+export async function deleteIdentityProvider(
+  id: IdentityProviderId,
+  options: { assertCanRemove?: RemovalCheck } = {}
+): Promise<void> {
   log.info({ id }, 'delete identity provider')
   try {
     const { bumpAuthConfigVersionInTx } = await import('@/lib/server/auth/config-version')
@@ -726,13 +748,15 @@ export async function deleteIdentityProvider(id: IdentityProviderId): Promise<vo
         )
       }
 
-      const [row] = await tx
-        .delete(identityProvider)
-        .where(eq(identityProvider.id, id))
-        .returning({ registrationId: identityProvider.registrationId })
+      const [row] = await tx.delete(identityProvider).where(eq(identityProvider.id, id)).returning({
+        id: identityProvider.id,
+        registrationId: identityProvider.registrationId,
+        enabled: identityProvider.enabled,
+      })
       if (!row) return null
       await writeRedirectStyle(tx, row.registrationId, null)
       await bumpAuthConfigVersionInTx(tx)
+      await options.assertCanRemove?.(tx, row)
       return row
     })
 

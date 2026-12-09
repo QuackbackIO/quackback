@@ -6503,6 +6503,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "저장",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "취소",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "자격 증명을 저장하지 못했어요",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "자격 증명을 삭제하지 못했어요",
   "admin.settings.workspace.credentialField.clientId": "클라이언트 ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "클라이언트 ID 입력",
   "admin.settings.workspace.credentialField.clientSecret": "클라이언트 시크릿",

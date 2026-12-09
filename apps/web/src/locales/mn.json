@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Хадгалах",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Цуцлах",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Нэвтрэх мэдээллийг хадгалж чадсангүй",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Нэвтрэх мэдээллийг устгаж чадсангүй",
   "admin.settings.workspace.credentialField.clientId": "Клиентийн ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Клиентийн ID-гаа оруулна уу",
   "admin.settings.workspace.credentialField.clientSecret": "Клиентийн нууц түлхүүр",

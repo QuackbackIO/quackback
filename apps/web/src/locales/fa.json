@@ -6503,6 +6503,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "ذخیره",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "لغو",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "ذخیره اطلاعات ورود ممکن نشد",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "حذف اطلاعات ورود ممکن نشد",
   "admin.settings.workspace.credentialField.clientId": "شناسه کلاینت (Client ID)",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "شناسه کلاینت خود را وارد کنید",
   "admin.settings.workspace.credentialField.clientSecret": "رمز کلاینت (Client Secret)",

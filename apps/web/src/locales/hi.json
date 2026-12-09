@@ -6503,6 +6503,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "सेव करें",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "रद्द करें",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "क्रेडेंशियल सेव नहीं हो सके",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "क्रेडेंशियल हटाए नहीं जा सके",
   "admin.settings.workspace.credentialField.clientId": "क्लाइंट ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "अपना क्लाइंट ID डालें",
   "admin.settings.workspace.credentialField.clientSecret": "क्लाइंट सीक्रेट",

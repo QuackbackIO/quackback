@@ -6503,6 +6503,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "保存",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "キャンセル",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "認証情報を保存できませんでした",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "認証情報を削除できませんでした",
   "admin.settings.workspace.credentialField.clientId": "クライアントID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "クライアントIDを入力",
   "admin.settings.workspace.credentialField.clientSecret": "クライアントシークレット",

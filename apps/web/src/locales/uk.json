@@ -6557,6 +6557,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Зберегти",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Скасувати",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Не вдалося зберегти облікові дані",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Не вдалося видалити облікові дані",
   "admin.settings.workspace.credentialField.clientId": "ID клієнта",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Введіть ID клієнта",
   "admin.settings.workspace.credentialField.clientSecret": "Секрет клієнта",

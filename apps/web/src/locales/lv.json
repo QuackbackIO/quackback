@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Saglabāt",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Atcelt",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Neizdevās saglabāt akreditācijas datus",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Neizdevās noņemt akreditācijas datus",
   "admin.settings.workspace.credentialField.clientId": "Klienta ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Ievadiet klienta ID",
   "admin.settings.workspace.credentialField.clientSecret": "Klienta noslēpums",

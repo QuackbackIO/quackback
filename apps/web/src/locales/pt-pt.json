@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Guardar",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Cancelar",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Não foi possível guardar as credenciais",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Não foi possível remover as credenciais",
   "admin.settings.workspace.credentialField.clientId": "ID do cliente",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Introduza o seu ID do cliente",
   "admin.settings.workspace.credentialField.clientSecret": "Segredo do cliente",
