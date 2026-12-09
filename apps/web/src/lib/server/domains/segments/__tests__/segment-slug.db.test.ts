@@ -66,11 +66,7 @@ async function isLive(id: SegmentId): Promise<boolean> {
 
 async function auditRows(event: string, id: string) {
   return testDb
-    .select({
-      before: auditLog.beforeValue,
-      after: auditLog.afterValue,
-      targetId: auditLog.targetId,
-    })
+    .select({ before: auditLog.beforeValue, after: auditLog.afterValue })
     .from(auditLog)
     .where(and(eq(auditLog.eventType, event), eq(auditLog.targetId, id)))
 }
