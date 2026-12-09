@@ -482,10 +482,12 @@ describe('ticket watchers hear only about tickets in their scope', () => {
     it('still rings with the event text when the message id is malformed', async () => {
       const w = await seedWorld()
       const id = await watchedTicket(w)
+      warn.mockClear()
       const target = await getTicketNoteAddedTargets(
         noteEvent(id, 'nope' as ConversationMessageId, w.actor.id)
       )
       expect(previewOf(target)).toBe('Event: @Casey Mate body')
+      expect(warn).toHaveBeenCalledTimes(1)
     })
   })
 
