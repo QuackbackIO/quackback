@@ -277,6 +277,8 @@ async function applyEdit(
       authorName: author?.displayName ?? 'A teammate',
       content,
       contentJson: safeContentJson,
+      // An edit alerts only mentions the previous text did not already make.
+      alreadyMentionedIds: extractMentions(message.contentJson),
     })
   }
 

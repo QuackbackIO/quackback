@@ -619,6 +619,7 @@ export async function addTicketNote(
     authorPrincipalId: principalId,
     authorName: message.author?.displayName ?? 'A teammate',
     content: message.content,
+    contentJson: message.contentJson,
   })
   void emitTicketNoteAdded(actor, ticket, message)
   return { message }

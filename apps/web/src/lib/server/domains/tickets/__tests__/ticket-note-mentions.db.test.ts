@@ -82,7 +82,10 @@ function mentionDoc(ids: PrincipalId[]) {
       {
         type: 'paragraph',
         content: [
-          ...ids.map((id) => ({ type: 'mention', attrs: { id, label: 'Teammate' } })),
+          ...ids.flatMap((id, i) => [
+            ...(i > 0 ? [{ type: 'text', text: ' ' }] : []),
+            { type: 'mention', attrs: { id, label: 'Teammate' } },
+          ]),
           { type: 'text', text: ' can you check the invoice?' },
         ],
       },
@@ -143,6 +146,9 @@ describe('a mention in a ticket note', () => {
       mentionedPrincipalIds: [onTeam.id],
     })
     expect(payload.conversationId).toBeUndefined()
+    // The preview reads the mention as its label, never as its markup.
+    expect(payload.preview).toBe('@Teammate @Teammate @Teammate can you check the invoice?')
+    expect(payload.preview).not.toContain('principal_')
   })
 
   it('a note without a mention stores and alerts nothing', async () => {
@@ -212,5 +218,51 @@ describe('a mention in a ticket note', () => {
     )
     expect(await mentionRows(message.id)).toEqual([])
     expect(dispatchMentioned).toHaveBeenCalledTimes(1)
+  })
+
+  it('editing a note that predates mention rows stores the rows and alerts nobody again', async () => {
+    const author = await seedPerson('author', 'admin')
+    const mate = await seedPerson('mate', 'member')
+    const requester = await seedPerson('requester', 'user')
+    const ticket = await seedTicket({ requester: requester.id })
+    const actor: Actor = {
+      principalId: author.id,
+      role: 'admin',
+      principalType: 'user',
+      segmentIds: new Set(),
+      permissions: new Set([PERMISSIONS.TICKET_VIEW_ALL, PERMISSIONS.TICKET_NOTE]),
+    }
+    const { message } = await addTicketNote(actor, {
+      ticketId: ticket.id as TicketId,
+      content: 'can you check the invoice?',
+      contentJson: mentionDoc([mate.id]) as never,
+    })
+    // A note written before ticket mentions were synced: the doc names the
+    // teammate, but there is no row and the teammate was never alerted.
+    await testDb
+      .delete(conversationMessageMentions)
+      .where(eq(conversationMessageMentions.conversationMessageId, message.id as never))
+    dispatchMentioned.mockReset()
+
+    await editConversationMessage(
+      message.id,
+      'can you check the invoice please?',
+      {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'mention', attrs: { id: mate.id, label: 'Teammate' } },
+              { type: 'text', text: ' can you check the invoice please?' },
+            ],
+          },
+        ],
+      } as never,
+      actor
+    )
+
+    expect(await mentionRows(message.id)).toEqual([mate.id])
+    expect(dispatchMentioned).not.toHaveBeenCalled()
   })
 })

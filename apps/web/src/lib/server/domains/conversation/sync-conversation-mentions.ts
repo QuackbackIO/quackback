@@ -58,6 +58,12 @@ export type SyncConversationMentionsInput = NoteThread & {
    * `@Label`. Required: the markdown mirror holds raw mention directives.
    */
   contentJson: TiptapContent | null
+  /**
+   * Teammates the note already mentioned before this sync (an edit's previous
+   * doc). Their rows are still written, which backfills notes that predate the
+   * rows, but they are not alerted again.
+   */
+  alreadyMentionedIds?: ReadonlySet<PrincipalId>
 }
 
 const NOTE_PREVIEW_MAX = 140
@@ -105,7 +111,9 @@ export async function syncConversationMessageMentions(
     // The bell, the mail, and the notifiedAt watermark all ride the event/hook
     // pipeline from here; the notification hook calls
     // markConversationMentionsNotified below once the bell actually landed.
-    const toNotify = inserted.map((r) => r.principalId).filter((id) => id !== authorPrincipalId)
+    const toNotify = inserted
+      .map((r) => r.principalId)
+      .filter((id) => id !== authorPrincipalId && !input.alreadyMentionedIds?.has(id))
     if (toNotify.length === 0) return
 
     const actor: EventActor = {
