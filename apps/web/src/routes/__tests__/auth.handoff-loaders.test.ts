@@ -67,7 +67,7 @@ afterEach(() => {
 
 describe.each(ROUTES)('$name loader', ({ loader, consume }) => {
   it('answers "no longer valid" in the browser without calling the consume', async () => {
-    expect(typeof window).toBe('object')
+    vi.stubGlobal('window', {})
 
     await expect(loader({ location: { search } })).resolves.toEqual({
       kind: 'error',
