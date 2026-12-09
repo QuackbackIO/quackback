@@ -434,6 +434,23 @@ describe('githubMarkdownToTiptapJson', () => {
 })
 
 describe('tiptapJsonToText', () => {
+  test('keeps an emoji node as its character', () => {
+    const doc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Nice ' },
+            { type: 'emoji', attrs: { emoji: '🎉' } },
+            { type: 'text', text: ' work' },
+          ],
+        },
+      ],
+    }
+    expect(tiptapJsonToText(doc)).toBe('Nice 🎉 work')
+  })
+
   test('joins multiple paragraphs with a newline', () => {
     const doc = {
       type: 'doc',
