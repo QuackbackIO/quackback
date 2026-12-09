@@ -11,9 +11,12 @@
  * made again when next needed.
  *
  * Only posts the reader may see are read or sent to the model: the same
- * board, moderation, merge and delete rules as the public feed. A post's
- * language (`posts.content_language`) is set only by the post page's call,
- * which reads the whole post; a title alone is too short to name it for good.
+ * board, moderation, merge and delete rules as the public feed.
+ *
+ * A post's language (`posts.content_language`) is first named on this server
+ * from its title and body, and kept: a post surely in the reader's language
+ * costs no model call. Otherwise the model decides, and only the post page's
+ * call names the language; a title alone is too short to name it for good.
  *
  * New translations stop, while kept ones still show, when any of these says
  * no: the setting, an AI model on the post translation dial, the AI
@@ -46,6 +49,7 @@ import { markdownToTiptapJson } from '@/lib/server/markdown-tiptap'
 import { workspaceScopedKey } from '@/lib/server/workspaces/workspace-keyed'
 import { logger } from '@/lib/server/logger'
 import { newTranslationsAllowed } from './post-translation.limits'
+import { nameLanguageLocally } from './post-language.detect'
 import {
   BodyAnswerSchema,
   TitlesAnswerSchema,
@@ -226,7 +230,11 @@ export async function translatePostTitles(
       )
       continue
     }
-    needed.push(post)
+    // A post the detector is sure is in the reader's language needs no call.
+    const named = await nameLanguageLocally(post)
+    if (writtenInReaderLanguage(named, locale)) {
+      results.set(post.id, { postId: post.id, status: 'same_language' })
+    } else needed.push(named)
   }
 
   // Posts another request is already translating wait for that call; only
@@ -386,6 +394,10 @@ export async function translatePostBody(
           contentJson: contentJsonForClient(row.contentJson),
           sourceLanguage: post.contentLanguage,
         }
+  }
+  // A post the detector is sure is in the reader's language needs no call.
+  if (writtenInReaderLanguage(await nameLanguageLocally(post), locale)) {
+    return { postId: post.id, status: 'same_language' }
   }
   if (post.content.length > MAX_BODY_CHARS) {
     return { postId: post.id, status: 'unavailable', reason: 'too_long' }

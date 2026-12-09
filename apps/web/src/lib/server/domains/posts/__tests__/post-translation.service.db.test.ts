@@ -202,7 +202,7 @@ describe('titles', () => {
         status: 'translated',
         title: 'Mode sombre',
         contentJson: null,
-        sourceLanguage: null,
+        sourceLanguage: 'de',
       },
     ])
     expect(await titles([id])).toHaveLength(1)
@@ -212,12 +212,13 @@ describe('titles', () => {
   })
 
   it('remembers a title already in the reader language and does not ask again', async () => {
-    const id = await seedPost({ title: 'Mode sombre' })
+    // Too short for the detector: the model decides.
+    const id = await seedPost({ title: 'Mode sombre', content: '' })
     mockChat.mockResolvedValue({ titles: [{ id, sameLanguage: true, title: 'Mode sombre' }] })
     expect(await titles([id])).toEqual([{ postId: id, status: 'same_language' }])
     expect(await titles([id])).toEqual([{ postId: id, status: 'same_language' }])
     expect(mockChat).toHaveBeenCalledTimes(1)
-    // A list call never names the post's language.
+    // A list's model call never names the post's language.
     const [post] = await testDb.select().from(posts).where(eq(posts.id, id))
     expect(post.contentLanguage).toBeNull()
   })
@@ -283,6 +284,73 @@ describe('titles', () => {
     expect(mockChat).toHaveBeenCalledTimes(1)
     const [row] = await rowsFor(id)
     expect(row.content).toContain('Un mode sombre')
+  })
+})
+
+describe('language named on this server', () => {
+  const english = [
+    {
+      title: 'Dark mode for the dashboard',
+      content: 'It would be great to have a dark mode, my eyes hurt when I work at night.',
+    },
+    {
+      title: 'Export posts to a spreadsheet',
+      content: 'We need to export every post with its votes once a month for our reports.',
+    },
+    {
+      title: 'Single sign-on with Okta',
+      content: 'Please support signing in with Okta so the whole team can use one account.',
+    },
+  ]
+
+  it("makes no model call for an English workspace's English readers, and keeps the language", async () => {
+    const ids: PostId[] = []
+    for (const post of english) ids.push(await seedPost(post))
+    expect(await titles(ids, 'en')).toEqual(
+      ids.map((postId) => ({ postId, status: 'same_language' }))
+    )
+    for (const id of ids)
+      expect(await body(id, 'en')).toEqual({ postId: id, status: 'same_language' })
+    expect(mockChat).not.toHaveBeenCalled()
+    for (const id of ids) {
+      const [post] = await testDb.select().from(posts).where(eq(posts.id, id))
+      expect(post.contentLanguage).toBe('en')
+      expect(await rowsFor(id)).toHaveLength(0)
+    }
+  })
+
+  it('still asks the model for a reader of another language', async () => {
+    const id = await seedPost(english[0])
+    const german = await seedPost({
+      title: 'Dunkelmodus für das Dashboard',
+      content: 'Bitte einen Dunkelmodus, abends tun mir beim Arbeiten die Augen weh.',
+    })
+    mockChat.mockResolvedValue({
+      titles: [{ id: german, sameLanguage: false, title: 'Dark mode for the dashboard' }],
+    })
+    expect(await titles([id, german], 'en')).toEqual([
+      { postId: id, status: 'same_language' },
+      {
+        postId: german,
+        status: 'translated',
+        title: 'Dark mode for the dashboard',
+        contentJson: null,
+        sourceLanguage: 'de',
+      },
+    ])
+    expect(mockChat).toHaveBeenCalledTimes(1)
+    // Only the German post is sent.
+    expect(titlesSentToModel()).toContain(german)
+    expect(titlesSentToModel()).not.toContain(id)
+  })
+
+  it('asks the model when the post is too short to be sure of', async () => {
+    const id = await seedPost({ title: 'Dark mode', content: '' })
+    mockChat.mockResolvedValue({ titles: [{ id, sameLanguage: true, title: 'Dark mode' }] })
+    expect(await titles([id], 'en')).toEqual([{ postId: id, status: 'same_language' }])
+    expect(mockChat).toHaveBeenCalledTimes(1)
+    const [post] = await testDb.select().from(posts).where(eq(posts.id, id))
+    expect(post.contentLanguage).toBeNull()
   })
 })
 
@@ -396,7 +464,8 @@ describe('post page', () => {
   })
 
   it('shows the original and keeps nothing when the answer calls a German post French', async () => {
-    const id = await seedPost()
+    // Too short for the detector: only the model could name it.
+    const id = await seedPost({ content: 'Bitte.' })
     mockChat.mockResolvedValue({ ...bodyAnswer, sameLanguage: true })
     expect(await body(id)).toEqual({ postId: id, status: 'unavailable', reason: 'failed' })
     expect(await rowsFor(id)).toHaveLength(0)
