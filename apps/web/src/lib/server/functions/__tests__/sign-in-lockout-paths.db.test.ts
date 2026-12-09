@@ -8,6 +8,9 @@
  *     GitHub on and the password off;
  *   - removing, disabling, or clearing the secret of the identity provider,
  *     against a save that turns the password off.
+ * Two three-way races are staged step by step with held row locks: a disable
+ * or a secret clear that read the provider as off or absent, while another
+ * save turns it on and a third turns the password off.
  * The generic integration-credentials delete must refuse sign-in credentials
  * outright, since it carries no sign-in method check.
  *
@@ -92,10 +95,12 @@ vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal)
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 import {
   db,
+  eq,
   identityProvider,
   integrationPlatformCredentials,
   settings,
   sql,
+  type Transaction,
 } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import type { AuthConfig } from '@/lib/shared/types/settings'
@@ -198,12 +203,51 @@ async function raceBehindLock(
   return Promise.allSettled(racing)
 }
 
+/**
+ * Opens a transaction that runs `lock` and then holds whatever it locked until
+ * released. `locked` settles once `lock` has returned, which for a lock
+ * another session holds is only after that session lets go.
+ */
+async function hold(lock: (tx: Transaction) => Promise<unknown>): Promise<{
+  pid: number
+  locked: Promise<void>
+  release: () => Promise<void>
+}> {
+  let release!: () => void
+  const released = new Promise<void>((resolve) => (release = resolve))
+  let reportPid!: (pid: number) => void
+  const holderPid = new Promise<number>((resolve) => (reportPid = resolve))
+  let reportLocked!: () => void
+  const locked = new Promise<void>((resolve) => (reportLocked = resolve))
+  const holding = db.transaction(async (tx) => {
+    const [{ pid }] = getExecuteRows<{ pid: number }>(
+      await tx.execute(sql`select pg_backend_pid() as pid`)
+    )
+    reportPid(pid)
+    await lock(tx)
+    reportLocked()
+    await released
+  })
+  const pid = await holderPid
+  return {
+    pid,
+    locked,
+    release: async () => {
+      release()
+      await holding
+    },
+  }
+}
+
 const IDP_ID = generateId('idp') as IdentityProviderId
 
 async function seed(input: {
   oauth: AuthConfig['oauth']
   githubCredentials?: boolean
-  provider?: boolean
+  /** The identity provider with its secret; 'disabled' saves it switched off. */
+  provider?: boolean | 'disabled'
+  /** Only the identity provider's secret, with no provider row. */
+  providerSecretOnly?: boolean
 }) {
   for (const table of [...TABLES].reverse()) await db.execute(sql.raw(`delete from ${table}`))
   await db.insert(settings).values({
@@ -229,8 +273,10 @@ async function seed(input: {
       label: 'Company SSO',
       clientId: 'client',
       discoveryUrl: 'https://idp.example.com/.well-known/openid-configuration',
-      enabled: true,
+      enabled: input.provider === true,
     })
+  }
+  if (input.provider || input.providerSecretOnly) {
     await db.insert(integrationPlatformCredentials).values(credential('auth_sso'))
   }
 }
@@ -284,6 +330,16 @@ const disableProvider = () =>
     },
   })
 const clearProviderSecret = () => clearSsoClientSecretFn()
+const enableProvider = () =>
+  upsertIdentityProviderFn({
+    data: {
+      id: IDP_ID,
+      registrationId: 'sso',
+      label: 'Company SSO',
+      clientId: 'client',
+      enabled: true,
+    },
+  })
 
 beforeEach(() => vi.clearAllMocks())
 
@@ -363,4 +419,87 @@ describe.skipIf(!available)('identity provider taken away while the password goe
       expect((await storedOauth()).password).not.toBe(false)
     })
   }
+})
+
+describe.skipIf(!available)('a provider turned on, then the password turned off', () => {
+  it('still refuses a disable that read the provider as off', async () => {
+    await seed({ oauth: { password: true }, provider: 'disabled' })
+    const holders: Array<{ release: () => Promise<void> }> = []
+    try {
+      // The enable takes the provider row and queues for the settings row.
+      const settingsRow = await hold((tx) =>
+        tx.select({ id: settings.id }).from(settings).limit(1).for('update')
+      )
+      holders.push(settingsRow)
+      await settingsRow.locked
+      const enabling = enableProvider()
+      await waitForBlockedBy(settingsRow.pid, 1)
+      // Next in line for the provider row after the enable.
+      const providerRow = await hold((tx) =>
+        tx
+          .select({ id: identityProvider.id })
+          .from(identityProvider)
+          .where(eq(identityProvider.id, IDP_ID))
+          .for('update')
+      )
+      holders.push(providerRow)
+      await waitForBlockedBy(settingsRow.pid, 2)
+      // The disable reads the provider as off and queues behind both.
+      const disabling = disableProvider().then(
+        () => 'ok',
+        (error: unknown) => error
+      )
+      await waitForBlockedBy(settingsRow.pid, 3)
+
+      await settingsRow.release()
+      await enabling
+      await providerRow.locked
+      await waitForBlockedBy(providerRow.pid, 1)
+      // With the provider on, turning the password off is allowed.
+      await turnPasswordOff()
+      await providerRow.release()
+
+      expect(await disabling).toMatchObject({ code: 'LAST_SIGN_IN_METHOD' })
+      expect(await workingMethods()).toBe(1)
+    } finally {
+      for (const holder of holders) await holder.release()
+    }
+  })
+
+  it('still refuses a secret clear that found no provider', async () => {
+    await seed({ oauth: { password: true }, providerSecretOnly: true })
+    const credentialRow = await hold((tx) =>
+      tx
+        .select({ id: integrationPlatformCredentials.id })
+        .from(integrationPlatformCredentials)
+        .where(eq(integrationPlatformCredentials.integrationType, 'auth_sso'))
+        .for('update')
+    )
+    try {
+      await credentialRow.locked
+      // The clear finds no provider and queues to delete the secret.
+      const clearing = clearProviderSecret().then(
+        () => 'ok',
+        (error: unknown) => error
+      )
+      await waitForBlockedBy(credentialRow.pid, 1)
+      // Another admin adds the provider, switched on; the password then goes off.
+      await db.insert(identityProvider).values({
+        id: IDP_ID,
+        registrationId: 'sso',
+        label: 'Company SSO',
+        clientId: 'client',
+        discoveryUrl: 'https://idp.example.com/.well-known/openid-configuration',
+        enabled: true,
+      })
+      await turnPasswordOff()
+      await credentialRow.release()
+
+      expect(await clearing).toMatchObject({ code: 'LAST_SIGN_IN_METHOD' })
+      expect(await credentialTypes()).toContain('auth_sso')
+      expect(await workingMethods()).toBe(1)
+    } finally {
+      await credentialRow.release()
+    }
+  })
 })

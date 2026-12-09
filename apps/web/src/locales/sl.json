@@ -6521,6 +6521,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Prekliči",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Poverilnic ni bilo mogoče shraniti",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Poverilnic ni bilo mogoče odstraniti",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Z odstranitvijo teh poverilnic bi odstranili zadnji delujoči način prijave. Najprej vklopite drug način.",
   "admin.settings.workspace.credentialField.clientId": "ID odjemalca",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Vnesite ID odjemalca",
   "admin.settings.workspace.credentialField.clientSecret": "Skrivnost odjemalca",

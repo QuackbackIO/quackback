@@ -6521,6 +6521,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Annuller",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Loginoplysningerne kunne ikke gemmes",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Loginoplysningerne kunne ikke fjernes",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Hvis du fjerner disse loginoplysninger, fjerner du den sidste loginmetode, der virker. Slå en anden metode til først.",
   "admin.settings.workspace.credentialField.clientId": "Client ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Angiv dit Client ID",
   "admin.settings.workspace.credentialField.clientSecret": "Client Secret",

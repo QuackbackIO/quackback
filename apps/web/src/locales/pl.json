@@ -6558,6 +6558,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Anuluj",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Nie udało się zapisać danych uwierzytelniających",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Nie udało się usunąć danych uwierzytelniających",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Usunięcie tych danych uwierzytelniających usunęłoby ostatnią działającą metodę logowania. Najpierw włącz inną metodę.",
   "admin.settings.workspace.credentialField.clientId": "Identyfikator klienta",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Wpisz identyfikator klienta",
   "admin.settings.workspace.credentialField.clientSecret": "Sekret klienta",

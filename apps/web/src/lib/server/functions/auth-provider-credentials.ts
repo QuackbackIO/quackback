@@ -143,7 +143,7 @@ export const deleteAuthProviderCredentialsFn = createServerFn({ method: 'POST' }
     const { signInMethodGuard } = await import('@/lib/server/auth/sign-in-method-availability')
     const { removeSignInProviderCredentials } =
       await import('@/lib/server/domains/settings/settings.service')
-    const guard = await signInMethodGuard()
+    const guard = await signInMethodGuard('removeCredentials')
     const { wasEnabled } = await removeSignInProviderCredentials(
       { providerId: provider.id, credentialType: data.credentialType },
       {

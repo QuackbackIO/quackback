@@ -23,7 +23,6 @@ import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import type { IdentityProviderId } from '@quackback/ids'
-import type { Transaction } from '@/lib/server/db'
 import type { RemovalCheck } from '@/lib/server/domains/settings/identity-providers.service'
 import { ConflictError, ForbiddenError, ValidationError } from '@/lib/shared/errors'
 import { httpsUrl } from '@/lib/shared/schemas/auth'
@@ -82,32 +81,31 @@ export const clearSsoClientSecretFn = createServerFn({ method: 'POST' }).handler
       // Clearing the secret unconfigures the 'sso' provider; refuse if it's the
       // workspace's only working sign-in method (a no-public-button 'sso' isn't
       // caught by the verified-domain checks above).
-      // The check above refuses early; the same rule is judged again inside the
-      // delete, under the settings row lock, so a save turning another method
-      // off at the same moment cannot leave none.
+      // The check above refuses early. The same rule is judged again inside the
+      // delete, under the settings row lock, against the provider as the
+      // delete's transaction finds it then: another save may add or turn on the
+      // provider and a third turn the password off before this one commits.
       const { listIdentityProviders } =
         await import('@/lib/server/domains/settings/identity-providers.service')
+      const { checkIsOnlyWorkingSignInMethod, identityProviderRemovalGuard } =
+        await import('@/lib/server/auth/sign-in-method-availability')
       const ssoProvider = (await listIdentityProviders()).find((p) => p.registrationId === 'sso')
-      let assertCanClear: ((tx: Transaction) => Promise<void>) | undefined
-      if (ssoProvider) {
-        const { checkIsOnlyWorkingSignInMethod, identityProviderRemovalGuard } =
-          await import('@/lib/server/auth/sign-in-method-availability')
-        if (await checkIsOnlyWorkingSignInMethod(ssoProvider.id)) {
-          throw new ConflictError(
-            'LAST_SIGN_IN_METHOD',
-            'Cannot remove the only enabled sign-in method. Enable another method first.'
-          )
-        }
-        const guard = await identityProviderRemovalGuard('remove')
-        assertCanClear = (tx) =>
-          guard(tx, { id: ssoProvider.id, registrationId: 'sso', configured: true })
+      if (ssoProvider && (await checkIsOnlyWorkingSignInMethod(ssoProvider.id))) {
+        throw new ConflictError(
+          'LAST_SIGN_IN_METHOD',
+          'Cannot remove the only enabled sign-in method. Enable another method first.'
+        )
       }
+      const guard = await identityProviderRemovalGuard('remove')
       const { deletePlatformCredentials } =
         await import('@/lib/server/domains/platform-credentials/platform-credential.service')
       const { SSO_CREDENTIAL_TYPE } = await import('@/lib/server/auth/sso-secret')
       await deletePlatformCredentials(SSO_CREDENTIAL_TYPE, {
+        // The guard finds the 'sso' provider through the delete's transaction,
+        // once the settings row is locked, so it sees every provider write that
+        // committed before this delete got the lock.
         beforeCommit: async (tx, removed) => {
-          if (removed) await assertCanClear?.(tx)
+          if (removed) await guard(tx, { registrationId: 'sso', configured: true })
         },
       })
       return { success: true }
@@ -307,7 +305,7 @@ export const upsertIdentityProviderFn = createServerFn({ method: 'POST' })
 
     // Plan gate. The carve-out is exactly one shape — taking a currently-enabled
     // provider out of service — so a workspace that loses the entitlement can
-    // still switch SSO off. It deliberately mirrors the lockout check below
+    // still switch SSO off. It deliberately mirrors the early lockout check below
     // rather than the looser `data.enabled !== false`: that form also let a
     // caller CREATE a provider, persisting a full set of connection details and
     // an idp.created audit event, merely by sending `enabled: false`. Editing an
@@ -324,14 +322,20 @@ export const upsertIdentityProviderFn = createServerFn({ method: 'POST' })
 
     // Refuse to disable the workspace's only working sign-in method (lockout).
     // Only a true→false transition on a currently-usable provider can do it.
-    // This refuses early; the save judges the same rule again under the
-    // settings row lock, so a save turning another method off at the same
-    // moment cannot leave none.
+    // The early refusal below reads the provider as it was before any lock. The
+    // save judges the same rule again on the locked provider row, under the
+    // settings row lock, and that check is armed for every disable: another
+    // save may turn the provider on and a third turn the password off before
+    // this one commits, so a provider that reads as off here proves nothing.
     let assertCanTakeOutOfService: RemovalCheck | undefined
-    if (data.enabled === false && prior?.enabled) {
+    if (data.enabled === false) {
       const { checkIsOnlyWorkingSignInMethod, identityProviderRemovalGuard } =
         await import('@/lib/server/auth/sign-in-method-availability')
-      if (prior.configured && (await checkIsOnlyWorkingSignInMethod(prior.id, existing))) {
+      if (
+        prior?.enabled &&
+        prior.configured &&
+        (await checkIsOnlyWorkingSignInMethod(prior.id, existing))
+      ) {
         throw new ConflictError(
           'LAST_SIGN_IN_METHOD',
           'Cannot disable the only enabled sign-in method. Enable another method first.'

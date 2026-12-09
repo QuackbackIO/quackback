@@ -6504,6 +6504,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "ביטול",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "שמירת פרטי הגישה נכשלה",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "הסרת פרטי הגישה נכשלה",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "הסרת פרטי הגישה האלה תסיר את שיטת ההתחברות האחרונה שעובדת. יש להפעיל קודם שיטה אחרת.",
   "admin.settings.workspace.credentialField.clientId": "מזהה לקוח",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "הזינו את מזהה הלקוח שלכם",
   "admin.settings.workspace.credentialField.clientSecret": "סוד לקוח",

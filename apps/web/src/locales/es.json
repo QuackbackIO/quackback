@@ -6558,6 +6558,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Cancelar",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "No se pudieron guardar las credenciales",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "No se pudieron eliminar las credenciales",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Si quitas estas credenciales, se quitará el último método de inicio de sesión que funciona. Activa primero otro método.",
   "admin.settings.workspace.credentialField.clientId": "ID de cliente",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Introduce tu ID de cliente",
   "admin.settings.workspace.credentialField.clientSecret": "Secreto de cliente",

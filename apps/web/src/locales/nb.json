@@ -6521,6 +6521,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Avbryt",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Kunne ikke lagre påloggingsdetaljene",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Kunne ikke fjerne påloggingsdetaljene",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Hvis du fjerner disse påloggingsdetaljene, fjernes den siste påloggingsmetoden som fungerer. Slå på en annen metode først.",
   "admin.settings.workspace.credentialField.clientId": "Klient-ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Skriv inn klient-ID-en",
   "admin.settings.workspace.credentialField.clientSecret": "Klienthemmelighet",

@@ -6521,6 +6521,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Zrušit",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Přihlašovací údaje se nepodařilo uložit",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Přihlašovací údaje se nepodařilo odebrat",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Odebráním těchto přihlašovacích údajů byste odebrali poslední funkční způsob přihlášení. Nejdřív zapněte jiný způsob.",
   "admin.settings.workspace.credentialField.clientId": "ID klienta",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Zadejte ID klienta",
   "admin.settings.workspace.credentialField.clientSecret": "Tajný klíč klienta",

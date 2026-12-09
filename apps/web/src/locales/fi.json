@@ -6521,6 +6521,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Peruuta",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Tunnistetietojen tallennus epäonnistui",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Tunnistetietojen poisto epäonnistui",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Näiden tunnistetietojen poistaminen poistaisi viimeisen toimivan kirjautumistavan. Ota ensin käyttöön jokin toinen tapa.",
   "admin.settings.workspace.credentialField.clientId": "Asiakastunnus",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Anna asiakastunnus",
   "admin.settings.workspace.credentialField.clientSecret": "Asiakassalaisuus",

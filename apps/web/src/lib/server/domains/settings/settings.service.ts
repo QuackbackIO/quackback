@@ -16,7 +16,7 @@ import {
   settingsLocalTtlMs,
 } from '@/lib/server/local-cache'
 import { memoizePerRequest } from '@/lib/server/request-memo'
-import { ValidationError, NotFoundError } from '@/lib/shared/errors'
+import { DomainException, ValidationError, NotFoundError } from '@/lib/shared/errors'
 import { normalizeLocale, type SupportedLocale } from '@/lib/shared/i18n'
 import { httpsUrl } from '@/lib/shared/schemas/auth'
 import {
@@ -477,6 +477,8 @@ export async function removeSignInProviderCredentials(
     })
     return { wasEnabled }
   } catch (error) {
+    // A refusal is a decision, not a database fault: pass it on without an error log.
+    if (error instanceof DomainException && error.statusCode < 500) throw error
     log.error({ err: error }, 'remove sign-in provider credentials failed')
     wrapDbError('remove sign-in provider credentials', error)
   }

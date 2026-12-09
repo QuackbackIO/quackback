@@ -6521,6 +6521,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Cancel·la",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "No s’han pogut desar les credencials",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "No s’han pogut eliminar les credencials",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Si elimines aquestes credencials, s’eliminarà l’últim mètode d’inici de sessió que funciona. Activa primer un altre mètode.",
   "admin.settings.workspace.credentialField.clientId": "ID de client",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Introdueix l’ID de client",
   "admin.settings.workspace.credentialField.clientSecret": "Secret del client",

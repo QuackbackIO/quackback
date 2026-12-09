@@ -20,7 +20,7 @@ const FIELDS = [
   { key: 'clientSecret', label: 'Client secret', sensitive: true },
 ]
 
-function renderForm() {
+function renderForm({ isLastWorkingMethod = false } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return renderInEnglish(
     <QueryClientProvider client={client}>
@@ -30,6 +30,7 @@ function renderForm() {
           providerId="github"
           providerName="GitHub"
           fields={FIELDS}
+          isLastWorkingMethod={isLastWorkingMethod}
         />
       </Suspense>
     </QueryClientProvider>
@@ -60,18 +61,54 @@ describe('AuthProviderCredentialsForm remove', () => {
     expect(fns.remove).toHaveBeenCalledWith({ data: { credentialType: 'auth_github' } })
   })
 
-  it('shows why a removal was refused', async () => {
+  it('says a refused removal would remove the last working sign-in method', async () => {
+    // Worded by the refusal's code, whatever sentence the server sent.
     fns.remove.mockRejectedValue(
-      Object.assign(
-        new Error('Cannot disable the last enabled sign-in method. Enable another method first.'),
-        { name: 'ConflictError', code: 'LAST_SIGN_IN_METHOD', statusCode: 409 }
-      )
+      Object.assign(new Error('Some other sentence.'), {
+        name: 'ConflictError',
+        code: 'LAST_SIGN_IN_METHOD',
+        statusCode: 409,
+      })
     )
     renderForm()
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Remove credentials' }))
-    expect(await screen.findByText(/Cannot disable the last enabled sign-in method/)).toBeTruthy()
+    expect(
+      await screen.findByText(
+        'Removing these credentials would remove the last working sign-in method. Turn on another method first.'
+      )
+    ).toBeTruthy()
+    expect(screen.queryByText(/Some other sentence/)).toBeNull()
     await waitFor(() => expect(screen.queryByText('Remove GitHub credentials?')).toBeNull())
+  })
+
+  it('shows the server sentence for any other refusal', async () => {
+    fns.remove.mockRejectedValue(
+      Object.assign(new Error('Credentials are managed by the platform.'), {
+        name: 'ForbiddenError',
+        code: 'PLATFORM_CREDENTIALS_MANAGED',
+        statusCode: 403,
+      })
+    )
+    renderForm()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove credentials' }))
+    expect(await screen.findByText(/Credentials are managed by the platform/)).toBeTruthy()
+  })
+
+  it('disables Remove and says why when the provider is the last working method', async () => {
+    renderForm({ isLastWorkingMethod: true })
+    const remove = await screen.findByRole('button', { name: 'Remove' })
+    expect((remove as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(remove)
+    expect(screen.queryByText('Remove GitHub credentials?')).toBeNull()
+    fireEvent.focus(remove.parentElement!)
+    expect(
+      await screen.findByText(
+        'Removing these credentials would remove the last working sign-in method. Turn on another method first.'
+      )
+    ).toBeTruthy()
+    expect(fns.remove).not.toHaveBeenCalled()
   })
 
   it('keeps the credentials when the confirmation is cancelled', async () => {

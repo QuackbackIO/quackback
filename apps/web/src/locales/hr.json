@@ -6521,6 +6521,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Odustani",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Spremanje vjerodajnica nije uspjelo",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Uklanjanje vjerodajnica nije uspjelo",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Uklanjanjem ovih vjerodajnica uklonio bi se posljednji način prijave koji radi. Najprije uključite drugi način.",
   "admin.settings.workspace.credentialField.clientId": "ID klijenta",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Unesite ID klijenta",
   "admin.settings.workspace.credentialField.clientSecret": "Tajni ključ klijenta",
