@@ -86,7 +86,10 @@ const fixture = await createDbTestFixture({
 
 if (fixture.available) {
   beforeEach(() => fixture.begin())
-  afterEach(() => fixture.rollback())
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await fixture.rollback()
+  })
   afterAll(() => fixture.close())
 }
 
@@ -282,6 +285,8 @@ describe.skipIf(!fixture.available)('the role an audit row names for its actor',
 
   it("names the key's role on the one summary row an import keeps per minute", async () => {
     const { apiKey, plainTextKey } = await workspaceKey('Import key', SYSTEM_ROLES.OWNER)
+    // Both writes land in the same minute's summary row.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-01T12:00:30Z'))
 
     await writeWithKey(plainTextKey, { 'x-import-mode': 'true' })
     await writeWithKey(plainTextKey, { 'x-import-mode': 'true' })
@@ -351,14 +356,15 @@ describe.skipIf(!fixture.available)('the role an audit row names for its actor',
         name: 'Outer write',
         email: outerEmail,
       })
-      // A missing table is a real Postgres error on this transaction's
-      // connection, as a timeout or a cancel would be.
-      await tx.execute(sql`alter table roles rename to roles_unreadable`)
+      // A temporary table shadows roles for this connection only, so the
+      // lookup fails with a real Postgres error on this transaction, as a
+      // timeout or a cancel would, without locking the shared table.
+      await tx.execute(sql`create temporary table roles (id int)`)
       const id = await recordAuditEventInTransaction(tx, {
         event: 'webhook.created',
         actor: { userId: person.userId, email: person.email, role: 'member', type: 'user' },
       })
-      await tx.execute(sql`alter table roles_unreadable rename to roles`)
+      await tx.execute(sql`drop table pg_temp.roles`)
       return id
     })
 

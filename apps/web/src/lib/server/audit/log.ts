@@ -433,9 +433,11 @@ async function actorRoleNameInTransaction(
 ): Promise<string | null> {
   const subject = roleNameSubject(actor)
   if (!subject) return null
-  return tx
-    .transaction((sp) => readActorRoleName(subject, actor.role as string, sp))
-    .catch(roleNameLookupFailed)
+  try {
+    return await tx.transaction((sp) => readActorRoleName(subject, actor.role as string, sp))
+  } catch (error) {
+    return roleNameLookupFailed(error)
+  }
 }
 
 /** The row's metadata, with the actor's role name when there is one. */
