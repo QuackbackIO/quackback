@@ -711,7 +711,8 @@ export interface EventTicketMessageAttachment {
 export interface EventTicketMessageData {
   ticket: EventTicketRef
   messageId: string
-  /** Markdown-rendered content — images preserved from the stored contentJson. */
+  /** Markdown-rendered content: images preserved from the stored contentJson,
+   *  a teammate mention written as `@Label`. */
   content: string
   attachments: EventTicketMessageAttachment[] | null
   /** 'agent' for a teammate reply or internal note; 'visitor' for a requester reply. */

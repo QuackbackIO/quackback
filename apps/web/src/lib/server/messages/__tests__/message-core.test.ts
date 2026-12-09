@@ -12,7 +12,7 @@ vi.mock('@/lib/server/storage/s3', () => ({
   getPublicUrlOrNull: vi.fn(),
 }))
 import type { ConversationMessage } from '@/lib/server/db'
-import { toMessageDTO } from '../message-core'
+import { preview, toMessageDTO } from '../message-core'
 
 function message(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
   return {
@@ -139,5 +139,22 @@ describe('toMessageDTO — block/blockReply projection', () => {
     )
     expect(dto.isAssistant).toBe(true)
     expect(dto.block).toEqual(blockPayload)
+  })
+})
+
+describe('preview: a teammate mention', () => {
+  const ID = 'principal_01m98exay6e8h9qgfsgckp2crm'
+
+  it('reads as @Label, never the directive or its principal id', () => {
+    expect(preview(`Thanks [@ id="${ID}" label="Quinn Johnson"], on it`)).toBe(
+      'Thanks @Quinn Johnson, on it'
+    )
+  })
+
+  it('keeps no part of a directive the length limit would cut through', () => {
+    const out = preview(`${'a'.repeat(100)} [@ id="${ID}" label="Quinn Johnson"] and more`)
+    expect(out).not.toContain('principal_')
+    expect(out).not.toContain('[@')
+    expect(out).toContain('@Quinn Johnson')
   })
 })

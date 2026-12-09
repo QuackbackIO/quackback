@@ -516,6 +516,33 @@ function normalizeForMarkdown(node: JSONContent): JSONContent {
 }
 
 /**
+ * A markdown mention directive (`[@ id="..." label="Name"]`) read as `@Name`.
+ * The label may hold quotes (the client writes it unescaped), the directive may
+ * carry more attributes or no label at all; a directive without a label reads
+ * as `@someone`. The principal id never survives.
+ */
+export function mentionDirectivesToText(markdown: string): string {
+  return markdown.replace(
+    /\[@ id="[^"]*"(?: label="([\s\S]*?)")?(?: \w+="[^"]*")*\]/g,
+    (_directive, label?: string) => `@${label || 'someone'}`
+  )
+}
+
+/**
+ * The same doc with each `mention` node replaced by its `@Label` text, for
+ * output that leaves the product (a customer email), where the mention chip
+ * and the principal id it carries mean nothing.
+ */
+export function mentionNodesToText<T extends JSONContent>(node: T): T {
+  if (node.type === 'mention') {
+    const label = (node.attrs?.label as string) || 'someone'
+    return { type: 'text', text: `@${label}` } as T
+  }
+  if (!Array.isArray(node.content)) return node
+  return { ...node, content: node.content.map(mentionNodesToText) }
+}
+
+/**
  * Parse comment markdown with the same extension set as posts, then sanitize.
  * API/MCP callers post markdown; UI clients send contentJson directly.
  */

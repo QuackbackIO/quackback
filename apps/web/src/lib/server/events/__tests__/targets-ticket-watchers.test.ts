@@ -9,6 +9,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { EventData } from '../types'
+import { mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 
 // --- db: the pair lookup (pairConversationId) resolves the converged
 // Messages deep link, and the note-added target reads the stored note; every
@@ -54,7 +55,6 @@ vi.mock('@/lib/server/domains/tickets/ticket-subscription.service', () => ({
 }))
 
 const {
-  mentionDirectivesToText,
   getTicketRepliedTargets,
   getTicketNoteAddedTargets,
   getTicketStatusChangedTargets,
