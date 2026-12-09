@@ -135,12 +135,18 @@ export function noteMarkdownToTiptapJson(markdown: string): TiptapContent {
     if (live.length === 0 && kept.length === 0) return markdownToTiptapJson(markdown)
     const placed = new Set<number>()
     const doc = restoreMentions(markdownToTiptapJson(prepared), live, markers, placed, false)
-    // A directive no text node holds (a link target, an image's alt) or that
-    // the parser dropped (a link definition's target): read it again as text.
+    // A directive that did not become a mention (in a link target or an
+    // image's alt, or dropped as a link definition's target) or that is also
+    // somewhere else (a bare URL took it into the link): read it again as text.
     const before = asWritten.size
     live.forEach((directive, index) => {
       if (!placed.has(index)) asWritten.add(directive.occurrence)
     })
+    const json = JSON.stringify(doc)
+    for (const match of json.matchAll(new RegExp(`${markers.open}(\\d+)${markers.close}`, 'g'))) {
+      const directive = live[Number(match[1])]
+      if (directive) asWritten.add(directive.occurrence)
+    }
     if (asWritten.size > before) continue
     return writeKept(doc, kept, markers) ?? writeDirectivesAsText(markdownToTiptapJson(markdown))
   }
@@ -198,25 +204,47 @@ function writeKept(
 
 /**
  * The last resort: the note as plain markdown reads it, with every directive
- * still in it written as `@Name`, so no line is lost and no id is shown. Where
- * markdown split a directive apart, its id is dropped from the pieces.
+ * outside code written as `@Name` (an escaped one too), so no line is lost and
+ * no id is shown. A directive markdown split apart is written from its pieces.
  */
 function writeDirectivesAsText(doc: TiptapContent): TiptapContent {
-  const pattern = new RegExp(MENTION_DIRECTIVE_SOURCE, 'g')
-  return mapStrings(doc, (text) =>
+  const whole = new RegExp(MENTION_DIRECTIVE_SOURCE, 'g')
+  // What a bare URL right before a directive left of it: the rest of it.
+  const tail = new RegExp(
+    String.raw`^ id="[^"\n]+"(?: label="([^\n]*?)")?(?: \w+="[^"\n]*")*\]`,
+    'g'
+  )
+  // A directive whose label markdown split (emphasis in the label): its start.
+  const start = /\[@ id="[^"\n]+"(?: label=")?/g
+  const asText = (text: string) =>
     text
-      .replace(pattern, (raw: string, id: string, label: string | undefined) =>
+      .replace(whole, (raw: string, id: string, label: string | undefined) =>
         mentionAsText(toDirective(raw, id, label, 0).label)
       )
-      .replace(/ ?\bid="[^"\n]*"/g, '')
-  )
+      .replace(
+        tail,
+        (raw: string, label: string | undefined) =>
+          ` ${mentionAsText(toDirective(raw, '', label, 0).label)}`
+      )
+      .replace(start, '@')
+  return mapStrings(doc, asText, { skipCode: true })
 }
 
-function mapStrings(node: TiptapContent, map: (text: string) => string): TiptapContent {
+/** Map every string in the doc (text, attributes, marks), optionally leaving code alone. */
+function mapStrings(
+  node: TiptapContent,
+  map: (text: string) => string,
+  { skipCode = false } = {}
+): TiptapContent {
+  const isCode = (value: Record<string, unknown>) =>
+    value.type === 'codeBlock' ||
+    (Array.isArray(value.marks) &&
+      value.marks.some((mark: { type?: unknown }) => mark?.type === 'code'))
   const visit = (value: unknown): unknown => {
     if (typeof value === 'string') return map(value)
     if (Array.isArray(value)) return value.map(visit)
     if (value && typeof value === 'object') {
+      if (skipCode && isCode(value as Record<string, unknown>)) return value
       return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, visit(v)]))
     }
     return value

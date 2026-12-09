@@ -772,6 +772,34 @@ describe('noteMarkdownToTiptapJson', () => {
     expect(json).not.toMatch(/[\uE000-\uF8FF]/)
   })
 
+  test('a directive right after a bare URL reads as @Name, and other mentions still count', () => {
+    const doc = noteMarkdownToTiptapJson(
+      '[@ id="b" label="B"] see https://x.test/a[@ id="a" label="A"]'
+    )
+    const json = JSON.stringify(doc)
+    expect(firstParagraphOf(doc)[0]).toEqual({
+      type: 'mention',
+      attrs: expect.objectContaining({ id: 'b', label: 'B' }),
+    })
+    expect(json).toContain(' @A')
+    expect(json).not.toContain('id=')
+    expect(json).not.toMatch(/[\uE000-\uF8FF]/)
+  })
+
+  test('the plain markdown fallback leaves code and other text alone', () => {
+    const doc = noteMarkdownToTiptapJson(
+      `[FYI]: https://x.test '[@ id="a" label="it's"]'\n\n` +
+        'use id="main" and `[@ id="c" label="C"]` then https://x.test/a[@ id="d" label="D"]'
+    )
+    const json = JSON.stringify(doc)
+    expect(json).toContain("'@it's'")
+    expect(json).toContain('use id=\\"main\\" and ')
+    expect(json).toContain('"text":"[@ id=\\"c\\" label=\\"C\\"]"')
+    expect(json).toContain(' @D')
+    expect(json).not.toContain('id=\\"a')
+    expect(json).not.toContain('id=\\"d')
+  })
+
   test('a directive with no label, where it cannot be a mention, reads as @someone', () => {
     const json = JSON.stringify(noteMarkdownToTiptapJson('see [docs]([@ id="a"])'))
     expect(json).toContain('see [docs](@someone)')
