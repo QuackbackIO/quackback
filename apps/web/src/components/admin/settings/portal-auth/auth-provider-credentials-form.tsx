@@ -255,6 +255,17 @@ export function AuthProviderCredentialsForm({
           })}
           onConfirm={handleDelete}
         />
+        {deleteMutation.isError && (
+          <p className="text-sm text-destructive">
+            {errorText(
+              deleteMutation.error,
+              intl.formatMessage({
+                id: 'admin.settings.workspace.authProviderCredentialsForm.removeFailed',
+                defaultMessage: 'Failed to remove credentials',
+              })
+            )}
+          </p>
+        )}
       </div>
     )
   }

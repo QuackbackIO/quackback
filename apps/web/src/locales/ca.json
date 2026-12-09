@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Desa",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Cancel·la",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "No s’han pogut desar les credencials",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "No s’han pogut eliminar les credencials",
   "admin.settings.workspace.credentialField.clientId": "ID de client",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Introdueix l’ID de client",
   "admin.settings.workspace.credentialField.clientSecret": "Secret del client",

@@ -6503,6 +6503,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Lưu",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Hủy",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Không thể lưu thông tin xác thực",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Không thể xóa thông tin xác thực",
   "admin.settings.workspace.credentialField.clientId": "Client ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Nhập Client ID",
   "admin.settings.workspace.credentialField.clientSecret": "Client secret",

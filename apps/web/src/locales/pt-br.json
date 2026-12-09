@@ -6557,6 +6557,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Salvar",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Cancelar",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Não foi possível salvar as credenciais",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Não foi possível remover as credenciais",
   "admin.settings.workspace.credentialField.clientId": "ID do cliente",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Informe seu ID do cliente",
   "admin.settings.workspace.credentialField.clientSecret": "Segredo do cliente",

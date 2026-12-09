@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Сачувај",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Откажи",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Чување акредитива није успело",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Уклањање акредитива није успело",
   "admin.settings.workspace.credentialField.clientId": "ID клијента",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Унесите ID клијента",
   "admin.settings.workspace.credentialField.clientSecret": "Тајни кључ клијента",

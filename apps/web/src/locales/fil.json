@@ -6503,6 +6503,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "I-save",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Kanselahin",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Hindi ma-save ang mga credential",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Hindi maalis ang mga credential",
   "admin.settings.workspace.credentialField.clientId": "Client ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Ilagay ang iyong Client ID",
   "admin.settings.workspace.credentialField.clientSecret": "Client Secret",

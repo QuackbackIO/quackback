@@ -1,0 +1,366 @@
+/**
+ * Real-Postgres proof that no write which takes a sign-in method away can
+ * race another into leaving the workspace with none.
+ *
+ * Each pair below is started behind a held settings row lock, in both orders,
+ * so the two requests reach the lock together:
+ *   - removing GitHub's credentials while it is off, against a save that turns
+ *     GitHub on and the password off;
+ *   - removing, disabling, or clearing the secret of the identity provider,
+ *     against a save that turns the password off.
+ * The generic integration-credentials delete must refuse sign-in credentials
+ * outright, since it carries no sign-in method check.
+ *
+ * Runs against copies of the tables involved in a schema of this suite's own,
+ * so the racing connections see only this suite's rows.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import postgres from 'postgres'
+
+const suite = vi.hoisted(() => ({
+  schema: `signin_lockout_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+  db: null as unknown,
+}))
+
+// Domain code imports the global `db`; point it at this suite's schema.
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
+  db: new Proxy(
+    {},
+    {
+      get(_, prop) {
+        const target = suite.db as Record<string | symbol, unknown>
+        const value = target[prop]
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    }
+  ),
+}))
+// The caches live outside this suite's schema, so every read goes to the table.
+vi.mock('@/lib/server/cache', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/cache')>()),
+  cacheGet: vi.fn(async () => null),
+  cacheSet: vi.fn(async () => {}),
+  cacheDel: vi.fn(async () => {}),
+}))
+vi.mock('@/lib/server/config-file/managed-guard', () => ({ assertNotManaged: vi.fn() }))
+vi.mock('@/lib/server/auth', () => ({ resetAuth: vi.fn() }))
+vi.mock('@/lib/server/auth/index', () => ({ resetAuth: vi.fn() }))
+vi.mock('@tanstack/react-start/server', () => ({ getRequestHeaders: () => new Headers() }))
+vi.mock('../auth-helpers', () => ({
+  requireAuth: vi.fn(async () => ({
+    user: { id: 'user_admin', email: 'admin@example.com' },
+    principal: { id: 'principal_admin', role: 'admin' },
+    permissions: new Set<string>(),
+  })),
+}))
+vi.mock('@/lib/server/audit/admin-change', () => ({ recordAdminChange: vi.fn(async () => {}) }))
+vi.mock('@/lib/server/audit/audit-event', () => ({ recordAuditEvent: vi.fn(async () => {}) }))
+vi.mock('@/lib/server/audit/log', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/audit/log')>()),
+  actorFromAuth: () => ({}),
+  withAuditEvent: async (_event: unknown, run: () => Promise<unknown>) => run(),
+}))
+vi.mock('@/lib/server/domains/settings/cloud/entitlements', () => ({
+  requireEntitlement: vi.fn(async () => {}),
+}))
+// Single sign-on is live and a break-glass recovery code exists, so turning
+// the password off is refused only when no other method is left.
+vi.mock('@/lib/server/auth/registered-providers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/auth/registered-providers')>()),
+  isSsoLive: vi.fn(async () => true),
+}))
+vi.mock('@/lib/server/auth/recovery-codes-status', () => ({
+  hasActiveRecoveryCodes: vi.fn(async () => true),
+}))
+vi.mock('@quackback/email', () => ({ isEmailConfigured: () => false }))
+// The secret-clear path reads only the verified domains (none) and the stored
+// sign-in config from the whole workspace settings, so serve just those.
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()
+  const { db, settings } = await import('@/lib/server/db')
+  return {
+    ...actual,
+    getWorkspaceSettings: async () => {
+      const [row] = await db.select({ authConfig: settings.authConfig }).from(settings)
+      return { verifiedDomains: [], authConfig: JSON.parse(row?.authConfig ?? '{}') }
+    },
+  }
+})
+
+import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
+import {
+  db,
+  identityProvider,
+  integrationPlatformCredentials,
+  settings,
+  sql,
+} from '@/lib/server/db'
+import { getExecuteRows } from '@/lib/server/utils/execute-rows'
+import type { AuthConfig } from '@/lib/shared/types/settings'
+import { generateId, type IdentityProviderId } from '@quackback/ids'
+import { deleteAuthProviderCredentialsFn } from '../auth-provider-credentials'
+import { deletePlatformCredentialsFn } from '../platform-credentials'
+import { updateAuthConfigFn } from '../settings'
+import { clearSsoClientSecretFn, deleteIdentityProviderFn, upsertIdentityProviderFn } from '../sso'
+
+const TABLES = [
+  'settings',
+  'integration_platform_credentials',
+  'identity_provider',
+  'sso_verified_domain',
+  'account',
+]
+
+let admin: postgres.Sql | null = null
+let pool: postgres.Sql | null = null
+let available = false
+try {
+  const url = process.env.DATABASE_URL
+  if (!url) throw new Error('no test database')
+  admin = postgres(url, { max: 1, onnotice: () => {} })
+  await admin.unsafe(`create schema ${suite.schema}`)
+  for (const table of TABLES) {
+    await admin.unsafe(`create table ${suite.schema}.${table} (like public.${table} including all)`)
+  }
+  pool = postgres(url, {
+    max: 8,
+    onnotice: () => {},
+    connection: { search_path: `${suite.schema}, public` },
+  })
+  suite.db = createDbFromSql(pool)
+  await db.select().from(settings).limit(0)
+  await db.select().from(identityProvider).limit(0)
+  available = true
+} catch {
+  // Local/unit-only runs without Postgres skip this integration proof.
+}
+
+afterAll(async () => {
+  await pool?.end()
+  await admin?.unsafe(`drop schema if exists ${suite.schema} cascade`).catch(() => {})
+  await admin?.end()
+})
+
+/** Wait until `count` sessions queue behind the backend `pid`. */
+async function waitForBlockedBy(pid: number, count: number): Promise<void> {
+  const deadline = Date.now() + 15_000
+  for (;;) {
+    const [{ blocked }] = getExecuteRows<{ blocked: number }>(
+      await db.execute(sql`
+        with recursive waiting(pid) as (
+          select pid from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))
+          union
+          select a.pid from pg_stat_activity a join waiting w on w.pid = any(pg_blocking_pids(a.pid))
+        )
+        select count(*)::int as blocked from waiting
+      `)
+    )
+    if (blocked >= count) return
+    if (Date.now() > deadline) throw new Error(`only ${blocked} of ${count} reached the row`)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+}
+
+/**
+ * Starts `first` while another session holds the settings row and waits until
+ * it queues for the lock; then starts `second`, waits until it queues too, and
+ * lets both through in that order.
+ */
+async function raceBehindLock(
+  first: () => Promise<unknown>,
+  second: () => Promise<unknown>
+): Promise<PromiseSettledResult<unknown>[]> {
+  let release!: () => void
+  const released = new Promise<void>((resolve) => (release = resolve))
+  let reportPid!: (pid: number) => void
+  const holderPid = new Promise<number>((resolve) => (reportPid = resolve))
+  const holding = db.transaction(async (tx) => {
+    await tx.select({ id: settings.id }).from(settings).limit(1).for('update')
+    const [{ pid }] = getExecuteRows<{ pid: number }>(
+      await tx.execute(sql`select pg_backend_pid() as pid`)
+    )
+    reportPid(pid)
+    await released
+  })
+  const pid = await holderPid
+  const racing: Promise<unknown>[] = []
+  try {
+    racing.push(first())
+    await waitForBlockedBy(pid, 1)
+    racing.push(second())
+    await Promise.race([waitForBlockedBy(pid, 2), new Promise((r) => setTimeout(r, 1500))])
+  } finally {
+    release()
+    await holding
+  }
+  return Promise.allSettled(racing)
+}
+
+const IDP_ID = generateId('idp') as IdentityProviderId
+
+async function seed(input: {
+  oauth: AuthConfig['oauth']
+  githubCredentials?: boolean
+  provider?: boolean
+}) {
+  for (const table of [...TABLES].reverse()) await db.execute(sql.raw(`delete from ${table}`))
+  await db.insert(settings).values({
+    name: 'Race',
+    slug: 'race',
+    createdAt: new Date(),
+    authConfig: JSON.stringify({ oauth: input.oauth, openSignup: false }),
+  })
+  const credential = (integrationType: string) =>
+    ({
+      integrationType,
+      secrets: 'unused',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }) as typeof integrationPlatformCredentials.$inferInsert
+  if (input.githubCredentials) {
+    await db.insert(integrationPlatformCredentials).values(credential('auth_github'))
+  }
+  if (input.provider) {
+    await db.insert(identityProvider).values({
+      id: IDP_ID,
+      registrationId: 'sso',
+      label: 'Company SSO',
+      clientId: 'client',
+      discoveryUrl: 'https://idp.example.com/.well-known/openid-configuration',
+      enabled: true,
+    })
+    await db.insert(integrationPlatformCredentials).values(credential('auth_sso'))
+  }
+}
+
+async function storedOauth(): Promise<NonNullable<AuthConfig['oauth']>> {
+  const [row] = await db.select({ authConfig: settings.authConfig }).from(settings)
+  return JSON.parse(row.authConfig ?? '{}').oauth ?? {}
+}
+
+async function credentialTypes(): Promise<Set<string>> {
+  const rows = await db.select().from(integrationPlatformCredentials)
+  return new Set(rows.map((r) => r.integrationType))
+}
+
+/** Password on, GitHub on with its credentials, or the identity provider enabled with its secret. */
+async function workingMethods(): Promise<number> {
+  const oauth = await storedOauth()
+  const types = await credentialTypes()
+  const [provider] = await db.select().from(identityProvider)
+  return [
+    oauth.password !== false,
+    oauth.github === true && types.has('auth_github'),
+    !!provider?.enabled && types.has(`auth_${provider.registrationId}`),
+  ].filter(Boolean).length
+}
+
+function expectOneRefusedAsLastMethod(results: PromiseSettledResult<unknown>[]) {
+  const reasons = results.map((r) => (r.status === 'rejected' ? r.reason : 'ok'))
+  expect(
+    results.filter((r) => r.status === 'fulfilled'),
+    String(reasons)
+  ).toHaveLength(1)
+  const refused = results.find((r) => r.status === 'rejected') as PromiseRejectedResult
+  expect((refused.reason as { code?: string }).code).toBe('LAST_SIGN_IN_METHOD')
+}
+
+const turnPasswordOff = () => updateAuthConfigFn({ data: { oauth: { password: false } } })
+const swapPasswordForGithub = () =>
+  updateAuthConfigFn({ data: { oauth: { password: false, github: true } } })
+const removeGithubCredentials = () =>
+  deleteAuthProviderCredentialsFn({ data: { credentialType: 'auth_github' } })
+const removeProvider = () => deleteIdentityProviderFn({ data: { id: IDP_ID } })
+const disableProvider = () =>
+  upsertIdentityProviderFn({
+    data: {
+      id: IDP_ID,
+      registrationId: 'sso',
+      label: 'Company SSO',
+      clientId: 'client',
+      enabled: false,
+    },
+  })
+const clearProviderSecret = () => clearSsoClientSecretFn()
+
+beforeEach(() => vi.clearAllMocks())
+
+describe.skipIf(!available)('sign-in credentials through the integrations delete', () => {
+  it('refuses a sign-in provider credential type and keeps the credentials', async () => {
+    await seed({ oauth: { password: false, github: true }, githubCredentials: true })
+
+    await expect(
+      deletePlatformCredentialsFn({ data: { integrationType: 'auth_github' } })
+    ).rejects.toMatchObject({ code: 'UNKNOWN_INTEGRATION_TYPE' })
+
+    expect(await credentialTypes()).toContain('auth_github')
+    expect(await workingMethods()).toBe(1)
+  })
+
+  it('refuses a type no integration declares', async () => {
+    await seed({ oauth: { password: true } })
+    await db.insert(integrationPlatformCredentials).values({
+      integrationType: 'not_an_integration',
+      secrets: 'unused',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as typeof integrationPlatformCredentials.$inferInsert)
+
+    await expect(
+      deletePlatformCredentialsFn({ data: { integrationType: 'not_an_integration' } })
+    ).rejects.toMatchObject({ code: 'UNKNOWN_INTEGRATION_TYPE' })
+
+    expect(await credentialTypes()).toContain('not_an_integration')
+  })
+})
+
+describe.skipIf(!available)('removing an off provider credentials while a save turns it on', () => {
+  for (const [label, order] of [
+    ['save first', [swapPasswordForGithub, removeGithubCredentials]],
+    ['removal first', [removeGithubCredentials, swapPasswordForGithub]],
+  ] as const) {
+    it(`keeps one method (${label})`, async () => {
+      await seed({ oauth: { password: true, github: false }, githubCredentials: true })
+
+      const results = await raceBehindLock(order[0], order[1])
+
+      expect(await workingMethods()).toBeGreaterThanOrEqual(1)
+      expectOneRefusedAsLastMethod(results)
+    })
+  }
+})
+
+describe.skipIf(!available)('identity provider taken away while the password goes off', () => {
+  for (const [name, takeAway] of [
+    ['removed', removeProvider],
+    ['disabled', disableProvider],
+    ['secret cleared', clearProviderSecret],
+  ] as const) {
+    for (const [label, first] of [
+      ['password first', true],
+      ['provider first', false],
+    ] as const) {
+      it(`keeps one method when the provider is ${name} (${label})`, async () => {
+        await seed({ oauth: { password: true }, provider: true })
+
+        const results = first
+          ? await raceBehindLock(turnPasswordOff, takeAway)
+          : await raceBehindLock(takeAway, turnPasswordOff)
+
+        expect(await workingMethods()).toBeGreaterThanOrEqual(1)
+        expectOneRefusedAsLastMethod(results)
+      })
+    }
+
+    it(`still lets the provider be ${name} when the password stays on`, async () => {
+      await seed({ oauth: { password: true }, provider: true })
+
+      await takeAway()
+
+      expect(await workingMethods()).toBe(1)
+      expect((await storedOauth()).password).not.toBe(false)
+    })
+  }
+})

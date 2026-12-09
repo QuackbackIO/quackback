@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Αποθήκευση",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Ακύρωση",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Δεν ήταν δυνατή η αποθήκευση των διαπιστευτηρίων",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Δεν ήταν δυνατή η κατάργηση των διαπιστευτηρίων",
   "admin.settings.workspace.credentialField.clientId": "Αναγνωριστικό πελάτη (Client ID)",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Εισαγάγετε το Client ID σας",
   "admin.settings.workspace.credentialField.clientSecret": "Μυστικό κλειδί πελάτη",

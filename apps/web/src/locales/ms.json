@@ -6503,6 +6503,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Simpan",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Batal",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Gagal menyimpan bukti kelayakan",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Gagal mengalih keluar bukti kelayakan",
   "admin.settings.workspace.credentialField.clientId": "ID klien",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Masukkan ID klien anda",
   "admin.settings.workspace.credentialField.clientSecret": "Rahsia klien",

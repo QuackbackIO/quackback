@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Spremi",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Odustani",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Spremanje vjerodajnica nije uspjelo",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Uklanjanje vjerodajnica nije uspjelo",
   "admin.settings.workspace.credentialField.clientId": "ID klijenta",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Unesite ID klijenta",
   "admin.settings.workspace.credentialField.clientSecret": "Tajni ključ klijenta",

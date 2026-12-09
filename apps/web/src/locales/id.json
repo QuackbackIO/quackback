@@ -6520,6 +6520,7 @@
   "admin.settings.workspace.authProviderCredentialsForm.save": "Simpan",
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Batal",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Gagal menyimpan kredensial",
+  "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Gagal menghapus kredensial",
   "admin.settings.workspace.credentialField.clientId": "Client ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Masukkan Client ID Anda",
   "admin.settings.workspace.credentialField.clientSecret": "Client secret",
