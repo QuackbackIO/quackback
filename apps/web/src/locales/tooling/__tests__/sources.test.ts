@@ -326,6 +326,8 @@ describe('a reworded key with no source hash', () => {
     const advice = checkAdvice(result)
     expect(advice).toContain('bun run i18n:sources --accept <key>')
     expect(advice).not.toContain('--write')
+    // The translate tool drafts stale and missing keys only, so it would do nothing here.
+    expect(advice).not.toContain('i18n:translate')
   })
 
   it('is not recorded by --write, so the German "Hilfe & Support" never counts as current', () => {
@@ -365,6 +367,17 @@ describe('a reworded key with no source hash', () => {
     })
     expect(plan.unmatched).toEqual([])
     expect(plan.accepted).toEqual(LOCALES.map((locale) => ({ key: 'portal.help.title', locale })))
+  })
+
+  it('is accepted only in the languages that have a translation', () => {
+    const plan = planAccept({
+      en: prEn,
+      lock: mainLock,
+      locales: LOCALES,
+      catalogues: { ...catalogues, fr: {} },
+      targets: ['portal.help.title'],
+    })
+    expect(plan.accepted.map(({ locale }) => locale)).toEqual(['de', 'pl'])
   })
 })
 

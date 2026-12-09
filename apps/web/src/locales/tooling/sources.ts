@@ -364,7 +364,12 @@ export function checkAdvice(result: ReturnType<typeof checkSources>): string {
   const lines: string[] = []
   if (result.stale.length > 0 || result.reworded.length > 0) {
     lines.push(
-      'Translations of English this change rewords still say the old English. Edit each one to say what the new English says, then run `bun run i18n:sources --accept <key>` (add `--locale <code>` to accept some languages only). To draft one key again with a model instead: `bun run i18n:translate --locale <code> --keys <key>`.'
+      'Translations of English this change rewords still say the old English. Edit each one to say what the new English says, then run `bun run i18n:sources --accept <key>` (add `--locale <code>` to accept some languages only).'
+    )
+  }
+  if (result.stale.length > 0) {
+    lines.push(
+      'To draft a stale key again with a model instead: `bun run i18n:translate --locale <code> --keys <key>`.'
     )
   }
   if (result.added.length > 0) {
