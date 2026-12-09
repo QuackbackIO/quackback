@@ -57,6 +57,7 @@ import {
   type MonitorEntry,
   type ProberRuntimeOptions,
   type WorkspaceState,
+  warnWhenBreakerReadSlow,
 } from './prober-runtime-state'
 import { checkOffsetMs, nextRunAt } from './prober-schedule'
 import { ShardLeases } from './prober-shards'
@@ -73,7 +74,7 @@ const log = logger.child({ component: 'status-prober' })
  */
 export const RELOAD_MS = 15_000
 const STOP_STEP_TIMEOUT_MS = 5_000
-/** How long one read of the stored breaker may take before the runtime stops waiting for it. */
+/** How long a read of the stored breaker may stay pending before it is logged. */
 const BREAKER_READ_TIMEOUT_MS = 8_000
 
 export class ProberRuntime {
@@ -227,16 +228,17 @@ export class ProberRuntime {
 
   /**
    * Every read of the stored breaker goes through here, so no two overlap. A
-   * read that does not settle in time is logged and its slot freed: the next
-   * caller reads again instead of waiting on it for good.
+   * read that is still pending after the timeout is logged, but its slot is
+   * kept until it settles: a stalled database must not collect one more
+   * query per tick, each holding a pool connection.
    */
   private refreshBreaker(): Promise<void> {
     if (this.breakerRead) return this.breakerRead
-    const read: Promise<void> = withTimeout(this.breaker.refresh(), this.breakerReadTimeoutMs)
-      .catch((err: unknown) => log.warn({ err }, 'read of the stored breaker did not finish'))
-      .finally(() => {
-        if (this.breakerRead === read) this.breakerRead = null
-      })
+    const settled = warnWhenBreakerReadSlow(log, this.backend.sourceId, this.breakerReadTimeoutMs)
+    const read: Promise<void> = this.breaker.refresh().finally(() => {
+      settled()
+      this.breakerRead = null
+    })
     this.breakerRead = read
     return read
   }

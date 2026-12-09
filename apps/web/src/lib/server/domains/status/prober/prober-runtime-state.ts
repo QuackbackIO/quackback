@@ -2,6 +2,7 @@
  * The prober runtime's options and the state it keeps per loaded workspace
  * and per monitor (`prober-runtime.ts`).
  */
+import type { Logger } from 'pino'
 import type { ProbeResult } from '../monitor/probe-client'
 import type { MonitorProbe } from '../monitor/probe-monitor'
 import type { MonitorAssignment } from './prober-assignments'
@@ -54,4 +55,22 @@ export interface WorkspaceState {
   monitors: Map<string, MonitorEntry>
   /** Checks of this workspace running now (`MAX_WORKSPACE_CHECKS_IN_FLIGHT`). */
   running: number
+}
+
+/** Log once if the returned stop function is not called within `ms`. Never keeps the process alive. */
+export function warnWhenBreakerReadSlow(
+  log: Pick<Logger, 'warn'>,
+  sourceId: string,
+  ms: number
+): () => void {
+  const timer = setTimeout(
+    () =>
+      log.warn(
+        { sourceId, timeoutMs: ms },
+        'read of the stored breaker is still pending; no new read until it answers'
+      ),
+    ms
+  )
+  timer.unref?.()
+  return () => clearTimeout(timer)
 }

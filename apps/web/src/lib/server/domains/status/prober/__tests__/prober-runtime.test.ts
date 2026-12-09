@@ -369,20 +369,30 @@ describe('prober runtime', () => {
     expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(2)
   })
 
-  it('warns and reads again on a later tick when a breaker read never settles', async () => {
+  it('warns once on a hung breaker read and starts no second read until it settles', async () => {
     h = harness()
     h.runtime.start()
     await vi.advanceTimersByTimeAsync(0)
-    h.backend.breaker.openUntil.mockReturnValue(new Promise(() => {}))
+    let answer!: (until: Date | null) => void
+    h.backend.breaker.openUntil.mockReturnValue(
+      new Promise<Date | null>((resolve) => {
+        answer = resolve
+      })
+    )
     warn.mockClear()
-    // The read started at 10 s is given up at 18 s; the tick at 20 s reads again.
-    await vi.advanceTimersByTimeAsync(19_000)
+    // The read started at 10 s is still pending at 18 s and 40 s: one warn, no new read.
+    await vi.advanceTimersByTimeAsync(40_000)
     expect(warn).toHaveBeenCalledTimes(1)
-    expect(warn.mock.calls[0][1]).toMatch(/stored breaker did not finish/)
+    expect(warn.mock.calls[0][1]).toMatch(/still pending; no new read/)
+    expect(warn.mock.calls[0][0]).toMatchObject({ timeoutMs: 8_000 })
     expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(2)
-    await vi.advanceTimersByTimeAsync(2_000)
-    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(3)
     expect(h.runtime.isLive(0)).toBe(true)
+    // Once it settles, the next tick reads again.
+    h.backend.breaker.openUntil.mockResolvedValue(null)
+    answer(null)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.backend.breaker.openUntil).toHaveBeenCalledTimes(3)
+    expect(warn).toHaveBeenCalledTimes(1)
   })
 
   it('writes nothing from a check that outlasted the safe window', async () => {
