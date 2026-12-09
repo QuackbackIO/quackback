@@ -39,6 +39,13 @@ describe('translation checks', () => {
     ])
   })
 
+  it('refuses digits other than 0-9, which the app never formats', () => {
+    expect(errors('fa', 'k', 'Last 30 days', '۳۰ روز گذشته')).toContain(
+      'uses digits other than 0-9'
+    )
+    expect(errors('fa', 'k', 'Last 30 days', '30 روز گذشته')).toEqual([])
+  })
+
   it('refuses long dashes and letters from another script', () => {
     expect(errors('de', 'k', 'Save', 'Speichern — jetzt')).toEqual([
       'uses a long dash (em dash, en dash or bar)',
