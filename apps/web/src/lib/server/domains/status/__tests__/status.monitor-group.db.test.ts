@@ -19,6 +19,7 @@ import {
   statusComponents,
   statusGroupDrafts,
   statusIncidentComponents,
+  statusMonitorDowntimes,
 } from '@/lib/server/db'
 import {
   dismissDowntime,
@@ -264,6 +265,24 @@ describe.skipIf(!fixture.available)("a group's shared incident (real Postgres)",
       expect(joined.id).not.toBe(old.id)
       expect(joined.groupDraftId).toBe(first.groupDraftId)
       expect(joined.groupDraftId).not.toBe(oldFirst.groupDraftId)
+    })
+
+    it('with a downtime from before groups were recorded on it, goes Down afresh once, then resumes as usual', async () => {
+      const first = await goDown(a)
+      const old = await goDown(b)
+      await goUp(b)
+      await testDb
+        .update(statusMonitorDowntimes)
+        .set({ groupId: null })
+        .where(eq(statusMonitorDowntimes.id, old.id))
+
+      const fresh = await goDown(b)
+      expect(fresh.id).not.toBe(old.id)
+      expect(fresh.groupId).toBe(group)
+      expect(fresh.groupDraftId).toBe(first.groupDraftId)
+      await goUp(b)
+      expect((await goDown(b)).id).toBe(fresh.id)
+      expect(await drafts()).toHaveLength(1)
     })
 
     it('moved out of its group, gets a time to post of its own', async () => {

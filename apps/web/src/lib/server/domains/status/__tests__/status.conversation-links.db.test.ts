@@ -27,6 +27,8 @@ import {
   eq,
   principal,
   sql,
+  statusComponentGroups,
+  statusComponents,
   statusIncidentConversations,
   user,
 } from '@/lib/server/db'
@@ -170,6 +172,14 @@ async function repliesIn(conversationId: ConversationId) {
         sql`${conversationMessages.metadata}->>'statusIncidentLinkId' IS NOT NULL`
       )
     )
+}
+
+async function addGroup() {
+  const [row] = await testDb
+    .insert(statusComponentGroups)
+    .values({ name: 'Internal', shareIncident: false })
+    .returning({ id: statusComponentGroups.id })
+  return row
 }
 
 async function jobsFor(payloadKey: string, id: string) {
@@ -517,6 +527,74 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
           linkedBy: agent,
         })
       ).toMatchObject({ ok: true })
+    })
+
+    it('holds the reply when a monitor moved to another group goes down again within the resume window', async () => {
+      const api = await addMonitor()
+      const old = await goDown(api)
+      const convo = await conversation()
+      await linkConversationToIncident({
+        conversationId: convo,
+        target: { downtimeId: old.id },
+        linkedBy: agent,
+      })
+      const writer = await teammate()
+      await setPlannedReply({ target: { downtimeId: old.id }, body: 'Back up.', by: writer })
+      await goUp(api)
+      const group = await addGroup()
+      await testDb
+        .update(statusComponents)
+        .set({ groupId: group.id })
+        .where(eq(statusComponents.id, api))
+
+      // A new incident, not the old one resumed: the old one's reply would
+      // say it is fixed while the monitor is down again.
+      const again = await goDown(api)
+      expect(again.id).not.toBe(old.id)
+      expect(await sendLinkedReplies({ downtimeId: old.id })).toMatchObject({ sent: 0 })
+      expect(send.calls).toHaveLength(0)
+      const [link] = await testDb
+        .select()
+        .from(statusIncidentConversations)
+        .where(eq(statusIncidentConversations.conversationId, convo))
+      expect(link).toMatchObject({ downtimeId: again.id, replyState: 'pending' })
+
+      await goUp(api)
+      expect(await jobsFor('downtimeId', again.id)).toHaveLength(1)
+      expect(await sendLinkedReplies({ downtimeId: again.id })).toMatchObject({ sent: 1 })
+      expect(send.calls).toEqual([{ conversationId: convo, content: 'Back up.', author: writer }])
+    })
+
+    it('leaves a link where it is when its conversation was linked elsewhere before the monitor went down again', async () => {
+      const api = await addMonitor()
+      const old = await goDown(api)
+      const convo = await conversation()
+      await linkConversationToIncident({
+        conversationId: convo,
+        target: { downtimeId: old.id },
+        linkedBy: agent,
+      })
+      await goUp(api)
+      const elsewhere = await postedIncident('Search is slow')
+      expect(
+        await linkConversationToIncident({
+          conversationId: convo,
+          target: { incidentId: elsewhere },
+          linkedBy: agent,
+        })
+      ).toMatchObject({ ok: true })
+      await testDb
+        .update(statusComponents)
+        .set({ groupId: (await addGroup()).id })
+        .where(eq(statusComponents.id, api))
+
+      const again = await goDown(api)
+      expect(again.id).not.toBe(old.id)
+      const links = await testDb
+        .select({ downtimeId: statusIncidentConversations.downtimeId })
+        .from(statusIncidentConversations)
+        .where(eq(statusIncidentConversations.conversationId, convo))
+      expect(links.map((l) => l.downtimeId)).not.toContain(again.id)
     })
 
     it('sends to links made before Post when the posted incident resolves', async () => {

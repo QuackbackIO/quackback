@@ -30,6 +30,7 @@ import type { QuorumResult } from './status.quorum'
 import { initialDraft, publicNameOf } from './status.monitor-draft'
 import { monitorPublicWords } from './status.monitor-words'
 import { scheduleLinkedReplies } from './status.linked-replies'
+import { carryLinksToDowntime } from './status.conversation-link-writes'
 import { liveDraftFor, settleDraftOnAttach, sharedGroupOf } from './status.monitor-group'
 import { settleGroupRecovery, settlePostedRecovery } from './status.monitor-settle'
 
@@ -154,6 +155,9 @@ export async function goDown(
   // When it posts: the downtime's own time, or its group draft's.
   let postAt = open?.postAt ?? null
   let joinedGroup = false
+  // A downtime this Down would have resumed but for a group change; the
+  // conversations waiting on it follow the monitor to the new one.
+  let carryFrom: StatusMonitorDowntimeId | null = null
   if (open?.groupDraftId) {
     const [draft] = await tx
       .select({ postAt: statusGroupDrafts.postAt })
@@ -196,15 +200,14 @@ export async function goDown(
             )
             .for('update')
         : []
-    if (
+    const recentlyRecovered =
       latest?.endedAt &&
-      sameGroup &&
       latest.state === 'not_posted' &&
       latest.endReason === 'recovered' &&
       latest.configRevision === monitor.configRevision &&
-      now.getTime() - latest.endedAt.getTime() < RESUME_WINDOW_MS &&
-      (!latest.groupDraftId || latestDraft)
-    ) {
+      now.getTime() - latest.endedAt.getTime() < RESUME_WINDOW_MS
+    if (recentlyRecovered && !sameGroup) carryFrom = latest.id
+    if (recentlyRecovered && sameGroup && (!latest.groupDraftId || latestDraft)) {
       await tx
         .update(statusMonitorDowntimes)
         // Judged afresh: a hold from before it recovered (the First Up
@@ -279,6 +282,7 @@ export async function goDown(
     downtime = created
     postAt = created.postAt
   }
+  if (carryFrom) await carryLinksToDowntime(tx, carryFrom, downtime.id)
 
   await tx
     .update(statusMonitorState)
