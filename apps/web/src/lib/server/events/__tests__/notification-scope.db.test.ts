@@ -47,13 +47,14 @@ import {
 const warn = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/server/logger', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/server/logger')>()
-  const wrap = (l: typeof original.logger): typeof original.logger =>
+  const wrap = <T extends object>(l: T): T =>
     new Proxy(l, {
       get: (target, prop) =>
         prop === 'warn'
           ? warn
           : prop === 'child'
-            ? (...args: Parameters<typeof l.child>) => wrap(target.child(...args))
+            ? (...args: unknown[]) =>
+                wrap((target as unknown as { child: (...a: unknown[]) => T }).child(...args))
             : Reflect.get(target, prop),
     })
   return { ...original, logger: wrap(original.logger) }
