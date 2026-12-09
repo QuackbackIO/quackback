@@ -465,6 +465,7 @@ export interface EventMessageData {
   authorPrincipalId: string | null
   authorName: string | null
   authorEmail: string | null // realEmail()
+  /** The stored markdown, with a teammate mention written as `@Label`. */
   content: string
   createdAt: string
   /** The kind of conversation block the message answers ('csat', 'buttons',

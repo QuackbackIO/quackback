@@ -33,7 +33,7 @@ import type { TicketId, TicketExternalLinkId, IntegrationId } from '@quackback/i
 import { getIntegration } from '@/lib/server/integrations'
 import type { ParsedIssueRef } from '@/lib/server/integrations/types'
 import { getBaseUrl } from '@/lib/server/config'
-import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
+import { contentJsonToMarkdown, mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 import { truncate } from '@/lib/shared/utils/string'
 import { can } from '@/lib/server/policy/authorize'
 import type { Actor } from '@/lib/server/policy/types'
@@ -402,7 +402,13 @@ export async function buildTicketIssueData(ticketId: TicketId) {
     .orderBy(asc(conversationMessages.createdAt), asc(conversationMessages.id))
     .limit(1)
   const narrative = firstMessage
-    ? truncate(contentJsonToMarkdown(firstMessage.contentJson, firstMessage.content), 2000)
+    ? truncate(
+        // The issue lives outside the product: a teammate mention reads as @Label.
+        mentionDirectivesToText(
+          contentJsonToMarkdown(firstMessage.contentJson, firstMessage.content)
+        ),
+        2000
+      )
     : ''
   const bodyMarkdown = [
     narrative,

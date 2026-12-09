@@ -284,6 +284,32 @@ describe('mentionDirectivesToText', () => {
     expect(out).not.toContain('principal_')
     expect(out).not.toContain('[@')
   })
+
+  it.each([
+    // A typed, unterminated directive before a real mention.
+    [
+      'unterminated directive first',
+      `Probe \\[@ id="x" label="foo and [@ id="${ID}" label="Quinn"] thanks`,
+    ],
+    // A display name that is itself a directive.
+    ['directive as the label', `Hi [@ id="${ID}" label="[@ id="principal_inner"]"] bye`],
+  ])('%s keeps neither principal id', (_name, input) => {
+    const out = mentionDirectivesToText(input)
+    expect(out).not.toContain('principal_')
+    expect(out).toContain('@')
+  })
+
+  // Inbound email bodies are stored uncapped, and the helper runs on them for
+  // previews, quotes and webhooks: crafted markup must not cost seconds.
+  it.each([
+    ['repeated openings', '[@ id="x" label="'.repeat(12_000)],
+    ['an opening, then a quote and attribute run', `[@ id="x" label="${'" a="'.repeat(40_000)}`],
+    ['openings with attribute chains', `[@ id="x" label="a${' b=""'.repeat(10)}`.repeat(3_000)],
+  ])('stays fast on 200k characters of %s', (_name, input) => {
+    const started = performance.now()
+    mentionDirectivesToText(input)
+    expect(performance.now() - started).toBeLessThan(500)
+  })
 })
 
 describe('getTicketNoteAddedTargets', () => {

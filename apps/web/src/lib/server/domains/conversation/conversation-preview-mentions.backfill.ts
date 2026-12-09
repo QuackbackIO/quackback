@@ -27,7 +27,12 @@ import {
   principal,
   type Transaction,
 } from '@/lib/server/db'
-import type { BackfillDb, BackfillRange, BatchedBackfill } from '@/lib/server/backfills/batched'
+import type {
+  BackfillDb,
+  BackfillFixtureContext,
+  BackfillRange,
+  BatchedBackfill,
+} from '@/lib/server/backfills/batched'
 import { mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 import { newestCustomerVisibleMessage, previewOfStoredMessage } from './conversation.preview'
 
@@ -69,13 +74,25 @@ async function step(tx: Transaction, { fromId, toId }: BackfillRange): Promise<v
       nextPreview = latest ? previewOfStoredMessage(latest) : cleanInPlace(nextPreview)
     }
     const nextSubject = row.subject?.includes('[@ id="') ? cleanInPlace(row.subject) : row.subject
-    if (nextPreview === row.last_message_preview && nextSubject === row.subject) continue
     // Raw SQL with `updated_at` left out of SET: the cleanup is not an edit.
-    await tx.execute(sql`
-      UPDATE conversations
-      SET last_message_preview = ${nextPreview}, subject = ${nextSubject}
-      WHERE id = ${row.id}::uuid
-    `)
+    // Each column is written only while it still holds what was read, so a
+    // reply or a rename that lands meanwhile is never overwritten.
+    if (nextPreview !== row.last_message_preview) {
+      await tx.execute(sql`
+        UPDATE conversations
+        SET last_message_preview = ${nextPreview}
+        WHERE id = ${row.id}::uuid
+          AND last_message_preview IS NOT DISTINCT FROM ${row.last_message_preview}
+      `)
+    }
+    if (nextSubject !== row.subject) {
+      await tx.execute(sql`
+        UPDATE conversations
+        SET subject = ${nextSubject}
+        WHERE id = ${row.id}::uuid
+          AND subject IS NOT DISTINCT FROM ${row.subject}
+      `)
+    }
   }
 }
 
@@ -89,7 +106,7 @@ const DIRECTIVE = `[@ id="${ID}" label="Quinn Johnson"]`
  * check that each reads `@Quinn Johnson`, or stops before the cut, with no
  * principal id left.
  */
-async function fixture(db: BackfillDb) {
+async function fixture(db: BackfillDb, { ticketUpdatedAt }: BackfillFixtureContext) {
   const visitor = createId('principal') as PrincipalId
   await db
     .insert(principal)
@@ -108,6 +125,12 @@ async function fixture(db: BackfillDb) {
       subject: `Hi ${DIRECTIVE.slice(0, 20)}...`,
     },
     noVisible: { message: whole, internal: true, preview: `Hi ${DIRECTIVE}`, subject: null },
+    noVisibleCut: {
+      message: whole,
+      internal: true,
+      preview: `Hi ${DIRECTIVE.slice(0, 20)}...`,
+      subject: null,
+    },
   }
   const ids = {} as Record<keyof typeof seeds, ConversationId>
   for (const [label, seed] of Object.entries(seeds) as Array<
@@ -121,6 +144,7 @@ async function fixture(db: BackfillDb) {
       channel: 'messenger',
       subject: seed.subject,
       lastMessagePreview: seed.preview,
+      updatedAt: ticketUpdatedAt,
     })
     await db.insert(conversationMessages).values({
       conversationId: id,
@@ -136,6 +160,7 @@ async function fixture(db: BackfillDb) {
         id: conversations.id,
         subject: conversations.subject,
         preview: conversations.lastMessagePreview,
+        updatedAt: conversations.updatedAt,
       })
       .from(conversations)
       .where(inArray(conversations.id, Object.values(ids)))
@@ -145,13 +170,16 @@ async function fixture(db: BackfillDb) {
     }
     const cut = of('cut').preview ?? ''
     return (
-      rows.length === 5 &&
+      rows.length === Object.keys(seeds).length &&
+      // The cleanup is not an edit.
+      rows.every((r) => r.updatedAt?.getTime() === ticketUpdatedAt.getTime()) &&
       of('whole').preview === 'Looping in @Quinn Johnson now' &&
       cut.includes('@Quinn Johnson') &&
       !cut.includes('principal_') &&
       of('subject').subject === 'Hi @Quinn Johnson' &&
       of('cutSubject').subject === 'Hi...' &&
-      of('noVisible').preview === 'Hi @Quinn Johnson'
+      of('noVisible').preview === 'Hi @Quinn Johnson' &&
+      of('noVisibleCut').preview === 'Hi...'
     )
   }
 }

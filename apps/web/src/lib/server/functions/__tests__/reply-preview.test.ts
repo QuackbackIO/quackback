@@ -279,4 +279,13 @@ describe('runGetReplyPreview', () => {
     const preview = await runGetReplyPreview(widgetCtx)
     expect(preview!.messages[0].text).toBe(exact)
   })
+
+  it('reads a teammate mention as @Label, never the directive or its principal id', async () => {
+    const mention = 'Ask [@ id="principal_01m98exjfee01v75hhe8j245hj" label="Ben Agent"] about it'
+    hoisted.listVisitorUnreadReplies.mockResolvedValue(listed([row(1, mention, 'principal_alex')]))
+    const out = await runGetReplyPreview(widgetCtx)
+    expect(out?.messages.map((m) => m.text)).toEqual(['Ask @Ben Agent about it'])
+    expect(out?.recent.map((m) => m.text)).toEqual(['Ask @Ben Agent about it'])
+    expect(JSON.stringify(out)).not.toContain('principal_01m98')
+  })
 })

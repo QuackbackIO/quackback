@@ -157,4 +157,16 @@ describe('preview: a teammate mention', () => {
     expect(out).not.toContain('[@')
     expect(out).toContain('@Quinn Johnson')
   })
+
+  it('keeps the id out when a typed, unterminated directive comes first', () => {
+    const out = preview(`Probe \\[@ id="x" label="foo and [@ id="${ID}" label="Quinn Johnson"] ok`)
+    expect(out).not.toContain('principal_')
+    expect(out).toContain('@Quinn Johnson')
+  })
+
+  it('stays fast on a 200k-character crafted email body', () => {
+    const started = performance.now()
+    preview(`[@ id="x" label="${'" a="'.repeat(40_000)}`)
+    expect(performance.now() - started).toBeLessThan(500)
+  })
 })
