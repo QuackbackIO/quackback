@@ -12,6 +12,7 @@ import {
   hasImageNode,
   hasExternalLink,
   commentPlainText,
+  noteMarkdownToTiptapJson,
 } from '../markdown-tiptap'
 
 describe('markdownToTiptapJson', () => {
@@ -643,5 +644,44 @@ describe('hasImageNode / hasExternalLink / commentPlainText', () => {
 
   test('commentPlainText parses image markdown when JSON is absent', () => {
     expect(commentPlainText({ content: '![alt](https://example.com/x.png)' })).toBe('[image]')
+  })
+})
+
+describe('noteMarkdownToTiptapJson', () => {
+  const ID = 'principal_01m98exay6e8h9qgfsgckp2crm'
+  const firstParagraph = (md: string) =>
+    noteMarkdownToTiptapJson(md).content?.[0]?.content as unknown as Array<Record<string, unknown>>
+
+  test('reads the composer mention directive as a mention node', () => {
+    expect(firstParagraph(`Heads up [@ id="${ID}" label="Quinn Johnson"] please look`)).toEqual([
+      { type: 'text', text: 'Heads up ' },
+      { type: 'mention', attrs: expect.objectContaining({ id: ID, label: 'Quinn Johnson' }) },
+      { type: 'text', text: ' please look' },
+    ])
+  })
+
+  test('reads two mentions and attributes in either order', () => {
+    const nodes = firstParagraph(`[@ label="One" id="a"] and [@ id="b" label="Two"]`)
+    expect(nodes.filter((n) => n.type === 'mention').map((n) => n.attrs)).toEqual([
+      expect.objectContaining({ id: 'a', label: 'One' }),
+      expect.objectContaining({ id: 'b', label: 'Two' }),
+    ])
+  })
+
+  test('a bracket starting with @ but naming no id stays text', () => {
+    expect(firstParagraph('ping [@channel] and [@ label="Nobody"] now')).toEqual([
+      { type: 'text', text: 'ping [@channel] and [@ label="Nobody"] now' },
+    ])
+  })
+
+  test('a directive inside code stays code', () => {
+    const doc = noteMarkdownToTiptapJson(`\`[@ id="${ID}" label="Q"]\``)
+    expect(JSON.stringify(doc)).not.toContain('"mention"')
+  })
+
+  test('posts and comments keep the directive as text', () => {
+    const md = `Hi [@ id="${ID}" label="Quinn"]`
+    expect(JSON.stringify(markdownToTiptapJson(md))).not.toContain('"mention"')
+    expect(JSON.stringify(commentMarkdownToTiptapJson(md))).not.toContain('"mention"')
   })
 })

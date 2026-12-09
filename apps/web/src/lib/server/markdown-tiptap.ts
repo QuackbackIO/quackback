@@ -18,6 +18,7 @@ import { Table } from '@tiptap/extension-table'
 import TableRow from '@tiptap/extension-table-row'
 import TableCell from '@tiptap/extension-table-cell'
 import TableHeader from '@tiptap/extension-table-header'
+import Mention from '@tiptap/extension-mention'
 import type { TiptapContent } from '@/lib/server/db'
 import type { JSONContent } from '@tiptap/core'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
@@ -51,6 +52,62 @@ const manager = new MarkdownManager({
   extensions: SERVER_EXTENSIONS,
   markedOptions: { gfm: true },
 })
+
+/**
+ * The mention directive the note composer writes into a note's markdown:
+ * `[@ id="principal_..." label="Name"]`, attributes in any order after the `@`.
+ * Only a directive that names an `id` is one; any other `[@...]` stays text.
+ */
+const MENTION_DIRECTIVE_RE = /^\[@\s+([^\]]*)\]/
+const MENTION_ATTR_RE = /(?:^|\s)(\w+)="([^"]*)"/g
+
+function parseMentionAttributes(attrString: string): Record<string, string> {
+  const attrs: Record<string, string> = {}
+  for (const [, key, value] of attrString.matchAll(MENTION_ATTR_RE)) {
+    attrs[key === 'char' ? 'mentionSuggestionChar' : key] = value
+  }
+  return attrs
+}
+
+/**
+ * Mention node that reads the composer's directive back into a mention node.
+ * Stricter than the stock tokenizer, which turns any `[@...]` into a mention
+ * even with no id.
+ */
+const NoteMention = Mention.extend({
+  markdownTokenizer: {
+    name: 'mention',
+    level: 'inline',
+    start: (src: string) => src.search(/\[@\s+[^\]]*\bid="/),
+    tokenize: (src: string) => {
+      const match = MENTION_DIRECTIVE_RE.exec(src)
+      if (!match) return undefined
+      const attributes = parseMentionAttributes(match[1])
+      if (!attributes.id) return undefined
+      return { type: 'mention', raw: match[0], content: '', attributes }
+    },
+  },
+})
+
+/**
+ * Markdown manager for internal notes: the shared set plus mention nodes, so a
+ * note written through the API or MCP can @mention teammates as the inbox
+ * composer does. Posts, comments and every other surface keep the plain
+ * manager above, where the directive stays text.
+ */
+const noteManager = new MarkdownManager({
+  extensions: [...SERVER_EXTENSIONS, NoteMention],
+  markedOptions: { gfm: true },
+})
+
+/**
+ * Parse an internal note's markdown into TipTap JSON, reading each mention
+ * directive as a mention node. The ids are not checked here: callers resolve
+ * them against the team before storing (see note-markdown.ts).
+ */
+export function noteMarkdownToTiptapJson(markdown: string): TiptapContent {
+  return noteManager.parse(markdown) as TiptapContent
+}
 
 /**
  * GitHub issue bodies are LF markdown. Some clients (and `gh issue create`
