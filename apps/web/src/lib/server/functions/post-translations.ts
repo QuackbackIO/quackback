@@ -124,8 +124,13 @@ async function portalReader(): Promise<ReaderContext | null> {
   return { auth: await getOptionalAuth() }
 }
 
-async function widgetReader(hostLocale: string): Promise<ReaderContext> {
-  const { getOptionalWidgetAuth } = await import('./widget-auth')
+/** The widget: the same gate as the portal, read from the widget's session. */
+async function widgetReader(hostLocale: string): Promise<ReaderContext | null> {
+  const [{ isPortalOpenToRequest }, { getOptionalWidgetAuth }] = await Promise.all([
+    import('@/lib/server/widget/portal-gate'),
+    import('./widget-auth'),
+  ])
+  if (!(await isPortalOpenToRequest())) return null
   return { auth: await getOptionalWidgetAuth(), hostLocale }
 }
 
@@ -147,12 +152,14 @@ export const requestPostBodyTranslationFn = createServerFn({ method: 'POST' })
 
 export const widgetRequestPostTranslationsFn = createServerFn({ method: 'POST' })
   .validator(widgetTitlesInput)
-  .handler(async ({ data }): Promise<PostTranslationsResponse> =>
-    titlesFor(await widgetReader(data.locale), data.postIds)
-  )
+  .handler(async ({ data }): Promise<PostTranslationsResponse> => {
+    const reader = await widgetReader(data.locale)
+    return reader ? titlesFor(reader, data.postIds) : NOTHING
+  })
 
 export const widgetRequestPostBodyTranslationFn = createServerFn({ method: 'POST' })
   .validator(widgetBodyInput)
-  .handler(async ({ data }): Promise<PostTranslationsResponse> =>
-    bodyFor(await widgetReader(data.locale), data.postId)
-  )
+  .handler(async ({ data }): Promise<PostTranslationsResponse> => {
+    const reader = await widgetReader(data.locale)
+    return reader ? bodyFor(reader, data.postId) : NOTHING
+  })

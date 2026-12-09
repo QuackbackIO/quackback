@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { listPublicPosts } from '@/lib/server/domains/posts/post.public'
 import { resolveWidgetViewer } from '@/lib/server/widget/widget-viewer'
+import { isPortalOpenToRequest } from '@/lib/server/widget/portal-gate'
 import {
   widgetCorsHeaders,
   widgetJsonError,
@@ -28,7 +29,9 @@ export async function handleWidgetSearch({ request }: { request: Request }): Pro
   const board = url.searchParams.get('board') || undefined
   const limit = Math.min(Number(url.searchParams.get('limit')) || 5, 20)
 
-  if (!q) {
+  // A private portal finds nothing for a caller it turns away, as its own
+  // post list does.
+  if (!q || !(await isPortalOpenToRequest())) {
     return Response.json({ data: { posts: [] } }, { headers: widgetCorsHeaders() })
   }
 

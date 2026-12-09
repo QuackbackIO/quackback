@@ -106,6 +106,9 @@ vi.mock('@/lib/server/functions/portal', () => ({
   runFetchPublicPostDetail: hoisted.run.fetchPublicPostDetail,
   runFetchBoardCapabilities: hoisted.run.fetchBoardCapabilities,
 }))
+// An open portal: the private-portal refusals are covered against a real
+// database in widget-posts-private-portal.db.test.ts.
+vi.mock('@/lib/server/widget/portal-gate', () => ({ isPortalOpenToRequest: async () => true }))
 vi.mock('@/lib/server/functions/comments', () => ({
   runCreateComment: hoisted.run.createComment,
   runAddReaction: hoisted.run.addReaction,
