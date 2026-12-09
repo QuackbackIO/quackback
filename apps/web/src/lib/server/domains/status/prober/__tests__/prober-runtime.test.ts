@@ -533,7 +533,9 @@ describe('prober runtime', () => {
       const checks = h.probe.mock.calls.length
       // The load after the first re-claim waits until after the second.
       let loaded!: () => void
-      const original = h.backend.assignments.getMockImplementation()!
+      const original = h.backend.assignments.getMockImplementation() as (args: {
+        grants: LeaseGrant[]
+      }) => Promise<WorkspaceAssignments[]>
       h.backend.assignments.mockImplementationOnce(async (args: { grants: LeaseGrant[] }) => {
         await new Promise<void>((resolve) => (loaded = resolve))
         return original(args)
