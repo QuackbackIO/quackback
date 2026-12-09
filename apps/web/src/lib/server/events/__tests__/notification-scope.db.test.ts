@@ -456,6 +456,28 @@ describe('ticket watchers hear only about tickets in their scope', () => {
     } as unknown as EventData)
     expect(recipientsOf(target)).toEqual(sorted(w.manager.id, w.elsewhere.id))
   })
+
+  it.each([
+    ['carries no message id', undefined],
+    ['carries a malformed message id', 'not-a-message-id'],
+  ])('note bell: still rings when the event %s', async (_case, messageId) => {
+    const w = await seedWorld()
+    const id = await watchedTicket(w)
+    const target = await getTicketNoteAddedTargets({
+      id: 'evt-n-noid',
+      type: 'ticket.note_added',
+      timestamp: '2026-01-01T00:00:00Z',
+      actor: { type: 'user', principalId: w.actor.id },
+      data: {
+        ticket: ticketRef(id),
+        ...(messageId === undefined ? {} : { messageId }),
+        content: 'Internal',
+        title: 'Cannot log in',
+        authorName: 'S',
+      },
+    } as unknown as EventData)
+    expect(recipientsOf(target)).toEqual(sorted(w.manager.id, w.onTeam.id))
+  })
 })
 
 // ============================================================================

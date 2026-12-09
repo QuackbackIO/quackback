@@ -1669,53 +1669,52 @@ export async function getTicketNoteAddedTargets(event: EventData): Promise<HookT
     }
   )
   if (watchers.length === 0) return null
-  const mentioned = new Set(
-    (
-      await db
-        .select({ principalId: conversationMessageMentions.principalId })
-        .from(conversationMessageMentions)
-        .where(
-          and(
-            eq(
-              conversationMessageMentions.conversationMessageId,
-              messageId as ConversationMessageId
-            ),
-            inArray(conversationMessageMentions.principalId, watchers)
-          )
-        )
-    ).map((r) => r.principalId)
-  )
-  const recipients = watchers.filter((id) => !mentioned.has(id))
-  if (recipients.length === 0) return null
 
+  // Both reads below key on the event's message id. Without one, or when it
+  // is malformed or a read fails, the bell still rings: every watcher hears
+  // it and the preview is the event's own content read as plain text.
   // The event carries markdown, where a mention is a directive holding the
-  // principal id. The bell reads the stored doc instead, so it shows `@Label`.
-  // A missing row or a failed read never costs the bell: the event's own
-  // content is read as plain text instead.
+  // principal id, so the preview prefers the stored doc, which shows `@Label`.
+  let mentioned = new Set<PrincipalId>()
   let note: Parameters<typeof commentPlainText>[0] = { content: mentionDirectivesToText(content) }
   if (messageId) {
     try {
-      const [stored] = await db
-        .select({
-          content: conversationMessages.content,
-          contentJson: conversationMessages.contentJson,
-        })
-        .from(conversationMessages)
-        .where(
-          and(
-            eq(conversationMessages.id, messageId as ConversationMessageId),
-            eq(conversationMessages.ticketId, ticket.id as TicketId)
+      const id = messageId as ConversationMessageId
+      const [mentionRows, [stored]] = await Promise.all([
+        db
+          .select({ principalId: conversationMessageMentions.principalId })
+          .from(conversationMessageMentions)
+          .where(
+            and(
+              eq(conversationMessageMentions.conversationMessageId, id),
+              inArray(conversationMessageMentions.principalId, watchers)
+            )
+          ),
+        db
+          .select({
+            content: conversationMessages.content,
+            contentJson: conversationMessages.contentJson,
+          })
+          .from(conversationMessages)
+          .where(
+            and(
+              eq(conversationMessages.id, id),
+              eq(conversationMessages.ticketId, ticket.id as TicketId)
+            )
           )
-        )
-        .limit(1)
+          .limit(1),
+      ])
+      mentioned = new Set(mentionRows.map((r) => r.principalId))
       if (stored) note = stored
     } catch (error) {
       log.warn(
         { err: error, ticketId: ticket.id, messageId },
-        'ticket note preview: stored note read failed, using the event content'
+        'ticket note bell: note lookup failed, using the event content'
       )
     }
   }
+  const recipients = watchers.filter((id) => !mentioned.has(id))
+  if (recipients.length === 0) return null
 
   return {
     type: 'notification',
