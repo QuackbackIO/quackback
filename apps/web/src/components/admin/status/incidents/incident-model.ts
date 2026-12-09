@@ -245,6 +245,12 @@ export function reportTimeline(
     (first, u) => (!first || Date.parse(u.createdAt) < Date.parse(first.createdAt) ? u : first),
     null
   )
+  // The publishing row reads as the publish, unless it was emailed as an
+  // update itself: a monitor incident posted after recovery goes out quietly,
+  // and its one update, the resolution, is the email.
+  const asPublish = (u: (typeof incident.updates)[number]) =>
+    u === publishing &&
+    !(!incident.notifySubscribers && u.notifiedAt && u.notifiedRecipientCount != null)
   const updates: ReportEntry[] = incident.updates.map((u) => ({
     type: 'public' as const,
     at: u.createdAt,
@@ -253,9 +259,8 @@ export function reportTimeline(
     authorName: u.createdBy ? (authorNames[u.createdBy] ?? null) : null,
     // A monitor incident's update with no author was written by the monitor.
     auto: u.createdBy === null && downtimes.length > 0,
-    email: u === publishing ? publishEmail(incident) : u.notifiedAt ? 'emailed' : null,
-    recipients:
-      (u === publishing ? incident.notifiedRecipientCount : u.notifiedRecipientCount) ?? null,
+    email: asPublish(u) ? publishEmail(incident) : u.notifiedAt ? 'emailed' : null,
+    recipients: (asPublish(u) ? incident.notifiedRecipientCount : u.notifiedRecipientCount) ?? null,
   }))
   return [...internal, ...updates].sort((a, b) => {
     const diff = Date.parse(b.at) - Date.parse(a.at)

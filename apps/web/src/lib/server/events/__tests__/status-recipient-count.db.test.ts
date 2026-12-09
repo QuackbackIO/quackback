@@ -15,6 +15,8 @@ import { and, asc, eq, events, statusIncidentUpdates, statusIncidents } from '@/
 import { createId, type StatusIncidentId } from '@quackback/ids'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import type { HookTarget } from '../hook-types'
+import type { EventData } from '../types'
+import type { Transaction } from '@/lib/server/db'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -29,6 +31,8 @@ const { runEventDispatch } = await import('../event-dispatch-queue')
 const { enqueueHookJobsWithIds } = await import('../process')
 const { createIncident, postIncidentUpdate } =
   await import('@/lib/server/domains/status/status.service')
+const { recordNotifiedRecipientCount } =
+  await import('@/lib/server/domains/status/status.notified-count')
 const { author, beginTest, fixture, service } =
   await import('@/lib/server/domains/status/__tests__/status-lifecycle-harness')
 
@@ -199,5 +203,59 @@ describe('the emailed-subscriber count the dispatcher stores (Postgres)', () => 
     // The publish row, the notified update, the quiet one.
     expect(await updateCounts(incident.id)).toEqual([null, 2, null])
     expect(await publishCount(incident.id)).toBeNull()
+  })
+
+  describe('writing the number', () => {
+    const tx = testDb as unknown as Transaction
+    const published = (id: StatusIncidentId) =>
+      ({
+        type: 'status.incident_created',
+        data: { incident: { id, notifySubscribers: true } },
+      }) as unknown as EventData
+    const updated = (incidentId: StatusIncidentId, updateId: string) =>
+      ({
+        type: 'status.incident_updated',
+        data: { incidentId, updateId, notifySubscribers: true },
+      }) as unknown as EventData
+
+    async function notifiedUpdate(incidentId: StatusIncidentId) {
+      await postIncidentUpdate(
+        incidentId,
+        { status: 'identified', body: 'Found it.', notifySubscribers: true },
+        { principalId: author }
+      )
+      const [, update] = await testDb
+        .select({ id: statusIncidentUpdates.id })
+        .from(statusIncidentUpdates)
+        .where(eq(statusIncidentUpdates.incidentId, incidentId))
+        .orderBy(asc(statusIncidentUpdates.createdAt), asc(statusIncidentUpdates.id))
+      return update.id
+    }
+
+    it('keeps the first number stored for a publish', async () => {
+      const incident = await publish()
+      await recordNotifiedRecipientCount(published(incident.id), [email(1), email(2)], tx)
+      await recordNotifiedRecipientCount(published(incident.id), [email(1), email(2), email(3)], tx)
+      expect(await publishCount(incident.id)).toBe(2)
+    })
+
+    it('keeps the first number stored for an update', async () => {
+      const incident = await publish(false)
+      const updateId = await notifiedUpdate(incident.id)
+      await recordNotifiedRecipientCount(updated(incident.id, updateId), [email(1)], tx)
+      await recordNotifiedRecipientCount(updated(incident.id, updateId), [email(1), email(2)], tx)
+      expect(await updateCounts(incident.id)).toEqual([null, 1])
+    })
+
+    it('stores nothing on an update not stamped as emailed', async () => {
+      const incident = await publish(false)
+      const updateId = await notifiedUpdate(incident.id)
+      await testDb
+        .update(statusIncidentUpdates)
+        .set({ notifiedAt: null })
+        .where(eq(statusIncidentUpdates.id, updateId as never))
+      await recordNotifiedRecipientCount(updated(incident.id, updateId), [email(1)], tx)
+      expect(await updateCounts(incident.id)).toEqual([null, null])
+    })
   })
 })

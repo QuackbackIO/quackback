@@ -308,6 +308,32 @@ describe('Timeline email lines', () => {
     ).map((e) => (e.type === 'public' ? e.recipients : 'internal'))
     expect(recipients).toEqual([null, 4, 7])
   })
+
+  it('reads a monitor incident posted after recovery as emailed with its one update, the Resolved one', () => {
+    // Published quietly; its only update, the resolution, was the email.
+    const timeline = reportTimeline(
+      {
+        updates: [
+          {
+            id: 'r',
+            status: 'resolved',
+            body: 'Recovered.',
+            createdBy: null,
+            notifiedAt: iso(10, 0),
+            notifiedRecipientCount: 3,
+            createdAt: iso(10, 0),
+          },
+        ],
+        backfilled: false,
+        notifySubscribers: false,
+        notifiedAt: iso(10, 0),
+        notifiedRecipientCount: null,
+      } as never,
+      [],
+      {}
+    ).map((e) => (e.type === 'public' ? [e.email, e.recipients] : 'internal'))
+    expect(timeline).toEqual([['emailed', 3]])
+  })
 })
 
 describe('History sections', () => {

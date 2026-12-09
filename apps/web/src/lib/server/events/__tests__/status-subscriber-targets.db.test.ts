@@ -785,6 +785,38 @@ describe.skipIf(!fixture.available)('status incident emails (execution-level)', 
       expect((sent[0].target as { principalId: string }).principalId).toBe(P_OUTSIDER)
     })
 
+    it('emails no blocked subscriber, so the count of emails sent leaves them out, and keeps their bell', async () => {
+      await testDb
+        .update(principal)
+        .set({ blockedAt: new Date() })
+        .where(inArray(principal.id, [P_OUTSIDER, CONTACT]))
+      const targets = await getStatusSubscriberTargets(incidentCreated, context)
+      expect(emailTo(targets, OUTSIDER_EMAIL)).toEqual([])
+      expect(emailTo(targets, CONTACT_EMAIL)).toEqual([])
+      expect(emailTo(targets, MEMBER_EMAIL)).toHaveLength(1)
+      expect(bellIds(targets)).toContain(P_OUTSIDER)
+    })
+
+    it('emails no one at an address whose account is blocked, not even its contact', async () => {
+      const twin = createId('principal') as PrincipalId
+      await testDb.insert(principal).values({
+        id: twin,
+        role: 'user',
+        type: 'anonymous',
+        contactEmail: OUTSIDER_EMAIL,
+        createdAt: new Date(),
+      })
+      await testDb
+        .insert(statusSubscriptions)
+        .values({ principalId: twin, scope: 'page', source: 'email' })
+      await testDb
+        .update(principal)
+        .set({ blockedAt: new Date() })
+        .where(eq(principal.id, P_OUTSIDER))
+      const targets = await getStatusSubscriberTargets(incidentCreated, context)
+      expect(emailTo(targets, OUTSIDER_EMAIL)).toEqual([])
+    })
+
     it('emails no contact on a private portal', async () => {
       workspace.portal = {
         access: { visibility: 'private', allowedDomains: [], allowedSegmentIds: [SEGMENT] },

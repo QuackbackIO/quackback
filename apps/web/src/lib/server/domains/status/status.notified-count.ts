@@ -6,8 +6,8 @@
  * The event dispatcher calls this in the transaction that queues the event's
  * hook jobs, so the number is the email jobs that transaction queued: the
  * people the send chose after portal access, audience, visibility, the
- * workspace email switches, notification preferences and one email per
- * address. A failed attempt rolls it back with the jobs; a retry after a
+ * workspace email switches, notification preferences, blocks and one email
+ * per address. A failed attempt rolls it back with the jobs; a retry after a
  * committed one never reaches it (the event is already published).
  *
  * It counts emails handed to the mail queue, not delivered ones: a send that
