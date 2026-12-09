@@ -186,6 +186,35 @@ describe.skipIf(!fixture.available)('help center reads in one language', () => {
     expect([category.name, category.locale]).toEqual(['Billing', 'en'])
   })
 
+  it("names an article's collection in the language when the collection has a name there", async () => {
+    const cat = await seedCategory('Billing')
+    const other = await seedCategory('Shipping')
+    const invoices = await seedArticle(cat, 'Invoices')
+    const parcels = await seedArticle(other, 'Parcels')
+    await translateCategory(cat, 'fr', 'Facturation')
+
+    const named = await getPublicArticleBySlugForLocale(invoices.slug, 'fr')
+    const unnamed = await getPublicArticleBySlugForLocale(parcels.slug, 'fr')
+
+    expect(named.category.name).toBe('Facturation')
+    expect(unnamed.category.name).toBe('Shipping')
+  })
+
+  it("keeps a collection's own name in its own language and when its translated name is blank", async () => {
+    const cat = await seedCategory('Billing')
+    const blank = await seedCategory('Shipping')
+    const invoices = await seedArticle(cat, 'Invoices')
+    const parcels = await seedArticle(blank, 'Parcels')
+    await translateCategory(cat, 'en', 'Stray row')
+    await translateCategory(blank, 'fr', '  ')
+
+    const ownLanguage = await getPublicArticleBySlugForLocale(invoices.slug, 'en')
+    const blankName = await getPublicArticleBySlugForLocale(parcels.slug, 'fr')
+
+    expect(ownLanguage.category.name).toBe('Billing')
+    expect(blankName.category.name).toBe('Shipping')
+  })
+
   it('names related articles in the language where they have a version there', async () => {
     const cat = await seedCategory('Billing')
     const invoices = await seedArticle(cat, 'Invoices')
