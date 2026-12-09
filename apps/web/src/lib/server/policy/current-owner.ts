@@ -12,8 +12,8 @@
  * These helpers are the SQL and batch forms of that rule. Readers of current
  * work use them; history and analytics keep reading the stored column.
  */
-import { and, inArray, notInArray, sql, type SQL } from 'drizzle-orm'
-import type { AnyPgColumn } from 'drizzle-orm/pg-core'
+import { and, eq, inArray, notInArray, sql, type SQL } from 'drizzle-orm'
+import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import type { PrincipalId } from '@quackback/ids'
 import { db, principal } from '@/lib/server/db'
 
@@ -23,6 +23,40 @@ import { db, principal } from '@/lib/server/db'
  */
 export function ownerIsRemovedTeammateSql(owner: AnyPgColumn): SQL {
   return sql`exists (select 1 from "principal" "removed_owner" where "removed_owner"."id" = ${owner} and "removed_owner"."type" in ('user', 'support') and "removed_owner"."role" not in ('admin', 'member'))`
+}
+
+/**
+ * The owner's principal row, for a query that reads the rule across many rows
+ * at once (a count over the whole inbox, a sorted list). Left-join it with
+ * `joinCurrentOwner(owner)` and test it with the `...Joined` helpers below:
+ * one join per query, where `ownerIsRemovedTeammateSql` is a lookup per row.
+ * Each call builds the same alias, so importing this module never touches
+ * the schema and no state is kept.
+ */
+export function currentOwnerPrincipal() {
+  return alias(principal, 'current_owner')
+}
+
+/** The join condition for `currentOwnerPrincipal` on an owner column. */
+export function joinCurrentOwner(owner: AnyPgColumn): SQL {
+  return eq(currentOwnerPrincipal().id, owner)
+}
+
+/** `ownerIsRemovedTeammateSql` for a query that left-joined `currentOwnerPrincipal`. */
+export function ownerIsRemovedTeammateJoinedSql(): SQL {
+  return sql`(${currentOwnerPrincipal().type} in ('user', 'support') and ${currentOwnerPrincipal().role} not in ('admin', 'member'))`
+}
+
+/** `hasNoCurrentOwnerSql` for a query that left-joined `currentOwnerPrincipal`. */
+export function hasNoCurrentOwnerJoinedSql(owner: AnyPgColumn): SQL {
+  return sql`(${owner} is null or ${ownerIsRemovedTeammateJoinedSql()})`
+}
+
+/** `currentOwnerSql` for a query that left-joined `currentOwnerPrincipal`. */
+export function currentOwnerJoinedSql<T extends AnyPgColumn>(owner: T): SQL<T['_']['data'] | null> {
+  return sql`case when ${ownerIsRemovedTeammateJoinedSql()} then null else ${owner} end`.mapWith(
+    owner
+  ) as SQL<T['_']['data'] | null>
 }
 
 /** True when the item has no owner for current work: none stored, or a removed teammate. */

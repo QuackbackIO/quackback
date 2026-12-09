@@ -60,7 +60,11 @@ import {
 } from '@/lib/shared/admin-overview'
 import type { ConversationPriority } from '@/lib/shared/conversation/types'
 import { notTestPrincipal } from '@/lib/server/test-data'
-import { currentOwnerSql } from '@/lib/server/policy/current-owner'
+import {
+  currentOwnerPrincipal,
+  currentOwnerSql,
+  joinCurrentOwner,
+} from '@/lib/server/policy/current-owner'
 
 const log = logger.child({ component: 'admin-overview' })
 
@@ -367,7 +371,20 @@ async function loadSupport(actor: Actor, viewerId: PrincipalId | null) {
     ne(conversations.status, 'closed')
   )
 
-  const [totals] = await db.select({ waitingCount: count() }).from(conversations).where(conditions)
+  // The count reads every waiting conversation, so the owner's principal is
+  // joined once instead of looked up per row by the scope rule.
+  const [totals] = await db
+    .select({ waitingCount: count() })
+    .from(conversations)
+    .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(conversations.assignedAgentPrincipalId))
+    .where(
+      and(
+        conversationFilter(actor, { ownerJoined: true }),
+        notTestPrincipal(conversations.visitorPrincipalId),
+        isNotNull(conversations.waitingSince),
+        ne(conversations.status, 'closed')
+      )
+    )
 
   const supportSelect = {
     id: conversations.id,

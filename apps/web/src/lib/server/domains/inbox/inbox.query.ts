@@ -52,7 +52,11 @@ import { PRIORITY_RANK } from '@/lib/shared/conversation/priority-meta'
 import { nextSlaDue } from '@/lib/shared/conversation/sla'
 import { can } from '@/lib/server/policy/authorize'
 import { conversationFilter } from '@/lib/server/policy/conversations'
-import { hasNoCurrentOwnerSql } from '@/lib/server/policy/current-owner'
+import {
+  currentOwnerPrincipal,
+  hasNoCurrentOwnerJoinedSql,
+  joinCurrentOwner,
+} from '@/lib/server/policy/current-owner'
 import { ticketFilter } from '@/lib/server/policy/tickets'
 import { hasLinkedCustomerTicketSql } from '@/lib/server/messages/pair-link'
 import { isTestPrincipalSql, notTestPrincipal } from '@/lib/server/test-data'
@@ -691,12 +695,20 @@ async function countConversationScopes(
       mine: sql<number>`count(*) FILTER (WHERE ${openReal} and ${
         principalId ? eq(conversations.assignedAgentPrincipalId, principalId) : sql`false`
       })::int`,
-      unassigned: sql<number>`count(*) FILTER (WHERE ${openReal} and ${hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId)})::int`,
+      unassigned: sql<number>`count(*) FILTER (WHERE ${openReal} and ${hasNoCurrentOwnerJoinedSql(conversations.assignedAgentPrincipalId)})::int`,
       pair: sql<number>`count(*) FILTER (WHERE ${openReal} and ${hasLinkedCustomerTicketSql()})::int`,
       test: sql<number>`count(*) FILTER (WHERE ${test})::int`,
     })
     .from(conversations)
-    .where(and(conversationFilter(actor), or(eq(conversations.status, 'open'), test)))
+    // The owner's principal is joined once, so whether it is a removed
+    // teammate is read from the join and never looked up per row.
+    .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(conversations.assignedAgentPrincipalId))
+    .where(
+      and(
+        conversationFilter(actor, { ownerJoined: true }),
+        or(eq(conversations.status, 'open'), test)
+      )
+    )
   return {
     mine: row?.mine ?? 0,
     unassigned: row?.unassigned ?? 0,

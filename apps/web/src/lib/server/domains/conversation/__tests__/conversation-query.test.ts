@@ -109,8 +109,10 @@ vi.mock('@/lib/server/messages/note-mentions', () => noteMentions)
 // The owner rule's SQL is exercised against Postgres in
 // removed-teammate-ownership.db.test.ts; here it only records the call.
 vi.mock('@/lib/server/policy/current-owner', () => ({
-  hasNoCurrentOwnerSql: vi.fn(() => ({})),
-  currentOwnerSql: vi.fn((column: unknown) => column),
+  hasNoCurrentOwnerJoinedSql: vi.fn(() => ({})),
+  currentOwnerJoinedSql: vi.fn((column: unknown) => column),
+  currentOwnerPrincipal: () => ({ __name: 'current_owner' }),
+  joinCurrentOwner: vi.fn(() => ({})),
   removedTeammateIds: vi.fn(async () => new Set()),
 }))
 
@@ -131,7 +133,7 @@ import {
   translationStateFrom,
 } from '../conversation.query'
 import { isNull, isNotNull, eq, ne } from '@/lib/server/db'
-import { hasNoCurrentOwnerSql } from '@/lib/server/policy/current-owner'
+import { hasNoCurrentOwnerJoinedSql } from '@/lib/server/policy/current-owner'
 import type { Actor } from '@/lib/server/policy/types'
 
 // The RBAC wiring (UNIFIED-INBOX-SPEC.md §6) ANDs conversationFilter(actor)
@@ -515,12 +517,12 @@ describe('listConversationsForAgent assignee filter', () => {
   // is unambiguous.
   it('adds a "no current owner" condition for the unassigned queue', async () => {
     await listConversationsForAgent({ unassignedOnly: true }, serviceActor)
-    expect(hasNoCurrentOwnerSql).toHaveBeenCalledTimes(1)
+    expect(hasNoCurrentOwnerJoinedSql).toHaveBeenCalledTimes(1)
   })
 
   it('does not constrain the assignee by default', async () => {
     await listConversationsForAgent({}, serviceActor)
-    expect(hasNoCurrentOwnerSql).not.toHaveBeenCalled()
+    expect(hasNoCurrentOwnerJoinedSql).not.toHaveBeenCalled()
   })
 
   it('the spam view replaces the spam guard with a closed+spam condition', async () => {

@@ -77,7 +77,12 @@ import { resolvePairConversationId } from './pair-thread.service'
 import { createTicketCore, publishTicketUpdated } from './ticket-intake.service'
 import { resolveTicketTypeForCreate } from './ticket-type.service'
 import { ticketScopeOf } from '@/lib/server/realtime/inbox-envelope'
-import { currentOwnerOf, hasNoCurrentOwnerSql } from '@/lib/server/policy/current-owner'
+import {
+  currentOwnerOf,
+  currentOwnerPrincipal,
+  hasNoCurrentOwnerJoinedSql,
+  joinCurrentOwner,
+} from '@/lib/server/policy/current-owner'
 import { publishInboxRemoval } from '@/lib/server/realtime/inbox-publish'
 import type {
   CreateTicketInput,
@@ -336,7 +341,7 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
         ? eq(tickets.assigneePrincipalId, rowScopePrincipalId(actor)!)
         : sql`false`
       : filter.assignee === 'unassigned'
-        ? hasNoCurrentOwnerSql(tickets.assigneePrincipalId)
+        ? hasNoCurrentOwnerJoinedSql(tickets.assigneePrincipalId)
         : filter.assignee
           ? eq(tickets.assigneePrincipalId, filter.assignee)
           : undefined
@@ -365,6 +370,9 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
     listQuery = listQuery.innerJoin(mentionTimes, mentionTimesJoinOn(tickets.id))
   }
   const rows = await listQuery
+    // The Unassigned filter reads the owner's principal from this join, once,
+    // never per row. Postgres drops the join when no filter reads it.
+    .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(tickets.assigneePrincipalId))
     .where(
       and(
         // ticketFilter(actor) already excludes soft-deleted rows in every branch.

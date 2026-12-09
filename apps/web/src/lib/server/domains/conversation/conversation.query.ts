@@ -71,7 +71,12 @@ import {
   mentionTimesJoinOn,
   type MentionCursor,
 } from '@/lib/server/messages/note-mentions'
-import { currentOwnerSql, hasNoCurrentOwnerSql } from '@/lib/server/policy/current-owner'
+import {
+  currentOwnerJoinedSql,
+  currentOwnerPrincipal,
+  hasNoCurrentOwnerJoinedSql,
+  joinCurrentOwner,
+} from '@/lib/server/policy/current-owner'
 import { isTestThreadSql } from './conversation.test-data'
 import { testOwnerOf } from '@/lib/server/test-data'
 import type { Actor } from '@/lib/server/policy/types'
@@ -1930,7 +1935,7 @@ export async function listConversationsForAgent(
       createdAt: conversations.createdAt,
       visitorPrincipalId: conversations.visitorPrincipalId,
       // A removed teammate is no owner for current work: the row reads as unassigned.
-      assignedAgentPrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
+      assignedAgentPrincipalId: currentOwnerJoinedSql(conversations.assignedAgentPrincipalId),
       assignedTeamId: conversations.assignedTeamId,
       visitorLastReadAt: conversations.visitorLastReadAt,
       agentLastReadAt: conversations.agentLastReadAt,
@@ -1956,9 +1961,12 @@ export async function listConversationsForAgent(
     listQuery = listQuery.innerJoin(mentionTimes, mentionTimesJoinOn(conversations.id))
   }
   const rows = await listQuery
+    // The owner's principal is joined once, so whether it is a removed
+    // teammate is read from the join and never looked up per row.
+    .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(conversations.assignedAgentPrincipalId))
     .where(
       and(
-        conversationFilter(actor),
+        conversationFilter(actor, { ownerJoined: true }),
         filter.testOnly ? isTestThreadSql(conversations.visitorPrincipalId) : undefined,
         // Spam lifecycle: a spam-ended thread is out of every triage view.
         // The Spam view (spamOnly) is the single list that surfaces them.
@@ -1976,7 +1984,7 @@ export async function listConversationsForAgent(
           ? eq(conversations.assignedAgentPrincipalId, filter.assignedAgentPrincipalId)
           : undefined,
         filter.unassignedOnly
-          ? hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId)
+          ? hasNoCurrentOwnerJoinedSql(conversations.assignedAgentPrincipalId)
           : undefined,
         // Per-team inbox. A raw predicate on assigned_team_id keeps this read
         // decoupled from the sibling team-assignment schema change; only set
