@@ -565,6 +565,48 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
       expect(send.calls).toEqual([{ conversationId: convo, content: 'Back up.', author: writer }])
     })
 
+    it("carries the links into a shared group's incident when the moved monitor joins it", async () => {
+      const api = await addMonitor()
+      const old = await goDown(api)
+      const convo = await conversation()
+      await linkConversationToIncident({
+        conversationId: convo,
+        target: { downtimeId: old.id },
+        linkedBy: agent,
+      })
+      const writer = await teammate()
+      await setPlannedReply({ target: { downtimeId: old.id }, body: 'Back up.', by: writer })
+      await goUp(api)
+      const [group] = await testDb
+        .insert(statusComponentGroups)
+        .values({ name: 'Payments' })
+        .returning({ id: statusComponentGroups.id })
+      const peer = await addMonitor({
+        name: 'Cards',
+        groupId: group.id,
+        checkConfig: { url: 'https://b.example.com/health' },
+      })
+      const peerDown = await goDown(peer)
+      await testDb
+        .update(statusComponents)
+        .set({ groupId: group.id })
+        .where(eq(statusComponents.id, api))
+
+      const joined = await goDown(api)
+      expect(joined.groupDraftId).toBe(peerDown.groupDraftId)
+      expect(await sendLinkedReplies({ downtimeId: old.id })).toMatchObject({ sent: 0 })
+      const [link] = await testDb
+        .select()
+        .from(statusIncidentConversations)
+        .where(eq(statusIncidentConversations.conversationId, convo))
+      expect(link).toMatchObject({ downtimeId: joined.id, replyState: 'pending' })
+
+      await goUp(api)
+      expect(await jobsFor('downtimeId', joined.id)).toHaveLength(1)
+      expect(await sendLinkedReplies({ downtimeId: joined.id })).toMatchObject({ sent: 1 })
+      expect(send.calls).toEqual([{ conversationId: convo, content: 'Back up.', author: writer }])
+    })
+
     it('leaves a link where it is when its conversation was linked elsewhere before the monitor went down again', async () => {
       const api = await addMonitor()
       const old = await goDown(api)
