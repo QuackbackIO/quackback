@@ -60,7 +60,7 @@ import {
 } from '@/lib/shared/admin-overview'
 import type { ConversationPriority } from '@/lib/shared/conversation/types'
 import { notTestPrincipal } from '@/lib/server/test-data'
-import { eligibleOwnerSql } from '@/lib/server/policy/eligible-owner'
+import { currentOwnerSql } from '@/lib/server/policy/current-owner'
 
 const log = logger.child({ component: 'admin-overview' })
 
@@ -376,7 +376,7 @@ async function loadSupport(actor: Actor, viewerId: PrincipalId | null) {
     priority: conversations.priority,
     waitingSince: conversations.waitingSince,
     // A removed teammate's conversation reads as unassigned.
-    assignedAgentPrincipalId: eligibleOwnerSql(conversations.assignedAgentPrincipalId),
+    assignedAgentPrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
     visitorName: principal.displayName,
   }
   const waitingOrder = [asc(conversations.waitingSince), desc(conversations.lastMessageAt)] as const

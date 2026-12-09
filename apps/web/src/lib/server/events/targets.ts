@@ -58,7 +58,7 @@ import {
   inScopeRecipients,
   type Candidate,
 } from '@/lib/server/domains/notifications/recipient-scope'
-import { eligibleOwnerSql } from '@/lib/server/policy/eligible-owner'
+import { currentOwnerSql } from '@/lib/server/policy/current-owner'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
 import type { HookTarget, EmailTarget, NoteMentionEmailConfig } from './hook-types'
 import { truncate } from './hook-utils'
@@ -1370,7 +1370,7 @@ export async function getAssistantHandedOffTargets(event: EventData): Promise<Ho
 
   const [conv] = await db
     .select({
-      assigneePrincipalId: eligibleOwnerSql(conversations.assignedAgentPrincipalId),
+      assigneePrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
       teamId: conversations.assignedTeamId,
     })
     .from(conversations)
@@ -2436,7 +2436,7 @@ export async function getSlaEmailTargets(
     .select({
       status: conversations.status,
       // A removed teammate is never alerted: their conversation falls back to its team.
-      assignedAgentPrincipalId: eligibleOwnerSql(conversations.assignedAgentPrincipalId),
+      assignedAgentPrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
       assignedTeamId: conversations.assignedTeamId,
       visitorName: principal.displayName,
     })

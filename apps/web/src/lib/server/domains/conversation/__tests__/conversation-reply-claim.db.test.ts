@@ -200,6 +200,22 @@ describe('a person claims by replying', () => {
     expect(spies.emitConversationAssigned).toHaveBeenCalledTimes(1)
   })
 
+  it('a teammate reply leaves a conversation the AI agent or an API key holds with them', async () => {
+    for (const holder of [assistant, apiKey]) {
+      const conversation = await newConversation(holder)
+
+      await sendAgentMessage(
+        conversation.id,
+        'Hello',
+        { principalId: teammate, displayName: 'Alex' },
+        teammateActor(teammate)
+      )
+
+      expect(await assigneeOf(conversation.id)).toBe(holder)
+    }
+    expect(spies.emitConversationAssigned).not.toHaveBeenCalled()
+  })
+
   it("an API key reply leaves a removed teammate's conversation as it is", async () => {
     const conversation = await newConversation(colleague)
     await testDb.update(principal).set({ role: 'user' }).where(eq(principal.id, colleague))

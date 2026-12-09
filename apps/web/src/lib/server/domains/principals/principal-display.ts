@@ -24,7 +24,7 @@ import type { ConversationAuthorDTO } from '@/lib/shared/conversation/types'
 import { rememberTestOwner } from '@/lib/server/test-data'
 import { supportContactName, supportTeamName } from '@/lib/shared/support-contact-name'
 import { displayAssistantName } from '@/lib/shared/assistant/config'
-import { isEligibleOwner } from '@/lib/shared/roles'
+import { isRemovedTeammate } from '@/lib/shared/roles'
 
 /**
  * Display URL: the public URL of an uploaded key, else an OAuth/external URL.
@@ -259,32 +259,34 @@ export async function loadAuthors(
   ids: ReadonlyArray<PrincipalId | null | undefined>,
   opts?: { preferAccountName?: boolean; forCustomer?: boolean }
 ): Promise<Map<PrincipalId, ConversationAuthorDTO>> {
-  return (await loadAuthorsAndOwners(ids, opts)).authors
+  return (await loadAuthorsWithRemovedTeammates(ids, opts)).authors
 }
 
 /**
- * `loadAuthors`, plus which of the ids are current teammates who can own work
- * (`isEligibleOwner`), from the same read.
+ * `loadAuthors`, plus which of the ids are removed teammates who own nothing
+ * for current work (`isRemovedTeammate`), from the same read.
  */
-export async function loadAuthorsAndOwners(
+export async function loadAuthorsWithRemovedTeammates(
   ids: ReadonlyArray<PrincipalId | null | undefined>,
   opts?: { preferAccountName?: boolean; forCustomer?: boolean }
 ): Promise<{
   authors: Map<PrincipalId, ConversationAuthorDTO>
-  eligibleOwners: Set<PrincipalId>
+  removedTeammates: Set<PrincipalId>
 }> {
   const authors = new Map<PrincipalId, ConversationAuthorDTO>()
   const rows = await selectAuthorRows(ids)
-  const eligibleOwners = new Set(rows.filter((row) => isEligibleOwner(row)).map((row) => row.id))
+  const removedTeammates = new Set(
+    rows.filter((row) => isRemovedTeammate(row)).map((row) => row.id)
+  )
   if (opts?.preferAccountName !== true && opts?.forCustomer === true) {
     const teamName = await teamNameFor(rows)
     for (const row of rows) authors.set(row.id, customerAuthorFromRow(row, teamName).author)
-    return { authors, eligibleOwners }
+    return { authors, removedTeammates }
   }
   for (const row of rows) {
     authors.set(row.id, authorFromRow(row, opts?.preferAccountName === true))
   }
-  return { authors, eligibleOwners }
+  return { authors, removedTeammates }
 }
 
 /**

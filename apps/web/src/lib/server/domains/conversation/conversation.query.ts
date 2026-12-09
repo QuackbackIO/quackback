@@ -71,7 +71,7 @@ import {
   mentionTimesJoinOn,
   type MentionCursor,
 } from '@/lib/server/messages/note-mentions'
-import { eligibleOwnerSql, hasNoEligibleOwnerSql } from '@/lib/server/policy/eligible-owner'
+import { currentOwnerSql, hasNoCurrentOwnerSql } from '@/lib/server/policy/current-owner'
 import { isTestThreadSql } from './conversation.test-data'
 import { testOwnerOf } from '@/lib/server/test-data'
 import type { Actor } from '@/lib/server/policy/types'
@@ -87,7 +87,7 @@ import { conversationRelevanceSql } from './conversation-relevance'
 import type { SQL } from 'drizzle-orm'
 import {
   loadAuthors,
-  loadAuthorsAndOwners,
+  loadAuthorsWithRemovedTeammates,
   loadAuthorAudiences,
   fallbackAuthor,
   type AuthorAudiences,
@@ -635,8 +635,8 @@ export async function conversationToDTO(
   // Independent queries (principal info, message count, labels) run
   // concurrently; this is on the send hot path for every message. Labels are
   // agent-only, so the visitor-facing path skips the load entirely.
-  const [{ authors, eligibleOwners }, unread, tagMap] = await Promise.all([
-    loadAuthorsAndOwners(
+  const [{ authors, removedTeammates }, unread, tagMap] = await Promise.all([
+    loadAuthorsWithRemovedTeammates(
       [conversation.visitorPrincipalId, conversation.assignedAgentPrincipalId],
       // Visitors keep the public name (an API key shows as the support team).
       // Agents see the account name.
@@ -650,7 +650,7 @@ export async function conversationToDTO(
   // A removed teammate keeps the stored owner for history, but no longer owns it.
   const owner =
     conversation.assignedAgentPrincipalId &&
-    eligibleOwners.has(conversation.assignedAgentPrincipalId)
+    !removedTeammates.has(conversation.assignedAgentPrincipalId)
       ? conversation.assignedAgentPrincipalId
       : null
   // The author read above already told the process whether the visitor is a
@@ -1930,7 +1930,7 @@ export async function listConversationsForAgent(
       createdAt: conversations.createdAt,
       visitorPrincipalId: conversations.visitorPrincipalId,
       // A removed teammate is no owner for current work: the row reads as unassigned.
-      assignedAgentPrincipalId: eligibleOwnerSql(conversations.assignedAgentPrincipalId),
+      assignedAgentPrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
       assignedTeamId: conversations.assignedTeamId,
       visitorLastReadAt: conversations.visitorLastReadAt,
       agentLastReadAt: conversations.agentLastReadAt,
@@ -1976,7 +1976,7 @@ export async function listConversationsForAgent(
           ? eq(conversations.assignedAgentPrincipalId, filter.assignedAgentPrincipalId)
           : undefined,
         filter.unassignedOnly
-          ? hasNoEligibleOwnerSql(conversations.assignedAgentPrincipalId)
+          ? hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId)
           : undefined,
         // Per-team inbox. A raw predicate on assigned_team_id keeps this read
         // decoupled from the sibling team-assignment schema change; only set

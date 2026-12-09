@@ -19,7 +19,7 @@ import { conversations } from '@/lib/server/db'
 import { can } from './authorize'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { teamsForActor } from './tickets'
-import { hasNoEligibleOwnerSql } from './eligible-owner'
+import { hasNoCurrentOwnerSql } from './current-owner'
 import { isUnscopedService, rowScopePrincipalId, type Actor } from './types'
 
 /**
@@ -54,7 +54,7 @@ export function conversationFilter(actor: Actor): SQL {
   // A removed teammate's conversation is in the Unassigned queue: they no
   // longer own it, though the stored owner stays for history.
   const unassignedQueue = and(
-    hasNoEligibleOwnerSql(conversations.assignedAgentPrincipalId),
+    hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId),
     isNull(conversations.assignedTeamId)
   )
 

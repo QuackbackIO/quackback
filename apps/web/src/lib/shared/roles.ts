@@ -61,16 +61,15 @@ export function isTeamMember(role: string | null | undefined): boolean {
 }
 
 /**
- * True for a principal that can own work: a current teammate (a person or
- * Cloud support on the admin or member tier). A removed teammate (now a
- * portal user), an API key and the AI agent are not. An owner that fails this
- * reads as no owner for current work and is never newly assigned; the stored
- * owner stays for history.
+ * True for a person (or Cloud support) who is no longer on the team: removed
+ * or demoted to a portal user. Their stored ownership stays for history, but
+ * for current work they own nothing and are never newly assigned. Service
+ * principals (API keys, the AI agent) are never removed teammates.
  */
-export function isEligibleOwner(
+export function isRemovedTeammate(
   p: { type: string | null | undefined; role: string | null | undefined } | null | undefined
 ): boolean {
-  return !!p && (p.type === 'user' || p.type === 'support') && isTeamMember(p.role)
+  return !!p && (p.type === 'user' || p.type === 'support') && !isTeamMember(p.role)
 }
 
 /** True for the 'admin' tier. */

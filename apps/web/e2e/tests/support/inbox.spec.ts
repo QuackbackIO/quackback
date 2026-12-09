@@ -98,9 +98,9 @@ test.describe('inbox views', () => {
         const [row] = await supportDb()<{ n: number }[]>`
         SELECT count(*)::int AS n FROM conversations c JOIN principal v ON v.id = c.visitor_principal_id
         WHERE c.status = 'open' AND v.test_owner_principal_id IS NULL
-          AND NOT EXISTS (
+          AND (c.assigned_agent_principal_id IS NULL OR EXISTS (
             SELECT 1 FROM principal o WHERE o.id = c.assigned_agent_principal_id
-              AND o.type IN ('user', 'support') AND o.role IN ('admin', 'member'))`
+              AND o.type IN ('user', 'support') AND o.role NOT IN ('admin', 'member')))`
         return row.n
       }
 
@@ -116,7 +116,7 @@ test.describe('inbox views', () => {
       ).toBeVisible()
 
       // Unassigned counts every open, real thread in the workspace with no
-      // owner or one who is no longer a teammate (or is an API key);
+      // owner or one who has since been removed from the team;
       // other tests add and close them meanwhile, so compare with a database
       // count read around the same page load.
       await expect(async () => {

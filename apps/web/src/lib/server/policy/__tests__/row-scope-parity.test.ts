@@ -30,7 +30,7 @@ import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { conversationFilter } from '../conversations'
 import { canViewTicket, ticketFilter } from '../tickets'
 import { rowInScope } from '../row-scope'
-import { eligibleOwnerSql } from '../eligible-owner'
+import { currentOwnerSql } from '../current-owner'
 import { teamIdsForPrincipal } from '@/lib/server/domains/teams'
 import { ANONYMOUS_ACTOR, type Actor } from '../types'
 
@@ -214,7 +214,7 @@ describe.skipIf(!fixture.available)('rowInScope agrees with the SQL filters (rea
         // conversation DTO): a removed teammate is none.
         const [row] = await testDb
           .select({
-            assigneePrincipalId: eligibleOwnerSql(conversations.assignedAgentPrincipalId),
+            assigneePrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
             teamId: conversations.assignedTeamId,
           })
           .from(conversations)

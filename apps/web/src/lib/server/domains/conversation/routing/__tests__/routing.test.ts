@@ -3,7 +3,7 @@ import type { ConversationId, PrincipalId } from '@quackback/ids'
 import type { Conversation } from '@/lib/server/db'
 
 const listOnlineAgentIds = vi.fn<() => Promise<string[]>>()
-let principalRows: Array<{ id: string; type: string; role: string }> = []
+let principalRows: Array<{ id: string; role: string }> = []
 // One row per open conversation currently assigned to an agent (counted in app code).
 let loadRows: Array<{ agent: string }> = []
 const getConversationRouting = vi.fn()
@@ -83,8 +83,8 @@ describe('autoAssignActiveStrategy', () => {
   it('assigns the lexicographically-first online team agent when load is equal', async () => {
     listOnlineAgentIds.mockResolvedValue(['principal_zoe', 'principal_amy'])
     principalRows = [
-      { id: 'principal_zoe', type: 'user', role: 'member' },
-      { id: 'principal_amy', type: 'user', role: 'admin' },
+      { id: 'principal_zoe', role: 'member' },
+      { id: 'principal_amy', role: 'admin' },
     ]
     expect((await autoAssignActiveStrategy.route(ctx)).assignedPrincipalId).toBe('principal_amy')
   })
@@ -92,27 +92,17 @@ describe('autoAssignActiveStrategy', () => {
   it('prefers the least-loaded online agent over the lexicographically-first', async () => {
     listOnlineAgentIds.mockResolvedValue(['principal_amy', 'principal_zoe'])
     principalRows = [
-      { id: 'principal_amy', type: 'user', role: 'admin' },
-      { id: 'principal_zoe', type: 'user', role: 'member' },
+      { id: 'principal_amy', role: 'admin' },
+      { id: 'principal_zoe', role: 'member' },
     ]
     // Amy (lexicographically first) already carries 3 open conversations; Zoe carries none.
     loadRows = [{ agent: 'principal_amy' }, { agent: 'principal_amy' }, { agent: 'principal_amy' }]
     expect((await autoAssignActiveStrategy.route(ctx)).assignedPrincipalId).toBe('principal_zoe')
   })
 
-  it('never picks anyone who is not a current teammate', async () => {
-    listOnlineAgentIds.mockResolvedValue(['principal_amy', 'principal_key', 'principal_zoe'])
-    principalRows = [
-      { id: 'principal_amy', type: 'user', role: 'user' },
-      { id: 'principal_key', type: 'service', role: 'admin' },
-      { id: 'principal_zoe', type: 'user', role: 'member' },
-    ]
-    expect((await autoAssignActiveStrategy.route(ctx)).assignedPrincipalId).toBe('principal_zoe')
-  })
-
   it('excludes non-team principals from assignment', async () => {
     listOnlineAgentIds.mockResolvedValue(['principal_user'])
-    principalRows = [{ id: 'principal_user', type: 'user', role: 'user' }]
+    principalRows = [{ id: 'principal_user', role: 'user' }]
     expect((await autoAssignActiveStrategy.route(ctx)).assignedPrincipalId).toBeNull()
   })
 })
@@ -141,7 +131,7 @@ describe('routeConversation', () => {
       strategy: 'auto_assign_active',
     })
     listOnlineAgentIds.mockResolvedValue(['principal_amy'])
-    principalRows = [{ id: 'principal_amy', type: 'user', role: 'admin' }]
+    principalRows = [{ id: 'principal_amy', role: 'admin' }]
     expect((await routeConversation(conversation)).assignedPrincipalId).toBe('principal_amy')
   })
 

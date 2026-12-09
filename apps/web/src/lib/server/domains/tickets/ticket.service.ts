@@ -53,6 +53,7 @@ import {
 } from '@/lib/server/messages/note-mentions'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PermissionKey } from '@/lib/shared/permissions'
+import { isTeamMember } from '@/lib/shared/roles'
 import { getTeam } from '@/lib/server/domains/teams'
 import { NotFoundError, ValidationError, ForbiddenError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
@@ -76,7 +77,7 @@ import { resolvePairConversationId } from './pair-thread.service'
 import { createTicketCore, publishTicketUpdated } from './ticket-intake.service'
 import { resolveTicketTypeForCreate } from './ticket-type.service'
 import { ticketScopeOf } from '@/lib/server/realtime/inbox-envelope'
-import { eligibleOwnerOf, hasNoEligibleOwnerSql } from '@/lib/server/policy/eligible-owner'
+import { currentOwnerOf, hasNoCurrentOwnerSql } from '@/lib/server/policy/current-owner'
 import { publishInboxRemoval } from '@/lib/server/realtime/inbox-publish'
 import type {
   CreateTicketInput,
@@ -335,7 +336,7 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
         ? eq(tickets.assigneePrincipalId, rowScopePrincipalId(actor)!)
         : sql`false`
       : filter.assignee === 'unassigned'
-        ? hasNoEligibleOwnerSql(tickets.assigneePrincipalId)
+        ? hasNoCurrentOwnerSql(tickets.assigneePrincipalId)
         : filter.assignee
           ? eq(tickets.assigneePrincipalId, filter.assignee)
           : undefined
@@ -463,24 +464,35 @@ export async function createTicket(input: CreateTicketInput, actor: Actor): Prom
     : null
 
   // Assignee resolution: explicit > source conversation's assignee > creating
-  // agent. The defaults are best-effort: one that is not a current teammate
-  // (a removed teammate still stored on the conversation) is skipped, since a
-  // default must never fail the create. An EXPLICIT assignee, by contrast, is
+  // agent. The defaults are best-effort: a removed teammate still stored on
+  // the source conversation is skipped, and a creator whose principal doesn't
+  // resolve to a team member simply leaves the ticket unassigned (a default
+  // must never fail the create); an EXPLICIT assignee, by contrast, is
   // validated hard, mirroring assignTicket.
   let assigneePrincipalId = input.assigneePrincipalId ?? null
   if (assigneePrincipalId) {
-    if (!(await eligibleOwnerOf(assigneePrincipalId))) {
+    const [assignee] = await db
+      .select({ role: principal.role })
+      .from(principal)
+      .where(eq(principal.id, assigneePrincipalId))
+      .limit(1)
+    if (!assignee || !isTeamMember(assignee.role)) {
       throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
     }
   } else {
-    assigneePrincipalId = await eligibleOwnerOf(sourceAssignee)
+    assigneePrincipalId = await currentOwnerOf(sourceAssignee)
   }
   // The person filing it is the default assignee: a personal API key's
   // creator, so the ticket stays inside the scope the key reads with (the key
   // itself stays the author for attribution); a workspace key is nobody.
   const defaultAssignee = await filingPerson(actor)
   if (!assigneePrincipalId && defaultAssignee) {
-    assigneePrincipalId = await eligibleOwnerOf(defaultAssignee)
+    const [creator] = await db
+      .select({ role: principal.role })
+      .from(principal)
+      .where(eq(principal.id, defaultAssignee))
+      .limit(1)
+    if (creator && isTeamMember(creator.role)) assigneePrincipalId = defaultAssignee
   }
 
   // Company propagation: the requester's own company fills in when nothing
@@ -527,12 +539,11 @@ export async function createTicket(input: CreateTicketInput, actor: Actor): Prom
 }
 
 /**
- * The person filing a ticket as an agent, who watches it and, when a current
- * teammate, is its default assignee: the teammate, or the teammate behind a
- * personal API key. A workspace API key belongs to nobody, so it is neither: a
- * watcher exists to be told about the ticket, and a key has nobody to tell.
- * Any other service actor (the AI agent) files and watches as itself, but is
- * never the owner.
+ * The person filing a ticket as an agent, who is its default assignee and
+ * watches it: the teammate, or the teammate behind a personal API key. A
+ * workspace API key belongs to nobody, so it is neither: a watcher exists to
+ * be told about the ticket, and a key has nobody to tell. Any other service
+ * actor (the AI agent) files as itself, as before.
  */
 async function filingPerson(actor: Actor): Promise<PrincipalId | null> {
   if (actor.scopePrincipalId) return actor.scopePrincipalId
@@ -930,8 +941,15 @@ export async function assignTicket(
   const patch: Partial<Ticket> = { updatedAt: new Date() }
 
   if (input.assigneePrincipalId !== undefined) {
-    if (input.assigneePrincipalId && !(await eligibleOwnerOf(input.assigneePrincipalId))) {
-      throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
+    if (input.assigneePrincipalId) {
+      const [assignee] = await db
+        .select({ role: principal.role })
+        .from(principal)
+        .where(eq(principal.id, input.assigneePrincipalId))
+        .limit(1)
+      if (!assignee || !isTeamMember(assignee.role)) {
+        throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
+      }
     }
     patch.assigneePrincipalId = input.assigneePrincipalId
   }

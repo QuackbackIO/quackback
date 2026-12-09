@@ -39,7 +39,7 @@ import { preview } from '@/lib/server/messages/message-core'
 import { loadAuthorAudiences, fallbackAuthor } from '../principals/principal-display'
 import { getStageLabels } from '../settings/settings.tickets'
 import { resolveStage } from './ticket.lifecycle'
-import { eligibleOwnerIds } from '@/lib/server/policy/eligible-owner'
+import { removedTeammateIds } from '@/lib/server/policy/current-owner'
 import { resolvePairConversationIds } from './pair-thread.service'
 import type { TicketSlaApplied } from '../sla/ticket-sla.service'
 import type { TicketDTO, TicketPrincipalRef, TicketSlaRef, TicketTypeRef } from './ticket.types'
@@ -56,8 +56,8 @@ export interface TicketDTOContext {
   companies: Map<CompanyId, string>
   stageLabels: TicketStageLabels
   activity: Map<TicketId, TicketActivity>
-  /** Assignees who are current teammates; any other stored assignee reads as none. */
-  eligibleOwners: Set<PrincipalId>
+  /** Assignees who are removed teammates; they read as no assignee. */
+  removedTeammates: Set<PrincipalId>
 }
 
 /** A ticket's activity snapshot for the list/DTO (see `loadTicketActivity`). */
@@ -304,7 +304,7 @@ export async function buildTicketContext(rows: Ticket[]): Promise<TicketDTOConte
     companyRows,
     stageLabels,
     activity,
-    eligibleOwners,
+    removedTeammates,
   ] = await Promise.all([
     statusIds.length
       ? db.select().from(ticketStatuses).where(inArray(ticketStatuses.id, statusIds))
@@ -331,7 +331,7 @@ export async function buildTicketContext(rows: Ticket[]): Promise<TicketDTOConte
       : Promise.resolve([] as Array<{ id: CompanyId; name: string }>),
     getStageLabels(),
     loadTicketActivity(rows),
-    eligibleOwnerIds(rows.map((r) => r.assigneePrincipalId)),
+    removedTeammateIds(rows.map((r) => r.assigneePrincipalId)),
   ])
 
   return {
@@ -342,7 +342,7 @@ export async function buildTicketContext(rows: Ticket[]): Promise<TicketDTOConte
     companies: new Map(companyRows.map((c) => [c.id, c.name])),
     stageLabels,
     activity,
-    eligibleOwners,
+    removedTeammates,
   }
 }
 
@@ -374,7 +374,7 @@ export function ticketToDTO(row: Ticket, ctx: TicketDTOContext): TicketDTO {
   const requester = principalFor(row.requesterPrincipalId)
   // A removed teammate keeps the stored assignee for history, but no longer owns it.
   const assigneeId =
-    row.assigneePrincipalId && ctx.eligibleOwners.has(row.assigneePrincipalId)
+    row.assigneePrincipalId && !ctx.removedTeammates.has(row.assigneePrincipalId)
       ? row.assigneePrincipalId
       : null
   const assignee = principalFor(assigneeId)

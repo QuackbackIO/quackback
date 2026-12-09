@@ -98,7 +98,7 @@ import {
   publishTyping,
 } from '@/lib/server/realtime/conversation-channels'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
-import { eligibleOwnerOf, hasNoEligibleOwnerSql } from '@/lib/server/policy/eligible-owner'
+import { currentOwnerOf, hasNoCurrentOwnerSql } from '@/lib/server/policy/current-owner'
 import { conversationScopeOf } from '@/lib/server/realtime/inbox-envelope'
 import { publishInboxRemoval } from '@/lib/server/realtime/inbox-publish'
 import {
@@ -958,7 +958,7 @@ export async function sendAgentMessage(
     const currentOwner =
       existing.assignedAgentPrincipalId === agent.principalId
         ? existing.assignedAgentPrincipalId
-        : await eligibleOwnerOf(existing.assignedAgentPrincipalId, tx)
+        : await currentOwnerOf(existing.assignedAgentPrincipalId, tx)
 
     const channelDelivery = isThreadAddressedChannel(existing.channel)
       ? pendingChannelDelivery(existing.channel)
@@ -1789,7 +1789,7 @@ export async function publishConversationStarted(
 export async function routeUnassignedConversation(
   conversation: Conversation
 ): Promise<PrincipalId | null> {
-  const owner = await eligibleOwnerOf(conversation.assignedAgentPrincipalId)
+  const owner = await currentOwnerOf(conversation.assignedAgentPrincipalId)
   if (owner) return owner
   return assignRoutedConversation(conversation)
 }
@@ -1821,7 +1821,7 @@ async function assignRoutedConversation(
     .where(
       and(
         eq(conversations.id, conversation.id),
-        hasNoEligibleOwnerSql(conversations.assignedAgentPrincipalId)
+        hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId)
       )
     )
     .returning()
@@ -1848,10 +1848,16 @@ export async function assignConversation(
   // Re-selecting the current assignee (or unassigning an unassigned thread) is
   // a no-op: no system message, no events, no triage-wake.
   if ((existing.assignedAgentPrincipalId ?? null) === agentPrincipalId) return existing
-  // Only a current teammate can be the assignee (any agent, not just the
-  // caller): never a removed teammate, an API key or the AI agent.
-  if (agentPrincipalId && !(await eligibleOwnerOf(agentPrincipalId))) {
-    throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
+  // Only a team member can be the assignee (any agent, not just the caller).
+  if (agentPrincipalId) {
+    const [target] = await db
+      .select({ role: principal.role })
+      .from(principal)
+      .where(eq(principal.id, agentPrincipalId))
+      .limit(1)
+    if (!target || !isTeamMember(target.role)) {
+      throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
+    }
   }
   // A non-assignee (re)assigning a snoozed thread wakes it into the open queue.
   const wake = shouldWakeSnoozedOnTriage(

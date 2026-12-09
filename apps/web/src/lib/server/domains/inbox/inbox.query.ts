@@ -52,7 +52,7 @@ import { PRIORITY_RANK } from '@/lib/shared/conversation/priority-meta'
 import { nextSlaDue } from '@/lib/shared/conversation/sla'
 import { can } from '@/lib/server/policy/authorize'
 import { conversationFilter } from '@/lib/server/policy/conversations'
-import { hasNoEligibleOwnerSql } from '@/lib/server/policy/eligible-owner'
+import { hasNoCurrentOwnerSql } from '@/lib/server/policy/current-owner'
 import { ticketFilter } from '@/lib/server/policy/tickets'
 import { hasLinkedCustomerTicketSql } from '@/lib/server/messages/pair-link'
 import { isTestPrincipalSql, notTestPrincipal } from '@/lib/server/test-data'
@@ -691,7 +691,7 @@ async function countConversationScopes(
       mine: sql<number>`count(*) FILTER (WHERE ${openReal} and ${
         principalId ? eq(conversations.assignedAgentPrincipalId, principalId) : sql`false`
       })::int`,
-      unassigned: sql<number>`count(*) FILTER (WHERE ${openReal} and ${hasNoEligibleOwnerSql(conversations.assignedAgentPrincipalId)})::int`,
+      unassigned: sql<number>`count(*) FILTER (WHERE ${openReal} and ${hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId)})::int`,
       pair: sql<number>`count(*) FILTER (WHERE ${openReal} and ${hasLinkedCustomerTicketSql()})::int`,
       test: sql<number>`count(*) FILTER (WHERE ${test})::int`,
     })

@@ -3,14 +3,17 @@
  * work stops treating them as its owner. Their open conversations and
  * tickets list under Unassigned, show no owner, can be routed or claimed,
  * and can no longer be newly given to them. Nothing is cleared, so adding
- * them back gives the items back to them.
+ * them back gives the items back to them. Only removed teammates are
+ * affected: API keys and the AI agent own work exactly as before.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type PrincipalId, type TicketId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  and,
   conversations,
   eq,
+  inArray,
   principal,
   ticketConversations,
   ticketStatuses,
@@ -68,6 +71,8 @@ vi.mock('@/lib/server/domains/conversation/routing', () => ({
 }))
 
 import { removeTeamMember } from '../principal.service'
+import { removedTeammateIds, ownerIsRemovedTeammateSql } from '@/lib/server/policy/current-owner'
+import { isRemovedTeammate } from '@/lib/shared/roles'
 import { countOpenWorkOwnedBy } from '../open-work'
 import {
   assignConversation,
@@ -213,17 +218,6 @@ describe('after a teammate is removed', () => {
     ).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
   })
 
-  it('an API key is not an owner either', async () => {
-    const key = await seedPerson('key', 'admin', { type: 'service' })
-    const { conversation } = await seedConversation({})
-
-    await expect(
-      assignConversation(conversation.id, key.id, actorOf(admin.id))
-    ).rejects.toMatchObject({
-      code: 'INVALID_ASSIGNEE',
-    })
-  })
-
   it('a ticket opened from their conversation goes to the person opening it', async () => {
     const { conversation } = await seedConversation({ assignee: leaving.id })
     await removeTeamMember(leaving.id, admin.id)
@@ -252,6 +246,132 @@ describe('after a teammate is removed', () => {
       actorOf(admin.id)
     )
     expect(unassigned.conversations.map((c) => c.id)).not.toContain(conversation.id)
+  })
+})
+
+describe('service principals keep owning work', () => {
+  // The AI agent is a service principal on the member tier; an API key one
+  // on the tier it was made with.
+  async function servicePrincipals() {
+    return [
+      await seedPerson('ai-agent', 'member', { type: 'service' }),
+      await seedPerson('api-key', 'admin', { type: 'service' }),
+    ]
+  }
+
+  it('their conversations are not Unassigned and still show them as the owner', async () => {
+    for (const holder of await servicePrincipals()) {
+      const before = (await countInboxScopes(actorOf(admin.id))).unassigned
+      const { conversation } = await seedConversation({ assignee: holder.id })
+
+      const page = await listConversationsForAgent(
+        { status: 'open', unassignedOnly: true, limit: 50 },
+        actorOf(admin.id)
+      )
+      expect(page.conversations.map((c) => c.id)).not.toContain(conversation.id)
+      expect((await countInboxScopes(actorOf(admin.id))).unassigned).toBe(before)
+      expect((await conversationToDTO(conversation, 'agent')).assignedAgent?.principalId).toBe(
+        holder.id
+      )
+      const all = await listConversationsForAgent({ status: 'open', limit: 50 }, actorOf(admin.id))
+      expect(
+        all.conversations.find((c) => c.id === conversation.id)?.assignedAgent?.principalId
+      ).toBe(holder.id)
+    }
+  })
+
+  it('their tickets are not Unassigned and still name them as the assignee', async () => {
+    for (const holder of await servicePrincipals()) {
+      const ticket = await seedTicket({ requester: requester.id, assignee: holder.id })
+
+      const page = await listTickets({ assignee: 'unassigned', limit: 50 }, actorOf(admin.id))
+      expect(page.tickets.map((t) => t.id)).not.toContain(ticket.id)
+      expect((await getTicket(ticket.id as TicketId)).assignee.principalId).toBe(holder.id)
+      const [row] = await testDb.select().from(tickets).where(eq(tickets.id, ticket.id))
+      const forRequester = toRequesterTicketDTO(row, await buildRequesterTicketContext([row]))
+      expect(forRequester.assignee.principalId).toBe(holder.id)
+    }
+  })
+
+  it('routing leaves their conversations with them', async () => {
+    for (const holder of await servicePrincipals()) {
+      const { conversation } = await seedConversation({ assignee: holder.id })
+      spies.routeConversation.mockResolvedValue({ assignedPrincipalId: colleague.id })
+
+      expect(await routeUnassignedConversation(conversation)).toBe(holder.id)
+      expect(await storedOwner(conversation.id)).toBe(holder.id)
+    }
+    expect(spies.routeConversation).not.toHaveBeenCalled()
+  })
+
+  it('they can still be assigned conversations and tickets', async () => {
+    for (const holder of await servicePrincipals()) {
+      const { conversation } = await seedConversation({})
+      const ticket = await seedTicket({ requester: requester.id })
+
+      await assignConversation(conversation.id, holder.id, actorOf(admin.id))
+      await assignTicket(
+        ticket.id as TicketId,
+        { assigneePrincipalId: holder.id },
+        actorOf(admin.id)
+      )
+
+      expect(await storedOwner(conversation.id)).toBe(holder.id)
+      expect((await getTicket(ticket.id as TicketId)).assignee.principalId).toBe(holder.id)
+    }
+  })
+
+  it('a ticket opened from their conversation keeps them as the owner', async () => {
+    for (const holder of await servicePrincipals()) {
+      const { conversation } = await seedConversation({ assignee: holder.id })
+
+      const ticket = await createTicket(
+        { type: 'back_office', title: 'Follow up', sourceConversationId: conversation.id },
+        actorOf(admin.id)
+      )
+
+      expect(ticket.assignee.principalId).toBe(holder.id)
+    }
+  })
+})
+
+describe('the removed-teammate rule', () => {
+  it('reads the same in TypeScript and SQL for every kind and tier', async () => {
+    const kinds = ['user', 'support', 'service', 'anonymous'] as const
+    const tiers = ['admin', 'member', 'user'] as const
+    const seeded: Array<{ id: PrincipalId; type: string; role: string }> = []
+    for (const type of kinds) {
+      for (const role of tiers) {
+        const id = createId('principal') as PrincipalId
+        await testDb.insert(principal).values({ id, type, role, createdAt: new Date() })
+        seeded.push({ id, type, role })
+      }
+    }
+
+    const batch = await removedTeammateIds(seeded.map((p) => p.id))
+    const sqlRows = await testDb
+      .select({ id: principal.id })
+      .from(principal)
+      .where(
+        and(
+          inArray(
+            principal.id,
+            seeded.map((p) => p.id)
+          ),
+          ownerIsRemovedTeammateSql(principal.id)
+        )
+      )
+    const viaSql = new Set(sqlRows.map((r) => r.id))
+
+    const expected = seeded
+      .filter((p) => (p.type === 'user' || p.type === 'support') && p.role === 'user')
+      .map((p) => p.id)
+    for (const p of seeded) {
+      const removed = expected.includes(p.id)
+      expect({ ...p, ts: isRemovedTeammate(p) }).toEqual({ ...p, ts: removed })
+      expect({ ...p, batch: batch.has(p.id) }).toEqual({ ...p, batch: removed })
+      expect({ ...p, sql: viaSql.has(p.id) }).toEqual({ ...p, sql: removed })
+    }
   })
 })
 

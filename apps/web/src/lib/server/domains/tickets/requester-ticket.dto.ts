@@ -167,7 +167,7 @@ export function toRequesterTicketDTO(
   const requester = publicName(row.requesterPrincipalId)
   // Someone removed from the team no longer handles the ticket.
   const assigneeId =
-    row.assigneePrincipalId && ctx.eligibleOwners.has(row.assigneePrincipalId)
+    row.assigneePrincipalId && !ctx.removedTeammates.has(row.assigneePrincipalId)
       ? row.assigneePrincipalId
       : null
   const assignee = publicName(assigneeId)
