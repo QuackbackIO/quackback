@@ -8,7 +8,8 @@ export type AssistantDeploymentState = 'on' | 'off' | 'paused'
 export function assistantDeploymentState(
   deployment: { enabled?: boolean; respond?: boolean } | undefined
 ): AssistantDeploymentState {
-  // Absent reads as on, the default the stored config is merged over.
+  // Off only when switched off; anything short of an explicit respond: true
+  // is paused (callers pass the config merged over its defaults).
   if (deployment?.enabled === false) return 'off'
   if (deployment?.respond !== true) return 'paused'
   return 'on'
