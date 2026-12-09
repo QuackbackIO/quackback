@@ -550,12 +550,12 @@ export async function upsertIdentityProvider(
             .select()
             .from(identityProvider)
             .where(eq(identityProvider.id, input.id))
-            .for('update')
+            .for('no key update')
         : await tx
             .select()
             .from(identityProvider)
             .where(eq(identityProvider.registrationId, input.registrationId))
-            .for('update')
+            .for('no key update')
 
       // An enabled provider must have a usable OAuth endpoint source, or
       // buildGenericOAuthConfigs registers a config with nowhere to send users
