@@ -6,8 +6,9 @@
  * name was recorded keep only the tier.
  *
  * Keys come from createApiKey and authenticate through withApiKeyAuth; the
- * write is recorded by the REST boundary (recordApiWrite) and read back
- * through queryAuditEvents, the admin feed's query.
+ * write is recorded by the REST boundary (recordApiWrite), or by the domain
+ * the request reached, and read back through queryAuditEvents, the admin
+ * feed's query.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { createId, type PrincipalId, type RoleId, type UserId } from '@quackback/ids'
@@ -20,8 +21,10 @@ import {
   principal,
   rolePermissions,
   roles,
+  settings,
   user,
 } from '@/lib/server/db'
+import { sql } from 'drizzle-orm'
 import { API_KEY_SCOPES } from '@/lib/shared/api-key-scopes'
 import {
   ALL_PERMISSIONS,
@@ -49,6 +52,15 @@ vi.mock('@/lib/server/domains/principals/membership-sync', () => ({
   enqueueMembershipSync: vi.fn(async () => {}),
 }))
 
+vi.mock('@/lib/server/config-file/managed-guard', () => ({
+  assertNotManaged: async () => undefined,
+}))
+
+vi.mock('@/lib/server/domains/settings/settings.helpers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.helpers')>()),
+  invalidateSettingsCache: async () => undefined,
+}))
+
 vi.mock('@/lib/server/domains/api/rate-limit', () => ({
   checkRateLimit: vi.fn(async () => ({ allowed: true, remaining: 100 })),
   getClientIp: vi.fn(() => '127.0.0.1'),
@@ -59,7 +71,11 @@ const { withApiKeyAuth } = await import('@/lib/server/domains/api/auth')
 const { setPrincipalRole } = await import('@/lib/server/domains/principals/principal.factory')
 const { runWithAuditAttribution, UI_ATTRIBUTION } = await import('../attribution')
 const { recordApiWrite } = await import('../api-write')
-const { actorFromAuth, queryAuditEvents, recordAuditEvent } = await import('../log')
+const { actorFromAuth, queryAuditEvents, recordAuditEvent, recordAuditEventInTransaction } =
+  await import('../log')
+const { settingsCallerFromApiAuth } = await import('@/lib/server/domains/settings-registry/http')
+const { changeSettingsArea, readSettingsArea } =
+  await import('@/lib/server/domains/settings-registry')
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -107,11 +123,20 @@ async function seedCustomRole(name: string, granted: PermissionKey[]): Promise<R
   return roleId
 }
 
+async function workspaceKey(name: string, roleKey: string) {
+  const creator = await seedTeammate('admin')
+  return createApiKey(
+    { name, kind: 'workspace', scopes: API_KEY_SCOPES, roleId: await systemRoleId(roleKey) },
+    creator.principalId,
+    ADMIN_GRANTER
+  )
+}
+
 /** One REST write made with the key, recorded by the API boundary. */
-async function writeWithKey(token: string) {
+async function writeWithKey(token: string, headers: Record<string, string> = {}) {
   const request = new Request('https://example.com/api/v1/posts', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, ...headers },
   })
   await runWithAuditAttribution(null, async () => {
     await withApiKeyAuth(request)
@@ -236,5 +261,113 @@ describe.skipIf(!fixture.available)('the role an audit row names for its actor',
 
     const row = await rowFor({ actorEmail: email })
     expect(row).toMatchObject({ actorRole: 'member', actorRoleName: null })
+  })
+
+  it('names a workspace key on the Owner or Manager preset, which rides its tier unassigned', async () => {
+    const owner = await workspaceKey('Owner key', SYSTEM_ROLES.OWNER)
+    const manager = await workspaceKey('Manager key', SYSTEM_ROLES.MANAGER)
+
+    await writeWithKey(owner.plainTextKey)
+    await writeWithKey(manager.plainTextKey)
+
+    expect(await rowFor({ credentialId: owner.apiKey.id })).toMatchObject({
+      actorRole: 'admin',
+      actorRoleName: 'Owner',
+    })
+    expect(await rowFor({ credentialId: manager.apiKey.id })).toMatchObject({
+      actorRole: 'member',
+      actorRoleName: 'Manager',
+    })
+  })
+
+  it("names the key's role on the one summary row an import keeps per minute", async () => {
+    const { apiKey, plainTextKey } = await workspaceKey('Import key', SYSTEM_ROLES.OWNER)
+
+    await writeWithKey(plainTextKey, { 'x-import-mode': 'true' })
+    await writeWithKey(plainTextKey, { 'x-import-mode': 'true' })
+
+    const rows = (await queryAuditEvents({ limit: 50 })).filter((r) => r.credentialId === apiKey.id)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ eventType: 'api.import', actorRoleName: 'Owner' })
+    expect(rows[0].metadata).toMatchObject({ count: 2 })
+  })
+
+  it('names the key on the rows a settings change made with a workspace key writes', async () => {
+    const { apiKey, plainTextKey } = await workspaceKey('Settings key', SYSTEM_ROLES.ADMIN)
+    await testDb.delete(settings)
+    await testDb.insert(settings).values({
+      name: 'Acme',
+      slug: `acme-${suffix()}`,
+      createdAt: new Date(),
+      brandingConfig: '{}',
+      widgetConfig: '{}',
+      metadata: '{}',
+      featureFlags: '{}',
+      portalConfig: '{}',
+    })
+    const request = new Request('https://example.com/api/v1/settings/changelog', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${plainTextKey}` },
+    })
+
+    await runWithAuditAttribution(null, async () => {
+      const caller = settingsCallerFromApiAuth(await withApiKeyAuth(request))
+      const { revision } = await readSettingsArea(caller.actor, 'changelog')
+      const result = await changeSettingsArea(caller, 'changelog', {
+        patch: { emailsDisabled: true },
+        expectedRevision: revision,
+      })
+      expect(result.status).toBe('applied')
+    })
+
+    const rows = (await queryAuditEvents({ limit: 50 })).filter((r) => r.credentialId === apiKey.id)
+    const applied = rows.find((r) => r.eventType === 'settings.applied')
+    const emailSwitch = rows.find((r) => r.eventType === 'email.switch.changed')
+    expect(applied).toMatchObject({ actorRole: 'member', actorRoleName: 'Admin' })
+    expect(emailSwitch).toMatchObject({ actorRole: 'member', actorRoleName: 'Admin' })
+  })
+
+  it("does not let a caller's metadata pass off a role name of its own", async () => {
+    const person = await seedTeammate('admin')
+
+    await recordAuditEvent({
+      event: 'auth.signin.success',
+      actor: { userId: person.userId, email: person.email, role: 'admin', type: 'user' },
+      metadata: { actorRoleName: 'Owner', source: 'test' },
+    })
+
+    const row = await rowFor({ actorEmail: person.email })
+    expect(row).toMatchObject({ actorRoleName: null, metadata: { source: 'test' } })
+    expect(row?.metadata).not.toHaveProperty('actorRoleName')
+  })
+
+  it("keeps the caller's transaction and writes the row when the role read fails inside it", async () => {
+    const person = await seedTeammate('member')
+    const outerEmail = `outer-write-${suffix()}@example.com`
+
+    const auditId = await testDb.transaction(async (tx) => {
+      await tx.insert(user).values({
+        id: createId('user') as UserId,
+        name: 'Outer write',
+        email: outerEmail,
+      })
+      // A missing table is a real Postgres error on this transaction's
+      // connection, as a timeout or a cancel would be.
+      await tx.execute(sql`alter table roles rename to roles_unreadable`)
+      const id = await recordAuditEventInTransaction(tx, {
+        event: 'webhook.created',
+        actor: { userId: person.userId, email: person.email, role: 'member', type: 'user' },
+      })
+      await tx.execute(sql`alter table roles_unreadable rename to roles`)
+      return id
+    })
+
+    const [outer] = await testDb
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.email, outerEmail))
+    expect(outer).toBeDefined()
+    const row = await rowFor({ actorEmail: person.email })
+    expect(row).toMatchObject({ id: auditId, eventType: 'webhook.created', actorRoleName: null })
   })
 })

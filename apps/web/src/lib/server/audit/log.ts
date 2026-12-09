@@ -35,7 +35,7 @@ import { presetForLegacyRole } from '@/lib/shared/permissions'
 import type { AuthContext } from '@/lib/server/functions/auth-helpers'
 import { logger } from '@/lib/server/logger'
 import type { JsonValue } from '@/lib/shared/json'
-import { auditAttributionColumns } from './attribution'
+import { auditAttributionColumns, getAuditBoundaryActor } from './attribution'
 
 const log = logger.child({ component: 'audit' })
 
@@ -332,7 +332,7 @@ function capRequestId(value: string | null): string | null {
 }
 
 export async function recordAuditEvent(input: RecordAuditEventInput): Promise<void> {
-  const values = auditInsertValues(input, await actorRoleName(input.actor, db))
+  const values = auditInsertValues(input, await actorRoleName(input.actor))
 
   try {
     await db.insert(auditLog).values(values)
@@ -344,53 +344,98 @@ export async function recordAuditEvent(input: RecordAuditEventInput): Promise<vo
 /** A teammate's tier; only these name a workspace role. */
 const TEAM_TIERS = new Set(['admin', 'member'])
 
+type RoleNameSubject =
+  { principalId: PrincipalId; userId?: undefined } | { principalId?: undefined; userId: UserId }
+
+/**
+ * Who the actor's role name is read for, or null when the row names no role.
+ * An explicit null `principalId` names no role. Left out, the actor's user
+ * stands in; an actor with neither, built by hand for a request a workspace
+ * key made, is that key, the principal its request boundary authenticated.
+ */
+function roleNameSubject(actor: AuditActor): RoleNameSubject | null {
+  if (!actor.role || !TEAM_TIERS.has(actor.role)) return null
+  const { principalId, userId } = actor
+  if (principalId === null) return null
+  if (principalId) return { principalId }
+  if (userId) return { userId }
+  // The boundary names a principal only for a workspace key (domains/api/auth.ts).
+  const keyPrincipalId = getAuditBoundaryActor()?.principalId
+  return keyPrincipalId ? { principalId: keyPrincipalId } : null
+}
+
 /**
  * The name of the workspace role the actor holds now, named as the team and
  * key lists name it: a person's or a key's assigned role, or, for a workspace
  * key with no assignment (the Owner and Manager presets ride the tier), the
  * preset its tier stands for. A person with no assignment reads as their tier
- * there, so they get no name here either. Null too when the actor names no
- * principal or is not on the team, and when the read fails, in which case the
- * row keeps only the tier rather than going unwritten.
+ * there, so they get no name here either. Null too when the actor is not on
+ * the team. Throws when the read fails; callers decide how to keep the row.
  */
-async function actorRoleName(
-  actor: AuditActor,
+async function readActorRoleName(
+  subject: RoleNameSubject,
+  tier: string,
   executor: Database | Transaction
 ): Promise<string | null> {
-  if (!actor.role || !TEAM_TIERS.has(actor.role)) return null
-  const { principalId, userId } = actor
-  // An explicit null names no role; left out, the actor's user stands in.
-  if (principalId === null || (!principalId && !userId)) return null
-  try {
-    const who = principalId ? eq(principal.id, principalId) : eq(principal.userId, userId as UserId)
-    const [row] = await executor
-      .select({ type: principal.type, assigned: roles.name })
-      .from(principal)
-      .leftJoin(
-        principalRoleAssignments,
-        and(
-          eq(principalRoleAssignments.principalId, principal.id),
-          isNull(principalRoleAssignments.teamId)
-        )
+  const who = subject.principalId
+    ? eq(principal.id, subject.principalId)
+    : eq(principal.userId, subject.userId as UserId)
+  const [row] = await executor
+    .select({ type: principal.type, assigned: roles.name })
+    .from(principal)
+    .leftJoin(
+      principalRoleAssignments,
+      and(
+        eq(principalRoleAssignments.principalId, principal.id),
+        isNull(principalRoleAssignments.teamId)
       )
-      .leftJoin(roles, eq(roles.id, principalRoleAssignments.roleId))
-      .where(who)
-      .orderBy(desc(principalRoleAssignments.createdAt))
-      .limit(1)
-    if (!row) return null
-    if (row.assigned) return row.assigned
-    const preset = row.type === 'service' ? presetForLegacyRole(actor.role) : null
-    if (!preset) return null
-    const [presetRole] = await executor
-      .select({ name: roles.name })
-      .from(roles)
-      .where(eq(roles.key, preset))
-      .limit(1)
-    return presetRole?.name ?? null
-  } catch (error) {
-    log.warn({ err: error }, 'audit actor role name lookup failed')
-    return null
-  }
+    )
+    .leftJoin(roles, eq(roles.id, principalRoleAssignments.roleId))
+    .where(who)
+    .orderBy(desc(principalRoleAssignments.createdAt))
+    .limit(1)
+  if (!row) return null
+  if (row.assigned) return row.assigned
+  const preset = row.type === 'service' ? presetForLegacyRole(tier) : null
+  if (!preset) return null
+  const [presetRole] = await executor
+    .select({ name: roles.name })
+    .from(roles)
+    .where(eq(roles.key, preset))
+    .limit(1)
+  return presetRole?.name ?? null
+}
+
+function roleNameLookupFailed(error: unknown): null {
+  log.warn({ err: error }, 'audit actor role name lookup failed')
+  return null
+}
+
+/**
+ * The actor's role name, read on the shared pool. A failed read leaves the
+ * row with only the tier rather than unwritten.
+ */
+async function actorRoleName(actor: AuditActor): Promise<string | null> {
+  const subject = roleNameSubject(actor)
+  if (!subject) return null
+  return readActorRoleName(subject, actor.role as string, db).catch(roleNameLookupFailed)
+}
+
+/**
+ * The actor's role name, read inside the caller's transaction. The read runs
+ * in a savepoint with the catch outside it: a failed read rolls back to the
+ * savepoint, so it cannot abort the caller's transaction, and the row is
+ * still written with only the tier.
+ */
+async function actorRoleNameInTransaction(
+  actor: AuditActor,
+  tx: Transaction
+): Promise<string | null> {
+  const subject = roleNameSubject(actor)
+  if (!subject) return null
+  return tx
+    .transaction((sp) => readActorRoleName(subject, actor.role as string, sp))
+    .catch(roleNameLookupFailed)
 }
 
 /** The row's metadata, with the actor's role name when there is one. */
@@ -398,8 +443,10 @@ function metadataWithRoleName(
   metadata: Record<string, unknown> | undefined,
   roleName: string | null
 ): Record<string, unknown> | null {
-  if (!roleName) return metadata ?? null
-  return { ...(metadata ?? {}), [ACTOR_ROLE_NAME_KEY]: roleName }
+  // Only the writer records the name, so a caller's metadata cannot forge one.
+  const { [ACTOR_ROLE_NAME_KEY]: _forged, ...rest } = metadata ?? {}
+  if (roleName) return { ...rest, [ACTOR_ROLE_NAME_KEY]: roleName }
+  return metadata ? rest : null
 }
 
 function auditInsertValues(
@@ -464,7 +511,7 @@ export async function recordAuditRollup(
   const failed = input.outcome === 'failure'
   const failures = failed ? 1 : 0
   try {
-    const roleName = await actorRoleName(input.actor, db)
+    const roleName = await actorRoleName(input.actor)
     await db
       .insert(auditLog)
       .values({
@@ -495,7 +542,7 @@ export async function recordAuditEventInTransaction(
 ): Promise<string> {
   const [row] = await tx
     .insert(auditLog)
-    .values(auditInsertValues(input, await actorRoleName(input.actor, tx)))
+    .values(auditInsertValues(input, await actorRoleNameInTransaction(input.actor, tx)))
     .returning({ id: auditLog.id })
   return row.id
 }

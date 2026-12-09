@@ -1151,11 +1151,17 @@ function ActorCell({ row }: { row: AuditEventRow }) {
       </span>
     )
   const role = actorRoleLabel(row, intl)
-  const subtitle = [role, row.authMethod].filter(Boolean).join(' · ')
   return (
     <div className="flex flex-col">
       <span className="truncate">{primary}</span>
-      {subtitle ? <span className="text-xs text-muted-foreground">{subtitle}</span> : null}
+      {role || row.authMethod ? (
+        <span className="text-xs text-muted-foreground">
+          {/* A custom role's name is the workspace's own text, in any script. */}
+          {role ? <span dir="auto">{role}</span> : null}
+          {role && row.authMethod ? ' · ' : null}
+          {row.authMethod}
+        </span>
+      ) : null}
       <ViaLine row={row} />
     </div>
   )
