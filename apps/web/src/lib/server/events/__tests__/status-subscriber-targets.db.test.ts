@@ -620,6 +620,12 @@ describe.skipIf(!fixture.available)('status incident emails (execution-level)', 
       // Nor links its page, which is not found now that the incident is off it.
       expect(urlFor(targets, FOLLOWER_EMAIL)).toBeNull()
       expect(urlFor(targets, CONTACT_EMAIL)).toBeNull()
+      // The email's unsubscribe link still ends the follow.
+      const { unsubscribe } = await import('@/lib/server/domains/status/status.subscription')
+      await unsubscribe(FOLLOWER)
+      expect(emailTo(await getStatusSubscriberTargets(updated, context), FOLLOWER_EMAIL)).toEqual(
+        []
+      )
     })
 
     it('tells everyone about an incident on a service deleted while still on the page', async () => {
