@@ -160,7 +160,8 @@ export const listWebsitesFn = createServerFn({ method: 'GET' }).handler(async ()
 })
 
 /** A notice is identified by what it says; any string the list returned. */
-const dismissWebsiteDropNoticeSchema = z.object({ id: z.string().min(1).max(2048) })
+// Two seed addresses of up to 2048 characters each, plus the JSON around them.
+const dismissWebsiteDropNoticeSchema = z.object({ id: z.string().min(1).max(4200) })
 
 /** Dismiss the notice for a removed website. */
 export const dismissWebsiteDropNoticeFn = createServerFn({ method: 'POST' })
