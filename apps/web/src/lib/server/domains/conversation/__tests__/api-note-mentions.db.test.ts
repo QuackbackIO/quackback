@@ -277,10 +277,11 @@ describe('a note written through the API', () => {
     expect(bells.map((b) => b.principalId)).toEqual([mate.id])
   })
 
-  it('keeps a line that names a teammate as a link definition target, as @Name', async () => {
+  it('mentions a teammate written where markdown reads a link definition target', async () => {
     const token = await workspaceKey()
     const mate = await seedPerson('Quinn', 'member')
     const other = await seedPerson('Casey Mate', 'member')
+    const customer = await seedPerson('Pat Customer', 'user')
     const { conversation } = await seedConversation({})
     const requester = await seedPerson('requester', 'user')
     const ticket = await seedTicket({ requester: requester.id })
@@ -291,22 +292,52 @@ describe('a note written through the API', () => {
       { conversationId: conversation.id as ConversationId },
       `[FYI]: [@ id="${mate.id}" label="Quinn"]`
     )
-    expect(await mentionRows(alone.id)).toEqual([])
-    const aloneDoc = await storedDoc(alone.id)
-    expect(aloneDoc).toContain('[FYI]: @Quinn')
-    expect(aloneDoc).not.toContain('principal_')
+    expect(await mentionRows(alone.id)).toEqual([mate.id])
+    expect(await storedDoc(alone.id)).toContain('[FYI]: ')
 
     const withText = await postNote(
       TicketNoteRoute,
       token,
       { ticketId: ticket.id as TicketId },
-      `[Owner]: [@ id="${mate.id}" label="Quinn"]\nplease take this one [@ id="${other.id}" label="Casey Mate"]`
+      `[Owner]: [@ id="${customer.id}" label="Pat"]\nplease take this one [@ id="${other.id}" label="Casey Mate"]`
     )
     expect(await mentionRows(withText.id)).toEqual([other.id])
     const doc = await storedDoc(withText.id)
-    expect(doc).toContain('[Owner]: @Quinn')
+    expect(doc).toContain('[Owner]: @Pat')
     expect(doc).toContain('please take this one')
-    expect(doc).not.toContain(mate.id)
+    expect(doc).not.toContain(customer.id)
+  })
+
+  it('still mentions a teammate when another line holds a directive no mention can sit in', async () => {
+    const token = await workspaceKey()
+    const quinn = await seedPerson('Quinn', 'member')
+    const emily = await seedPerson('Emily', 'member')
+    const { conversation } = await seedConversation({})
+    const params = { conversationId: conversation.id as ConversationId }
+
+    // A quote in the label breaks the definition's title, so the line reads as text.
+    const oddTitle = await postNote(
+      ConversationNoteRoute,
+      token,
+      params,
+      `[x]: https://x.test '[@ id="${emily.id}" label="it's"]'\n\n` +
+        `**Note** id="main"] stays, and [@ id="${quinn.id}" label="Quinn"] should be notified`
+    )
+    expect(await mentionRows(oddTitle.id)).toEqual([quinn.id])
+    const oddDoc = await storedDoc(oddTitle.id)
+    expect(oddDoc).toContain(`'@it's'`)
+    expect(oddDoc).toContain(' id=\\"main\\"] stays, and ')
+    expect(oddDoc).not.toContain(emily.id)
+
+    // Text after a table row's last pipe is dropped, the directive with it.
+    const table = await postNote(
+      ConversationNoteRoute,
+      token,
+      params,
+      `| owner | [@ id="${quinn.id}" label="Quinn"] |\n|---|---|\n| a | b | cc [@ id="${emily.id}" label="Emily"]`
+    )
+    expect(await mentionRows(table.id)).toEqual([quinn.id])
+    expect(await storedDoc(table.id)).not.toContain(emily.id)
   })
 
   it('mentions a teammate on a ticket note', async () => {

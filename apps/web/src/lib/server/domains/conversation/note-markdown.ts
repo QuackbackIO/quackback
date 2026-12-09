@@ -7,10 +7,9 @@
  * mention rows and notices as a mention typed in the inbox. Any other id
  * (unknown, a customer, an API key, a removed teammate, a malformed id) is read
  * as the plain text `@Name`, as is a directive where a mention cannot sit (a
- * link target, an image's alt), so a note never holds a mention that points
- * nowhere and never shows an id. Escaped directives and directives in code are
- * text by design and stay as written (in the parser's last-resort plain read, an
- * escaped one is written as `@Name` too).
+ * link's target, an image's alt), so a note never holds a mention that points
+ * nowhere and never shows an id outside one. Escaped directives and directives
+ * in code are text by design and stay as written.
  */
 import { db, principal, inArray } from '@/lib/server/db'
 import { mentionAsText, noteMarkdownToTiptapJson } from '@/lib/server/markdown-tiptap'
