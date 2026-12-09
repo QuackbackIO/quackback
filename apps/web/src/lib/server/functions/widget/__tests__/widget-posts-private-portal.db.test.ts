@@ -96,6 +96,7 @@ const {
   widgetGetVotedPostsFn,
   widgetCreatePublicPostFn,
   widgetToggleVoteFn,
+  widgetGetPostAttachmentLinksFn,
 } = await import('../posts')
 const { widgetCreateCommentFn, widgetAddReactionFn, widgetRemoveReactionFn } =
   await import('../comments')
@@ -147,7 +148,7 @@ async function setPortalAccess(access: {
  */
 type Visitor = 'anonymous' | 'verified' | 'unverified' | 'unmarked'
 
-async function widgetVisitor(kind: Visitor) {
+async function widgetVisitor(kind: Visitor, scope: 'widget' | 'portal' = 'widget') {
   const userId = createId('user') as UserId
   await testDb.insert(user).values({
     id: userId,
@@ -170,7 +171,7 @@ async function widgetVisitor(kind: Visitor) {
     id: sessionId,
     userId,
     token,
-    scope: 'widget',
+    scope,
     expiresAt: new Date(Date.now() + 3_600_000),
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -302,6 +303,21 @@ const READS: Read[] = [
         .insert(postVotes)
         .values({ postId: post, principalId: visitorPrincipal as never })
       expect(await widgetGetVotedPostsFn()).toEqual({ votedPostIds: [post] })
+    },
+  },
+  {
+    name: "a post's files",
+    refused: async () => {
+      expect(await widgetGetPostAttachmentLinksFn({ data: { postId: post } })).toEqual({
+        ok: false,
+        code: 'NOT_FOUND',
+      })
+    },
+    served: async () => {
+      expect(await widgetGetPostAttachmentLinksFn({ data: { postId: post } })).toEqual({
+        ok: true,
+        attachments: [],
+      })
     },
   },
 ]
@@ -436,6 +452,24 @@ describe('widget feedback on a private portal', () => {
       })
     }
   )
+
+  describe('a verified widget user on a session identify reused from the portal', () => {
+    beforeEach(async () => {
+      await setPortalAccess({ visibility: 'private', widgetSignIn: false })
+      await widgetVisitor('verified', 'portal')
+    })
+
+    it.each(READS)('$name: served', async ({ served }) => {
+      await served()
+    })
+
+    it.each(WRITES)('$name: written', async ({ name, run, served }) => {
+      if (name === 'remove reaction') {
+        await widgetAddReactionFn({ data: { commentId: comment, emoji: '\u{1F44D}' } })
+      }
+      served(await run())
+    })
+  })
 
   describe('a portal limited to listed email domains', () => {
     it('still refuses a verified widget visitor outside them', async () => {

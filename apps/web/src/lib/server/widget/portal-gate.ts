@@ -10,7 +10,6 @@
  * post, board, search and post translation read, and every post, vote,
  * comment and reaction write.
  */
-import { toSessionScope } from '@/lib/shared/roles'
 import { resolvePortalAccessForRequest } from '@/lib/server/functions/portal-access'
 import { logger } from '@/lib/server/logger'
 
@@ -49,9 +48,10 @@ async function isVerifiedWidgetIdentity(): Promise<boolean> {
     import('@/lib/server/domains/settings/settings.service'),
   ])
   // The widget's Bearer token, when sent, is the session judged here, as it
-  // is for the write that follows.
+  // is for the write that follows. Identify can hand the widget a session of
+  // either audience; its verified identify record is the proof either way.
   const session = await getRequestSession()
-  if (!session?.session?.id || toSessionScope(session.session.scope) !== 'widget') return false
+  if (!session?.session?.id) return false
 
   // A portal limited to listed domains or segments has already judged this
   // identity against them, and refused it.
