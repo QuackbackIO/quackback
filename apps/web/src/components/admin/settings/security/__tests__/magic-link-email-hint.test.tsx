@@ -17,6 +17,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 vi.mock('@/lib/server/functions/settings', () => ({
   updateAuthConfigFn: vi.fn(),
+  fetchAuthConfigFn: vi.fn(),
   updatePortalConfigFn: vi.fn(),
 }))
 
@@ -39,10 +40,10 @@ function renderTab(
 ) {
   const qc = new QueryClient()
   qc.setQueryData(['settings', 'identityProviders'], sso.providers)
+  qc.setQueryData(['settings', 'authConfig'], teamAuth)
   return renderInEnglish(
     <QueryClientProvider client={qc}>
       <SignInProvidersTab
-        initialTeamAuthConfig={teamAuth}
         credentialStatus={{ _emailConfigured: emailConfigured }}
         customOidcProviderTier={false}
         ssoLive={sso.live}

@@ -47,6 +47,54 @@ describe('conversationMessageCopy', () => {
     expect(copy.useHumanTemplate).toBe(true)
   })
 
+  it('titles the first message of an agent-started conversation without Re:', () => {
+    const copy = conversationMessageCopy({
+      direction: 'agent_started',
+      senderName: 'Alex',
+      workspaceName: 'Acme',
+      conversationSubject: 'Hi, a quick question about your setup',
+      channel: 'email',
+    })
+    expect(copy.subject).toBe('Hi, a quick question about your setup')
+    expect(copy.heading).toBe('Hi, a quick question about your setup')
+  })
+
+  it('keeps an agent-started subject as the agent typed it, even when it begins with re:', () => {
+    const copy = conversationMessageCopy({
+      direction: 'agent_started',
+      senderName: 'Alex',
+      workspaceName: 'Acme',
+      conversationSubject: 're:Invent pricing follow-up',
+      channel: 'email',
+    })
+    expect(copy.subject).toBe('re:Invent pricing follow-up')
+    expect(copy.heading).toBe('re:Invent pricing follow-up')
+  })
+
+  it('answers a stored Re: subject with a single Re:, in subject and heading', () => {
+    const copy = conversationMessageCopy({
+      direction: 'agent_reply',
+      senderName: 'Alex',
+      workspaceName: 'Acme',
+      conversationSubject: 'RE: re: Hello',
+      channel: 'email',
+    })
+    expect(copy.subject).toBe('Re: Hello')
+    expect(copy.heading).toBe('Re: Hello')
+  })
+
+  it('falls back to the generic subject when the stored subject is only Re:', () => {
+    const copy = conversationMessageCopy({
+      direction: 'agent_reply',
+      senderName: 'Alex',
+      workspaceName: 'Acme',
+      conversationSubject: 'Re:',
+      channel: 'email',
+    })
+    expect(copy.subject).not.toMatch(/^re:/i)
+    expect(copy.subject).toBe('New reply from Acme')
+  })
+
   it('speaks as the team when the sender is the support team, not a person', () => {
     const reply = conversationMessageCopy({
       direction: 'agent_reply',

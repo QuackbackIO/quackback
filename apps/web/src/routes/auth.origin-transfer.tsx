@@ -35,6 +35,11 @@ const consumeOriginTransferOnRequest = createServerOnlyFn(
 
 export const Route = createFileRoute('/auth/origin-transfer')({
   validateSearch: searchSchema.parse,
+  // The token is spent by the request that renders this page, and the
+  // consume is server-only. The router can still reload the match in the
+  // browser after hydration (it rewrites a returnTo with a space or
+  // parentheses into its own encoding), which would crash the page.
+  shouldReload: false,
   loader: async ({ location }) => {
     const search = location.search as z.infer<typeof searchSchema>
     return consumeOriginTransferOnRequest(search)

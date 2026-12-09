@@ -68,10 +68,12 @@ export function autoPostedAlert(overrides: Partial<MonitorAlert> = {}): MonitorA
   })
 }
 
-/** The monitor recovered at 10:04 and its incident resolved itself. */
+/** The monitor recovered at 10:04 and its incident resolved itself. An Up
+ * alert names the monitor, not the posted incident. */
 export function upAlert(overrides: Partial<MonitorAlert> = {}): MonitorAlert {
   return autoPostedAlert({
     kind: 'up',
+    name: 'Checkout API health',
     endedAt: '2026-12-01T10:04:00.000Z',
     incidentResolved: true,
     emailed: false,

@@ -62,6 +62,12 @@ vi.mock('../settings.helpers', () => ({
     throw err
   },
   deepMerge: <T>(a: T, b: Partial<T>) => ({ ...a, ...b }),
+  // The row as locked: what requireSettings reads, so the write sees the same.
+  writeLockedSettings: async (_options: unknown, write: (tx: unknown, row: unknown) => unknown) =>
+    write(
+      { update: () => ({ set: () => ({ where: async () => {} }) }) },
+      await hoisted.mockRequireSettings()
+    ),
 }))
 
 // updateAuthConfig runs assertNotManaged() at its head; the gate

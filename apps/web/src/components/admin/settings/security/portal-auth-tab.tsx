@@ -1,8 +1,15 @@
 import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
-import { useState, useTransition, useRef } from 'react'
+import { useState, useRef } from 'react'
 import { Link, useRouter } from '@tanstack/react-router'
 import { ArrowPathIcon, ArrowRightIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/solid'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+  type QueryClient,
+} from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -24,7 +31,6 @@ import type { PortalConfig } from '@/lib/shared/types/settings'
 import { INLINE_LINK } from '@/components/admin/settings/inline-link'
 
 interface PortalAuthTabProps {
-  portalConfig: PortalConfig
   /**
    * `authConfig.openSignup` — the workspace-wide answer the portal falls back
    * to when it has never been given one of its own. Passed in so the signup
@@ -75,10 +81,45 @@ const VISIBILITY_OPTIONS = [
   },
 ] satisfies { value: Visibility; title: MessageDescriptor; description: MessageDescriptor }[]
 
-export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabProps) {
+const PORTAL_CONFIG_KEY = settingsQueries.portalConfig().queryKey
+
+/** Each save on this tab writes the portal config; the prefix finds them all. */
+const PORTAL_SAVE_KEY = ['settings', 'portalConfig', 'save'] as const
+const ANON_SAVE_KEY = [...PORTAL_SAVE_KEY, 'allowAnonymous'] as const
+const SIGNUP_SAVE_KEY = [...PORTAL_SAVE_KEY, 'openSignup'] as const
+const ACCESS_SAVE_KEY = [...PORTAL_SAVE_KEY, 'access'] as const
+
+/**
+ * Shows a save in the cached portal config as it starts, so a copy of the tab
+ * mounted mid-save (after a tab switch or a trip to another page) shows it
+ * too. Returns the config as it was, to put back if the save fails.
+ */
+async function writeAhead(
+  queryClient: QueryClient,
+  change: (config: PortalConfig) => PortalConfig
+): Promise<PortalConfig | undefined> {
+  await queryClient.cancelQueries({ queryKey: PORTAL_CONFIG_KEY, exact: true })
+  const previous = queryClient.getQueryData<PortalConfig>(PORTAL_CONFIG_KEY)
+  if (previous) queryClient.setQueryData(PORTAL_CONFIG_KEY, change(previous))
+  return previous
+}
+
+/**
+ * Refetches the portal config once the last save on this tab settles. A
+ * refetch while another save is on its way would show that save's control as
+ * it was before it. Returned from onSettled, so the save stays pending (and the
+ * controls disabled) until the cache holds what the server stored.
+ */
+function refreshWhenLastSettles(queryClient: QueryClient) {
+  if (queryClient.isMutating({ mutationKey: PORTAL_SAVE_KEY }) > 1) return
+  return queryClient.invalidateQueries({ queryKey: PORTAL_CONFIG_KEY })
+}
+
+export function PortalAuthTab({ teamOpenSignup }: PortalAuthTabProps) {
   const intl = useIntl()
   const router = useRouter()
-  const [isPending, startTransition] = useTransition()
+  const queryClient = useQueryClient()
+  const portalConfig = useSuspenseQuery(settingsQueries.portalConfig()).data
 
   // --- Portal visibility + allowed-domains: shared busy lock ---
   //
@@ -87,26 +128,19 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
   // that every call to `applyAccess` reads fresh state regardless of when
   // the closure was created — no stale capture is possible.
 
-  const currentVisibility = (portalConfig.access?.visibility ?? 'public') as Visibility
-  const [visibility, setVisibility] = useState<Visibility>(currentVisibility)
+  const visibility = (portalConfig.access?.visibility ?? 'public') as Visibility
   const visibilityRef = useRef(visibility)
   visibilityRef.current = visibility
 
-  const [allowedDomains, setAllowedDomains] = useState<string[]>(
-    portalConfig.access?.allowedDomains ?? []
-  )
+  const allowedDomains = portalConfig.access?.allowedDomains ?? []
   const allowedDomainsRef = useRef(allowedDomains)
   allowedDomainsRef.current = allowedDomains
 
-  const [widgetSignIn, setWidgetSignIn] = useState<boolean>(
-    portalConfig.access?.widgetSignIn ?? false
-  )
+  const widgetSignIn = portalConfig.access?.widgetSignIn ?? false
   const widgetSignInRef = useRef(widgetSignIn)
   widgetSignInRef.current = widgetSignIn
 
-  const [allowedSegmentIds, setAllowedSegmentIds] = useState<string[]>(
-    portalConfig.access?.allowedSegmentIds ?? []
-  )
+  const allowedSegmentIds = portalConfig.access?.allowedSegmentIds ?? []
   const allowedSegmentIdsRef = useRef(allowedSegmentIds)
   allowedSegmentIdsRef.current = allowedSegmentIds
 
@@ -132,67 +166,64 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
   // policy does. Showing that resolved value is the point: an admin has to see
   // what the portal is doing before deciding to change it. The first save
   // writes an explicit portal answer, and the fallback stops applying.
-  const [openSignup, setOpenSignup] = useState<boolean>(portalConfig.openSignup ?? teamOpenSignup)
+  const openSignup = portalConfig.openSignup ?? teamOpenSignup
 
   // Workspace-wide master switch for anonymous interaction. Collapsed in
   // migration 0084 from the legacy anonymousVoting / Commenting / Posting
   // trio — per-board access tiers carry the finer-grained restrictions.
-  const [allowAnonymous, setAllowAnonymous] = useState<boolean>(
-    portalConfig.features?.allowAnonymous ?? true
-  )
-
-  // The page's loader reads the portal config from the query cache, and these
-  // controls seed from it when the tab mounts again, so every save marks it
-  // stale. Returned from each onSuccess so the save stays pending until the
-  // refetch settles, as in `lib/client/mutations/settings.ts`.
-  const queryClient = useQueryClient()
-  const refreshPortalConfig = () =>
-    queryClient.invalidateQueries({ queryKey: settingsQueries.portalConfig().queryKey })
+  const allowAnonymous = portalConfig.features?.allowAnonymous ?? true
 
   // Each save is an autosave mutation: the header shows its status and a
-  // failure reverts the control and shows the one toast.
+  // failure puts back the fields it changed and shows the one toast. The
+  // callbacks live on the mutation, not the component, so they still run when
+  // the tab has unmounted before the save answers.
+  const onSaved = () => void router.invalidate()
+
   const anonMutation = useMutation({
+    mutationKey: ANON_SAVE_KEY,
     meta: AUTOSAVE,
     mutationFn: (next: boolean) =>
       updatePortalConfigFn({ data: { features: { allowAnonymous: next } } }),
-    onMutate: (next) => {
-      const previous = allowAnonymous
-      setAllowAnonymous(next)
-      return { previous }
+    onMutate: async (next) => {
+      const previous = await writeAhead(queryClient, (config) => ({
+        ...config,
+        features: { ...config.features, allowAnonymous: next },
+      }))
+      return { previous: previous?.features?.allowAnonymous }
     },
-    onSuccess: () => {
-      const refreshed = refreshPortalConfig()
-      startTransition(() => {
-        router.invalidate()
-      })
-      return refreshed
-    },
+    onSuccess: onSaved,
     onError: (_error, _next, context) => {
-      if (context) setAllowAnonymous(context.previous)
+      const previous = context?.previous
+      if (previous === undefined) return
+      queryClient.setQueryData<PortalConfig>(
+        PORTAL_CONFIG_KEY,
+        (config) =>
+          config && { ...config, features: { ...config.features, allowAnonymous: previous } }
+      )
     },
+    onSettled: () => refreshWhenLastSettles(queryClient),
   })
-  const anonBusy = anonMutation.isPending
+  const anonBusy = useIsMutating({ mutationKey: ANON_SAVE_KEY }) > 0
 
   const signupMutation = useMutation({
+    mutationKey: SIGNUP_SAVE_KEY,
     meta: AUTOSAVE,
     mutationFn: (next: boolean) => updatePortalConfigFn({ data: { openSignup: next } }),
-    onMutate: (next) => {
-      const previous = openSignup
-      setOpenSignup(next)
-      return { previous }
+    onMutate: async (next) => {
+      const previous = await writeAhead(queryClient, (config) => ({ ...config, openSignup: next }))
+      return { previous: previous?.openSignup }
     },
-    onSuccess: () => {
-      const refreshed = refreshPortalConfig()
-      startTransition(() => {
-        router.invalidate()
-      })
-      return refreshed
-    },
+    onSuccess: onSaved,
     onError: (_error, _next, context) => {
-      if (context) setOpenSignup(context.previous)
+      if (!context) return
+      queryClient.setQueryData<PortalConfig>(
+        PORTAL_CONFIG_KEY,
+        (config) => config && { ...config, openSignup: context.previous }
+      )
     },
+    onSettled: () => refreshWhenLastSettles(queryClient),
   })
-  const signupBusy = signupMutation.isPending
+  const signupBusy = useIsMutating({ mutationKey: SIGNUP_SAVE_KEY }) > 0
 
   /**
    * Single save path for visibility, domain, and widget sign-in changes.
@@ -200,11 +231,12 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
    * The changed field is supplied explicitly by the caller; all peer fields
    * are read from their refs so stale-closure captures are impossible. This
    * ensures:
-   *  - No two saves overlap (`accessBusy` gates all the controls).
+   *  - No two saves overlap (`isAccessBusy` gates all the controls).
    *  - No field persists a stale value: the caller owns its field, refs own
    *    the peers.
    */
   const accessMutation = useMutation({
+    mutationKey: ACCESS_SAVE_KEY,
     meta: AUTOSAVE,
     mutationFn: (next: {
       visibility: Visibility
@@ -212,38 +244,24 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
       widgetSignIn: boolean
       allowedSegmentIds: string[]
     }) => updatePortalAccessFn({ data: next }),
-    onMutate: (next) => {
-      const previous = {
-        visibility: visibilityRef.current,
-        allowedDomains: allowedDomainsRef.current,
-        widgetSignIn: widgetSignInRef.current,
-        allowedSegmentIds: allowedSegmentIdsRef.current,
-      }
-      // Optimistic update
-      setVisibility(next.visibility)
-      setAllowedDomains(next.allowedDomains)
-      setWidgetSignIn(next.widgetSignIn)
-      setAllowedSegmentIds(next.allowedSegmentIds)
-      return { previous }
+    onMutate: async (next) => {
+      const previous = await writeAhead(queryClient, (config) => ({
+        ...config,
+        access: { ...config.access, ...next },
+      }))
+      return { previous: previous?.access }
     },
-    onSuccess: () => {
-      const refreshed = refreshPortalConfig()
-      startTransition(() => {
-        router.invalidate()
-      })
-      return refreshed
-    },
+    onSuccess: onSaved,
     onError: (_error, _next, context) => {
-      // Revert all fields on error
       if (!context) return
-      setVisibility(context.previous.visibility)
-      setAllowedDomains(context.previous.allowedDomains)
-      setWidgetSignIn(context.previous.widgetSignIn)
-      setAllowedSegmentIds(context.previous.allowedSegmentIds)
+      queryClient.setQueryData<PortalConfig>(
+        PORTAL_CONFIG_KEY,
+        (config) => config && { ...config, access: context.previous }
+      )
     },
+    onSettled: () => refreshWhenLastSettles(queryClient),
   })
-  const accessBusy = accessMutation.isPending
-  const isAccessBusy = accessBusy || isPending
+  const isAccessBusy = useIsMutating({ mutationKey: ACCESS_SAVE_KEY }) > 0
 
   function applyAccess(
     nextVisibility: Visibility,
@@ -402,7 +420,7 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
                   id="allow-anonymous"
                   checked={allowAnonymous}
                   onCheckedChange={(checked) => anonMutation.mutate(checked)}
-                  disabled={anonBusy || isPending}
+                  disabled={anonBusy}
                   aria-label={intl.formatMessage({
                     id: 'admin.settings.workspace.portalAuthTab.allowAnonymousInteraction2',
                     defaultMessage: 'Allow anonymous interaction',
@@ -442,7 +460,7 @@ export function PortalAuthTab({ portalConfig, teamOpenSignup }: PortalAuthTabPro
               id="portal-open-signup-toggle"
               checked={openSignup}
               onCheckedChange={(checked) => signupMutation.mutate(checked)}
-              disabled={signupBusy || isPending}
+              disabled={signupBusy}
               aria-label={intl.formatMessage({
                 id: 'admin.settings.workspace.portalAuthTab.letVisitorsCreateAn2',
                 defaultMessage: 'Let visitors create an account',

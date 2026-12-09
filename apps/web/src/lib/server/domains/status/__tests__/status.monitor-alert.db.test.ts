@@ -160,6 +160,26 @@ describe('what a monitor alert says', () => {
     })
   })
 
+  it('names the monitor, not the outage, in an Up after a posted incident', async () => {
+    const { monitor: m, downtime } = await monitor()
+    const [incident] = await testDb
+      .insert(statusIncidents)
+      .values({
+        kind: 'incident',
+        title: 'Checkout API is unavailable',
+        status: 'resolved',
+      })
+      .returning()
+    await testDb
+      .update(statusMonitorDowntimes)
+      .set({ state: 'posted', incidentId: incident.id, postedAt: POST_AT, endedAt: POST_AT })
+    const alert = await loadMonitorAlert({
+      type: 'status.monitor_up',
+      data: { componentId: m.id, downtimeId: downtime.id, endedAt: POST_AT.toISOString() },
+    })
+    expect(alert).toMatchObject({ kind: 'up', name: 'Checkout API health', posted: true })
+  })
+
   it.each([
     [
       'a hidden monitor',

@@ -86,7 +86,7 @@ export function blockedLabel(intl: IntlShape, reason: Blocked): string {
     case 'never_up':
       return intl.formatMessage({
         id: 'admin.status.incidents.blocked.neverUp',
-        defaultMessage: 'Down since it was set up; check the URL. It will not post by itself.',
+        defaultMessage: 'Down since it was set up; check its settings. It will not post by itself.',
       })
     case 'maintenance':
       return intl.formatMessage({
