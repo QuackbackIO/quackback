@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 
 const isAssistantConfigured = vi.hoisted(() => vi.fn(() => true))
@@ -14,6 +14,9 @@ const enforceAiTokenBudget = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('@/lib/server/domains/settings/tier-enforce', () => ({ enforceAiTokenBudget }))
 
 import { assistantLiveness } from '../assistant-liveness'
+import { forgetCachedKeys } from '@/lib/server/local-cache'
+
+const ALLOWANCE_KEY = 'assistant-liveness:allowance-used-up'
 
 const responding = { assistant: { enabled: true, respond: true } }
 
@@ -69,5 +72,40 @@ describe('assistantLiveness', () => {
     expect(getMessengerConfig).toHaveBeenCalledOnce()
     expect(await assistantLiveness(responding)).toBe('live')
     expect(getMessengerConfig).toHaveBeenCalledOnce()
+  })
+
+  describe('the allowance answer for the visitor-facing reads', () => {
+    // Copies are kept only in production.
+    beforeEach(() => {
+      vi.stubEnv('NODE_ENV', 'production')
+      forgetCachedKeys(ALLOWANCE_KEY)
+    })
+    afterEach(() => {
+      forgetCachedKeys(ALLOWANCE_KEY)
+      vi.unstubAllEnvs()
+    })
+
+    it('reuses a recent answer instead of summing the usage again', async () => {
+      expect(await assistantLiveness(responding, { reuseRecentAllowance: true })).toBe('live')
+      enforceAiTokenBudget.mockRejectedValue(
+        new TierLimitError({ limit: 'aiTokensPerMonth', current: 10, max: 10, message: 'used up' })
+      )
+      expect(await assistantLiveness(responding, { reuseRecentAllowance: true })).toBe('live')
+      expect(enforceAiTokenBudget).toHaveBeenCalledOnce()
+    })
+
+    it('never lets the turn reuse one: it reads the allowance afresh', async () => {
+      expect(await assistantLiveness(responding, { reuseRecentAllowance: true })).toBe('live')
+      enforceAiTokenBudget.mockRejectedValue(
+        new TierLimitError({ limit: 'aiTokensPerMonth', current: 10, max: 10, message: 'used up' })
+      )
+      expect(await assistantLiveness(responding)).toBe('budget_used_up')
+      expect(enforceAiTokenBudget).toHaveBeenCalledTimes(2)
+      // The fresh read refreshes the answer the visitor-facing reads reuse.
+      expect(await assistantLiveness(responding, { reuseRecentAllowance: true })).toBe(
+        'budget_used_up'
+      )
+      expect(enforceAiTokenBudget).toHaveBeenCalledTimes(2)
+    })
   })
 })

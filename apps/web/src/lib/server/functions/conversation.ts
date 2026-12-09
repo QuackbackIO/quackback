@@ -464,21 +464,27 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
   const { assistantConfigSchema, DEFAULT_ASSISTANT_CONFIG } =
     await import('@/lib/shared/assistant/config')
   const { assistantLiveness } = await import('@/lib/server/domains/assistant/assistant-liveness')
-  const [enabled, messengerConfig, appSettings, widgetConfig] = await Promise.all([
-    isConversationsEnabledFor(ctx?.principal.id),
-    getMessengerConfig(),
-    getSettings(),
-    getWidgetConfig(),
-  ])
+  const messengerConfigRead = getMessengerConfig()
   // The same verdict that decides whether a turn runs, so the thread never
   // fronts with an AI that will not answer. A failed check fronts the team.
-  const assistantLive = await assistantLiveness(messengerConfig).then(
-    (liveness) => liveness === 'live',
-    (err: unknown) => {
-      log.warn({ err }, 'assistant liveness check failed; the team fronts the thread')
-      return false
-    }
-  )
+  // It runs alongside the other reads, and may reuse an allowance answer from
+  // the last few seconds: every widget open reads it, and the turn re-checks.
+  const assistantLiveRead = messengerConfigRead
+    .then((messenger) => assistantLiveness(messenger, { reuseRecentAllowance: true }))
+    .then(
+      (liveness) => liveness === 'live',
+      (err: unknown) => {
+        log.warn({ err }, 'assistant liveness check failed; the team fronts the thread')
+        return false
+      }
+    )
+  const [enabled, messengerConfig, appSettings, widgetConfig, assistantLive] = await Promise.all([
+    isConversationsEnabledFor(ctx?.principal.id),
+    messengerConfigRead,
+    getSettings(),
+    getWidgetConfig(),
+    assistantLiveRead,
+  ])
   // Per-locale copy override for this visitor's language (base copy is the
   // fallback).
   const t = widgetTranslationFor(widgetConfig.translations, data?.locale)
