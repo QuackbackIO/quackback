@@ -42,6 +42,23 @@ import {
   type SeededPerson,
 } from '@/lib/server/__tests__/scope-seed'
 
+// Every child logger shares one warn spy, so a test can tell a quiet skip from
+// a read that failed and was swallowed.
+const warn = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/server/logger', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/server/logger')>()
+  const wrap = (l: typeof original.logger): typeof original.logger =>
+    new Proxy(l, {
+      get: (target, prop) =>
+        prop === 'warn'
+          ? warn
+          : prop === 'child'
+            ? (...args: Parameters<typeof l.child>) => wrap(target.child(...args))
+            : Reflect.get(target, prop),
+    })
+  return { ...original, logger: wrap(original.logger) }
+})
+
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
@@ -428,10 +445,45 @@ describe('ticket watchers hear only about tickets in their scope', () => {
       expect(previewOf(target)).toBe('Event: @Casey Mate body')
     })
 
-    it('still rings when the event carries no message id', async () => {
+    it('reads the note the event names when the ticket holds several', async () => {
       const w = await seedWorld()
       const id = await watchedTicket(w)
+      await testDb.insert(conversationMessages).values({
+        ticketId: id,
+        principalId: w.actor.id,
+        senderType: 'agent',
+        content: 'Earlier note',
+        contentJson: null,
+        isInternal: true,
+      })
+      const messageId = await storedNote(id, w.actor.id)
+      await testDb.insert(conversationMessages).values({
+        ticketId: id,
+        principalId: w.actor.id,
+        senderType: 'agent',
+        content: 'Later note',
+        contentJson: null,
+        isInternal: true,
+      })
+      const target = await getTicketNoteAddedTargets(noteEvent(id, messageId, w.actor.id))
+      expect(previewOf(target)).toBe('Stored: @Casey Mate')
+    })
+
+    it('still rings, without reading, when the event carries no message id', async () => {
+      const w = await seedWorld()
+      const id = await watchedTicket(w)
+      warn.mockClear()
       const target = await getTicketNoteAddedTargets(noteEvent(id, undefined, w.actor.id))
+      expect(previewOf(target)).toBe('Event: @Casey Mate body')
+      expect(warn).not.toHaveBeenCalled()
+    })
+
+    it('still rings with the event text when the message id is malformed', async () => {
+      const w = await seedWorld()
+      const id = await watchedTicket(w)
+      const target = await getTicketNoteAddedTargets(
+        noteEvent(id, 'nope' as ConversationMessageId, w.actor.id)
+      )
       expect(previewOf(target)).toBe('Event: @Casey Mate body')
     })
   })

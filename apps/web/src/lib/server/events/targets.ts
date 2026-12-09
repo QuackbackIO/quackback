@@ -1638,15 +1638,23 @@ export async function getTicketRepliedTargets(event: EventData): Promise<HookTar
       title,
       authorName: authorName ?? (senderType === 'visitor' ? 'The requester' : 'A teammate'),
       ...(requesterAuthorName && requesterAuthorName !== authorName ? { requesterAuthorName } : {}),
-      preview: truncate(content, 140),
+      preview: truncate(mentionDirectivesToText(content), 140),
       requesterPrincipalId: requesterPrincipalId ?? null,
     },
   }
 }
 
-/** A markdown mention directive (`[@ id="..." label="Name"]`) read as `@Name`. */
-function mentionDirectivesToText(markdown: string): string {
-  return markdown.replace(/\[@ id="[^"]*" label="([^"]*)"\]/g, '@$1')
+/**
+ * A markdown mention directive (`[@ id="..." label="Name"]`) read as `@Name`.
+ * The label may hold quotes (the client writes it unescaped), the directive may
+ * carry more attributes or no label at all; a directive without a label reads
+ * as `@someone`. The principal id never survives.
+ */
+export function mentionDirectivesToText(markdown: string): string {
+  return markdown.replace(
+    /\[@ id="[^"]*"(?: label="([\s\S]*?)")?(?: \w+="[^"]*")*\]/g,
+    (_directive, label?: string) => `@${label || 'someone'}`
+  )
 }
 
 /**
@@ -1723,7 +1731,7 @@ export async function getTicketNoteAddedTargets(event: EventData): Promise<HookT
       ticketId: ticket.id,
       title,
       authorName: authorName ?? 'A teammate',
-      preview: truncate(commentPlainText(note), 140),
+      preview: truncate(mentionDirectivesToText(commentPlainText(note)), 140),
     },
   }
 }
@@ -2266,7 +2274,7 @@ export async function getTicketRepliedEmailTargets(
     title,
     assignedTeamId,
     context,
-    messageBody: content,
+    messageBody: mentionDirectivesToText(content),
     authorName: authorName ?? undefined,
     requesterAuthorName,
   })
