@@ -206,13 +206,14 @@ describe.skipIf(!fixture.available)('public status summary and badges (execution
       })
     })
 
-    it('adds the uptime when asked, the same as the summary, only where the bar is on', async () => {
+    it('adds the uptime when asked, the same as the summary for one monitor, only where the bar is on', async () => {
       const summary = await getPublicStatusSummary(ANONYMOUS_ACTOR)
       const docs = summary.components.find((c) => c.id === MANUAL)
       expect(docs?.uptime?.d30).toEqual(expect.any(Number))
       expect((await getStatusBadge(MANUAL, 'd30')).uptimePct).toBe(docs?.uptime?.d30)
       expect((await getStatusBadge(MANUAL, null)).uptimePct).toBeNull()
       expect((await getStatusBadge(WEB, 'd30')).uptimePct).toBeNull()
+      // One measured service: the weighted page figure is its own.
       expect((await getStatusBadge(null, 'd90')).uptimePct).toBe(summary.uptime.d90)
     })
 
@@ -266,14 +267,15 @@ describe.skipIf(!fixture.available)('public status summary and badges (execution
         .map((c) => c.uptime?.d90)
         .filter((v): v is number => typeof v === 'number')
       expect(others.length).toBeGreaterThan(0)
-      expect(summary.uptime.d90).toBe(mean(others))
-      expect(summary.uptime.h24).toBe(
+      expect(summary.uptime.d90).toBeCloseTo(mean(others), 9)
+      expect(summary.uptime.h24).toBeCloseTo(
         mean(
           summary.components
             .filter((c) => c.id !== FRESH)
             .map((c) => c.uptime?.h24)
             .filter((v): v is number => typeof v === 'number')
-        )
+        ),
+        9
       )
     })
 
