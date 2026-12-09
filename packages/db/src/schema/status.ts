@@ -748,6 +748,9 @@ export const statusMonitorDowntimes = pgTable(
       columns: [table.groupId],
       foreignColumns: [statusComponentGroups.id],
     }).onDelete('set null'),
+    index('status_monitor_downtimes_group_idx')
+      .on(table.groupId)
+      .where(sql`${table.groupId} IS NOT NULL`),
     index('status_monitor_downtimes_auto_posted_idx')
       .on(table.postedAt)
       .where(sql`${table.postedAt} IS NOT NULL AND ${table.postedBy} IS NULL`),

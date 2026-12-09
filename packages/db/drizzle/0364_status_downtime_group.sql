@@ -8,8 +8,11 @@
 -- the monitor's group tells the two apart.
 --
 -- Rows written before this column existed have no group recorded, so a
--- grouped monitor that recovered just before the upgrade opens a fresh
--- downtime on its next Down instead of resuming the old one.
+-- grouped monitor whose downtime opened before the upgrade opens a fresh
+-- downtime on its next quick Down after recovering, instead of resuming it.
 ALTER TABLE "status_monitor_downtimes" ADD COLUMN IF NOT EXISTS "group_id" uuid
   CONSTRAINT "status_monitor_downtimes_group_id_fk"
   REFERENCES "status_component_groups"("id") ON DELETE set null;
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "status_monitor_downtimes_group_idx"
+  ON "status_monitor_downtimes" ("group_id") WHERE "group_id" IS NOT NULL;
