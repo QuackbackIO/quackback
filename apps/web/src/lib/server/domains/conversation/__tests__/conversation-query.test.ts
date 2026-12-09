@@ -40,6 +40,7 @@ vi.mock('@/lib/server/db', () => {
       kind = t?.__name === 'principal' ? 'principal' : 'unknown'
       return chain
     }
+    chain.$dynamic = passthrough
     chain.innerJoin = passthrough
     chain.leftJoin = passthrough
     chain.where = passthrough
@@ -93,6 +94,17 @@ vi.mock('@/lib/server/db', () => {
     }),
   }
 })
+
+// The Mentions view's SQL lives in its own module, run for real in
+// inbox-mentions.db.test.ts; here only the wiring is checked.
+const noteMentions = vi.hoisted(() => ({
+  conversationsMentioningSql: vi.fn((..._args: unknown[]) => ({})),
+  conversationMentionTimesSql: vi.fn((..._args: unknown[]) => ({})),
+  mentionTimesJoinOn: vi.fn((..._args: unknown[]) => ({})),
+  afterMentionCursorSql: vi.fn((..._args: unknown[]) => ({})),
+  mentionTimeMicrosSql: {},
+}))
+vi.mock('@/lib/server/messages/note-mentions', () => noteMentions)
 
 import {
   toMessageDTO,
@@ -532,28 +544,35 @@ describe('listConversationsForAgent segment filter', () => {
 })
 
 describe('listConversationsForAgent mentions view', () => {
-  // The mock's table stubs carry no column props, so eq's first arg is
-  // undefined; assert on the principal id flowing into the subquery's WHERE.
-  const eqCalledWithPrincipal = () => vi.mocked(eq).mock.calls.some((c) => c[1] === agentId)
+  beforeEach(() => {
+    noteMentions.conversationsMentioningSql.mockClear()
+    noteMentions.conversationMentionTimesSql.mockClear()
+    noteMentions.afterMentionCursorSql.mockClear()
+  })
 
-  it('restricts to conversations whose notes mention the given principal', async () => {
+  it('restricts to conversations whose notes mention the given principal, in the chosen sort', async () => {
     const page = await listConversationsForAgent({ mentionedPrincipalId: agentId }, serviceActor)
     expect(page).toEqual({ conversations: [], hasMore: false, nextCursor: null })
-    // The mentions subquery pins the mention recipient to this principal.
-    expect(eqCalledWithPrincipal()).toBe(true)
+    expect(noteMentions.conversationsMentioningSql).toHaveBeenCalledWith(agentId, serviceActor)
+    expect(noteMentions.conversationMentionTimesSql).not.toHaveBeenCalled()
+  })
+
+  it('orders by newest mention when asked, through the joined mention times', async () => {
+    const afterMention = { id: 'conversation_x' as ConversationId, atMicros: 1 }
+    await listConversationsForAgent(
+      { mentionedPrincipalId: agentId, mentionOrder: true, afterMention },
+      serviceActor
+    )
+    expect(noteMentions.conversationMentionTimesSql).toHaveBeenCalledWith(agentId, serviceActor)
+    // The joined table is the filter too, so the set is not added again.
+    expect(noteMentions.conversationsMentioningSql).not.toHaveBeenCalled()
+    expect(noteMentions.afterMentionCursorSql.mock.calls[0]?.[1]).toBe(afterMention)
   })
 
   it('does not add the mentions condition by default', async () => {
     await listConversationsForAgent({}, serviceActor)
-    expect(eqCalledWithPrincipal()).toBe(false)
-  })
-
-  it('excludes soft-deleted notes from the mentions subquery', async () => {
-    // Mention rows survive a note's soft-delete (the FK only cascades on hard
-    // delete), so the subquery must guard on deleted_at IS NULL or a deleted
-    // note keeps the conversation in Mentions forever.
-    await listConversationsForAgent({ mentionedPrincipalId: agentId }, serviceActor)
-    expect(isNull).toHaveBeenCalled()
+    expect(noteMentions.conversationsMentioningSql).not.toHaveBeenCalled()
+    expect(noteMentions.conversationMentionTimesSql).not.toHaveBeenCalled()
   })
 })
 
