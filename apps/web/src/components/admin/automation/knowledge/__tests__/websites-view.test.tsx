@@ -33,6 +33,7 @@ const addWebSource = vi.fn()
 const deleteWebsite = vi.fn()
 const setAvailability = vi.fn()
 const syncWebsite = vi.fn()
+const listWebsites = vi.fn(async () => ({ websites: state.sites, dropNotices: state.notices }))
 const dismissNotice = vi.fn(async ({ data }: { data: { id: string } }) => {
   state.notices = state.notices.filter((notice) => notice.id !== data.id)
   return { id: data.id }
@@ -42,8 +43,7 @@ vi.mock('@/lib/client/hooks/use-permission', () => ({
   usePermission: (key: string) => state.held.has(key),
 }))
 vi.mock('@/lib/server/functions/assistant-web-sources', () => ({
-  listWebsitesFn: async () => state.sites,
-  listWebsiteDropNoticesFn: async () => state.notices,
+  listWebsitesFn: () => listWebsites(),
   dismissWebsiteDropNoticeFn: (input: { data: { id: string } }) => dismissNotice(input),
   addWebSourceFn: (input: unknown) => addWebSource(input),
   deleteWebsiteFn: (input: unknown) => deleteWebsite(input),
@@ -130,6 +130,7 @@ describe('WebsitesView', () => {
       // The run removes the website and records its notice together.
       state.sites = [site('w1', 'acme.com')]
       state.notices = [{ id: 'w2', site: 'acme.com/docs', holder: 'acme.com' }]
+      const readsBefore = listWebsites.mock.calls.length
       await vi.advanceTimersByTimeAsync(WEBSITES_POLL_MS)
 
       expect(
@@ -137,6 +138,9 @@ describe('WebsitesView', () => {
           'Nothing new found at acme.com/docs, so it was not added. acme.com already covers it.'
         )
       ).toBeTruthy()
+      // The row leaves and its notice arrives in the same single read.
+      expect(screen.queryByText('acme.com/docs')).toBeNull()
+      expect(listWebsites.mock.calls.length - readsBefore).toBe(1)
     } finally {
       vi.useRealTimers()
     }

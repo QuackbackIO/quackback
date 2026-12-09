@@ -143,26 +143,28 @@ const setWebsiteAvailabilitySchema = z.object({
   availability: assistantAvailabilitySchema,
 })
 
-/** The websites, each with its page count, failed pages and last sync. */
+/**
+ * The websites, each with its page count, failed pages and last sync, and the
+ * notices for new websites removed because their crawl found nothing new.
+ */
 export const listWebsitesFn = createServerFn({ method: 'GET' }).handler(async () => {
   log.debug('list websites')
   assertAnyPermission(await requireAuth(), AI_ANY_PERMISSIONS)
-  const { listWebsites } = await import('@/lib/server/domains/assistant/web-source.service')
-  return listWebsites()
+  const [{ listWebsites }, { listWebsiteDropNotices }] = await Promise.all([
+    import('@/lib/server/domains/assistant/web-source.service'),
+    import('@/lib/server/domains/assistant/website-drop-notices'),
+  ])
+  // One read, so a website and the notice saying why it left change together.
+  const [websites, dropNotices] = await Promise.all([listWebsites(), listWebsiteDropNotices()])
+  return { websites, dropNotices }
 })
 
-/** Websites removed after their crawl found nothing new, with who holds them, until dismissed. */
-export const listWebsiteDropNoticesFn = createServerFn({ method: 'GET' }).handler(async () => {
-  log.debug('list website drop notices')
-  assertAnyPermission(await requireAuth(), AI_ANY_PERMISSIONS)
-  const { listWebsiteDropNotices } =
-    await import('@/lib/server/domains/assistant/website-drop-notices')
-  return listWebsiteDropNotices()
-})
+/** A notice is identified by what it says; any string the list returned. */
+const dismissWebsiteDropNoticeSchema = z.object({ id: z.string().min(1).max(2048) })
 
 /** Dismiss the notice for a removed website. */
 export const dismissWebsiteDropNoticeFn = createServerFn({ method: 'POST' })
-  .validator(websiteIdSchema)
+  .validator(dismissWebsiteDropNoticeSchema)
   .handler(async ({ data }) => {
     log.info('dismiss website drop notice')
     assertAnyPermission(await requireAuth(), AI_ANY_PERMISSIONS)

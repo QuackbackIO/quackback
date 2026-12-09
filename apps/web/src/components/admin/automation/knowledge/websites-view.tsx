@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useIntl, type IntlShape } from 'react-intl'
 import { toast } from 'sonner'
@@ -35,7 +35,7 @@ import {
   dismissWebsiteDropNoticeFn,
   setWebsiteAvailabilityFn,
   syncWebsiteFn,
-  type listWebsiteDropNoticesFn,
+  type listWebsitesFn,
 } from '@/lib/server/functions/assistant-web-sources'
 import { canChangeAiItem } from '@/lib/shared/ai-permissions'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
@@ -128,7 +128,7 @@ function pageLabel(url: string): string {
 }
 
 /** A website removed after its crawl found nothing new (the server's `listWebsiteDropNotices`). */
-type DropNotice = Awaited<ReturnType<typeof listWebsiteDropNoticesFn>>[number]
+type DropNotice = Awaited<ReturnType<typeof listWebsitesFn>>['dropNotices'][number]
 
 /** Why a new website is gone: nothing new at its address, and who already has it. */
 function dropNoticeText(intl: IntlShape, notice: DropNotice): string {
@@ -235,18 +235,6 @@ export function WebsitesView({ head: sectionHead }: { head: TrainingSectionHead 
   const canCopilot = usePermission(PERMISSIONS.AI_TEAMMATE_MANAGE)
   const held = heldAiPermissions(canAgent, canCopilot)
   const websitesQuery = useQuery(assistantKnowledgeQueries.websites())
-  const noticesQuery = useQuery(assistantKnowledgeQueries.websiteDropNotices())
-  // A run removes a website and records its notice together: whenever the
-  // list is read again after the page has it, so are the notices.
-  const listReadAt = websitesQuery.dataUpdatedAt
-  const firstListReadAt = useRef(listReadAt)
-  useEffect(() => {
-    if (firstListReadAt.current === 0) firstListReadAt.current = listReadAt
-    if (listReadAt === firstListReadAt.current) return
-    void queryClient.invalidateQueries({
-      queryKey: assistantKnowledgeKeys.websiteDropNotices(),
-    })
-  }, [listReadAt, queryClient])
   const [adding, setAdding] = useState(false)
   const [usedByKey, setUsedByKey] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<WebsiteRow | null>(null)
@@ -267,7 +255,7 @@ export function WebsitesView({ head: sectionHead }: { head: TrainingSectionHead 
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: assistantKnowledgeKeys.websites() })
-  const websites = websitesQuery.data ?? []
+  const websites = websitesQuery.data?.websites ?? []
   const canEdit = (site: WebsiteRow) =>
     site.id !== null && canChangeAiItem(held, site.availability, null)
 
@@ -303,12 +291,10 @@ export function WebsitesView({ head: sectionHead }: { head: TrainingSectionHead 
         })
       )
     }
-    await queryClient.invalidateQueries({
-      queryKey: assistantKnowledgeKeys.websiteDropNotices(),
-    })
+    await queryClient.invalidateQueries({ queryKey: assistantKnowledgeKeys.websites() })
   }
 
-  const dropNotices = noticesQuery.data ?? []
+  const dropNotices = websitesQuery.data?.dropNotices ?? []
   const notices =
     dropNotices.length > 0 ? (
       <div data-testid="website-drop-notices" className="space-y-2">

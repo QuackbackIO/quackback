@@ -603,11 +603,20 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
 
       const after = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
       expect(after).toHaveLength(before.length)
-      const notices = await listWebsiteDropNotices()
-      expect(notices).toEqual([
+      expect(await listWebsiteDropNotices()).toEqual([
         { id: expect.any(String), site: 'sync.example.com/docs', holder: 'sync.example.com' },
       ])
-      expect(after.map((row) => row.id)).not.toContain(notices[0].id)
+    })
+
+    it('the same website removed again replaces its notice rather than adding one', async () => {
+      serve({ [`${HOST}/a`]: page('A', 'Alpha text.') })
+      await addWebSourceFromUrl({ url: `${HOST}/a`, availability: BOTH })
+      await addWebSourceFromUrl({ url: `${HOST}/a`, crawl: true, availability: BOTH })
+      await addWebSourceFromUrl({ url: `${HOST}/a`, crawl: true, availability: BOTH })
+
+      expect(await listWebsiteDropNotices()).toEqual([
+        { id: expect.any(String), site: 'sync.example.com/a', holder: 'sync.example.com/a' },
+      ])
     })
 
     it('a dismissed notice is gone', async () => {

@@ -135,12 +135,8 @@ export async function dropEmptyNewWebsite(
     // Nobody holds the address any more: there is no one to name.
     if (holder) {
       await recordWebsiteDrop(
-        {
-          id: websiteId,
-          site: websiteLabel(site),
-          holder: holder.site ? websiteLabel(holder.site) : null,
-        },
-        tx
+        { site: websiteLabel(site), holder: holder.site ? websiteLabel(holder.site) : null },
+        { executor: tx }
       )
     }
     return true

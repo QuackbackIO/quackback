@@ -40,7 +40,6 @@ export const Route = createFileRoute('/admin/settings/ai_/training')({
       warmQuery(queryClient, assistantQueries.guidanceRuleStats()),
       warmQuery(queryClient, assistantKnowledgeQueries.documents()),
       warmQuery(queryClient, assistantKnowledgeQueries.websites()),
-      warmQuery(queryClient, assistantKnowledgeQueries.websiteDropNotices()),
       warmQuery(queryClient, assistantKnowledgeQueries.snippets()),
     ])
     return seedAdminAreas(context.personLocale, 'adminAutomation')

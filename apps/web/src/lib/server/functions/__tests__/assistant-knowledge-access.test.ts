@@ -137,6 +137,15 @@ vi.mock('@/lib/server/domains/assistant/web-source.service', async () => {
   }
 })
 
+vi.mock('@/lib/server/domains/assistant/website-drop-notices', () => ({
+  listWebsiteDropNotices: async () => [
+    { id: 'notice_docs', site: 'example.com/docs', holder: 'example.com' },
+  ],
+  dismissWebsiteDropNotice: async (id: string) => {
+    hoisted.writes.push(`dismiss notice ${id}`)
+  },
+}))
+
 import {
   confirmAssistantDocumentUploadFn,
   deleteAssistantDocumentFn,
@@ -150,6 +159,7 @@ import {
   addWebSourceFn,
   deleteWebSourceFn,
   deleteWebsiteFn,
+  dismissWebsiteDropNoticeFn,
   listWebSourcesFn,
   listWebsitesFn,
   setWebsiteAvailabilityFn,
@@ -383,11 +393,31 @@ describe('web pages', () => {
 })
 
 describe('websites', () => {
-  it('lists for either AI permission', async () => {
+  it('lists, with the notices for removed websites, for either AI permission', async () => {
     for (const held of [CUSTOMER, TEAMMATE]) {
       as(held)
-      await expect(listWebsitesFn()).resolves.toBeDefined()
+      await expect(listWebsitesFn()).resolves.toEqual({
+        websites: [],
+        dropNotices: [{ id: 'notice_docs', site: 'example.com/docs', holder: 'example.com' }],
+      })
     }
+  })
+
+  it('without an AI permission, neither lists nor dismisses a notice', async () => {
+    as()
+    await expect(listWebsitesFn()).rejects.toThrow('Access denied')
+    await expect(dismissWebsiteDropNoticeFn({ data: { id: 'notice_docs' } })).rejects.toThrow(
+      'Access denied'
+    )
+    expect(writes).toEqual([])
+  })
+
+  it('dismisses a notice for either AI permission', async () => {
+    for (const held of [CUSTOMER, TEAMMATE]) {
+      as(held)
+      await dismissWebsiteDropNoticeFn({ data: { id: 'notice_docs' } })
+    }
+    expect(writes).toEqual(['dismiss notice notice_docs', 'dismiss notice notice_docs'])
   })
 
   it('Sync now takes what changing the website takes: every side it or a page is on', async () => {

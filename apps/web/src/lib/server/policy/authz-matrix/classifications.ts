@@ -344,10 +344,6 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
     'shared AI settings: a holder of either AI permission may use them'
   ),
-  'lib/server/functions/assistant-web-sources.ts::listWebsiteDropNoticesFn': DYNAMIC_PERMISSION(
-    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'shared AI settings: a holder of either AI permission may use them'
-  ),
   'lib/server/functions/assistant-web-sources.ts::dismissWebsiteDropNoticeFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
     'shared AI settings: a holder of either AI permission may use them'

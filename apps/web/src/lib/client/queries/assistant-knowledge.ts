@@ -1,10 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { listAssistantDocumentsFn } from '@/lib/server/functions/assistant-documents'
 import { listSnippetsFn } from '@/lib/server/functions/assistant-snippets'
-import {
-  listWebsiteDropNoticesFn,
-  listWebsitesFn,
-} from '@/lib/server/functions/assistant-web-sources'
+import { listWebsitesFn } from '@/lib/server/functions/assistant-web-sources'
 
 const STALE_TIME = 30 * 1000
 /** How often the documents list is reread while a file is still being read. */
@@ -16,7 +13,6 @@ export const assistantKnowledgeKeys = {
   documents: () => ['assistant', 'knowledge', 'documents'] as const,
   snippets: () => ['assistant', 'knowledge', 'snippets'] as const,
   websites: () => ['assistant', 'knowledge', 'websites'] as const,
-  websiteDropNotices: () => ['assistant', 'knowledge', 'website-drop-notices'] as const,
 }
 
 /** The Knowledge tab's libraries: uploaded documents, snippets and websites. */
@@ -49,14 +45,6 @@ export const assistantKnowledgeQueries = {
       queryFn: () => listWebsitesFn(),
       staleTime: STALE_TIME,
       refetchInterval: (query) =>
-        query.state.data?.some((site) => site.syncing) ? WEBSITES_POLL_MS : false,
-    }),
-
-  /** Websites removed after their crawl found nothing new; reread when the websites list changes. */
-  websiteDropNotices: () =>
-    queryOptions({
-      queryKey: assistantKnowledgeKeys.websiteDropNotices(),
-      queryFn: () => listWebsiteDropNoticesFn(),
-      staleTime: STALE_TIME,
+        query.state.data?.websites.some((site) => site.syncing) ? WEBSITES_POLL_MS : false,
     }),
 }

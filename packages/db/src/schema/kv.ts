@@ -60,7 +60,10 @@ export const rateBucket = pgTable(
   ]
 )
 
-/** Members of a keyed set — today only `user:devices:v3:<userId>`. */
+/**
+ * Members of a keyed set, each with its own expiry: sign-in devices
+ * (`user:devices:v3:<userId>`) and website drop notices (`assistant:websites:dropped`).
+ */
 export const kvSetMember = pgTable(
   'kv_set_member',
   {
