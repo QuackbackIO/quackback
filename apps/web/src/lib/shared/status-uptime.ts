@@ -24,7 +24,8 @@ export type StatusMeasuredRangesData = StatusUptimeRangesData
 /** One service's uptime and the time measured behind it. */
 export interface StatusUptimeInput {
   uptime: StatusUptimeRangesData
-  measuredMs: StatusMeasuredRangesData
+  /** Absent in page data from a server older than this field. */
+  measuredMs?: StatusMeasuredRangesData
 }
 
 /** Measured history a service needs before it counts toward the headline. */
@@ -32,7 +33,7 @@ export const HEADLINE_MIN_HISTORY_MS = 24 * 60 * 60 * 1000
 
 /** A service's measured time over the widest range read. */
 function historyMs(s: StatusUptimeInput): number {
-  const { h24, d7, d30, d90 } = s.measuredMs
+  const { h24, d7, d30, d90 } = s.measuredMs ?? {}
   return Math.max(0, h24 ?? 0, d7 ?? 0, d30 ?? 0, d90 ?? 0)
 }
 
@@ -79,7 +80,7 @@ export function weightedUptime(
   let sum = 0
   for (const s of series) {
     const pct = s.uptime[range]
-    const ms = s.measuredMs[range] ?? 0
+    const ms = s.measuredMs?.[range] ?? 0
     if (pct === null || ms <= 0) continue
     weight += ms
     sum += pct * ms

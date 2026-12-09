@@ -83,3 +83,14 @@ describe('badge uptime', () => {
     expect(weightedUptime([], 'd7')).toBeNull()
   })
 })
+
+describe('page data without measured time', () => {
+  it('reads a series from an older server as the plain average, without throwing', () => {
+    const old = [
+      { uptime: { h24: 100, d7: 100, d30: 100, d90: 100 } },
+      { uptime: { h24: 50, d7: 50, d30: 50, d90: 50 } },
+    ] as StatusUptimeInput[]
+    expect(overallUptime(old, 'd90')).toBe(75)
+    expect(weightedUptime(old, 'd90')).toBeNull()
+  })
+})
