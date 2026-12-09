@@ -97,6 +97,7 @@ describe.skipIf(!fixture.available)('monitor health (real Postgres)', () => {
       confirmedAt: ago(4 * MINUTE),
       state: 'not_posted',
       postAt: ago(-5 * MINUTE),
+      postBlockedReason: 'never_up',
       rootCause: 'HTTP 503',
     })
     const manual = await monitor({ name: 'Desk', checkType: 'manual' })
@@ -114,7 +115,11 @@ describe.skipIf(!fixture.available)('monitor health (real Postgres)', () => {
       lastCheckedAt: ago(MINUTE).toISOString(),
       lastLatencyMs: 4800,
       lastError: 'HTTP 503',
-      openDowntime: { state: 'not_posted', postAt: ago(-5 * MINUTE).toISOString() },
+      openDowntime: {
+        state: 'not_posted',
+        postAt: ago(-5 * MINUTE).toISOString(),
+        postBlockedReason: 'never_up',
+      },
     })
     expect(health.uptime24h).toBeCloseTo(85 / 90)
     expect(health.hours24h).toHaveLength(24)

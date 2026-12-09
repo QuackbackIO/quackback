@@ -175,6 +175,19 @@ describe.skipIf(!fixture.available)('overview monitors (real Postgres)', () => {
     expect(decisions).toEqual([])
   })
 
+  it('carries why the post guard holds a decision back', async () => {
+    const held = await component({ name: 'Held' })
+    const waiting = await component({ name: 'Waiting' })
+    await downtime(held, { postBlockedReason: 'never_up' })
+    await downtime(waiting, { startedAt: ago(3) })
+
+    const { decisions } = await getOverviewMonitors(await listUngroupedStatusComponents())
+    expect(decisions.map((d) => [d.name, d.postBlockedReason])).toEqual([
+      ['Held', 'never_up'],
+      ['Waiting', null],
+    ])
+  })
+
   it('previews a reopen when Post would reopen the resolved incident', async () => {
     const api = await component({ name: 'API health', publicName: 'API' })
     const [incident] = await testDb
