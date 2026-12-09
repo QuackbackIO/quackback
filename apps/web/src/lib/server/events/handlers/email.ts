@@ -439,6 +439,7 @@ async function deliverEmail(
         authorName: c.authorName,
         preview: c.preview,
         conversationUrl: c.ctaUrl,
+        onTicket: Boolean(c.ticketId),
         workspaceName: c.workspaceName,
         preferencesUrl: c.preferencesUrl,
         logoUrl: c.logoUrl,

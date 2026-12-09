@@ -1639,6 +1639,7 @@ export function VisitorConversationThread({
                   minHeight="1.5rem"
                   disabled={sending}
                   placeholder={composerPlaceholder}
+                  ariaLabel={composerPlaceholder}
                   features={VISITOR_CONVERSATION_FEATURES}
                   autofocus={composer.resetSignal > 0 || autofocusComposer ? 'end' : false}
                   value={composer.resetSignal === 0 ? initialDraftDoc : undefined}

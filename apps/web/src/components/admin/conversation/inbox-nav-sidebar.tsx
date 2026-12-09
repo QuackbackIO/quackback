@@ -73,6 +73,7 @@ import {
   type InboxTeam,
 } from '@/lib/client/queries/inbox-teams'
 import { useFeatureFlag } from '@/lib/client/hooks/use-root-context'
+import { OwnDirection } from '@/components/ui/own-direction'
 
 // Start with the broad conversation queue, then progressively narrow to the
 // teammate's own work and secondary personal feeds.
@@ -341,8 +342,8 @@ function ScopeFilterSection({
                 className="h-2.5 w-2.5 shrink-0 rounded-full"
                 style={{ backgroundColor: r.color }}
               />
-              <span dir="auto" className="min-w-0 flex-1 truncate text-start">
-                {r.name}
+              <span className="min-w-0 flex-1 truncate text-start">
+                <OwnDirection>{r.name}</OwnDirection>
               </span>
               {showCounts && (
                 <span className="shrink-0 text-[11px] text-muted-foreground">
@@ -391,8 +392,8 @@ function ScopeMenuSection({
               className="h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ backgroundColor: r.color }}
             />
-            <span dir="auto" className="min-w-0 flex-1 truncate">
-              {r.name}
+            <span className="min-w-0 flex-1 truncate">
+              <OwnDirection>{r.name}</OwnDirection>
             </span>
             {showCounts && (
               <span className="shrink-0 text-xs text-muted-foreground">
@@ -513,8 +514,8 @@ function ViewsFilterSection({
                   ) : (
                     <FunnelIcon className={cn('size-4 shrink-0', active && 'text-primary')} />
                   )}
-                  <span dir="auto" className="min-w-0 flex-1 truncate">
-                    {v.name}
+                  <span className="min-w-0 flex-1 truncate">
+                    <OwnDirection>{v.name}</OwnDirection>
                   </span>
                 </button>
                 <DropdownMenu>
@@ -952,8 +953,8 @@ export function InboxScopeMenu({
                   ) : (
                     <FunnelIcon className="h-4 w-4" />
                   )}
-                  <span dir="auto" className="min-w-0 flex-1 truncate">
-                    {v.name}
+                  <span className="min-w-0 flex-1 truncate">
+                    <OwnDirection>{v.name}</OwnDirection>
                   </span>
                 </DropdownMenuItem>
               )

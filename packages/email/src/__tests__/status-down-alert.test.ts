@@ -71,7 +71,7 @@ describe('the Down alert email', () => {
       'Not posted. Posts in 5 min, at 09:51 UTC, unless someone acts.'
     )
     expect(statusDownAlertState({ ...ALERT, postAt: null, neverUp: true }, NOW)).toBe(
-      'Not posted. Down since it was set up; check the URL.'
+      'Not posted. Down since it was set up; check its settings.'
     )
     // Read after its time to post (or Post automatically): no countdown.
     const late = new Date('2026-12-01T09:52:00Z')
