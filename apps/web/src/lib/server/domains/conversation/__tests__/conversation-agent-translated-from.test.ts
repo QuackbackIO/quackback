@@ -80,6 +80,12 @@ vi.mock('../conversation.query', () => ({
   }),
 }))
 
+// An agent reply starts the launch plan's try-out bookkeeping in the
+// background; left real, its import reaches the database after the file ends.
+vi.mock('@/lib/server/domains/onboarding/try-it', () => ({
+  markTriedForTestConversation: vi.fn(async () => {}),
+}))
+
 vi.mock('@/lib/server/db', () => {
   const conversationRow = {
     id: 'conversation_1' as unknown as ConversationId,

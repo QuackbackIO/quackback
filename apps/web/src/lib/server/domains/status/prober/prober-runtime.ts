@@ -57,6 +57,7 @@ import {
   type MonitorEntry,
   type ProberRuntimeOptions,
   type WorkspaceState,
+  warnWhenBreakerReadSlow,
 } from './prober-runtime-state'
 import { checkOffsetMs, nextRunAt } from './prober-schedule'
 import { ShardLeases } from './prober-shards'
@@ -73,6 +74,8 @@ const log = logger.child({ component: 'status-prober' })
  */
 export const RELOAD_MS = 15_000
 const STOP_STEP_TIMEOUT_MS = 5_000
+/** How long a read of the stored breaker may stay pending before it is logged. */
+const BREAKER_READ_TIMEOUT_MS = 8_000
 
 export class ProberRuntime {
   private readonly backend: ProberBackend
@@ -80,6 +83,7 @@ export class ProberRuntime {
   private readonly probe: (probe: MonitorProbe) => Promise<ProbeResult>
   private readonly lag: LagGuard
   private readonly renewMs: number
+  private readonly breakerReadTimeoutMs: number
   private readonly reloadMs: number
   private readonly pooled: boolean
 
@@ -90,6 +94,7 @@ export class ProberRuntime {
   private leaseTimer: ReturnType<typeof setInterval> | null = null
   private reloadTimer: ReturnType<typeof setInterval> | null = null
   private leaseTick: Promise<void> | null = null
+  private breakerRead: Promise<void> | null = null
   private syncChain: Promise<void> = Promise.resolve()
   private started = false
   private stopping = false
@@ -106,6 +111,7 @@ export class ProberRuntime {
     this.probe = options.probe ?? ((probe) => runMonitorProbe(probe))
     this.lag = options.lag ?? new LagMonitor(this.clock)
     this.renewMs = options.renewMs ?? LEASE_RENEW_MS
+    this.breakerReadTimeoutMs = options.breakerReadTimeoutMs ?? BREAKER_READ_TIMEOUT_MS
     this.reloadMs = options.reloadMs ?? RELOAD_MS
     this.shards = new ShardLeases({
       sourceId: this.backend.sourceId,
@@ -208,15 +214,33 @@ export class ProberRuntime {
 
   // ---- Lease -------------------------------------------------------------
 
-  /** One renew-or-claim pass, then a read of the stored breaker. Never runs twice at once. */
+  /**
+   * One renew-or-claim pass, then a read of the stored breaker. Neither runs
+   * twice at once, and the next renew never waits for the read: a slow read
+   * must not hold the lease up until it lapses.
+   */
   tickLease(): Promise<void> {
-    this.leaseTick ??= this.shards
-      .renewOrClaim()
-      .then(() => this.breaker.refresh())
-      .finally(() => {
-        this.leaseTick = null
-      })
-    return this.leaseTick
+    this.leaseTick ??= this.shards.renewOrClaim().finally(() => {
+      this.leaseTick = null
+    })
+    return this.leaseTick.then(() => this.refreshBreaker())
+  }
+
+  /**
+   * Every read of the stored breaker goes through here, so no two overlap. A
+   * read that is still pending after the timeout is logged, but its slot is
+   * kept until it settles: a stalled database must not collect one more
+   * query per tick, each holding a pool connection.
+   */
+  private refreshBreaker(): Promise<void> {
+    if (this.breakerRead) return this.breakerRead
+    const settled = warnWhenBreakerReadSlow(log, this.backend.sourceId, this.breakerReadTimeoutMs)
+    const read: Promise<void> = this.breaker.refresh().finally(() => {
+      settled()
+      this.breakerRead = null
+    })
+    this.breakerRead = read
+    return read
   }
 
   /** Stop probing a shard's workspaces. Its lease is not ours any more, so it is not released. */
@@ -443,7 +467,7 @@ export class ProberRuntime {
     if (outcome.reason === 'breaker_open') {
       // Opened elsewhere since our last read: hold it like our own.
       this.breaker.hold(entry, entry.assignment.componentId)
-      void this.breaker.refresh()
+      void this.refreshBreaker()
       return
     }
     // Everything below acts only on what is still current: a reload or a new
