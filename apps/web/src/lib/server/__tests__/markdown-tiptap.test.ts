@@ -877,9 +877,9 @@ describe('noteMarkdownToTiptapJson', () => {
   })
 
   test('placeholder-like characters in the note do not turn off mentions', () => {
-    const doc = noteMarkdownToTiptapJson('x \uE0000\uE001 [@ id="b" label="B"]')
+    const doc = noteMarkdownToTiptapJson('x \uE0000 "\uE001 [@ id="b" label="B"]')
     expect(firstParagraphOf(doc)).toEqual([
-      { type: 'text', text: 'x \uE0000\uE001 ' },
+      { type: 'text', text: 'x \uE0000 "\uE001 ' },
       { type: 'mention', attrs: expect.objectContaining({ id: 'b', label: 'B' }) },
     ])
   })

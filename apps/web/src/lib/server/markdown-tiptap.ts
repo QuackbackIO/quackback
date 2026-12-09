@@ -98,7 +98,7 @@ export function mentionAsText(label: string | undefined): string {
  * a quote, as the directive does, so the line around it reads as it would with
  * the directive in place, but it has no brackets, so markdown never reads it as
  * a link. In code it goes back to its own text. A directive that does not come
- * out as a mention (a link's target, an image's alt, a link definition's
+ * out as a mention (an image's alt, an angle-bracket link target, a link's
  * title, text markdown drops) is written into the markdown as plain `@Name`
  * instead, and the markdown is parsed once more; every other mention is kept.
  * The ids are not checked here: callers resolve them against the team before

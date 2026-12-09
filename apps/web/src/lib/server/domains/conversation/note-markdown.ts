@@ -6,8 +6,8 @@
  * Only a current teammate's id becomes a mention node, so it gets the same
  * mention rows and notices as a mention typed in the inbox. Any other id
  * (unknown, a customer, an API key, a removed teammate, a malformed id) is read
- * as the plain text `@Name`, as is a directive where a mention cannot sit (a
- * link's target, an image's alt), so a note never holds a mention that points
+ * as the plain text `@Name`, as is a directive where a mention cannot sit (an
+ * image's alt, an angle-bracket link target), so a note never holds a mention that points
  * nowhere and never shows an id outside one. Escaped directives and directives
  * in code are text by design and stay as written.
  */
