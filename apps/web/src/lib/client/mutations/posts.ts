@@ -30,7 +30,6 @@ import { roadmapPostsKeys } from '@/lib/client/hooks/use-roadmap-posts-query'
 import { votedPostsKeys } from '@/lib/client/hooks/use-portal-posts-query'
 import { adminQueries } from '@/lib/client/queries/admin'
 import type { PostDetails } from '@/lib/shared/types'
-import { BULK_POST_STATUS_MUTATION_KEY as BULK_STATUS_KEY } from '@/lib/shared/status-change-limit'
 import type { PostListItem, InboxPostListResult, PostTag } from '@/lib/shared/db-types'
 import type { PrincipalId, PostId, PostStatusId, PostTagId, BoardId } from '@quackback/ids'
 import type { CreatePostInput } from '@/lib/shared/types'
@@ -238,13 +237,6 @@ export function useChangePostStatusId() {
     },
   })
 }
-
-/**
- * Key of the bulk status change (post-bulk-status.ts), so the bulk bar can
- * tell a batch is running without loading the change itself. Read from the
- * shared status limits so they keep loading with this module.
- */
-export const BULK_POST_STATUS_MUTATION_KEY = BULK_STATUS_KEY
 
 export function useSetPostEta() {
   const queryClient = useQueryClient()
