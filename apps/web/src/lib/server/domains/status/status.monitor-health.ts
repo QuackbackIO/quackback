@@ -246,8 +246,14 @@ function healthOf(component: HealthComponent, inputs: HealthInputs, now: number)
   return {
     componentId: component.id,
     state: shown,
+    // A Down counts from the downtime's start, the clock the decision card and
+    // the incident use, not from when the monitor confirmed it.
     since: toIsoStringOrNull(
-      shown === 'paused' ? component.pausedAt : (state?.stateChangedAt ?? null)
+      shown === 'paused'
+        ? component.pausedAt
+        : shown === 'down' && open
+          ? open.startedAt
+          : (state?.stateChangedAt ?? null)
     ),
     lastCheckedAt: toIsoStringOrNull(last?.lastCheckedAt ?? null),
     lastLatencyMs: last?.lastLatencyMs ?? null,
