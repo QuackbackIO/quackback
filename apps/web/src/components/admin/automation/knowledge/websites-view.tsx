@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useIntl, type IntlShape } from 'react-intl'
 import { toast } from 'sonner'
@@ -237,10 +237,12 @@ export function WebsitesView({ head: sectionHead }: { head: TrainingSectionHead 
   const websitesQuery = useQuery(assistantKnowledgeQueries.websites())
   const noticesQuery = useQuery(assistantKnowledgeQueries.websiteDropNotices())
   // A run removes a website and records its notice together: whenever the
-  // list is read again, so are the notices.
+  // list is read again after the page has it, so are the notices.
   const listReadAt = websitesQuery.dataUpdatedAt
+  const firstListReadAt = useRef(listReadAt)
   useEffect(() => {
-    if (listReadAt === 0) return
+    if (firstListReadAt.current === 0) firstListReadAt.current = listReadAt
+    if (listReadAt === firstListReadAt.current) return
     void queryClient.invalidateQueries({
       queryKey: assistantKnowledgeKeys.websiteDropNotices(),
     })

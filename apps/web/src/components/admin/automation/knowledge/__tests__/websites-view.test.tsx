@@ -119,6 +119,29 @@ describe('WebsitesView', () => {
     expect(screen.getByText(/acme\.com\/pricing, so it was not added/)).toBeTruthy()
   })
 
+  it('a website removed by the sync the list was waiting on brings its notice in', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      state.sites = [site('w1', 'acme.com'), site('w2', 'acme.com/docs', { syncing: true })]
+      renderView()
+      await screen.findByText('acme.com/docs')
+      expect(screen.queryByTestId('website-drop-notices')).toBeNull()
+
+      // The run removes the website and records its notice together.
+      state.sites = [site('w1', 'acme.com')]
+      state.notices = [{ id: 'w2', site: 'acme.com/docs', holder: 'acme.com' }]
+      await vi.advanceTimersByTimeAsync(WEBSITES_POLL_MS)
+
+      expect(
+        await screen.findByText(
+          'Nothing new found at acme.com/docs, so it was not added. acme.com already covers it.'
+        )
+      ).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('shows no notice when no website was removed', async () => {
     state.sites = [site('w1', 'acme.com')]
     renderView()

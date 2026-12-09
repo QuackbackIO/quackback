@@ -62,6 +62,7 @@ vi.mock('@/lib/server/functions/assistant-snippets', async (importOriginal) => (
 vi.mock('@/lib/server/functions/assistant-web-sources', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/functions/assistant-web-sources')>()),
   listWebsitesFn: stub('websites', []),
+  listWebsiteDropNoticesFn: stub('websiteDropNotices', []),
 }))
 vi.mock('@/lib/server/functions/entitlement-status', () => ({
   hasEntitlementFn: () => Promise.resolve(true),
@@ -134,6 +135,7 @@ describe('AI & Automation loaders', () => {
         useAgentSettingsReads()
         useQuery(assistantKnowledgeQueries.documents())
         useQuery(assistantKnowledgeQueries.websites())
+        useQuery(assistantKnowledgeQueries.websiteDropNotices())
         useQuery(assistantKnowledgeQueries.snippets())
       },
       { permissions: ['ai.teammate.manage'] }
@@ -145,6 +147,7 @@ describe('AI & Automation loaders', () => {
       'guidanceStats',
       'settings',
       'snippets',
+      'websiteDropNotices',
       'websites',
     ])
   })
