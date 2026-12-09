@@ -858,6 +858,7 @@ describe('note mentions', () => {
       authorPrincipalId: w.actor.id,
       authorName: 'Actor',
       content: 'Internal',
+      contentJson: null,
     })
 
     const rows = await testDb
