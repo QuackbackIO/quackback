@@ -660,12 +660,37 @@ describe('noteMarkdownToTiptapJson', () => {
     ])
   })
 
-  test('reads two mentions and attributes in either order', () => {
-    const nodes = firstParagraph(`[@ label="One" id="a"] and [@ id="b" label="Two"]`)
+  test.each([
+    ['quoted label', `[@ id="${ID}" label="Ann "Bee" Cee"]`, { id: ID, label: 'Ann "Bee" Cee' }],
+    ['bracket in label', `[@ id="${ID}" label="A]B"]`, { id: ID, label: 'A]B' }],
+    ['no label', `[@ id="${ID}"]`, { id: ID }],
+    ['extra attribute', `[@ id="${ID}" label="L" char="#"]`, { id: ID, label: 'L' }],
+  ])('reads the directive as the composer writes it: %s', (_name, directive, attrs) => {
+    expect(firstParagraph(`Hi ${directive} bye`)).toEqual([
+      { type: 'text', text: 'Hi ' },
+      { type: 'mention', attrs: expect.objectContaining(attrs) },
+      { type: 'text', text: ' bye' },
+    ])
+  })
+
+  test('reads two mentions in one line', () => {
+    const nodes = firstParagraph(`[@ id="a" label="One"] and [@ id="b" label="Two"]`)
     expect(nodes.filter((n) => n.type === 'mention').map((n) => n.attrs)).toEqual([
       expect.objectContaining({ id: 'a', label: 'One' }),
       expect.objectContaining({ id: 'b', label: 'Two' }),
     ])
+  })
+
+  test('a line opening with a mention and a colon stays a paragraph', () => {
+    expect(firstParagraph(`[@ id="${ID}" label="Casey"]: https://x.test/a`)).toEqual([
+      { type: 'mention', attrs: expect.objectContaining({ id: ID, label: 'Casey' }) },
+      expect.objectContaining({ type: 'text' }),
+      expect.anything(),
+    ])
+    const text = JSON.stringify(noteMarkdownToTiptapJson(`[@ id="${ID}" label="Casey"]: FYI`))
+    expect(text).toContain('"mention"')
+    expect(text).toContain(': FYI')
+    expect(text).not.toContain('\\\\:')
   })
 
   test('a bracket starting with @ but naming no id stays text', () => {

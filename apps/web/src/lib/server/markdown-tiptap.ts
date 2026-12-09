@@ -55,39 +55,45 @@ const manager = new MarkdownManager({
 
 /**
  * The mention directive the note composer writes into a note's markdown:
- * `[@ id="principal_..." label="Name"]`, attributes in any order after the `@`.
- * Only a directive that names an `id` is one; any other `[@...]` stays text.
+ * `[@ id="principal_..." label="Name"]`, optionally followed by more
+ * attributes (`char="#"`). The composer writes the label unescaped, so it may
+ * hold `"` or `]`; it ends at the last `"` before the closing `]`, the same
+ * reading the notification previews use (events/targets.ts). Any other `[@...]`
+ * stays text.
  */
-const MENTION_DIRECTIVE_RE = /^\[@\s+([^\]]*)\]/
-const MENTION_ATTR_RE = /(?:^|\s)(\w+)="([^"]*)"/g
-
-function parseMentionAttributes(attrString: string): Record<string, string> {
-  const attrs: Record<string, string> = {}
-  for (const [, key, value] of attrString.matchAll(MENTION_ATTR_RE)) {
-    attrs[key === 'char' ? 'mentionSuggestionChar' : key] = value
-  }
-  return attrs
-}
+const MENTION_DIRECTIVE_RE = /^\[@ id="([^"]*)"(?: label="([^\n]*?)")?((?: \w+="[^"]*")*)\]/
+const MENTION_EXTRA_ATTR_RE = / (\w+)="([^"]*)"/g
 
 /**
  * Mention node that reads the composer's directive back into a mention node.
  * Stricter than the stock tokenizer, which turns any `[@...]` into a mention
- * even with no id.
+ * even with no id, and cuts a label at its first `"` or `]`.
  */
 const NoteMention = Mention.extend({
   markdownTokenizer: {
     name: 'mention',
     level: 'inline',
-    start: (src: string) => src.search(/\[@\s+[^\]]*\bid="/),
+    start: (src: string) => src.indexOf('[@ id="'),
     tokenize: (src: string) => {
       const match = MENTION_DIRECTIVE_RE.exec(src)
       if (!match) return undefined
-      const attributes = parseMentionAttributes(match[1])
-      if (!attributes.id) return undefined
-      return { type: 'mention', raw: match[0], content: '', attributes }
+      const [raw, id, label, extra] = match
+      const attributes: Record<string, string> = { id }
+      if (label !== undefined) attributes.label = label
+      for (const [, key, value] of extra.matchAll(MENTION_EXTRA_ATTR_RE)) {
+        attributes[key === 'char' ? 'mentionSuggestionChar' : key] = value
+      }
+      return { type: 'mention', raw, content: '', attributes }
     },
   },
 })
+
+/**
+ * A line that opens with a directive and a colon (`[@ ...]: can you look?`)
+ * would read as a link reference definition and vanish. Escaping the colon
+ * keeps it a paragraph; the escape renders as a plain `:`.
+ */
+const LEADING_MENTION_COLON_RE = /^( {0,3}\[@ id="[^\n]*?"\]):/gm
 
 /**
  * Markdown manager for internal notes: the shared set plus mention nodes, so a
@@ -106,7 +112,7 @@ const noteManager = new MarkdownManager({
  * them against the team before storing (see note-markdown.ts).
  */
 export function noteMarkdownToTiptapJson(markdown: string): TiptapContent {
-  return noteManager.parse(markdown) as TiptapContent
+  return noteManager.parse(markdown.replace(LEADING_MENTION_COLON_RE, '$1\\:')) as TiptapContent
 }
 
 /**

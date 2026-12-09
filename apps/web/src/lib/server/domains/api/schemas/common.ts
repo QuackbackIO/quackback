@@ -15,8 +15,8 @@ import { z } from 'zod'
 export const NOTE_MENTION_DESCRIPTION =
   'To @mention a teammate, write `[@ id="principal_..." label="Name"]` in `content`, with the ' +
   "teammate's principal id (from GET /principals). The teammate is notified as for a mention " +
-  'written in the inbox, and the notice names the API key (or, for a personal key, its ' +
-  'creator). An id that is not a current teammate is kept as the plain text `@Name`.'
+  'written in the inbox, and the notice names the note author shown in the inbox. An id that ' +
+  'is not a current teammate is kept as the plain text `@Name`.'
 
 // Timestamp schema
 export const TimestampSchema = z.string().datetime().meta({
