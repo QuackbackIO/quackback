@@ -1,0 +1,31 @@
+/**
+ * The language detector holds tens of megabytes once loaded, so only the
+ * worker's post language jobs may reach it. Requests and the places that
+ * write posts queue those jobs and never import the detector, so a web
+ * process never loads it.
+ */
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { resolveSrcSpecifier, scanTree } from '@/lib/server/policy/dep-graph/scan'
+
+const SRC_ROOT = join(__dirname, '../../../../..') // apps/web/src
+const DETECT = 'lib/server/domains/posts/post-language.detect'
+const JOBS = 'lib/server/domains/posts/post-language.jobs'
+
+const files = scanTree(SRC_ROOT)
+const refsTo = (target: string) =>
+  files.flatMap((file) =>
+    file.imports
+      .filter((ref) => resolveSrcSpecifier(file.relPath, ref.specifier) === target)
+      .map((ref) => `${file.relPath} ${ref.kind}`)
+  )
+
+describe('the language detector stays in the worker', () => {
+  it('is imported by the post language jobs only', () => {
+    expect(refsTo(DETECT)).toEqual([`${JOBS}.ts static`])
+  })
+
+  it('the jobs are loaded only by the job registry, on demand', () => {
+    expect(new Set(refsTo(JOBS))).toEqual(new Set(['lib/server/jobs/definitions.ts dynamic']))
+  })
+})

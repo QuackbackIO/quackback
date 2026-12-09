@@ -3,7 +3,7 @@
  * and never names one the product cannot trust it for.
  */
 import { describe, expect, it } from 'vitest'
-import { detectPostLanguage } from '../post-language.detect'
+import { detectPostLanguage, proseOf } from '../post-language.detect'
 
 const post = (title: string, content = '') => ({ title, content })
 
@@ -19,7 +19,6 @@ describe('detectPostLanguage', () => {
       'es',
       post('Modo oscuro', 'Sería genial tener un modo oscuro, me duelen los ojos por la noche.'),
     ],
-    ['pt', post('Modo escuro', 'Seria ótimo ter um modo escuro, os meus olhos doem à noite.')],
     [
       'nl',
       post(
@@ -49,6 +48,11 @@ describe('detectPostLanguage', () => {
     [
       'Traditional Chinese',
       post('深色模式', '請為儀表板新增深色模式。我晚上工作時眼睛很痛，螢幕太亮了。'),
+    ],
+    // Brazilian and European Portuguese are translated between; the detector names only "pt".
+    [
+      'Portuguese',
+      post('Modo escuro', 'Seria ótimo ter um modo escuro, os meus olhos doem à noite.'),
     ],
     // The detector has no Indonesian and calls it Malay.
     [
@@ -87,5 +91,147 @@ describe('detectPostLanguage', () => {
     ],
   ])('is not sure of %s', async (_, input) => {
     expect(await detectPostLanguage(input)).toBeNull()
+  })
+
+  describe('a bug report with English code or logs in it', () => {
+    // Short reports in other languages, each with an English log or code
+    // pasted in. The log must never make the post English.
+    const reports: Array<[string, string, string]> = [
+      ['de', 'Fehler nach dem Update', 'Seit dem Update passiert das bei jedem Klick:'],
+      ['fr', 'Erreur après la mise à jour', 'Depuis la mise à jour, ça arrive à chaque clic :'],
+      ['es', 'Error después de actualizar', 'Desde la actualización pasa esto en cada clic:'],
+      ['it', 'Errore dopo l’aggiornamento', 'Dall’aggiornamento succede a ogni clic:'],
+      ['nl', 'Fout na de update', 'Sinds de update gebeurt dit bij elke klik:'],
+      ['pl', 'Błąd po aktualizacji', 'Od aktualizacji dzieje się to przy każdym kliknięciu:'],
+      ['sv', 'Fel efter uppdateringen', 'Sedan uppdateringen händer detta vid varje klick:'],
+      ['tr', 'Güncellemeden sonra hata', 'Güncellemeden beri her tıklamada bu oluyor:'],
+      ['pt', 'Erro depois da atualização', 'Desde a atualização acontece isso a cada clique:'],
+      ['id', 'Error setelah pembaruan', 'Sejak pembaruan, ini terjadi setiap kali saya klik:'],
+    ]
+    const logs = [
+      "TypeError: Cannot read properties of undefined (reading 'id')\n    at PostList.render (post-list.tsx:88:21)\n    at renderWithHooks (react-dom.js:1:2)",
+      'Error: connect ECONNREFUSED 127.0.0.1:5432\n    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1595:16)',
+      '2026-12-01T10:00:00Z ERROR worker failed to process job: timeout exceeded after 30000ms, retrying',
+      'Uncaught (in promise) Error: Request failed with status code 500',
+    ]
+    const cases = reports.flatMap(([language, title, prose]) =>
+      logs.flatMap((log, i) => [
+        [`${language}, log ${i + 1} pasted`, language, post(title, `${prose}\n${log}`)] as const,
+        [
+          `${language}, log ${i + 1} in a code block`,
+          language,
+          post(title, `${prose}\n\`\`\`\n${log}\n\`\`\``),
+        ] as const,
+      ])
+    )
+
+    it.each(cases)('%s: its own language or nothing, never English', async (_, language, input) => {
+      expect([language, null]).toContain(await detectPostLanguage(input))
+    })
+
+    it.each([
+      [
+        'de',
+        post(
+          'Fehler beim Import',
+          "Beim Import bekomme ich diesen Fehler:\n```\nTypeError: Cannot read properties of undefined (reading 'map')\n    at parseRows (import.js:42:17)\n    at async handleUpload (upload.ts:88:5)\n```\nDie Datei hat 300 Zeilen."
+        ),
+      ],
+      [
+        'fr',
+        post(
+          'Erreur API',
+          'Quand j’appelle l’API j’obtiens:\n```json\n{"error":{"code":"VALIDATION_ERROR","message":"title is required"}}\n```\nalors que le titre est bien envoyé.'
+        ),
+      ],
+      [
+        'es',
+        post(
+          'Error en el webhook',
+          'El webhook devuelve esto:\n```\nPOST /api/v1/webhooks 500 Internal Server Error\nconnection refused at 10.0.0.12:443\nretrying in 30s\n```\n¿Alguien sabe por qué?'
+        ),
+      ],
+      [
+        'it',
+        post(
+          'Errore di build',
+          '```\nnpm ERR! code ERESOLVE\nnpm ERR! ERESOLVE unable to resolve dependency tree\nnpm ERR! peer react@"^18.0.0" from @acme/widget@1.2.3\n```\nCome risolvo?'
+        ),
+      ],
+      [
+        'pl',
+        post(
+          'Błąd eksportu',
+          '```python\nimport requests\nresponse = requests.get("https://example.com/api/export")\nprint(response.json())\n```\nDlaczego?'
+        ),
+      ],
+      [
+        'fr',
+        post(
+          'Le widget plante',
+          'ReferenceError: Quackback is not defined\n    at window.onload (index.html:12:5)\n    at HTMLDocument.<anonymous> (main.js:3:1)'
+        ),
+      ],
+      [
+        'de',
+        post(
+          'Widget lädt nicht',
+          '<script src="https://example.com/widget.js" data-workspace="acme" async></script>\n<div id="feedback-widget"></div>\nDas Widget wird nicht angezeigt.'
+        ),
+      ],
+      [
+        'ja',
+        post(
+          'APIエラー',
+          'APIを呼ぶと次のエラーになります。\n```\nError: 401 Unauthorized - invalid api key provided for workspace acme\n```\n設定は正しいはずです。'
+        ),
+      ],
+    ])('%s report with code: its own language or nothing', async (language, input) => {
+      expect([language, null]).toContain(await detectPostLanguage(input))
+    })
+
+    it('reads the prose around the code and names it', async () => {
+      const report = post(
+        'Fehler beim Export der Daten',
+        'Seit dem letzten Update bricht der Export jedes Mal ab, wenn ich mehr als ein paar hundert Beiträge exportieren möchte. Im Browser erscheint dann diese Meldung:\n' +
+          "TypeError: Cannot read properties of undefined (reading 'id')\n    at PostList.render (post-list.tsx:88:21)"
+      )
+      expect(await detectPostLanguage(report)).toBe('de')
+    })
+
+    it('leaves a post that is only code to the model', async () => {
+      const code = post(
+        'Error',
+        "```\nTypeError: Cannot read properties of undefined (reading 'id')\n    at PostList.render (post-list.tsx:88:21)\n```"
+      )
+      expect(await detectPostLanguage(code)).toBeNull()
+    })
+  })
+})
+
+describe('proseOf', () => {
+  it('drops code blocks, an unclosed one to the end, and inline code', () => {
+    expect(
+      proseOf(
+        post(
+          'Titel',
+          'eins `inline code` zwei\n```\ncode\n```\ndrei\n~~~\nmore code\n~~~\nvier\n```\nnever closed'
+        )
+      ).split(/\s+/)
+    ).toEqual(['Titel', 'eins', 'zwei', 'drei', 'vier'])
+  })
+
+  it('keeps the text of links and words around code-like words', () => {
+    expect(
+      proseOf(
+        post('Titel', 'siehe [die Hilfe](https://example.com/help) und process.env bitte')
+      ).split(/\s+/)
+    ).toEqual(['Titel', 'siehe', 'die', 'Hilfe', 'und', 'bitte'])
+  })
+
+  it('keeps Japanese around code inside it', () => {
+    expect(
+      proseOf(post('大きなボードのエクスポートが失敗する', '500件以上あるとAPIが失敗します'))
+    ).toContain('件以上あると')
   })
 })

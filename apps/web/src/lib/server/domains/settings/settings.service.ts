@@ -1009,7 +1009,7 @@ export async function updateLanguageConfig(
         assertPostTranslationCanTurnOn(org.cloud ?? null)
         // Posts already written get their language named in the background.
         const { enqueuePostLanguageBackfill } =
-          await import('@/lib/server/domains/posts/post-language-backfill')
+          await import('@/lib/server/domains/posts/post-language.queue')
         await enqueuePostLanguageBackfill(tx)
       }
       const nextMain = mainLanguage ?? existing.mainLanguage

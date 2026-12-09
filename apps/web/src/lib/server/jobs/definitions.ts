@@ -816,7 +816,8 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   },
   {
     // Names the language of every feedback post that has none, on this
-    // server and without a model call, when post translation is turned on.
+    // server and without a model call, when post translation is turned on
+    // and after an import (domains/posts/post-language.jobs.ts).
     // One walk at a time per process: it reads every unnamed post.
     name: 'post-language-backfill',
     concurrency: 1,
@@ -826,9 +827,21 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     retentionMs: DAY_MS,
     failedRetentionMs: 14 * DAY_MS,
     handler: () =>
-      import('@/lib/server/domains/posts/post-language-backfill').then(
+      import('@/lib/server/domains/posts/post-language.jobs').then(
         (m) => m.runPostLanguageBackfill
       ),
+  },
+  {
+    // Names one feedback post's language after it is created or its words
+    // are edited, while post translation is on. No model call.
+    name: 'post-language-name',
+    concurrency: 1,
+    maxAttempts: 3,
+    retryBackoffMs: 30_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 14 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/posts/post-language.jobs').then((m) => m.runPostLanguageName),
   },
   {
     // Reads one uploaded knowledge document into text and passages
