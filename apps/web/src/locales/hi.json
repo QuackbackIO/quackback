@@ -10581,6 +10581,7 @@
   "admin.status.monitors.groupDialog.create": "ग्रुप बनाएं",
   "admin.status.monitors.incident.posted": "इंसिडेंट पोस्ट हो गया।",
   "admin.status.monitors.incident.notPosted": "इंसिडेंट पोस्ट नहीं हुआ।",
+  "admin.status.monitors.incident.dismissed": "\"रुकावट नहीं\" बताकर खारिज किया गया।",
   "admin.status.monitors.incident.deadline": "अगर कोई कार्रवाई न करे तो {duration} में, {time} बजे पोस्ट होगा।",
   "admin.status.monitors.incident.open": "इंसिडेंट खोलें",
   "admin.status.monitors.state.up": "अप",

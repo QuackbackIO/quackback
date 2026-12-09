@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Loo grupp",
   "admin.status.monitors.incident.posted": "Intsident postitatud.",
   "admin.status.monitors.incident.notPosted": "Intsident pole postitatud.",
+  "admin.status.monitors.incident.dismissed": "Jäeti kõrvale kui „Pole katkestus“.",
   "admin.status.monitors.incident.deadline": "Postitub {duration} pärast, kell {time}, kui keegi ei reageeri.",
   "admin.status.monitors.incident.open": "Ava intsident",
   "admin.status.monitors.state.up": "Töötab",

@@ -10581,6 +10581,7 @@
   "admin.status.monitors.groupDialog.create": "グループを作成",
   "admin.status.monitors.incident.posted": "インシデントは公開済みです。",
   "admin.status.monitors.incident.notPosted": "インシデントは未公開です。",
+  "admin.status.monitors.incident.dismissed": "「障害ではない」として却下しました。",
   "admin.status.monitors.incident.deadline": "誰も対応しなければ、{duration}後の{time}に公開されます。",
   "admin.status.monitors.incident.open": "インシデントを開く",
   "admin.status.monitors.state.up": "稼働中",

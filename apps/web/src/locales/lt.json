@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Sukurti grupę",
   "admin.status.monitors.incident.posted": "Incidentas paskelbtas.",
   "admin.status.monitors.incident.notPosted": "Incidentas nepaskelbtas.",
+  "admin.status.monitors.incident.dismissed": "Atmesta kaip „Ne sutrikimas“.",
   "admin.status.monitors.incident.deadline": "Bus paskelbta po {duration}, {time}, nebent kas nors imsis veiksmų.",
   "admin.status.monitors.incident.open": "Atidaryti incidentą",
   "admin.status.monitors.state.up": "Veikia",

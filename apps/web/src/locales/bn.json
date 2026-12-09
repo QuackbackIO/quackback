@@ -10581,6 +10581,7 @@
   "admin.status.monitors.groupDialog.create": "গ্রুপ তৈরি করুন",
   "admin.status.monitors.incident.posted": "বিভ্রাট পোস্ট করা হয়েছে।",
   "admin.status.monitors.incident.notPosted": "বিভ্রাট পোস্ট করা হয়নি।",
+  "admin.status.monitors.incident.dismissed": "\"অচলাবস্থা নয়\" হিসেবে বাতিল করা হয়েছে।",
   "admin.status.monitors.incident.deadline": "কেউ কিছু না করলে {duration} পরে, {time}-এ পোস্ট হবে।",
   "admin.status.monitors.incident.open": "বিভ্রাট খুলুন",
   "admin.status.monitors.state.up": "আপ",

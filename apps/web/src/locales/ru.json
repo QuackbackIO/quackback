@@ -10593,6 +10593,7 @@
   "admin.status.monitors.groupDialog.create": "Создать группу",
   "admin.status.monitors.incident.posted": "Инцидент опубликован.",
   "admin.status.monitors.incident.notPosted": "Инцидент не опубликован.",
+  "admin.status.monitors.incident.dismissed": "Отклонён как «Не сбой».",
   "admin.status.monitors.incident.deadline": "Публикация через {duration}, в {time}, если никто не вмешается.",
   "admin.status.monitors.incident.open": "Открыть инцидент",
   "admin.status.monitors.state.up": "Работает",

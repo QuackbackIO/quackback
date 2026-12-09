@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Skapa grupp",
   "admin.status.monitors.incident.posted": "Störningen har publicerats.",
   "admin.status.monitors.incident.notPosted": "Störningen har inte publicerats.",
+  "admin.status.monitors.incident.dismissed": "Avfärdad som ”Inget avbrott”.",
   "admin.status.monitors.incident.deadline": "Publiceras om {duration}, kl. {time}, om ingen agerar.",
   "admin.status.monitors.incident.open": "Öppna störning",
   "admin.status.monitors.state.up": "Uppe",

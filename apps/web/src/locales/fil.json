@@ -10581,6 +10581,7 @@
   "admin.status.monitors.groupDialog.create": "Gumawa ng grupo",
   "admin.status.monitors.incident.posted": "Nai-post ang insidente.",
   "admin.status.monitors.incident.notPosted": "Hindi nai-post ang insidente.",
+  "admin.status.monitors.incident.dismissed": "Na-dismiss bilang Hindi outage.",
   "admin.status.monitors.incident.deadline": "Ipo-post sa loob ng {duration}, nang {time}, maliban kung may kumilos.",
   "admin.status.monitors.incident.open": "Buksan ang insidente",
   "admin.status.monitors.state.up": "Up",

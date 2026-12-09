@@ -10581,6 +10581,7 @@
   "admin.status.monitors.groupDialog.create": "그룹 만들기",
   "admin.status.monitors.incident.posted": "인시던트를 게시했어요.",
   "admin.status.monitors.incident.notPosted": "인시던트가 게시되지 않았어요.",
+  "admin.status.monitors.incident.dismissed": "장애 아님으로 무시됨.",
   "admin.status.monitors.incident.deadline": "아무도 조치하지 않으면 {duration} 후 {time}에 게시돼요.",
   "admin.status.monitors.incident.open": "인시던트 열기",
   "admin.status.monitors.state.up": "정상",

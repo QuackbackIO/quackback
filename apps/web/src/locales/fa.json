@@ -10581,6 +10581,7 @@
   "admin.status.monitors.groupDialog.create": "ایجاد گروه",
   "admin.status.monitors.incident.posted": "رخداد ارسال شد.",
   "admin.status.monitors.incident.notPosted": "رخداد ارسال نشد.",
+  "admin.status.monitors.incident.dismissed": "به‌عنوان «قطعی نیست» رد شد.",
   "admin.status.monitors.incident.deadline": "اگر کسی اقدامی نکند، {duration} دیگر، در {time}، ارسال می‌شود.",
   "admin.status.monitors.incident.open": "باز کردن رخداد",
   "admin.status.monitors.state.up": "برقرار",

@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Opprett gruppe",
   "admin.status.monitors.incident.posted": "Driftsforstyrrelsen er publisert.",
   "admin.status.monitors.incident.notPosted": "Driftsforstyrrelsen er ikke publisert.",
+  "admin.status.monitors.incident.dismissed": "Avvist som Ikke en driftsstans.",
   "admin.status.monitors.incident.deadline": "Publiseres om {duration}, kl. {time}, med mindre noen gjør noe.",
   "admin.status.monitors.incident.open": "Åpne driftsforstyrrelse",
   "admin.status.monitors.state.up": "Oppe",

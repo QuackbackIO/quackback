@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Δημιουργία ομάδας",
   "admin.status.monitors.incident.posted": "Το συμβάν δημοσιεύτηκε.",
   "admin.status.monitors.incident.notPosted": "Το συμβάν δεν δημοσιεύτηκε.",
+  "admin.status.monitors.incident.dismissed": "Απορρίφθηκε ως «Δεν είναι διακοπή».",
   "admin.status.monitors.incident.deadline": "Δημοσιεύεται σε {duration}, στις {time}, εκτός αν κάποιος ενεργήσει.",
   "admin.status.monitors.incident.open": "Άνοιγμα συμβάντος",
   "admin.status.monitors.state.up": "Σε λειτουργία",

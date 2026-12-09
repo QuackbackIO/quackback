@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Guruh yaratish",
   "admin.status.monitors.incident.posted": "Hodisa eʼlon qilindi.",
   "admin.status.monitors.incident.notPosted": "Hodisa eʼlon qilinmadi.",
+  "admin.status.monitors.incident.dismissed": "«Uzilish emas» deb rad etildi.",
   "admin.status.monitors.incident.deadline": "Hech kim amal bajarmasa, {time} da eʼlon qilinadi (qolgan vaqt: {duration}).",
   "admin.status.monitors.incident.open": "Hodisani ochish",
   "admin.status.monitors.state.up": "Ishlayapti",

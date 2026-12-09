@@ -10593,6 +10593,7 @@
   "admin.status.monitors.groupDialog.create": "สร้างกลุ่ม",
   "admin.status.monitors.incident.posted": "เผยแพร่เหตุขัดข้องแล้ว",
   "admin.status.monitors.incident.notPosted": "ยังไม่ได้เผยแพร่เหตุขัดข้อง",
+  "admin.status.monitors.incident.dismissed": "ปิดว่า ไม่ใช่การขัดข้อง",
   "admin.status.monitors.incident.deadline": "จะเผยแพร่ในอีก {duration} เวลา {time} หากไม่มีใครดำเนินการ",
   "admin.status.monitors.incident.open": "เปิดเหตุขัดข้อง",
   "admin.status.monitors.state.up": "ปกติ",

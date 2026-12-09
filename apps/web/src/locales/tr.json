@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Grup oluştur",
   "admin.status.monitors.incident.posted": "Olay yayınlandı.",
   "admin.status.monitors.incident.notPosted": "Olay yayınlanmadı.",
+  "admin.status.monitors.incident.dismissed": "Kesinti değil olarak işaretlendi.",
   "admin.status.monitors.incident.deadline": "Biri işlem yapmazsa {duration} sonra yayınlanır, saat: {time}.",
   "admin.status.monitors.incident.open": "Olayı aç",
   "admin.status.monitors.state.up": "Çalışıyor",

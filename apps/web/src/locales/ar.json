@@ -10593,6 +10593,7 @@
   "admin.status.monitors.groupDialog.create": "إنشاء المجموعة",
   "admin.status.monitors.incident.posted": "نُشرت الحادثة.",
   "admin.status.monitors.incident.notPosted": "لم تُنشر الحادثة.",
+  "admin.status.monitors.incident.dismissed": "رُفضت باعتبارها «ليس انقطاعًا».",
   "admin.status.monitors.incident.deadline": "تُنشر بعد {duration}، في {time}، ما لم يتدخل أحد.",
   "admin.status.monitors.incident.open": "فتح الحادثة",
   "admin.status.monitors.state.up": "يعمل",

@@ -10581,6 +10581,7 @@
   "admin.status.monitors.groupDialog.create": "Tạo nhóm",
   "admin.status.monitors.incident.posted": "Sự cố đã được đăng.",
   "admin.status.monitors.incident.notPosted": "Sự cố chưa được đăng.",
+  "admin.status.monitors.incident.dismissed": "Đã bỏ qua vì không phải gián đoạn.",
   "admin.status.monitors.incident.deadline": "Sẽ đăng sau {duration}, lúc {time}, trừ khi có người xử lý.",
   "admin.status.monitors.incident.open": "Mở sự cố",
   "admin.status.monitors.state.up": "Hoạt động",

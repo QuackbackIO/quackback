@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Ustvari skupino",
   "admin.status.monitors.incident.posted": "Incident je objavljen.",
   "admin.status.monitors.incident.notPosted": "Incident ni objavljen.",
+  "admin.status.monitors.incident.dismissed": "Označeno kot »Ni izpad«.",
   "admin.status.monitors.incident.deadline": "Objavi se čez {duration}, ob {time}, razen če se kdo odzove.",
   "admin.status.monitors.incident.open": "Odpri incident",
   "admin.status.monitors.state.up": "Deluje",

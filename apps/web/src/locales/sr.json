@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Направи групу",
   "admin.status.monitors.incident.posted": "Инцидент је објављен.",
   "admin.status.monitors.incident.notPosted": "Инцидент није објављен.",
+  "admin.status.monitors.incident.dismissed": "Одбачено као „Није прекид рада“.",
   "admin.status.monitors.incident.deadline": "Објављује се за {duration}, у {time}, осим ако неко не реагује.",
   "admin.status.monitors.incident.open": "Отвори инцидент",
   "admin.status.monitors.state.up": "Ради",

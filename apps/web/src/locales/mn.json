@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Бүлэг үүсгэх",
   "admin.status.monitors.incident.posted": "Доголдлыг нийтэллээ.",
   "admin.status.monitors.incident.notPosted": "Доголдлыг нийтлээгүй.",
+  "admin.status.monitors.incident.dismissed": "«Тасалдал биш» гэж хэрэгсэхгүй болгосон.",
   "admin.status.monitors.incident.deadline": "Хэн нэгэн арга хэмжээ авахгүй бол {time} үед нийтлэгдэнэ (үлдсэн хугацаа: {duration}).",
   "admin.status.monitors.incident.open": "Доголдлыг нээх",
   "admin.status.monitors.state.up": "Ажиллаж байна",

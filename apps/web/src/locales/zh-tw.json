@@ -10593,6 +10593,7 @@
   "admin.status.monitors.groupDialog.create": "建立群組",
   "admin.status.monitors.incident.posted": "事件已發布。",
   "admin.status.monitors.incident.notPosted": "事件未發布。",
+  "admin.status.monitors.incident.dismissed": "已標為「非服務中斷」並略過。",
   "admin.status.monitors.incident.deadline": "將於 {duration} 後（{time}）發布，除非有人處理。",
   "admin.status.monitors.incident.open": "開啟事件",
   "admin.status.monitors.state.up": "正常",

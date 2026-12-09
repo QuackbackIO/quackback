@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Csoport létrehozása",
   "admin.status.monitors.incident.posted": "Az üzemzavar közzétéve.",
   "admin.status.monitors.incident.notPosted": "Az üzemzavar nincs közzétéve.",
+  "admin.status.monitors.incident.dismissed": "Nem kiesésként elvetve.",
   "admin.status.monitors.incident.deadline": "Közzététel {duration} múlva, ekkor: {time}, hacsak valaki nem lép közbe.",
   "admin.status.monitors.incident.open": "Üzemzavar megnyitása",
   "admin.status.monitors.state.up": "Működik",

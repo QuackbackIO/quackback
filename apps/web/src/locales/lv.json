@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Izveidot grupu",
   "admin.status.monitors.incident.posted": "Incidents publicēts.",
   "admin.status.monitors.incident.notPosted": "Incidents nav publicēts.",
+  "admin.status.monitors.incident.dismissed": "Noraidīts kā „Nav pārtraukums“.",
   "admin.status.monitors.incident.deadline": "Tiks publicēts pēc {duration}, plkst. {time}, ja neviens nerīkosies.",
   "admin.status.monitors.incident.open": "Atvērt incidentu",
   "admin.status.monitors.state.up": "Darbojas",

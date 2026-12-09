@@ -10593,6 +10593,7 @@
   "admin.status.monitors.groupDialog.create": "Gruppe erstellen",
   "admin.status.monitors.incident.posted": "Vorfall veröffentlicht.",
   "admin.status.monitors.incident.notPosted": "Vorfall nicht veröffentlicht.",
+  "admin.status.monitors.incident.dismissed": "Als „Kein Ausfall“ verworfen.",
   "admin.status.monitors.incident.deadline": "Wird in {duration} um {time} veröffentlicht, falls niemand handelt.",
   "admin.status.monitors.incident.open": "Vorfall öffnen",
   "admin.status.monitors.state.up": "Online",

@@ -10593,6 +10593,7 @@
   "admin.status.monitors.groupDialog.create": "Utwórz grupę",
   "admin.status.monitors.incident.posted": "Incydent opublikowany.",
   "admin.status.monitors.incident.notPosted": "Incydent nieopublikowany.",
+  "admin.status.monitors.incident.dismissed": "Odrzucony jako „To nie awaria”.",
   "admin.status.monitors.incident.deadline": "Publikacja za {duration}, o {time}, jeśli nikt nie zareaguje.",
   "admin.status.monitors.incident.open": "Otwórz incydent",
   "admin.status.monitors.state.up": "Działa",

@@ -10581,6 +10581,7 @@
   "admin.status.monitors.groupDialog.create": "گروپ بنائیں",
   "admin.status.monitors.incident.posted": "واقعہ پوسٹ ہو گیا۔",
   "admin.status.monitors.incident.notPosted": "واقعہ پوسٹ نہیں ہوا۔",
+  "admin.status.monitors.incident.dismissed": "\"بندش نہیں\" کہہ کر مسترد کیا گیا۔",
   "admin.status.monitors.incident.deadline": "{duration} میں، {time} بجے پوسٹ ہو گا، جب تک کوئی کارروائی نہ کرے۔",
   "admin.status.monitors.incident.open": "واقعہ کھولیں",
   "admin.status.monitors.state.up": "اپ",
