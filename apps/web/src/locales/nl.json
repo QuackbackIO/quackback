@@ -10740,6 +10740,7 @@
   "admin.status.incidents.refused.notDismissed": "Het is niet meer afgewezen.",
   "admin.status.incidents.refused.hidden": "De monitor is verborgen, dus er is niemand om te informeren.",
   "admin.status.incidents.refused.invalidTime": "Kies een tijd binnen de komende 7 dagen.",
+  "admin.status.incidents.refused.held": "Wordt niet vanzelf gepubliceerd, dus er valt niets te snoozen.",
   "admin.status.incidents.refused.notFound": "Dit incident bestaat niet meer.",
   "admin.status.incidents.outcome.ongoing": "nog bezig",
   "admin.status.incidents.outcome.recovered": "vanzelf hersteld",

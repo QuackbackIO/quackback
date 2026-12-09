@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Non è più ignorato.",
   "admin.status.incidents.refused.hidden": "Il monitor è nascosto, quindi non c’è nessuno da avvisare.",
   "admin.status.incidents.refused.invalidTime": "Scegli un orario nei prossimi 7 giorni.",
+  "admin.status.incidents.refused.held": "Non verrà pubblicato da solo, quindi non c’è nulla da posticipare.",
   "admin.status.incidents.refused.notFound": "Questo incidente non esiste più.",
   "admin.status.incidents.outcome.ongoing": "in corso",
   "admin.status.incidents.outcome.recovered": "ripristinato da solo",

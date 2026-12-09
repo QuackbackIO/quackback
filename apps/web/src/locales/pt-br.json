@@ -10740,6 +10740,7 @@
   "admin.status.incidents.refused.notDismissed": "Não está mais descartado.",
   "admin.status.incidents.refused.hidden": "O monitor está oculto, então não há ninguém para avisar.",
   "admin.status.incidents.refused.invalidTime": "Escolha um horário nos próximos 7 dias.",
+  "admin.status.incidents.refused.held": "Não será publicado automaticamente, então não há o que adiar.",
   "admin.status.incidents.refused.notFound": "Este incidente não existe mais.",
   "admin.status.incidents.outcome.ongoing": "em andamento",
   "admin.status.incidents.outcome.recovered": "recuperou sozinho",

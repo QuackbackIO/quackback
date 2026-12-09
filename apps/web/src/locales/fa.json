@@ -10725,6 +10725,7 @@
   "admin.status.incidents.refused.notDismissed": "دیگر رد‌شده نیست.",
   "admin.status.incidents.refused.hidden": "مانیتور پنهان است، پس کسی برای اطلاع‌رسانی وجود ندارد.",
   "admin.status.incidents.refused.invalidTime": "زمانی در 7 روز آینده انتخاب کنید.",
+  "admin.status.incidents.refused.held": "خودکار ارسال نمی‌شود، پس چیزی برای تعویق وجود ندارد.",
   "admin.status.incidents.refused.notFound": "این رخداد دیگر وجود ندارد.",
   "admin.status.incidents.outcome.ongoing": "در جریان",
   "admin.status.incidents.outcome.recovered": "خودبه‌خود برطرف شد",

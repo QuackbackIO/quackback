@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Вече не е отхвърлен.",
   "admin.status.incidents.refused.hidden": "Мониторът е скрит, така че няма кого да уведомим.",
   "admin.status.incidents.refused.invalidTime": "Изберете час през следващите 7 дни.",
+  "admin.status.incidents.refused.held": "Няма да се публикува автоматично, така че няма какво да се отлага.",
   "admin.status.incidents.refused.notFound": "Този инцидент вече не съществува.",
   "admin.status.incidents.outcome.ongoing": "продължава",
   "admin.status.incidents.outcome.recovered": "възстанови се от само себе си",

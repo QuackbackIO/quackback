@@ -483,6 +483,63 @@ describe.skipIf(!fixture.available)('posting monitor incidents (real Postgres)',
       expect(await sweepAt(until)).toMatchObject({ posted: 1 })
     })
 
+    it('is refused for one held until a person acts, and leaves the hold as it was', async () => {
+      monitor = await addMonitor({ firstUpAt: null })
+      const dt = await goDown(monitor)
+      await sweepAt(dt.postAt)
+      const held = await downtime(dt.id)
+      expect(held.postBlockedReason).toBe('never_up')
+
+      expect(await snoozeDowntime(dt.id, person, new Date(Date.now() + 30 * MIN))).toMatchObject({
+        ok: false,
+        code: 'HELD',
+        reason: 'never_up',
+      })
+      const after = await downtime(dt.id)
+      expect(after.postBlockedReason).toBe('never_up')
+      expect(after.postAt).toEqual(held.postAt)
+      expect(after.snoozedUntil).toBeNull()
+      expect(after.snoozedBy).toBeNull()
+      expect(await nextEscalationAt()).toBeNull()
+    })
+
+    it('is refused for a monitor never Up while its first hold still runs', async () => {
+      monitor = await addMonitor({ firstUpAt: null })
+      const dt = await goDown(monitor)
+      expect(dt.postBlockedReason).toBeNull()
+      expect(await snoozeDowntime(dt.id, person, new Date(Date.now() + 30 * MIN))).toMatchObject({
+        ok: false,
+        code: 'HELD',
+        reason: 'never_up',
+      })
+      expect((await downtime(dt.id)).snoozedUntil).toBeNull()
+    })
+
+    it('is refused for a hidden monitor, which never posts', async () => {
+      monitor = await addMonitor({ visibility: 'hidden' })
+      const dt = await goDown(monitor)
+      expect(await snoozeDowntime(dt.id, person, new Date(Date.now() + 30 * MIN))).toMatchObject({
+        ok: false,
+        code: 'HIDDEN',
+      })
+      expect((await downtime(dt.id)).snoozedUntil).toBeNull()
+    })
+
+    it('still moves one held for a reason that clears by itself', async () => {
+      const dt = await goDown(monitor)
+      doubles.freshByUrl[URL_A] = 'not_checked'
+      await sweepAt(dt.postAt)
+      expect((await downtime(dt.id)).postBlockedReason).toBe('not_checked')
+
+      const until = new Date(Date.now() + 30 * MIN)
+      expect(await snoozeDowntime(dt.id, person, until)).toEqual({ ok: true })
+      const snoozed = await downtime(dt.id)
+      expect(snoozed.postBlockedReason).toBeNull()
+      expect(snoozed.postAt).toEqual(until)
+      doubles.freshByUrl[URL_A] = 'down'
+      expect(await sweepAt(until)).toMatchObject({ posted: 1 })
+    })
+
     it('refuses a time in the past or too far ahead', async () => {
       const dt = await goDown(monitor)
       expect(await snoozeDowntime(dt.id, person, new Date(Date.now() - 1_000))).toMatchObject({

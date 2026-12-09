@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Artık kesinti değil olarak işaretli değil.",
   "admin.status.incidents.refused.hidden": "İzleme gizli, bu yüzden bildirilecek kimse yok.",
   "admin.status.incidents.refused.invalidTime": "Önümüzdeki 7 gün içinde bir zaman seçin.",
+  "admin.status.incidents.refused.held": "Kendiliğinden yayınlanmaz, bu yüzden ertelenecek bir şey yok.",
   "admin.status.incidents.refused.notFound": "Bu olay artık mevcut değil.",
   "admin.status.incidents.outcome.ongoing": "devam ediyor",
   "admin.status.incidents.outcome.recovered": "kendiliğinden düzeldi",

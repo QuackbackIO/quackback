@@ -627,7 +627,7 @@ export const postStatusDowntimeAsPastIncidentFn = createServerFn({ method: 'POST
     )
   })
 
-/** Snooze until a time: it posts then if the monitor is still down. */
+/** Snooze until a time: it posts then if the monitor is still down. Refused (HELD) for one that does not post by itself. */
 export const snoozeStatusDowntimeFn = createServerFn({ method: 'POST' })
   .validator(snoozeDowntimeSchema)
   .handler(async ({ data }) => {

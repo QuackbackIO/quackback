@@ -10740,6 +10740,7 @@
   "admin.status.incidents.refused.notDismissed": "Nie jest już odrzucony.",
   "admin.status.incidents.refused.hidden": "Monitor jest ukryty, więc nie ma kogo powiadomić.",
   "admin.status.incidents.refused.invalidTime": "Wybierz godzinę w ciągu najbliższych 7 dni.",
+  "admin.status.incidents.refused.held": "Incydent nie zostanie opublikowany automatycznie, więc nie ma czego odkładać.",
   "admin.status.incidents.refused.notFound": "Ten incydent już nie istnieje.",
   "admin.status.incidents.outcome.ongoing": "trwa",
   "admin.status.incidents.outcome.recovered": "wrócił do działania sam",

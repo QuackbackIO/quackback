@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Den är inte längre avfärdad.",
   "admin.status.incidents.refused.hidden": "Bevakningen är dold, så det finns ingen att meddela.",
   "admin.status.incidents.refused.invalidTime": "Välj en tid inom de närmaste 7 dagarna.",
+  "admin.status.incidents.refused.held": "Den publiceras inte automatiskt, så det finns inget att skjuta upp.",
   "admin.status.incidents.refused.notFound": "Störningen finns inte längre.",
   "admin.status.incidents.outcome.ongoing": "pågår",
   "admin.status.incidents.outcome.recovered": "återhämtade sig själv",

@@ -10740,6 +10740,7 @@
   "admin.status.incidents.refused.notDismissed": "Il n’est plus classé comme « Pas une panne ».",
   "admin.status.incidents.refused.hidden": "La sonde est masquée, il n’y a donc personne à prévenir.",
   "admin.status.incidents.refused.invalidTime": "Choisissez une heure dans les 7 prochains jours.",
+  "admin.status.incidents.refused.held": "L’incident ne sera pas publié automatiquement, il n’y a donc rien à mettre en sourdine.",
   "admin.status.incidents.refused.notFound": "Cet incident n’existe plus.",
   "admin.status.incidents.outcome.ongoing": "en cours",
   "admin.status.incidents.outcome.recovered": "rétabli seul",

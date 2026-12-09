@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Den er ikke lenger avvist.",
   "admin.status.incidents.refused.hidden": "Overvåkeren er skjult, så det er ingen å varsle.",
   "admin.status.incidents.refused.invalidTime": "Velg et tidspunkt i løpet av de neste 7 dagene.",
+  "admin.status.incidents.refused.held": "Den publiseres ikke av seg selv, så det er ingenting å utsette.",
   "admin.status.incidents.refused.notFound": "Denne driftsforstyrrelsen finnes ikke lenger.",
   "admin.status.incidents.outcome.ongoing": "pågår",
   "admin.status.incidents.outcome.recovered": "kom seg av seg selv",

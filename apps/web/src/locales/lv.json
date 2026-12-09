@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Tas vairs nav noraidīts.",
   "admin.status.incidents.refused.hidden": "Monitors ir paslēpts, tāpēc nav neviena, ko informēt.",
   "admin.status.incidents.refused.invalidTime": "Izvēlieties laiku tuvāko 7 dienu laikā.",
+  "admin.status.incidents.refused.held": "Tas netiks publicēts automātiski, tāpēc nav ko atlikt.",
   "admin.status.incidents.refused.notFound": "Šis incidents vairs nepastāv.",
   "admin.status.incidents.outcome.ongoing": "turpinās",
   "admin.status.incidents.outcome.recovered": "atjaunojās pats",

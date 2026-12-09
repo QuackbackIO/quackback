@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Ja no està descartada.",
   "admin.status.incidents.refused.hidden": "El monitor està amagat, així que no hi ha ningú a qui avisar.",
   "admin.status.incidents.refused.invalidTime": "Tria una hora dins dels pròxims 7 dies.",
+  "admin.status.incidents.refused.held": "No es publicarà sol, així que no hi ha res a posposar.",
   "admin.status.incidents.refused.notFound": "Aquesta incidència ja no existeix.",
   "admin.status.incidents.outcome.ongoing": "en curs",
   "admin.status.incidents.outcome.recovered": "s’ha recuperat sol",

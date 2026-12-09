@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Rad etish allaqachon bekor qilingan.",
   "admin.status.incidents.refused.hidden": "Kuzatuv yashirilgan, shuning uchun xabar beriladigan hech kim yoʻq.",
   "admin.status.incidents.refused.invalidTime": "Keyingi 7 kun ichidagi vaqtni tanlang.",
+  "admin.status.incidents.refused.held": "Hodisa avtomatik eʼlon qilinmaydi, shuning uchun kechiktiradigan narsa yoʻq.",
   "admin.status.incidents.refused.notFound": "Bu hodisa endi mavjud emas.",
   "admin.status.incidents.outcome.ongoing": "davom etmoqda",
   "admin.status.incidents.outcome.recovered": "oʻz-oʻzidan tiklandi",

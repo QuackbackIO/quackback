@@ -416,6 +416,27 @@ describe.skipIf(!fixture.available)("a group's shared incident (real Postgres)",
       })
       expect(await linksOf(incident.id)).toHaveLength(2)
     })
+
+    it('a group incident held until a person acts cannot be snoozed, and keeps its hold', async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ firstUpAt: null })
+        .where(eq(statusComponents.id, b))
+      const first = await goDown(a)
+      const second = await goDown(b)
+      await sweepAt((await draftOf(first.id)).postAt)
+      const held = await draftOf(second.id)
+      expect(held.postBlockedReason).toBe('never_up')
+
+      expect(
+        await snoozeDowntime(second.id, person, new Date(Date.now() + 30 * MIN))
+      ).toMatchObject({ ok: false, code: 'HELD', reason: 'never_up' })
+      const after = await draftOf(second.id)
+      expect(after.postBlockedReason).toBe('never_up')
+      expect(after.postAt).toEqual(held.postAt)
+      expect(after.snoozedUntil).toBeNull()
+      expect(await nextEscalationAt()).toBeNull()
+    })
   })
 
   describe('after the post', () => {

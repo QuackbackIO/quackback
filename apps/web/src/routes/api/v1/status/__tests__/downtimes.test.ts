@@ -161,6 +161,28 @@ describe('person actions on a downtime', () => {
     })
   })
 
+  it('answers a Snooze on one that does not post by itself as a 409 HELD naming the reason', async () => {
+    domain.snooze.mockResolvedValue({
+      ok: false,
+      code: 'HELD',
+      reason: 'never_up',
+      message: 'This incident does not post by itself, so there is nothing to snooze.',
+    })
+    const res = await downtimeActionHandler(
+      req('POST', { until: '2026-12-01T10:00:00Z' }),
+      DOWNTIME,
+      'snooze'
+    )
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({
+      error: {
+        code: 'HELD',
+        message: 'This incident does not post by itself, so there is nothing to snooze.',
+        details: { reason: 'never_up' },
+      },
+    })
+  })
+
   it('refuses an id that is not a downtime', async () => {
     const res = await downtimeActionHandler(req('POST'), MONITOR, 'post')
     expect(res.status).toBe(400)

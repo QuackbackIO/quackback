@@ -10725,6 +10725,7 @@
   "admin.status.incidents.refused.notDismissed": "এটি আর বাতিল অবস্থায় নেই।",
   "admin.status.incidents.refused.hidden": "মনিটরটি লুকানো, তাই জানানোর মতো কেউ নেই।",
   "admin.status.incidents.refused.invalidTime": "আগামী 7 দিনের মধ্যে একটি সময় বেছে নিন।",
+  "admin.status.incidents.refused.held": "এটি নিজে থেকে পোস্ট হবে না, তাই স্নুজ করার কিছু নেই।",
   "admin.status.incidents.refused.notFound": "এই বিভ্রাটটি আর নেই।",
   "admin.status.incidents.outcome.ongoing": "চলমান",
   "admin.status.incidents.outcome.recovered": "নিজে থেকে ঠিক হয়ে গেছে",

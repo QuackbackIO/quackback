@@ -10725,6 +10725,7 @@
   "admin.status.incidents.refused.notDismissed": "Sự cố không còn ở trạng thái bỏ qua.",
   "admin.status.incidents.refused.hidden": "Mục giám sát đang bị ẩn nên không có ai để thông báo.",
   "admin.status.incidents.refused.invalidTime": "Chọn một thời điểm trong 7 ngày tới.",
+  "admin.status.incidents.refused.held": "Sự cố sẽ không tự động đăng, nên không có gì để tạm hoãn.",
   "admin.status.incidents.refused.notFound": "Sự cố này không còn tồn tại.",
   "admin.status.incidents.outcome.ongoing": "đang diễn ra",
   "admin.status.incidents.outcome.recovered": "đã tự phục hồi",

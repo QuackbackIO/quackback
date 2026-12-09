@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Halijapuuzwa tena.",
   "admin.status.incidents.refused.hidden": "Kifuatiliaji kimefichwa, kwa hiyo hakuna wa kumwambia.",
   "admin.status.incidents.refused.invalidTime": "Chagua wakati ndani ya siku 7 zijazo.",
+  "admin.status.incidents.refused.held": "Halitajichapisha lenyewe, kwa hiyo hakuna cha kuahirisha.",
   "admin.status.incidents.refused.notFound": "Tukio hili halipo tena.",
   "admin.status.incidents.outcome.ongoing": "linaendelea",
   "admin.status.incidents.outcome.recovered": "limerejea lenyewe",

@@ -200,7 +200,7 @@ registerPath('/status/downtimes/{downtimeId}/snooze', {
   post: {
     tags: ['Status'],
     summary: 'Snooze a Not posted incident',
-    description: `Moves when the Not posted incident posts with no person. It posts then if the monitor is still down. The time must be in the next 7 days.${REQUIRES}`,
+    description: `Moves when the Not posted incident posts with no person. It posts then if the monitor is still down. The time must be in the next 7 days. One that does not post by itself (a monitor never up since it was set up or its check changed, one with no fresh check, or one paused, hidden or changed since it went down) has no posting time to move: it is refused with HELD and its \`reason\`, and only a person can post it.${REQUIRES}`,
     parameters: downtimeParam,
     requestBody: {
       required: true,

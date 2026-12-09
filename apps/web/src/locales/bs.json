@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Više nije odbačeno.",
   "admin.status.incidents.refused.hidden": "Monitor je skriven, pa nema koga obavijestiti.",
   "admin.status.incidents.refused.invalidTime": "Odaberite vrijeme u narednih 7 dana.",
+  "admin.status.incidents.refused.held": "Neće se objaviti sam, pa nema šta odgoditi.",
   "admin.status.incidents.refused.notFound": "Ovaj incident više ne postoji.",
   "admin.status.incidents.outcome.ongoing": "u toku",
   "admin.status.incidents.outcome.recovered": "oporavilo se samo",

@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Insiden ini tidak lagi diabaikan.",
   "admin.status.incidents.refused.hidden": "Monitor disembunyikan, jadi tidak ada yang perlu diberi tahu.",
   "admin.status.incidents.refused.invalidTime": "Pilih waktu dalam 7 hari ke depan.",
+  "admin.status.incidents.refused.held": "Insiden tidak akan dikirim dengan sendirinya, jadi tidak ada yang perlu ditunda.",
   "admin.status.incidents.refused.notFound": "Insiden ini sudah tidak ada.",
   "admin.status.incidents.outcome.ongoing": "sedang berlangsung",
   "admin.status.incidents.outcome.recovered": "pulih dengan sendirinya",
