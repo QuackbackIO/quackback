@@ -195,6 +195,9 @@ export function WidgetSettingsPage() {
           replay={focus.replay}
           replyAlerts={replyAlerts}
           updates={updates}
+          // Resolved in place, like supportTeamName: importing that module here
+          // splits it into its own chunk and costs the admin inbox a request.
+          teamName={config.messenger?.teamName?.trim() || settings?.name?.trim() || ''}
         />
       </div>
     </SettingsPage>
@@ -217,6 +220,7 @@ export function WidgetPreviewColumn({
   replay,
   replyAlerts,
   updates,
+  teamName,
 }: {
   position: 'bottom-right' | 'bottom-left'
   label?: string
@@ -230,6 +234,8 @@ export function WidgetPreviewColumn({
   replay: number
   replyAlerts: ReplyAlerts
   updates: LauncherUpdates
+  /** The Messenger team name, else the workspace name: what real reply cards say. */
+  teamName: string
 }) {
   // The preview theme follows the admin's own theme until the button overrides
   // it. resolvedTheme must not affect render output until hydration is done:
@@ -250,7 +256,6 @@ export function WidgetPreviewColumn({
     themeMode
   )
   const intl = useIntl()
-  const teamName = useWorkspaceSettings()?.name ?? ''
   const scene = useMemo(
     () =>
       buildPreviewScene(intl, {

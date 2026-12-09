@@ -222,7 +222,7 @@ function isReserializable(node: JSONContent): boolean {
 function normalizeForMarkdown(node: JSONContent): JSONContent {
   if (node.type === 'mention') {
     const attrs = node.attrs ?? {}
-    const label = (attrs.label as string) || (attrs.id as string) || 'mention'
+    const label = (attrs.label as string) || 'someone'
     return { type: 'text', text: `@${label}` }
   }
   if (node.type === 'emoji') {
@@ -294,9 +294,10 @@ function leafText(node: TiptapContent): string | null {
   if (node.type === 'hardBreak') return '\n'
   if (node.type === 'mention') {
     const attrs = node.attrs ?? {}
-    const label = (attrs.label as string) || (attrs.id as string) || 'mention'
+    const label = (attrs.label as string) || 'someone'
     return `@${label}`
   }
+  if (node.type === 'emoji') return String(node.attrs?.emoji ?? '')
   if (TEXT_PLACEHOLDER_IMAGE_TYPES.has(node.type)) return '[image]'
   if (node.type === 'video') return '[video]'
   return null

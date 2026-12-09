@@ -493,7 +493,7 @@ test.describe('widget chat: the live thread', () => {
   )
 
   test(
-    'CUS-W-34 an empty Messages list offers to ask; the new thread greets, fronted by the assistant',
+    'CUS-W-34 an empty Messages list offers to ask; the new thread greets, fronted by the team while the AI agent is paused',
     { tag: '@core' },
     async ({ page, request }) => {
       const visitor = await mintVisitor()
@@ -514,12 +514,11 @@ test.describe('widget chat: the live thread', () => {
       await expect(widget.getByText('Hi! 👋 How can we help you today?')).toBeVisible({
         timeout: 15_000,
       })
-      // The assistant identity is on by default: it fronts the thread header
-      // and signs the greeting.
-      const assistant = mine.value?.assistant?.name
-      expect(assistant).toBeTruthy()
-      await expect(widget.getByText(assistant!, { exact: true }).first()).toBeVisible()
-      await expect(widget.getByText('The team can also help')).toBeVisible()
+      // The suite's workspace has the AI agent paused (enabled, not answering),
+      // so the team fronts the thread and signs the greeting: no AI identity.
+      expect(mine.value?.assistant).toBeNull()
+      await expect(widget.getByText(name, { exact: true }).first()).toBeVisible()
+      await expect(widget.getByText('The team can also help')).toHaveCount(0)
     }
   )
 
