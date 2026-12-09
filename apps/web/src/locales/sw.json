@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Unda kikundi",
   "admin.status.monitors.incident.posted": "Tukio limechapishwa.",
   "admin.status.monitors.incident.notPosted": "Tukio halijachapishwa.",
+  "admin.status.monitors.incident.dismissed": "Limepuuzwa kama Si hitilafu.",
   "admin.status.monitors.incident.deadline": "Litachapishwa baada ya {duration}, saa {time}, isipokuwa mtu achukue hatua.",
   "admin.status.monitors.incident.open": "Fungua tukio",
   "admin.status.monitors.state.up": "Inapatikana",

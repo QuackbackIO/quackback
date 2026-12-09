@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Opret gruppe",
   "admin.status.monitors.incident.posted": "Driftsforstyrrelsen er slået op.",
   "admin.status.monitors.incident.notPosted": "Driftsforstyrrelsen er ikke slået op.",
+  "admin.status.monitors.incident.dismissed": "Afvist som »Ikke et nedbrud«.",
   "admin.status.monitors.incident.deadline": "Slås op om {duration}, {time}, medmindre nogen reagerer.",
   "admin.status.monitors.incident.open": "Åbn driftsforstyrrelse",
   "admin.status.monitors.state.up": "Oppe",

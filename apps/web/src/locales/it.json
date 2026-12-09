@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Crea gruppo",
   "admin.status.monitors.incident.posted": "Incidente pubblicato.",
   "admin.status.monitors.incident.notPosted": "Incidente non pubblicato.",
+  "admin.status.monitors.incident.dismissed": "Ignorato come Non è un’interruzione.",
   "admin.status.monitors.incident.deadline": "Verrà pubblicato tra {duration}, alle {time}, a meno che qualcuno non intervenga.",
   "admin.status.monitors.incident.open": "Apri incidente",
   "admin.status.monitors.state.up": "Attivo",

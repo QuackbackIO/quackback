@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Създаване на група",
   "admin.status.monitors.incident.posted": "Инцидентът е публикуван.",
   "admin.status.monitors.incident.notPosted": "Инцидентът не е публикуван.",
+  "admin.status.monitors.incident.dismissed": "Отхвърлено като „Не е срив“.",
   "admin.status.monitors.incident.deadline": "Публикува се след {duration}, в {time}, освен ако някой не реагира.",
   "admin.status.monitors.incident.open": "Отваряне на инцидента",
   "admin.status.monitors.state.up": "Работи",

@@ -65,6 +65,7 @@ type HealthComponent = {
   checkType: string
   pausedAt: Date | null
   firstUpAt: Date | null
+  visibility: string
 }
 
 function displayState(component: HealthComponent, stored: string | null): MonitorDisplayState {
@@ -265,7 +266,8 @@ function healthOf(component: HealthComponent, inputs: HealthInputs, now: number)
           id: open.id,
           startedAt: toIsoString(open.startedAt),
           state: open.state,
-          postAt: toIsoStringOrNull(open.postAt),
+          // A hidden monitor's incident never posts, so it has no deadline.
+          postAt: component.visibility === 'hidden' ? null : toIsoStringOrNull(open.postAt),
           postBlockedReason: open.postBlockedReason,
           snoozedUntil: toIsoStringOrNull(open.snoozedUntil),
           rootCause: open.rootCause,
@@ -311,6 +313,7 @@ export async function listMonitorHealth(now = new Date()): Promise<MonitorHealth
       checkType: statusComponents.checkType,
       pausedAt: statusComponents.pausedAt,
       firstUpAt: statusComponents.firstUpAt,
+      visibility: statusComponents.visibility,
     })
     .from(statusComponents)
     .where(and(ne(statusComponents.checkType, 'manual'), componentReadFilter('team')))
@@ -342,6 +345,7 @@ export async function getMonitorDetail(
       checkType: statusComponents.checkType,
       pausedAt: statusComponents.pausedAt,
       firstUpAt: statusComponents.firstUpAt,
+      visibility: statusComponents.visibility,
     })
     .from(statusComponents)
     .where(

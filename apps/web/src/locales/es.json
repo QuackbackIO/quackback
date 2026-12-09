@@ -10593,6 +10593,7 @@
   "admin.status.monitors.groupDialog.create": "Crear grupo",
   "admin.status.monitors.incident.posted": "Incidente publicado.",
   "admin.status.monitors.incident.notPosted": "Incidente no publicado.",
+  "admin.status.monitors.incident.dismissed": "Descartado como «No es una caída».",
   "admin.status.monitors.incident.deadline": "Se publica en {duration}, a las {time}, salvo que alguien actúe.",
   "admin.status.monitors.incident.open": "Abrir incidente",
   "admin.status.monitors.state.up": "Activo",

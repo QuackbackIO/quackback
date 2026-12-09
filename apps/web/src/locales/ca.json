@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Crea el grup",
   "admin.status.monitors.incident.posted": "S’ha publicat la incidència.",
   "admin.status.monitors.incident.notPosted": "Incidència sense publicar.",
+  "admin.status.monitors.incident.dismissed": "Descartada com a «No és una interrupció».",
   "admin.status.monitors.incident.deadline": "Es publicarà d’aquí a {duration}, a les {time}, tret que algú actuï.",
   "admin.status.monitors.incident.open": "Obre la incidència",
   "admin.status.monitors.state.up": "Actiu",

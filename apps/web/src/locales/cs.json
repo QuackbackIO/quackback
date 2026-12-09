@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Vytvořit skupinu",
   "admin.status.monitors.incident.posted": "Incident byl zveřejněn.",
   "admin.status.monitors.incident.notPosted": "Incident nebyl zveřejněn.",
+  "admin.status.monitors.incident.dismissed": "Zamítnuto jako „Nejde o výpadek“.",
   "admin.status.monitors.incident.deadline": "Zveřejní se za {duration}, v {time}, pokud nikdo nezasáhne.",
   "admin.status.monitors.incident.open": "Otevřít incident",
   "admin.status.monitors.state.up": "Dostupné",

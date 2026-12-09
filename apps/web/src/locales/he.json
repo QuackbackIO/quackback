@@ -10581,6 +10581,7 @@
   "admin.status.monitors.groupDialog.create": "יצירת קבוצה",
   "admin.status.monitors.incident.posted": "התקלה פורסמה.",
   "admin.status.monitors.incident.notPosted": "התקלה לא פורסמה.",
+  "admin.status.monitors.incident.dismissed": "סומנה כ\"לא השבתה\".",
   "admin.status.monitors.incident.deadline": "תפורסם בעוד {duration}, ב-{time}, אלא אם מישהו יפעל.",
   "admin.status.monitors.incident.open": "פתיחת התקלה",
   "admin.status.monitors.state.up": "פועל",

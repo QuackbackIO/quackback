@@ -10593,6 +10593,7 @@
   "admin.status.monitors.groupDialog.create": "创建分组",
   "admin.status.monitors.incident.posted": "事件已发布。",
   "admin.status.monitors.incident.notPosted": "事件未发布。",
+  "admin.status.monitors.incident.dismissed": "已标记为“非故障”并忽略。",
   "admin.status.monitors.incident.deadline": "将在 {duration} 后（{time}）发布，除非有人处理。",
   "admin.status.monitors.incident.open": "打开事件",
   "admin.status.monitors.state.up": "正常",

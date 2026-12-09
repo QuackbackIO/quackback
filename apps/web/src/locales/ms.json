@@ -10581,6 +10581,7 @@
   "admin.status.monitors.groupDialog.create": "Cipta kumpulan",
   "admin.status.monitors.incident.posted": "Insiden disiarkan.",
   "admin.status.monitors.incident.notPosted": "Insiden tidak disiarkan.",
+  "admin.status.monitors.incident.dismissed": "Ditolak sebagai Bukan gangguan.",
   "admin.status.monitors.incident.deadline": "Disiarkan dalam {duration}, pada {time}, melainkan seseorang bertindak.",
   "admin.status.monitors.incident.open": "Buka insiden",
   "admin.status.monitors.state.up": "Berfungsi",

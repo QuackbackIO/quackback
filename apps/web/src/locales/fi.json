@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Luo ryhmä",
   "admin.status.monitors.incident.posted": "Häiriö julkaistu.",
   "admin.status.monitors.incident.notPosted": "Häiriötä ei julkaistu.",
+  "admin.status.monitors.incident.dismissed": "Ohitettu: ei katkos.",
   "admin.status.monitors.incident.deadline": "Julkaistaan {duration} kuluttua, kello {time}, ellei joku reagoi.",
   "admin.status.monitors.incident.open": "Avaa häiriö",
   "admin.status.monitors.state.up": "Toiminnassa",

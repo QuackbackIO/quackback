@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Buat grup",
   "admin.status.monitors.incident.posted": "Insiden dikirim.",
   "admin.status.monitors.incident.notPosted": "Insiden tidak dikirim.",
+  "admin.status.monitors.incident.dismissed": "Diabaikan sebagai Bukan gangguan.",
   "admin.status.monitors.incident.deadline": "Dikirim dalam {duration}, pukul {time}, kecuali ada yang bertindak.",
   "admin.status.monitors.incident.open": "Buka insiden",
   "admin.status.monitors.state.up": "Up",

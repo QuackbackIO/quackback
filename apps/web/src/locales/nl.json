@@ -10593,6 +10593,7 @@
   "admin.status.monitors.groupDialog.create": "Groep aanmaken",
   "admin.status.monitors.incident.posted": "Incident gepubliceerd.",
   "admin.status.monitors.incident.notPosted": "Incident niet gepubliceerd.",
+  "admin.status.monitors.incident.dismissed": "Afgewezen als Geen storing.",
   "admin.status.monitors.incident.deadline": "Wordt over {duration} gepubliceerd, om {time}, tenzij iemand ingrijpt.",
   "admin.status.monitors.incident.open": "Incident openen",
   "admin.status.monitors.state.up": "Online",

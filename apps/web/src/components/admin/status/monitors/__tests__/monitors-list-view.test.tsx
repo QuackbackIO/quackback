@@ -186,7 +186,7 @@ describe('<MonitorsListView>', () => {
     k.openDowntime = { ...(k.openDowntime as object), state: 'dismissed' }
     const { container } = renderList()
     const pinned = container.querySelector('[data-pinned-monitor]') as HTMLElement
-    expect(pinned.textContent).toContain('Dismissed as Not an outage')
+    expect(pinned.textContent).toContain('Dismissed as Not an outage.')
     expect(pinned.textContent).not.toContain('Incident not posted.')
     expect(pinned.textContent).not.toContain('unless someone acts')
   })

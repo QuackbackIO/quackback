@@ -1,8 +1,9 @@
 /**
  * The line about a monitor's open incident: Not posted with its deadline
  * ("Posts in 5 min, at 09:51, unless someone acts.") or why it will not post by
- * itself, dismissed, or posted, each with a way to open it. Nothing when the monitor has no open downtime. Not posted is
- * plain text, never a red pill; the deadline is amber.
+ * itself, dismissed, or posted, each with a way to open it. Nothing when the
+ * monitor has no open downtime. Not posted is plain text, never a red pill;
+ * the deadline is amber.
  */
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useIntl } from 'react-intl'
@@ -44,8 +45,8 @@ export function MonitorIncidentLine({
             })
           : dismissed
             ? intl.formatMessage({
-                id: 'admin.status.incidents.activity.dismissed',
-                defaultMessage: 'Dismissed as Not an outage',
+                id: 'admin.status.monitors.incident.dismissed',
+                defaultMessage: 'Dismissed as Not an outage.',
               })
             : intl.formatMessage({
                 id: 'admin.status.monitors.incident.notPosted',

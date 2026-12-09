@@ -10634,6 +10634,7 @@
   "admin.status.monitors.groupDialog.create": "Create group",
   "admin.status.monitors.incident.posted": "Incident posted.",
   "admin.status.monitors.incident.notPosted": "Incident not posted.",
+  "admin.status.monitors.incident.dismissed": "Dismissed as Not an outage.",
   "admin.status.monitors.incident.deadline": "Posts in {duration}, at {time}, unless someone acts.",
   "admin.status.monitors.incident.open": "Open incident",
   "admin.status.monitors.state.up": "Up",

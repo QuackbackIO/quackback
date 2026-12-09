@@ -10608,6 +10608,7 @@
   "admin.status.monitors.groupDialog.create": "Creați grupul",
   "admin.status.monitors.incident.posted": "Incident publicat.",
   "admin.status.monitors.incident.notPosted": "Incident nepublicat.",
+  "admin.status.monitors.incident.dismissed": "Respins ca „Nu este o întrerupere”.",
   "admin.status.monitors.incident.deadline": "Se publică în {duration}, la {time}, dacă nimeni nu acționează.",
   "admin.status.monitors.incident.open": "Deschideți incidentul",
   "admin.status.monitors.state.up": "Funcțional",
