@@ -351,6 +351,34 @@ describe('A failed save puts the old value back before the config is read again'
     await vi.waitFor(() => expect(anonymous()).toHaveProperty('disabled', false))
     expect(anonymous().getAttribute('aria-checked')).toBe('false')
   })
+  it('on the Portal access widget sign-in switch', async () => {
+    const widgetSignIn = () => screen.getByRole('switch', { name: 'Widget sign-in' })
+    server.portal = {
+      ...server.portal,
+      access: {
+        visibility: 'private',
+        widgetSignIn: false,
+        allowedDomains: [],
+        allowedSegmentIds: [],
+      },
+    }
+    qc.setQueryData(settingsQueries.portalConfig().queryKey, server.portal)
+    const save = heldSave<unknown>()
+    vi.mocked(updatePortalAccessFn).mockReturnValue(save.promise as never)
+    const read = heldSave<PortalConfig>()
+    vi.mocked(fetchPortalConfig).mockReturnValueOnce(read.promise as never)
+    renderPage('portal-access')
+    fireEvent.click(widgetSignIn())
+    await vi.waitFor(() => expect(widgetSignIn().getAttribute('aria-checked')).toBe('true'))
+
+    save.reject(new Error('boom'))
+    await vi.waitFor(() => expect(fetchPortalConfig).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(widgetSignIn().getAttribute('aria-checked')).toBe('false'))
+
+    read.resolve(server.portal)
+    await vi.waitFor(() => expect(widgetSignIn()).toHaveProperty('disabled', false))
+    expect(widgetSignIn().getAttribute('aria-checked')).toBe('false')
+  })
 })
 
 describe('Two saves at once read the config again only when the last one settles', () => {
