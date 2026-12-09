@@ -19,7 +19,9 @@
  * cross-table timestamp floor. Carrying both native cursors forward instead
  * reuses each branch's already-correct, already-tested keyset semantics
  * unchanged: a branch that contributed zero rows to a page simply replays its
- * previous cursor next time (see `mergeInboxBranches`).
+ * previous cursor next time (see `mergeInboxBranches`). The Mentions view's
+ * own order adds each branch's last mention time (`cm`/`tm`), so its keyset
+ * never depends on re-reading a row that may since have lost its mention.
  */
 import {
   db,
@@ -43,6 +45,7 @@ import type {
   TeamId,
   CompanyId,
 } from '@quackback/ids'
+import { isValidTypeId } from '@quackback/ids'
 import type { ConversationPriority, TicketStage } from '@/lib/shared/db-types'
 import type { Channel } from '@/lib/shared/channels'
 import { PRIORITY_RANK } from '@/lib/shared/conversation/priority-meta'
@@ -51,11 +54,6 @@ import { can } from '@/lib/server/policy/authorize'
 import { conversationFilter } from '@/lib/server/policy/conversations'
 import { ticketFilter } from '@/lib/server/policy/tickets'
 import { hasLinkedCustomerTicketSql } from '@/lib/server/messages/pair-link'
-import {
-  conversationMentionedAtSql,
-  ticketMentionedAtSql,
-} from '@/lib/server/messages/note-mentions'
-import type { SQL } from 'drizzle-orm'
 import { isTestPrincipalSql, notTestPrincipal } from '@/lib/server/test-data'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { isUnscopedService, rowScopePrincipalId, type Actor } from '@/lib/server/policy/types'
@@ -129,9 +127,17 @@ const MAX_LIMIT = 100
 interface InboxCursorState {
   c: ConversationId | null
   t: TicketId | null
+  /** Mention order only: the mention time (epoch microseconds) of `c`/`t`. */
+  cm?: number | null
+  tm?: number | null
 }
 
 const EMPTY_CURSOR: InboxCursorState = { c: null, t: null }
+
+/** A carried mention time: whole epoch microseconds, exact as a JS number. */
+function micros(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) ? value : null
+}
 
 function decodeInboxCursor(cursor: string | undefined): InboxCursorState {
   if (!cursor) return EMPTY_CURSOR
@@ -140,6 +146,8 @@ function decodeInboxCursor(cursor: string | undefined): InboxCursorState {
     return {
       c: typeof parsed?.c === 'string' ? (parsed.c as ConversationId) : null,
       t: typeof parsed?.t === 'string' ? (parsed.t as TicketId) : null,
+      cm: micros(parsed?.cm),
+      tm: micros(parsed?.tm),
     }
   } catch {
     // A malformed/foreign cursor degrades to "start of list" rather than 500ing.
@@ -164,9 +172,11 @@ export interface InboxBranchFetch {
   /** The cursor that was used to produce this fetch (echoed back so a
    *  zero-item branch can carry its position forward unchanged). */
   cursor: ConversationId | TicketId | null
+  /** Mention-ordered lists only: the mention time carried with `cursor`. */
+  cursorMentionedAt?: number | null
   /** Mention-ordered lists only: each item's latest mention time, in epoch
    *  microseconds, keyed by item id (the branch's own SQL order key). */
-  mentionedAt?: ReadonlyMap<string, number>
+  mentionedAt?: Readonly<Record<string, number>>
 }
 
 export interface MergeInboxBranchesInput {
@@ -248,28 +258,27 @@ function sortValue(item: InboxItemDTO, sort: InboxSort): number {
 /** An item paired with its precomputed sort key, so the comparator below never
  *  re-parses a date (or re-derives a priority rank) per comparison — the key
  *  is computed once per item up front instead of O(n log n) times during the
- *  sort. */
+ *  sort. `position` is the item's index in its own branch's page. */
 interface KeyedInboxItem {
   item: InboxItemDTO
   key: number
+  position: number
 }
 
 /**
  * Total ordering across both branches: primary value in the given direction
  * (desc for recent/created/priority, asc for oldest and for rank fusion),
- * tie-broken by kind then id so the comparator is deterministic (required for
- * a stable merge + reproducible cursor derivation). Takes each side's
+ * then kind, then the item's position in its own branch. Items of one kind
+ * with equal keys therefore keep their branch's SQL order (whatever its
+ * further keys and id direction), so each page holds a prefix of each branch
+ * and the per-branch cursors never repeat or skip a row. Takes each side's
  * precomputed `key` rather than the raw item, so no date parsing happens
  * inside the comparator itself.
  */
 function compareKeyedInboxItems(a: KeyedInboxItem, b: KeyedInboxItem, ascending: boolean): number {
   if (a.key !== b.key) return ascending ? a.key - b.key : b.key - a.key
-  const aItem = a.item
-  const bItem = b.item
-  if (aItem.kind !== bItem.kind) return aItem.kind < bItem.kind ? -1 : 1
-  const aId = itemId(aItem)
-  const bId = itemId(bItem)
-  return aId < bId ? -1 : aId > bId ? 1 : 0
+  if (a.item.kind !== b.item.kind) return a.item.kind < b.item.kind ? -1 : 1
+  return a.position - b.position
 }
 
 /** The id of the last (highest-index) item of `kind` in `items`, or null. */
@@ -300,24 +309,23 @@ export function mergeInboxBranches(input: MergeInboxBranchesInput): MergeInboxBr
   // nobody-waiting tail by id), and the tickets follow, by id as their branch
   // lists them. The conversation's waiting time is not on its DTO, so its
   // position within the branch is its key.
-  const keyed: KeyedInboxItem[] = relevanceOrdered
-    ? [conversation.items, ticket.items].flatMap((b) => b.map((item, key) => ({ item, key })))
-    : mentionOrdered
-      ? [conversation, ticket].flatMap((b) =>
-          b.items.map((item) => ({
-            item,
-            key: b.mentionedAt?.get(itemId(item)) ?? Number.NEGATIVE_INFINITY,
-          }))
-        )
-      : sort === 'waiting'
-        ? [
-            ...conversation.items.map((item, key) => ({ item, key })),
-            ...ticket.items.map((item) => ({ item, key: Number.POSITIVE_INFINITY })),
-          ]
-        : [...conversation.items, ...ticket.items].map((item) => ({
-            item,
-            key: sortValue(item, sort),
-          }))
+  const keyOf = (branch: InboxBranchFetch, item: InboxItemDTO, position: number): number =>
+    relevanceOrdered
+      ? position
+      : mentionOrdered
+        ? (branch.mentionedAt?.[itemId(item)] ?? Number.NEGATIVE_INFINITY)
+        : sort === 'waiting'
+          ? branch === conversation
+            ? position
+            : Number.POSITIVE_INFINITY
+          : sortValue(item, sort)
+  const keyed: KeyedInboxItem[] = [conversation, ticket].flatMap((branch) =>
+    branch.items.map((item, position) => ({
+      item,
+      key: keyOf(branch, item, position),
+      position,
+    }))
+  )
   // Rank fusion ascends (position 0 = best match), as do the oldest,
   // soonest-deadline and waiting-longest sorts.
   keyed.sort((a, b) =>
@@ -334,13 +342,28 @@ export function mergeInboxBranches(input: MergeInboxBranchesInput): MergeInboxBr
   const hasMore = overflowed || conversation.hasMore || ticket.hasMore
   if (!hasMore) return { items: truncated, cursor: null }
 
-  const nextConversationCursor = lastIdOfKind(truncated, 'conversation') ?? conversation.cursor
-  const nextTicketCursor = lastIdOfKind(truncated, 'ticket') ?? ticket.cursor
+  const lastConversation = lastIdOfKind(truncated, 'conversation')
+  const lastTicket = lastIdOfKind(truncated, 'ticket')
+  const nextConversationCursor = lastConversation ?? conversation.cursor
+  const nextTicketCursor = lastTicket ?? ticket.cursor
+  // The mention order's keyset needs each branch's mention time alongside its
+  // id: the one this page ends on, or the one carried in unchanged.
+  const mentionCursor = mentionOrdered
+    ? {
+        cm: lastConversation
+          ? (conversation.mentionedAt?.[lastConversation] ?? null)
+          : (conversation.cursorMentionedAt ?? null),
+        tm: lastTicket
+          ? (ticket.mentionedAt?.[lastTicket] ?? null)
+          : (ticket.cursorMentionedAt ?? null),
+      }
+    : {}
   return {
     items: truncated,
     cursor: encodeInboxCursor({
       c: (nextConversationCursor as ConversationId | null) ?? null,
       t: (nextTicketCursor as TicketId | null) ?? null,
+      ...mentionCursor,
     }),
   }
 }
@@ -349,10 +372,14 @@ export function mergeInboxBranches(input: MergeInboxBranchesInput): MergeInboxBr
 // Branch fetchers (impure; DB-backed)
 // ---------------------------------------------------------------------------
 
-const EMPTY_BRANCH = (cursor: string | null): InboxBranchFetch => ({
+const EMPTY_BRANCH = (
+  cursor: string | null,
+  cursorMentionedAt?: number | null
+): InboxBranchFetch => ({
   items: [],
   hasMore: false,
   cursor: cursor as ConversationId | TicketId | null,
+  cursorMentionedAt,
 })
 
 /**
@@ -413,41 +440,14 @@ function mentionOrdered(filter: InboxListFilter, sort: InboxSort): boolean {
   return !!filter.mentionedPrincipalId && sort === 'recent'
 }
 
-/** A mention time as an exact merge key: epoch microseconds, read in SQL. */
-function epochMicros(at: SQL<Date | null>): SQL<number | null> {
-  return sql<number | null>`(extract(epoch from ${at}) * 1000000)::float8`
-}
-
-/** The latest mention time of each conversation on the page, by the same
- *  expression the conversation list orders by. */
-async function loadConversationMentionedAt(
-  ids: ConversationId[],
-  principalId: PrincipalId,
-  actor: Actor
-): Promise<Map<string, number>> {
-  if (ids.length === 0) return new Map()
-  const rows = await db
-    .select({
-      id: conversations.id,
-      at: epochMicros(conversationMentionedAtSql(conversations.id, principalId, actor)),
-    })
-    .from(conversations)
-    .where(inArray(conversations.id, ids))
-  return new Map(rows.map((r) => [r.id as string, Number(r.at)]))
-}
-
-/** The latest mention time of each ticket on the page, by the same
- *  expression the ticket list orders by. */
-async function loadTicketMentionedAt(
-  ids: TicketId[],
-  principalId: PrincipalId
-): Promise<Map<string, number>> {
-  if (ids.length === 0) return new Map()
-  const rows = await db
-    .select({ id: tickets.id, at: epochMicros(ticketMentionedAtSql(tickets.id, principalId)) })
-    .from(tickets)
-    .where(inArray(tickets.id, ids))
-  return new Map(rows.map((r) => [r.id as string, Number(r.at)]))
+/** The mention order's cursor for one branch: its id and mention time, both
+ *  carried by the inbox cursor. Either missing reads as the first page. */
+function mentionCursorFor<Id extends string>(
+  id: Id | null,
+  atMicros: number | null | undefined,
+  prefix: 'conversation' | 'ticket'
+): { id: Id; atMicros: number } | undefined {
+  return id && atMicros != null && isValidTypeId(id, prefix) ? { id, atMicros } : undefined
 }
 
 async function fetchConversationBranch(
@@ -455,7 +455,8 @@ async function fetchConversationBranch(
   filter: InboxListFilter,
   sort: InboxSort,
   limit: number,
-  cursor: ConversationId | null
+  cursor: ConversationId | null,
+  cursorMentionedAt: number | null | undefined
 ): Promise<InboxBranchFetch> {
   const { listConversationsForAgent, loadConversationSearchSnippets } =
     await import('@/lib/server/domains/conversation/conversation.query')
@@ -481,6 +482,10 @@ async function fetchConversationBranch(
       // branch's exclusion keeps the pair off a second row).
       hasLinkedCustomerTicket: filter.linkedPairsOnly || undefined,
       mentionedPrincipalId: filter.mentionedPrincipalId,
+      mentionOrder: mentionOrdered(filter, sort),
+      afterMention: mentionOrdered(filter, sort)
+        ? mentionCursorFor(cursor, cursorMentionedAt, 'conversation')
+        : undefined,
       sort,
       before: cursor ?? undefined,
       limit,
@@ -492,11 +497,9 @@ async function fetchConversationBranch(
   // A searched page carries the keyword-in-context excerpt that says why each
   // row matched; an unsearched one never runs the extra query.
   const term = filter.search?.trim()
-  const mentioned = mentionOrdered(filter, sort) ? filter.mentionedPrincipalId : undefined
-  const [linkedTickets, snippets, mentionedAt] = await Promise.all([
+  const [linkedTickets, snippets] = await Promise.all([
     loadLinkedCustomerTicketSummaries(ids, actor),
     term ? loadConversationSearchSnippets(ids, term) : Promise.resolve(null),
-    mentioned ? loadConversationMentionedAt(ids, mentioned, actor) : Promise.resolve(undefined),
   ])
   const items: InboxItemDTO[] = page.conversations.map((conversation) => ({
     kind: 'conversation',
@@ -504,7 +507,13 @@ async function fetchConversationBranch(
     linkedTicket: linkedTickets.get(conversation.id) ?? null,
     searchSnippet: snippets?.get(conversation.id) ?? null,
   }))
-  return { items, hasMore: page.hasMore, cursor, mentionedAt }
+  return {
+    items,
+    hasMore: page.hasMore,
+    cursor,
+    cursorMentionedAt,
+    mentionedAt: page.mentionedAtMicros,
+  }
 }
 
 async function fetchTicketBranch(
@@ -512,7 +521,8 @@ async function fetchTicketBranch(
   filter: InboxListFilter,
   sort: InboxSort,
   limit: number,
-  cursor: TicketId | null
+  cursor: TicketId | null,
+  cursorMentionedAt: number | null | undefined
 ): Promise<InboxBranchFetch> {
   const { listTickets } = await import('@/lib/server/domains/tickets/ticket.service')
   const { ticketUnreadMapForAgent } =
@@ -538,22 +548,27 @@ async function fetchTicketBranch(
       // conversation's row, not its own.
       excludeConversationLinked: true,
       mentionedPrincipalId: filter.mentionedPrincipalId,
+      mentionOrder: mentionOrdered(filter, sort),
+      afterMention: mentionOrdered(filter, sort)
+        ? mentionCursorFor(cursor, cursorMentionedAt, 'ticket')
+        : undefined,
     },
     actor
   )
 
-  const ticketIds = page.tickets.map((t) => t.id)
-  const mentioned = mentionOrdered(filter, sort) ? filter.mentionedPrincipalId : undefined
-  const [unreadMap, mentionedAt] = await Promise.all([
-    ticketUnreadMapForAgent(ticketIds),
-    mentioned ? loadTicketMentionedAt(ticketIds, mentioned) : Promise.resolve(undefined),
-  ])
+  const unreadMap = await ticketUnreadMapForAgent(page.tickets.map((t) => t.id))
   const items: InboxItemDTO[] = page.tickets.map((ticket) => ({
     kind: 'ticket',
     ticket,
     unreadCount: unreadMap.get(ticket.id) ?? 0,
   }))
-  return { items, hasMore: page.hasMore, cursor, mentionedAt }
+  return {
+    items,
+    hasMore: page.hasMore,
+    cursor,
+    cursorMentionedAt,
+    mentionedAt: page.mentionedAtMicros,
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -620,11 +635,11 @@ export async function listInboxItems(
 
   const [conversationBranch, ticketBranch] = await Promise.all([
     runConversationBranch
-      ? fetchConversationBranch(actor, filter, sort, limit, cursorState.c)
-      : Promise.resolve(EMPTY_BRANCH(cursorState.c)),
+      ? fetchConversationBranch(actor, filter, sort, limit, cursorState.c, cursorState.cm)
+      : Promise.resolve(EMPTY_BRANCH(cursorState.c, cursorState.cm)),
     runTicketBranch
-      ? fetchTicketBranch(actor, filter, sort, limit, cursorState.t)
-      : Promise.resolve(EMPTY_BRANCH(cursorState.t)),
+      ? fetchTicketBranch(actor, filter, sort, limit, cursorState.t, cursorState.tm)
+      : Promise.resolve(EMPTY_BRANCH(cursorState.t, cursorState.tm)),
   ])
 
   return mergeInboxBranches({

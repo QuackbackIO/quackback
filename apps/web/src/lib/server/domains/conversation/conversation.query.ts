@@ -64,8 +64,12 @@ import { hasLinkedCustomerTicketSql } from '@/lib/server/messages/pair-link'
 import { customerVisibleMessageSql } from '@/lib/server/messages/customer-audience'
 import { conversationFilter } from '@/lib/server/policy/conversations'
 import {
-  conversationMentionedAtSql,
+  afterMentionCursorSql,
+  conversationMentionTimesSql,
   conversationsMentioningSql,
+  mentionTimeMicrosSql,
+  mentionTimesJoinOn,
+  type MentionCursor,
 } from '@/lib/server/messages/note-mentions'
 import { isTestThreadSql } from './conversation.test-data'
 import { testOwnerOf } from '@/lib/server/test-data'
@@ -1453,6 +1457,14 @@ export interface ConversationListFilter {
   sort?: ConversationSort
   /** Cursor: the previous page's last conversation id, re-resolved per sort. */
   before?: string
+  /** The Mentions view's own order: newest mention of `mentionedPrincipalId`
+   *  first (a note does not move lastMessageAt, so activity would bury a
+   *  fresh mention). Asked for by the inbox under its 'recent' sort; without
+   *  it a mentions list keeps the chosen sort. Ignored on a searched list
+   *  ordered by relevance. */
+  mentionOrder?: boolean
+  /** The mention order's cursor, in place of `before`. */
+  afterMention?: MentionCursor<ConversationId>
   limit?: number
 }
 
@@ -1562,22 +1574,6 @@ function relevanceCursorCondition(relevance: SQL<number>, score: number, c: Conv
   return buildKeysetCondition([
     scoreCol,
     descColumn(conversations.lastMessageAt, c.lastMessageAt),
-    descColumn(conversations.id, c.id),
-  ])
-}
-
-/**
- * Keyset cursor comparison for the Mentions view's mention-time order
- * (latest mention DESC, id DESC). The cursor row's mention time is read by the
- * same expression in SQL, never round-tripped through a JS Date, so the
- * microsecond timestamps compare exactly.
- */
-function mentionedAtCursorCondition(mentionedAt: SQL, cursorMentionedAt: SQL, c: Conversation) {
-  return buildKeysetCondition([
-    {
-      equal: sql`${mentionedAt} = ${cursorMentionedAt}`,
-      strict: sql`${mentionedAt} < ${cursorMentionedAt}`,
-    },
     descColumn(conversations.id, c.id),
   ])
 }
@@ -1781,6 +1777,9 @@ export interface ConversationListPage {
   conversations: ConversationDTO[]
   hasMore: boolean
   nextCursor: string | null
+  /** Mention order only: each row's latest mention time in epoch
+   *  microseconds, keyed by conversation id (the order key, for a cursor). */
+  mentionedAtMicros?: Record<string, number>
 }
 
 /**
@@ -1878,12 +1877,11 @@ export async function listConversationsForAgent(
   // whole request, so the cursor row and the page rows are scored alike.
   const relevance =
     search && sort === 'relevance' ? conversationRelevanceSql(search, new Date()) : null
-  // The Mentions view's own "most recent" is the newest note that mentioned
-  // the principal, not the thread's last customer message: a note does not
-  // move lastMessageAt, so ordering by it would bury a fresh mention.
-  const mentionedAt =
-    filter.mentionedPrincipalId && !relevance && (sort === 'recent' || sort === 'relevance')
-      ? conversationMentionedAtSql(conversations.id, filter.mentionedPrincipalId, actor)
+  // The Mentions view's own order joins one grouped row per mentioned
+  // conversation (its latest mention), which is also the list's filter.
+  const mentionTimes =
+    filter.mentionedPrincipalId && filter.mentionOrder && !relevance
+      ? conversationMentionTimesSql(filter.mentionedPrincipalId, actor)
       : null
 
   // Keyset cursor = the previous page's last conversation id. Re-read the exact
@@ -1894,7 +1892,8 @@ export async function listConversationsForAgent(
   // additionally need the cursor row's score, recomputed by the same expression.
   let cursor: Conversation | null = null
   let cursorRelevance = 0
-  if (filter.before) {
+  // The mention order's cursor carries its own position (afterMention).
+  if (filter.before && !mentionTimes) {
     const [row] = await db
       .select({ row: conversations, relevance: relevance ?? sql<number>`0::float8` })
       .from(conversations)
@@ -1908,7 +1907,7 @@ export async function listConversationsForAgent(
     }
   }
 
-  const rows = await db
+  let listQuery = db
     // Explicit projection of only the columns the list DTO consumes
     // (toConversationDTO + slaDtoFor + translationStateFrom + the author/
     // unread/email lookups). Skips the wide/JSONB columns the list never reads
@@ -1941,8 +1940,16 @@ export async function listConversationsForAgent(
       detectedCustomerLanguage: conversations.detectedCustomerLanguage,
       translationDismissedAt: conversations.translationDismissedAt,
       isTest: isTestThreadSql(conversations.visitorPrincipalId).mapWith(Boolean),
+      mentionedAtMicros: mentionTimes
+        ? sql<number>`${mentionTimeMicrosSql}::float8`
+        : sql<number | null>`NULL::float8`,
     })
     .from(conversations)
+    .$dynamic()
+  if (mentionTimes) {
+    listQuery = listQuery.innerJoin(mentionTimes, mentionTimesJoinOn(conversations.id))
+  }
+  const rows = await listQuery
     .where(
       and(
         conversationFilter(actor),
@@ -2030,9 +2037,8 @@ export async function listConversationsForAgent(
         // Mentions view: conversations carrying a live internal note that
         // @-mentions this principal, on the conversation itself or on its
         // paired customer ticket (one item per pair) when the actor may open
-        // that ticket. A set over the principal's own mention rows keeps the
-        // outer select shape (conversations only).
-        filter.mentionedPrincipalId
+        // that ticket. In mention order the joined table already is this set.
+        filter.mentionedPrincipalId && !mentionTimes
           ? conversationsMentioningSql(filter.mentionedPrincipalId, actor)
           : undefined,
         // Quinn AI view: restrict to conversations Quinn engaged whose involvement
@@ -2079,24 +2085,22 @@ export async function listConversationsForAgent(
         filter.hasLinkedCustomerTicket ? hasLinkedCustomerTicketSql() : undefined,
         // Keyset comparison for the active order (re-resolved cursor row). id is
         // always the final tiebreak so a page boundary never dupes or skips.
-        cursor
-          ? relevance
-            ? relevanceCursorCondition(relevance, cursorRelevance, cursor)
-            : mentionedAt
-              ? mentionedAtCursorCondition(
-                  mentionedAt,
-                  conversationMentionedAtSql(cursor.id, filter.mentionedPrincipalId!, actor),
-                  cursor
-                )
+        mentionTimes
+          ? filter.afterMention
+            ? afterMentionCursorSql(conversations.id, filter.afterMention)
+            : undefined
+          : cursor
+            ? relevance
+              ? relevanceCursorCondition(relevance, cursorRelevance, cursor)
               : cursorConditionForSort(sort, cursor)
-          : undefined
+            : undefined
       )
     )
     .orderBy(
       ...(relevance
         ? relevanceOrderBy(relevance)
-        : mentionedAt
-          ? [sql`${mentionedAt} DESC`, desc(conversations.id)]
+        : mentionTimes
+          ? [sql`${mentionTimeMicrosSql} DESC`, desc(conversations.id)]
           : orderByForSort(sort))
     )
     .limit(limit + 1)
@@ -2171,5 +2175,12 @@ export async function listConversationsForAgent(
     hasMore,
     // Opaque keyset cursor: the last conversation id, re-resolved on the next call.
     nextCursor: page[page.length - 1].id,
+    ...(mentionTimes
+      ? {
+          mentionedAtMicros: Object.fromEntries(
+            page.map((c) => [c.id, Number(c.mentionedAtMicros)])
+          ),
+        }
+      : {}),
   }
 }

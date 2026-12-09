@@ -102,7 +102,7 @@ function actorFor(principalId: PrincipalId, keys: readonly PermissionKey[]): Act
 const SEE_ALL = [PERMISSIONS.CONVERSATION_VIEW_ALL, PERMISSIONS.TICKET_VIEW_ALL]
 
 /** An internal note on a conversation or a ticket thread, written at `at`,
- *  that mentions `principalId`. */
+ *  that mentions `principalId`. Returns the note's id. */
 async function seedMentionNote(
   thread: { conversationId: ConversationId } | { ticketId: TicketId },
   principalId: PrincipalId,
@@ -124,6 +124,7 @@ async function seedMentionNote(
     conversationMessageId: note.id,
     principalId,
   })
+  return note.id
 }
 
 /** A conversation whose last customer message is at `lastMessageAt`. */
@@ -284,6 +285,138 @@ describe('the inbox Mentions view', () => {
     const actor = actorFor(viewer.id, SEE_ALL)
     for (const limit of [1, 2, 4, 50]) {
       expect(await allPages(actor, viewer.id, limit)).toEqual(expected)
+    }
+  })
+
+  it('pages threads mentioned at the same instant once each, in a stable order', async () => {
+    const viewer = await seedPerson('viewer', 'member')
+    const requester = await seedPerson('requester', 'user')
+    // Several notes written in one transaction share its clock, so seven
+    // threads can carry the very same mention time.
+    const same = minutesAgo(10)
+    const threads: string[] = []
+    for (let i = 0; i < 4; i++) {
+      const c = await conversationAt(minutesAgo(100 + i))
+      await seedMentionNote({ conversationId: c }, viewer.id, same)
+      threads.push(c)
+    }
+    for (let i = 0; i < 3; i++) {
+      const t = await ticketAt(requester.id, minutesAgo(100 + i))
+      await seedMentionNote({ ticketId: t }, viewer.id, same)
+      threads.push(t)
+    }
+
+    const actor = actorFor(viewer.id, SEE_ALL)
+    const onePage = await allPages(actor, viewer.id, 50)
+    expect([...onePage].sort()).toEqual([...threads].sort())
+    for (const limit of [1, 2, 3, 4]) {
+      expect(await allPages(actor, viewer.id, limit), `page size ${limit}`).toEqual(onePage)
+    }
+  })
+
+  it('keeps paging when the last thread shown loses its mention before the next page', async () => {
+    const viewer = await seedPerson('viewer', 'member')
+    const requester = await seedPerson('requester', 'user')
+    const c1 = await conversationAt(minutesAgo(100))
+    const c1Note = await seedMentionNote({ conversationId: c1 }, viewer.id, minutesAgo(1))
+    const t1 = await ticketAt(requester.id, minutesAgo(100))
+    const t1Note = await seedMentionNote({ ticketId: t1 }, viewer.id, minutesAgo(2))
+    const c2 = await conversationAt(minutesAgo(100))
+    await seedMentionNote({ conversationId: c2 }, viewer.id, minutesAgo(3))
+    const t2 = await ticketAt(requester.id, minutesAgo(100))
+    await seedMentionNote({ ticketId: t2 }, viewer.id, minutesAgo(4))
+
+    const actor = actorFor(viewer.id, SEE_ALL)
+    const filter = { facet: 'all' as const, mentionedPrincipalId: viewer.id, limit: 2 }
+    const first = await listInboxItems(actor, filter)
+    expect(first.items.map(idOf)).toEqual([c1, t1])
+
+    // The note on the conversation is deleted, and the ticket's note is edited
+    // so it no longer mentions the teammate (an edit drops the mention row).
+    await testDb
+      .update(conversationMessages)
+      .set({ deletedAt: new Date() })
+      .where(eq(conversationMessages.id, c1Note))
+    await testDb
+      .delete(conversationMessageMentions)
+      .where(eq(conversationMessageMentions.conversationMessageId, t1Note))
+
+    const second = await listInboxItems(actor, { ...filter, cursor: first.cursor! })
+    expect(second.items.map(idOf)).toEqual([c2, t2])
+  })
+
+  it('orders a conversation by a paired ticket note only while the teammate may open that ticket', async () => {
+    const viewer = await seedPerson('viewer', 'member', { keys: SCOPED_KEYS })
+    const other = await seedPerson('other', 'member')
+    const requester = await seedPerson('requester', 'user')
+    const mine = await seedTeam('Billing', [viewer.id])
+    const theirs = await seedTeam('Logistics', [other.id])
+
+    // Listed on its own note's merit, 50 minutes ago.
+    const { conversation } = await seedConversation({ assignee: viewer.id })
+    await seedMentionNote(
+      { conversationId: conversation.id as ConversationId },
+      viewer.id,
+      minutesAgo(50)
+    )
+    // A newer note on its paired ticket, which the teammate cannot open: it
+    // must not lift the conversation, or its position would give the note away.
+    const hidden = await seedTicket({ requester: requester.id, team: theirs })
+    await testDb.insert(ticketConversations).values({
+      ticketId: hidden.id,
+      conversationId: conversation.id,
+      ticketType: 'customer',
+    })
+    await seedMentionNote({ ticketId: hidden.id as TicketId }, viewer.id, minutesAgo(1))
+    const ticket = await ticketAt(requester.id, minutesAgo(100), { team: mine })
+    await seedMentionNote({ ticketId: ticket }, viewer.id, minutesAgo(20))
+
+    const actor = actorFor(viewer.id, SCOPED_KEYS)
+    for (const limit of [1, 50]) {
+      expect(await allPages(actor, viewer.id, limit), `page size ${limit}`).toEqual([
+        ticket,
+        conversation.id,
+      ])
+    }
+  })
+})
+
+describe('the inbox under Most recent', () => {
+  it('pages threads active at the same instant once each, in a stable order', async () => {
+    const viewer = await seedPerson('viewer', 'member')
+    const requester = await seedPerson('requester', 'user')
+    const same = minutesAgo(10)
+    const threads: string[] = []
+    for (let i = 0; i < 4; i++) {
+      const { conversation } = await seedConversation({ assignee: viewer.id })
+      await testDb
+        .update(conversations)
+        .set({ lastMessageAt: same })
+        .where(eq(conversations.id, conversation.id))
+      threads.push(conversation.id)
+    }
+    for (let i = 0; i < 3; i++) {
+      const ticket = await seedTicket({ requester: requester.id, assignee: viewer.id })
+      await testDb.update(tickets).set({ updatedAt: same }).where(eq(tickets.id, ticket.id))
+      threads.push(ticket.id)
+    }
+
+    const actor = actorFor(viewer.id, SEE_ALL)
+    const everyPage = async (limit: number) => {
+      const ids: string[] = []
+      let cursor: string | undefined
+      for (let guard = 0; guard < 20; guard++) {
+        const page = await listInboxItems(actor, { facet: 'all', assignee: 'me', limit, cursor })
+        ids.push(...page.items.map(idOf))
+        if (!page.cursor) return ids
+        cursor = page.cursor
+      }
+      throw new Error('the list never ran out of pages')
+    }
+    const onePage = await everyPage(50)
+    expect([...onePage].sort()).toEqual([...threads].sort())
+    for (const limit of [1, 2, 3]) {
+      expect(await everyPage(limit), `page size ${limit}`).toEqual(onePage)
     }
   })
 })

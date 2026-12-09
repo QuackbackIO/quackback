@@ -40,6 +40,7 @@ vi.mock('@/lib/server/db', () => {
       kind = t?.__name === 'principal' ? 'principal' : 'unknown'
       return chain
     }
+    chain.$dynamic = passthrough
     chain.innerJoin = passthrough
     chain.leftJoin = passthrough
     chain.where = passthrough
@@ -98,7 +99,10 @@ vi.mock('@/lib/server/db', () => {
 // inbox-mentions.db.test.ts; here only the wiring is checked.
 const noteMentions = vi.hoisted(() => ({
   conversationsMentioningSql: vi.fn((..._args: unknown[]) => ({})),
-  conversationMentionedAtSql: vi.fn((..._args: unknown[]) => ({})),
+  conversationMentionTimesSql: vi.fn((..._args: unknown[]) => ({})),
+  mentionTimesJoinOn: vi.fn((..._args: unknown[]) => ({})),
+  afterMentionCursorSql: vi.fn((..._args: unknown[]) => ({})),
+  mentionTimeMicrosSql: {},
 }))
 vi.mock('@/lib/server/messages/note-mentions', () => noteMentions)
 
@@ -542,28 +546,33 @@ describe('listConversationsForAgent segment filter', () => {
 describe('listConversationsForAgent mentions view', () => {
   beforeEach(() => {
     noteMentions.conversationsMentioningSql.mockClear()
-    noteMentions.conversationMentionedAtSql.mockClear()
+    noteMentions.conversationMentionTimesSql.mockClear()
+    noteMentions.afterMentionCursorSql.mockClear()
   })
 
-  it('restricts to conversations whose notes mention the given principal, newest mention first', async () => {
+  it('restricts to conversations whose notes mention the given principal, in the chosen sort', async () => {
     const page = await listConversationsForAgent({ mentionedPrincipalId: agentId }, serviceActor)
     expect(page).toEqual({ conversations: [], hasMore: false, nextCursor: null })
     expect(noteMentions.conversationsMentioningSql).toHaveBeenCalledWith(agentId, serviceActor)
-    // The first argument is the row's id column, which the table stub lacks.
-    const [, principalArg, actorArg] = noteMentions.conversationMentionedAtSql.mock.calls[0] ?? []
-    expect([principalArg, actorArg]).toEqual([agentId, serviceActor])
+    expect(noteMentions.conversationMentionTimesSql).not.toHaveBeenCalled()
   })
 
-  it('keeps a pinned sort other than most recent', async () => {
-    await listConversationsForAgent({ mentionedPrincipalId: agentId, sort: 'oldest' }, serviceActor)
-    expect(noteMentions.conversationsMentioningSql).toHaveBeenCalled()
-    expect(noteMentions.conversationMentionedAtSql).not.toHaveBeenCalled()
+  it('orders by newest mention when asked, through the joined mention times', async () => {
+    const afterMention = { id: 'conversation_x' as ConversationId, atMicros: 1 }
+    await listConversationsForAgent(
+      { mentionedPrincipalId: agentId, mentionOrder: true, afterMention },
+      serviceActor
+    )
+    expect(noteMentions.conversationMentionTimesSql).toHaveBeenCalledWith(agentId, serviceActor)
+    // The joined table is the filter too, so the set is not added again.
+    expect(noteMentions.conversationsMentioningSql).not.toHaveBeenCalled()
+    expect(noteMentions.afterMentionCursorSql.mock.calls[0]?.[1]).toBe(afterMention)
   })
 
   it('does not add the mentions condition by default', async () => {
     await listConversationsForAgent({}, serviceActor)
     expect(noteMentions.conversationsMentioningSql).not.toHaveBeenCalled()
-    expect(noteMentions.conversationMentionedAtSql).not.toHaveBeenCalled()
+    expect(noteMentions.conversationMentionTimesSql).not.toHaveBeenCalled()
   })
 })
 
