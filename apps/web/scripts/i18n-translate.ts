@@ -6,7 +6,7 @@
  * since the language translated it (the source lock, see
  * src/locales/tooling/sources.ts). A stale key whose English changed only a
  * little is not drafted: it is listed with the old and new English for a
- * person to edit the translation, then `bun run i18n:sources --accept <key>`.
+ * person to edit the translation, then accept with `bun run i18n:sources --accept`.
  * Every draft written is recorded in the source lock.
  *
  * Usage: bun run i18n:translate (--missing | --locale <code>...) [--keys <prefix>]...
@@ -47,6 +47,7 @@ import {
   type ReviewItem,
 } from '../src/locales/tooling/pipeline'
 import {
+  acceptCommand,
   formatEdits,
   planStale,
   readLock,
@@ -182,8 +183,11 @@ for (const locale of locales) {
 }
 
 if (edits.length > 0) {
+  const shown = new Map<string, string[]>()
+  for (const edit of edits) shown.set(edit.key, [...(shown.get(edit.key) ?? []), edit.locale])
+  const commands = [...shown].map(([key, langs]) => acceptCommand(key, langs, everyLanguage))
   process.stdout.write(
-    `\n${edits.length} translation(s) whose English changed a little, to edit by hand and then accept with \`bun run i18n:sources --accept <key>\`:\n\n${formatEdits(edits)}\n\n`
+    `\n${edits.length} translation(s) whose English changed a little, to edit by hand:\n\n${formatEdits(edits)}\n\nThen accept the languages you edited:\n${commands.join('\n')}\n\n`
   )
   review.push(
     ...edits.map((edit) => ({

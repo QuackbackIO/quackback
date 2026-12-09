@@ -339,18 +339,19 @@ When you change the English of an existing key, its translations are
 stale: they still say what the old English said. Then:
 
 ```sh
-bun run i18n:sources                      # list stale keys, old and new English side by side
-bun run i18n:translate --missing          # draft the stale and missing keys again
-bun run i18n:sources --accept <key>       # record hand-edited translations as current
-bun run i18n:sources --write              # record new keys translated by hand
+bun run i18n:sources                                  # list stale keys, old and new English side by side
+bun run i18n:translate --locale <code> --keys <key>   # draft one key again in one language
+bun run i18n:sources --accept <key>                   # record hand-edited translations as current
+bun run i18n:sources --write                          # record new keys translated by hand
 ```
 
 `i18n:translate` treats a stale key like a missing one, with one
 exception. When the English changed only a little (the same placeholders,
 plurals and tags, and at most 40% of the words), it does not draft the
 string again, which could change words that were fine. It prints the old
-and new English, the change word by word and each language's translation,
-and lists them in the review file:
+and new English, the change word by word, each language's translation and
+the command that accepts the languages it showed, and lists them in the
+review file:
 
 ```
 admin.posts.delete.confirm
@@ -359,22 +360,41 @@ admin.posts.delete.confirm
   change:      Delete this post and its [-votes-] {+comments+}
   de: Diesen Beitrag und seine Stimmen löschen
   nl: Dit bericht en de stemmen erop verwijderen
+
+Then accept the languages you edited:
+bun run i18n:sources --accept admin.posts.delete.confirm --locale de --locale nl
 ```
 
 Edit each translation, then run `bun run i18n:sources --accept <key>` (add
 `--locale <code>` to accept some languages only). Use `--accept` too when the
-English changed without changing what it says, such as a fixed typo. A
-drafted key is recorded in the lock as it is written.
+English changed without changing what it says, such as a fixed typo.
+`--accept` prints every key and language it records with the old and new
+English, and records nothing and exits 1 when a key, prefix or language
+matches nothing, so a typo cannot pass silently. A drafted key is recorded
+in the lock as it is written.
 
 A key you add with its translations by hand has no hash yet: run
-`bun run i18n:sources --write` to record it. `--write` never touches a
-stale key, and drops the keys `en.json` no longer has.
+`bun run i18n:sources --write` to record it. `--write` compares `en.json`
+with where your branch forked from `origin/main` (or `--base <rev>`). It
+records only keys that are new, or whose English is the same as there; it
+lists each key it records. A key with no hash whose English you reworded is
+refused, because its translations may still say the old English: fix them
+and run `--accept`. `--force` records it anyway, for when the translations
+were already made from the new English. `--write` never touches a stale
+key, and drops the keys `en.json` no longer has.
 
 CI runs `bun run i18n:sources --check --base <the main the pull request is tested against>`.
 It fails when a key the pull request adds or rewords in `en.json` is stale
 or has no hash in any language, so the lock is always updated in the same
-pull request as the English. Keys that were stale before the pull request
-are reported as warnings and never fail it.
+pull request as the English. A new key is pointed at `--write`; a reworded
+one at editing its translations and `--accept`, with the old English taken
+from the base. Keys that were stale or had no hash before the pull request,
+and lock entries for keys `en.json` no longer has, are reported as warnings
+and never fail it.
+
+To draft many stale keys at once, `bun run i18n:translate --missing` drafts
+every stale and missing key in every language with the model: check the
+cost first with `--dry-run`.
 
 ## Tests
 

@@ -29,6 +29,19 @@ export function englishAt(rev: string): Catalogue | undefined {
 }
 
 /**
+ * The commit a branch forked from main: the base to compare en.json with
+ * when recording or accepting by hand. Undefined when git has no
+ * origin/main.
+ */
+export function forkPoint(): string | undefined {
+  try {
+    return git(['merge-base', 'HEAD', 'origin/main']).trim() || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * Finds old English by hash in en.json's history, newest commit first,
  * reading each version once. Without git (or past its history) nothing is
  * found, and the caller treats the key as one to draft again.
@@ -40,7 +53,7 @@ export function englishFinder(): (key: string, hash: string) => string | undefin
     yield* versions
     if (revs === undefined) {
       try {
-        revs = git(['log', `-n${DEPTH}`, '--format=%H', '--', 'en.json'])
+        revs = git(['log', '--full-history', `-n${DEPTH}`, '--format=%H', '--', 'en.json'])
           .split('\n')
           .filter(Boolean)
       } catch {

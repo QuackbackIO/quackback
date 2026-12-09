@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { pendingKeys } from '../pipeline'
 import {
+  acceptCommand,
   changedKeys,
+  checkAdvice,
   checkSources,
   compactEntry,
   findEnglish,
   formatEdits,
   isSmallEdit,
   planStale,
+  planAccept,
+  planWrite,
   pruneLock,
   recordSources,
   recordedHash,
@@ -263,16 +267,19 @@ describe('the pull request check', () => {
     )
     expect(checkSources({ en: reworded, lock, locales: LOCALES, base })).toEqual({
       stale: [],
-      unrecorded: [],
+      added: [],
+      reworded: [],
       warnStale: [],
       warnUnrecorded: [],
+      orphans: [],
     })
   })
 
   it('fails on a key the pull request adds without a hash', () => {
     const added = { ...before, 'admin.post.new': 'New post' }
     const result = checkSources({ en: added, lock: seedLock(base), locales: LOCALES, base })
-    expect(result.unrecorded).toEqual([{ key: 'admin.post.new', locales: LOCALES }])
+    expect(result.added).toEqual([{ key: 'admin.post.new', locales: LOCALES }])
+    expect(result.reworded).toEqual([])
   })
 
   it('only warns about keys left stale or unhashed before the pull request', () => {
@@ -280,7 +287,8 @@ describe('the pull request check', () => {
     const main = { ...reworded, 'admin.post.new': 'New post' }
     const result = checkSources({ en: main, lock: seedLock(before), locales: LOCALES, base: main })
     expect(result.stale).toEqual([])
-    expect(result.unrecorded).toEqual([])
+    expect(result.added).toEqual([])
+    expect(result.reworded).toEqual([])
     expect(result.warnStale.map(({ key }) => key)).toEqual(['admin.post.delete'])
     expect(result.warnUnrecorded.map(({ key }) => key)).toEqual(['admin.post.new'])
   })
@@ -289,5 +297,203 @@ describe('the pull request check', () => {
     const result = checkSources({ en: reworded, lock: seedLock(before), locales: LOCALES })
     expect(result.stale).toEqual([])
     expect(result.warnStale.map(({ key }) => key)).toEqual(['admin.post.delete'])
+  })
+})
+
+/**
+ * A key main holds with no source hash, whose English a pull request
+ * rewords. The German still says the old English, so recording it as
+ * translated from the new English would hide a wrong translation.
+ */
+describe('a reworded key with no source hash', () => {
+  const mainEn = { ...before, 'portal.help.title': 'Help & Support' }
+  const mainLock = seedLock(before)
+  const prEn = { ...before, 'portal.help.title': 'Report a security problem' }
+  const catalogues = {
+    de: { ...de, 'portal.help.title': 'Hilfe & Support' },
+    fr: { 'portal.help.title': 'Aide et support' },
+    pl: { 'portal.help.title': 'Pomoc i wsparcie' },
+  }
+
+  it('fails the check as reworded, not as added', () => {
+    const result = checkSources({ en: prEn, lock: mainLock, locales: LOCALES, base: mainEn })
+    expect(result.reworded).toEqual([{ key: 'portal.help.title', locales: LOCALES }])
+    expect(result.added).toEqual([])
+  })
+
+  it('is advised to fix the translations and accept them, never to run --write', () => {
+    const result = checkSources({ en: prEn, lock: mainLock, locales: LOCALES, base: mainEn })
+    const advice = checkAdvice(result)
+    expect(advice).toContain('bun run i18n:sources --accept <key>')
+    expect(advice).not.toContain('--write')
+  })
+
+  it('is not recorded by --write, so the German "Hilfe & Support" never counts as current', () => {
+    const plan = planWrite({
+      en: prEn,
+      lock: mainLock,
+      locales: LOCALES,
+      catalogues,
+      base: mainEn,
+    })
+    expect(plan.refused).toEqual(['portal.help.title'])
+    expect(plan.translated).toEqual([])
+    const lock = recordSources(mainLock, prEn, LOCALES, plan.translated)
+    expect(recordedHash(lock, 'portal.help.title', 'de')).toBeUndefined()
+  })
+
+  it('is recorded by --write only when forced', () => {
+    const plan = planWrite({
+      en: prEn,
+      lock: mainLock,
+      locales: LOCALES,
+      catalogues,
+      base: mainEn,
+      force: true,
+    })
+    expect(plan.refused).toEqual([])
+    expect(plan.translated).toContainEqual({ key: 'portal.help.title', locale: 'de' })
+  })
+
+  it('is recorded by an explicit --accept once the translations are fixed', () => {
+    const plan = planAccept({
+      en: prEn,
+      lock: mainLock,
+      locales: LOCALES,
+      catalogues,
+      targets: ['portal.help.title'],
+    })
+    expect(plan.unmatched).toEqual([])
+    expect(plan.accepted).toEqual(LOCALES.map((locale) => ({ key: 'portal.help.title', locale })))
+  })
+})
+
+describe('--write', () => {
+  const catalogues = { de, fr: de, pl: de }
+
+  it('records a key the change adds, and one main has with the same English but no hash', () => {
+    const mainEn = { ...before, 'admin.post.old': 'Old post' }
+    const prEn = { ...mainEn, 'admin.post.new': 'New post' }
+    const withTranslations = Object.fromEntries(
+      LOCALES.map((locale) => [
+        locale,
+        { ...de, 'admin.post.old': 'Alter Beitrag', 'admin.post.new': 'Neuer Beitrag' },
+      ])
+    )
+    const plan = planWrite({
+      en: prEn,
+      lock: seedLock(before),
+      locales: LOCALES,
+      catalogues: withTranslations,
+      base: mainEn,
+    })
+    expect(plan.refused).toEqual([])
+    expect(plan.recorded).toEqual(['admin.post.old', 'admin.post.new'])
+  })
+
+  it('skips a language with no translation yet', () => {
+    const prEn = { ...before, 'admin.post.new': 'New post' }
+    const plan = planWrite({
+      en: prEn,
+      lock: seedLock(before),
+      locales: LOCALES,
+      catalogues: { ...catalogues, de: { ...de, 'admin.post.new': 'Neuer Beitrag' } },
+      base: before,
+    })
+    expect(plan.translated).toEqual([{ key: 'admin.post.new', locale: 'de' }])
+  })
+})
+
+describe('--accept', () => {
+  const after = { ...before, 'admin.post.delete': 'Delete this post forever' }
+  const catalogues = { de, fr: de, pl: de }
+
+  it('accepts a stale key in the named languages only', () => {
+    const plan = planAccept({
+      en: after,
+      lock: seedLock(before),
+      locales: LOCALES,
+      catalogues,
+      targets: ['admin.post.delete'],
+      only: ['de'],
+    })
+    expect(plan.accepted).toEqual([{ key: 'admin.post.delete', locale: 'de' }])
+  })
+
+  it('reports a key or prefix that matched nothing, such as a typo', () => {
+    const plan = planAccept({
+      en: after,
+      lock: seedLock(before),
+      locales: LOCALES,
+      catalogues,
+      targets: ['admin.post.delet', 'admin.post.'],
+    })
+    expect(plan.unmatched).toEqual(['admin.post.delet'])
+    expect(plan.accepted.map(({ key }) => key)).toEqual(LOCALES.map(() => 'admin.post.delete'))
+  })
+
+  it('reports a target as unmatched when the named languages are all current', () => {
+    const lock = recordSources(seedLock(before), after, LOCALES, [
+      { key: 'admin.post.delete', locale: 'de' },
+    ])
+    const plan = planAccept({
+      en: after,
+      lock,
+      locales: LOCALES,
+      catalogues,
+      targets: ['admin.post.delete'],
+      only: ['de'],
+    })
+    expect(plan.unmatched).toEqual(['admin.post.delete'])
+    expect(plan.accepted).toEqual([])
+  })
+
+  it('is suggested with the languages a person was shown', () => {
+    expect(acceptCommand('admin.post.delete', ['de', 'fr'], LOCALES)).toBe(
+      'bun run i18n:sources --accept admin.post.delete --locale de --locale fr'
+    )
+    expect(acceptCommand('admin.post.delete', LOCALES, LOCALES)).toBe(
+      'bun run i18n:sources --accept admin.post.delete'
+    )
+  })
+})
+
+describe('the check advice', () => {
+  it('suggests --write for an added key only, and no command that drafts every language', () => {
+    const added = { ...before, 'admin.post.new': 'New post' }
+    const advice = checkAdvice(
+      checkSources({ en: added, lock: seedLock(before), locales: LOCALES, base: before })
+    )
+    expect(advice).toContain('bun run i18n:sources --write')
+    expect(advice).not.toContain('--accept')
+    expect(advice).not.toContain('--missing')
+  })
+
+  it('points a stale key at --accept or a one-key draft', () => {
+    const reworded = { ...before, 'admin.post.delete': 'Delete this post forever' }
+    const advice = checkAdvice(
+      checkSources({ en: reworded, lock: seedLock(before), locales: LOCALES, base: before })
+    )
+    expect(advice).toContain('bun run i18n:sources --accept <key>')
+    expect(advice).toContain('bun run i18n:translate --locale <code> --keys <key>')
+    expect(advice).not.toContain('--write')
+    expect(advice).not.toContain('--missing')
+  })
+
+  it('is empty when nothing fails', () => {
+    expect(
+      checkAdvice(
+        checkSources({ en: before, lock: seedLock(before), locales: LOCALES, base: before })
+      )
+    ).toBe('')
+  })
+})
+
+describe('lock entries for deleted keys', () => {
+  it('are reported by the check', () => {
+    const lock: SourceLock = { ...seedLock(before), 'admin.gone': 'deadbeef' }
+    expect(checkSources({ en: before, lock, locales: LOCALES, base: before }).orphans).toEqual([
+      'admin.gone',
+    ])
   })
 })

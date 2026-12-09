@@ -304,9 +304,13 @@ export interface KeyProblem {
 /**
  * The check a pull request runs. A key whose English it adds or rewords
  * (en.json differs from `base`) fails while any language is stale or has no
- * hash for it. Every other stale or unrecorded key is a warning, so a key
- * left behind before the pull request never fails it. Without `base`
- * (en.json unreadable there, or no pull request) nothing fails.
+ * hash for it. A key with no hash is `added` when `base` lacks it, and
+ * `reworded` when `base` has it with other English: its translations may
+ * still say the old English, so it needs a person, not `--write`. Every
+ * other stale or unrecorded key is a warning, so a key left behind before
+ * the pull request never fails it. Without `base` (en.json unreadable
+ * there, or no pull request) nothing fails. `orphans` are lock entries for
+ * keys en.json no longer has.
  */
 export function checkSources(options: {
   en: Catalogue
@@ -315,27 +319,133 @@ export function checkSources(options: {
   base?: Catalogue
 }): {
   stale: KeyProblem[]
-  unrecorded: KeyProblem[]
+  added: KeyProblem[]
+  reworded: KeyProblem[]
   warnStale: KeyProblem[]
   warnUnrecorded: KeyProblem[]
+  orphans: string[]
 } {
   const { en, lock, locales, base } = options
   const own = new Set(base ? changedKeys(base, en) : [])
-  const byKey = (pick: (locale: string) => string[]): KeyProblem[] => {
-    const found = new Map<string, string[]>()
-    for (const locale of locales) {
-      for (const key of pick(locale)) found.set(key, [...(found.get(key) ?? []), locale])
-    }
-    return Object.keys(en)
-      .filter((key) => found.has(key))
-      .map((key) => ({ key, locales: found.get(key)! }))
-  }
-  const stale = byKey((locale) => staleKeys(en, lock, locale))
-  const unrecorded = byKey((locale) => unrecordedKeys(en, lock, locale))
+  const stale = byKey(en, locales, (locale) => staleKeys(en, lock, locale))
+  const unrecorded = byKey(en, locales, (locale) => unrecordedKeys(en, lock, locale))
+  const ownUnrecorded = unrecorded.filter(({ key }) => own.has(key))
   return {
     stale: stale.filter(({ key }) => own.has(key)),
-    unrecorded: unrecorded.filter(({ key }) => own.has(key)),
+    added: ownUnrecorded.filter(({ key }) => !(base && key in base)),
+    reworded: ownUnrecorded.filter(({ key }) => base && key in base),
     warnStale: stale.filter(({ key }) => !own.has(key)),
     warnUnrecorded: unrecorded.filter(({ key }) => !own.has(key)),
+    orphans: Object.keys(lock).filter((key) => !(key in en)),
   }
+}
+
+/** Keys `pick` finds in any language, with those languages, in en.json's order. */
+function byKey(
+  en: Catalogue,
+  locales: readonly string[],
+  pick: (locale: string) => string[]
+): KeyProblem[] {
+  const found = new Map<string, string[]>()
+  for (const locale of locales) {
+    for (const key of pick(locale)) found.set(key, [...(found.get(key) ?? []), locale])
+  }
+  return Object.keys(en)
+    .filter((key) => found.has(key))
+    .map((key) => ({ key, locales: found.get(key)! }))
+}
+
+/**
+ * What the check tells the author to do about its failures, or '' when
+ * nothing failed. A reworded key is never pointed at `--write`, and no
+ * command drafts every language.
+ */
+export function checkAdvice(result: ReturnType<typeof checkSources>): string {
+  const lines: string[] = []
+  if (result.stale.length > 0 || result.reworded.length > 0) {
+    lines.push(
+      'Translations of English this change rewords still say the old English. Edit each one to say what the new English says, then run `bun run i18n:sources --accept <key>` (add `--locale <code>` to accept some languages only). To draft one key again with a model instead: `bun run i18n:translate --locale <code> --keys <key>`.'
+    )
+  }
+  if (result.added.length > 0) {
+    lines.push(
+      'Keys this change adds have no source hash. Once their translations are in, run `bun run i18n:sources --write` to record them.'
+    )
+  }
+  return lines.join('\n')
+}
+
+/**
+ * What `bun run i18n:sources --write` records: each language's translation
+ * of a key with no hash, as made from today's English. A key whose English
+ * differs from `base` is refused unless `force`: its translations may have
+ * been made from the English `base` has, and recording them would hide
+ * that. Without `base` nothing is refused.
+ */
+export function planWrite(options: {
+  en: Catalogue
+  lock: SourceLock
+  locales: readonly string[]
+  catalogues: Readonly<Record<string, Catalogue>>
+  base?: Catalogue
+  force?: boolean
+}): { translated: { key: string; locale: string }[]; recorded: string[]; refused: string[] } {
+  const { en, lock, locales, catalogues, base, force } = options
+  const translated: { key: string; locale: string }[] = []
+  const recorded: string[] = []
+  const refused: string[] = []
+  for (const { key, locales: missing } of byKey(en, locales, (locale) =>
+    unrecordedKeys(en, lock, locale)
+  )) {
+    if (!force && base && key in base && base[key] !== en[key]) {
+      refused.push(key)
+      continue
+    }
+    const done = missing.filter((locale) => catalogues[locale]?.[key]?.trim())
+    if (done.length === 0) continue
+    recorded.push(key)
+    translated.push(...done.map((locale) => ({ key, locale })))
+  }
+  return { translated, recorded, refused }
+}
+
+/**
+ * What `bun run i18n:sources --accept` records: each language of a key
+ * matching `targets` (a key, or a prefix ending in a dot) that is stale or
+ * has no hash, limited to `only` when given. A language with no hash is
+ * accepted only when it has a translation. `unmatched` are the targets that
+ * matched nothing, such as a mistyped key.
+ */
+export function planAccept(options: {
+  en: Catalogue
+  lock: SourceLock
+  locales: readonly string[]
+  catalogues: Readonly<Record<string, Catalogue>>
+  targets: readonly string[]
+  only?: readonly string[]
+}): { accepted: { key: string; locale: string }[]; unmatched: string[] } {
+  const { en, lock, locales, catalogues, targets } = options
+  const only = options.only ?? []
+  const chosen = only.length > 0 ? locales.filter((locale) => only.includes(locale)) : locales
+  const matches = (target: string, key: string) =>
+    key === target || (target.endsWith('.') && key.startsWith(target))
+  const candidates = byKey(en, chosen, (locale) => [
+    ...staleKeys(en, lock, locale),
+    ...unrecordedKeys(en, lock, locale).filter((key) => catalogues[locale]?.[key]?.trim()),
+  ])
+  const accepted = candidates
+    .filter(({ key }) => targets.some((target) => matches(target, key)))
+    .flatMap(({ key, locales: found }) => found.map((locale) => ({ key, locale })))
+  const unmatched = targets.filter((target) => !accepted.some(({ key }) => matches(target, key)))
+  return { accepted, unmatched }
+}
+
+/** The command that accepts `key` in the languages a person was shown. */
+export function acceptCommand(
+  key: string,
+  shown: readonly string[],
+  everyLanguage: readonly string[]
+): string {
+  const all = everyLanguage.every((locale) => shown.includes(locale))
+  return `bun run i18n:sources --accept ${key}${all ? '' : shown.map((locale) => ` --locale ${locale}`).join('')}`
 }
