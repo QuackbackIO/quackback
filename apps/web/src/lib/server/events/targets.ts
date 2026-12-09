@@ -3037,7 +3037,7 @@ export async function getStatusSubscriberTargets(
   // listed, never followed. An incident on hidden components alone tells nobody.
   const { visibleStatusComponentIds } =
     await import('@/lib/server/domains/plan-limits/plan-limits.service')
-  const planVisible = affected.length > 0 ? await visibleStatusComponentIds() : null
+  const planVisible = await visibleStatusComponentIds()
   const shownAffected =
     planVisible === null ? affected : affected.filter((c) => planVisible.includes(String(c.id)))
   if (affected.length > 0 && shownAffected.length === 0) return []
@@ -3098,6 +3098,15 @@ export async function getStatusSubscriberTargets(
     segmentsByPrincipal.set(key, set)
   }
 
+  // The incident's own page shows it to a reader by the rule below
+  // (getPublicStatusIncident); an update must not link a page its reader
+  // finds missing, as a follower does once every service is hidden.
+  const { getComponentLinksForIncidents, publicIncidentLinks } =
+    await import('@/lib/server/domains/status/status.projection')
+  const pageLinks = isUpdate
+    ? await getComponentLinksForIncidents([incident.id as StatusIncidentId])
+    : []
+
   // Eligible = passes page gate AND can see ≥1 affected component it follows
   // (any, for a whole-page subscriber; one it chose, otherwise). A subscriber
   // who chose only components they can no longer see isn't told about the
@@ -3128,7 +3137,11 @@ export async function getStatusSubscriberTargets(
       // the page works it out (toPublicIncident).
       visibleAffected.length < affected.length
     )
-    return [{ ...p, visibleAffected, impact }]
+    // A publish reaches only those who see a service on the page, so the page
+    // shows them the incident.
+    const pageShowsIncident =
+      !isUpdate || publicIncidentLinks(pageLinks, actor, planVisible).length > 0
+    return [{ ...p, visibleAffected, impact, pageShowsIncident }]
   })
   if (eligible.length === 0) return []
 
@@ -3222,7 +3235,7 @@ export async function getStatusSubscriberTargets(
                 preferencesUrl:
                   p.userId !== null ? `${context.portalBaseUrl}/settings/preferences` : undefined,
                 incidentTitle: incident.title,
-                incidentUrl,
+                incidentUrl: p.pageShowsIncident ? incidentUrl : null,
                 impact: p.impact,
                 statusLabel: statusLifecycleLabel(incident.status),
                 incidentStatus: incident.status,

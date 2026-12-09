@@ -2717,7 +2717,8 @@ interface SendStatusIncidentUpdateParams {
   statusLabel: string
   body: string
   affectedComponents: Array<{ name: string; status: string }>
-  incidentUrl: string
+  /** The incident's page; null when the status page no longer shows it. */
+  incidentUrl: string | null
   unsubscribeUrl: string
   preferencesUrl?: string
   logoUrl?: string

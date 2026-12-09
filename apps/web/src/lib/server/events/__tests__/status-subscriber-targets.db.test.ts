@@ -579,6 +579,21 @@ describe.skipIf(!fixture.available)('status incident emails (execution-level)', 
       expect(bellIds(targets)).not.toContain(CONTACT)
     })
 
+    const incidentPage = `${context.portalBaseUrl}/status/${INCIDENT}`
+    const emailedUrls = (targets: Awaited<ReturnType<typeof getStatusSubscriberTargets>>) =>
+      targets
+        .filter((t) => t.type === 'email')
+        .map((t) => (t.config as { incidentUrl: string | null }).incidentUrl)
+
+    const urlFor = (
+      targets: Awaited<ReturnType<typeof getStatusSubscriberTargets>>,
+      to: string
+    ) => {
+      const [email] = emailTo(targets, to)
+      expect(email).toBeDefined()
+      return (email.config as { incidentUrl: string | null }).incidentUrl
+    }
+
     const setVisibility = (ids: StatusComponentId[], visibility: 'hidden' | 'everyone') =>
       testDb.update(statusComponents).set({ visibility }).where(inArray(statusComponents.id, ids))
 
@@ -602,6 +617,9 @@ describe.skipIf(!fixture.available)('status incident emails (execution-level)', 
       expect(emailTo(targets, OUTSIDER_EMAIL)).toEqual([])
       // Each email lists no hidden service.
       expect(emailedComponents(targets)[FOLLOWER_EMAIL]).toEqual([])
+      // Nor links its page, which is not found now that the incident is off it.
+      expect(urlFor(targets, FOLLOWER_EMAIL)).toBeNull()
+      expect(urlFor(targets, CONTACT_EMAIL)).toBeNull()
     })
 
     it('tells everyone about an incident on a service deleted while still on the page', async () => {
@@ -613,6 +631,11 @@ describe.skipIf(!fixture.available)('status incident emails (execution-level)', 
       const targets = await getStatusSubscriberTargets(updated, context)
       expect(emailTo(targets, FOLLOWER_EMAIL)).toHaveLength(1)
       expect(emailTo(targets, CONTACT_EMAIL)).toHaveLength(1)
+      // The page shows the incident, through Billing, only to Billing's
+      // segment: only its member's email links it.
+      expect(urlFor(targets, MEMBER_EMAIL)).toBe(incidentPage)
+      expect(urlFor(targets, FOLLOWER_EMAIL)).toBeNull()
+      expect(urlFor(targets, CONTACT_EMAIL)).toBeNull()
     })
 
     it('tells no one, followers included, when the plan hides the services left on the page', async () => {
@@ -638,6 +661,9 @@ describe.skipIf(!fixture.available)('status incident emails (execution-level)', 
       const targets = await getStatusSubscriberTargets(updated, context)
       expect(emailTo(targets, FOLLOWER_EMAIL)).toHaveLength(1)
       expect(emailTo(targets, CONTACT_EMAIL)).toHaveLength(1)
+      // The page still shows the incident, so every email links it.
+      expect(emailedUrls(targets).length).toBeGreaterThan(0)
+      expect(new Set(emailedUrls(targets))).toEqual(new Set([incidentPage]))
     })
 
     it("emails an incident's follower its updates", async () => {
