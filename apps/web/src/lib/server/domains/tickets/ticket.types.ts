@@ -123,6 +123,12 @@ export interface TicketListFilter {
    * thread), even if a link row exists for them.
    */
   excludeConversationLinked?: boolean
+  /**
+   * Mentions view: only tickets whose own thread carries a live internal note
+   * that @-mentions this principal, newest mention first under the 'recent'
+   * sort. Always the requesting teammate, resolved server-side.
+   */
+  mentionedPrincipalId?: PrincipalId
 }
 
 // ---------------------------------------------------------------------------

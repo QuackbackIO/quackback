@@ -24,7 +24,6 @@ import {
   postExternalLinks,
   conversationTags,
   conversationTagAssignments,
-  conversationMessageMentions,
   conversationMessageReactions,
   conversationMessageFlags,
   userSegments,
@@ -64,6 +63,10 @@ import { assistantPrincipalIdOnce } from '@/lib/server/messages/assistant-princi
 import { hasLinkedCustomerTicketSql } from '@/lib/server/messages/pair-link'
 import { customerVisibleMessageSql } from '@/lib/server/messages/customer-audience'
 import { conversationFilter } from '@/lib/server/policy/conversations'
+import {
+  conversationMentionedAtSql,
+  conversationsMentioningSql,
+} from '@/lib/server/messages/note-mentions'
 import { isTestThreadSql } from './conversation.test-data'
 import { testOwnerOf } from '@/lib/server/test-data'
 import type { Actor } from '@/lib/server/policy/types'
@@ -1564,6 +1567,22 @@ function relevanceCursorCondition(relevance: SQL<number>, score: number, c: Conv
 }
 
 /**
+ * Keyset cursor comparison for the Mentions view's mention-time order
+ * (latest mention DESC, id DESC). The cursor row's mention time is read by the
+ * same expression in SQL, never round-tripped through a JS Date, so the
+ * microsecond timestamps compare exactly.
+ */
+function mentionedAtCursorCondition(mentionedAt: SQL, cursorMentionedAt: SQL, c: Conversation) {
+  return buildKeysetCondition([
+    {
+      equal: sql`${mentionedAt} = ${cursorMentionedAt}`,
+      strict: sql`${mentionedAt} < ${cursorMentionedAt}`,
+    },
+    descColumn(conversations.id, c.id),
+  ])
+}
+
+/**
  * Keyset cursor comparison for a sort: rows strictly after the cursor row in
  * the sort's order, assembled by the shared `buildKeysetCondition` (a
  * generic OR-of-ANDs "lexicographic successor" builder — see
@@ -1859,6 +1878,13 @@ export async function listConversationsForAgent(
   // whole request, so the cursor row and the page rows are scored alike.
   const relevance =
     search && sort === 'relevance' ? conversationRelevanceSql(search, new Date()) : null
+  // The Mentions view's own "most recent" is the newest note that mentioned
+  // the principal, not the thread's last customer message: a note does not
+  // move lastMessageAt, so ordering by it would bury a fresh mention.
+  const mentionedAt =
+    filter.mentionedPrincipalId && !relevance && (sort === 'recent' || sort === 'relevance')
+      ? conversationMentionedAtSql(conversations.id, filter.mentionedPrincipalId, actor)
+      : null
 
   // Keyset cursor = the previous page's last conversation id. Re-read the exact
   // row from the DB rather than trusting a client-supplied string, so the sort's
@@ -2001,29 +2027,13 @@ export async function listConversationsForAgent(
                 .where(eq(principal.companyId, filter.companyId))
             )
           : undefined,
-        // Mentions view: conversations carrying an internal note that @-mentions
-        // this principal. A DISTINCT subquery over conversation_message_mentions →
-        // conversation_messages keeps the outer select shape (conversations only). Guard
-        // on deleted_at IS NULL — mention rows outlive a note's soft-delete (the
-        // FK only cascades on hard delete) — and isInternal as defense-in-depth.
+        // Mentions view: conversations carrying a live internal note that
+        // @-mentions this principal, on the conversation itself or on its
+        // paired customer ticket (one item per pair) when the actor may open
+        // that ticket. A set over the principal's own mention rows keeps the
+        // outer select shape (conversations only).
         filter.mentionedPrincipalId
-          ? inArray(
-              conversations.id,
-              db
-                .selectDistinct({ id: conversationMessages.conversationId })
-                .from(conversationMessageMentions)
-                .innerJoin(
-                  conversationMessages,
-                  eq(conversationMessageMentions.conversationMessageId, conversationMessages.id)
-                )
-                .where(
-                  and(
-                    eq(conversationMessageMentions.principalId, filter.mentionedPrincipalId),
-                    isNull(conversationMessages.deletedAt),
-                    eq(conversationMessages.isInternal, true)
-                  )
-                )
-            )
+          ? conversationsMentioningSql(filter.mentionedPrincipalId, actor)
           : undefined,
         // Quinn AI view: restrict to conversations Quinn engaged whose involvement
         // is in one of the requested lifecycle buckets. Distinct subquery keeps the
@@ -2072,11 +2082,23 @@ export async function listConversationsForAgent(
         cursor
           ? relevance
             ? relevanceCursorCondition(relevance, cursorRelevance, cursor)
-            : cursorConditionForSort(sort, cursor)
+            : mentionedAt
+              ? mentionedAtCursorCondition(
+                  mentionedAt,
+                  conversationMentionedAtSql(cursor.id, filter.mentionedPrincipalId!, actor),
+                  cursor
+                )
+              : cursorConditionForSort(sort, cursor)
           : undefined
       )
     )
-    .orderBy(...(relevance ? relevanceOrderBy(relevance) : orderByForSort(sort)))
+    .orderBy(
+      ...(relevance
+        ? relevanceOrderBy(relevance)
+        : mentionedAt
+          ? [sql`${mentionedAt} DESC`, desc(conversations.id)]
+          : orderByForSort(sort))
+    )
     .limit(limit + 1)
 
   const hasMore = rows.length > limit

@@ -44,6 +44,7 @@ import {
   type SystemCascadeOptions,
 } from '@/lib/server/policy/types'
 import { ticketFilter } from '@/lib/server/policy/tickets'
+import { ticketMentionedAtSql, ticketsMentioningSql } from '@/lib/server/messages/note-mentions'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PermissionKey } from '@/lib/shared/permissions'
 import { isTeamMember } from '@/lib/shared/roles'
@@ -338,6 +339,12 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
       })()
     : undefined
 
+  // The Mentions view's own "most recent" is the newest note on the ticket
+  // that mentioned the principal.
+  const mentioned = filter.mentionedPrincipalId
+  const mentionedAt =
+    mentioned && sort === 'recent' ? ticketMentionedAtSql(tickets.id, mentioned) : null
+
   const rows = await db
     .select()
     .from(tickets)
@@ -374,12 +381,27 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
           : undefined,
         filter.companyId ? eq(tickets.companyId, filter.companyId) : undefined,
         searchCondition,
+        mentioned ? ticketsMentioningSql(mentioned) : undefined,
         // Keyset comparison for the active sort (re-resolved cursor row). id is
         // always the final tiebreak so a page boundary never dupes or skips.
-        cursor ? cursorConditionForTicketSort(sort, cursor) : undefined
+        // The mention-time order reads the cursor's mention time in SQL, so
+        // its microseconds compare exactly.
+        cursor
+          ? mentionedAt
+            ? buildKeysetCondition([
+                {
+                  equal: sql`${mentionedAt} = ${ticketMentionedAtSql(cursor.id, mentioned!)}`,
+                  strict: sql`${mentionedAt} < ${ticketMentionedAtSql(cursor.id, mentioned!)}`,
+                },
+                descColumn(tickets.id, cursor.id),
+              ])
+            : cursorConditionForTicketSort(sort, cursor)
+          : undefined
       )
     )
-    .orderBy(...orderByForTicketSort(sort))
+    .orderBy(
+      ...(mentionedAt ? [sql`${mentionedAt} DESC`, desc(tickets.id)] : orderByForTicketSort(sort))
+    )
     .limit(limit + 1)
 
   const hasMore = rows.length > limit
