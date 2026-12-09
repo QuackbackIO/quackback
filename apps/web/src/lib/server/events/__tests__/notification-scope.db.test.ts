@@ -42,6 +42,24 @@ import {
   type SeededPerson,
 } from '@/lib/server/__tests__/scope-seed'
 
+// Every child logger shares one warn spy, so a test can tell a quiet skip from
+// a read that failed and was swallowed.
+const warn = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/server/logger', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/server/logger')>()
+  const wrap = <T extends object>(l: T): T =>
+    new Proxy(l, {
+      get: (target, prop) =>
+        prop === 'warn'
+          ? warn
+          : prop === 'child'
+            ? (...args: unknown[]) =>
+                wrap((target as unknown as { child: (...a: unknown[]) => T }).child(...args))
+            : Reflect.get(target, prop),
+    })
+  return { ...original, logger: wrap(original.logger) }
+})
+
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
@@ -320,9 +338,157 @@ describe('ticket watchers hear only about tickets in their scope', () => {
       type: 'ticket.note_added',
       timestamp: '2026-01-01T00:00:00Z',
       actor: { type: 'user', principalId: w.actor.id },
-      data: { ticket: ticketRef(id), content: 'Internal', title: 'Cannot log in', authorName: 'S' },
+      data: {
+        ticket: ticketRef(id),
+        messageId: MESSAGE_ID,
+        content: 'Internal',
+        title: 'Cannot log in',
+        authorName: 'S',
+      },
     } as unknown as EventData)
     expect(recipientsOf(target)).toEqual(sorted(w.manager.id, w.onTeam.id))
+  })
+
+  it('note bell: a watcher the note @-mentions hears the mention instead', async () => {
+    const w = await seedWorld()
+    const id = await watchedTicket(w)
+    const [note] = await testDb
+      .insert(conversationMessages)
+      .values({
+        ticketId: id,
+        principalId: w.actor.id,
+        senderType: 'agent',
+        content: 'Internal',
+        isInternal: true,
+      })
+      .returning()
+    await testDb
+      .insert(conversationMessageMentions)
+      .values({ conversationMessageId: note.id, principalId: w.onTeam.id })
+    const target = await getTicketNoteAddedTargets({
+      id: 'evt-nm',
+      type: 'ticket.note_added',
+      timestamp: '2026-01-01T00:00:00Z',
+      actor: { type: 'user', principalId: w.actor.id },
+      data: {
+        ticket: ticketRef(id),
+        messageId: note.id,
+        content: 'Internal',
+        title: 'Cannot log in',
+        authorName: 'S',
+      },
+    } as unknown as EventData)
+    expect(recipientsOf(target)).toEqual([w.manager.id])
+  })
+
+  describe('note bell preview', () => {
+    const mentionDoc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Stored: ' },
+            { type: 'mention', attrs: { id: 'principal_mate', label: 'Casey Mate' } },
+          ],
+        },
+      ],
+    }
+
+    async function storedNote(ticketId: TicketId, authorId: PrincipalId) {
+      const [row] = await testDb
+        .insert(conversationMessages)
+        .values({
+          ticketId,
+          principalId: authorId,
+          senderType: 'agent',
+          content: 'Stored: [@ id="principal_mate" label="Casey Mate"]',
+          contentJson: mentionDoc,
+          isInternal: true,
+        })
+        .returning()
+      return row.id as ConversationMessageId
+    }
+
+    function noteEvent(id: TicketId, messageId: ConversationMessageId | undefined, actor: string) {
+      return {
+        id: 'evt-preview',
+        type: 'ticket.note_added',
+        timestamp: '2026-01-01T00:00:00Z',
+        actor: { type: 'user', principalId: actor },
+        data: {
+          ticket: ticketRef(id),
+          messageId,
+          content: 'Event: [@ id="principal_mate" label="Casey Mate"] body',
+          title: 'Cannot log in',
+          authorName: 'S',
+        },
+      } as unknown as EventData
+    }
+
+    const previewOf = (target: HookTarget | null) =>
+      (target?.config as { preview: string } | undefined)?.preview
+
+    it("reads the stored note of this ticket, so a mention shows as '@Label'", async () => {
+      const w = await seedWorld()
+      const id = await watchedTicket(w)
+      const messageId = await storedNote(id, w.actor.id)
+      const target = await getTicketNoteAddedTargets(noteEvent(id, messageId, w.actor.id))
+      expect(previewOf(target)).toBe('Stored: @Casey Mate')
+    })
+
+    it("ignores a note that belongs to another ticket and reads the event's content as text", async () => {
+      const w = await seedWorld()
+      const id = await watchedTicket(w)
+      const other = await seedTicket({ requester: w.requester.id, team: w.billing })
+      const foreign = await storedNote(other.id as TicketId, w.actor.id)
+      const target = await getTicketNoteAddedTargets(noteEvent(id, foreign, w.actor.id))
+      expect(previewOf(target)).toBe('Event: @Casey Mate body')
+    })
+
+    it('reads the note the event names when the ticket holds several', async () => {
+      const w = await seedWorld()
+      const id = await watchedTicket(w)
+      await testDb.insert(conversationMessages).values({
+        ticketId: id,
+        principalId: w.actor.id,
+        senderType: 'agent',
+        content: 'Earlier note',
+        contentJson: null,
+        isInternal: true,
+      })
+      const messageId = await storedNote(id, w.actor.id)
+      await testDb.insert(conversationMessages).values({
+        ticketId: id,
+        principalId: w.actor.id,
+        senderType: 'agent',
+        content: 'Later note',
+        contentJson: null,
+        isInternal: true,
+      })
+      const target = await getTicketNoteAddedTargets(noteEvent(id, messageId, w.actor.id))
+      expect(previewOf(target)).toBe('Stored: @Casey Mate')
+    })
+
+    it('still rings, without reading, when the event carries no message id', async () => {
+      const w = await seedWorld()
+      const id = await watchedTicket(w)
+      warn.mockClear()
+      const target = await getTicketNoteAddedTargets(noteEvent(id, undefined, w.actor.id))
+      expect(previewOf(target)).toBe('Event: @Casey Mate body')
+      expect(warn).not.toHaveBeenCalled()
+    })
+
+    it('still rings with the event text when the message id is malformed', async () => {
+      const w = await seedWorld()
+      const id = await watchedTicket(w)
+      warn.mockClear()
+      const target = await getTicketNoteAddedTargets(
+        noteEvent(id, 'nope' as ConversationMessageId, w.actor.id)
+      )
+      expect(previewOf(target)).toBe('Event: @Casey Mate body')
+      expect(warn).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('a watcher hears again once the ticket comes back to their scope', async () => {
@@ -335,9 +501,37 @@ describe('ticket watchers hear only about tickets in their scope', () => {
       type: 'ticket.note_added',
       timestamp: '2026-01-01T00:00:00Z',
       actor: { type: 'user', principalId: w.actor.id },
-      data: { ticket: ticketRef(id), content: 'Internal', title: 'Cannot log in', authorName: 'S' },
+      data: {
+        ticket: ticketRef(id),
+        messageId: MESSAGE_ID,
+        content: 'Internal',
+        title: 'Cannot log in',
+        authorName: 'S',
+      },
     } as unknown as EventData)
     expect(recipientsOf(target)).toEqual(sorted(w.manager.id, w.elsewhere.id))
+  })
+
+  it.each([
+    ['carries no message id', undefined],
+    ['carries a malformed message id', 'not-a-message-id'],
+  ])('note bell: still rings when the event %s', async (_case, messageId) => {
+    const w = await seedWorld()
+    const id = await watchedTicket(w)
+    const target = await getTicketNoteAddedTargets({
+      id: 'evt-n-noid',
+      type: 'ticket.note_added',
+      timestamp: '2026-01-01T00:00:00Z',
+      actor: { type: 'user', principalId: w.actor.id },
+      data: {
+        ticket: ticketRef(id),
+        ...(messageId === undefined ? {} : { messageId }),
+        content: 'Internal',
+        title: 'Cannot log in',
+        authorName: 'S',
+      },
+    } as unknown as EventData)
+    expect(recipientsOf(target)).toEqual(sorted(w.manager.id, w.onTeam.id))
   })
 })
 
@@ -778,6 +972,7 @@ describe('note mentions', () => {
       authorPrincipalId: w.actor.id,
       authorName: 'Actor',
       content: 'Internal',
+      contentJson: null,
     })
 
     const rows = await testDb
@@ -788,6 +983,77 @@ describe('note mentions', () => {
     expect(dispatchMentioned).toHaveBeenCalledTimes(1)
     const payload = dispatchMentioned.mock.calls[0][1] as { mentionedPrincipalIds: string[] }
     expect([...payload.mentionedPrincipalIds].sort()).toEqual(sorted(w.onTeam.id, w.manager.id))
+  })
+
+  it('a ticket note: the server keeps only mentioned teammates who can see the ticket', async () => {
+    const w = await seedWorld()
+    const ticket = await seedTicket({ requester: w.requester.id, team: w.billing })
+    const ticketId = ticket.id as TicketId
+    const [row] = await testDb
+      .insert(conversationMessages)
+      .values({
+        ticketId,
+        principalId: w.actor.id,
+        senderType: 'agent',
+        content: 'Internal',
+        isInternal: true,
+      })
+      .returning()
+    const messageId = row.id as ConversationMessageId
+
+    await syncConversationMessageMentions({
+      conversationMessageId: messageId,
+      ticketId,
+      mentionedIds: new Set([w.onTeam.id, w.elsewhere.id, w.blind.id, w.manager.id]),
+      authorPrincipalId: w.actor.id,
+      authorName: 'Actor',
+      content: 'Internal',
+      contentJson: null,
+    })
+
+    const rows = await testDb
+      .select({ principalId: conversationMessageMentions.principalId })
+      .from(conversationMessageMentions)
+      .where(eq(conversationMessageMentions.conversationMessageId, messageId))
+    expect(rows.map((r) => r.principalId).sort()).toEqual(sorted(w.onTeam.id, w.manager.id))
+    const payload = dispatchMentioned.mock.calls[0][1] as {
+      ticketId?: string
+      conversationId?: string
+      mentionedPrincipalIds: string[]
+    }
+    expect(payload.ticketId).toBe(ticketId)
+    expect(payload.conversationId).toBeUndefined()
+    expect([...payload.mentionedPrincipalIds].sort()).toEqual(sorted(w.onTeam.id, w.manager.id))
+  })
+
+  it('a ticket note: bell and email reach mentioned teammates in scope and open the ticket', async () => {
+    const w = await seedWorld()
+    const ticket = await seedTicket({ requester: w.requester.id, team: w.billing })
+    const ticketId = ticket.id as TicketId
+    const event = {
+      id: 'evt-ticket-mention',
+      type: 'conversation.note_mentioned',
+      timestamp: '2026-01-01T00:00:00Z',
+      actor: { type: 'user', principalId: w.actor.id },
+      data: {
+        ticketId,
+        conversationMessageId: MESSAGE_ID,
+        mentionedPrincipalIds: [w.onTeam.id, w.elsewhere.id, w.manager.id],
+        authorName: 'Actor',
+        preview: 'Internal',
+      },
+    } as unknown as EventData
+
+    const bell = await getConversationNoteMentionedTargets(event)
+    expect(recipientsOf(bell)).toEqual(sorted(w.onTeam.id, w.manager.id))
+    expect(bell?.config).toMatchObject({ ticketId })
+    expect(bell?.config).not.toHaveProperty('conversationId')
+
+    const emails = await getConversationNoteMentionedEmailTargets(event, context)
+    expect(emailsOf(emails)).toEqual([w.manager.email, w.onTeam.email].sort())
+    for (const t of emails) {
+      expect(t.config).toMatchObject({ ticketId, ctaUrl: `https://p/admin/inbox?i=${ticketId}` })
+    }
   })
 
   it('bell and email skip a mentioned teammate the conversation moved away from', async () => {

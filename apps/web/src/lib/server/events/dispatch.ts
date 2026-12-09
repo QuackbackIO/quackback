@@ -569,7 +569,10 @@ export async function dispatchConversationCsatChanged(
 }
 
 export interface ConversationNoteMentionedInput {
-  conversationId: string
+  /** The note's conversation; absent for a note on a ticket's own thread. */
+  conversationId?: string
+  /** The note's ticket, for a note on a ticket's own thread. */
+  ticketId?: string
   conversationMessageId: string
   mentionedPrincipalIds: string[]
   authorName: string
@@ -584,7 +587,7 @@ export async function dispatchConversationNoteMentioned(
     ...eventEnvelope(actor),
     type: 'conversation.note_mentioned',
     data: {
-      conversationId: input.conversationId,
+      ...(input.ticketId ? { ticketId: input.ticketId } : { conversationId: input.conversationId }),
       conversationMessageId: input.conversationMessageId,
       mentionedPrincipalIds: input.mentionedPrincipalIds,
       authorName: input.authorName,

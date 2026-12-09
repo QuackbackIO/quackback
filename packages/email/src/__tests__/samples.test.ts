@@ -109,4 +109,12 @@ describe('email samples', () => {
     expect(preview.subject).toContain('000000')
     expect(preview.html).toContain('https://northwind.test/email-preview/sample-link')
   })
+
+  it('points the preferences link at the page the real emails use', async () => {
+    const preview = await previewEmail(() =>
+      emailSample('feedback.new_comment', 0)(ctx(ENGLISH_EMAIL))
+    )
+    expect(preview.html).toContain('https://northwind.test/settings/preferences')
+    expect(preview.html).not.toContain('/settings/notifications')
+  })
 })
