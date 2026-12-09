@@ -11234,6 +11234,8 @@
   "admin.status.subscribersView.withdrawLink": "{email}-এ পাঠানো লিংক প্রত্যাহার করুন",
   "automation.knowledge.websites.alreadyInSite": "{page} আগে থেকেই {site}-এর অংশ। কে এটি ব্যবহার করবে, তা সেখানেই বদলান।",
   "automation.knowledge.websites.alreadyAddedPage": "{page} আগে থেকেই যোগ করা আছে। কে এটি ব্যবহার করবে, তা তালিকায় বদলান।",
+  "automation.knowledge.websites.droppedHeldBy": "{site}-এ নতুন কিছু পাওয়া যায়নি, তাই এটি যোগ করা হয়নি। {holder} ইতিমধ্যে এটি কভার করে।",
+  "automation.knowledge.websites.dropped": "{site}-এ নতুন কিছু পাওয়া যায়নি, তাই এটি যোগ করা হয়নি। এটি ইতিমধ্যে এই তালিকায় আছে।",
   "automation.knowledge.websites.alreadyAdded": "{page} আগে থেকেই যোগ করা আছে।",
   "admin.status.monitors.planHidden": "{count, plural, one {#টি পরিষেবা আপনার স্ট্যাটাস পেজ থেকে লুকানো আছে। আপগ্রেড করলেই এটি ফিরে আসবে।} other {#টি পরিষেবা আপনার স্ট্যাটাস পেজ থেকে লুকানো আছে। আপগ্রেড করলেই সেগুলো ফিরে আসবে।}}",
   "admin.status.monitors.planHiddenOnPlan": "{count, plural, one {{plan} প্ল্যানে #টি পরিষেবা আপনার স্ট্যাটাস পেজ থেকে লুকানো আছে। আপগ্রেড করলেই এটি ফিরে আসবে।} other {{plan} প্ল্যানে #টি পরিষেবা আপনার স্ট্যাটাস পেজ থেকে লুকানো আছে। আপগ্রেড করলেই সেগুলো ফিরে আসবে।}}",

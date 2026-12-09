@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{count, plural, one {# side} other {# sider}} fra {name} bliver ikke længere brugt.",
   "automation.knowledge.websites.alreadyInSite": "{page} er allerede en del af {site}. Skift dér, hvem der bruger den.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} er allerede tilføjet. Skift, hvem der bruger den, i listen.",
+  "automation.knowledge.websites.droppedHeldBy": "Intet nyt fundet på {site}, så det blev ikke tilføjet. {holder} dækker det allerede.",
+  "automation.knowledge.websites.dropped": "Intet nyt fundet på {site}, så det blev ikke tilføjet. Det er allerede på denne liste.",
   "automation.knowledge.websites.alreadyAdded": "{page} er allerede tilføjet.",
   "automation.actions.newServer": "Ny MCP-server",
   "automation.actions.empty.title": "Ingen MCP-servere endnu",

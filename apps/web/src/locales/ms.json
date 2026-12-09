@@ -11234,6 +11234,8 @@
   "admin.status.subscribersView.withdrawLink": "Tarik balik pautan yang dihantar kepada {email}",
   "automation.knowledge.websites.alreadyInSite": "{page} sudah menjadi sebahagian daripada {site}. Tukar siapa yang menggunakannya di sana.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} sudah ditambah. Tukar siapa yang menggunakannya dalam senarai.",
+  "automation.knowledge.websites.droppedHeldBy": "Tiada apa-apa yang baharu ditemui di {site}, jadi ia tidak ditambah. {holder} sudah merangkuminya.",
+  "automation.knowledge.websites.dropped": "Tiada apa-apa yang baharu ditemui di {site}, jadi ia tidak ditambah. Ia sudah ada dalam senarai ini.",
   "automation.knowledge.websites.alreadyAdded": "{page} sudah ditambah.",
   "admin.status.monitors.planHidden": "{count, plural, other {# perkhidmatan disembunyikan daripada halaman status anda. Ia kembali apabila anda naik taraf.}}",
   "admin.status.monitors.planHiddenOnPlan": "{count, plural, other {# perkhidmatan disembunyikan daripada halaman status anda pada pelan {plan}. Ia kembali apabila anda naik taraf.}}",

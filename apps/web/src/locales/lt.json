@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{count, plural, one {# puslapis iš svetainės „{name}“ nebebus naudojamas} few {# puslapiai iš svetainės „{name}“ nebebus naudojami} many {# puslapio iš svetainės „{name}“ nebebus naudojama} other {# puslapių iš svetainės „{name}“ nebebus naudojama}}.",
   "automation.knowledge.websites.alreadyInSite": "Puslapis {page} jau priklauso svetainei {site}. Ten pakeiskite, kas jį naudoja.",
   "automation.knowledge.websites.alreadyAddedPage": "Puslapis {page} jau pridėtas. Sąraše pakeiskite, kas jį naudoja.",
+  "automation.knowledge.websites.droppedHeldBy": "Adresu {site} nieko naujo nerasta, todėl jis nepridėtas. {holder} jį jau apima.",
+  "automation.knowledge.websites.dropped": "Adresu {site} nieko naujo nerasta, todėl jis nepridėtas. Jis jau yra šiame sąraše.",
   "automation.knowledge.websites.alreadyAdded": "Puslapis {page} jau pridėtas.",
   "automation.actions.newServer": "Naujas MCP serveris",
   "automation.actions.empty.title": "Kol kas MCP serverių nėra",

@@ -10468,6 +10468,8 @@
   "automation.knowledge.websites.addError": "Не вдалося прочитати цю адресу.",
   "automation.knowledge.websites.alreadyInSite": "{page} вже входить до {site}. Змініть там, хто її використовує.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} вже додано. Змініть у списку, хто її використовує.",
+  "automation.knowledge.websites.droppedHeldBy": "На {site} не знайдено нічого нового, тому його не додано. {holder} вже охоплює його.",
+  "automation.knowledge.websites.dropped": "На {site} не знайдено нічого нового, тому його не додано. Він уже є в цьому списку.",
   "automation.knowledge.websites.alreadyAdded": "{page} вже додано.",
   "automation.knowledge.websites.hint": "Лише публічні сторінки. Синхронізація щотижня.",
   "automation.knowledge.websites.pages": "{count, plural, one {# сторінка} few {# сторінки} many {# сторінок} other {# сторінки}}",

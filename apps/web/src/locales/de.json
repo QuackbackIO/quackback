@@ -10468,6 +10468,8 @@
   "automation.knowledge.websites.addError": "Diese Adresse konnte nicht gelesen werden.",
   "automation.knowledge.websites.alreadyInSite": "{page} gehört bereits zu {site}. Ändere dort, wer sie nutzt.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} ist bereits hinzugefügt. Ändere in der Liste, wer sie nutzt.",
+  "automation.knowledge.websites.droppedHeldBy": "Auf {site} wurde nichts Neues gefunden, daher wurde es nicht hinzugefügt. {holder} deckt es bereits ab.",
+  "automation.knowledge.websites.dropped": "Auf {site} wurde nichts Neues gefunden, daher wurde es nicht hinzugefügt. Es ist bereits in dieser Liste.",
   "automation.knowledge.websites.alreadyAdded": "{page} ist bereits hinzugefügt.",
   "automation.knowledge.websites.hint": "Nur öffentliche Seiten. Wöchentlich synchronisiert.",
   "automation.knowledge.websites.pages": "{count, plural, one {# Seite} other {# Seiten}}",

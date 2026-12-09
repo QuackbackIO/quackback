@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{name} сайтын {count, plural, one {# хуудас} other {# хуудас}} цаашид ашиглагдахгүй.",
   "automation.knowledge.websites.alreadyInSite": "{page} хуудас аль хэдийн {site} сайтын нэг хэсэг. Хэн ашиглахыг тэнд өөрчилнө үү.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} хуудсыг аль хэдийн нэмсэн. Хэн ашиглахыг жагсаалтаас өөрчилнө үү.",
+  "automation.knowledge.websites.droppedHeldBy": "{site} дээр шинэ зүйл олдсонгүй, тиймээс нэмээгүй. {holder} үүнийг аль хэдийн хамарч байна.",
+  "automation.knowledge.websites.dropped": "{site} дээр шинэ зүйл олдсонгүй, тиймээс нэмээгүй. Энэ жагсаалтад аль хэдийн байна.",
   "automation.knowledge.websites.alreadyAdded": "{page} хуудсыг аль хэдийн нэмсэн.",
   "automation.actions.newServer": "Шинэ MCP сервер",
   "automation.actions.empty.title": "Одоогоор MCP сервер алга",

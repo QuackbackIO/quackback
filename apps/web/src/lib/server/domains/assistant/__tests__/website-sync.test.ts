@@ -66,6 +66,7 @@ import {
 import { syncWebsite } from '../website-sync'
 import { WebPageAlreadyAddedError } from '../web-page-fetch'
 import { WEBSITE_SYNC_QUEUE, onWebsiteSyncFailure, runWebsiteSyncJob } from '../website-sync-jobs'
+import { dismissWebsiteDropNotice, listWebsiteDropNotices } from '../website-drop-notices'
 import { WEBSITE_SYNC_INTERVAL_MS, hasWebsitesDue, sweepWebsitesDue } from '../website-sync-sweep'
 import { FAILING_SPAN_BEFORE_REMOVAL_MS } from '../website-sync'
 import { stepWebsites } from '../websites.backfill'
@@ -582,6 +583,43 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
       await addWebSourceFromUrl({ url: `${HOST}/a`, crawl: true, availability: BOTH })
       const after = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
       expect(after).toHaveLength(before.length + 1)
+      expect(await listWebsiteDropNotices()).toEqual([])
+    })
+
+    it('is removed when its crawl finds nothing of its own, and the list says who holds it', async () => {
+      serve({
+        [`${HOST}/`]: page('Home', 'Welcome.', ['/docs']),
+        [`${HOST}/docs`]: page('Docs', 'Docs index.'),
+      })
+      await addWebSourceFromUrl({
+        url: `${HOST}/`,
+        crawl: true,
+        availability: BOTH,
+        excludePaths: ['/docs/*'],
+      })
+      const before = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
+
+      await addWebSourceFromUrl({ url: `${HOST}/docs`, crawl: true, availability: BOTH })
+
+      const after = await testDb.select({ id: assistantWebsites.id }).from(assistantWebsites)
+      expect(after).toHaveLength(before.length)
+      const notices = await listWebsiteDropNotices()
+      expect(notices).toEqual([
+        { id: expect.any(String), site: 'sync.example.com/docs', holder: 'sync.example.com' },
+      ])
+      expect(after.map((row) => row.id)).not.toContain(notices[0].id)
+    })
+
+    it('a dismissed notice is gone', async () => {
+      serve({ [`${HOST}/a`]: page('A', 'Alpha text.') })
+      await addWebSourceFromUrl({ url: `${HOST}/a`, availability: BOTH })
+      await addWebSourceFromUrl({ url: `${HOST}/a`, crawl: true, availability: BOTH })
+      const [notice] = await listWebsiteDropNotices()
+      expect(notice).toMatchObject({ site: 'sync.example.com/a', holder: 'sync.example.com/a' })
+
+      await dismissWebsiteDropNotice(notice.id)
+
+      expect(await listWebsiteDropNotices()).toEqual([])
     })
   })
 

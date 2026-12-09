@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{count, plural, one {# σελίδα από {name} δεν θα χρησιμοποιείται} other {# σελίδες από {name} δεν θα χρησιμοποιούνται}} πλέον.",
   "automation.knowledge.websites.alreadyInSite": "Η σελίδα {page} αποτελεί ήδη μέρος του ιστότοπου {site}. Αλλάξτε εκεί ποιος τη χρησιμοποιεί.",
   "automation.knowledge.websites.alreadyAddedPage": "Η σελίδα {page} έχει ήδη προστεθεί. Αλλάξτε στη λίστα ποιος τη χρησιμοποιεί.",
+  "automation.knowledge.websites.droppedHeldBy": "Δεν βρέθηκε τίποτα νέο στο {site}, οπότε δεν προστέθηκε. Το {holder} το καλύπτει ήδη.",
+  "automation.knowledge.websites.dropped": "Δεν βρέθηκε τίποτα νέο στο {site}, οπότε δεν προστέθηκε. Υπάρχει ήδη σε αυτή τη λίστα.",
   "automation.knowledge.websites.alreadyAdded": "Η σελίδα {page} έχει ήδη προστεθεί.",
   "automation.actions.newServer": "Νέος διακομιστής MCP",
   "automation.actions.empty.title": "Δεν υπάρχουν διακομιστές MCP ακόμα",

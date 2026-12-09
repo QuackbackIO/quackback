@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{count, plural, zero {# lapas} one {# lapa} other {# lapas}} no vietnes {name} vairs netiks izmantotas.",
   "automation.knowledge.websites.alreadyInSite": "Lapa {page} jau ir daļa no vietnes {site}. Mainiet tur, kas to izmanto.",
   "automation.knowledge.websites.alreadyAddedPage": "Lapa {page} jau ir pievienota. Mainiet sarakstā, kas to izmanto.",
+  "automation.knowledge.websites.droppedHeldBy": "Adresē {site} netika atrasts nekas jauns, tāpēc tā netika pievienota. {holder} to jau aptver.",
+  "automation.knowledge.websites.dropped": "Adresē {site} netika atrasts nekas jauns, tāpēc tā netika pievienota. Tā jau ir šajā sarakstā.",
   "automation.knowledge.websites.alreadyAdded": "Lapa {page} jau ir pievienota.",
   "automation.actions.newServer": "Jauns MCP serveris",
   "automation.actions.empty.title": "Vēl nav MCP serveru",

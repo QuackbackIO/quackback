@@ -10509,6 +10509,8 @@
   "automation.knowledge.websites.addError": "Couldn't read this address.",
   "automation.knowledge.websites.alreadyInSite": "{page} is already part of {site}. Change who uses it there.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} is already added. Change who uses it in the list.",
+  "automation.knowledge.websites.droppedHeldBy": "Nothing new found at {site}, so it was not added. {holder} already covers it.",
+  "automation.knowledge.websites.dropped": "Nothing new found at {site}, so it was not added. It is already in this list.",
   "automation.knowledge.websites.alreadyAdded": "{page} is already added.",
   "automation.knowledge.websites.hint": "Public pages only. Synced every week.",
   "automation.knowledge.websites.pages": "{count, plural, one {# page} other {# pages}}",

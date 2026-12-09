@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{count, plural, one {# stranica} few {# stranice} other {# stranica}} s web stranice {name} više se neće koristiti.",
   "automation.knowledge.websites.alreadyInSite": "Stranica {page} je već dio sajta {site}. Tamo promijenite ko je koristi.",
   "automation.knowledge.websites.alreadyAddedPage": "Stranica {page} je već dodana. Promijenite ko je koristi na listi.",
+  "automation.knowledge.websites.droppedHeldBy": "Ništa novo nije pronađeno na {site}, pa nije dodano. {holder} to već pokriva.",
+  "automation.knowledge.websites.dropped": "Ništa novo nije pronađeno na {site}, pa nije dodano. Već je na ovoj listi.",
   "automation.knowledge.websites.alreadyAdded": "Stranica {page} je već dodana.",
   "automation.actions.newServer": "Novi MCP server",
   "automation.actions.empty.title": "Još nema MCP servera",

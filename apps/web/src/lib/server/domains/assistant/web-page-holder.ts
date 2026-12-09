@@ -8,6 +8,7 @@ import {
   assistantWebSources,
   assistantWebsites,
   type AssistantWebsite,
+  type Transaction,
 } from '@/lib/server/db'
 import { NotFoundError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
@@ -17,9 +18,10 @@ const log = logger.child({ component: 'assistant-web-sources' })
 
 /** The page stored at `url` and the website holding it, or null when no page is stored there. */
 export async function pageHolder(
-  url: string
+  url: string,
+  executor: typeof db | Transaction = db
 ): Promise<{ id: string; site: AssistantWebsite | null } | null> {
-  const [held] = await db
+  const [held] = await executor
     .select({ id: assistantWebSources.id, site: assistantWebsites })
     .from(assistantWebSources)
     .leftJoin(assistantWebsites, eq(assistantWebsites.id, assistantWebSources.websiteId))

@@ -10468,6 +10468,8 @@
   "automation.knowledge.websites.addError": "อ่านที่อยู่นี้ไม่ได้",
   "automation.knowledge.websites.alreadyInSite": "{page} เป็นส่วนหนึ่งของ {site} อยู่แล้ว เปลี่ยนผู้ใช้งานได้ที่นั่น",
   "automation.knowledge.websites.alreadyAddedPage": "เพิ่ม {page} ไว้แล้ว เปลี่ยนผู้ใช้งานได้ในรายการ",
+  "automation.knowledge.websites.droppedHeldBy": "ไม่พบสิ่งใหม่ที่ {site} จึงไม่ได้เพิ่ม {holder} ครอบคลุมอยู่แล้ว",
+  "automation.knowledge.websites.dropped": "ไม่พบสิ่งใหม่ที่ {site} จึงไม่ได้เพิ่ม อยู่ในรายการนี้แล้ว",
   "automation.knowledge.websites.alreadyAdded": "เพิ่ม {page} ไว้แล้ว",
   "automation.knowledge.websites.hint": "เฉพาะหน้าสาธารณะ ซิงค์ทุกสัปดาห์",
   "automation.knowledge.websites.pages": "{count, plural, other {# หน้า}}",

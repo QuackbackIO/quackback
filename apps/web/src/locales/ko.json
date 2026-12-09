@@ -11234,6 +11234,8 @@
   "admin.status.subscribersView.withdrawLink": "{email} 주소로 보낸 링크 취소",
   "automation.knowledge.websites.alreadyInSite": "{page}은(는) 이미 {site}에 포함되어 있어요. 사용 주체는 거기에서 변경해 주세요.",
   "automation.knowledge.websites.alreadyAddedPage": "{page}은(는) 이미 추가되어 있어요. 사용 주체는 목록에서 변경해 주세요.",
+  "automation.knowledge.websites.droppedHeldBy": "{site}에서 새로운 내용을 찾지 못해 추가하지 않았습니다. {holder}에 이미 포함되어 있습니다.",
+  "automation.knowledge.websites.dropped": "{site}에서 새로운 내용을 찾지 못해 추가하지 않았습니다. 이미 이 목록에 있습니다.",
   "automation.knowledge.websites.alreadyAdded": "{page}은(는) 이미 추가되어 있어요.",
   "admin.status.monitors.planHidden": "{count, plural, other {서비스 #개가 상태 페이지에서 숨겨져 있어요. 업그레이드하면 다시 표시돼요.}}",
   "admin.status.monitors.planHiddenOnPlan": "{count, plural, other {{plan} 요금제에서는 서비스 #개가 상태 페이지에서 숨겨져 있어요. 업그레이드하면 다시 표시돼요.}}",

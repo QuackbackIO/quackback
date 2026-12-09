@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{name} saytidagi {count, plural, one {# ta sahifa} other {# ta sahifa}} endi ishlatilmaydi.",
   "automation.knowledge.websites.alreadyInSite": "{page} sahifasi allaqachon {site} saytining bir qismi. Undan kim foydalanishini oʻsha yerda oʻzgartiring.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} sahifasi allaqachon qoʻshilgan. Undan kim foydalanishini roʻyxatda oʻzgartiring.",
+  "automation.knowledge.websites.droppedHeldBy": "{site} manzilida yangi narsa topilmadi, shuning uchun qoʻshilmadi. {holder} uni allaqachon qamrab olgan.",
+  "automation.knowledge.websites.dropped": "{site} manzilida yangi narsa topilmadi, shuning uchun qoʻshilmadi. U allaqachon shu roʻyxatda.",
   "automation.knowledge.websites.alreadyAdded": "{page} sahifasi allaqachon qoʻshilgan.",
   "automation.actions.newServer": "Yangi MCP server",
   "automation.actions.empty.title": "Hali MCP serverlari yoʻq",

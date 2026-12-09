@@ -10468,6 +10468,8 @@
   "automation.knowledge.websites.addError": "Kon dit adres niet lezen.",
   "automation.knowledge.websites.alreadyInSite": "{page} hoort al bij {site}. Wijzig daar wie hem gebruikt.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} is al toegevoegd. Wijzig in de lijst wie hem gebruikt.",
+  "automation.knowledge.websites.droppedHeldBy": "Niets nieuws gevonden op {site}, dus het is niet toegevoegd. {holder} dekt het al.",
+  "automation.knowledge.websites.dropped": "Niets nieuws gevonden op {site}, dus het is niet toegevoegd. Het staat al in deze lijst.",
   "automation.knowledge.websites.alreadyAdded": "{page} is al toegevoegd.",
   "automation.knowledge.websites.hint": "Alleen openbare pagina's. Elke week gesynchroniseerd.",
   "automation.knowledge.websites.pages": "{count, plural, one {# pagina} other {# pagina's}}",

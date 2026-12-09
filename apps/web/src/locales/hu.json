@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "A(z) {name} webhely {count, plural, one {# oldala} other {# oldala}} többé nem lesz használatban.",
   "automation.knowledge.websites.alreadyInSite": "{page} már a(z) {site} webhely része. Ott módosíthatod, ki használja.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} már hozzá van adva. A listában módosíthatod, ki használja.",
+  "automation.knowledge.websites.droppedHeldBy": "A(z) {site} címen nem található semmi új, ezért nem lett hozzáadva. A(z) {holder} már lefedi.",
+  "automation.knowledge.websites.dropped": "A(z) {site} címen nem található semmi új, ezért nem lett hozzáadva. Már szerepel ebben a listában.",
   "automation.knowledge.websites.alreadyAdded": "{page} már hozzá van adva.",
   "automation.actions.newServer": "Új MCP-szerver",
   "automation.actions.empty.title": "Még nincsenek MCP-szerverek",

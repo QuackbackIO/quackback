@@ -11234,6 +11234,8 @@
   "admin.status.subscribersView.withdrawLink": "{email}に送信したリンクを取り消す",
   "automation.knowledge.websites.alreadyInSite": "{page}はすでに{site}に含まれています。使用先はそちらで変更してください。",
   "automation.knowledge.websites.alreadyAddedPage": "{page}はすでに追加されています。使用先は一覧で変更してください。",
+  "automation.knowledge.websites.droppedHeldBy": "{site}で新しいものが見つからなかったため、追加されませんでした。{holder}ですでにカバーされています。",
+  "automation.knowledge.websites.dropped": "{site}で新しいものが見つからなかったため、追加されませんでした。すでにこの一覧にあります。",
   "automation.knowledge.websites.alreadyAdded": "{page}はすでに追加されています。",
   "admin.status.monitors.planHidden": "{count, plural, other {#個のサービスがステータスページで非表示になっています。アップグレードすると元に戻ります。}}",
   "admin.status.monitors.planHiddenOnPlan": "{count, plural, other {{plan}プランでは、#個のサービスがステータスページで非表示になっています。アップグレードすると元に戻ります。}}",

@@ -151,6 +151,27 @@ export const listWebsitesFn = createServerFn({ method: 'GET' }).handler(async ()
   return listWebsites()
 })
 
+/** Websites removed after their crawl found nothing new, with who holds them, until dismissed. */
+export const listWebsiteDropNoticesFn = createServerFn({ method: 'GET' }).handler(async () => {
+  log.debug('list website drop notices')
+  assertAnyPermission(await requireAuth(), AI_ANY_PERMISSIONS)
+  const { listWebsiteDropNotices } =
+    await import('@/lib/server/domains/assistant/website-drop-notices')
+  return listWebsiteDropNotices()
+})
+
+/** Dismiss the notice for a removed website. */
+export const dismissWebsiteDropNoticeFn = createServerFn({ method: 'POST' })
+  .validator(websiteIdSchema)
+  .handler(async ({ data }) => {
+    log.info('dismiss website drop notice')
+    assertAnyPermission(await requireAuth(), AI_ANY_PERMISSIONS)
+    const { dismissWebsiteDropNotice } =
+      await import('@/lib/server/domains/assistant/website-drop-notices')
+    await dismissWebsiteDropNotice(data.id)
+    return { id: data.id }
+  })
+
 /** Sync now. Takes what changing the website takes: every assistant it or a page is on. */
 export const syncWebsiteFn = createServerFn({ method: 'POST' })
   .validator(websiteIdSchema)

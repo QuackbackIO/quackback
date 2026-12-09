@@ -10468,6 +10468,8 @@
   "automation.knowledge.websites.addError": "無法讀取此網址。",
   "automation.knowledge.websites.alreadyInSite": "{page} 已屬於 {site}。請在那裡變更使用者。",
   "automation.knowledge.websites.alreadyAddedPage": "{page} 已新增。請在清單中變更使用者。",
+  "automation.knowledge.websites.droppedHeldBy": "在 {site} 沒有找到新內容，因此未加入。{holder} 已涵蓋它。",
+  "automation.knowledge.websites.dropped": "在 {site} 沒有找到新內容，因此未加入。它已在此清單中。",
   "automation.knowledge.websites.alreadyAdded": "{page} 已新增。",
   "automation.knowledge.websites.hint": "僅限公開頁面。每週同步。",
   "automation.knowledge.websites.pages": "{count, plural, other {# 個頁面}}",

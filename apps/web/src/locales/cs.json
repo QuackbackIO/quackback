@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{count, plural, one {# stránka z webu {name} se už nebude používat.} few {# stránky z webu {name} se už nebudou používat.} many {# stránky z webu {name} se už nebude používat.} other {# stránek z webu {name} se už nebude používat.}}",
   "automation.knowledge.websites.alreadyInSite": "Stránka {page} už je součástí webu {site}. Změňte tam, kdo ji používá.",
   "automation.knowledge.websites.alreadyAddedPage": "Stránka {page} už je přidána. V seznamu změňte, kdo ji používá.",
+  "automation.knowledge.websites.droppedHeldBy": "Na {site} nebylo nalezeno nic nového, proto nebyl přidán. {holder} ho už pokrývá.",
+  "automation.knowledge.websites.dropped": "Na {site} nebylo nalezeno nic nového, proto nebyl přidán. Už je v tomto seznamu.",
   "automation.knowledge.websites.alreadyAdded": "Stránka {page} už je přidána.",
   "automation.actions.newServer": "Nový server MCP",
   "automation.actions.empty.title": "Zatím žádné servery MCP",
