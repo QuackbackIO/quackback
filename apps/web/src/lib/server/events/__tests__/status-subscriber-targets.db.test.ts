@@ -65,6 +65,7 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', async (importOri
 
 import {
   eq,
+  inArray,
   principal,
   segments,
   statusComponents,
@@ -576,6 +577,26 @@ describe.skipIf(!fixture.available)('status incident emails (execution-level)', 
         },
       ])
       expect(bellIds(targets)).not.toContain(CONTACT)
+    })
+
+    it('tells no one, followers included, about an incident whose services are all hidden', async () => {
+      // Hidden from the status page: the incident is not on the page either.
+      await testDb
+        .update(statusComponents)
+        .set({ visibility: 'hidden' })
+        .where(inArray(statusComponents.id, [API, BILLING]))
+      expect(await getStatusSubscriberTargets(incidentCreated, context)).toEqual([])
+      expect(await getStatusSubscriberTargets(updated, context)).toEqual([])
+    })
+
+    it('still tells everyone about an incident with one service on the page', async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ visibility: 'hidden' })
+        .where(eq(statusComponents.id, BILLING))
+      const targets = await getStatusSubscriberTargets(updated, context)
+      expect(emailTo(targets, FOLLOWER_EMAIL)).toHaveLength(1)
+      expect(emailTo(targets, CONTACT_EMAIL)).toHaveLength(1)
     })
 
     it("emails an incident's follower its updates", async () => {

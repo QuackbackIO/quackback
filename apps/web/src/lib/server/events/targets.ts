@@ -3012,6 +3012,23 @@ export async function getStatusSubscriberTargets(
           )
         )
     : []
+  // An incident whose services are all hidden is not on the status page
+  // (toPublicIncident), so it is announced to no one, its followers included.
+  // Without this, finding no public service would read as "no services" and
+  // reach every page subscriber.
+  if (affectedComponentIds.length > 0 && affected.length === 0) {
+    const [onPage] = await db
+      .select({ id: statusComponents.id })
+      .from(statusComponents)
+      .where(
+        and(
+          inArrayOp(statusComponents.id, affectedComponentIds as never),
+          componentReadFilter('public', { includeDeleted: true })
+        )
+      )
+      .limit(1)
+    if (!onPage) return []
+  }
   // Components the plan hides from the public page (past its cap, after the
   // grace) are left out of subscriber notifications the same way: never
   // listed, never followed. An incident on hidden components alone tells nobody.
