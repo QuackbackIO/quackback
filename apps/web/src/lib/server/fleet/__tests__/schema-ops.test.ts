@@ -322,6 +322,15 @@ describe('a build in another database on the same server', () => {
         [A, B, TEMPLATE].map((db) => admin.unsafe(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`))
       )
     await dropAll()
+    // Every database made below is dropped however the test ends.
+    try {
+      await build()
+    } finally {
+      await dropAll().catch(() => {})
+    }
+  }, 60_000)
+
+  async function build() {
     await admin.unsafe(`CREATE DATABASE ${TEMPLATE}`)
     const template = postgres(urlOf(TEMPLATE), { max: 1, onnotice: () => {} })
     // The index expression waits on an advisory lock, so a rebuild in B can be
@@ -352,7 +361,12 @@ describe('a build in another database on the same server', () => {
       await gate
     })
     try {
-      await lockTaken
+      // If the holder fails before it takes the lock, fail now, not at the timeout.
+      const endedEarly = held.then(() => {
+        throw new Error('the lock holder ended before taking the lock')
+      })
+      endedEarly.catch(() => {})
+      await Promise.race([lockTaken, endedEarly])
       const [twinInA] = await inA.unsafe<{ oid: number }[]>(
         `SELECT '${TWIN}'::regclass::oid AS oid`
       )
@@ -395,9 +409,8 @@ describe('a build in another database on the same server', () => {
       await held.catch(() => {})
       await rebuild?.catch(() => {})
       await Promise.all([inA, holder, rebuilder].map((c) => c.end({ timeout: 5 }).catch(() => {})))
-      await dropAll()
     }
-  }, 60_000)
+  }
 })
 
 describe('verifySchemaPostconditions', () => {
