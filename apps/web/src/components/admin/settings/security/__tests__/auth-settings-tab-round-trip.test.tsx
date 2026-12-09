@@ -11,11 +11,16 @@
  */
 import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { Suspense } from 'react'
 import { settingsQueries } from '@/lib/client/queries/settings'
-import { updateAuthConfigFn, updatePortalConfigFn } from '@/lib/server/functions/settings'
+import {
+  fetchAuthConfigFn,
+  fetchPortalConfig,
+  updateAuthConfigFn,
+  updatePortalConfigFn,
+} from '@/lib/server/functions/settings'
 import { updatePortalAccessFn } from '@/lib/server/functions/portal-access'
 import {
   DEFAULT_PORTAL_CONFIG,
@@ -286,5 +291,126 @@ describe('Portal access widget sign-in while its save is on its way', () => {
 
     await vi.waitFor(() => expect(widgetSignIn()).toHaveProperty('disabled', false))
     expect(widgetSignIn().getAttribute('aria-checked')).toBe('false')
+  })
+})
+
+describe('Require two-factor while its save is on its way', () => {
+  const twoFactor = () => screen.getByRole('switch', { name: /require two-factor authentication/i })
+
+  it('shows the choice, disabled, before the save lands', async () => {
+    const save = heldSave<AuthConfig>()
+    vi.mocked(updateAuthConfigFn).mockReturnValue(save.promise)
+    renderPage('sign-in')
+    expect(twoFactor().getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(twoFactor())
+
+    await vi.waitFor(() => expect(twoFactor().getAttribute('aria-checked')).toBe('true'))
+    expect(twoFactor()).toHaveProperty('disabled', true)
+    expect(fetchAuthConfigFn).not.toHaveBeenCalled()
+
+    server.auth = { ...server.auth, twoFactor: { required: true } }
+    save.resolve(server.auth)
+    await vi.waitFor(() => expect(twoFactor()).toHaveProperty('disabled', false))
+    expect(twoFactor().getAttribute('aria-checked')).toBe('true')
+  })
+})
+
+describe('A failed save puts the old value back before the config is read again', () => {
+  it('on the Sign-in tab', async () => {
+    const save = heldSave<AuthConfig>()
+    vi.mocked(updateAuthConfigFn).mockReturnValue(save.promise)
+    const read = heldSave<AuthConfig>()
+    vi.mocked(fetchAuthConfigFn).mockReturnValueOnce(read.promise)
+    renderPage('sign-in')
+    fireEvent.click(magicLink())
+    await vi.waitFor(() => expect(magicLink().getAttribute('aria-checked')).toBe('true'))
+
+    save.reject(new Error('Keep at least one sign-in method enabled.'))
+    await vi.waitFor(() => expect(fetchAuthConfigFn).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(magicLink().getAttribute('aria-checked')).toBe('false'))
+
+    read.resolve(server.auth)
+    await vi.waitFor(() => expect(magicLink()).toHaveProperty('disabled', false))
+    expect(magicLink().getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('on the Portal access tab', async () => {
+    const save = heldSave<PortalConfig>()
+    vi.mocked(updatePortalConfigFn).mockReturnValue(save.promise as never)
+    const read = heldSave<PortalConfig>()
+    vi.mocked(fetchPortalConfig).mockReturnValueOnce(read.promise as never)
+    renderPage('portal-access')
+    fireEvent.click(anonymous())
+    await vi.waitFor(() => expect(anonymous().getAttribute('aria-checked')).toBe('true'))
+
+    save.reject(new Error('boom'))
+    await vi.waitFor(() => expect(fetchPortalConfig).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(anonymous().getAttribute('aria-checked')).toBe('false'))
+
+    read.resolve(server.portal)
+    await vi.waitFor(() => expect(anonymous()).toHaveProperty('disabled', false))
+    expect(anonymous().getAttribute('aria-checked')).toBe('false')
+  })
+})
+
+describe('Two saves at once read the config again only when the last one settles', () => {
+  it('on the Portal access tab, and the other switch keeps its choice meanwhile', async () => {
+    const signup = () => screen.getByRole('switch', { name: 'Let visitors create an account' })
+    const anonSave = heldSave<PortalConfig>()
+    const signupSave = heldSave<PortalConfig>()
+    vi.mocked(updatePortalConfigFn)
+      .mockReturnValueOnce(anonSave.promise as never)
+      .mockReturnValueOnce(signupSave.promise as never)
+    renderPage('portal-access')
+    expect(signup().getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(anonymous())
+    fireEvent.click(signup())
+    await vi.waitFor(() => expect(updatePortalConfigFn).toHaveBeenCalledTimes(2))
+
+    server.portal = {
+      ...server.portal,
+      features: { ...server.portal.features, allowAnonymous: true },
+    }
+    anonSave.resolve(server.portal)
+    await vi.waitFor(() => expect(anonymous()).toHaveProperty('disabled', false))
+    expect(fetchPortalConfig).not.toHaveBeenCalled()
+    expect(signup().getAttribute('aria-checked')).toBe('true')
+    expect(signup()).toHaveProperty('disabled', true)
+
+    server.portal = { ...server.portal, openSignup: true }
+    signupSave.resolve(server.portal)
+    await vi.waitFor(() => expect(signup()).toHaveProperty('disabled', false))
+    expect(fetchPortalConfig).toHaveBeenCalledTimes(1)
+    expect(signup().getAttribute('aria-checked')).toBe('true')
+    expect(anonymous().getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('on the Sign-in tab, when two switches are clicked in the same moment', async () => {
+    const twoFactor = () =>
+      screen.getByRole('switch', { name: /require two-factor authentication/i })
+    const first = heldSave<AuthConfig>()
+    const second = heldSave<AuthConfig>()
+    vi.mocked(updateAuthConfigFn)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+    renderPage('sign-in')
+    // Both clicks land before React renders the switches disabled.
+    act(() => {
+      magicLink().click()
+      twoFactor().click()
+    })
+    await vi.waitFor(() => expect(updateAuthConfigFn).toHaveBeenCalledTimes(2))
+
+    server.auth = { ...server.auth, oauth: { ...server.auth.oauth, magicLink: true } }
+    first.resolve(server.auth)
+    await vi.waitFor(() => expect(qc.isMutating()).toBe(1))
+    expect(fetchAuthConfigFn).not.toHaveBeenCalled()
+
+    server.auth = { ...server.auth, twoFactor: { required: true } }
+    second.resolve(server.auth)
+    await vi.waitFor(() => expect(magicLink()).toHaveProperty('disabled', false))
+    expect(fetchAuthConfigFn).toHaveBeenCalledTimes(1)
+    expect(magicLink().getAttribute('aria-checked')).toBe('true')
+    expect(twoFactor().getAttribute('aria-checked')).toBe('true')
   })
 })
