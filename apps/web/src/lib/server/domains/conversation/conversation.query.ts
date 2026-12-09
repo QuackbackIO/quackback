@@ -71,11 +71,7 @@ import {
   mentionTimesJoinOn,
   type MentionCursor,
 } from '@/lib/server/messages/note-mentions'
-import {
-  eligibleOwnerIds,
-  eligibleOwnerSql,
-  hasNoEligibleOwnerSql,
-} from '@/lib/server/policy/eligible-owner'
+import { eligibleOwnerSql, hasNoEligibleOwnerSql } from '@/lib/server/policy/eligible-owner'
 import { isTestThreadSql } from './conversation.test-data'
 import { testOwnerOf } from '@/lib/server/test-data'
 import type { Actor } from '@/lib/server/policy/types'
@@ -91,6 +87,7 @@ import { conversationRelevanceSql } from './conversation-relevance'
 import type { SQL } from 'drizzle-orm'
 import {
   loadAuthors,
+  loadAuthorsAndOwners,
   loadAuthorAudiences,
   fallbackAuthor,
   type AuthorAudiences,
@@ -638,8 +635,8 @@ export async function conversationToDTO(
   // Independent queries (principal info, message count, labels) run
   // concurrently; this is on the send hot path for every message. Labels are
   // agent-only, so the visitor-facing path skips the load entirely.
-  const [authors, unread, tagMap, eligibleOwners] = await Promise.all([
-    loadAuthors(
+  const [{ authors, eligibleOwners }, unread, tagMap] = await Promise.all([
+    loadAuthorsAndOwners(
       [conversation.visitorPrincipalId, conversation.assignedAgentPrincipalId],
       // Visitors keep the public name (an API key shows as the support team).
       // Agents see the account name.
@@ -649,9 +646,8 @@ export async function conversationToDTO(
     side === 'agent'
       ? loadConversationTagsForConversations([conversation.id])
       : Promise.resolve(new Map<ConversationId, ConversationTagDTO[]>()),
-    // A removed teammate keeps the stored owner for history, but no longer owns it.
-    eligibleOwnerIds([conversation.assignedAgentPrincipalId]),
   ])
+  // A removed teammate keeps the stored owner for history, but no longer owns it.
   const owner =
     conversation.assignedAgentPrincipalId &&
     eligibleOwners.has(conversation.assignedAgentPrincipalId)
