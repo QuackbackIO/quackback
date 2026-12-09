@@ -434,6 +434,8 @@ export async function updateAuthConfig(
     resetAuth()
     return stored
   } catch (error) {
+    // A refusal is a decision, not a database fault: pass it on without an error log.
+    if (error instanceof DomainException && error.statusCode < 500) throw error
     log.error({ err: error }, 'update auth config failed')
     wrapDbError('update auth config', error)
   }
