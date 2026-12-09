@@ -96,6 +96,7 @@ vi.mock('@/lib/server/auth/sign-in-method-availability', () => ({
     leavesSsoOnly: false,
   })),
   assertBreakGlassAvailable: vi.fn(async () => {}),
+  signInMethodGuard: vi.fn(async () => () => {}),
 }))
 
 beforeEach(() => {
