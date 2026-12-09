@@ -615,6 +615,13 @@ describe.skipIf(!fixture.available)('status incident emails (execution-level)', 
       expect(emailTo(targets, CONTACT_EMAIL)).toHaveLength(1)
     })
 
+    it('tells no one, followers included, when the plan hides the services left on the page', async () => {
+      await setVisibility([API], 'hidden')
+      // Billing is on the page but past the plan's cap.
+      planVisible.ids = [API]
+      expect(await getStatusSubscriberTargets(updated, context)).toEqual([])
+    })
+
     it('tells everyone again once a hidden service is back on the page', async () => {
       await setVisibility([API, BILLING], 'hidden')
       await setVisibility([API], 'everyone')
