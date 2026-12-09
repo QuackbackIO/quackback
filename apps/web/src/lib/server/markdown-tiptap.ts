@@ -136,10 +136,8 @@ function splitPlaceholders(
     }
     if (text) out.push({ type: 'text', text, ...marks })
     text = ''
-    const attrs =
-      directive.label !== undefined
-        ? { id: directive.id, label: directive.label }
-        : { id: directive.id }
+    const attrs: Record<string, string> = { id: directive.id }
+    if (directive.label !== undefined) attrs.label = directive.label
     out.push({ type: 'mention', attrs, ...marks })
   }
   text += (node.text ?? '').slice(last)
