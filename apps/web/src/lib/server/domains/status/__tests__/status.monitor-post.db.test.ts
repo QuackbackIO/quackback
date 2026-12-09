@@ -503,6 +503,20 @@ describe.skipIf(!fixture.available)('posting monitor incidents (real Postgres)',
       expect(await nextEscalationAt()).toBeNull()
     })
 
+    it('is refused for a monitor never Up while its first hold still runs', async () => {
+      monitor = await addMonitor({ firstUpAt: null })
+      const dt = await goDown(monitor)
+      expect(dt.postBlockedReason).toBeNull()
+      expect(await snoozeDowntime(dt.id, person, new Date(Date.now() + 30 * MIN))).toMatchObject({
+        ok: false,
+        code: 'HELD',
+        reason: 'never_up',
+      })
+      const after = await downtime(dt.id)
+      expect(after.postAt).toEqual(dt.postAt)
+      expect(after.snoozedUntil).toBeNull()
+    })
+
     it('is refused for a hidden monitor, which never posts', async () => {
       monitor = await addMonitor({ visibility: 'hidden' })
       const dt = await goDown(monitor)
@@ -626,6 +640,25 @@ describe.skipIf(!fixture.available)('posting monitor incidents (real Postgres)',
       expect(undone).toMatchObject({ state: 'not_posted', dismissedBy: null, dismissedAt: null })
       expect(undone.postAt!.getTime()).toBeGreaterThanOrEqual(undoneAt + MIN_HOLD_MS - 1_000)
       expect(await undoDismissDowntime(dt.id)).toMatchObject({ code: 'NOT_DISMISSED' })
+    })
+
+    it('undo keeps a hold that only a person clears, so it promises no post', async () => {
+      monitor = await addMonitor({ firstUpAt: null })
+      const dt = await goDown(monitor)
+      await sweepAt(dt.postAt)
+      expect((await downtime(dt.id)).postBlockedReason).toBe('never_up')
+      expect(await dismissDowntime(dt.id, person)).toEqual({ ok: true })
+
+      expect(await undoDismissDowntime(dt.id)).toEqual({ ok: true })
+      expect(await downtime(dt.id)).toMatchObject({
+        state: 'not_posted',
+        postBlockedReason: 'never_up',
+      })
+      expect(await snoozeDowntime(dt.id, person, new Date(Date.now() + 30 * MIN))).toMatchObject({
+        code: 'HELD',
+        reason: 'never_up',
+      })
+      expect(await nextEscalationAt()).toBeNull()
     })
 
     it('a recovered, dismissed one cannot be posted as a past incident', async () => {
