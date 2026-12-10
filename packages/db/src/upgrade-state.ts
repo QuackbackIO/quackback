@@ -56,7 +56,7 @@ import { PgDialect } from 'drizzle-orm/pg-core'
  * version (which the server's `__APP_VERSION__` is defined from, and which a
  * release bumps) disagree, so a release cannot ship them apart.
  */
-export const APP_VERSION: string = '0.16.1'
+export const APP_VERSION: string = '0.17.0'
 
 /** A process renews its lease this often. */
 export const INSTANCE_LEASE_RENEW_SECONDS = 30
