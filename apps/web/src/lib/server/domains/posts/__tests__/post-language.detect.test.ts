@@ -108,6 +108,22 @@ describe('detectPostLanguage', () => {
       'Portuguese',
       post('Modo escuro', 'Seria ótimo ter um modo escuro, os meus olhos doem à noite.'),
     ],
+    // The same with no title to check against: only the body speaks.
+    [
+      'Simplified Chinese, with no title',
+      post('', '请为仪表板添加深色模式。我晚上工作时眼睛很疼，屏幕太亮了。'.repeat(4)),
+    ],
+    [
+      'Traditional Chinese, with no title',
+      post('', '請為儀表板新增深色模式。我晚上工作時眼睛很痛，螢幕太亮了。'.repeat(4)),
+    ],
+    [
+      'Portuguese, with no title',
+      post(
+        '',
+        'Seria ótimo ter um modo escuro no portal, porque à noite a tela fica muito clara e os meus olhos doem bastante.'
+      ),
+    ],
     // The detector has no Indonesian and calls it Malay.
     [
       'Indonesian',
@@ -138,6 +154,15 @@ describe('detectPostLanguage', () => {
         'Iltimos, boshqaruv paneliga qorong‘i rejim qo‘shing. Kechasi ishlaganimda ko‘zlarim og‘riydi.'
       ),
     ],
+    [
+      'Welsh, with no title',
+      post(
+        '',
+        'Byddai’n wych cael modd tywyll ar y porth, oherwydd mae’r sgrin yn llachar iawn gyda’r nos ac mae fy llygaid yn brifo. '.repeat(
+          2
+        )
+      ),
+    ],
     // Close languages it cannot tell apart clearly enough.
     [
       'Russian, close to Ukrainian',
@@ -151,7 +176,7 @@ describe('detectPostLanguage', () => {
     // English material that fills a report's whole body under a short title.
     const englishBodies = [
       "Access to fetch at 'https://api.example.com/v1/posts' from origin 'https://app.example.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
-      'Acme Chat, Globex Meetings, Initech Sheets, Umbrella CRM, Hooli Mail, Vandelay Desk and Wonka Wiki',
+      'Acme Chat, Brightdesk Meetings, Northfield Sheets, Ridgeway CRM, Lakeside Mail, Harbor Desk and Riverstone Wiki',
       'Save changes and close\nYou do not have permission to perform this action\nAsk your workspace administrator for access',
       "thread 'main' panicked at src/main.rs:5:10:\ncalled `Option::unwrap()` on a `None` value\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
       'panic: runtime error: index out of range [3] with length 3\n\ngoroutine 1 [running]:\nmain.main()\n\t/app/main.go:12 +0x1d\nexit status 2',
@@ -355,7 +380,7 @@ describe('detectPostLanguage', () => {
         'nl',
         post(
           'Fout bij inloggen',
-          'Ik krijg steeds `Error: invalid_grant: The provided authorization grant is invalid, expired, revoked` bij het inloggen via SSO met Azure AD.'
+          'Ik krijg steeds `Error: invalid_grant: The provided authorization grant is invalid, expired, revoked` bij het inloggen via de SSO van ons bedrijf.'
         ),
       ],
       [

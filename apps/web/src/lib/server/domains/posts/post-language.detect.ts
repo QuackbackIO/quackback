@@ -12,16 +12,16 @@
  * they agree. The title is the author's own words, and often the only ones: a
  * German title over a pasted English console error is a German post, even
  * though the body reads as English. So the body's prose must read clearly as
- * one language (enough of it, the best language clearly ahead, no line long enough to judge alone reading as another language, no
- * passage in a second writing system), and
- * the title must then be shown to read as the same language. A title in
- * another script never does, since the detector names a script's languages
- * apart. An English title must also be made of English words, because
- * pasted material is nearly always English. A post with no title letters at
- * all is named only from a long body of plain prose with nothing pasted into
- * it. Anything less is left to the model, which reads the whole post: a wrong
- * answer would hide a translation for good, while a miss only costs one
- * model call.
+ * one language (enough of it, a reliable result, the best language clearly
+ * ahead, no line long enough to judge alone reading as another language, no
+ * passage in a second writing system), and the title must then be shown to
+ * read as the same language. A title in another script never does, since the
+ * detector names a script's languages apart. An English title must also be
+ * made of English words, because pasted material is nearly always English.
+ * A post with no title letters at all is named only from a long body of
+ * plain prose with nothing pasted into it. Anything less is left to the
+ * model, which reads the whole post: a wrong answer would hide a translation
+ * for good, while a miss only costs one model call.
  *
  * Some answers are never trusted, because the detector cannot tell apart what
  * the product treats as different languages: Chinese (Simplified and
@@ -266,7 +266,7 @@ export async function detectPostLanguage(post: {
   const detector = await loadDetector()
   const { eld } = detector
   const result = eld.detect(text)
-  if (!result.language) return null
+  if (!result.language || !result.isReliable()) return null
   if (scoreRatio(result) < MIN_SCORE_RATIO) return null
   if (NEVER_TRUSTED.has(result.language)) return null
   // A line long enough to judge on its own that reads as another language

@@ -113,7 +113,7 @@ export const PASTES: Record<string, string> = {
   emailQuote:
     '> Thanks for reaching out! Your request has been received and our support team will get back to you within two business days.',
   productNames:
-    'Acme Chat, Globex Meetings, Initech Sheets, Umbrella CRM, Hooli Mail, Vandelay Desk, Stark Tracker, Wayne Notes, Wonka Wiki and Acme Boards',
+    'Acme Chat, Brightdesk Meetings, Northfield Sheets, Ridgeway CRM, Lakeside Mail, Harbor Desk, Pinecrest Tracker, Maple Notes, Riverstone Wiki and Acme Boards',
   rustPanic:
     "thread 'main' panicked at src/main.rs:5:10:\ncalled `Option::unwrap()` on a `None` value\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
   marketingQuote:
