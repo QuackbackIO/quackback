@@ -193,19 +193,27 @@ describe('post language backfill', () => {
 
   it('keeps an edit made while the post was being named', async () => {
     const id = await seedPost()
-    detect.mockImplementationOnce(async (post) => {
-      const language = await vi
-        .importActual<typeof import('../post-language.detect')>('../post-language.detect')
-        .then((m) => m.detectPostLanguage(post))
-      // The author edits the post meanwhile; the edit clears its language.
-      await testDb
-        .update(posts)
-        .set({ title: 'Mode sombre', content: 'Un mode sombre, s’il vous plaît.' })
-        .where(eq(posts.id, id))
+    const actual =
+      await vi.importActual<typeof import('../post-language.detect')>('../post-language.detect')
+    // The walk covers every unnamed post in the database, including ones
+    // another test file has committed meanwhile, so act on this post only.
+    detect.mockImplementation(async (post) => {
+      const language = await actual.detectPostLanguage(post)
+      if ((post as { id?: PostId }).id === id) {
+        // The author edits the post meanwhile; the edit clears its language.
+        await testDb
+          .update(posts)
+          .set({ title: 'Mode sombre', content: 'Un mode sombre, s’il vous plaît.' })
+          .where(eq(posts.id, id))
+      }
       return language
     })
-    await run()
-    expect(detect).toHaveBeenCalledTimes(1)
+    try {
+      await run()
+    } finally {
+      detect.mockImplementation(actual.detectPostLanguage)
+    }
+    expect(detect).toHaveBeenCalledWith(expect.objectContaining({ id }))
     expect(await languageOf(id)).toBeNull()
   })
 

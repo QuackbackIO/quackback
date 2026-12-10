@@ -3,7 +3,12 @@
  * and never names one the product cannot trust it for.
  */
 import { describe, expect, it } from 'vitest'
-import { detectPostLanguage, proseOf } from '../post-language.detect'
+import {
+  detectPostLanguage,
+  isEnglishWord,
+  loadEnglishWords,
+  proseOf,
+} from '../post-language.detect'
 
 const post = (title: string, content = '') => ({ title, content })
 
@@ -168,8 +173,60 @@ describe('detectPostLanguage', () => {
       'Russian, close to Ukrainian',
       post('Тёмная тема', 'Было бы здорово иметь тёмную тему, вечером болят глаза.'),
     ],
+    // The detector has no Bosnian, and reads Serbian only in Cyrillic, so
+    // both come back as Croatian: Croatian is never trusted.
+    [
+      'Croatian',
+      post(
+        'Obavijesti stižu dvaput',
+        'Od zadnjeg ažuriranja svaku obavijest dobivamo dvaput e-poštom. Cijeli tim je iznerviran i nitko ne zna zašto se to događa.'
+      ),
+    ],
   ])('is not sure of %s', async (_, input) => {
     expect(await detectPostLanguage(input)).toBeNull()
+  })
+
+  describe('Bosnian and Serbian in Latin script', () => {
+    const bosnian = [
+      [
+        'Dodajte tamni režim',
+        'Molim vas da dodate tamni režim u aplikaciju. Radimo noću i bijeli ekran nam jako zamara oči.',
+      ],
+      [
+        'Obavještenja stižu dvaput',
+        'Od posljednjeg ažuriranja svako obavještenje dobijamo dvaput putem e-maila. Cijeli tim je nervozan i niko ne zna zašto se to dešava.',
+      ],
+      [
+        'Zaboravljena šifra',
+        'Link za promjenu šifre ne radi. Uvijek piše da je istekao, iako sam ga kliknuo samo jednom, a pokušao sam i iz drugog preglednika.',
+      ],
+    ] as const
+    const serbian = [
+      [
+        'Dodajte tamni režim',
+        'Molim vas da dodate tamni režim u aplikaciju. Radimo noću i beli ekran nam jako zamara oči.',
+      ],
+      [
+        'Obaveštenja stižu dvaput',
+        'Od poslednjeg ažuriranja svako obaveštenje dobijamo dvaput putem mejla. Ceo tim je nervozan i niko ne zna zašto se to dešava.',
+      ],
+      [
+        'Zaboravljena lozinka',
+        'Link za promenu lozinke ne radi. Uvek piše da je istekao, iako sam ga kliknuo samo jednom, a pokušao sam i iz drugog pregledača.',
+      ],
+    ] as const
+    const cases = [
+      ...bosnian.map(([title, body]) => ['Bosnian', title, body] as const),
+      ...serbian.map(([title, body]) => ['Latin-script Serbian', title, body] as const),
+    ]
+
+    it.each(cases)('%s is never named Croatian, with its title: %s', async (_, title, body) => {
+      expect(await detectPostLanguage(post(title, body))).not.toBe('hr')
+    })
+
+    it.each(cases)('%s is never named Croatian, with no title: %s', async (_, _title, body) => {
+      expect(await detectPostLanguage(post('', `${body} ${body}`))).not.toBe('hr')
+    })
   })
 
   describe('the title and the body must agree', () => {
@@ -457,6 +514,46 @@ describe('detectPostLanguage', () => {
       )
       expect(await detectPostLanguage(code)).toBeNull()
     })
+  })
+})
+
+describe('the English words a title is checked against', () => {
+  // Common words of the product's other languages, as they turn up in titles
+  // ("Push notifications kaputt", "Export nefunguje"). The list is derived
+  // from the product's English text, so a new message that quotes foreign
+  // words would quietly let such titles read as English. This fails first.
+  const FOREIGN_WORDS = [
+    'kaputt',
+    'nefunguje',
+    'laden',
+    'problema',
+    'fehler',
+    'langsam',
+    'nicht',
+    'funktioniert',
+    'niet',
+    'werkt',
+    'ikke',
+    'inte',
+    'toimi',
+    'pas',
+    'ne',
+    'nie',
+    'och',
+    'und',
+  ]
+
+  it.each(FOREIGN_WORDS)('does not count %s as English', async (word) => {
+    const englishWords = await loadEnglishWords()
+    expect(englishWords.has(word)).toBe(false)
+    expect(isEnglishWord(word, englishWords)).toBe(false)
+  })
+
+  it('counts the product’s own English words', async () => {
+    const englishWords = await loadEnglishWords()
+    for (const word of ['notifications', 'Export', 'the', 'I']) {
+      expect(isEnglishWord(word, englishWords)).toBe(true)
+    }
   })
 })
 

@@ -27,7 +27,9 @@
  * the product treats as different languages: Chinese (Simplified and
  * Traditional are translated between, and the detector names only "zh"),
  * Portuguese (Brazilian and European likewise, and it names only "pt"), and
- * Malay (it has no Indonesian, so Indonesian text comes back as Malay).
+ * Malay (it has no Indonesian, so Indonesian text comes back as Malay), and
+ * Croatian and Serbian (it has no Bosnian and reads Serbian only in Cyrillic,
+ * so Bosnian and Serbian written in Latin script come back as Croatian).
  * Languages the product does not offer are not named either.
  */
 import { SUPPORTED_LOCALES, loadMessages } from '@/lib/shared/i18n'
@@ -53,7 +55,7 @@ const MAX_DETECTION_CHARS = 2_000
 
 /** The detector's codes that the product writes differently. */
 const PRODUCT_CODE: Readonly<Record<string, string>> = { no: 'nb', tl: 'fil' }
-const NEVER_TRUSTED = new Set(['zh', 'pt', 'ms'])
+const NEVER_TRUSTED = new Set(['zh', 'pt', 'ms', 'hr', 'sr'])
 const PRODUCT_LANGUAGES = new Set(
   SUPPORTED_LOCALES.map((locale) => primaryLanguageSubtag(locale) ?? locale)
 )
@@ -93,13 +95,36 @@ const SHORT_ENGLISH_WORDS = new Set(
   ).split(' ')
 )
 
+/** The words of the product's English text, which an English title is checked against. */
+export async function loadEnglishWords(): Promise<ReadonlySet<string>> {
+  return wordsOf(await loadMessages('en'))
+}
+
+/**
+ * Whether a word of a title counts as English: a short one from the fixed
+ * list, a longer one that the product's own English text uses.
+ */
+export function isEnglishWord(word: string, englishWords: ReadonlySet<string>): boolean {
+  if (word === 'I') return true
+  const lower = word.toLowerCase()
+  return word.length < 4 ? SHORT_ENGLISH_WORDS.has(lower) : englishWords.has(lower)
+}
+
+/**
+ * The detector, loaded once per process. A load that fails is not kept, so
+ * the next job tries again instead of every later one failing until restart.
+ */
 function loadDetector(): Promise<Loaded> {
-  detector ??= Promise.all([import('eld/extrasmall'), loadMessages('en')]).then(
-    ([{ eld }, english]) => {
+  detector ??= Promise.all([import('eld/extrasmall'), loadEnglishWords()]).then(
+    ([{ eld }, englishWords]) => {
       // Web addresses and email addresses say nothing about the language.
       eld.enableTextCleanup(true)
       log.info('language detector loaded')
-      return { eld, englishWords: wordsOf(english) }
+      return { eld, englishWords }
+    },
+    (error: unknown) => {
+      detector = null
+      throw error
     }
   )
   return detector
@@ -237,13 +262,7 @@ function titleAgrees({ eld, englishWords }: Loaded, rawTitle: string, language: 
   // words: short ones from a fixed list, longer ones that the product's own
   // English text uses.
   if (language !== 'en') return true
-  return wordsIn(title).every(
-    (word) =>
-      word === 'I' ||
-      (word.length < 4
-        ? SHORT_ENGLISH_WORDS.has(word.toLowerCase())
-        : englishWords.has(word.toLowerCase()))
-  )
+  return wordsIn(title).every((word) => isEnglishWord(word, englishWords))
 }
 
 /**
