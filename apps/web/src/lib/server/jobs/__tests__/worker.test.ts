@@ -107,10 +107,13 @@ async function bootJobWorker(
         refused: [],
       }
     },
-    resolveWorkspaceById: async (id: string) => ({
-      kind: 'ok',
-      workspace: { ...workspace, workspaceKey: id },
-    }),
+    resolveWorkspaceById: async (id: string, _sql?: unknown, fleet?: string | null) => {
+      const clusterId = id === 'ws_other' ? 'fleet-b' : 'fleet-a'
+      if (fleet && fleet !== clusterId) {
+        return { kind: 'other_fleet', workspaceKey: id, hostname: '' }
+      }
+      return { kind: 'ok', workspace: { ...workspace, workspaceKey: id, physical: { clusterId } } }
+    },
     clustersOf: (ws: Array<{ physical?: { clusterId?: string | null } }>) =>
       new Set(ws.map((w) => w.physical?.clusterId).filter((c) => c)).size,
     getControlSql: () => ({}),
@@ -351,6 +354,37 @@ describe('pooled job worker', () => {
     try {
       handle = await bootJobWorker({ claimed: 0, clusters: 2 })
       expect(handle.loops()).toEqual([])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('starts no loop from a job wake without a fleet id while the registry spans two clusters', async () => {
+    vi.useFakeTimers()
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('QUACKBACK_FLEET_ID', '')
+    try {
+      handle = await bootJobWorker({ claimed: 0, clusters: 2 })
+      expect(handle.loops()).toEqual([])
+      await handle.wake('ws_other')
+      await handle.wake(WORKSPACE_KEY)
+      expect(handle.loops()).toEqual([])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('starts a loop from a job wake only for its own fleet', async () => {
+    vi.useFakeTimers()
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    try {
+      handle = await bootJobWorker({ claimed: 0, clusters: 2, gone: true })
+      expect(handle.loops()).toEqual([])
+      await handle.wake('ws_other')
+      expect(handle.loops()).toEqual([])
+      await handle.wake(WORKSPACE_KEY)
+      expect(handle.loops()).toEqual([WORKSPACE_KEY])
     } finally {
       vi.unstubAllEnvs()
     }
