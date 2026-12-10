@@ -27,6 +27,7 @@ import {
 } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import { conversationFilter } from '@/lib/server/policy/conversations'
+import { currentOwnerPrincipal, joinCurrentOwner } from '@/lib/server/policy/current-owner'
 import { ticketFilter } from '@/lib/server/policy/tickets'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import { getEmbeddingModel } from '@/lib/server/domains/ai/models'
@@ -303,7 +304,13 @@ const SEMANTIC_SEARCHERS: Partial<
           })
           .from(conversationSummaries)
           .innerJoin(conversations, eq(conversations.id, conversationSummaries.conversationId))
-          .where(and(conversationFilter(search.actor), where))
+          // Ranking by meaning reads every summary, so the owner is joined
+          // once rather than looked up per row.
+          .leftJoin(
+            currentOwnerPrincipal(),
+            joinCurrentOwner(conversations.assignedAgentPrincipalId)
+          )
+          .where(and(conversationFilter(search.actor, { ownerJoined: true }), where))
           .orderBy(...orderBy)
           .limit(search.depth)
     ),

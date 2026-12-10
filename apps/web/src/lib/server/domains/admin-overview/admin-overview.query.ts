@@ -61,8 +61,8 @@ import {
 import type { ConversationPriority } from '@/lib/shared/conversation/types'
 import { notTestPrincipal } from '@/lib/server/test-data'
 import {
+  currentOwnerJoinedSql,
   currentOwnerPrincipal,
-  currentOwnerSql,
   joinCurrentOwner,
 } from '@/lib/server/policy/current-owner'
 
@@ -361,30 +361,26 @@ async function loadStatus(withSubscribers: boolean) {
 }
 
 async function loadSupport(actor: Actor, viewerId: PrincipalId | null) {
-  const visibility = conversationFilter(actor)
   const waitingLink: OverviewLink = { to: '/admin/inbox', search: { sort: 'waiting' } }
 
+  // Every query here reads waiting conversations in bulk, so each one
+  // left-joins the owner's principal once instead of looking it up per row.
+  const ownerJoin = [
+    currentOwnerPrincipal(),
+    joinCurrentOwner(conversations.assignedAgentPrincipalId),
+  ] as const
   const conditions = and(
-    visibility,
+    conversationFilter(actor, { ownerJoined: true }),
     notTestPrincipal(conversations.visitorPrincipalId),
     isNotNull(conversations.waitingSince),
     ne(conversations.status, 'closed')
   )
 
-  // The count reads every waiting conversation, so the owner's principal is
-  // joined once instead of looked up per row by the scope rule.
   const [totals] = await db
     .select({ waitingCount: count() })
     .from(conversations)
-    .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(conversations.assignedAgentPrincipalId))
-    .where(
-      and(
-        conversationFilter(actor, { ownerJoined: true }),
-        notTestPrincipal(conversations.visitorPrincipalId),
-        isNotNull(conversations.waitingSince),
-        ne(conversations.status, 'closed')
-      )
-    )
+    .leftJoin(...ownerJoin)
+    .where(conditions)
 
   const supportSelect = {
     id: conversations.id,
@@ -393,7 +389,7 @@ async function loadSupport(actor: Actor, viewerId: PrincipalId | null) {
     priority: conversations.priority,
     waitingSince: conversations.waitingSince,
     // A removed teammate's conversation reads as unassigned.
-    assignedAgentPrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
+    assignedAgentPrincipalId: currentOwnerJoinedSql(conversations.assignedAgentPrincipalId),
     visitorName: principal.displayName,
   }
   const waitingOrder = [asc(conversations.waitingSince), desc(conversations.lastMessageAt)] as const
@@ -404,6 +400,7 @@ async function loadSupport(actor: Actor, viewerId: PrincipalId | null) {
           .select(supportSelect)
           .from(conversations)
           .innerJoin(principal, eq(principal.id, conversations.visitorPrincipalId))
+          .leftJoin(...ownerJoin)
           .where(and(conditions, eq(conversations.assignedAgentPrincipalId, viewerId)))
           .orderBy(...waitingOrder)
           .limit(40)
@@ -413,6 +410,7 @@ async function loadSupport(actor: Actor, viewerId: PrincipalId | null) {
     .select(supportSelect)
     .from(conversations)
     .innerJoin(principal, eq(principal.id, conversations.visitorPrincipalId))
+    .leftJoin(...ownerJoin)
     .where(
       viewerId != null
         ? and(

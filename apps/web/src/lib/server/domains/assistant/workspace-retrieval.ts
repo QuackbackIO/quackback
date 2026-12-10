@@ -1,5 +1,6 @@
 import type { Actor } from '@/lib/server/policy/types'
 import { conversationFilter } from '@/lib/server/policy/conversations'
+import { currentOwnerPrincipal, joinCurrentOwner } from '@/lib/server/policy/current-owner'
 import {
   db,
   conversations,
@@ -32,10 +33,13 @@ export function workspaceConversationSource(
         })
         .from(conversationMessages)
         .innerJoin(conversations, eq(conversations.id, conversationMessages.conversationId))
+        // A keyword can match most of the inbox, so the owner is joined once
+        // rather than looked up per matching row.
+        .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(conversations.assignedAgentPrincipalId))
         .where(
           and(
             isNull(conversationMessages.deletedAt),
-            conversationFilter(actor),
+            conversationFilter(actor, { ownerJoined: true }),
             notesOnly
               ? eq(conversationMessages.isInternal, true)
               : includeInternalNotes
