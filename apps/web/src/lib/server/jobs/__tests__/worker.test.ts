@@ -20,6 +20,8 @@ const workspace = {
 
 interface ClaimPlan {
   claimed: number
+  /** Distinct database clusters the registry names. Unset: one. */
+  clusters?: number
   /** `prune` flag of every `runMaintenanceTick` call, in order, when provided. */
   maintenance?: boolean[]
   dispatchCalls?: number
@@ -90,6 +92,7 @@ async function bootJobWorker(
       kind: 'ok',
       workspace: { ...workspace, workspaceKey: id },
     }),
+    countRegistryClusters: async () => plan.clusters ?? 1,
     getControlSql: () => ({}),
   }))
   vi.doMock('../deadlines', async (importOriginal) => ({
@@ -206,6 +209,7 @@ async function bootJobWorker(
         .workspaces.map((t) => t.workspaceKey)
         .sort(),
     dormant: () => mod.getJobWorkerStatus().dormant,
+    running: () => mod.getJobWorkerStatus().running,
     /** Advance past the registry refresh so the loop set is reconciled once. */
     refresh: async () => {
       await vi.advanceTimersByTimeAsync(60_000)
@@ -319,6 +323,33 @@ describe('each pass and each job reads afresh', () => {
 })
 
 describe('pooled job worker', () => {
+  it('starts no loops without a fleet id when the registry spans more than one cluster', async () => {
+    // It would iterate every fleet's rows and run jobs on databases another
+    // fleet serves. Not running at all also fails the worker's readiness.
+    vi.useFakeTimers()
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('QUACKBACK_FLEET_ID', '')
+    try {
+      handle = await bootJobWorker({ claimed: 0, clusters: 2 })
+      expect(handle.loops()).toEqual([])
+      expect(handle.running()).toBe(false)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('starts loops with a fleet id even when the registry spans several clusters', async () => {
+    vi.useFakeTimers()
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    try {
+      handle = await bootJobWorker({ claimed: 0, clusters: 2 })
+      expect(handle.loops()).toEqual([WORKSPACE_KEY])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('starts a loop per workspace and keeps polling', async () => {
     vi.useFakeTimers()
     const plan = { claimed: 0 }

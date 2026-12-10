@@ -19,7 +19,8 @@ import { config } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
 import { runWithLogContext } from '@/lib/server/log-context'
 import { shouldRunWorkers } from '@/lib/server/process-role'
-import { type WorkspaceDescriptor } from '@/lib/server/workspaces/registry'
+import { countRegistryClusters, type WorkspaceDescriptor } from '@/lib/server/workspaces/registry'
+import { fleetId } from '@/lib/server/workspaces/fleet-id'
 import { listServedWorkspaces, readWorkspaceById } from '@/lib/server/workspaces/resolver'
 import { onDurableWorkCommitted, type DurableWork } from '@/lib/server/workspaces/after-commit'
 import { withWorkspaceScopeById } from '@/lib/server/workspaces/fleet'
@@ -733,6 +734,26 @@ export async function startJobWorker(): Promise<void> {
       'job worker started (single workspace)'
     )
     return
+  }
+
+  // Without a fleet id this process would iterate every registry row. That is
+  // right while every row lives on one cluster; next to a registry that already
+  // spans several it would run jobs on databases another fleet serves. Refuse
+  // to start rather than reach across (readiness refuses too: health.ready.ts).
+  if (fleetId() === null) {
+    const clusters = await countRegistryClusters()
+    if (clusters > 1) {
+      log.error(
+        { clusters },
+        'the workspace registry spans more than one database cluster and QUACKBACK_FLEET_ID ' +
+          'is unset; job worker not started'
+      )
+      running = false
+      storedConfig = null
+      unsubscribeCommit?.()
+      unsubscribeCommit = null
+      return
+    }
   }
 
   await refreshWorkspaceLoops(cfg)
