@@ -142,6 +142,22 @@ describe('StatusIncidentUpdateEmail', () => {
     expect(html).toContain('Incident resolved')
   })
 
+  it('does not say an update was posted on the status page when the page no longer shows it', async () => {
+    const email = (
+      <StatusIncidentUpdateEmail
+        {...update}
+        incidentUrl={null}
+        kind="update"
+        statusLabel="Identified"
+        body="Found."
+      />
+    )
+    for (const part of [await render(email), await render(email, { plainText: true })]) {
+      expect(part).not.toContain('on its status page')
+      expect(part).toContain('Found.')
+    }
+  })
+
   it('has a subject for each copy', () => {
     expect(statusUpdateEmailSubject('resolved', 'API errors')).toBe('Resolved: API errors')
     expect(statusUpdateEmailSubject('update', 'API errors')).toBe('Update: API errors')

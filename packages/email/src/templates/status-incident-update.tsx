@@ -99,9 +99,12 @@ export function StatusIncidentUpdateEmail({
       i18n={i18n}
     >
       <Heading style={typography.h1}>{t(resolved ? M.resolvedHeading : M.updateHeading)}</Heading>
-      <Text style={typography.text}>
-        {t(resolved ? M.resolvedBody : M.updateBody, { workspace: workspaceName })}
-      </Text>
+      {/* An update to an incident the page no longer shows was not posted on it. */}
+      {(resolved || incidentUrl) && (
+        <Text style={typography.text}>
+          {t(resolved ? M.resolvedBody : M.updateBody, { workspace: workspaceName })}
+        </Text>
+      )}
 
       {/* Status bar */}
       <Section
