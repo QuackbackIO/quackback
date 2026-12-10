@@ -83,6 +83,8 @@ let timer: ReturnType<typeof setInterval> | null = null
 let directorySql: postgres.Sql | null = null
 /** When the staleness error was last logged. */
 let lastStaleLogAt = 0
+/** When the misconfigured-pull error was last logged. */
+let lastMisconfiguredLogAt = 0
 /** Test seam: builds the handle in place of the driver. */
 let sqlFactory: (() => postgres.Sql) | null = null
 
@@ -274,7 +276,14 @@ async function runPull(fleet: string): Promise<void> {
     controlMisconfigured = isControlMisconfigured(err)
     const ageMs = directoryAgeMs()
     if (controlMisconfigured) {
-      log.error({ err, ageMs }, 'fleet directory pull failed and will not recover by retrying')
+      const now = Date.now()
+      if (now - lastMisconfiguredLogAt >= STALE_LOG_INTERVAL_MS) {
+        lastMisconfiguredLogAt = now
+        log.error(
+          { err, ageMs },
+          'fleet directory pull failed and will not recover by retrying; serving the last directory'
+        )
+      }
     } else {
       log.warn({ err, ageMs }, 'fleet directory pull failed; keeping the last directory')
     }
@@ -303,7 +312,10 @@ function logIfStale(): void {
   const now = Date.now()
   if (now - lastStaleLogAt < STALE_LOG_INTERVAL_MS) return
   lastStaleLogAt = now
-  log.error({ ageMs }, 'fleet directory is stale: no good pull for over five minutes')
+  log.error(
+    { ageMs, controlMisconfigured },
+    'fleet directory is stale: no good pull for over five minutes'
+  )
 }
 
 function directoryAgeMs(): number | null {
@@ -343,21 +355,21 @@ export interface DirectoryStatus {
 }
 
 /**
- * For readiness. Ready means a directory is loaded, it holds at least one
- * workspace (or the fleet is bootstrapping), and the last failure, if any, was
- * one that recovers by itself. Age is reported, never gated on.
+ * For readiness. Ready means a directory has loaded and holds at least one
+ * workspace (or the fleet is bootstrapping). A failed pull after that, of any
+ * kind, does not unready the process: the last directory keeps serving. Age is
+ * reported, never gated on.
  */
 export function directoryStatus(): DirectoryStatus {
   const ageMs = directoryAgeMs()
   if (current === null) {
-    return { loaded: false, ready: false, ageMs, workspaces: 0, problem: 'not_loaded' }
+    const problem = controlMisconfigured ? 'control_misconfigured' : 'not_loaded'
+    return { loaded: false, ready: false, ageMs, workspaces: 0, problem }
   }
+  // Once loaded, no pull failure takes the process out: the last directory
+  // keeps serving, and a misconfigured control database is logged instead.
   const workspaces = current.byKey.size
-  const problem: DirectoryStatus['problem'] = controlMisconfigured
-    ? 'control_misconfigured'
-    : workspaces === 0 && !fleetBootstrap()
-      ? 'empty'
-      : null
+  const problem: DirectoryStatus['problem'] = workspaces === 0 && !fleetBootstrap() ? 'empty' : null
   return { loaded: true, ready: problem === null, ageMs, workspaces, problem }
 }
 
@@ -393,4 +405,5 @@ export function __resetDirectoryForTests(): void {
   directorySql = null
   sqlFactory = null
   lastStaleLogAt = 0
+  lastMisconfiguredLogAt = 0
 }

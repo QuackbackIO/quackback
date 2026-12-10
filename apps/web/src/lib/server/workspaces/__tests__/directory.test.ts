@@ -358,19 +358,32 @@ describe('directoryStatus (readiness)', () => {
     expect(directoryStatus()).toMatchObject({ ready: true })
   })
 
-  it('fails on an authentication or configuration error even with a directory loaded', async () => {
+  it('keeps serving on an authentication or configuration error once a directory has loaded', async () => {
+    vi.useFakeTimers()
     await refreshDirectory()
     pullResult = pgError('28P01', 'password authentication failed')
     await refreshDirectory()
+    expect(directoryStatus()).toMatchObject({ loaded: true, ready: true, problem: null })
+    expect(directoryHost('ws1.example.com')).toMatchObject({ kind: 'ok' })
+    // Logged as an error, at most once a minute.
+    const misconfigured = () =>
+      logError.mock.calls.filter(([, msg]) => String(msg).includes('will not recover'))
+    expect(misconfigured()).toHaveLength(1)
+    await refreshDirectory()
+    expect(misconfigured()).toHaveLength(1)
+    vi.advanceTimersByTime(60_000)
+    await refreshDirectory()
+    expect(misconfigured()).toHaveLength(2)
+  })
+
+  it('is not ready on an authentication or configuration error before any directory has loaded', async () => {
+    pullResult = pgError('28P01', 'password authentication failed')
+    await refreshDirectory()
     expect(directoryStatus()).toMatchObject({
-      loaded: true,
+      loaded: false,
       ready: false,
       problem: 'control_misconfigured',
     })
-    // And recovers with the next good pull.
-    pullResult = { workspaces: [registryRow('ws1')], hostnames: [] }
-    await refreshDirectory()
-    expect(directoryStatus()).toMatchObject({ ready: true, problem: null })
   })
 })
 
@@ -427,6 +440,16 @@ describe('startDirectory', () => {
     expect(stale()).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(30_000)
     expect(stale()).toHaveLength(2)
+  })
+
+  it('names a misconfigured control database in the staleness error', async () => {
+    vi.useFakeTimers()
+    startDirectory()
+    await vi.advanceTimersByTimeAsync(0)
+    pullResult = pgError('28P01', 'password authentication failed')
+    await vi.advanceTimersByTimeAsync(6 * 60_000)
+    const stale = logError.mock.calls.find(([, msg]) => String(msg).includes('stale'))
+    expect(stale?.[0]).toMatchObject({ controlMisconfigured: true })
   })
 
   it('pulls at once and then every 30 seconds', async () => {
