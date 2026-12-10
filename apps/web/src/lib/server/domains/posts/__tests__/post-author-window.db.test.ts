@@ -34,6 +34,8 @@ vi.mock('@/lib/server/domains/embeddings/embedding.service', () => ({
 
 // Copying images in is where an edit can take seconds; a test can run
 // something while it is "in flight".
+const queuePostLanguageNaming = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('@/lib/server/domains/posts/post-language.queue', () => ({ queuePostLanguageNaming }))
 const rehost = vi.hoisted(() => ({ during: null as null | (() => Promise<void>) }))
 vi.mock('@/lib/server/content/rehost-images', () => ({
   rehostExternalImages: async (json: unknown) => {
@@ -148,6 +150,8 @@ describe.skipIf(!fixture.available)('author edit and delete window', () => {
       asUser(author)
     )
     expect(edited.title).toBe('Dark mode, please')
+    // New words may be in another language: naming it is queued again.
+    expect(queuePostLanguageNaming).toHaveBeenCalledWith(postId)
     await softDeletePost(postId, asUser(author))
     const [row] = await testDb.select().from(posts).where(eq(posts.id, postId))
     expect(row.deletedAt).not.toBeNull()

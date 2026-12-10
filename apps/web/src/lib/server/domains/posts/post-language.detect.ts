@@ -8,7 +8,8 @@
  * logs, stack traces or data are dropped first, since a bug report in German
  * with an English stack trace is still German. It names a language only when
  * the answer is clear: enough prose is left, the detector calls its result
- * reliable, and the best language scores clearly above the next one.
+ * reliable, the best language scores clearly above the next one, and no
+ * line long enough to judge alone reads as another language.
  * Anything less is left to the model, which reads the whole post.
  *
  * Some answers are never trusted, because the detector cannot tell apart what
@@ -124,11 +125,20 @@ export async function detectPostLanguage(post: {
 }): Promise<string | null> {
   const text = proseOf(post).slice(0, MAX_DETECTION_CHARS)
   if (letterCount(text) < MIN_DETECTION_LETTERS) return null
-  const result = (await loadDetector()).detect(text)
+  const eld = await loadDetector()
+  const result = eld.detect(text)
   if (!result.language || !result.isReliable()) return null
   const [best = 0, next = 0] = Object.values(result.getScores()).sort((a, b) => b - a)
   if (next > 0 && best / next < MIN_SCORE_RATIO) return null
   if (NEVER_TRUSTED.has(result.language)) return null
+  // A line long enough to judge on its own that reads as another language
+  // (an English error message quoted in a German report) makes the post
+  // mixed: the model decides.
+  for (const line of text.split('\n')) {
+    if (letterCount(line) < MIN_DETECTION_LETTERS) continue
+    const own = eld.detect(line)
+    if (own.language && own.isReliable() && own.language !== result.language) return null
+  }
   const code = PRODUCT_CODE[result.language] ?? result.language
   return PRODUCT_LANGUAGES.has(code) ? code : null
 }

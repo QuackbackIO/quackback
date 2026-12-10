@@ -118,6 +118,11 @@ describe('detectPostLanguage', () => {
       logs.flatMap((log, i) => [
         [`${language}, log ${i + 1} pasted`, language, post(title, `${prose}\n${log}`)] as const,
         [
+          `${language}, log ${i + 1} as inline code`,
+          language,
+          post(title, `${prose}\nConsole: \`${log.split('\n')[0]}\``),
+        ] as const,
+        [
           `${language}, log ${i + 1} in a code block`,
           language,
           post(title, `${prose}\n\`\`\`\n${log}\n\`\`\``),
@@ -129,6 +134,8 @@ describe('detectPostLanguage', () => {
       expect([language, null]).toContain(await detectPostLanguage(input))
     })
 
+    // Code-heavy reports in many languages: code blocks, JSON, logs, an
+    // inline error, Python, HTML, YAML, a Java stack trace.
     it.each([
       [
         'de',
@@ -141,7 +148,7 @@ describe('detectPostLanguage', () => {
         'fr',
         post(
           'Erreur API',
-          'Quand j’appelle l’API j’obtiens:\n```json\n{"error":{"code":"VALIDATION_ERROR","message":"title is required"}}\n```\nalors que le titre est bien envoyé.'
+          'Quand j’appelle l’API j’obtiens:\n```json\n{"error":{"code":"VALIDATION_ERROR","message":"title is required","details":[{"path":"title"}]}}\n```\nalors que le titre est bien envoyé.'
         ),
       ],
       [
@@ -152,31 +159,17 @@ describe('detectPostLanguage', () => {
         ),
       ],
       [
-        'it',
-        post(
-          'Errore di build',
-          '```\nnpm ERR! code ERESOLVE\nnpm ERR! ERESOLVE unable to resolve dependency tree\nnpm ERR! peer react@"^18.0.0" from @acme/widget@1.2.3\n```\nCome risolvo?'
-        ),
-      ],
-      [
-        'pl',
-        post(
-          'Błąd eksportu',
-          '```python\nimport requests\nresponse = requests.get("https://example.com/api/export")\nprint(response.json())\n```\nDlaczego?'
-        ),
-      ],
-      [
-        'fr',
-        post(
-          'Le widget plante',
-          'ReferenceError: Quackback is not defined\n    at window.onload (index.html:12:5)\n    at HTMLDocument.<anonymous> (main.js:3:1)'
-        ),
-      ],
-      [
         'de',
         post(
           'Widget lädt nicht',
-          '<script src="https://example.com/widget.js" data-workspace="acme" async></script>\n<div id="feedback-widget"></div>\nDas Widget wird nicht angezeigt.'
+          '```html\n<script src="https://example.com/widget.js" data-workspace="acme" async></script>\n<div id="feedback-widget"></div>\n```\nDas Widget wird nicht angezeigt.'
+        ),
+      ],
+      [
+        'pt',
+        post(
+          'Erro no SDK',
+          '```js\nconst client = new Quackback({ apiKey: process.env.API_KEY })\nawait client.posts.create({ title: "Test", boardId: "b_123" })\n// throws UnauthorizedError: invalid token\n```\nO que estou fazendo de errado?'
         ),
       ],
       [
@@ -186,8 +179,83 @@ describe('detectPostLanguage', () => {
           'APIを呼ぶと次のエラーになります。\n```\nError: 401 Unauthorized - invalid api key provided for workspace acme\n```\n設定は正しいはずです。'
         ),
       ],
+      [
+        'ru',
+        post(
+          'Ошибка при импорте',
+          '```\nERROR: duplicate key value violates unique constraint "posts_pkey"\nDETAIL: Key (id)=(post_01h) already exists.\n```\nЧто делать?'
+        ),
+      ],
+      [
+        'it',
+        post(
+          'Errore di build',
+          '```\nnpm ERR! code ERESOLVE\nnpm ERR! ERESOLVE unable to resolve dependency tree\nnpm ERR! peer react@"^18.0.0" from @acme/widget@1.2.3\n```\nCome risolvo?'
+        ),
+      ],
+      [
+        'nl',
+        post(
+          'Fout bij inloggen',
+          'Ik krijg steeds `Error: invalid_grant: The provided authorization grant is invalid, expired, revoked` bij het inloggen via SSO met Azure AD.'
+        ),
+      ],
+      [
+        'pl',
+        post(
+          'Błąd eksportu',
+          '```python\nresponse = requests.get(url, headers={"Authorization": f"Bearer {token}"})\nresponse.raise_for_status()\n# requests.exceptions.HTTPError: 403 Client Error: Forbidden for url\n```\nDlaczego?'
+        ),
+      ],
+      [
+        'fr',
+        post(
+          'Le widget plante',
+          '```\nUncaught ReferenceError: Quackback is not defined\n    at HTMLDocument.<anonymous> (index.html:12)\n    at load (widget.min.js:1)\n```'
+        ),
+      ],
+      [
+        'de',
+        post(
+          'Stacktrace',
+          '```\njava.lang.NullPointerException: Cannot invoke "String.length()" because "value" is null\n\tat com.acme.FeedbackClient.send(FeedbackClient.java:118)\n\tat com.acme.Main.main(Main.java:22)\n```\nPassiert jedes Mal.'
+        ),
+      ],
+      [
+        'es',
+        post(
+          'Configuración',
+          '```yaml\nauth:\n  provider: oidc\n  issuer: https://login.example.com\n  client_id: quackback\n  scopes: [openid, profile, email]\n```\nno funciona'
+        ),
+      ],
+      [
+        'en',
+        post(
+          'Crash on import',
+          "```\nTypeError: Cannot read properties of undefined (reading 'map')\n    at parseRows (import.js:42:17)\n```\nHappens with every CSV."
+        ),
+      ],
+      [
+        'en',
+        post(
+          'Error',
+          '```\nERROR: duplicate key value violates unique constraint "posts_pkey"\nDETAIL: Key (id)=(post_01h) already exists.\n```'
+        ),
+      ],
     ])('%s report with code: its own language or nothing', async (language, input) => {
       expect([language, null]).toContain(await detectPostLanguage(input))
+    })
+
+    it.each([
+      'Request failed with status code 500',
+      'Something went wrong. Please try again later or contact support if the problem persists.',
+      'Failed to load resource: the server responded with a status of 500 (Internal Server Error)\nSomething went wrong while saving your changes, please reload the page and try again',
+    ])('a quoted English message with no log markers is never English: %s', async (message) => {
+      for (const [language, title, prose] of reports) {
+        expect([language, null]).toContain(
+          await detectPostLanguage(post(title, `${prose}\n${message}`))
+        )
+      }
     })
 
     it('reads the prose around the code and names it', async () => {
