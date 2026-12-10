@@ -26,6 +26,15 @@ describe('the language detector stays in the worker', () => {
     expect(refsTo(DETECT)).toEqual([`${JOBS}.ts static`])
   })
 
+  it('is the only file that names the detector package', () => {
+    const named = files.flatMap((file) =>
+      file.imports
+        .filter((ref) => /^eld(\/|$)/.test(ref.specifier))
+        .map((ref) => `${file.relPath} ${ref.kind}`)
+    )
+    expect(named).toEqual([`${DETECT}.ts dynamic`])
+  })
+
   it('the jobs are loaded only by the job registry, on demand', () => {
     expect(new Set(refsTo(JOBS))).toEqual(
       new Set(['lib/server/jobs/definitions.ts dynamic', `${NAME_JOB}.ts static`])

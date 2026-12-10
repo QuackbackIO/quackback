@@ -4,13 +4,24 @@
  * process that runs those jobs ever loads the detector; a request never does.
  *
  * The detector (eld, its smallest database) is loaded on first use. It reads
- * the post's prose only: code blocks, inline code and lines that look like
- * logs, stack traces or data are dropped first, since a bug report in German
- * with an English stack trace is still German. It names a language only when
- * the answer is clear: enough prose is left, the detector calls its result
- * reliable, the best language scores clearly above the next one, and no
- * line long enough to judge alone reads as another language.
- * Anything less is left to the model, which reads the whole post.
+ * prose only: code blocks, inline code and lines that look like logs, stack
+ * traces or data are dropped first, since a bug report in German with an
+ * English stack trace is still German.
+ *
+ * The body and the title are judged apart, and a language is named only when
+ * they agree. The title is the author's own words, and often the only ones: a
+ * German title over a pasted English console error is a German post, even
+ * though the body reads as English. So the body's prose must read clearly as
+ * one language (enough of it, the best language clearly ahead, no line long enough to judge alone reading as another language, no
+ * passage in a second writing system), and
+ * the title must then be shown to read as the same language. A title in
+ * another script never does, since the detector names a script's languages
+ * apart. An English title must also be made of English words, because
+ * pasted material is nearly always English. A post with no title letters at
+ * all is named only from a long body of plain prose with nothing pasted into
+ * it. Anything less is left to the model, which reads the whole post: a wrong
+ * answer would hide a translation for good, while a miss only costs one
+ * model call.
  *
  * Some answers are never trusted, because the detector cannot tell apart what
  * the product treats as different languages: Chinese (Simplified and
@@ -19,7 +30,7 @@
  * Malay (it has no Indonesian, so Indonesian text comes back as Malay).
  * Languages the product does not offer are not named either.
  */
-import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
+import { SUPPORTED_LOCALES, loadMessages } from '@/lib/shared/i18n'
 import { primaryLanguageSubtag } from '@/lib/shared/content-language'
 import { logger } from '@/lib/server/logger'
 
@@ -29,6 +40,14 @@ const log = logger.child({ component: 'post-language' })
 export const MIN_DETECTION_LETTERS = 20
 /** How far the best language must score above the next one. */
 export const MIN_SCORE_RATIO = 1.1
+/** How far the title's best language must score above its next one. */
+export const MIN_TITLE_SCORE_RATIO = 1.05
+/** A post with no title is named only from at least this many letters of prose. */
+const MIN_UNTITLED_LETTERS = 80
+/** A second writing system with this many letters, */
+const MIN_OTHER_SCRIPT_LETTERS = 10
+/** and this share of the first one's, makes a body mixed. */
+const MAX_OTHER_SCRIPT_SHARE = 0.2
 /** Only the start of a long post's prose is read; it says as much as the rest. */
 const MAX_DETECTION_CHARS = 2_000
 
@@ -40,15 +59,49 @@ const PRODUCT_LANGUAGES = new Set(
 )
 
 type Detector = (typeof import('eld/extrasmall'))['eld']
-let detector: Promise<Detector> | null = null
+type Loaded = { eld: Detector; englishWords: ReadonlySet<string> }
+let detector: Promise<Loaded> | null = null
 
-function loadDetector(): Promise<Detector> {
-  detector ??= import('eld/extrasmall').then(({ eld }) => {
-    // Web addresses and email addresses say nothing about the language.
-    eld.enableTextCleanup(true)
-    log.info('language detector loaded')
-    return eld
-  })
+/** A word, with any apostrophes inside it ("don't"). */
+const WORD = /\p{L}+(?:['’]\p{L}+)*/gu
+const wordsIn = (text: string): string[] =>
+  (text.match(WORD) ?? []).map((word) => word.replace('’', "'"))
+
+/** Every word of the product's own English text, lower case. */
+function wordsOf(messages: Record<string, string>): Set<string> {
+  const words = new Set<string>()
+  for (const message of Object.values(messages)) {
+    for (const word of wordsIn(message)) words.add(word.toLowerCase())
+  }
+  return words
+}
+
+/**
+ * English words of one to three letters. Short words are checked against
+ * this list, not the product's text, whose short words include codes and
+ * abbreviations ("en", "sk") that are words in other languages. "I" counts
+ * only as a capital, since a lower case "i" is a word in many languages.
+ */
+const SHORT_ENGLISH_WORDS = new Set(
+  (
+    'a am an as at be by do go he if in is it me my no of oh ok on or so to up us we ' +
+    'add ago all and any app are ask bad big bit box bug but buy can cut day did due end ' +
+    'far few fix for get got had has her him his how its job key let log lot low map max ' +
+    'may min mix new nor not now odd off old one our out own pay per pin put raw red row ' +
+    'run saw say see set she six tab tag ten the too top try two use via was way web who ' +
+    'why win yes yet you'
+  ).split(' ')
+)
+
+function loadDetector(): Promise<Loaded> {
+  detector ??= Promise.all([import('eld/extrasmall'), loadMessages('en')]).then(
+    ([{ eld }, english]) => {
+      // Web addresses and email addresses say nothing about the language.
+      eld.enableTextCleanup(true)
+      log.info('language detector loaded')
+      return { eld, englishWords: wordsOf(english) }
+    }
+  )
   return detector
 }
 
@@ -89,47 +142,132 @@ const MAX_CODE_CHAR_SHARE = 0.03
 const NON_PROSE_WORD =
   /[!-~]*[/\\][!-~]*|[!-~]*\d[!-~]*|[!-~]*_[!-~]*|[!-~]*[A-Za-z][.:][A-Za-z][!-~]*|[!-~]*[a-z][A-Z][!-~]*|[!-~]*[A-Z]{2}[!-~]*/g
 
+/** A line of quoted text, often a pasted reply or message. */
+const QUOTE_LINE = /^\s*>/
+
+/** The prose of some text, and whether anything pasted (code, logs, quotes) was dropped from it. */
+function readProse(raw: string): { prose: string; pasted: boolean } {
+  const kept: string[] = []
+  let inFence = false
+  let pasted = false
+  for (const line of raw.split('\n')) {
+    if (FENCE.test(line)) {
+      inFence = !inFence
+      pasted = true
+      continue
+    }
+    if (inFence) continue
+    if (QUOTE_LINE.test(line) || /`[^`\n]*`/.test(line)) pasted = true
+    const text = line.replace(/`[^`\n]*`/g, ' ').replace(MARKDOWN_LINK, '$1')
+    const codeChars = text.match(CODE_CHARS)?.length ?? 0
+    if (
+      LOG_LINES.some((pattern) => pattern.test(text)) ||
+      codeChars / Math.max(text.length, 1) > MAX_CODE_CHAR_SHARE
+    ) {
+      pasted = true
+      continue
+    }
+    kept.push(text.replace(NON_PROSE_WORD, ' '))
+  }
+  return { prose: kept.join('\n'), pasted }
+}
+
 /**
  * The words of a post that say what language it is written in: its title and
  * the prose of its body, without code, logs or data.
  */
 export function proseOf(post: { title: string; content: string }): string {
-  const kept: string[] = []
-  let inFence = false
-  for (const line of `${post.title}\n${post.content}`.split('\n')) {
-    if (FENCE.test(line)) {
-      inFence = !inFence
-      continue
-    }
-    if (inFence) continue
-    const text = line.replace(/`[^`\n]*`/g, ' ').replace(MARKDOWN_LINK, '$1')
-    if (LOG_LINES.some((pattern) => pattern.test(text))) continue
-    const codeChars = text.match(CODE_CHARS)?.length ?? 0
-    if (codeChars / Math.max(text.length, 1) > MAX_CODE_CHAR_SHARE) continue
-    kept.push(text.replace(NON_PROSE_WORD, ' '))
-  }
-  return kept.join('\n')
+  return readProse(`${post.title}\n${post.content}`).prose
 }
 
 function letterCount(text: string): number {
   return text.match(/\p{L}/gu)?.length ?? 0
 }
 
+const SCRIPTS: ReadonlyArray<readonly [string, RegExp]> = [
+  ['Latin', /\p{Script=Latin}/u],
+  ['Cyrillic', /\p{Script=Cyrillic}/u],
+  ['Greek', /\p{Script=Greek}/u],
+  ['Arabic', /\p{Script=Arabic}/u],
+  ['Hebrew', /\p{Script=Hebrew}/u],
+  ['Hangul', /\p{Script=Hangul}/u],
+  // Japanese mixes these three in one sentence.
+  ['CJK', /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u],
+]
+
+/**
+ * Whether the text is written in two systems, each with enough letters to
+ * carry a passage of its own: an Arabic sentence quoted in an English post.
+ * A few letters of another one, such as a product name, do not count.
+ * Letters shared by every system (the Japanese long vowel mark) count for none.
+ */
+function mixesScripts(text: string): boolean {
+  const counts = new Map<string, number>()
+  for (const letter of text.match(/[^\P{L}\p{Script=Common}\p{Script=Inherited}]/gu) ?? []) {
+    const script = SCRIPTS.find(([, pattern]) => pattern.test(letter))?.[0] ?? 'Other'
+    counts.set(script, (counts.get(script) ?? 0) + 1)
+  }
+  const [first = 0, second = 0] = [...counts.values()].sort((a, b) => b - a)
+  return second >= MIN_OTHER_SCRIPT_LETTERS && second / first > MAX_OTHER_SCRIPT_SHARE
+}
+
+type Detection = ReturnType<Detector['detect']>
+
+/** How far the best language scores above the next one; Infinity with no rival. */
+function scoreRatio(result: Detection): number {
+  const [best = 0, next = 0] = Object.values(result.getScores()).sort((a, b) => b - a)
+  return next > 0 ? best / next : Number.POSITIVE_INFINITY
+}
+
+/**
+ * Whether the title reads as the body's language. It is the author's own
+ * words, and often the only ones: a short German title over a pasted English
+ * console error is a German post. So the title must be shown to agree, and
+ * anything less (another language, an unsure answer, another script, a title
+ * that is all code) leaves the post to the model.
+ */
+function titleAgrees({ eld, englishWords }: Loaded, rawTitle: string, language: string): boolean {
+  const title = readProse(rawTitle).prose
+  const result = eld.detect(title)
+  if (result.language !== language || !result.isReliable()) return false
+  if (scoreRatio(result) < MIN_TITLE_SCORE_RATIO) return false
+  // A few short words are easily scored as English: "Export nefunguje",
+  // "Problem z exportem" or "Export na Status" can be. Pasted material is
+  // nearly always English, so an English title must also be made of English
+  // words: short ones from a fixed list, longer ones that the product's own
+  // English text uses.
+  if (language !== 'en') return true
+  return wordsIn(title).every(
+    (word) =>
+      word === 'I' ||
+      (word.length < 4
+        ? SHORT_ENGLISH_WORDS.has(word.toLowerCase())
+        : englishWords.has(word.toLowerCase()))
+  )
+}
+
 /**
  * The language a post is written in, as a bare product language code ("en",
  * "de", "nb"), or null when the detector is not sure enough.
+ *
+ * The body's prose and the title are judged apart, and a language is named
+ * only when they agree. A post with no title letters at all is named only
+ * from a long body of plain prose, with nothing pasted into it.
  */
 export async function detectPostLanguage(post: {
   title: string
   content: string
 }): Promise<string | null> {
-  const text = proseOf(post).slice(0, MAX_DETECTION_CHARS)
-  if (letterCount(text) < MIN_DETECTION_LETTERS) return null
-  const eld = await loadDetector()
+  const body = readProse(post.content)
+  const text = body.prose.slice(0, MAX_DETECTION_CHARS)
+  if (letterCount(text) < MIN_DETECTION_LETTERS || mixesScripts(text)) return null
+  const titleLetters = letterCount(post.title)
+  if (titleLetters === 0 && (body.pasted || letterCount(text) < MIN_UNTITLED_LETTERS)) return null
+  const detector = await loadDetector()
+  const { eld } = detector
   const result = eld.detect(text)
-  if (!result.language || !result.isReliable()) return null
-  const [best = 0, next = 0] = Object.values(result.getScores()).sort((a, b) => b - a)
-  if (next > 0 && best / next < MIN_SCORE_RATIO) return null
+  if (!result.language) return null
+  if (scoreRatio(result) < MIN_SCORE_RATIO) return null
   if (NEVER_TRUSTED.has(result.language)) return null
   // A line long enough to judge on its own that reads as another language
   // (an English error message quoted in a German report) makes the post
@@ -137,8 +275,9 @@ export async function detectPostLanguage(post: {
   for (const line of text.split('\n')) {
     if (letterCount(line) < MIN_DETECTION_LETTERS) continue
     const own = eld.detect(line)
-    if (own.language && own.isReliable() && own.language !== result.language) return null
+    if (own.language && own.language !== result.language) return null
   }
+  if (titleLetters > 0 && !titleAgrees(detector, post.title, result.language)) return null
   const code = PRODUCT_CODE[result.language] ?? result.language
   return PRODUCT_LANGUAGES.has(code) ? code : null
 }

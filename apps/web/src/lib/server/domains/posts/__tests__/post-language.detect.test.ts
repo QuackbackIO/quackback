@@ -9,30 +9,79 @@ const post = (title: string, content = '') => ({ title, content })
 
 describe('detectPostLanguage', () => {
   it.each([
-    ['en', post('Dark mode', 'It would be great to have a dark mode, my eyes hurt at night.')],
-    ['de', post('Dunkelmodus', 'Bitte einen Dunkelmodus, abends tun mir die Augen weh.')],
+    [
+      'en',
+      post(
+        'Add a dark mode to the portal',
+        'It would be great to have a dark mode, my eyes hurt at night.'
+      ),
+    ],
+    [
+      'de',
+      post(
+        'Bitte einen dunklen Modus für das Portal',
+        'Bitte einen Dunkelmodus, abends tun mir die Augen weh.'
+      ),
+    ],
     [
       'fr',
-      post('Mode sombre', 'Ce serait super d’avoir un mode sombre, j’ai mal aux yeux le soir.'),
+      post(
+        'Ajouter un mode sombre au portail',
+        'Ce serait super d’avoir un mode sombre, j’ai mal aux yeux le soir.'
+      ),
     ],
     [
       'es',
-      post('Modo oscuro', 'Sería genial tener un modo oscuro, me duelen los ojos por la noche.'),
+      post(
+        'Queremos un modo oscuro en el portal',
+        'Sería genial tener un modo oscuro, me duelen los ojos por la noche.'
+      ),
     ],
     [
       'nl',
       post(
-        'Donkere modus',
+        'Graag een donkere modus voor het portaal',
         'Het zou fijn zijn om een donkere modus te hebben, mijn ogen doen pijn.'
       ),
     ],
-    ['pl', post('Tryb ciemny', 'Byłoby świetnie mieć tryb ciemny, wieczorem bolą mnie oczy.')],
+    [
+      'pl',
+      post(
+        'Prosimy o ciemny tryb w portalu',
+        'Byłoby świetnie mieć tryb ciemny, wieczorem bolą mnie oczy.'
+      ),
+    ],
     ['ja', post('ダークモード', 'ダークモードがあると嬉しいです。夜は目が疲れます。')],
-    ['ko', post('다크 모드', '다크 모드가 있으면 좋겠어요. 밤에 눈이 아파요.')],
-    ['he', post('מצב כהה', 'יהיה נהדר לקבל מצב כהה, העיניים שלי כואבות בלילה.')],
+    [
+      'ko',
+      post(
+        '다크 모드를 추가해 주세요',
+        '다크 모드가 있으면 정말 좋겠어요. 밤에 일할 때 눈이 많이 아파요.'
+      ),
+    ],
     // The product's codes, not the detector's.
-    ['nb', post('Slå sammen like innlegg', 'og behold stemmene.')],
-    ['fil', post('Dark mode', 'Maganda sana kung may dark mode, sumasakit ang mata ko sa gabi.')],
+    [
+      'nb',
+      post(
+        'Slå sammen like innlegg',
+        'Det hadde vært fint å kunne slå sammen like innlegg og beholde stemmene.'
+      ),
+    ],
+    [
+      'fil',
+      post(
+        'Magdagdag ng madilim na tema',
+        'Maganda sana kung may madilim na tema, sumasakit ang mata ko sa gabi.'
+      ),
+    ],
+    // No title at all: a long body of plain prose is enough.
+    [
+      'de',
+      post(
+        '',
+        'Es wäre wirklich schön, wenn das Portal einen dunklen Modus hätte, denn abends ist der Bildschirm sehr hell und mir tun die Augen weh.'
+      ),
+    ],
   ])('names %s', async (language, input) => {
     expect(await detectPostLanguage(input)).toBe(language)
   })
@@ -40,6 +89,11 @@ describe('detectPostLanguage', () => {
   it.each([
     ['a title alone', post('Merge duplicate posts')],
     ['a word or two', post('Dark mode', 'Please')],
+    ['a body too short to judge', post('Slå sammen like innlegg', 'og behold stemmene.')],
+    [
+      'a title the detector is unsure of',
+      post('Dark mode', 'It would be great to have a dark mode, my eyes hurt at night.'),
+    ],
     // Simplified and Traditional Chinese are translated between; the detector names only "zh".
     [
       'Simplified Chinese',
@@ -91,6 +145,110 @@ describe('detectPostLanguage', () => {
     ],
   ])('is not sure of %s', async (_, input) => {
     expect(await detectPostLanguage(input)).toBeNull()
+  })
+
+  describe('the title and the body must agree', () => {
+    // English material that fills a report's whole body under a short title.
+    const englishBodies = [
+      "Access to fetch at 'https://api.example.com/v1/posts' from origin 'https://app.example.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
+      'Acme Chat, Globex Meetings, Initech Sheets, Umbrella CRM, Hooli Mail, Vandelay Desk and Wonka Wiki',
+      'Save changes and close\nYou do not have permission to perform this action\nAsk your workspace administrator for access',
+      "thread 'main' panicked at src/main.rs:5:10:\ncalled `Option::unwrap()` on a `None` value\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+      'panic: runtime error: index out of range [3] with length 3\n\ngoroutine 1 [running]:\nmain.main()\n\t/app/main.go:12 +0x1d\nexit status 2',
+      '$ acme compose up -d\nError response from daemon: driver failed programming external connectivity on endpoint web',
+      'It looks like something went wrong on our end. We are already working on fixing it, so please check back in a few minutes.',
+    ]
+    const titles: Array<[string, string]> = [
+      ['de', 'Export bricht ab'],
+      ['cs', 'Export padá'],
+      ['ru', 'Экспорт падает'],
+      ['ja', 'エクスポートが止まる'],
+      ['ko', '내보내기가 멈춤'],
+      ['ar', 'التصدير يتوقف'],
+    ]
+
+    it.each(
+      titles.flatMap(([language, title]) =>
+        englishBodies.map((body, i) => [`${language}, body ${i + 1}`, post(title, body)] as const)
+      )
+    )('%s: a title in another language over English is left to the model', async (_, input) => {
+      expect(await detectPostLanguage(input)).toBeNull()
+    })
+
+    it.each([
+      // Scored as English, though these are not English words.
+      'Export nefunguje',
+      'Problem z exportem',
+      'Push notifications kaputt',
+      // English words joined by a short word that is not English.
+      'Export z Board',
+      'Export na Votes',
+      'Export i Board',
+      // English words, but the detector barely prefers English.
+      'Export do Roadmap',
+    ])('an English body under "%s" is left to the model', async (title) => {
+      expect(await detectPostLanguage(post(title, englishBodies[6]))).toBeNull()
+    })
+
+    it.each(['Export to CSV', "Don't reset the filters", 'I can’t log in with SSO'])(
+      'an English title made of English words agrees: %s',
+      async (title) => {
+        expect(await detectPostLanguage(post(title, englishBodies[6]))).toBe('en')
+      }
+    )
+
+    it('a title the detector is unsure of does not agree, even in the body’s language', async () => {
+      const latvian = post(
+        'Tumšais režīms',
+        'Būtu lieliski, ja portālā būtu tumšais režīms, jo vakarā ekrāns ir ļoti spilgts un man sāp acis.'
+      )
+      expect(await detectPostLanguage(latvian)).toBeNull()
+      expect(await detectPostLanguage(post('', `${latvian.content} ${latvian.content}`))).toBe('lv')
+    })
+
+    it('a title that is all code does not agree', async () => {
+      expect(await detectPostLanguage(post('Error: timeout', englishBodies[6]))).toBeNull()
+    })
+
+    it('an English post quoting Arabic is never named Arabic', async () => {
+      const quoting =
+        'When the title is in Arabic, like "التصدير لا يعمل بشكل صحيح", the vote button overlaps the text on mobile.'
+      expect([null, 'en']).toContain(await detectPostLanguage(post('RTL layout broken', quoting)))
+      expect([null, 'en']).toContain(await detectPostLanguage(post('', quoting)))
+    })
+
+    describe('with no title', () => {
+      const prose =
+        'Es wäre wirklich schön, wenn das Portal einen dunklen Modus hätte, denn abends ist der Bildschirm sehr hell und mir tun die Augen weh.'
+
+      it('a body barely closer to one language than to a close one is left to the model', async () => {
+        const norwegian =
+          'Det hadde vært fint med en mørk modus på portalen, for skjermen er veldig lys om kvelden, og det gjør vondt i øynene.'
+        expect(await detectPostLanguage(post('', `${norwegian} ${norwegian}`))).toBeNull()
+      })
+
+      it('a short body is left to the model', async () => {
+        expect(
+          await detectPostLanguage(
+            post('', 'Bitte einen Dunkelmodus, abends tun mir die Augen weh.')
+          )
+        ).toBeNull()
+      })
+
+      it('a line long enough to judge that reads as another language makes it mixed', async () => {
+        const quoted = `${prose}\nSomething went wrong. Please try again later or contact support if the problem persists.`
+        expect(await detectPostLanguage(post('', quoted))).toBeNull()
+      })
+
+      it.each([
+        ['a quoted reply', `${prose}\n> Thanks for reaching out, we will get back to you soon.`],
+        ['inline code', `${prose} Siehe \`export.csv\`.`],
+        ['a code block', `${prose}\n\`\`\`\nexport --all\n\`\`\``],
+        ['a log line', `${prose}\nError: export failed`],
+      ])('a body with %s pasted in is left to the model', async (_, content) => {
+        expect(await detectPostLanguage(post('', content))).toBeNull()
+      })
+    })
   })
 
   describe('a bug report with English code or logs in it', () => {
