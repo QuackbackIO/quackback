@@ -3012,12 +3012,15 @@ export async function getStatusSubscriberTargets(
           )
         )
     : []
-  // An incident whose services are all hidden is not on the status page
-  // (toPublicIncident), so it is never announced: without this, finding no
-  // public service would read as "no services" and reach every page
-  // subscriber. Someone who followed it while it was on the page still hears
-  // how it ends; no one else does.
+  // With no live public service left, there is none to check readers
+  // against, and finding none must not read as "no services" and reach every
+  // page subscriber. An incident whose services are all hidden is not on the
+  // status page (toPublicIncident), so it is never announced; someone who
+  // followed it while it was on the page still hears how it ends, and no one
+  // else does. One still on the page through a deleted service is told to
+  // exactly the readers its page shows it to (pageOnly, below).
   let followersOnly = false
+  let pageOnly = false
   if (affectedComponentIds.length > 0 && affected.length === 0) {
     const [onPage] = await db
       .select({ id: statusComponents.id })
@@ -3031,6 +3034,7 @@ export async function getStatusSubscriberTargets(
       .limit(1)
     if (!onPage && !isUpdate) return []
     followersOnly = !onPage
+    pageOnly = !!onPage
   }
   // Components the plan hides from the public page (past its cap, after the
   // grace) are left out of subscriber notifications the same way: never
@@ -3103,9 +3107,10 @@ export async function getStatusSubscriberTargets(
   // finds missing, as a follower does once every service is hidden.
   const { getComponentLinksForIncidents, publicIncidentLinks } =
     await import('@/lib/server/domains/status/status.projection')
-  const pageLinks = isUpdate
-    ? await getComponentLinksForIncidents([incident.id as StatusIncidentId])
-    : []
+  const pageLinks =
+    isUpdate || pageOnly
+      ? await getComponentLinksForIncidents([incident.id as StatusIncidentId])
+      : []
 
   // Eligible = passes page gate AND can see ≥1 affected component it follows
   // (any, for a whole-page subscriber; one it chose, otherwise). A subscriber
@@ -3137,10 +3142,11 @@ export async function getStatusSubscriberTargets(
       // the page works it out (toPublicIncident).
       visibleAffected.length < affected.length
     )
-    // A publish reaches only those who see a service on the page, so the page
-    // shows them the incident.
+    // A publish on a live service reaches only those who see a service on
+    // the page, so the page shows them the incident.
     const pageShowsIncident =
-      !isUpdate || publicIncidentLinks(pageLinks, actor, planVisible).length > 0
+      (!isUpdate && !pageOnly) || publicIncidentLinks(pageLinks, actor, planVisible).length > 0
+    if (pageOnly && !pageShowsIncident) return []
     return [{ ...p, visibleAffected, impact, pageShowsIncident }]
   })
   if (eligible.length === 0) return []
