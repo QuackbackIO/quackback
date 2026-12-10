@@ -17,7 +17,7 @@
  * | Outcome | Status | Database touched |
  * | --- | --- | --- |
  * | `unknown_host` — no record claims this hostname | 404, "no workspace here" page | none |
- * | `redirect` — obsolete friendly platform hostname | 308 for GET/HEAD, 409 otherwise | none |
+ * | `redirect` — obsolete friendly platform hostname | 308 for GET/HEAD, 409 otherwise; an integration webhook is served by the destination | none |
  * | `suspended` because deleted — in its restore window | 404, "isn't available" page | none |
  * | `suspended` as a takedown — fraud, spam, prohibited content, a legal request | 404, "isn't available" page | none |
  * | `suspended` for any other reason — paused | 503 + `Retry-After`, "paused" page; the reason is never shown | none |
@@ -102,6 +102,16 @@ const FLEET_PATHS = [
   ...PROBER_API_PATHS,
 ]
 
+/**
+ * A delivery from an external tracker.
+ *
+ * Its address is registered with the provider, so it outlives a change of
+ * hostname, and no provider re-sends a POST to a redirect's target. The handler
+ * checks the signature against the resolved workspace's own secret, so naming
+ * the workspace by its old hostname grants the caller nothing.
+ */
+const INTEGRATION_WEBHOOK_PATH = /^\/api\/integrations\/[^/]+\/webhook$/
+
 export { requestWorkspaceHost } from './saas-edge-host'
 
 export async function resolveWorkspaceAndContinue<T>({
@@ -117,7 +127,15 @@ export async function resolveWorkspaceAndContinue<T>({
   if (FLEET_PATHS.includes(pathname)) return next()
 
   const host = requestWorkspaceHost(request)
-  const acquisition = await acquireScopeForHost(host, 'request')
+  let acquisition = await acquireScopeForHost(host, 'request')
+  if (
+    acquisition.kind === 'redirect' &&
+    request.method === 'POST' &&
+    INTEGRATION_WEBHOOK_PATH.test(pathname)
+  ) {
+    // One hop only: a destination that redirects in turn is refused below.
+    acquisition = await acquireScopeForHost(new URL(acquisition.location).host, 'request')
+  }
 
   switch (acquisition.kind) {
     case 'ok':
