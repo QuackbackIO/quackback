@@ -6599,6 +6599,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Cancel",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Failed to save credentials",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Failed to remove credentials",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Removing these credentials would remove the last working sign-in method. Turn on another method first.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Removing these credentials would leave single sign-on as the only way in, with no recovery codes. Generate recovery codes first.",
   "admin.settings.workspace.credentialField.clientId": "Client ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Enter your Client ID",
   "admin.settings.workspace.credentialField.clientSecret": "Client Secret",

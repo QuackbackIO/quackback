@@ -6521,6 +6521,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "İptal",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Kimlik bilgileri kaydedilemedi",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Kimlik bilgileri kaldırılamadı",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Bu kimlik bilgilerini kaldırmak, çalışan son giriş yöntemini de kaldırır. Önce başka bir yöntemi açın.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Bu kimlik bilgilerini kaldırmak, kurtarma kodu olmadan çoklu oturum açmayı tek giriş yolu olarak bırakır. Önce kurtarma kodları oluşturun.",
   "admin.settings.workspace.credentialField.clientId": "İstemci kimliği",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "İstemci kimliğinizi girin",
   "admin.settings.workspace.credentialField.clientSecret": "İstemci gizli anahtarı",

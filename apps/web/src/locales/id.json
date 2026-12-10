@@ -6521,6 +6521,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Batal",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Gagal menyimpan kredensial",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Gagal menghapus kredensial",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Menghapus kredensial ini akan menghapus metode masuk terakhir yang berfungsi. Aktifkan metode lain terlebih dahulu.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Menghapus kredensial ini akan menyisakan single sign-on sebagai satu-satunya cara masuk, tanpa kode pemulihan. Buat kode pemulihan terlebih dahulu.",
   "admin.settings.workspace.credentialField.clientId": "Client ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Masukkan Client ID Anda",
   "admin.settings.workspace.credentialField.clientSecret": "Client secret",

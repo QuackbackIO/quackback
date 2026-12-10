@@ -6521,6 +6521,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Anulați",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Nu s-au putut salva datele de autentificare",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Nu s-au putut elimina datele de autentificare",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Eliminarea acestor date de autentificare ar elimina ultima metodă de conectare care funcționează. Activați mai întâi o altă metodă.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Eliminarea acestor date de autentificare ar lăsa autentificarea unică drept singura cale de acces, fără coduri de recuperare. Generați mai întâi coduri de recuperare.",
   "admin.settings.workspace.credentialField.clientId": "ID client",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Introduceți ID-ul clientului",
   "admin.settings.workspace.credentialField.clientSecret": "Secretul clientului",

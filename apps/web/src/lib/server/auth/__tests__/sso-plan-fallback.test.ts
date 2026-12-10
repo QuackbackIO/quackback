@@ -203,4 +203,15 @@ describe('the sign-in methods guard a save runs again under its lock', () => {
     const guard = await signInMethodGuard()
     await expect(guard({ ...ssoOnlyOauth })).rejects.toThrow(/last enabled sign-in method/)
   })
+
+  it('words the refusal of a credentials removal as a removal', async () => {
+    state.providers = []
+    const guard = await signInMethodGuard('removeCredentials')
+    await expect(guard({ ...ssoOnlyOauth })).rejects.toMatchObject({
+      code: 'LAST_SIGN_IN_METHOD',
+      message: expect.stringMatching(
+        /^Removing these credentials would remove the last working sign-in method\./
+      ),
+    })
+  })
 })

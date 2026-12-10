@@ -6521,6 +6521,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Avbryt",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Det gick inte att spara uppgifterna",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Det gick inte att ta bort uppgifterna",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Om du tar bort de här inloggningsuppgifterna försvinner den sista inloggningsmetoden som fungerar. Aktivera en annan metod först.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Om du tar bort de här inloggningsuppgifterna blir enkel inloggning det enda sättet att komma in, utan återställningskoder. Skapa återställningskoder först.",
   "admin.settings.workspace.credentialField.clientId": "Klient-ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Ange ditt klient-ID",
   "admin.settings.workspace.credentialField.clientSecret": "Klienthemlighet",

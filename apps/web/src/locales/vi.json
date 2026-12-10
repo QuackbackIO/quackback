@@ -6504,6 +6504,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Hủy",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Không thể lưu thông tin xác thực",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Không thể xóa thông tin xác thực",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Gỡ thông tin xác thực này sẽ gỡ phương thức đăng nhập cuối cùng còn hoạt động. Hãy bật một phương thức khác trước.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Gỡ thông tin xác thực này sẽ khiến đăng nhập một lần trở thành cách duy nhất để vào, mà không có mã khôi phục. Hãy tạo mã khôi phục trước.",
   "admin.settings.workspace.credentialField.clientId": "Client ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Nhập Client ID",
   "admin.settings.workspace.credentialField.clientSecret": "Client secret",

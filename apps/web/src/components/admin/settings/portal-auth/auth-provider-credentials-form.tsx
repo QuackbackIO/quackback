@@ -16,6 +16,7 @@ import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   Select,
   SelectContent,
@@ -32,6 +33,9 @@ interface AuthProviderCredentialsFormProps {
   providerId: string
   providerName: string
   fields: PlatformCredentialField[]
+  /** The provider is the workspace's last working sign-in method, so its
+   *  credentials cannot be removed. The server refuses the removal anyway. */
+  isLastWorkingMethod?: boolean
   onSaved?: () => void
 }
 
@@ -40,6 +44,13 @@ interface AuthProviderCredentialsFormProps {
 // keeps Custom OIDC's default form to four fields instead of seven —
 // most admins paste a discovery URL and never touch the manual paths.
 const ADVANCED_FIELD_KEYS = new Set(['authorizationUrl', 'tokenUrl', 'scopes'])
+
+/** The code a refused removal carries, if any. */
+function refusalCode(error: unknown): unknown {
+  return typeof error === 'object' && error !== null
+    ? (error as { code?: unknown }).code
+    : undefined
+}
 
 function CopyableField({ label, value }: { label: string; value: string }) {
   const intl = useIntl()
@@ -81,6 +92,7 @@ export function AuthProviderCredentialsForm({
   providerId,
   providerName,
   fields: sentFields,
+  isLastWorkingMethod = false,
   onSaved,
 }: AuthProviderCredentialsFormProps) {
   const intl = useIntl()
@@ -189,8 +201,33 @@ export function AuthProviderCredentialsForm({
     </div>
   )
 
+  const lastWorkingMethodText = intl.formatMessage({
+    id: 'admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod',
+    defaultMessage:
+      'Removing these credentials would remove the last working sign-in method. Turn on another method first.',
+  })
+
   // Show masked values when configured and not editing
   if (isConfigured && !isEditing) {
+    const removeButton = (
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => setConfirmRemove(true)}
+        disabled={deleteMutation.isPending || isLastWorkingMethod}
+        className="text-destructive hover:text-destructive"
+      >
+        {deleteMutation.isPending
+          ? intl.formatMessage({
+              id: 'admin.settings.workspace.authProviderCredentialsForm.removing',
+              defaultMessage: 'Removing…',
+            })
+          : intl.formatMessage({
+              id: 'admin.settings.workspace.authProviderCredentialsForm.remove',
+              defaultMessage: 'Remove',
+            })}
+      </Button>
+    )
     return (
       <div className="space-y-4">
         {guidanceSection}
@@ -215,23 +252,17 @@ export function AuthProviderCredentialsForm({
               defaultMessage="Update"
             />
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setConfirmRemove(true)}
-            disabled={deleteMutation.isPending}
-            className="text-destructive hover:text-destructive"
-          >
-            {deleteMutation.isPending
-              ? intl.formatMessage({
-                  id: 'admin.settings.workspace.authProviderCredentialsForm.removing',
-                  defaultMessage: 'Removing…',
-                })
-              : intl.formatMessage({
-                  id: 'admin.settings.workspace.authProviderCredentialsForm.remove',
-                  defaultMessage: 'Remove',
-                })}
-          </Button>
+          {isLastWorkingMethod ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                {/* A span keeps the reason reachable while the button is disabled. */}
+                <span tabIndex={0}>{removeButton}</span>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs">{lastWorkingMethodText}</TooltipContent>
+            </Tooltip>
+          ) : (
+            removeButton
+          )}
         </div>
         <ConfirmDialog
           open={confirmRemove}
@@ -257,13 +288,21 @@ export function AuthProviderCredentialsForm({
         />
         {deleteMutation.isError && (
           <p className="text-sm text-destructive">
-            {errorText(
-              deleteMutation.error,
-              intl.formatMessage({
-                id: 'admin.settings.workspace.authProviderCredentialsForm.removeFailed',
-                defaultMessage: 'Failed to remove credentials',
-              })
-            )}
+            {refusalCode(deleteMutation.error) === 'LAST_SIGN_IN_METHOD'
+              ? lastWorkingMethodText
+              : refusalCode(deleteMutation.error) === 'RECOVERY_CODES_REQUIRED'
+                ? intl.formatMessage({
+                    id: 'admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired',
+                    defaultMessage:
+                      'Removing these credentials would leave single sign-on as the only way in, with no recovery codes. Generate recovery codes first.',
+                  })
+                : errorText(
+                    deleteMutation.error,
+                    intl.formatMessage({
+                      id: 'admin.settings.workspace.authProviderCredentialsForm.removeFailed',
+                      defaultMessage: 'Failed to remove credentials',
+                    })
+                  )}
           </p>
         )}
       </div>

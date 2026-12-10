@@ -55,7 +55,12 @@ import { AUTH_CREDENTIAL_PREFIX } from '@/lib/server/auth/auth-providers'
 import { verifiedDomainCount, shouldRenderPublicButton } from '@/lib/server/auth/provider-ids'
 import type { VerifiedDomain } from './settings.types'
 import { invalidateSettingsCache, wrapDbError } from './settings.helpers'
-import { ConflictError, ForbiddenError, ValidationError } from '@/lib/shared/errors'
+import {
+  ConflictError,
+  DomainException,
+  ForbiddenError,
+  ValidationError,
+} from '@/lib/shared/errors'
 
 const log = logger.child({ component: 'identity-providers' })
 
@@ -536,12 +541,21 @@ export async function upsertIdentityProvider(
     const { resetAuth } = await import('@/lib/server/auth')
 
     const saved = await db.transaction(async (tx) => {
+      // Locked, so whether this save takes the provider out of service is
+      // decided on the row as it stands, not on a copy another save is about
+      // to change. The provider row comes before the settings row, the order
+      // every provider write takes them in.
       const [existing] = input.id
-        ? await tx.select().from(identityProvider).where(eq(identityProvider.id, input.id))
+        ? await tx
+            .select()
+            .from(identityProvider)
+            .where(eq(identityProvider.id, input.id))
+            .for('no key update')
         : await tx
             .select()
             .from(identityProvider)
             .where(eq(identityProvider.registrationId, input.registrationId))
+            .for('no key update')
 
       // An enabled provider must have a usable OAuth endpoint source, or
       // buildGenericOAuthConfigs registers a config with nowhere to send users
@@ -702,6 +716,8 @@ export async function upsertIdentityProvider(
     ])
     return rowToIdentityProvider(saved, domains, configured, redirectStyles)
   } catch (error) {
+    // A refusal is a decision, not a database fault: pass it on without an error log.
+    if (error instanceof DomainException && error.statusCode < 500) throw error
     log.error({ err: error }, 'upsert identity provider failed')
     wrapDbError('upsert identity provider', error)
   }
@@ -766,9 +782,9 @@ export async function deleteIdentityProvider(
     // the trailing resetAuth() + cache invalidation for the whole delete.
     await deletePlatformCredentials(`${AUTH_CREDENTIAL_PREFIX}${deleted.registrationId}`)
   } catch (error) {
-    // A refusal is a decision, not a database fault — let it through intact so
-    // the admin sees why rather than a generic write error.
-    if (error instanceof ValidationError) throw error
+    // A refusal is a decision, not a database fault: let it through intact, and
+    // without an error log, so the admin sees why rather than a generic write error.
+    if (error instanceof DomainException && error.statusCode < 500) throw error
     log.error({ err: error }, 'delete identity provider failed')
     wrapDbError('delete identity provider', error)
   }

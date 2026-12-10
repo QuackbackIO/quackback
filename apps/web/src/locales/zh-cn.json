@@ -6558,6 +6558,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "取消",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "无法保存凭据",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "无法移除凭据",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "移除这些凭据会移除最后一种可用的登录方式。请先启用另一种方式。",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "移除这些凭据后，单点登录将成为唯一的登录方式，且没有恢复码。请先生成恢复码。",
   "admin.settings.workspace.credentialField.clientId": "客户端 ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "输入你的客户端 ID",
   "admin.settings.workspace.credentialField.clientSecret": "客户端密钥",

@@ -6521,6 +6521,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Ghairi",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Imeshindwa kuhifadhi vitambulisho",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Imeshindwa kuondoa vitambulisho",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Kuondoa vitambulisho hivi kutaondoa njia ya mwisho ya kuingia inayofanya kazi. Washa njia nyingine kwanza.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Kuondoa vitambulisho hivi kutaacha kuingia mara moja (SSO) kuwa njia pekee ya kuingia, bila misimbo ya urejeshaji. Tengeneza misimbo ya urejeshaji kwanza.",
   "admin.settings.workspace.credentialField.clientId": "Kitambulisho cha mteja (Client ID)",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Weka Client ID yako",
   "admin.settings.workspace.credentialField.clientSecret": "Siri ya mteja (Client Secret)",

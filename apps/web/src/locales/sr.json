@@ -6521,6 +6521,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Откажи",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Чување акредитива није успело",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Уклањање акредитива није успело",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Уклањањем ових акредитива уклонио би се последњи начин пријаве који ради. Прво укључите други начин.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Уклањањем ових акредитива јединствена пријава би остала једини начин уласка, без кодова за опоравак. Прво генеришите кодове за опоравак.",
   "admin.settings.workspace.credentialField.clientId": "ID клијента",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Унесите ID клијента",
   "admin.settings.workspace.credentialField.clientSecret": "Тајни кључ клијента",

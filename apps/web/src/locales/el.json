@@ -6521,6 +6521,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Ακύρωση",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Δεν ήταν δυνατή η αποθήκευση των διαπιστευτηρίων",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Δεν ήταν δυνατή η κατάργηση των διαπιστευτηρίων",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Η κατάργηση αυτών των διαπιστευτηρίων θα καταργούσε τον τελευταίο τρόπο σύνδεσης που λειτουργεί. Ενεργοποιήστε πρώτα έναν άλλο τρόπο.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Η κατάργηση αυτών των διαπιστευτηρίων θα άφηνε την καθολική σύνδεση (SSO) ως τον μόνο τρόπο εισόδου, χωρίς κωδικούς ανάκτησης. Δημιουργήστε πρώτα κωδικούς ανάκτησης.",
   "admin.settings.workspace.credentialField.clientId": "Αναγνωριστικό πελάτη (Client ID)",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Εισαγάγετε το Client ID σας",
   "admin.settings.workspace.credentialField.clientSecret": "Μυστικό κλειδί πελάτη",

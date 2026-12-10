@@ -6558,6 +6558,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Annuleren",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Inloggegevens konden niet worden opgeslagen",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Inloggegevens konden niet worden verwijderd",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Als je deze inloggegevens verwijdert, verdwijnt de laatste werkende inlogmethode. Zet eerst een andere methode aan.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Als je deze inloggegevens verwijdert, blijft single sign-on de enige manier om binnen te komen, zonder herstelcodes. Maak eerst herstelcodes aan.",
   "admin.settings.workspace.credentialField.clientId": "Client-ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Voer je client-ID in",
   "admin.settings.workspace.credentialField.clientSecret": "Clientgeheim",

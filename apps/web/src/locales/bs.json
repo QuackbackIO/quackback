@@ -6521,6 +6521,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Otkaži",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Podaci za pristup nisu sačuvani",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Podaci za pristup nisu uklonjeni",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Uklanjanjem ovih podataka za pristup uklonio bi se posljednji način prijave koji radi. Prvo uključite drugi način.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Uklanjanjem ovih podataka za pristup jedinstvena prijava bi ostala jedini način ulaska, bez kodova za oporavak. Prvo generišite kodove za oporavak.",
   "admin.settings.workspace.credentialField.clientId": "ID klijenta",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Unesite ID klijenta",
   "admin.settings.workspace.credentialField.clientSecret": "Tajna klijenta",

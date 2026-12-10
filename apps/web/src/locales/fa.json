@@ -6504,6 +6504,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "لغو",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "ذخیره اطلاعات ورود ممکن نشد",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "حذف اطلاعات ورود ممکن نشد",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "حذف این اطلاعات ورود، آخرین روش ورودِ کارآمد را حذف می‌کند. ابتدا روش دیگری را فعال کنید.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "حذف این اطلاعات ورود، ورود یکپارچه را تنها راه ورود باقی می‌گذارد، بدون کدهای بازیابی. ابتدا کدهای بازیابی بسازید.",
   "admin.settings.workspace.credentialField.clientId": "شناسه کلاینت (Client ID)",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "شناسه کلاینت خود را وارد کنید",
   "admin.settings.workspace.credentialField.clientSecret": "رمز کلاینت (Client Secret)",

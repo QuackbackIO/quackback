@@ -6521,6 +6521,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Cancelar",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Não foi possível guardar as credenciais",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Não foi possível remover as credenciais",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Remover estas credenciais removeria o último método de início de sessão que funciona. Ative primeiro outro método.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Remover estas credenciais deixaria o início de sessão único como a única forma de entrar, sem códigos de recuperação. Gere primeiro códigos de recuperação.",
   "admin.settings.workspace.credentialField.clientId": "ID do cliente",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Introduza o seu ID do cliente",
   "admin.settings.workspace.credentialField.clientSecret": "Segredo do cliente",

@@ -189,7 +189,10 @@ async function readSignInRows(
   tx: Transaction,
   socials: readonly SocialProvider[]
 ): Promise<{
-  rows: Pick<WorkingMethodInputs, 'providers' | 'configuredSocialIds'>
+  rows: {
+    providers: Array<WorkingMethodInputs['providers'][number] & { registrationId: string }>
+    configuredSocialIds: WorkingMethodInputs['configuredSocialIds']
+  }
   credentialTypes: Set<string>
 }> {
   const { identityProvider, integrationPlatformCredentials } = await import('@/lib/server/db')
@@ -209,6 +212,7 @@ async function readSignInRows(
     rows: {
       providers: providerRows.map((p) => ({
         id: p.id,
+        registrationId: p.registrationId,
         enabled: p.enabled,
         configured: credentialTypes.has(`${AUTH_CREDENTIAL_PREFIX}${p.registrationId}`),
       })),
@@ -292,7 +296,11 @@ export type SignInMethodGuard = (
   lockedTx?: Transaction
 ) => Promise<void>
 
-export async function signInMethodGuard(): Promise<SignInMethodGuard> {
+export async function signInMethodGuard(
+  /** What the write does, for the refusal's wording: switch methods off, or
+   *  remove a provider's credentials. */
+  action: 'disable' | 'removeCredentials' = 'disable'
+): Promise<SignInMethodGuard> {
   const { AUTH_PROVIDERS } = await import('@/lib/server/auth/auth-providers')
   const socials = socialProviders(AUTH_PROVIDERS)
   const inputs = await gatherWorkingMethodInputs({})
@@ -316,7 +324,9 @@ export async function signInMethodGuard(): Promise<SignInMethodGuard> {
     if (leavesNoMethod) {
       throw new ConflictError(
         'LAST_SIGN_IN_METHOD',
-        'Cannot disable the last enabled sign-in method. Enable another method first.'
+        action === 'removeCredentials'
+          ? 'Removing these credentials would remove the last working sign-in method. Turn on another method first.'
+          : 'Cannot disable the last enabled sign-in method. Enable another method first.'
       )
     }
     // Second route to an SSO-only workspace. Per-domain enforcement already
@@ -333,13 +343,14 @@ export async function signInMethodGuard(): Promise<SignInMethodGuard> {
  * that row (a no-op once held) and reads the stored sign-in config, the
  * identity providers and the saved credentials through the transaction.
  * `target` is the provider as it stood before the write; a field left out is
- * taken as the transaction reads it. Throws `LAST_SIGN_IN_METHOD` when the
- * provider was the workspace's only working sign-in method, rolling the write
- * back.
+ * taken as the transaction reads it. Without an `id`, the provider is found by
+ * its `registrationId` through the transaction, and there is nothing to judge
+ * when none is there. Throws `LAST_SIGN_IN_METHOD` when the provider was the
+ * workspace's only working sign-in method, rolling the write back.
  */
 export type IdentityProviderRemovalGuard = (
   lockedTx: Transaction,
-  target: { id: string; registrationId: string; enabled?: boolean; configured?: boolean }
+  target: { id?: string; registrationId: string; enabled?: boolean; configured?: boolean }
 ) => Promise<void>
 
 export async function identityProviderRemovalGuard(
@@ -358,9 +369,12 @@ export async function identityProviderRemovalGuard(
       .limit(1)
       .for('update')
     const { rows, credentialTypes } = await readSignInRows(lockedTx, socials)
-    const now = rows.providers.find((p) => p.id === target.id)
+    const id =
+      target.id ?? rows.providers.find((p) => p.registrationId === target.registrationId)?.id
+    if (!id) return
+    const now = rows.providers.find((p) => p.id === id)
     const before = {
-      id: target.id,
+      id,
       enabled: target.enabled ?? now?.enabled ?? false,
       configured:
         target.configured ??
@@ -370,8 +384,8 @@ export async function identityProviderRemovalGuard(
       ...inputs,
       ...rows,
       oauth: storedOauth(row?.authConfig ?? null),
-      providers: [...rows.providers.filter((p) => p.id !== target.id), before],
-      targetIdpId: target.id,
+      providers: [...rows.providers.filter((p) => p.id !== id), before],
+      targetIdpId: id,
     })
     if (onlyMethod) {
       throw new ConflictError(

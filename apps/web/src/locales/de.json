@@ -6558,6 +6558,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Abbrechen",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Zugangsdaten konnten nicht gespeichert werden",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Zugangsdaten konnten nicht entfernt werden",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Wenn du diese Zugangsdaten entfernst, entfällt die letzte funktionierende Anmeldemethode. Aktiviere zuerst eine andere Methode.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Wenn du diese Zugangsdaten entfernst, bleibt Single Sign-On der einzige Zugang, ohne Wiederherstellungscodes. Erstelle zuerst Wiederherstellungscodes.",
   "admin.settings.workspace.credentialField.clientId": "Client-ID",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Gib deine Client-ID ein",
   "admin.settings.workspace.credentialField.clientSecret": "Client-Secret",

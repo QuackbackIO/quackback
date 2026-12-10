@@ -6504,6 +6504,8 @@
   "admin.settings.workspace.authProviderCredentialsForm.cancel": "Batal",
   "admin.settings.workspace.authProviderCredentialsForm.saveFailed": "Gagal menyimpan bukti kelayakan",
   "admin.settings.workspace.authProviderCredentialsForm.removeFailed": "Gagal mengalih keluar bukti kelayakan",
+  "admin.settings.workspace.authProviderCredentialsForm.lastWorkingMethod": "Mengalih keluar bukti kelayakan ini akan mengalih keluar kaedah log masuk terakhir yang berfungsi. Hidupkan kaedah lain dahulu.",
+  "admin.settings.workspace.authProviderCredentialsForm.recoveryCodesRequired": "Mengalih keluar bukti kelayakan ini akan menjadikan log masuk tunggal satu-satunya cara masuk, tanpa kod pemulihan. Jana kod pemulihan dahulu.",
   "admin.settings.workspace.credentialField.clientId": "ID klien",
   "admin.settings.workspace.credentialField.clientIdPlaceholder": "Masukkan ID klien anda",
   "admin.settings.workspace.credentialField.clientSecret": "Rahsia klien",
