@@ -44,8 +44,7 @@ import {
 import type { Actor } from '@/lib/server/policy/types'
 import { can } from '@/lib/server/policy/authorize'
 import { postViewFilter } from '@/lib/server/policy/posts'
-import { conversationFilter } from '@/lib/server/policy/conversations'
-import { currentOwnerPrincipal, joinCurrentOwner } from '@/lib/server/policy/current-owner'
+import { conversationFilter, conversationOwnerJoin } from '@/lib/server/policy/conversations'
 import { ticketFilter } from '@/lib/server/policy/tickets'
 import { notTestPrincipal } from '@/lib/server/test-data'
 import {
@@ -289,25 +288,21 @@ async function searchConversations(search: KindSearch): Promise<Row[]> {
   )
   if (!matches) return []
   const score = sql<number>`${titleTier(text, sql`${conversations.subject}`)} + search_match.rank`
-  return (
-    db
-      .select({
-        id: conversations.id,
-        title: sql<string | null>`coalesce(${conversations.subject}, ${principal.displayName})`,
-        content: matchedMessage,
-        updatedAt: conversations.updatedAt,
-        score,
-      })
-      .from(conversations)
-      .innerJoin(matches, sql`search_match.id = ${conversations.id}`)
-      .leftJoin(principal, eq(principal.id, conversations.visitorPrincipalId))
-      // A keyword can match most of the inbox, so the owner is joined once
-      // rather than looked up per matching row.
-      .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(conversations.assignedAgentPrincipalId))
-      .where(conversationFilter(actor, { ownerJoined: true }))
-      .orderBy(...bestFirst(score, sql`${conversations.updatedAt}`, sql`${conversations.id}`))
-      .limit(depth)
-  )
+  return db
+    .select({
+      id: conversations.id,
+      title: sql<string | null>`coalesce(${conversations.subject}, ${principal.displayName})`,
+      content: matchedMessage,
+      updatedAt: conversations.updatedAt,
+      score,
+    })
+    .from(conversations)
+    .innerJoin(matches, sql`search_match.id = ${conversations.id}`)
+    .leftJoin(principal, eq(principal.id, conversations.visitorPrincipalId))
+    .leftJoin(...conversationOwnerJoin())
+    .where(conversationFilter(actor, { ownerJoined: true }))
+    .orderBy(...bestFirst(score, sql`${conversations.updatedAt}`, sql`${conversations.id}`))
+    .limit(depth)
 }
 
 /**
