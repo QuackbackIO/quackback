@@ -184,6 +184,35 @@ describe('the fleet listing', () => {
   })
 })
 
+describe('the fleet listing without a fleet id', () => {
+  beforeEach(() => {
+    vi.stubEnv('QUACKBACK_FLEET_ID', '')
+  })
+
+  const row = (key: string, clusterId: string | null) => ({
+    workspaceKey: key,
+    physical: { catalogName: null, catalogOid: null, clusterId },
+  })
+
+  it('lists every row while they all name one cluster (rows naming none do not count)', async () => {
+    const listed = { workspaces: [row('a', 'c1'), row('b', 'c1'), row('n', null)], refused: [] }
+    listActiveWorkspaces.mockResolvedValue(listed)
+    const { listServedWorkspaces } = await load()
+    expect(await listServedWorkspaces()).toBe(listed)
+  })
+
+  it('lists nothing, on every call, once the rows span two clusters', async () => {
+    listActiveWorkspaces.mockResolvedValue({
+      workspaces: [row('a', 'c1'), row('b', 'c2')],
+      refused: [],
+    })
+    const { listServedWorkspaces } = await load()
+    expect(await listServedWorkspaces()).toEqual({ workspaces: [], refused: [] })
+    expect(await listServedWorkspaces()).toEqual({ workspaces: [], refused: [] })
+    expect(listActiveWorkspaces).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('without a fleet id', () => {
   beforeEach(() => {
     vi.stubEnv('QUACKBACK_FLEET_ID', '')

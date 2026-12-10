@@ -158,13 +158,34 @@ function readWorkspaceByIdFromRegistry(
 /**
  * Every active workspace this process serves, for fleet-wide passes.
  *
+ * Without a fleet id it refuses (logs an error, lists nothing) when the active
+ * rows name more than one database cluster: see below.
+ *
  * With a fleet id, the directory once it has loaded, and before that the
  * registry narrowed to this fleet. Without one, the whole registry, as before.
  */
 export async function listServedWorkspaces(): Promise<ActiveWorkspaces> {
   const fleet = fleetId()
-  if (fleet === null) return listActiveWorkspaces()
-  return directoryActive() ?? listActiveWorkspaces(undefined, fleet)
+  if (fleet !== null) return directoryActive() ?? listActiveWorkspaces(undefined, fleet)
+  const listed = await listActiveWorkspaces()
+  // Without a fleet id this process would act on every row, which is only
+  // right while every row lives on one cluster. Checked on every listing, so a
+  // second cluster appearing later stops sweeps, job loops and the migrator at
+  // their next pass rather than at the next restart.
+  const clusters = new Set(
+    listed.workspaces
+      .map((w) => w.physical?.clusterId ?? null)
+      .filter((c): c is string => c !== null)
+  )
+  if (clusters.size > 1) {
+    log.error(
+      { clusters: clusters.size },
+      'active registry rows span more than one database cluster and QUACKBACK_FLEET_ID is ' +
+        'unset; listing no workspaces'
+    )
+    return { workspaces: [], refused: [] }
+  }
+  return listed
 }
 
 /**

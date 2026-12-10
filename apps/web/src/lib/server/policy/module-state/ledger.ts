@@ -1442,11 +1442,11 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
   },
   {
     file: 'apps/web/src/routes/api/health.ready.ts',
-    name: 'singleClusterConfirmed',
+    name: 'singleClusterConfirmedAt',
     category: 'fleet-wide',
     reason:
-      'A memo that the shared registry names at most one database cluster, set once on success so ' +
-      'the readiness probe does not become a control-database client. A fact about the one registry ' +
+      'When the shared registry was last seen to name at most one database cluster: a 30-second memo ' +
+      'so the readiness probe asks the control database at most that often. A fact about the one registry ' +
       'every workspace is read from; it names no workspace.',
   },
   {

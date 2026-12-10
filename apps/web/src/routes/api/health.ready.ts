@@ -67,20 +67,22 @@ async function runCheck(name: string, check: () => Promise<void>): Promise<Check
 const CONTROL_OBSERVATION_TTL_MS = 600_000
 
 /**
- * A pooled process without a fleet id has confirmed that every registry row is
- * on one cluster. Memoised on success only: asked once at boot, never again
- * once it holds, so the probe does not become a control-database client.
+ * When a pooled process without a fleet id last confirmed that the registry
+ * names at most one cluster. Re-checked every {@link SINGLE_CLUSTER_MEMO_MS},
+ * so a second cluster appearing later takes the process out of rotation within
+ * that window, while the probe asks the control database at most that often.
  */
-let singleClusterConfirmed = false
+let singleClusterConfirmedAt = 0
+const SINGLE_CLUSTER_MEMO_MS = 30_000
 
 /**
  * Without a fleet id a pooled process serves every registry row. That is
  * today's single-fleet shape and stays allowed; next to a registry whose rows
- * already name more than one cluster it would serve workspaces another fleet
- * owns, so the process refuses to become ready and says why.
+ * name more than one cluster it would serve workspaces another fleet owns, so
+ * the process refuses to be ready and says why.
  */
 async function assertSingleCluster(): Promise<void> {
-  if (singleClusterConfirmed) return
+  if (Date.now() - singleClusterConfirmedAt < SINGLE_CLUSTER_MEMO_MS) return
   const { countRegistryClusters } = await import('@/lib/server/workspaces/registry')
   const clusters = await countRegistryClusters()
   if (clusters > 1) {
@@ -91,7 +93,7 @@ async function assertSingleCluster(): Promise<void> {
     )
     throw new FleetIdRequired()
   }
-  singleClusterConfirmed = true
+  singleClusterConfirmedAt = Date.now()
 }
 
 async function checkDb(): Promise<void> {
@@ -156,7 +158,7 @@ let migrationsKnownUpToDate = false
 /** Test seam: clears the memoized migration result between cases. */
 export function resetReadinessCache(): void {
   migrationsKnownUpToDate = false
-  singleClusterConfirmed = false
+  singleClusterConfirmedAt = 0
 }
 
 /**
@@ -207,7 +209,7 @@ async function checkMigrations(): Promise<void> {
  *               the fleet directory instead: not loaded, empty (unless the
  *               fleet is bootstrapping) or failing for a reason other than the
  *               network ⇒ 503. Without one, a registry that spans more than one
- *               cluster ⇒ 503 `fleet_id_required`.
+ *               cluster ⇒ 503 `fleet_id_required` (re-checked every 30 s).
  *   migrations  single-workspace only: the applied ledger is behind the bundled
  *               one, so this build's queries can hit columns that do not exist
  *               yet ⇒ 503 `behind`. Pooled skips it deliberately (§10.5).

@@ -20,8 +20,13 @@ const workspace = {
 
 interface ClaimPlan {
   claimed: number
-  /** Distinct database clusters the registry names. Unset: one. */
+  /**
+   * Distinct database clusters the registry's active rows name. Unset: one,
+   * `fleet-a`. With two, a second workspace on `fleet-b` is listed too.
+   */
   clusters?: number
+  /** Leave the main workspace out of the listing, as if it had left the fleet. */
+  gone?: boolean
   /** `prune` flag of every `runMaintenanceTick` call, in order, when provided. */
   maintenance?: boolean[]
   dispatchCalls?: number
@@ -84,15 +89,28 @@ async function bootJobWorker(
     },
   }))
   vi.doMock('@/lib/server/workspaces/registry', () => ({
-    listActiveWorkspaces: async () => ({
-      workspaces: dormancy ? dormancy.workspaces : [workspace],
-      refused: [],
-    }),
+    listActiveWorkspaces: async (_sql?: unknown, fleet?: string | null) => {
+      const rows = dormancy
+        ? dormancy.workspaces
+        : [
+            ...(plan.gone ? [] : [{ ...workspace, physical: { clusterId: 'fleet-a' } }]),
+            ...((plan.clusters ?? 1) > 1
+              ? [{ ...workspace, workspaceKey: 'ws_other', physical: { clusterId: 'fleet-b' } }]
+              : []),
+          ]
+      return {
+        workspaces: fleet
+          ? rows.filter(
+              (r) => (r as { physical?: { clusterId?: string } }).physical?.clusterId === fleet
+            )
+          : rows,
+        refused: [],
+      }
+    },
     resolveWorkspaceById: async (id: string) => ({
       kind: 'ok',
       workspace: { ...workspace, workspaceKey: id },
     }),
-    countRegistryClusters: async () => plan.clusters ?? 1,
     getControlSql: () => ({}),
   }))
   vi.doMock('../deadlines', async (importOriginal) => ({
@@ -209,7 +227,6 @@ async function bootJobWorker(
         .workspaces.map((t) => t.workspaceKey)
         .sort(),
     dormant: () => mod.getJobWorkerStatus().dormant,
-    running: () => mod.getJobWorkerStatus().running,
     /** Advance past the registry refresh so the loop set is reconciled once. */
     refresh: async () => {
       await vi.advanceTimersByTimeAsync(60_000)
@@ -325,14 +342,45 @@ describe('each pass and each job reads afresh', () => {
 describe('pooled job worker', () => {
   it('starts no loops without a fleet id when the registry spans more than one cluster', async () => {
     // It would iterate every fleet's rows and run jobs on databases another
-    // fleet serves. Not running at all also fails the worker's readiness.
+    // fleet serves.
     vi.useFakeTimers()
     vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
     vi.stubEnv('QUACKBACK_FLEET_ID', '')
     try {
       handle = await bootJobWorker({ claimed: 0, clusters: 2 })
       expect(handle.loops()).toEqual([])
-      expect(handle.running()).toBe(false)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('stops every loop at the next refresh once a second cluster appears, with no fleet id', async () => {
+    vi.useFakeTimers()
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('QUACKBACK_FLEET_ID', '')
+    try {
+      const plan: ClaimPlan = { claimed: 0 }
+      handle = await bootJobWorker(plan)
+      expect(handle.loops()).toEqual([WORKSPACE_KEY])
+      plan.clusters = 2
+      await handle.refresh()
+      expect(handle.loops()).toEqual([])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('stops a loop at the next refresh once its workspace leaves this fleet', async () => {
+    vi.useFakeTimers()
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    try {
+      const plan: ClaimPlan = { claimed: 0 }
+      handle = await bootJobWorker(plan)
+      expect(handle.loops()).toEqual([WORKSPACE_KEY])
+      plan.gone = true
+      await handle.refresh()
+      expect(handle.loops()).toEqual([])
     } finally {
       vi.unstubAllEnvs()
     }

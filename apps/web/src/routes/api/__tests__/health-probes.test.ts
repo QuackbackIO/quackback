@@ -230,12 +230,20 @@ describe('GET /api/health/ready under pooled tenancy without a fleet id', () => 
     vi.unstubAllEnvs()
   })
 
-  it('is ready when every registry row is on one cluster, and asks only once', async () => {
+  it('is ready when every registry row is on one cluster, and asks at most every 30 seconds', async () => {
+    vi.useFakeTimers()
     const first = await handleReadinessProbe()
     expect(first.status).toBe(200)
     await handleReadinessProbe()
     expect(countRegistryClusters).toHaveBeenCalledTimes(1)
     expect(directoryStatus).not.toHaveBeenCalled()
+
+    // A second cluster appearing later takes the process out within the window.
+    countRegistryClusters.mockResolvedValue(2)
+    vi.advanceTimersByTime(30_000)
+    const later = await handleReadinessProbe()
+    expect(later.status).toBe(503)
+    expect(countRegistryClusters).toHaveBeenCalledTimes(2)
   })
 
   it('refuses to become ready when the registry spans more than one cluster', async () => {
