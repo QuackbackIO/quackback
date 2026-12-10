@@ -206,6 +206,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'when the call settles.',
   },
   {
+    file: 'apps/web/src/lib/server/domains/posts/post-language.detect.ts',
+    name: 'detector',
+    category: 'process-lifetime',
+    reason:
+      'A memoized dynamic import() of the language detector and its fixed n-gram database. It ' +
+      'holds no workspace data and no configuration; a cross-workspace hit returns the same ' +
+      'detector any workspace would load.',
+  },
+  {
     file: 'apps/web/src/lib/server/domains/status/status.inbound-alert.ts',
     name: 'inFlight',
     category: 'workspace-scoped-key',

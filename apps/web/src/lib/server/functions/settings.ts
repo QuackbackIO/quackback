@@ -28,6 +28,7 @@ import {
 } from '@/lib/server/domains/settings/settings.media'
 import { getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { actorFromAuth, recordAuditEvent, type AuditEventType } from '@/lib/server/audit/log'
+import type { SignInMethodGuard } from '@/lib/server/auth/sign-in-method-availability'
 import { assertAnyPermission, requireAuth } from './auth-helpers'
 import { teamMemberWhere } from '@/lib/server/domains/principals/principal.service'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
@@ -466,10 +467,11 @@ export const updateAuthConfigFn = createServerFn({ method: 'POST' })
       // direct API call must not be able to disable the workspace's last way
       // in (the client `isLastMethod` guard covers only the UI). A blocked
       // attempt falls through to the failure audit + re-throw below. The save
-      // runs the guard on its early read and again on the row it merges onto
-      // under its lock, as does the credentials removal, so two such saves that
-      // each turn off a different method cannot leave none between them.
-      let guardOauth: ((proposedOauth: Record<string, boolean | undefined>) => void) | undefined
+      // runs the guard on its early read and again under its row lock, where
+      // the guard reads the identity providers and credentials afresh, so this
+      // save and another write that takes a different method away cannot leave
+      // none between them.
+      let guardOauth: SignInMethodGuard | undefined
       if (data.oauth) {
         const { signInMethodGuard } = await import('@/lib/server/auth/sign-in-method-availability')
         guardOauth = await signInMethodGuard()
@@ -478,7 +480,8 @@ export const updateAuthConfigFn = createServerFn({ method: 'POST' })
       const result = await updateAuthConfig(data as Parameters<typeof updateAuthConfig>[0], {
         assertMerged:
           guardOauth &&
-          ((merged) => guardOauth((merged.oauth ?? {}) as Record<string, boolean | undefined>)),
+          ((merged, lockedTx) =>
+            guardOauth((merged.oauth ?? {}) as Record<string, boolean | undefined>, lockedTx)),
       })
 
       if (tracksAnyToggle && before && data.oauth) {

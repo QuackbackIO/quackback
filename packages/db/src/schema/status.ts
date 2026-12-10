@@ -247,6 +247,10 @@ export const statusIncidents = pgTable(
     // an older version's sweep (which doesn't read this column) never sends
     // it; this column, not notified_at, says whether it was emailed.
     notifySubscribers: boolean('notify_subscribers').default(true).notNull(),
+    // How many subscriber emails the publish queued, written by the event
+    // dispatcher with the queued emails. Null when not (yet) emailed, and on
+    // rows published before it was recorded.
+    notifiedRecipientCount: integer('notified_recipient_count'),
     // When the title, scheduled window or affected services last changed
     // through an edit that posts no update; null until such an edit. The
     // status feed announces an edit made after the latest update.
@@ -309,6 +313,10 @@ export const statusIncidentUpdates = pgTable(
     // When subscribers were emailed this update; null when it was not emailed.
     // Stamped on the transaction that posts the update and writes its event.
     notifiedAt: timestamp('notified_at', { withTimezone: true }),
+    // How many subscriber emails this update queued, written by the event
+    // dispatcher with the queued emails. Null when not (yet) emailed, and on
+    // rows posted before it was recorded.
+    notifiedRecipientCount: integer('notified_recipient_count'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -710,6 +718,9 @@ export const statusMonitorDowntimes = pgTable(
     ),
     // The group draft it is attached to; its decisions live there.
     groupDraftId: typeIdColumnNullable('status_group_draft')('group_draft_id'),
+    // The group the monitor was in when this downtime opened; a Down after
+    // the monitor moved to another group does not resume it.
+    groupId: typeIdColumnNullable('status_group')('group_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -739,6 +750,15 @@ export const statusMonitorDowntimes = pgTable(
     index('status_monitor_downtimes_group_draft_idx')
       .on(table.groupDraftId)
       .where(sql`${table.groupDraftId} IS NOT NULL`),
+    // Named explicitly: drizzle's generated name is over Postgres's 63 characters.
+    foreignKey({
+      name: 'status_monitor_downtimes_group_id_fk',
+      columns: [table.groupId],
+      foreignColumns: [statusComponentGroups.id],
+    }).onDelete('set null'),
+    index('status_monitor_downtimes_group_idx')
+      .on(table.groupId)
+      .where(sql`${table.groupId} IS NOT NULL`),
     index('status_monitor_downtimes_auto_posted_idx')
       .on(table.postedAt)
       .where(sql`${table.postedAt} IS NOT NULL AND ${table.postedBy} IS NULL`),

@@ -22,16 +22,19 @@ import {
   eq,
   inArray,
   isNull,
+  statusComponents,
   statusGroupDrafts,
   statusIncidents,
   statusMonitorDowntimes,
   statusMonitorState,
   type StatusPostBlockedReason,
 } from '@/lib/server/db'
+import { componentReadFilter } from '@/lib/server/policy/status'
 import { deriveImpact } from '@/lib/shared/status-calc'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
 import { postBody, postTitle, publicNameOf } from './status.monitor-draft'
 import { draftMembers, draftPostWords, isPending } from './status.monitor-group'
+import { shownHold } from './status.monitor-held'
 import { monitorPublicWords, type MonitorPublicWords } from './status.monitor-words'
 import { countActiveSubscribersForComponents } from './status.subscription'
 import type { StatusComponentRow } from './status.types'
@@ -62,7 +65,11 @@ export interface OverviewDecision {
   monitors: string[]
   startedAt: string
   postAt: string | null
-  /** Why the unattended post guard is holding it back; null when it is not. */
+  /**
+   * Why it does not post by itself: the unattended post guard's hold, or the
+   * one it will get at its deadline when it can only wait for a person.
+   * Null when it is not held.
+   */
   postBlockedReason: StatusPostBlockedReason | null
   rootCause: string | null
   recipients: number
@@ -128,10 +135,13 @@ export async function getOverviewMonitors(
         draftBody: statusMonitorDowntimes.draftBody,
         reopenIncidentId: statusMonitorDowntimes.reopenIncidentId,
         groupDraftId: statusMonitorDowntimes.groupDraftId,
+        firstUpAt: statusComponents.firstUpAt,
       })
       .from(statusMonitorDowntimes)
+      .innerJoin(statusComponents, eq(statusComponents.id, statusMonitorDowntimes.componentId))
       .where(
         and(
+          componentReadFilter('team'),
           inArray(statusMonitorDowntimes.componentId, checked),
           isNull(statusMonitorDowntimes.endedAt)
         )
@@ -233,7 +243,9 @@ export async function getOverviewMonitors(
       monitors: [],
       startedAt: toIsoString(d.startedAt),
       postAt: toIsoStringOrNull(d.postAt),
-      postBlockedReason: d.postBlockedReason,
+      postBlockedReason: shownHold(d.postBlockedReason, [
+        { checkType: monitor.checkType, firstUpAt: d.firstUpAt },
+      ]),
       rootCause: d.rootCause,
       recipients: recipients[i],
       preview: {
@@ -275,7 +287,10 @@ async function groupDecision(draftId: StatusGroupDraftId, words: MonitorPublicWo
     componentIds: down.map((m) => m.monitor.id),
     names: down.map((m) => m.monitor.name),
     postAt: draft.postAt,
-    postBlockedReason: draft.postBlockedReason,
+    postBlockedReason: shownHold(
+      draft.postBlockedReason,
+      down.map((m) => m.monitor)
+    ),
     preview: {
       title: joins || reopens ? incident!.title : draftWords.title,
       body: joins ? words.alsoAffecting(names) : reopens ? words.returned() : draftWords.body,

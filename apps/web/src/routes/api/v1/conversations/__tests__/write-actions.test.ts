@@ -51,6 +51,7 @@ vi.mock('@/lib/server/domains/conversation/conversation-tag.service', () => ({
 }))
 vi.mock('@/lib/server/markdown-tiptap', () => ({
   markdownToTiptapJson: (md: string) => ({ doc: md }),
+  noteMarkdownToTiptapJson: (md: string) => ({ doc: md }),
 }))
 vi.mock('@/lib/server/sanitize-tiptap', () => ({
   sanitizeTiptapContent: (json: unknown) => json,

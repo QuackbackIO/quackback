@@ -37,33 +37,38 @@
  *
  * **Counts.** Every counted check also goes to the flush buffer
  * (`prober-flush.ts`), which writes each workspace's rollups on its own
- * schedule.
+ * schedule. A shard whose lease lapsed under this process keeps its counts
+ * parked until the next claim shows whether anyone else held it in between;
+ * a shard fenced by a later owner drops them.
  *
  * **Shutdown.** `stop()` gives the leases up first, so a successor can claim
  * at once, then stops the timers, lets in-flight checks settle (none of them
- * writes: the leases are gone) and flushes each workspace, best effort.
+ * writes: the leases are gone) and flushes each workspace, best effort, with
+ * parked counts already carried over to an epoch it held.
  */
 import { logger } from '@/lib/server/logger'
 import { isPooledTenancy } from '@/lib/server/workspaces/mode'
 import type { ProbeResult } from '../monitor/probe-client'
-import { monitorProbeHost, runMonitorProbe, type MonitorProbe } from '../monitor/probe-monitor'
+import { runMonitorProbe, type MonitorProbe } from '../monitor/probe-monitor'
 import type { ProberBackend, WorkspaceAssignments } from './prober-backend'
 import { LagMonitor, systemClock, withTimeout, type LagGuard, type ProberClock } from './prober-lag'
 import { LEASE_RENEW_MS, LEASE_SAFETY_MS, LEASE_TTL_MS, type LeaseGrant } from './prober-lease'
-import { breakerHostKey } from './prober-breaker'
 import { BreakerControl, type Recheck } from './prober-breaker-control'
 import {
+  breakerHostFor,
   MAX_WORKSPACE_CHECKS_IN_FLIGHT,
+  newMonitorEntry,
+  newWorkspaceState,
   type MonitorEntry,
   type ProberRuntimeOptions,
   type WorkspaceState,
   warnWhenBreakerReadSlow,
 } from './prober-runtime-state'
-import { checkOffsetMs, nextRunAt } from './prober-schedule'
+import { nextRunAt } from './prober-schedule'
 import { ShardLeases } from './prober-shards'
 import { checkRecord, flipVerdict, runCheck, type Probed } from './prober-check'
 import { FlushScheduler } from './prober-flush'
-import { applyCheck, commitVerdict, initialThresholdState } from './prober-thresholds'
+import { applyCheck, commitVerdict } from './prober-thresholds'
 
 const log = logger.child({ component: 'status-prober' })
 
@@ -95,6 +100,8 @@ export class ProberRuntime {
   private reloadTimer: ReturnType<typeof setInterval> | null = null
   private leaseTick: Promise<void> | null = null
   private breakerRead: Promise<void> | null = null
+  /** Cancels the slow-read warning of the latest breaker read. */
+  private slowWarn: () => void = () => {}
   private syncChain: Promise<void> = Promise.resolve()
   private started = false
   private stopping = false
@@ -120,9 +127,13 @@ export class ProberRuntime {
       ttlMs: options.ttlMs ?? LEASE_TTL_MS,
       safetyMs: options.safetyMs ?? LEASE_SAFETY_MS,
       stopping: () => this.stopping,
-      onLost: (shard) => this.dropShard(shard, 'lease lost'),
+      onLost: (shard) => this.dropShard(shard, 'lease lost', { parkCounts: true }),
+      renewMs: this.renewMs,
+      afterClaim: (claimed, held) => this.flusher.claimed(claimed, held),
       // Not awaited: loading many workspaces must never hold up the next renew.
       onClaimed: () => void this.sync(),
+      // Every pass reads the stored breaker, so renews that all overrun never starve it.
+      onOverran: () => void this.refreshBreaker(),
     })
     this.flusher = new FlushScheduler({
       write: (key, batch, retry) => this.backend.flush(key, batch, retry),
@@ -188,7 +199,7 @@ export class ProberRuntime {
     this.stopping = true
     // 1. Give the leases up first: a successor can claim at once, and nothing
     //    here writes a verdict from now on (`isLive` is false).
-    await this.shards.releaseAll(STOP_STEP_TIMEOUT_MS)
+    const held = await this.shards.releaseAll(STOP_STEP_TIMEOUT_MS)
     // A claim still in flight hands its shards straight back when it lands.
     if (this.leaseTick) {
       await withTimeout(this.leaseTick, STOP_STEP_TIMEOUT_MS).catch(() => {})
@@ -197,6 +208,8 @@ export class ProberRuntime {
     if (this.leaseTimer) clearInterval(this.leaseTimer)
     if (this.reloadTimer) clearInterval(this.reloadTimer)
     this.breaker.stop()
+    // A read still pending is no longer ours to wait on: no warning about it.
+    this.slowWarn()
     const flushes = [...this.workspaces.values()].map((ws) => ({ key: ws.key, epoch: ws.epoch }))
     for (const ws of this.workspaces.values()) this.retireAll(ws)
     this.workspaces.clear()
@@ -206,7 +219,7 @@ export class ProberRuntime {
       log.warn('prober stopped with checks still in flight')
     )
     // 4. The final flush, best effort.
-    await withTimeout(this.flusher.flushAll(flushes), STOP_STEP_TIMEOUT_MS).catch((err) =>
+    await withTimeout(this.flusher.flushAll(flushes, held), STOP_STEP_TIMEOUT_MS).catch((err) =>
       log.warn({ err }, 'final prober flush did not finish')
     )
     log.info({ sourceId: this.backend.sourceId }, 'prober stopped')
@@ -215,9 +228,11 @@ export class ProberRuntime {
   // ---- Lease -------------------------------------------------------------
 
   /**
-   * One renew-or-claim pass, then a read of the stored breaker. Neither runs
-   * twice at once, and the next renew never waits for the read: a slow read
-   * must not hold the lease up until it lapses.
+   * A renew-or-claim pass (followed at once by another when it overran the
+   * renew interval), then a read of the stored breaker; every pass but the
+   * last starts its read through `onOverran`. Neither runs twice at once, and
+   * the next renew never waits for the read: a slow read must not hold the
+   * lease up until it lapses.
    */
   tickLease(): Promise<void> {
     this.leaseTick ??= this.shards.renewOrClaim().finally(() => {
@@ -234,23 +249,27 @@ export class ProberRuntime {
    */
   private refreshBreaker(): Promise<void> {
     if (this.breakerRead) return this.breakerRead
-    const settled = warnWhenBreakerReadSlow(log, this.backend.sourceId, this.breakerReadTimeoutMs)
+    this.slowWarn = warnWhenBreakerReadSlow(log, this.backend.sourceId, this.breakerReadTimeoutMs)
     const read: Promise<void> = this.breaker.refresh().finally(() => {
-      settled()
+      this.slowWarn()
       this.breakerRead = null
     })
     this.breakerRead = read
     return read
   }
 
-  /** Stop probing a shard's workspaces. Its lease is not ours any more, so it is not released. */
-  private dropShard(shard: number, reason: string): void {
+  /**
+   * Stop probing a shard's workspaces. Its lease is not ours any more, so it
+   * is not released. With `parkCounts` (the lease lapsed; nobody fenced us)
+   * their counts wait for the next claim; otherwise they are dropped.
+   */
+  private dropShard(shard: number, reason: string, { parkCounts = false } = {}): void {
     if (!this.shards.delete(shard)) return
     for (const ws of [...this.workspaces.values()]) {
       if (ws.shard !== shard) continue
       this.retireAll(ws)
       this.workspaces.delete(ws.key)
-      this.flusher.forget(ws.key)
+      this.flusher.letGo(ws.key, parkCounts ? { shard, epoch: ws.epoch } : null)
     }
     log.warn({ sourceId: this.backend.sourceId, shard, reason }, 'prober dropped a shard')
   }
@@ -308,15 +327,9 @@ export class ProberRuntime {
       ws = undefined
     }
     if (!ws) {
-      ws = {
-        key: result.workspaceKey,
-        shard: result.shard,
-        epoch: result.epoch,
-        monitors: new Map(),
-        running: 0,
-      }
+      ws = newWorkspaceState(result)
       this.workspaces.set(ws.key, ws)
-      this.flusher.track(ws.key)
+      this.flusher.track(ws.key, ws.epoch)
     }
     const wanted = new Map(result.monitors.map((m) => [m.componentId as string, m]))
     for (const [id, entry] of ws.monitors) {
@@ -328,16 +341,8 @@ export class ProberRuntime {
     for (const [id, assignment] of wanted) {
       if (ws.monitors.has(id)) continue
       this.breaker.hostsChanged()
-      const entry: MonitorEntry = {
-        workspaceKey: ws.key,
-        assignment,
-        host: this.breakerHost(assignment.probe),
-        offsetMs: checkOffsetMs(this.backend.sourceId, id, assignment.intervalMs),
-        timer: null,
-        running: false,
-        retired: false,
-        threshold: initialThresholdState(),
-      }
+      const host = breakerHostFor(assignment.probe, this.pooled)
+      const entry = newMonitorEntry(ws.key, assignment, host, this.backend.sourceId)
       ws.monitors.set(id, entry)
       this.schedule(entry)
     }
@@ -491,12 +496,6 @@ export class ProberRuntime {
 
   private anyLive(): boolean {
     return !this.stopping && this.shards.anyLive()
-  }
-
-  /** Pooled: hosts are counted by registrable name (`breakerHostKey`). */
-  private breakerHost(probe: MonitorProbe): string | null {
-    const host = monitorProbeHost(probe)
-    return host && this.pooled ? breakerHostKey(host) : host
   }
 
   private *loadedHosts(): Iterable<string> {
