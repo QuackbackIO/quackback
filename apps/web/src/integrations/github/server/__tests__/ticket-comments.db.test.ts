@@ -397,6 +397,19 @@ describe.skipIf(!fixture.available)('ticket replies as GitHub comments (real DB)
     expect(api.items.map((i) => i.remoteDisplayId)).toEqual(['acme/api#1'])
   })
 
+  it('writes a teammate mention as @Label in the comment, never its principal id', async () => {
+    const s = await seed()
+    const reply = await message(s, {
+      content: 'Asking [@ id="principal_01m98exjfee01v75hhe8j245hj" label="Ben Agent"] now',
+    })
+    await runAll((await dispatch('ticket.replied', s, reply.id)).queued)
+    expect(calls).toHaveLength(2)
+    for (const call of calls) {
+      expect(call.body).toContain('Asking @Ben Agent now')
+      expect(call.body).not.toContain('principal_01m98')
+    }
+  })
+
   it('never posts an internal note or its files', async () => {
     const s = await seed()
     const note = await message(s, {
