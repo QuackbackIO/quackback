@@ -73,7 +73,9 @@ function actionResponse(result: GuardedPostResult | DowntimeActionResult): Respo
       ? { postedAt: iso(result.postedAt) }
       : result.code === 'BLOCKED'
         ? { reason: result.reason, postAt: iso(result.postAt) }
-        : undefined
+        : result.code === 'HELD'
+          ? { reason: result.reason }
+          : undefined
   )
 }
 

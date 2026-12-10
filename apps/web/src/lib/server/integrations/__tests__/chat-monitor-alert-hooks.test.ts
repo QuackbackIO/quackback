@@ -179,6 +179,20 @@ describe('a Down alert in each chat message', () => {
     }
   })
 
+  it('a Down alert for a monitor never Up, which does not post by itself, offers no Snooze', () => {
+    const message = buildSlackMonitorAlert(
+      { ...downAlert(), neverUp: true, postAt: null },
+      rootUrl,
+      ALERT_NOW
+    )
+    const actions = message.blocks!.at(-1) as { elements: { text: { text: string } }[] }
+    expect(actions.elements.map((e) => e.text.text)).toEqual([
+      'Review and post',
+      'Not an outage',
+      'Open in Quackback',
+    ])
+  })
+
   it('Slack shows times in each reader’s zone, with UTC as the fallback', () => {
     const message = buildSlackMonitorAlert(downAlert(), rootUrl, ALERT_NOW)
     const seconds = Date.parse('2026-12-01T09:51:00Z') / 1000

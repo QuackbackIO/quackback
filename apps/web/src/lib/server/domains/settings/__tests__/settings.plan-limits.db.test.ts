@@ -164,6 +164,19 @@ describe.skipIf(!fixture.available)('plan limits section hostnames (real DB)', (
     })
   })
 
+  it('counts the assistant as replying only while it is switched on and replying', async () => {
+    const messenger = (assistant: Record<string, boolean>) =>
+      JSON.stringify({ messenger: { assistant } })
+    await seed({ widgetConfig: messenger({ enabled: true, respond: true }) })
+    expect((await readPlanLimitsSources())?.assistantResponds).toBe(true)
+    // Switched off with replies left on, as an older settings card saved it:
+    // the agent does not answer, so it is not in use.
+    await seed({ widgetConfig: messenger({ enabled: false, respond: true }) })
+    expect((await readPlanLimitsSources())?.assistantResponds).toBe(false)
+    await seed({ widgetConfig: messenger({ enabled: true, respond: false }) })
+    expect((await readPlanLimitsSources())?.assistantResponds).toBe(false)
+  })
+
   it('reads the sources once per request', async () => {
     await seed({ helpCenterConfig: legacyHelp('help.acme.com') })
     await runWithLogContext({} as never, async () => {
