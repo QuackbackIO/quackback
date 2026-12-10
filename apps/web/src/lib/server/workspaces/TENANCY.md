@@ -93,17 +93,18 @@ receiver. The pattern already existed in-repo at
 
 ## 3. Every failure mode
 
-| Outcome                                                  | Status                              | Workspace DB touched | Notes                                                                                                                                                                                                                   |
-| -------------------------------------------------------- | ----------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ok`                                                     | serves                              | yes                  |                                                                                                                                                                                                                         |
-| `unknown_host` — no registry record claims this hostname | **404**                             | no                   | Also the shape a port scan produces; cached briefly so it does not become a control-DB amplifier                                                                                                                        |
-| `other_fleet` — the record is served by another fleet    | **503** + `Retry-After: 60`         | no                   | Only with a fleet id (§6a). The workspace exists, so this says "try again", never "gone"; nothing about the other fleet is shown                                                                                        |
-| `suspended` — record exists, gated off                   | **403** + reason                    | no                   | State is checked _before_ validation, so suspending a workspace whose record is stale still reads as "suspended" rather than as corruption                                                                              |
-| `deleting` — teardown in flight                          | **410**                             | no                   |                                                                                                                                                                                                                         |
-| `invalid` — a record exists but fails the contract       | **503**, alert                      | no                   | Should essentially never fire: the control plane's write path refuses to commit a record its own reader would reject. If it fires, something edited the control database by hand or the reader is older than the writer |
-| `refused` — the database is not the one the record named | **503**, alert                      | one query            | §3's failure, caught                                                                                                                                                                                                    |
-| credential ref unresolvable                              | **503**, alert                      | no                   | Fails fast and by name (see below)                                                                                                                                                                                      |
-| no workspace scope at all, in pooled mode                | throws `WorkspaceScopeMissingError` | no                   | The background-subsystem tripwire                                                                                                                                                                                       |
+| Outcome                                                                 | Status                              | Workspace DB touched | Notes                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------- | ----------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ok`                                                                    | serves                              | yes                  |                                                                                                                                                                                                                         |
+| `unknown_host` — no registry record claims this hostname                | **404**                             | no                   | Also the shape a port scan produces; cached briefly so it does not become a control-DB amplifier                                                                                                                        |
+| `other_fleet` — the record is served by another fleet                   | **503** + `Retry-After: 60`         | no                   | Only with a fleet id (§6a). The workspace exists, so this says "try again", never "gone"; nothing about the other fleet is shown                                                                                        |
+| `registry_unavailable` — not in the fleet directory, control DB failing | **503** + `Retry-After: 60`         | no                   | Only with a fleet id (§6a). The host may be new, gone or elsewhere; a 404 would claim to know                                                                                                                           |
+| `suspended` — record exists, gated off                                  | **403** + reason                    | no                   | State is checked _before_ validation, so suspending a workspace whose record is stale still reads as "suspended" rather than as corruption                                                                              |
+| `deleting` — teardown in flight                                         | **410**                             | no                   |                                                                                                                                                                                                                         |
+| `invalid` — a record exists but fails the contract                      | **503**, alert                      | no                   | Should essentially never fire: the control plane's write path refuses to commit a record its own reader would reject. If it fires, something edited the control database by hand or the reader is older than the writer |
+| `refused` — the database is not the one the record named                | **503**, alert                      | one query            | §3's failure, caught                                                                                                                                                                                                    |
+| credential ref unresolvable                                             | **503**, alert                      | no                   | Fails fast and by name (see below)                                                                                                                                                                                      |
+| no workspace scope at all, in pooled mode                               | throws `WorkspaceScopeMissingError` | no                   | The background-subsystem tripwire                                                                                                                                                                                       |
 
 Every refusal is `Cache-Control: no-store`. A cached 404 or 503 on a shared edge
 would pin a workspace into an outage long after its record was fixed.
@@ -721,11 +722,16 @@ is the price of serving without it on the request path.
 job loops, sweeps) answer from the directory. A host the directory does not
 hold falls through to the single-host registry read, narrowed to this fleet, so
 a workspace created since the last pull is served at once. The answer is cached
-like any other miss (5 s), and the fallthrough is skipped while the control
-database is failing. A row on another fleet answers `other_fleet` (503, §3); no
-row answers `unknown_host` (404). A row with no `pg_cluster_id` belongs to no
-fleet, so a process with a fleet id serves it to nobody. Before the first pull
+like any other miss (5 s). A row on another fleet answers `other_fleet` (503,
+§3); only a registry that answered "no row" gives `unknown_host` (404). While
+the control database is failing the fallthrough is skipped, and a host the
+directory does not hold answers `registry_unavailable` (503 + `Retry-After:
+60`): "gone" and "elsewhere" cannot be told apart then. Before the first pull
 has loaded, every reader takes the registry path, narrowed to this fleet.
+
+**Rows with a NULL `pg_cluster_id`** belong to no fleet. Once a fleet id is
+set they answer `other_fleet` (503) on every fleet and are served by none, so
+give every row a cluster id before setting `QUACKBACK_FLEET_ID`.
 
 **Readiness** (`/api/health/ready`) passes on a loaded directory and does not
 read the control database. It fails on an empty directory unless
@@ -738,8 +744,9 @@ a gate.
 **Without a fleet id** a pooled process serves every row, which is only right
 while every row is on one cluster. Readiness checks this once at boot and
 refuses (`fleet_id_required`) when the registry names more than one
-`pg_cluster_id`. It is a boot-time check: a process that was already ready
-stays ready, and its job worker is not stopped by it.
+`pg_cluster_id`, and the job worker refuses to start its loops for the same
+reason, since it would run jobs on databases another fleet serves. Both are
+boot-time checks: a process that was already running is not stopped.
 
 **Database hosts.** With `QUACKBACK_FLEET_PG_HOSTS` set, a workspace whose
 pooled or direct database URL names a host outside the list is refused
