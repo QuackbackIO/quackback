@@ -159,7 +159,6 @@ import {
   addWebSourceFn,
   deleteWebSourceFn,
   deleteWebsiteFn,
-  dismissWebsiteDropNoticeFn,
   listWebSourcesFn,
   listWebsitesFn,
   setWebsiteAvailabilityFn,
@@ -167,6 +166,7 @@ import {
   setWebSourceAvailabilityFn,
   setWebSourceEnabledFn,
 } from '../assistant-web-sources'
+import { dismissWebsiteDropNoticeFn } from '../assistant-website-notices'
 import { dashboardAuth } from './ai-auth-mock'
 
 function as(...held: PermissionKey[]) {

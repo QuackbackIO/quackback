@@ -44,11 +44,13 @@ vi.mock('@/lib/client/hooks/use-permission', () => ({
 }))
 vi.mock('@/lib/server/functions/assistant-web-sources', () => ({
   listWebsitesFn: () => listWebsites(),
-  dismissWebsiteDropNoticeFn: (input: { data: { id: string } }) => dismissNotice(input),
   addWebSourceFn: (input: unknown) => addWebSource(input),
   deleteWebsiteFn: (input: unknown) => deleteWebsite(input),
   setWebsiteAvailabilityFn: (input: unknown) => setAvailability(input),
   syncWebsiteFn: (input: unknown) => syncWebsite(input),
+}))
+vi.mock('@/lib/server/functions/assistant-website-notices', () => ({
+  dismissWebsiteDropNoticeFn: (input: { data: { id: string } }) => dismissNotice(input),
 }))
 vi.mock('@/lib/server/functions/assistant-documents', () => ({ listAssistantDocumentsFn: vi.fn() }))
 vi.mock('@/lib/server/functions/assistant-snippets', () => ({ listSnippetsFn: vi.fn() }))

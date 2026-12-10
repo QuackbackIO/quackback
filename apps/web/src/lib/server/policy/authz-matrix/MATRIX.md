@@ -267,10 +267,10 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/assistant-web-sources.ts`::setWebSourceAvailabilityFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::deleteWebSourceFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::listWebsitesFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
-| `lib/server/functions/assistant-web-sources.ts`::dismissWebsiteDropNoticeFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::syncWebsiteFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::setWebsiteAvailabilityFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::deleteWebsiteFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-website-notices.ts`::dismissWebsiteDropNoticeFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/audit-log.ts`::listAuditEventsFn | audit.view |
 | `lib/server/functions/auth-provider-credentials.ts`::saveAuthProviderCredentialsFn | auth.manage |
 | `lib/server/functions/auth-provider-credentials.ts`::deleteAuthProviderCredentialsFn | auth.manage |

@@ -32,11 +32,11 @@ import {
 import {
   addWebSourceFn,
   deleteWebsiteFn,
-  dismissWebsiteDropNoticeFn,
   setWebsiteAvailabilityFn,
   syncWebsiteFn,
   type listWebsitesFn,
 } from '@/lib/server/functions/assistant-web-sources'
+import { dismissWebsiteDropNoticeFn } from '@/lib/server/functions/assistant-website-notices'
 import { canChangeAiItem } from '@/lib/shared/ai-permissions'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 import { PERMISSIONS } from '@/lib/shared/permissions'

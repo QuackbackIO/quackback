@@ -159,22 +159,6 @@ export const listWebsitesFn = createServerFn({ method: 'GET' }).handler(async ()
   return { websites, dropNotices }
 })
 
-/** A notice is identified by what it says; any string the list returned. */
-// Two seed addresses of up to 2048 characters each, plus the JSON around them.
-const dismissWebsiteDropNoticeSchema = z.object({ id: z.string().min(1).max(4200) })
-
-/** Dismiss the notice for a removed website. */
-export const dismissWebsiteDropNoticeFn = createServerFn({ method: 'POST' })
-  .validator(dismissWebsiteDropNoticeSchema)
-  .handler(async ({ data }) => {
-    log.info('dismiss website drop notice')
-    assertAnyPermission(await requireAuth(), AI_ANY_PERMISSIONS)
-    const { dismissWebsiteDropNotice } =
-      await import('@/lib/server/domains/assistant/website-drop-notices')
-    await dismissWebsiteDropNotice(data.id)
-    return { id: data.id }
-  })
-
 /** Sync now. Takes what changing the website takes: every assistant it or a page is on. */
 export const syncWebsiteFn = createServerFn({ method: 'POST' })
   .validator(websiteIdSchema)
