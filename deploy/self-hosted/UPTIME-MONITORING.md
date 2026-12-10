@@ -158,6 +158,7 @@ A pooled (multi-workspace) deployment keeps the prober's state in the registry d
 
 - `cp_monitor_sources`: one row per source, with its shard count and the stored circuit breaker.
 - `cp_monitor_prober_shards`: one lease per source and shard.
+- `cp_monitor_fleet_prober_shards`: one lease per source, fleet and shard, used instead of the table above by a prober with `QUACKBACK_FLEET_ID` set. Such a prober does not start without it.
 - `cp_monitor_epochs`: one counter per source, so a new owner of a shard always has a higher epoch. Never reset it.
 - `cp_workspace_monitoring`: one row per workspace that has monitors, which probers read every 15 seconds to find their workspaces and notice edits.
 
