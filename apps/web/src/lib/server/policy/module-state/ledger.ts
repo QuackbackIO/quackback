@@ -1457,6 +1457,14 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'request path\u2019s so a slow pull cannot starve it. One control store per fleet by definition.',
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/prober/prober-status.ts',
+    name: 'refusedTables',
+    category: 'fleet-wide',
+    reason:
+      'The registry tables this process\u2019s prober found missing at its last preflight, reported ' +
+      'by readiness. A fact about the one registry database; it names no workspace.',
+  },
+  {
     file: 'apps/web/src/lib/server/workspaces/resolver.ts',
     name: 'clusterCheckInFlight',
     category: 'fleet-wide',

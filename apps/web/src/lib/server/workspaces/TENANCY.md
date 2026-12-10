@@ -631,8 +631,9 @@ re-read of every leased workspace runs every 10 minutes as a backstop. The
 epoch fence stays in each workspace's own `status_monitor_prober_claims`.
 
 A pooled prober checks for the four tables when it starts. If any is
-missing, it logs an error once and checks nothing until the registry
-migration has run and the process restarts.
+missing, it checks nothing, logs an error and checks again every minute, and
+starts once the registry migration has run. Readiness reports
+`prober: "refused"` meanwhile; it is not a gate.
 
 A check location in another region runs a `prober` with
 `QUACKBACK_PROBER_API_URL` and no database access at all
@@ -776,8 +777,10 @@ newer epoch. That shard goes unprobed for about 30 seconds, then heals on its
 own. A prober without a fleet id keeps
 using `cp_monitor_prober_shards`. Deploy order: apply the registry migration
 that creates `cp_monitor_fleet_prober_shards` before any process runs with a
-fleet id. Until it exists, a prober with a fleet id logs an error and does not
-start; it never falls back to the shared table.
+fleet id. Until it exists, a prober with a fleet id does not start: it logs an
+error every minute, retries, and starts once the table appears, and readiness
+reports `prober: "refused"` meanwhile without failing. It never falls back to
+the shared table.
 
 **Rows with a NULL `pg_cluster_id`** belong to no fleet. Once a fleet id is
 set they answer `other_fleet` (503) on every fleet and are served by none, so

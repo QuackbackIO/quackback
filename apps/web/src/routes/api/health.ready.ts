@@ -271,6 +271,11 @@ export async function handleReadinessProbe(): Promise<Response> {
       body.directory = { ageMs: directory.ageMs }
     }
   }
+  // A prober that will not start (its registry tables are missing) is reported,
+  // never a gate: monitor checks stopping must not take the web tier down.
+  const { proberStatus } = await import('@/lib/server/domains/status/prober/prober-status')
+  const prober = proberStatus()
+  if (prober !== null) body.prober = prober
   return Response.json(body, { status: ready ? 200 : 503 })
 }
 

@@ -252,6 +252,22 @@ describe('GET /api/health/ready under pooled tenancy without a fleet id', () => 
   })
 })
 
+describe('GET /api/health/ready while the prober refuses to start', () => {
+  afterEach(async () => {
+    const { setProberRefused } = await import('@/lib/server/domains/status/prober/prober-status')
+    setProberRefused(null)
+  })
+
+  it('reports it in the body without failing the probe', async () => {
+    const { setProberRefused } = await import('@/lib/server/domains/status/prober/prober-status')
+    setProberRefused(['cp_monitor_fleet_prober_shards'])
+    const res = await handleReadinessProbe()
+    const body = await res.json()
+    expect(body.prober).toBe('refused')
+    expect(res.status).toBe(200)
+  })
+})
+
 describe('GET /api/health/ready with a fleet id', () => {
   beforeEach(() => {
     vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
