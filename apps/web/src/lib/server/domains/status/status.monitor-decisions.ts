@@ -13,10 +13,12 @@ import {
   type Transaction,
 } from '@/lib/server/db'
 import { MIN_HOLD_MS } from './status.monitor-timing'
-import { settleDraftOnAttach } from './status.monitor-group'
+import { isPending, settleDraftOnAttach } from './status.monitor-group'
 import { moveToNewDraft } from './status.monitor-group-post'
+import { draftWaitingMonitors, heldForAPerson } from './status.monitor-held'
 import {
   refusals,
+  refuseGroupMember,
   refuseUnlessNotPosted,
   withLockedDowntime,
   type DowntimeActionResult,
@@ -30,7 +32,10 @@ export const MAX_SNOOZE_MS = 7 * 24 * 60 * MINUTE_MS
  * Snooze until a time: the Not posted incident posts then if the monitor is
  * still Down (and the guard passes), and who snoozed it until when stays on
  * the row for History (no one, for a workflow's Snooze step). Refused once
- * posted, dismissed or recovered.
+ * posted, dismissed or recovered, and for one that waits for a person
+ * (`heldForAPerson`), from the moment it goes Down: it has no posting time
+ * to move, and clearing its hold would only promise a post until the guard
+ * held it again.
  */
 export async function snoozeDowntime(
   id: StatusMonitorDowntimeId,
@@ -47,10 +52,13 @@ export async function snoozeDowntime(
   }
   return withLockedDowntime(
     id,
-    async (tx, downtime) => {
+    async (tx, downtime, monitor) => {
       const refused = refuseUnlessNotPosted(downtime)
       if (refused) return refused
       if (downtime.endedAt) return refusals.recovered()
+      if (monitor?.visibility === 'hidden') return refusals.hidden()
+      const held = heldForAPerson(downtime.postBlockedReason, monitor ? [monitor] : [])
+      if (held) return refusals.held(held)
       await tx
         .update(statusMonitorDowntimes)
         .set({
@@ -64,10 +72,13 @@ export async function snoozeDowntime(
       return { ok: true as const }
     },
     // The whole group's incident waits.
-    async (tx, draft, _members, target) => {
-      const refused = refuseUnlessNotPosted(target.downtime)
+    async (tx, draft, members, target) => {
+      const refused = refuseGroupMember(target)
       if (refused) return refused
       if (target.downtime.endedAt) return refusals.recovered()
+      const waiting = members.filter(isPending).map((m) => m.monitor)
+      const held = heldForAPerson(draft.postBlockedReason, waiting)
+      if (held) return refusals.held(held)
       await tx
         .update(statusGroupDrafts)
         .set({
@@ -173,14 +184,16 @@ export async function updateDowntimeDraft(
 
 /**
  * Undo Not an outage. An ongoing one is Not posted again with a fresh
- * minimum hold, so undoing a dismissal never posts it on the next tick.
+ * minimum hold, so undoing a dismissal never posts it on the next tick, and
+ * one that waits for a person (`heldForAPerson`) gets that hold back, so it
+ * promises no post.
  */
 export async function undoDismissDowntime(
   id: StatusMonitorDowntimeId
 ): Promise<DowntimeActionResult> {
   return withLockedDowntime(
     id,
-    async (tx, downtime) => {
+    async (tx, downtime, monitor) => {
       if (downtime.state === 'posted') return refusals.alreadyPosted(downtime.postedAt)
       if (downtime.state !== 'dismissed') return refusals.notDismissed()
       const now = new Date()
@@ -196,7 +209,7 @@ export async function undoDismissDowntime(
             : {
                 postAt: new Date(Math.max(downtime.postAt?.getTime() ?? hold, hold)),
                 holdUntil: new Date(hold),
-                postBlockedReason: null,
+                postBlockedReason: monitor ? heldForAPerson(null, [monitor]) : null,
               }),
           updatedAt: now,
         })
@@ -229,11 +242,13 @@ export async function undoDismissDowntime(
         .from(statusGroupDrafts)
         .where(eq(statusGroupDrafts.id, live.id))
       const hold = now.getTime() + MIN_HOLD_MS
+      const held = heldForAPerson(null, await draftWaitingMonitors(tx, live.id))
       await tx
         .update(statusGroupDrafts)
         .set({
           postAt: new Date(Math.max(settled?.postAt?.getTime() ?? hold, hold)),
           holdUntil: new Date(hold),
+          ...(held ? { postBlockedReason: held } : {}),
         })
         .where(eq(statusGroupDrafts.id, live.id))
       return { ok: true as const }

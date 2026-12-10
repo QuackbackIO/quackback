@@ -36,6 +36,7 @@ vi.mock('@/lib/server/domains/tickets/ticket-message.service', () => ({
 // Markdown → sanitized doc derivation used by -validation's markdownToSanitizedJson.
 vi.mock('@/lib/server/markdown-tiptap', () => ({
   markdownToTiptapJson: (md: string) => ({ doc: md }),
+  noteMarkdownToTiptapJson: (md: string) => ({ doc: md }),
   contentJsonToMarkdown: (_json: unknown, content: string) => content,
 }))
 vi.mock('@/lib/server/sanitize-tiptap', () => ({

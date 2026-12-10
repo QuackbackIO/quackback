@@ -51,6 +51,16 @@ export async function countPostsTranslatedThisMonth(): Promise<number> {
 }
 
 /**
+ * Whether this workspace can make post translations at all: an AI model on
+ * the post translation dial and the AI translation plan feature. Without
+ * them the setting may still be on, and nothing is translated.
+ */
+export async function translationsCanBeMade(): Promise<boolean> {
+  if (!translationModelFor('postTranslation')) return false
+  return isFeatureLive('aiArticleTranslation')
+}
+
+/**
  * Whether new translations may be made for `needed` more posts now. `off`
  * means the reader is simply shown the original; `limit` that they may ask
  * again later.
@@ -59,8 +69,7 @@ export async function newTranslationsAllowed(
   needed: number,
   clientIp: string | null
 ): Promise<'open' | 'off' | 'limit'> {
-  if (!translationModelFor('postTranslation')) return 'off'
-  if (!(await isFeatureLive('aiArticleTranslation'))) return 'off'
+  if (!(await translationsCanBeMade())) return 'off'
   if ((await countTranslationsToday()) + needed > dailyLimit()) return 'limit'
   if (clientIp) {
     const { count } = await incrementBucket({

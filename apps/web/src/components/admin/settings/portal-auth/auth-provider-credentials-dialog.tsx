@@ -22,6 +22,8 @@ interface AuthProviderCredentialsDialogProps {
   providerName: string
   fields: PlatformCredentialField[]
   helpUrl?: string
+  /** The provider is the workspace's last working sign-in method. */
+  isLastWorkingMethod?: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
 }
@@ -48,6 +50,7 @@ export function AuthProviderCredentialsDialog({
   providerName,
   fields,
   helpUrl,
+  isLastWorkingMethod,
   open,
   onOpenChange,
 }: AuthProviderCredentialsDialogProps) {
@@ -99,6 +102,7 @@ export function AuthProviderCredentialsDialog({
               providerId={providerId}
               providerName={providerName}
               fields={fields}
+              isLastWorkingMethod={isLastWorkingMethod}
               onSaved={() => onOpenChange(false)}
             />
           </Suspense>
