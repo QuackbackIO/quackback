@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 /**
  * Overall uptime is the mean of the shown services' uptime over each range,
- * skipping a service with nothing measured in it. A phone gets the longest
+ * skipping a service with nothing measured in it (the rule for new services
+ * is in lib/shared/__tests__/status-uptime.test.ts). A phone gets the longest
  * range alone.
  */
 import { afterEach, expect, it } from 'vitest'
@@ -11,10 +12,16 @@ import { StatusOverallUptime, overallUptime } from '../status-overall-uptime'
 
 afterEach(cleanup)
 
+const DAY = 24 * 60 * 60 * 1000
+const measured = { h24: DAY, d7: 7 * DAY, d30: 30 * DAY, d90: 90 * DAY }
+
 const series = [
-  { uptime: { h24: 99, d7: 99.8, d30: 99.9, d90: 99.95 } },
-  { uptime: { h24: 100, d7: 100, d30: 100, d90: 99.85 } },
-  { uptime: { h24: null, d7: null, d30: null, d90: null } },
+  { uptime: { h24: 99, d7: 99.8, d30: 99.9, d90: 99.95 }, measuredMs: measured },
+  { uptime: { h24: 100, d7: 100, d30: 100, d90: 99.85 }, measuredMs: measured },
+  {
+    uptime: { h24: null, d7: null, d30: null, d90: null },
+    measuredMs: { h24: 0, d7: 0, d30: 0, d90: 0 },
+  },
 ]
 
 it('averages the services measured in a range', () => {

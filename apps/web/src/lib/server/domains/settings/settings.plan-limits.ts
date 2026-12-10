@@ -37,6 +37,7 @@ import {
   type SettingsRecord,
 } from './settings.helpers'
 import { resolveStatusSettings } from './settings.status'
+import { assistantDeploymentState } from '@/lib/shared/assistant/deployment'
 import {
   DEFAULT_HELP_CENTER_CONFIG,
   DEFAULT_MESSENGER_CONFIG,
@@ -69,7 +70,7 @@ export interface PlanLimitsSources {
   liveCustomDomains: string[]
   /** Article translation is on and has languages to translate into. */
   autoTranslate: boolean
-  /** Assistant replies are switched on (the default). */
+  /** The agent is switched on and replying (the turn's own deployment rule). */
   assistantResponds: boolean
   /** A visitor can start a chat the assistant answers: the widget Messages tab or portal chats. */
   visitorChatLive: boolean
@@ -145,7 +146,7 @@ async function loadPlanLimitsSources(): Promise<PlanLimitsSources | null> {
     autoTranslate:
       helpCenter.autoTranslate?.enabled === true &&
       (helpCenter.locales?.additional?.length ?? 0) > 0,
-    assistantResponds: messenger.assistant?.respond === true,
+    assistantResponds: assistantDeploymentState(messenger.assistant) === 'on',
     visitorChatLive:
       isWidgetMessengerEnabled(flags, widget) || isPortalChatStartEnabled(flags, portal),
   }

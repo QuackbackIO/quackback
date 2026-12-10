@@ -366,6 +366,7 @@ function MonitorsList() {
             {row.health?.openDowntime && (
               <MonitorIncidentLine
                 downtime={row.health.openDowntime}
+                hidden={row.component.visibility === 'hidden'}
                 now={now}
                 className="border-t border-border/50 bg-muted/30 py-2 ps-14 pe-4"
               />

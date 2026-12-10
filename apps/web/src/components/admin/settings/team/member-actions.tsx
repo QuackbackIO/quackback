@@ -27,6 +27,7 @@ import {
   updateMemberRoleFn,
   removeTeamMemberFn,
   forceSignOutUserFn,
+  fetchOpenWorkOwnedByFn,
 } from '@/lib/server/functions/admin'
 import { adminResetTwoFactorFn } from '@/lib/server/functions/admin-reset-two-factor'
 import { settingsQueries } from '@/lib/client/queries/settings'
@@ -73,6 +74,13 @@ export function MemberActions({
 
   // Custom roles for the role section. Cached alongside the roles tab query.
   const { data: rolesData } = useQuery(settingsQueries.roles())
+  // The open work they own, read when the Remove dialog opens.
+  const { data: openWork } = useQuery({
+    queryKey: ['settings', 'team', 'open-work', principalId],
+    queryFn: () => fetchOpenWorkOwnedByFn({ data: { principalId } }),
+    enabled: removeDialogOpen,
+  })
+  const openWorkCount = openWork?.count ?? 0
   const customRoles = (rolesData?.roles ?? []).filter((r) => !r.isSystem)
 
   const canChangeRole = !(memberRole === 'admin' && isLastAdmin)
@@ -380,6 +388,20 @@ export function MemberActions({
               b: (chunks: ReactNode) => <strong dir="auto">{chunks}</strong>,
             }}
           />
+        }
+        warning={
+          openWorkCount > 0
+            ? {
+                title: intl.formatMessage(
+                  {
+                    id: 'admin.settings.workspace.memberActions.removeOpenWork',
+                    defaultMessage:
+                      'Open conversations and tickets they own: {count}. These will show as unassigned.',
+                  },
+                  { count: openWorkCount }
+                ),
+              }
+            : undefined
         }
         variant="destructive"
         confirmLabel={

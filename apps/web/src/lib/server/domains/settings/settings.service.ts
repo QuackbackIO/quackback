@@ -16,7 +16,7 @@ import {
   settingsLocalTtlMs,
 } from '@/lib/server/local-cache'
 import { memoizePerRequest } from '@/lib/server/request-memo'
-import { ValidationError, NotFoundError } from '@/lib/shared/errors'
+import { DomainException, ValidationError, NotFoundError } from '@/lib/shared/errors'
 import { normalizeLocale, type SupportedLocale } from '@/lib/shared/i18n'
 import { httpsUrl } from '@/lib/shared/schemas/auth'
 import {
@@ -307,11 +307,12 @@ function mergeAuthConfig(
 export interface UpdateAuthConfigOptions {
   /**
    * The caller's own rules for the merged config (the sign-in methods it
-   * leaves, say). Runs on the read taken before the save and again on the
-   * merge under the row lock, so it must not read the database; throw to
+   * leaves, say). Runs on the read taken before the save, then again on the
+   * merge under the row lock, given the locked transaction: through that, and
+   * never the shared pool, it may read what other rows hold now. Throw to
    * refuse.
    */
-  assertMerged?: (merged: AuthConfig) => void
+  assertMerged?: (merged: AuthConfig, lockedTx?: Transaction) => void | Promise<void>
 }
 
 export async function updateAuthConfig(
@@ -381,7 +382,7 @@ export async function updateAuthConfig(
     const org = await requireSettings()
     const existing = parseJsonConfig(org.authConfig, DEFAULT_AUTH_CONFIG)
     const updated = mergeAuthConfig(existing, input, isSsoTestValid)
-    options.assertMerged?.(updated)
+    await options.assertMerged?.(updated)
 
     // Block private/loopback/link-local discovery URLs at write time so the
     // auth runtime never gets handed an SSRF target. Only when the URL
@@ -418,7 +419,7 @@ export async function updateAuthConfig(
         input,
         isSsoTestValid
       )
-      options.assertMerged?.(next)
+      await options.assertMerged?.(next, tx as Transaction)
       await tx
         .update(settings)
         .set({ authConfig: JSON.stringify(next) })
@@ -433,8 +434,55 @@ export async function updateAuthConfig(
     resetAuth()
     return stored
   } catch (error) {
+    // A refusal is a decision, not a database fault: pass it on without an error log.
+    if (error instanceof DomainException && error.statusCode < 500) throw error
     log.error({ err: error }, 'update auth config failed')
     wrapDbError('update auth config', error)
+  }
+}
+
+/**
+ * Remove a sign-in provider's saved credentials and turn the provider off, in
+ * one transaction. The credentials row goes first, then the settings row is
+ * locked (the order every credentials write takes the two in), and
+ * `assertMerged` judges the config with the provider off under that lock,
+ * given the transaction, which already reads the credentials as gone. A
+ * refusal rolls both back. Returns whether the provider was on.
+ */
+export async function removeSignInProviderCredentials(
+  input: { providerId: string; credentialType: string },
+  options: UpdateAuthConfigOptions = {}
+): Promise<{ wasEnabled: boolean }> {
+  log.info({ provider: input.providerId }, 'remove sign-in provider credentials')
+  try {
+    const { isSsoTestValid } = await import('@/lib/server/auth/sso-gates')
+    const { deletePlatformCredentials } =
+      await import('@/lib/server/domains/platform-credentials/platform-credential.service')
+    let wasEnabled = false
+    await deletePlatformCredentials(input.credentialType, {
+      beforeCommit: (tx) =>
+        writeLockedSettings({ executor: tx }, async (tx, row) => {
+          const existing = parseJsonConfig(row.authConfig, DEFAULT_AUTH_CONFIG)
+          const oauth = (existing.oauth ?? {}) as Record<string, boolean | undefined>
+          wasEnabled = oauth[input.providerId] === true
+          const next = mergeAuthConfig(
+            existing,
+            { oauth: { [input.providerId]: false } },
+            isSsoTestValid
+          )
+          await options.assertMerged?.(next, tx as Transaction)
+          await tx
+            .update(settings)
+            .set({ authConfig: JSON.stringify(next) })
+            .where(eq(settings.id, row.id))
+        }),
+    })
+    return { wasEnabled }
+  } catch (error) {
+    // A refusal is a decision, not a database fault: pass it on without an error log.
+    if (error instanceof DomainException && error.statusCode < 500) throw error
+    log.error({ err: error }, 'remove sign-in provider credentials failed')
+    wrapDbError('remove sign-in provider credentials', error)
   }
 }
 
@@ -959,6 +1007,10 @@ export async function updateLanguageConfig(
       if (input.translatePosts === true && !existing.translatePosts) {
         const { assertPostTranslationCanTurnOn } = await import('./post-translation-setting')
         assertPostTranslationCanTurnOn(org.cloud ?? null)
+        // Posts already written get their language named in the background.
+        const { enqueuePostLanguageBackfill } =
+          await import('@/lib/server/domains/posts/post-language.queue')
+        await enqueuePostLanguageBackfill(tx)
       }
       const nextMain = mainLanguage ?? existing.mainLanguage
       const next: LanguageConfig = {

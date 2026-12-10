@@ -48,6 +48,7 @@ import { captureCountryFromHeaders } from '@/lib/server/auth/country-capture'
 import { detectLocale } from '@/lib/server/auth/locale-capture'
 import { normalizeLocale } from '@/lib/shared/i18n'
 import { logger } from '@/lib/server/logger'
+import { SEGMENT_SLUG_MAX } from '@/lib/shared/schemas/segments'
 
 const log = logger.child({ component: 'widget-identify' })
 
@@ -95,6 +96,8 @@ export function extractCustomClaims(payload: Record<string, unknown>): Record<st
 }
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
+/** How many unknown claimed segment slugs one warning lists. */
+const UNKNOWN_SLUGS_LOGGED = 20
 
 function jsonError(code: string, message: string, status: number): Response {
   return Response.json({ error: { code, message } }, { status })
@@ -495,8 +498,9 @@ export const Route = createFileRoute('/api/widget/identify')({
         await reevaluateSegmentsForPerson({ principalId }, segmentFields, 'widget_identify')
 
         // Segments claim — the customer can tag the identified user with one
-        // or more segment slugs in the signed JWT. Unknown slugs are silently
-        // skipped. Lookup by slug (unique), not name.
+        // or more segment slugs in the signed JWT. Lookup by slug (unique),
+        // not name. A slug that matches no live segment grants nothing and is
+        // logged, since it usually means the token and the workspace disagree.
         //
         // The reconcile is what makes the claim authoritative on every
         // identify: adding NEW slugs grants membership, dropping a slug
@@ -506,10 +510,8 @@ export const Route = createFileRoute('/api/widget/identify')({
         // allowedSegmentIds. Manual / sso / api memberships are sticky
         // (addedBy='widget' filter inside reconcileWidgetMemberships).
         const rawSegments = Array.isArray(claims.segments) ? claims.segments : []
-        // Dedupe + filter non-strings BEFORE the DB lookup so we don't
-        // round-trip per duplicate. Previously this was a per-slug
-        // findFirst loop — a 10-slug claim was 10 sequential queries
-        // on the identify hot path. Batch via inArray.
+        // Dedupe and drop non-strings, then resolve every slug in one query:
+        // this runs on the identify hot path.
         const slugSet = new Set<string>()
         for (const slug of rawSegments) {
           if (typeof slug === 'string' && slug.length > 0) slugSet.add(slug)
@@ -520,9 +522,24 @@ export const Route = createFileRoute('/api/widget/identify')({
           const { inArray } = await import('@/lib/server/db')
           const rows = await db.query.segments.findMany({
             where: and(inArray(segments.slug, slugList), isNull(segments.deletedAt)),
-            columns: { id: true },
+            columns: { id: true, slug: true },
           })
           resolvedSegmentIds = rows.map((r) => r.id)
+          const found = new Set(rows.map((r) => r.slug))
+          const unknownSlugs = slugList.filter((slug) => !found.has(slug))
+          if (unknownSlugs.length > 0) {
+            // The claim is the host app's input: log a bounded sample.
+            log.warn(
+              {
+                unknown_slugs: unknownSlugs
+                  .slice(0, UNKNOWN_SLUGS_LOGGED)
+                  .map((slug) => slug.slice(0, SEGMENT_SLUG_MAX)),
+                unknown_slug_count: unknownSlugs.length,
+                principal_id: principalId,
+              },
+              'widget identify claimed unknown segment slugs'
+            )
+          }
         }
         await reconcileWidgetMemberships({
           principalId,

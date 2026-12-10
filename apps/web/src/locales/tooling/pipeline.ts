@@ -1,6 +1,7 @@
 /**
  * The translation pipeline behind `bun run i18n:translate`: it drafts the
- * catalogue keys a language lacks with a model, checks every draft with the
+ * catalogue keys a language lacks, or whose English changed since it was
+ * translated, with a model, checks every draft with the
  * same checks the catalogue tests run, retries a failed draft once with the
  * failure, and lists what still fails for a person to review. Never loaded
  * by the app.
@@ -79,17 +80,21 @@ export function loadGuide(code: string, dir = join(LOCALES_DIR, 'glossary')): La
 
 /**
  * The keys a catalogue needs drafted: every en.json key it lacks or has
- * empty, optionally only those under `prefixes`, in en.json's order.
+ * empty, optionally only those under `prefixes`, and every key in `redraft`
+ * (stale ones whose English changed, see sources.ts), in en.json's order.
  */
 export function pendingKeys(
   en: Catalogue,
   catalogue: Catalogue,
-  prefixes: readonly string[] = []
+  prefixes: readonly string[] = [],
+  redraft: readonly string[] = []
 ): string[] {
+  const again = new Set(redraft)
   return Object.keys(en).filter(
     (key) =>
-      !catalogue[key]?.trim() &&
-      (prefixes.length === 0 || prefixes.some((prefix) => key.startsWith(prefix)))
+      again.has(key) ||
+      (!catalogue[key]?.trim() &&
+        (prefixes.length === 0 || prefixes.some((prefix) => key.startsWith(prefix))))
   )
 }
 
@@ -210,6 +215,10 @@ export interface ReviewItem {
   en: string
   /** The last draft, when the model gave one. */
   draft?: string
+  /** For a small edit: the English the current translation was made from. */
+  was?: string
+  /** For a small edit: the current translation, to edit by hand. */
+  translation?: string
   problems: string[]
 }
 

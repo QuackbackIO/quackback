@@ -403,6 +403,26 @@ describe('prober circuit breaker', () => {
     expect(reads).toBe(2)
   })
 
+  it('picks up a breaker another process opened while every renew overruns the interval', async () => {
+    h = harness(1)
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    // Every renew from now on takes 11 s, so each pass is followed at once by another.
+    h.backend.lease.renew.mockImplementation(
+      (grants: LeaseGrant[]) =>
+        new Promise<LeaseGrant[]>((resolve) => setTimeout(() => resolve(grants), 11_000))
+    )
+    await vi.advanceTimersByTimeAsync(15_000)
+    h.stored.until = new Date(Date.now() + 10 * 60_000)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(h.runtime.isLive(0)).toBe(true)
+    expect(h.runtime.breaker.isOpen()).toBe(true)
+    // Let the renew in flight answer so the stop does not wait on it.
+    const stopped = h.runtime.stop()
+    await vi.advanceTimersByTimeAsync(11_000)
+    await stopped
+  })
+
   describe('canaries', () => {
     it('open the breaker when a majority fail, even with few hosts', async () => {
       await startUp(2, { canaries: true })

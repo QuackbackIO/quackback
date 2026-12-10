@@ -324,6 +324,42 @@ export async function kvSetMemberTouch(
   `)
 }
 
+/**
+ * SADD + EXPIRE on the member: add it, or renew its window when it is already
+ * there. One statement, so a member written twice is one row with the later
+ * expiry. Takes an executor so the write can commit with the caller's own work.
+ */
+export async function kvSetMemberPut(
+  setKey: string,
+  member: string,
+  seconds: number,
+  opts: KvOptions = {}
+): Promise<void> {
+  await (opts.executor ?? db).execute(sql`
+    INSERT INTO kv_set_member (workspace_key, set_key, member, expires_at)
+    VALUES (
+      ${currentWorkspaceNamespace()},
+      ${setKey},
+      ${member},
+      now() + make_interval(secs => ${ttlSeconds(seconds)})
+    )
+    ON CONFLICT (workspace_key, set_key, member) DO UPDATE
+      SET expires_at = EXCLUDED.expires_at
+  `)
+}
+
+/** SMEMBERS: the live members, the latest to expire first. */
+export async function kvSetMembers(setKey: string): Promise<string[]> {
+  const result = await db.execute(sql`
+    SELECT member FROM kv_set_member
+    WHERE workspace_key = ${currentWorkspaceNamespace()}
+      AND set_key = ${setKey}
+      AND expires_at > now()
+    ORDER BY expires_at DESC
+  `)
+  return getExecuteRows<{ member: string }>(result).map((row) => row.member)
+}
+
 /** SREM. */
 export async function kvSetMemberRemove(setKey: string, member: string): Promise<void> {
   await db.execute(sql`
