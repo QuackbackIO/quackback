@@ -34,6 +34,10 @@
       "description": "Soft-delete a changelog entry"
     },
     {
+      "name": "translate_changelog",
+      "description": "Write, publish, or remove a changelog entry's version in another language, or have AI draft one"
+    },
+    {
       "name": "add_comment",
       "description": "Post a comment on a feedback post"
     },
@@ -74,6 +78,10 @@
       "description": "Change a conversation's status (open, snoozed, or closed)"
     },
     {
+      "name": "set_person_language",
+      "description": "Set a customer's language, or clear it back to automatic detection"
+    },
+    {
       "name": "upload_file",
       "description": "Upload a file (base64-encoded, max 3 MB decoded) so it can be attached to a conversation reply, a ticket reply or note, a feedback post, or a comment"
     },
@@ -92,6 +100,10 @@
     {
       "name": "manage_category",
       "description": "Create, update, or delete a help center category"
+    },
+    {
+      "name": "translate_article",
+      "description": "Translate a help center article with AI, or act on an AI update waiting for review"
     },
     {
       "name": "triage_post",
