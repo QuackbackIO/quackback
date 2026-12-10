@@ -140,6 +140,7 @@ describe('StatusIncidentUpdateEmail', () => {
       expect(part).toContain('https://acme.example.com/unsubscribe?token=t')
     }
     expect(html).toContain('Incident resolved')
+    expect(html).toContain('Acme has resolved this incident.')
   })
 
   it('does not say an update was posted on the status page when the page no longer shows it', async () => {
