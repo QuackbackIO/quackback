@@ -481,6 +481,100 @@ describe('prober runtime', () => {
     expect(h.probe.mock.calls.length).toBe(before)
   })
 
+  it('renews again at once after a renew that took longer than the interval', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    // The renew at 10 s takes 25 s; the ticks at 20 s and 30 s pass meanwhile.
+    h.backend.lease.renew.mockImplementationOnce(
+      (grants: LeaseGrant[]) =>
+        new Promise<LeaseGrant[]>((resolve) => setTimeout(() => resolve(grants), 25_000))
+    )
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(25_000)
+    // At 35 s, not on the next tick at 40 s.
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(3)
+  })
+
+  describe('counts of a shard whose lease lapsed', () => {
+    const counted = (h: Harness) =>
+      (h.backend.flush.mock.calls as unknown as Array<[string, FlushBatch]>).map(([, batch]) => [
+        batch.epoch,
+        batch.rollups.reduce((n, r) => n + r.counts.checks, 0),
+      ])
+
+    const grant = (epoch: number): LeaseGrant => ({ shard: 0, epoch, token: `tok-${epoch}` })
+    /** Hold the next load until the returned function is called. */
+    function holdNextLoad(h: Harness): () => void {
+      let loaded!: () => void
+      const original = h.backend.assignments.getMockImplementation() as (
+        ...args: unknown[]
+      ) => Promise<WorkspaceAssignments[]>
+      h.backend.assignments.mockImplementationOnce(async (...args: unknown[]) => {
+        await new Promise<void>((resolve) => (loaded = resolve))
+        return original(...args)
+      })
+      return () => loaded()
+    }
+
+    /** Start, run five minutes of checks, and return how many ran. */
+    async function afterChecks(): Promise<number> {
+      h = harness()
+      h.runtime.start()
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      expect(h.probe.mock.calls.length).toBeGreaterThanOrEqual(4)
+      return h.probe.mock.calls.length
+    }
+
+    /** The next renews find the lease lapsed; the claims after them get these epochs. */
+    function lapse(...epochs: number[]) {
+      for (const epoch of epochs) {
+        h.backend.lease.renew.mockResolvedValueOnce([])
+        h.backend.lease.claim.mockResolvedValueOnce({ shardCount: 1, grants: [grant(epoch)] })
+      }
+    }
+
+    // Whether a claim came between is the flush scheduler's call (prober-flush.test.ts).
+    it('are written under the next epoch when this process claims it with nobody in between', async () => {
+      const checks = await afterChecks()
+      lapse(5)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(h.runtime.snapshot().shards).toEqual([grant(5)])
+      await h.runtime.stop()
+      expect(counted(h)).toEqual([[5, checks]])
+    })
+
+    it('carry over through a second lapse that comes before the workspace is loaded again', async () => {
+      const checks = await afterChecks()
+      // The load after the first re-claim waits until after the second.
+      const loaded = holdNextLoad(h)
+      lapse(5, 6)
+      await vi.advanceTimersByTimeAsync(20_000)
+      loaded()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.runtime.snapshot().shards).toEqual([grant(6)])
+      await h.runtime.stop()
+      expect(counted(h)).toEqual([[6, checks]])
+    })
+
+    it('are written at shutdown under the epoch they were carried over to, before the workspace is loaded again', async () => {
+      const checks = await afterChecks()
+      // The load after the re-claim has not answered when the process stops.
+      const loaded = holdNextLoad(h)
+      lapse(5)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(h.runtime.snapshot().workspaces).toEqual({})
+      await h.runtime.stop()
+      loaded()
+      expect(counted(h)).toEqual([[5, checks]])
+    })
+  })
+
   it('stops a shard when a write says a later owner fenced it', async () => {
     h = harness()
     h.probe.mockResolvedValue(result('down'))

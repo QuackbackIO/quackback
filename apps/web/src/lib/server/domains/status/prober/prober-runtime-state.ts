@@ -4,9 +4,10 @@
  */
 import type { Logger } from 'pino'
 import type { ProbeResult } from '../monitor/probe-client'
-import type { MonitorProbe } from '../monitor/probe-monitor'
+import { monitorProbeHost, type MonitorProbe } from '../monitor/probe-monitor'
 import type { MonitorAssignment } from './prober-assignments'
 import type { ProberBackend, WorkspaceAssignments } from './prober-backend'
+import { breakerHostKey } from './prober-breaker'
 import type { BreakerControlOptions } from './prober-breaker-control'
 import type { LagGuard, ProberClock } from './prober-lag'
 import { checkOffsetMs } from './prober-schedule'
@@ -56,6 +57,15 @@ export interface WorkspaceState {
   monitors: Map<string, MonitorEntry>
   /** Checks of this workspace running now (`MAX_WORKSPACE_CHECKS_IN_FLIGHT`). */
   running: number
+}
+
+/**
+ * A target's host as the breaker's hosts leg counts it. Pooled: by
+ * registrable name (`breakerHostKey`).
+ */
+export function breakerHostFor(probe: MonitorProbe, pooled: boolean): string | null {
+  const host = monitorProbeHost(probe)
+  return host && pooled ? breakerHostKey(host) : host
 }
 
 /** A workspace just loaded, with no monitors yet. */
