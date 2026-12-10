@@ -126,6 +126,7 @@ async function lease() {
     .select({
       owner: statusMonitorLeases.owner,
       epoch: statusMonitorLeases.epoch,
+      lockedUntil: statusMonitorLeases.lockedUntil,
       lapsed: sql<boolean>`${statusMonitorLeases.lockedUntil} <= now()`,
     })
     .from(statusMonitorLeases)
@@ -202,27 +203,40 @@ describe.skipIf(!store.available)('a renew that commits late (real Postgres)', (
   })
 
   it('renews again at once after a renew that overran its interval, so the lease is kept', async () => {
-    // Ticks at 1.0 s and 2.0 s pass while the renew waits about 2.15 s. The
-    // next tick (3.0 s) would come after the lease lapsed (2.6 s).
-    const { runtime } = prober('owner-a', { ttlMs: 2_600, safetyMs: 300, renewMs: 1_000 })
+    // The renew at 3 s waits at least 6.2 s and extends the lease to about
+    // 10.5 s. The ticks at 6 s and 9 s pass meanwhile; the next (12 s) would
+    // come after the lease lapsed, so only a renew sent at once keeps it.
+    // That one has about 1.3 s to spare.
+    const ttlMs = 7_500
+    const { runtime } = prober('owner-a', { ttlMs, safetyMs: 300, renewMs: 3_000 })
     let release!: () => void
     try {
       runtime.start()
       await until(() => loadedAt(runtime, 1), 'the first claim')
-      const held = holdLeaseRow(new Promise<void>((resolve) => (release = resolve)))
+      let releasedAt = 0
+      const held = holdLeaseRow(new Promise<void>((resolve) => (release = resolve)), async (tx) => {
+        const [row] = await tx<{ ms: number }[]>`
+            select extract(epoch from clock_timestamp())::float8 * 1000 as ms`
+        releasedAt = row.ms
+      })
       await held.locked
-      await until(async () => ((await renewWaitingFor()) ?? 0) >= 2.15, 'a renew waiting 2.15 s')
+      await until(async () => ((await renewWaitingFor()) ?? 0) >= 6.2, 'a renew waiting 6.2 s')
       release()
       await held.done
-      // Past the moment the lease would have lapsed, and one more renew.
-      await new Promise((resolve) => setTimeout(resolve, 2_000))
-      expect(await lease()).toMatchObject({ owner: 'owner-a', epoch: 1, lapsed: false })
+      // A renew sent after the stalled one committed extends the lease past
+      // this; a lease that lapsed first is claimed again at epoch 2.
+      let row = await lease()
+      await until(async () => {
+        row = await lease()
+        return row?.epoch !== 1 || (row?.lockedUntil?.getTime() ?? 0) >= releasedAt + ttlMs
+      }, 'the renew after the stalled one')
+      expect(row).toMatchObject({ owner: 'owner-a', epoch: 1 })
       expect(runtime.snapshot().shards.map((g) => g.epoch)).toEqual([1])
     } finally {
       release?.()
       await runtime.stop()
     }
-  })
+  }, 60_000)
 
   it('writes the checks counted before the lease lapsed when this process re-claims it with nobody in between', async () => {
     const { runtime, probes } = prober('owner-a', {

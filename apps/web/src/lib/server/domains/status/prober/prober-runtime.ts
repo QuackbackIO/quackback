@@ -43,18 +43,19 @@
  *
  * **Shutdown.** `stop()` gives the leases up first, so a successor can claim
  * at once, then stops the timers, lets in-flight checks settle (none of them
- * writes: the leases are gone) and flushes each workspace, best effort.
+ * writes: the leases are gone) and flushes each workspace, best effort, with
+ * parked counts already carried over to an epoch it held.
  */
 import { logger } from '@/lib/server/logger'
 import { isPooledTenancy } from '@/lib/server/workspaces/mode'
 import type { ProbeResult } from '../monitor/probe-client'
-import { monitorProbeHost, runMonitorProbe, type MonitorProbe } from '../monitor/probe-monitor'
+import { runMonitorProbe, type MonitorProbe } from '../monitor/probe-monitor'
 import type { ProberBackend, WorkspaceAssignments } from './prober-backend'
 import { LagMonitor, systemClock, withTimeout, type LagGuard, type ProberClock } from './prober-lag'
 import { LEASE_RENEW_MS, LEASE_SAFETY_MS, LEASE_TTL_MS, type LeaseGrant } from './prober-lease'
-import { breakerHostKey } from './prober-breaker'
 import { BreakerControl, type Recheck } from './prober-breaker-control'
 import {
+  breakerHostFor,
   MAX_WORKSPACE_CHECKS_IN_FLIGHT,
   newMonitorEntry,
   newWorkspaceState,
@@ -131,6 +132,8 @@ export class ProberRuntime {
       afterClaim: (claimed, held) => this.flusher.claimed(claimed, held),
       // Not awaited: loading many workspaces must never hold up the next renew.
       onClaimed: () => void this.sync(),
+      // Every pass reads the stored breaker, so renews that all overrun never starve it.
+      onOverran: () => void this.refreshBreaker(),
     })
     this.flusher = new FlushScheduler({
       write: (key, batch, retry) => this.backend.flush(key, batch, retry),
@@ -196,7 +199,7 @@ export class ProberRuntime {
     this.stopping = true
     // 1. Give the leases up first: a successor can claim at once, and nothing
     //    here writes a verdict from now on (`isLive` is false).
-    await this.shards.releaseAll(STOP_STEP_TIMEOUT_MS)
+    const held = await this.shards.releaseAll(STOP_STEP_TIMEOUT_MS)
     // A claim still in flight hands its shards straight back when it lands.
     if (this.leaseTick) {
       await withTimeout(this.leaseTick, STOP_STEP_TIMEOUT_MS).catch(() => {})
@@ -216,7 +219,7 @@ export class ProberRuntime {
       log.warn('prober stopped with checks still in flight')
     )
     // 4. The final flush, best effort.
-    await withTimeout(this.flusher.flushAll(flushes), STOP_STEP_TIMEOUT_MS).catch((err) =>
+    await withTimeout(this.flusher.flushAll(flushes, held), STOP_STEP_TIMEOUT_MS).catch((err) =>
       log.warn({ err }, 'final prober flush did not finish')
     )
     log.info({ sourceId: this.backend.sourceId }, 'prober stopped')
@@ -226,9 +229,10 @@ export class ProberRuntime {
 
   /**
    * A renew-or-claim pass (followed at once by another when it overran the
-   * renew interval), then a read of the stored breaker. Neither runs twice
-   * at once, and the next renew never waits for the read: a slow read must
-   * not hold the lease up until it lapses.
+   * renew interval), then a read of the stored breaker; every pass but the
+   * last starts its read through `onOverran`. Neither runs twice at once, and
+   * the next renew never waits for the read: a slow read must not hold the
+   * lease up until it lapses.
    */
   tickLease(): Promise<void> {
     this.leaseTick ??= this.shards.renewOrClaim().finally(() => {
@@ -337,7 +341,7 @@ export class ProberRuntime {
     for (const [id, assignment] of wanted) {
       if (ws.monitors.has(id)) continue
       this.breaker.hostsChanged()
-      const host = this.breakerHost(assignment.probe)
+      const host = breakerHostFor(assignment.probe, this.pooled)
       const entry = newMonitorEntry(ws.key, assignment, host, this.backend.sourceId)
       ws.monitors.set(id, entry)
       this.schedule(entry)
@@ -492,12 +496,6 @@ export class ProberRuntime {
 
   private anyLive(): boolean {
     return !this.stopping && this.shards.anyLive()
-  }
-
-  /** Pooled: hosts are counted by registrable name (`breakerHostKey`). */
-  private breakerHost(probe: MonitorProbe): string | null {
-    const host = monitorProbeHost(probe)
-    return host && this.pooled ? breakerHostKey(host) : host
   }
 
   private *loadedHosts(): Iterable<string> {

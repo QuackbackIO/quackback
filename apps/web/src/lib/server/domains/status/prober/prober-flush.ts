@@ -39,7 +39,8 @@
  * The fence is unchanged: a re-stamped batch carries the epoch this process
  * now holds, the one stamped into the workspace's claim row, and a later
  * owner's stamp still refuses it. Re-stamped counts whose workspace is not
- * loaded again within one interval are dropped.
+ * loaded again within one interval are dropped; at shutdown they are written
+ * with the epoch they carry, like any other workspace's final flush.
  */
 import { logger } from '@/lib/server/logger'
 import { scheduleOffsetMs } from '@/lib/server/jobs/runner'
@@ -217,12 +218,26 @@ export class FlushScheduler {
     await this.flushState(workspaceKey, state, epoch)
   }
 
-  /** Every workspace's final flush, with the epoch each held, then stop. */
-  async flushAll(epochs: ReadonlyArray<{ key: string; epoch: number }>): Promise<void> {
+  /**
+   * Every workspace's final flush, with the epoch each held, then stop.
+   * Parked counts already carried over to an epoch in `held` (the shards
+   * held until shutdown) are written with it too; the rest are dropped.
+   */
+  async flushAll(
+    epochs: ReadonlyArray<{ key: string; epoch: number }>,
+    held: readonly LeaseGrant[] = []
+  ): Promise<void> {
     for (const state of this.states.values()) if (state.timer) clearTimeout(state.timer)
-    await Promise.all(epochs.map(({ key, epoch }) => this.release(key, epoch)))
+    const carried: Promise<void>[] = []
+    for (const [key, parked] of [...this.parked]) {
+      if (parked.state.timer) clearTimeout(parked.state.timer)
+      this.parked.delete(key)
+      if (held.some((g) => g.shard === parked.shard && g.epoch === parked.epoch)) {
+        carried.push(this.flushState(key, parked.state, parked.epoch))
+      }
+    }
+    await Promise.all([...epochs.map(({ key, epoch }) => this.release(key, epoch)), ...carried])
     this.states.clear()
-    for (const key of [...this.parked.keys()]) this.forget(key)
   }
 
   /** Seal what is buffered and write it, after any batch still unwritten. */

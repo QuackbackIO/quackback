@@ -6,7 +6,7 @@
  * claims when it holds fewer than the source has. A pass that took longer
  * than `renewMs` swallowed at least one of those ticks, so another follows
  * at once rather than on the next tick, which may come after the lease has
- * lapsed. A shard is live until
+ * lapsed (`onOverran` runs between the two). A shard is live until
  * `ttlMs - safetyMs` after the moment the renew (or claim) was sent,
  * measured on a monotonic clock: if renewals fail, probing stops `safetyMs`
  * before any other process could claim the shard. A renew that comes back
@@ -40,6 +40,11 @@ export interface ShardLeasesOptions {
   afterClaim: (claimed: LeaseGrant[], held: LeaseGrant[]) => void
   /** Shards were claimed. */
   onClaimed: () => void
+  /**
+   * A pass overran `renewMs` and another follows at once: the chance for
+   * per-tick work (the stored breaker read) that must not wait for the loop.
+   */
+  onOverran: () => void
 }
 
 export class ShardLeases {
@@ -90,6 +95,7 @@ export class ShardLeases {
       const startedAt = this.o.clock.monotonic()
       await this.pass()
       if (this.o.stopping() || this.o.clock.monotonic() - startedAt < this.o.renewMs) return
+      this.o.onOverran()
     }
   }
 
@@ -143,13 +149,14 @@ export class ShardLeases {
     if (claimed.grants.length > 0) this.o.onClaimed()
   }
 
-  /** Give every lease up, waiting at most `timeoutMs`, for shutdown. */
-  async releaseAll(timeoutMs: number): Promise<void> {
+  /** Give every lease up, waiting at most `timeoutMs`, for shutdown; returns what was held. */
+  async releaseAll(timeoutMs: number): Promise<LeaseGrant[]> {
     const grants = this.takeAll()
-    if (grants.length === 0) return
+    if (grants.length === 0) return grants
     await withTimeout(this.o.lease.release(grants), timeoutMs).catch((err) =>
       log.warn({ err }, 'prober could not release its leases; they lapse on their own')
     )
+    return grants
   }
 
   /**

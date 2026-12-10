@@ -318,6 +318,34 @@ describe('FlushScheduler', () => {
       expect(write).not.toHaveBeenCalled()
     })
 
+    it('writes counts carried over to a held epoch at shutdown, and drops the rest', async () => {
+      const write = vi.fn(async (_k: string, _b: FlushBatch, _r: boolean): Promise<FlushResult> => {
+        return 'written'
+      })
+      const flusher = parkedAfterOneCheck(write)
+      // Re-stamped to epoch 2 and waiting for its load when the process stops.
+      flusher.claimed([grant(2)], [grant(2)])
+      // Parked on a shard lost for good: never carried over.
+      flusher.claimed([grant(3, 1)], [grant(2), grant(3, 1)])
+      flusher.track('ws_b', 3)
+      flusher.record('ws_b', check(Date.now()))
+      flusher.letGo('ws_b', { shard: 1, epoch: 3 })
+      await flusher.flushAll([], [grant(2)])
+      expect(write.mock.calls.map(([key, batch]) => [key, batch.epoch])).toEqual([['ws_a', 2]])
+      await vi.advanceTimersByTimeAsync(60 * MIN)
+      expect(write).toHaveBeenCalledTimes(1)
+    })
+
+    it('drops parked counts at shutdown when their epoch is not held', async () => {
+      const write = vi.fn(async (_k: string, _b: FlushBatch, _r: boolean): Promise<FlushResult> => {
+        return 'written'
+      })
+      const flusher = parkedAfterOneCheck(write)
+      // Not claimed again before the stop: still under the lapsed epoch.
+      await flusher.flushAll([], [grant(5, 1)])
+      expect(write).not.toHaveBeenCalled()
+    })
+
     it("resends a batch refused while it was re-stamped for this process's own re-claim", async () => {
       let refuse!: () => void
       const write = vi.fn(
