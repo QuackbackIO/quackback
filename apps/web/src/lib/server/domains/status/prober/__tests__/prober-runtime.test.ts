@@ -512,7 +512,9 @@ describe('prober runtime', () => {
     /** Hold the next load until the returned function is called. */
     function holdNextLoad(h: Harness): () => void {
       let loaded!: () => void
-      const original = h.backend.assignments.getMockImplementation()!
+      const original = h.backend.assignments.getMockImplementation() as (
+        ...args: unknown[]
+      ) => Promise<WorkspaceAssignments[]>
       h.backend.assignments.mockImplementationOnce(async (...args: unknown[]) => {
         await new Promise<void>((resolve) => (loaded = resolve))
         return original(...args)
