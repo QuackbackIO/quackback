@@ -111,28 +111,35 @@ export function sesWireMessageId(id: string, region: string): string {
   return trimmed.includes('@') ? trimmed : `${trimmed}@${sesMessageIdHost(region)}`
 }
 
-/** The longest header value a provider accepts: an RFC 5322 line, less its name. */
-const MAX_HEADER_VALUE_LENGTH = 995
+/**
+ * The longest `References` value a provider accepts: 996 characters for the
+ * header's name and value together, its separator counted to be safe.
+ */
+export const MAX_REFERENCES_LENGTH = 996 - 'References: '.length
+
+/** One id as a header can carry it: bracketed, printable ASCII, no spaces. */
+const HEADER_ID = /<[!-;=?-~]+>/g
 
 /**
  * Fit a `References` value inside the longest header a provider accepts.
  *
  * A thread grows by an id a message and the header has no such room, and a
- * provider refuses the whole send over one header that is too long. The first
- * id names the thread and the last ones name what is being answered, so the
- * middle is what goes. The result never ends mid-token.
+ * provider refuses the whole send over one header that is too long. The oldest
+ * id ties the mail to the start of the thread and the last ones name what is
+ * being answered, so the middle is what goes. The result never ends mid-id.
  */
 export function fitReferences(value: string): string {
-  if (value.length <= MAX_HEADER_VALUE_LENGTH) return value
-  const ids = value.split(/\s+/).filter((id) => id.length <= MAX_HEADER_VALUE_LENGTH)
-  const [root, ...rest] = ids
-  if (root === undefined) return ''
+  if (value.length <= MAX_REFERENCES_LENGTH) return value
+  const [oldest, ...rest] = (value.match(HEADER_ID) ?? []).filter(
+    (id) => id.length <= MAX_REFERENCES_LENGTH
+  )
+  if (oldest === undefined) return ''
   const recent: string[] = []
-  let length = root.length
+  let length = oldest.length
   for (const id of rest.reverse()) {
-    if (length + 1 + id.length > MAX_HEADER_VALUE_LENGTH) break
+    if (length + 1 + id.length > MAX_REFERENCES_LENGTH) break
     recent.unshift(id)
     length += 1 + id.length
   }
-  return [root, ...recent].join(' ')
+  return [oldest, ...recent].join(' ')
 }

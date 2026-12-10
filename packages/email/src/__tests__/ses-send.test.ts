@@ -15,6 +15,7 @@ import {
   stripPlatformControlledHeaders,
   DEFAULT_SES_MAX_SEND_RATE,
 } from '../ses'
+import { MAX_REFERENCES_LENGTH } from '../message-id'
 import { SendRateQueueFullError } from '../send-rate'
 import type { SendRateLimiter } from '../send-rate'
 import type { SesSendClient } from '../ses'
@@ -563,7 +564,7 @@ describe('completing the threading tokens that name an id this transport assigne
     // Bare ids, so the value only outgrows the limit once they are completed.
     const ids = Array.from({ length: 40 }, (_, i) => `<0100018f-${String(i).padStart(12, '0')}>`)
     const supplied = ids.join(' ')
-    expect(supplied.length).toBeLessThanOrEqual(995)
+    expect(supplied.length).toBeLessThanOrEqual(MAX_REFERENCES_LENGTH)
 
     const { client, commands } = acceptingClient('ses-assigned-2')
     await sendViaSes(
@@ -576,7 +577,7 @@ describe('completing the threading tokens that name an id this transport assigne
       DEPS(client)
     )
     const value = sentSimple(commands)?.Headers?.[0]?.Value ?? ''
-    expect(value.length).toBeLessThanOrEqual(995)
+    expect(value.length).toBeLessThanOrEqual(MAX_REFERENCES_LENGTH)
     const sent = value.split(' ')
     expect(sent[0]).toBe(`<0100018f-000000000000@${HOST}>`)
     expect(sent.at(-1)).toBe(`<0100018f-000000000039@${HOST}>`)
