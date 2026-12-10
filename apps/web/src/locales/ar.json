@@ -7332,6 +7332,7 @@
   "admin.settings.workspace.memberActions.changeTo": "التغيير إلى {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "هل تريد إزالة عضو الفريق؟",
   "admin.settings.workspace.memberActions.removeDescription": "ستتم إزالة <b>{name}</b> من الفريق وتحويله إلى مستخدم بوابة. سيفقد الوصول إلى لوحة الإدارة لكنه يستطيع التفاعل مع بوابة الملاحظات.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "المحادثات والتذاكر المفتوحة المسندة إليه: {count}. ستظهر على أنها غير معيّنة.",
   "admin.settings.workspace.memberActions.removing": "جارٍ الإزالة…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "هل تريد إعادة تعيين المصادقة الثنائية؟",
   "admin.settings.workspace.memberActions.resetDescription": "سيُمسح إعداد المصادقة الثنائية لـ <b>{name}</b> وتُلغى الأجهزة الموثوقة. سيتمكن من تسجيل الدخول بكلمة المرور وحدها حتى يعيد الإعداد. استخدم هذا فقط عند فقدان تطبيق المصادقة ورموز النسخ الاحتياطي.",

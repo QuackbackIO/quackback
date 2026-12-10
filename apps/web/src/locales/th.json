@@ -7332,6 +7332,7 @@
   "admin.settings.workspace.memberActions.changeTo": "เปลี่ยนเป็น {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "นำสมาชิกทีมออกไหม",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> จะถูกนำออกจากทีมและเปลี่ยนเป็นผู้ใช้พอร์ทัล จะเสียสิทธิ์เข้าถึงแดชบอร์ดผู้ดูแล แต่ยังใช้พอร์ทัลความคิดเห็นได้",
+  "admin.settings.workspace.memberActions.removeOpenWork": "การสนทนาและคำร้องที่เปิดอยู่ซึ่งมอบหมายให้บุคคลนี้: {count} รายการ ซึ่งจะแสดงเป็นยังไม่มอบหมาย",
   "admin.settings.workspace.memberActions.removing": "กำลังนำออก…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "รีเซ็ตการยืนยันตัวตนสองขั้นตอนไหม",
   "admin.settings.workspace.memberActions.resetDescription": "การตั้งค่าสองขั้นตอนของ <b>{name}</b> จะถูกล้าง และอุปกรณ์ที่เชื่อถือจะถูกเพิกถอน จะเข้าสู่ระบบด้วยรหัสผ่านอย่างเดียวได้จนกว่าจะตั้งค่าใหม่ ใช้ตัวเลือกนี้เฉพาะเมื่อแอปยืนยันตัวตนและรหัสสำรองหายไป",

@@ -52,8 +52,16 @@ import { PRIORITY_RANK } from '@/lib/shared/conversation/priority-meta'
 import { nextSlaDue } from '@/lib/shared/conversation/sla'
 import { can } from '@/lib/server/policy/authorize'
 import { conversationFilter } from '@/lib/server/policy/conversations'
+import {
+  currentOwnerPrincipal,
+  hasNoCurrentOwnerJoinedSql,
+  joinCurrentOwner,
+} from '@/lib/server/policy/current-owner'
 import { ticketFilter } from '@/lib/server/policy/tickets'
-import { hasLinkedCustomerTicketSql } from '@/lib/server/messages/pair-link'
+import {
+  hasLinkedCustomerTicketJoinedSql,
+  linkedCustomerTicketJoins,
+} from '@/lib/server/messages/pair-link'
 import { isTestPrincipalSql, notTestPrincipal } from '@/lib/server/test-data'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { isUnscopedService, rowScopePrincipalId, type Actor } from '@/lib/server/policy/types'
@@ -685,17 +693,30 @@ async function countConversationScopes(
 ): Promise<{ mine: number; unassigned: number; pair: number; test: number }> {
   const test = isTestPrincipalSql(conversations.visitorPrincipalId)
   const openReal = sql`${conversations.status} = 'open' and not ${test}`
+  const pairJoins = linkedCustomerTicketJoins()
   const [row] = await db
     .select({
       mine: sql<number>`count(*) FILTER (WHERE ${openReal} and ${
         principalId ? eq(conversations.assignedAgentPrincipalId, principalId) : sql`false`
       })::int`,
-      unassigned: sql<number>`count(*) FILTER (WHERE ${openReal} and ${isNull(conversations.assignedAgentPrincipalId)})::int`,
-      pair: sql<number>`count(*) FILTER (WHERE ${openReal} and ${hasLinkedCustomerTicketSql()})::int`,
+      unassigned: sql<number>`count(*) FILTER (WHERE ${openReal} and ${hasNoCurrentOwnerJoinedSql(conversations.assignedAgentPrincipalId)})::int`,
+      pair: sql<number>`count(*) FILTER (WHERE ${openReal} and ${hasLinkedCustomerTicketJoinedSql()})::int`,
       test: sql<number>`count(*) FILTER (WHERE ${test})::int`,
     })
     .from(conversations)
-    .where(and(conversationFilter(actor), or(eq(conversations.status, 'open'), test)))
+    // The owner's principal and the linked customer ticket are each joined
+    // once, so neither is looked up per row. A lookup per row priced this
+    // count past Postgres's JIT thresholds on mid-sized inboxes, and JIT
+    // compilation then cost several times the query itself.
+    .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(conversations.assignedAgentPrincipalId))
+    .leftJoin(...pairJoins.link)
+    .leftJoin(...pairJoins.ticket)
+    .where(
+      and(
+        conversationFilter(actor, { ownerJoined: true }),
+        or(eq(conversations.status, 'open'), test)
+      )
+    )
   return {
     mine: row?.mine ?? 0,
     unassigned: row?.unassigned ?? 0,

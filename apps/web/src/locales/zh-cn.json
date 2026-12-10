@@ -7332,6 +7332,7 @@
   "admin.settings.workspace.memberActions.changeTo": "更改为 {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "移除团队成员？",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b>将从团队中移除并转为门户用户。其将失去管理后台的访问权限，但仍可使用反馈门户。",
+  "admin.settings.workspace.memberActions.removeOpenWork": "分配给此成员的未关闭对话和工单：{count}。它们将显示为未分配。",
   "admin.settings.workspace.memberActions.removing": "正在移除…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "重置两步验证？",
   "admin.settings.workspace.memberActions.resetDescription": "<b>{name}</b>的两步验证设置将被清除，受信任设备将被撤销。在重新设置之前只需密码即可登录。仅在其丢失验证器和备用码时使用。",

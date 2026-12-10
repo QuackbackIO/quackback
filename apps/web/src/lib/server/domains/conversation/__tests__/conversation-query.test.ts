@@ -106,6 +106,16 @@ const noteMentions = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/server/messages/note-mentions', () => noteMentions)
 
+// The owner rule's SQL is exercised against Postgres in
+// removed-teammate-ownership.db.test.ts; here it only records the call.
+vi.mock('@/lib/server/policy/current-owner', () => ({
+  hasNoCurrentOwnerJoinedSql: vi.fn(() => ({})),
+  currentOwnerJoinedSql: vi.fn((column: unknown) => column),
+  currentOwnerPrincipal: () => ({ __name: 'current_owner' }),
+  joinCurrentOwner: vi.fn(() => ({})),
+  removedTeammateIds: vi.fn(async () => new Set()),
+}))
+
 import {
   toMessageDTO,
   toConversationDTO,
@@ -123,6 +133,7 @@ import {
   translationStateFrom,
 } from '../conversation.query'
 import { isNull, isNotNull, eq, ne } from '@/lib/server/db'
+import { hasNoCurrentOwnerJoinedSql } from '@/lib/server/policy/current-owner'
 import type { Actor } from '@/lib/server/policy/types'
 
 // The RBAC wiring (UNIFIED-INBOX-SPEC.md §6) ANDs conversationFilter(actor)
@@ -501,18 +512,17 @@ describe('resolveAuthorAudiences', () => {
 })
 
 describe('listConversationsForAgent assignee filter', () => {
-  // isNull is used in this builder for exactly two conditions: the spam
-  // guard (always, on every non-spamOnly call — one isNull on endReason) and
-  // the unassigned-queue filter (one more). The empty result short-circuits
-  // before any author load, so the call count is unambiguous.
-  it('adds an "assigned agent IS NULL" condition for the unassigned queue', async () => {
+  // The unassigned queue is the one caller of the no-owner condition here.
+  // The empty result short-circuits before any author load, so the call count
+  // is unambiguous.
+  it('adds a "no current owner" condition for the unassigned queue', async () => {
     await listConversationsForAgent({ unassignedOnly: true }, serviceActor)
-    expect(isNull).toHaveBeenCalledTimes(2)
+    expect(hasNoCurrentOwnerJoinedSql).toHaveBeenCalledTimes(1)
   })
 
   it('does not constrain the assignee by default', async () => {
     await listConversationsForAgent({}, serviceActor)
-    expect(isNull).toHaveBeenCalledTimes(1)
+    expect(hasNoCurrentOwnerJoinedSql).not.toHaveBeenCalled()
   })
 
   it('the spam view replaces the spam guard with a closed+spam condition', async () => {

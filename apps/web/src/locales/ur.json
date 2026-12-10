@@ -7313,6 +7313,7 @@
   "admin.settings.workspace.memberActions.changeTo": "{role} میں بدلیں",
   "admin.settings.workspace.memberActions.removeTeamMember": "ٹیم کا رکن ہٹائیں؟",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> کو ٹیم سے ہٹا کر پورٹل صارف بنا دیا جائے گا۔ وہ ایڈمن ڈیش بورڈ تک رسائی کھو دیں گے لیکن فیڈبیک پورٹل استعمال کر سکیں گے۔",
+  "admin.settings.workspace.memberActions.removeOpenWork": "اس فرد کو تفویض کردہ کھلی گفتگوئیں اور ٹکٹ: {count}۔ یہ غیر تفویض شدہ کے طور پر دکھائی دیں گی۔",
   "admin.settings.workspace.memberActions.removing": "ہٹایا جا رہا ہے…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "دو مرحلہ تصدیق ری سیٹ کریں؟",
   "admin.settings.workspace.memberActions.resetDescription": "<b>{name}</b> کی دو مرحلہ تصدیق کی رجسٹریشن صاف کر دی جائے گی اور تمام قابلِ اعتماد آلات منسوخ ہو جائیں گے۔ دوبارہ رجسٹر ہونے تک وہ صرف اپنے پاس ورڈ سے سائن ان کر سکیں گے۔ یہ صرف تب استعمال کریں جب ان کا authenticator اور بیک اپ کوڈز گم ہو گئے ہوں۔",

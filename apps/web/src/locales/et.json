@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Muuda: {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Kas eemaldada meeskonnaliige?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> eemaldatakse meeskonnast ja temast saab portaali kasutaja. Ta kaotab juurdepääsu halduskeskkonnale, kuid saab tagasisideportaali endiselt kasutada.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Sellele inimesele määratud avatud vestlused ja pöördumised: {count}. Need kuvatakse määramatana.",
   "admin.settings.workspace.memberActions.removing": "Eemaldamine…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Kas lähtestada kaheastmeline autentimine?",
   "admin.settings.workspace.memberActions.resetDescription": "Isiku <b>{name}</b> kaheastmelise kinnituse seadistus kustutatakse ja kõik usaldusväärsed seadmed tühistatakse. Kuni ta selle uuesti seadistab, saab ta sisse logida ainult parooliga. Kasuta seda ainult siis, kui tal on autentimisrakendus ja varukoodid kadunud.",

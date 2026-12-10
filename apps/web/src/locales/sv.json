@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Ändra till {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Ta bort teammedlem?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> tas bort från teamet och görs om till portalanvändare. Personen förlorar åtkomsten till administrationen men kan fortfarande använda feedbackportalen.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Öppna konversationer och ärenden som personen är tilldelad: {count}. De visas som ej tilldelade.",
   "admin.settings.workspace.memberActions.removing": "Tar bort…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Återställ tvåstegsverifieringen?",
   "admin.settings.workspace.memberActions.resetDescription": "Tvåstegsverifieringen för <b>{name}</b> rensas och alla betrodda enheter återkallas. Personen kan logga in med bara sitt lösenord tills hen registrerar sig igen. Använd detta bara när personen har tappat bort sin autentiseringsapp och sina reservkoder.",

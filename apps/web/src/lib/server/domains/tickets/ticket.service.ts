@@ -77,6 +77,12 @@ import { resolvePairConversationId } from './pair-thread.service'
 import { createTicketCore, publishTicketUpdated } from './ticket-intake.service'
 import { resolveTicketTypeForCreate } from './ticket-type.service'
 import { ticketScopeOf } from '@/lib/server/realtime/inbox-envelope'
+import {
+  currentOwnerOf,
+  currentOwnerPrincipal,
+  hasNoCurrentOwnerJoinedSql,
+  joinCurrentOwner,
+} from '@/lib/server/policy/current-owner'
 import { publishInboxRemoval } from '@/lib/server/realtime/inbox-publish'
 import type {
   CreateTicketInput,
@@ -335,7 +341,7 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
         ? eq(tickets.assigneePrincipalId, rowScopePrincipalId(actor)!)
         : sql`false`
       : filter.assignee === 'unassigned'
-        ? isNull(tickets.assigneePrincipalId)
+        ? hasNoCurrentOwnerJoinedSql(tickets.assigneePrincipalId)
         : filter.assignee
           ? eq(tickets.assigneePrincipalId, filter.assignee)
           : undefined
@@ -364,6 +370,9 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
     listQuery = listQuery.innerJoin(mentionTimes, mentionTimesJoinOn(tickets.id))
   }
   const rows = await listQuery
+    // The Unassigned filter reads the owner's principal from this join, once,
+    // never per row. Postgres drops the join when no filter reads it.
+    .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(tickets.assigneePrincipalId))
     .where(
       and(
         // ticketFilter(actor) already excludes soft-deleted rows in every branch.
@@ -463,9 +472,10 @@ export async function createTicket(input: CreateTicketInput, actor: Actor): Prom
     : null
 
   // Assignee resolution: explicit > source conversation's assignee > creating
-  // agent. The creator default is best-effort — a creator whose principal
-  // doesn't resolve to a team member simply leaves the ticket unassigned (a
-  // default must never fail the create); an EXPLICIT assignee, by contrast, is
+  // agent. The defaults are best-effort: a removed teammate still stored on
+  // the source conversation is skipped, and a creator whose principal doesn't
+  // resolve to a team member simply leaves the ticket unassigned (a default
+  // must never fail the create); an EXPLICIT assignee, by contrast, is
   // validated hard, mirroring assignTicket.
   let assigneePrincipalId = input.assigneePrincipalId ?? null
   if (assigneePrincipalId) {
@@ -478,7 +488,7 @@ export async function createTicket(input: CreateTicketInput, actor: Actor): Prom
       throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
     }
   } else {
-    assigneePrincipalId = sourceAssignee
+    assigneePrincipalId = await currentOwnerOf(sourceAssignee)
   }
   // The person filing it is the default assignee: a personal API key's
   // creator, so the ticket stays inside the scope the key reads with (the key

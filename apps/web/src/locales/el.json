@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Αλλαγή σε {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Αφαίρεση μέλους της ομάδας;",
   "admin.settings.workspace.memberActions.removeDescription": "Ο χρήστης <b>{name}</b> θα αφαιρεθεί από την ομάδα και θα γίνει χρήστης της πύλης. Θα χάσει την πρόσβαση στον πίνακα εργαλείων διαχείρισης, αλλά θα μπορεί να συμμετέχει στην πύλη feedback.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Ανοιχτές συνομιλίες και αιτήματα που έχουν ανατεθεί σε αυτό το άτομο: {count}. Θα εμφανίζονται χωρίς ανάθεση.",
   "admin.settings.workspace.memberActions.removing": "Αφαίρεση…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Επαναφορά ελέγχου ταυτότητας δύο παραγόντων;",
   "admin.settings.workspace.memberActions.resetDescription": "Η εγγραφή δύο παραγόντων του χρήστη <b>{name}</b> θα διαγραφεί και όλες οι αξιόπιστες συσκευές θα ανακληθούν. Θα μπορεί να συνδέεται μόνο με τον κωδικό πρόσβασης μέχρι να εγγραφεί ξανά. Χρησιμοποιήστε το μόνο αν έχει χάσει την εφαρμογή ελέγχου ταυτότητας και τους εφεδρικούς κωδικούς.",

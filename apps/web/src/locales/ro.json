@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Schimbați în {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Eliminați membrul echipei?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> va fi eliminat din echipă și transformat în utilizator al portalului. Va pierde accesul la panoul de administrare, dar va putea folosi în continuare portalul de feedback.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Conversații și tichete deschise atribuite acestei persoane: {count}. Vor apărea ca neatribuite.",
   "admin.settings.workspace.memberActions.removing": "Se elimină…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Resetați autentificarea în doi pași?",
   "admin.settings.workspace.memberActions.resetDescription": "Înregistrarea autentificării în doi pași pentru <b>{name}</b> va fi ștearsă, iar dispozitivele de încredere vor fi revocate. Se va putea conecta doar cu parola până la o nouă înregistrare. Folosiți această opțiune doar dacă și-a pierdut aplicația de autentificare și codurile de rezervă.",

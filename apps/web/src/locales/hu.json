@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Módosítás erre: {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Eltávolítod a csapattagot?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> kikerül a csapatból, és portálfelhasználó lesz. Elveszíti a hozzáférést az adminfelülethez, de továbbra is használhatja a visszajelzési portált.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "A személyhez rendelt nyitott beszélgetések és jegyek: {count}. Ezek hozzárendelés nélküliként jelennek meg.",
   "admin.settings.workspace.memberActions.removing": "Eltávolítás…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Visszaállítod a kétlépcsős azonosítást?",
   "admin.settings.workspace.memberActions.resetDescription": "<b>{name}</b> kétlépcsős azonosítási beállítása törlődik, és minden megbízható eszköze visszavonásra kerül. Amíg újra be nem állítja, csak a jelszavával jelentkezhet be. Csak akkor használd, ha elvesztette a hitelesítő alkalmazását és a tartalékkódjait.",

@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Cambia in {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Rimuovere il membro del team?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> verrà rimosso dal team e convertito in utente del portale. Perderà l’accesso alla dashboard di amministrazione ma potrà ancora interagire con il portale di feedback.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Conversazioni e ticket aperti assegnati a questa persona: {count}. Verranno mostrati come non assegnati.",
   "admin.settings.workspace.memberActions.removing": "Rimozione…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Reimpostare l’autenticazione a due fattori?",
   "admin.settings.workspace.memberActions.resetDescription": "La configurazione dell’autenticazione a due fattori di <b>{name}</b> verrà cancellata e tutti i dispositivi attendibili revocati. Potrà accedere solo con la password finché non la configura di nuovo. Usa questa opzione solo se ha perso l’app di autenticazione e i codici di backup.",

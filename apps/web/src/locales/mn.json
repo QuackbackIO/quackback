@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "{role} болгох",
   "admin.settings.workspace.memberActions.removeTeamMember": "Багийн гишүүнийг хасах уу?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> багаас хасагдаж, порталын хэрэглэгч болно. Админ хэсэгт хандах эрхээ алдах ч санал хүсэлтийн порталыг ашигласаар байх боломжтой.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Түүнд хуваарилсан нээлттэй харилцан яриа болон тикет: {count}. Эдгээр нь хуваарилаагүй гэж харагдана.",
   "admin.settings.workspace.memberActions.removing": "Хасаж байна…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Хоёр шатлалт баталгаажуулалтыг дахин тохируулах уу?",
   "admin.settings.workspace.memberActions.resetDescription": "<b>{name}</b> хэрэглэгчийн хоёр шатлалт баталгаажуулалтын бүртгэл цэвэрлэгдэж, итгэмжлэгдсэн бүх төхөөрөмж цуцлагдана. Дахин бүртгүүлэх хүртэл зөвхөн нууц үгээрээ нэвтэрч чадна. Баталгаажуулах апп болон нөөц кодоо алдсан үед л үүнийг ашиглана уу.",

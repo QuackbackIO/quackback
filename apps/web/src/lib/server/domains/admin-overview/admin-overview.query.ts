@@ -60,6 +60,11 @@ import {
 } from '@/lib/shared/admin-overview'
 import type { ConversationPriority } from '@/lib/shared/conversation/types'
 import { notTestPrincipal } from '@/lib/server/test-data'
+import {
+  currentOwnerJoinedSql,
+  currentOwnerPrincipal,
+  joinCurrentOwner,
+} from '@/lib/server/policy/current-owner'
 
 const log = logger.child({ component: 'admin-overview' })
 
@@ -356,17 +361,26 @@ async function loadStatus(withSubscribers: boolean) {
 }
 
 async function loadSupport(actor: Actor, viewerId: PrincipalId | null) {
-  const visibility = conversationFilter(actor)
   const waitingLink: OverviewLink = { to: '/admin/inbox', search: { sort: 'waiting' } }
 
+  // Every query here reads waiting conversations in bulk, so each one
+  // left-joins the owner's principal once instead of looking it up per row.
+  const ownerJoin = [
+    currentOwnerPrincipal(),
+    joinCurrentOwner(conversations.assignedAgentPrincipalId),
+  ] as const
   const conditions = and(
-    visibility,
+    conversationFilter(actor, { ownerJoined: true }),
     notTestPrincipal(conversations.visitorPrincipalId),
     isNotNull(conversations.waitingSince),
     ne(conversations.status, 'closed')
   )
 
-  const [totals] = await db.select({ waitingCount: count() }).from(conversations).where(conditions)
+  const [totals] = await db
+    .select({ waitingCount: count() })
+    .from(conversations)
+    .leftJoin(...ownerJoin)
+    .where(conditions)
 
   const supportSelect = {
     id: conversations.id,
@@ -374,7 +388,8 @@ async function loadSupport(actor: Actor, viewerId: PrincipalId | null) {
     lastMessagePreview: conversations.lastMessagePreview,
     priority: conversations.priority,
     waitingSince: conversations.waitingSince,
-    assignedAgentPrincipalId: conversations.assignedAgentPrincipalId,
+    // A removed teammate's conversation reads as unassigned.
+    assignedAgentPrincipalId: currentOwnerJoinedSql(conversations.assignedAgentPrincipalId),
     visitorName: principal.displayName,
   }
   const waitingOrder = [asc(conversations.waitingSince), desc(conversations.lastMessageAt)] as const
@@ -385,6 +400,7 @@ async function loadSupport(actor: Actor, viewerId: PrincipalId | null) {
           .select(supportSelect)
           .from(conversations)
           .innerJoin(principal, eq(principal.id, conversations.visitorPrincipalId))
+          .leftJoin(...ownerJoin)
           .where(and(conditions, eq(conversations.assignedAgentPrincipalId, viewerId)))
           .orderBy(...waitingOrder)
           .limit(40)
@@ -394,6 +410,7 @@ async function loadSupport(actor: Actor, viewerId: PrincipalId | null) {
     .select(supportSelect)
     .from(conversations)
     .innerJoin(principal, eq(principal.id, conversations.visitorPrincipalId))
+    .leftJoin(...ownerJoin)
     .where(
       viewerId != null
         ? and(

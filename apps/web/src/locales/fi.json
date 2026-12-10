@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Vaihda rooliksi {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Poistetaanko tiimin jäsen?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> poistetaan tiimistä ja muutetaan portaalin käyttäjäksi. Hän menettää pääsyn hallintaan, mutta voi edelleen käyttää palauteportaalia.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Hänen käsittelemänsä avoimet keskustelut ja tiketit: {count}. Ne näkyvät ilman käsittelijää.",
   "admin.settings.workspace.memberActions.removing": "Poistetaan…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Nollataanko kaksivaiheinen tunnistautuminen?",
   "admin.settings.workspace.memberActions.resetDescription": "Henkilön <b>{name}</b> kaksivaiheisen tunnistautumisen käyttöönotto tyhjennetään ja luotetut laitteet perutaan. Hän voi kirjautua pelkällä salasanalla, kunnes ottaa tunnistautumisen uudelleen käyttöön. Käytä tätä vain, jos hän on kadottanut todennussovelluksensa ja varakoodinsa.",

@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Alterar para {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Remover o membro da equipa?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> será removido da equipa e convertido num utilizador do portal. Perde o acesso ao painel de administração, mas continua a poder interagir com o portal de feedback.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Conversas e tickets abertos atribuídos a esta pessoa: {count}. Vão aparecer sem atribuição.",
   "admin.settings.workspace.memberActions.removing": "A remover…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Repor a autenticação de dois fatores?",
   "admin.settings.workspace.memberActions.resetDescription": "A configuração de dois fatores de <b>{name}</b> será limpa e todos os dispositivos de confiança serão revogados. Poderá iniciar sessão só com a palavra-passe até voltar a configurar. Use isto apenas quando tiver perdido a aplicação de autenticação e os códigos de recuperação.",

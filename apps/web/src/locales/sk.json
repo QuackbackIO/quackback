@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Zmeniť na {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Odobrať člena tímu?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> sa odoberie z tímu a zmení sa na používateľa portálu. Stratí prístup do administrácie, ale naďalej môže používať portál spätnej väzby.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Otvorené konverzácie a tikety priradené tejto osobe: {count}. Zobrazia sa ako nepriradené.",
   "admin.settings.workspace.memberActions.removing": "Odoberá sa…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Obnoviť dvojfázové overenie?",
   "admin.settings.workspace.memberActions.resetDescription": "Nastavenie dvojfázového overenia používateľa <b>{name}</b> sa vymaže a všetky dôveryhodné zariadenia sa odvolajú. Kým si ho znova nenastaví, bude sa môcť prihlásiť len heslom. Použite to len vtedy, keď nemá prístup k overovacej aplikácii ani k záložným kódom.",

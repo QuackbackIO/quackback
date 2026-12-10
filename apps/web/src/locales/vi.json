@@ -7313,6 +7313,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Đổi thành {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Gỡ thành viên nhóm?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> sẽ bị gỡ khỏi nhóm và chuyển thành người dùng cổng thông tin. Họ sẽ mất quyền truy cập trang quản trị nhưng vẫn có thể tương tác với cổng góp ý.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Cuộc trò chuyện và phiếu hỗ trợ đang mở được giao cho người này: {count}. Các mục này sẽ hiển thị là chưa giao.",
   "admin.settings.workspace.memberActions.removing": "Đang gỡ…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Đặt lại xác thực hai yếu tố?",
   "admin.settings.workspace.memberActions.resetDescription": "Đăng ký xác thực hai yếu tố của <b>{name}</b> sẽ bị xóa và mọi thiết bị tin cậy sẽ bị thu hồi. Họ có thể đăng nhập chỉ bằng mật khẩu cho đến khi đăng ký lại. Chỉ dùng khi họ đã mất ứng dụng xác thực và mã dự phòng.",

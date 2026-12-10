@@ -71,6 +71,12 @@ import {
   mentionTimesJoinOn,
   type MentionCursor,
 } from '@/lib/server/messages/note-mentions'
+import {
+  currentOwnerJoinedSql,
+  currentOwnerPrincipal,
+  hasNoCurrentOwnerJoinedSql,
+  joinCurrentOwner,
+} from '@/lib/server/policy/current-owner'
 import { isTestThreadSql } from './conversation.test-data'
 import { testOwnerOf } from '@/lib/server/test-data'
 import type { Actor } from '@/lib/server/policy/types'
@@ -86,6 +92,7 @@ import { conversationRelevanceSql } from './conversation-relevance'
 import type { SQL } from 'drizzle-orm'
 import {
   loadAuthors,
+  loadAuthorsWithRemovedTeammates,
   loadAuthorAudiences,
   fallbackAuthor,
   type AuthorAudiences,
@@ -633,8 +640,8 @@ export async function conversationToDTO(
   // Independent queries (principal info, message count, labels) run
   // concurrently; this is on the send hot path for every message. Labels are
   // agent-only, so the visitor-facing path skips the load entirely.
-  const [authors, unread, tagMap] = await Promise.all([
-    loadAuthors(
+  const [{ authors, removedTeammates }, unread, tagMap] = await Promise.all([
+    loadAuthorsWithRemovedTeammates(
       [conversation.visitorPrincipalId, conversation.assignedAgentPrincipalId],
       // Visitors keep the public name (an API key shows as the support team).
       // Agents see the account name.
@@ -645,16 +652,19 @@ export async function conversationToDTO(
       ? loadConversationTagsForConversations([conversation.id])
       : Promise.resolve(new Map<ConversationId, ConversationTagDTO[]>()),
   ])
+  // A removed teammate keeps the stored owner for history, but no longer owns it.
+  const owner =
+    conversation.assignedAgentPrincipalId &&
+    !removedTeammates.has(conversation.assignedAgentPrincipalId)
+      ? conversation.assignedAgentPrincipalId
+      : null
   // The author read above already told the process whether the visitor is a
   // test customer, so this answers without another query.
   const testOwner = side === 'agent' ? await testOwnerOf(conversation.visitorPrincipalId) : null
   return toConversationDTO(
     conversation,
     authors.get(conversation.visitorPrincipalId) ?? fallbackAuthor(conversation.visitorPrincipalId),
-    conversation.assignedAgentPrincipalId
-      ? (authors.get(conversation.assignedAgentPrincipalId) ??
-          fallbackAuthor(conversation.assignedAgentPrincipalId))
-      : null,
+    owner ? (authors.get(owner) ?? fallbackAuthor(owner)) : null,
     unread,
     side === 'agent' ? (conversation.visitorEmail ?? null) : null,
     tagMap.get(conversation.id) ?? [],
@@ -1924,7 +1934,8 @@ export async function listConversationsForAgent(
       lastMessageAt: conversations.lastMessageAt,
       createdAt: conversations.createdAt,
       visitorPrincipalId: conversations.visitorPrincipalId,
-      assignedAgentPrincipalId: conversations.assignedAgentPrincipalId,
+      // A removed teammate is no owner for current work: the row reads as unassigned.
+      assignedAgentPrincipalId: currentOwnerJoinedSql(conversations.assignedAgentPrincipalId),
       assignedTeamId: conversations.assignedTeamId,
       visitorLastReadAt: conversations.visitorLastReadAt,
       agentLastReadAt: conversations.agentLastReadAt,
@@ -1950,9 +1961,12 @@ export async function listConversationsForAgent(
     listQuery = listQuery.innerJoin(mentionTimes, mentionTimesJoinOn(conversations.id))
   }
   const rows = await listQuery
+    // The owner's principal is joined once, so whether it is a removed
+    // teammate is read from the join and never looked up per row.
+    .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(conversations.assignedAgentPrincipalId))
     .where(
       and(
-        conversationFilter(actor),
+        conversationFilter(actor, { ownerJoined: true }),
         filter.testOnly ? isTestThreadSql(conversations.visitorPrincipalId) : undefined,
         // Spam lifecycle: a spam-ended thread is out of every triage view.
         // The Spam view (spamOnly) is the single list that surfaces them.
@@ -1969,7 +1983,9 @@ export async function listConversationsForAgent(
         filter.assignedAgentPrincipalId
           ? eq(conversations.assignedAgentPrincipalId, filter.assignedAgentPrincipalId)
           : undefined,
-        filter.unassignedOnly ? isNull(conversations.assignedAgentPrincipalId) : undefined,
+        filter.unassignedOnly
+          ? hasNoCurrentOwnerJoinedSql(conversations.assignedAgentPrincipalId)
+          : undefined,
         // Per-team inbox. A raw predicate on assigned_team_id keeps this read
         // decoupled from the sibling team-assignment schema change; only set
         // once teams exist, so the default inbox never touches the column.

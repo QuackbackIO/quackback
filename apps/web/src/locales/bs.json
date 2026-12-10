@@ -7331,6 +7331,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Promijeni u {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Ukloniti člana tima?",
   "admin.settings.workspace.memberActions.removeDescription": "Osoba <b>{name}</b> bit će uklonjena iz tima i pretvorena u korisnika portala. Izgubit će pristup administratorskom dijelu, ali i dalje može koristiti portal za povratne informacije.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Otvoreni razgovori i tiketi dodijeljeni ovoj osobi: {count}. Prikazivat će se kao nedodijeljeni.",
   "admin.settings.workspace.memberActions.removing": "Uklanjanje…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Resetovati dvofaktorsku autentifikaciju?",
   "admin.settings.workspace.memberActions.resetDescription": "Dvofaktorska registracija za <b>{name}</b> bit će obrisana, a svi pouzdani uređaji opozvani. Ta osoba će se moći prijaviti samo lozinkom dok se ponovo ne registrira. Koristite ovo samo kada je izgubila aplikaciju za autentifikaciju i rezervne kodove.",

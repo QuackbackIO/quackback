@@ -58,6 +58,7 @@ import {
   inScopeRecipients,
   type Candidate,
 } from '@/lib/server/domains/notifications/recipient-scope'
+import { currentOwnerSql } from '@/lib/server/policy/current-owner'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
 import type { HookTarget, EmailTarget, NoteMentionEmailConfig } from './hook-types'
 import { truncate } from './hook-utils'
@@ -1369,7 +1370,7 @@ export async function getAssistantHandedOffTargets(event: EventData): Promise<Ho
 
   const [conv] = await db
     .select({
-      assigneePrincipalId: conversations.assignedAgentPrincipalId,
+      assigneePrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
       teamId: conversations.assignedTeamId,
     })
     .from(conversations)
@@ -2434,7 +2435,8 @@ export async function getSlaEmailTargets(
   const [conv] = await db
     .select({
       status: conversations.status,
-      assignedAgentPrincipalId: conversations.assignedAgentPrincipalId,
+      // A removed teammate is never alerted: their conversation falls back to its team.
+      assignedAgentPrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
       assignedTeamId: conversations.assignedTeamId,
       visitorName: principal.displayName,
     })
@@ -2458,8 +2460,8 @@ export async function getSlaEmailTargets(
   } else {
     return []
   }
-  // A direct assignee is not role-checked, and removing a teammate does not
-  // unassign them, so the scope rule decides who still hears.
+  // The scope rule still decides who hears: a team member whose own scope
+  // does not hold the conversation is not mailed.
   recipientIds = await conversationRecipients(conversationId, recipientIds, {
     assigneePrincipalId: conv.assignedAgentPrincipalId,
     teamId: conv.assignedTeamId,

@@ -7313,6 +7313,7 @@
   "admin.settings.workspace.memberActions.changeTo": "تغییر به {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "عضو تیم حذف شود؟",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> از تیم حذف می‌شود و به کاربر پورتال تبدیل می‌شود. دسترسی او به پنل مدیریت قطع می‌شود، اما همچنان می‌تواند از پورتال بازخورد استفاده کند.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "گفت‌وگوها و تیکت‌های باز واگذارشده به این فرد: {count}. این موارد واگذارنشده نمایش داده می‌شوند.",
   "admin.settings.workspace.memberActions.removing": "در حال حذف…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "احراز هویت دومرحله‌ای بازنشانی شود؟",
   "admin.settings.workspace.memberActions.resetDescription": "ثبت احراز هویت دومرحله‌ای <b>{name}</b> پاک می‌شود و همه دستگاه‌های مورد اعتماد او لغو می‌شوند. تا زمانی که دوباره ثبت نام کند، فقط با رمز عبور وارد می‌شود. فقط وقتی از این استفاده کنید که برنامه احراز هویت و کدهای پشتیبان خود را از دست داده باشد.",

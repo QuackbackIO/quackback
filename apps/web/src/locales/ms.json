@@ -7313,6 +7313,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Tukar kepada {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Alih keluar ahli pasukan?",
   "admin.settings.workspace.memberActions.removeDescription": "<b>{name}</b> akan dialih keluar daripada pasukan dan ditukar menjadi pengguna portal. Mereka akan kehilangan akses kepada papan pemuka pentadbir tetapi masih boleh berinteraksi dengan portal maklum balas.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Perbualan dan tiket terbuka yang ditugaskan kepadanya: {count}. Semuanya akan dipaparkan sebagai belum ditugaskan.",
   "admin.settings.workspace.memberActions.removing": "Mengalih keluar…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "Tetapkan semula pengesahan dua faktor?",
   "admin.settings.workspace.memberActions.resetDescription": "Pendaftaran dua faktor <b>{name}</b> akan dikosongkan dan semua peranti dipercayai akan dibatalkan. Mereka boleh log masuk dengan kata laluan sahaja sehingga mendaftar semula. Gunakan ini hanya apabila mereka telah kehilangan aplikasi pengesah dan kod sandaran.",

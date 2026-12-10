@@ -7313,6 +7313,7 @@
   "admin.settings.workspace.memberActions.changeTo": "Gawing {role}",
   "admin.settings.workspace.memberActions.removeTeamMember": "Alisin ang miyembro ng team?",
   "admin.settings.workspace.memberActions.removeDescription": "Aalisin si <b>{name}</b> sa team at gagawing user ng portal. Mawawalan siya ng access sa admin dashboard pero makakagamit pa rin siya ng feedback portal.",
+  "admin.settings.workspace.memberActions.removeOpenWork": "Mga bukas na pag-uusap at ticket na naka-assign sa kanya: {count}. Lalabas ang mga ito na walang naka-assign.",
   "admin.settings.workspace.memberActions.removing": "Inaalis…",
   "admin.settings.workspace.memberActions.resetTwoFactorAuthentication": "I-reset ang two-factor authentication?",
   "admin.settings.workspace.memberActions.resetDescription": "Buburahin ang two-factor enrollment ni <b>{name}</b> at babawiin ang anumang pinagkakatiwalaang device. Makakapag-sign in siya gamit lang ang password hanggang mag-enroll siya ulit. Gamitin lang ito kapag nawala niya ang kanyang authenticator at mga backup code.",

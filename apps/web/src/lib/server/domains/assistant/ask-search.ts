@@ -44,7 +44,7 @@ import {
 import type { Actor } from '@/lib/server/policy/types'
 import { can } from '@/lib/server/policy/authorize'
 import { postViewFilter } from '@/lib/server/policy/posts'
-import { conversationFilter } from '@/lib/server/policy/conversations'
+import { conversationFilter, conversationOwnerJoin } from '@/lib/server/policy/conversations'
 import { ticketFilter } from '@/lib/server/policy/tickets'
 import { notTestPrincipal } from '@/lib/server/test-data'
 import {
@@ -299,7 +299,8 @@ async function searchConversations(search: KindSearch): Promise<Row[]> {
     .from(conversations)
     .innerJoin(matches, sql`search_match.id = ${conversations.id}`)
     .leftJoin(principal, eq(principal.id, conversations.visitorPrincipalId))
-    .where(conversationFilter(actor))
+    .leftJoin(...conversationOwnerJoin())
+    .where(conversationFilter(actor, { ownerJoined: true }))
     .orderBy(...bestFirst(score, sql`${conversations.updatedAt}`, sql`${conversations.id}`))
     .limit(depth)
 }
