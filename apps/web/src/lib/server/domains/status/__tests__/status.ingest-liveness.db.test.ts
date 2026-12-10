@@ -84,13 +84,16 @@ describe.skipIf(!available)('ingest liveness per fleet (real Postgres)', () => {
     expect(await shared.aliveSince(at(100_000))).not.toBeNull()
 
     const fleetA = createRegistryIngestLiveness(() => scoped!, 'fleet-a')
-    await fleetA.stamp('web', at(100_000))
-    expect(await fleetA.aliveSince(at(100_000))).toBeNull()
+    await fleetA.stamp('web', at(130_000))
+    // Read at 130 s, the shared row (stamped at 100 s) is alive: the fleet
+    // store still answers not alive rather than reading it.
+    expect(await shared.aliveSince(at(130_000))).not.toBeNull()
+    expect(await fleetA.aliveSince(at(130_000))).toBeNull()
     expect(fleetStateRefusals()).toEqual(['ingestLiveness'])
-    // The shared row was not written by the fleet process.
-    const [row] = await scoped!<{ n: number }[]>`
-      select count(*)::int as n from cp_status_ingest_liveness`
-    expect(row!.n).toBe(1)
+    // The fleet stamp did not reach the shared row.
+    const rows = await scoped!<{ role: string; alive_at: Date }[]>`
+      select role, alive_at from cp_status_ingest_liveness`
+    expect(rows).toEqual([{ role: 'web', alive_at: at(100_000) }])
 
     await scoped!.unsafe(FLEET_DDL)
     await fleetA.stamp('web', at(100_000))
@@ -131,5 +134,37 @@ describe.skipIf(!available)('ingest liveness per fleet (real Postgres)', () => {
     await fleetB.stamp('web', at(230_000))
     expect(await fleetB.aliveSince(at(230_000))).toEqual(at(230_000))
     expect(await fleetA.aliveSince(at(230_000))).toEqual(at(200_000))
+  })
+})
+
+describe.skipIf(!available)('the minute check for per-fleet uptime tables (real Postgres)', () => {
+  afterEach(async () => {
+    const { clearFleetStateRefusal } = await import('../status.fleet-state')
+    clearFleetStateRefusal('ingestLiveness')
+    clearFleetStateRefusal('breakers')
+  })
+
+  it('sets each refusal while its table is missing and clears it once the table exists', async () => {
+    const { fleetStateRefusals } = await import('../status.fleet-state')
+    const { checkFleetStateTables } = await import('../status.fleet-state-check')
+    // The liveness table exists by now (suites above); the breaker table does not.
+    await checkFleetStateTables('fleet-a', scoped!)
+    expect(fleetStateRefusals()).toEqual(['breakers'])
+
+    await scoped!.unsafe(`CREATE TABLE "cp_monitor_fleet_breakers" (
+      "source_id" text NOT NULL, "fleet_id" text NOT NULL,
+      "breaker_open_until" timestamptz, PRIMARY KEY ("source_id", "fleet_id"))`)
+    await checkFleetStateTables('fleet-a', scoped!)
+    expect(fleetStateRefusals()).toEqual([])
+
+    await scoped!.unsafe('ALTER TABLE cp_status_fleet_ingest_liveness RENAME TO liveness_aside')
+    try {
+      await checkFleetStateTables('fleet-a', scoped!)
+      expect(fleetStateRefusals()).toEqual(['ingestLiveness'])
+    } finally {
+      await scoped!.unsafe('ALTER TABLE liveness_aside RENAME TO cp_status_fleet_ingest_liveness')
+    }
+    await checkFleetStateTables('fleet-a', scoped!)
+    expect(fleetStateRefusals()).toEqual([])
   })
 })

@@ -1474,6 +1474,23 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'registry database and this process\u2019s fleet; it names no workspace.',
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/status.fleet-state-check.ts',
+    name: 'timer',
+    category: 'process-lifetime',
+    reason:
+      'The timer that looks for the per-fleet uptime tables each minute. It belongs to the process; ' +
+      'a cross-workspace hit returns a timer handle, which names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'firstSeen',
+    category: 'fleet-wide',
+    reason:
+      'When this process\u2019s fleet directory first held each workspace, keyed by workspace key. ' +
+      'Every workspace reads its own entry; a cross-workspace hit is a timestamp, the same for ' +
+      'whichever workspace asks about that key.',
+  },
+  {
     file: 'apps/web/src/lib/server/workspaces/resolver.ts',
     name: 'clusterCheckInFlight',
     category: 'fleet-wide',
