@@ -17,7 +17,7 @@
  * | Outcome | Status | Database touched |
  * | --- | --- | --- |
  * | `unknown_host` — no record claims this hostname | 404, "no workspace here" page | none |
- * | `redirect` — obsolete friendly platform hostname | 308 for GET/HEAD, 409 otherwise; an integration webhook is served by the destination | none |
+ * | `redirect` — obsolete friendly platform hostname | 308 for GET/HEAD, 409 otherwise; an integration webhook is served by the destination | none; a webhook opens the destination's |
  * | `suspended` because deleted — in its restore window | 404, "isn't available" page | none |
  * | `suspended` as a takedown — fraud, spam, prohibited content, a legal request | 404, "isn't available" page | none |
  * | `suspended` for any other reason — paused | 503 + `Retry-After`, "paused" page; the reason is never shown | none |
@@ -107,8 +107,7 @@ const FLEET_PATHS = [
  *
  * Its address is registered with the provider, so it outlives a change of
  * hostname, and no provider re-sends a POST to a redirect's target. The handler
- * checks the signature against the resolved workspace's own secret, so naming
- * the workspace by its old hostname grants the caller nothing.
+ * authenticates it as it would on the current hostname.
  */
 const INTEGRATION_WEBHOOK_PATH = /^\/api\/integrations\/[^/]+\/webhook$/
 
@@ -133,8 +132,17 @@ export async function resolveWorkspaceAndContinue<T>({
     request.method === 'POST' &&
     INTEGRATION_WEBHOOK_PATH.test(pathname)
   ) {
-    // One hop only: a destination that redirects in turn is refused below.
-    acquisition = await acquireScopeForHost(new URL(acquisition.location).host, 'request')
+    // One hop only: a destination that redirects in turn is refused below. So is
+    // one that is another workspace: a hostname can be released and claimed
+    // again, and some providers' signatures do not name the workspace.
+    const destination = await acquireScopeForHost(new URL(acquisition.location).host, 'request')
+    const destinationKey =
+      destination.kind === 'ok'
+        ? destination.scope.workspace.workspaceKey
+        : 'workspaceKey' in destination
+          ? destination.workspaceKey
+          : null
+    if (destinationKey === acquisition.workspaceKey) acquisition = destination
   }
 
   switch (acquisition.kind) {

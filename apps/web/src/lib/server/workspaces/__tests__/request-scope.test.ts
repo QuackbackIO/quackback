@@ -264,12 +264,12 @@ describe('resolveWorkspaceAndContinue', () => {
       url: 'http://old.example.com/api/integrations/github/webhook',
     }
 
-    it('is served inside the scope of the workspace the host moved to', async () => {
-      const { createWorkspaceScope, getScopedDatabase } = await import('../workspace-context')
-      const { resolveWorkspaceAndContinue } = await import('../request-scope')
-      const handle = { label: 'workspace-a' }
+    const handle = { label: 'the destination' }
+
+    async function destinationIs(workspaceKey: string): Promise<void> {
+      const { createWorkspaceScope } = await import('../workspace-context')
       const scope = createWorkspaceScope({
-        workspace: { workspaceKey: 'inst_a' },
+        workspace: { workspaceKey },
         db: handle,
         sql: {},
         origin: 'request',
@@ -278,11 +278,17 @@ describe('resolveWorkspaceAndContinue', () => {
       acquireScopeForHost.mockImplementation(async (host: string) =>
         host === 'new.example.com' ? { kind: 'ok', scope } : redirect
       )
+    }
+
+    it.each(['', '/'])('is served in the scope the host moved to (path end %j)', async (end) => {
+      await destinationIs('inst_a')
+      const { getScopedDatabase } = await import('../workspace-context')
+      const { resolveWorkspaceAndContinue } = await import('../request-scope')
       const seen: unknown[] = []
       const result = await resolveWorkspaceAndContinue({
-        request: new Request(webhook.url, {
+        request: new Request(webhook.url + end, {
           method: 'POST',
-          headers: { host: 'old.example.com' },
+          headers: { host: 'old.example.com:8443' },
         }),
         next: async () => {
           seen.push(getScopedDatabase())
@@ -292,6 +298,21 @@ describe('resolveWorkspaceAndContinue', () => {
       })
       expect(result).toBe('served')
       expect(seen).toEqual([handle])
+    })
+
+    it('is refused when the destination is another workspace', async () => {
+      await destinationIs('inst_b')
+      const res = (await serve('old.example.com', webhook)) as Response
+      expect(res.status).toBe(409)
+      expect(noteWorkspaceActivity).not.toHaveBeenCalled()
+    })
+
+    it('is refused when nothing is at the destination', async () => {
+      acquireScopeForHost.mockImplementation(async (host: string) =>
+        host === 'new.example.com' ? { kind: 'unknown_host', hostname: host } : redirect
+      )
+      const res = (await serve('old.example.com', webhook)) as Response
+      expect(res.status).toBe(409)
     })
 
     it('is refused when the destination redirects again', async () => {
