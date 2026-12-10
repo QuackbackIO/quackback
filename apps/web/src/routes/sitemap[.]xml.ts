@@ -54,7 +54,10 @@ export const Route = createFileRoute('/sitemap.xml')({
         const xml = renderSitemap(allUrls, baseUrl, isNaN(page as number) ? null : page)
 
         if (!xml) {
-          return new Response('Not Found', { status: 404 })
+          return new Response('Not Found', {
+            status: 404,
+            headers: { 'Cache-Control': 'no-store' },
+          })
         }
 
         return new Response(xml, {

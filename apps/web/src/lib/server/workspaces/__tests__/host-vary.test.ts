@@ -3,11 +3,10 @@
  *
  * Under pooled tenancy the `Host` header chooses the database, so every route
  * path is shared by every workspace while the body is not. An origin server's own
- * cache keys on the authority, but a CDN does not have to — and the plan puts
- * one in front of this fleet. A host-agnostic cache key there produces
- * `SAAS-HOSTING-STACK.md` §3 through the edge instead of through the pool:
- * workspace A's branding, widget config or asset served to workspace B, nothing
- * erroring, nothing in the application logs.
+ * cache keys on the authority, but a shared cache in front of the app may key
+ * only on the path or on the origin's own hostname. That would serve workspace
+ * A's branding, widget config or asset to workspace B, with nothing erroring
+ * and nothing in the application logs.
  *
  * A source scan rather than a response assertion, deliberately. Asserting on
  * the handlers we remembered to test would only cover the ones we already
@@ -123,7 +122,7 @@ function lineOf(text: string, index: number): number {
   return text.slice(0, index).split('\n').length
 }
 
-describe('publicly cacheable responses vary on Host', () => {
+describe('every cacheable response varies on Host', () => {
   const files = sourceFiles(ROUTES_DIR)
 
   it('found routes to scan at all', () => {
@@ -210,11 +209,95 @@ describe('per-workspace responses on shared paths stay out of shared caches', ()
   // cache that keys on the path alone (or on the origin's own hostname, when
   // several workspace hosts reach one origin) would serve one workspace's body
   // to another. `private` keeps them in the browser, which keys on the full URL.
-  const ROUTES = ['sitemap[.]xml.ts', 'api/widget/config[.]json.ts', 'api/widget/sdk[.]js.ts']
+  // Every response these routes send, errors included, must say so: a response
+  // with no Cache-Control is heuristically cacheable by a shared cache.
+  const ROUTES = [
+    'sitemap[.]xml.ts',
+    'hc/sitemap[.]xml.ts',
+    'api/widget/config[.]json.ts',
+    'api/widget/sdk[.]js.ts',
+  ]
 
-  it.each(ROUTES)('%s uses the private helper and never a public Cache-Control', (rel) => {
-    const text = stripComments(readFileSync(join(ROUTES_DIR, rel), 'utf8'))
-    expect(text).toMatch(/privateWorkspaceCacheHeaders\s*\(/)
-    expect(text).not.toMatch(/public,\s*max-age|s-maxage|publicWorkspaceCacheHeaders/)
+  it.each(ROUTES)('%s: every response is private or no-store', (rel) => {
+    const problems = perWorkspaceRouteProblems(readFileSync(join(ROUTES_DIR, rel), 'utf8'))
+    expect(problems).toEqual([])
   })
 })
+
+describe('perWorkspaceRouteProblems', () => {
+  it('flags a response that sends no Cache-Control at all', () => {
+    const src = `return new Response('Not Found', { status: 404 })`
+    expect(perWorkspaceRouteProblems(src)).toHaveLength(1)
+  })
+
+  it('flags a shared-cache constant, headers.set and a public literal', () => {
+    expect(
+      perWorkspaceRouteProblems(`r.headers.set('Cache-Control', PUBLIC_CACHE_CONTROL)`)
+    ).not.toEqual([])
+    expect(
+      perWorkspaceRouteProblems(`r.headers.set('Cache-Control', 'public, max-age=60')`)
+    ).not.toEqual([])
+    expect(
+      perWorkspaceRouteProblems(
+        `new Response(b, { headers: { 'Cache-Control': 'public, max-age=1', Vary: 'Host' } })`
+      )
+    ).not.toEqual([])
+  })
+
+  it('accepts the helper inline, through a headers variable, and no-store', () => {
+    const src = `
+      const headers = { 'Content-Type': 'x', ...privateWorkspaceCacheHeaders(60) }
+      new Response(a, { headers })
+      new Response(b, { headers: { ...headers, 'Content-Encoding': 'br' } })
+      new Response(c, { headers: { ...privateWorkspaceCacheHeaders(60) } })
+      new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+    `
+    expect(perWorkspaceRouteProblems(src)).toEqual([])
+  })
+})
+
+/** The argument text of the call whose `(` is at `open`, by paren balance. */
+function callArgs(text: string, open: number): string {
+  let depth = 0
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '(') depth++
+    else if (text[i] === ')') {
+      depth--
+      if (depth === 0) return text.slice(open + 1, i)
+    }
+  }
+  return text.slice(open + 1)
+}
+
+const PRIVATE_OR_NO_STORE =
+  /privateWorkspaceCacheHeaders\s*\(|['"`]Cache-Control['"`]\s*:\s*['"`][^'"`]*no-store/
+
+/**
+ * Problems in a per-workspace route: any `new Response(...)` whose init neither
+ * uses the private helper nor sends no-store (directly or through a `const`
+ * headers object it spreads), and any shared-cache directive anywhere.
+ */
+export function perWorkspaceRouteProblems(source: string): string[] {
+  const text = stripComments(source)
+  const problems: string[] = []
+  if (/PUBLIC_CACHE_CONTROL|public,\s*max-age|s-maxage/.test(text)) {
+    problems.push('shared-cache directive')
+  }
+  for (const m of text.matchAll(/headers\.set\(\s*['"`]Cache-Control['"`]\s*,([^)]*)\)/gi)) {
+    if (!/no-store/.test(m[1] ?? ''))
+      problems.push(`headers.set at line ${lineOf(text, m.index ?? 0)}`)
+  }
+  for (const m of text.matchAll(/new Response\s*\(/g)) {
+    const args = callArgs(text, (m.index ?? 0) + m[0].length - 1)
+    if (PRIVATE_OR_NO_STORE.test(args)) continue
+    const names = [...args.matchAll(/\.\.\.(\w+)|\{\s*(headers)\s*\}/g)].map((n) => n[1] ?? n[2])
+    const viaVariable = names.some((name) => {
+      const decl = new RegExp(`const\\s+${name}\\b[^=]*=\\s*\\{`).exec(text)
+      return decl
+        ? PRIVATE_OR_NO_STORE.test(enclosingObject(text, decl.index + decl[0].length))
+        : false
+    })
+    if (!viaVariable) problems.push(`response at line ${lineOf(text, m.index ?? 0)}`)
+  }
+  return problems
+}

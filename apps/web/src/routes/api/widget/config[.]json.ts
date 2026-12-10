@@ -6,7 +6,7 @@ function jsonResponse(body: unknown, maxAge: number): Response {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Access-Control-Allow-Origin': '*',
-      // Same path for every workspace, different body for each — see http-cache.ts.
+      // Same path for every workspace, different body for each: see http-cache.ts.
       ...privateWorkspaceCacheHeaders(maxAge),
     },
   })
