@@ -56,6 +56,11 @@
  * loops. Writes are throttled to one per workspace per `STAMP_INTERVAL_MS`, so
  * a busy workspace costs one tiny control-plane UPDATE every five minutes and a
  * quiet one costs nothing.
+ *
+ * The write is best-effort and bounded twice: a `statement_timeout` set inside
+ * its own transaction, and a client-side deadline, so a slow or unreachable
+ * control database costs a skipped stamp (retried on the next request), never a
+ * held connection or a waiting request.
  */
 import { config } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
@@ -65,6 +70,11 @@ const log = logger.child({ component: 'workspace-activity' })
 
 /** Minimum gap between two activity stamps for the same workspace. */
 export const STAMP_INTERVAL_MS = 5 * 60_000
+
+/** Server-side bound on the stamp's write. */
+const STAMP_STATEMENT_TIMEOUT_MS = 2_000
+/** Client-side bound on the whole stamp, connect included. */
+const STAMP_DEADLINE_MS = 5_000
 
 const lastStampedAt = new Map<string, number>()
 
@@ -172,12 +182,31 @@ async function stampIfDue(workspaceKey: string, now: number): Promise<void> {
 }
 
 async function stamp(workspaceKey: string): Promise<void> {
-  await getControlSql().unsafe(
-    `INSERT INTO cp_workspace_activity (workspace_key, last_active_at)
-     VALUES ($1, now())
-     ON CONFLICT (workspace_key) DO UPDATE SET last_active_at = now()`,
-    [workspaceKey]
-  )
+  const write = getControlSql().begin(async (tx) => {
+    await tx.unsafe(`SET LOCAL statement_timeout = ${STAMP_STATEMENT_TIMEOUT_MS}`)
+    await tx.unsafe(
+      `INSERT INTO cp_workspace_activity (workspace_key, last_active_at)
+       VALUES ($1, now())
+       ON CONFLICT (workspace_key) DO UPDATE SET last_active_at = now()`,
+      [workspaceKey]
+    )
+  })
+  // A late rejection after the deadline won must not surface as unhandled.
+  write.catch(() => {})
+  let deadline: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      write,
+      new Promise<never>((_, reject) => {
+        deadline = setTimeout(
+          () => reject(new Error(`activity stamp did not finish within ${STAMP_DEADLINE_MS}ms`)),
+          STAMP_DEADLINE_MS
+        )
+      }),
+    ])
+  } finally {
+    clearTimeout(deadline)
+  }
 }
 
 export function markStandingWork(workspaceKey: string, has: boolean): void {
