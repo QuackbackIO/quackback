@@ -12,8 +12,10 @@
  *
  * Only posts the reader may see are read or sent to the model: the same
  * board, moderation, merge and delete rules as the public feed. A post's
- * language (`posts.content_language`) is set only by the post page's call,
- * which reads the whole post; a title alone is too short to name it for good.
+ * language (`posts.content_language`) is named in the background by the post
+ * language jobs (`post-language.jobs.ts`), or by the post page's call, which
+ * reads the whole post; a title alone is too short to name it for good. A
+ * request only reads it, so a post not yet named goes to the model.
  *
  * New translations stop, while kept ones still show, when any of these says
  * no: the setting, an AI model on the post translation dial, the AI

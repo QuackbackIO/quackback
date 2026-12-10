@@ -99,15 +99,18 @@ export const ENTITLEMENTS = {
     chokepoint: 'lib/server/functions/sso.ts (upsertIdentityProviderFn)',
   },
   /**
-   * Customer-facing Quinn replies in Messenger. Teammate Copilot stays on
-   * {@link ENTITLEMENTS.aiDrafts}; this key only gates the orchestrator.
+   * Customer-facing AI agent replies in Messenger. Teammate Copilot stays on
+   * {@link ENTITLEMENTS.aiDrafts}. This key gates whether a turn runs and
+   * whether the widget and portal present the agent as the responder: both
+   * read the one verdict, so a plan without it never fronts an AI that will
+   * not reply.
    */
   aiAssistant: {
     friendly: 'The AI assistant',
     plural: false,
     tierFeature: null,
     chokepoint:
-      'lib/server/domains/assistant/assistant.orchestrator.ts (previewAssistantTurnForConversation, runAssistantTurnForConversation)',
+      'lib/server/domains/assistant/assistant-liveness.ts (assistantLiveness), which the assistant turn and the widget and portal conversation reads all call',
   },
   /**
    * Post summaries and sentiment. Deliberately *not* the drafting half of the

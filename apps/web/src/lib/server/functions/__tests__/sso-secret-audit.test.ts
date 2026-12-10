@@ -76,6 +76,7 @@ vi.mock('@/lib/server/audit/log', () => ({
 vi.mock('@/lib/server/domains/platform-credentials/platform-credential.service', () => ({
   savePlatformCredentials: hoisted.mockSavePlatformCredentials,
   deletePlatformCredentials: hoisted.mockDeletePlatformCredentials,
+  getConfiguredIntegrationTypes: vi.fn(async () => new Set<string>()),
 }))
 
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({

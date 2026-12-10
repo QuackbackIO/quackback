@@ -497,6 +497,8 @@ Example: reply_to_ticket({ ticketId: "ticket_01abc...", content: "We've issued y
     permissions: [PERMISSIONS.TICKET_NOTE],
     description: `Add an internal note to a ticket thread. Never visible to the requester — only the support team sees it.
 
+To @mention a teammate, write [@ id="principal_..." label="Name"] in content, with their principal id (for example a ticket's assigneePrincipalId). They are notified as for a mention written in the inbox. An id that is not a current teammate is kept as the plain text @Name.
+
 Attach files already uploaded with upload_file by passing their ids in fileIds (max 10).
 
 Example: add_ticket_note({ ticketId: "ticket_01abc...", content: "Confirmed the refund with billing; awaiting bank processing." })`,
@@ -506,7 +508,9 @@ Example: add_ticket_note({ ticketId: "ticket_01abc...", content: "Confirmed the 
         .string()
         .min(1)
         .max(MAX_CONVERSATION_MESSAGE_LENGTH)
-        .describe(`Internal note text (team-only). ${TICKET_MARKDOWN_DESCRIBE}`),
+        .describe(
+          `Internal note text (team-only). ${TICKET_MARKDOWN_DESCRIBE} Mention a teammate with [@ id="principal_..." label="Name"].`
+        ),
       fileIds: z
         .array(z.string())
         .max(10)
@@ -518,12 +522,14 @@ Example: add_ticket_note({ ticketId: "ticket_01abc...", content: "Confirmed the 
     teamOnly: true,
     handler: async (args) => {
       const { addTicketNote } = await import('@/lib/server/domains/tickets/ticket-message.service')
+      const { noteMarkdownToContentJson } =
+        await import('@/lib/server/domains/conversation/note-markdown')
       // The service answers NotFound for a ticket outside the caller's scope.
       const actor = mcpAgentActor(auth)
       const { message } = await addTicketNote(actor, {
         ticketId: args.ticketId as TicketId,
         content: args.content,
-        contentJson: markdownToSanitizedJson(args.content),
+        contentJson: await noteMarkdownToContentJson(args.content),
         attachments: attachmentsFromFileIds(args.fileIds),
       })
       return jsonResult({

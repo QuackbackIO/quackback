@@ -191,6 +191,34 @@ describe('<MonitorsListView>', () => {
     expect(pinned.textContent).not.toContain('unless someone acts')
   })
 
+  it('offers no incident to open for a hidden monitor that never posts', () => {
+    const { container: shown } = renderList()
+    expect(
+      within(shown.querySelector('[data-pinned-monitor]') as HTMLElement).queryByText(
+        'Open incident'
+      )
+    ).toBeTruthy()
+    cleanup()
+    const groups = (components as { groups: Array<{ components: Array<Record<string, unknown>> }> })
+      .groups
+    groups[1].components[1] = { ...groups[1].components[1], visibility: 'hidden' }
+    const { container } = renderList()
+    const pinned = container.querySelector('[data-pinned-monitor]') as HTMLElement
+    expect(pinned.textContent).toContain('Incident not posted.')
+    expect(within(pinned).queryByText('Open incident')).toBeNull()
+  })
+
+  it('still opens the posted incident of a monitor hidden afterwards', () => {
+    const groups = (components as { groups: Array<{ components: Array<Record<string, unknown>> }> })
+      .groups
+    groups[1].components[1] = { ...groups[1].components[1], visibility: 'hidden' }
+    const [, , , k] = (health as { monitors: Array<Record<string, unknown>> }).monitors
+    k.openDowntime = { ...(k.openDowntime as object), state: 'posted', incidentId: 'inc' }
+    const { container } = renderList()
+    const pinned = container.querySelector('[data-pinned-monitor]') as HTMLElement
+    expect(within(pinned).queryByText('Open incident')).toBeTruthy()
+  })
+
   it('keeps the page order and folds the healthy group', () => {
     const { container } = renderList()
     const groups = Array.from(container.querySelectorAll('[data-monitor-group]')).map((g) =>

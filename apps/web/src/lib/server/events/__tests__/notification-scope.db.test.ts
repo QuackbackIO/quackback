@@ -722,6 +722,13 @@ describe('SLA email', () => {
     expect(emailsOf(targets)).toEqual([])
   })
 
+  it("mails a removed teammate's team instead of them", async () => {
+    const w = await seedWorld()
+    const { conversation } = await seedConversation({ assignee: w.former.id, team: w.billing })
+    const targets = await getSlaEmailTargets(sla(conversation.id as ConversationId), context)
+    expect(emailsOf(targets)).toEqual([w.onTeam.email])
+  })
+
   it('mails the team members whose scope holds it', async () => {
     const w = await seedWorld()
     const { conversation } = await seedConversation({ team: w.billing })

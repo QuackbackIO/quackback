@@ -48,6 +48,7 @@ import type { Conversation, ConversationAttachment } from '@/lib/server/db'
 import type { ConversationId, ConversationMessageId, PrincipalId } from '@quackback/ids'
 import type { JSONContent } from '@tiptap/core'
 import { generateContentHTML } from '@/lib/shared/content-html'
+import { mentionDirectivesToText, mentionNodesToText } from '@/lib/server/markdown-tiptap'
 import { withEmailProxyHint } from '@/lib/server/content/email-image-proxy'
 import { isPrincipalOnline, readAvailableAgentIds } from '@/lib/server/realtime/presence'
 import { buildHookContext, type HookContext } from '@/lib/server/events/hook-context'
@@ -78,7 +79,7 @@ import { conversationTestDelivery } from './conversation.test-delivery'
 
 const log = logger.child({ component: 'conversation-notify' })
 
-const previewOf = (content: string) => truncate(content, 140)
+const previewOf = (content: string) => truncate(mentionDirectivesToText(content), 140)
 
 /** Escape a plain-text string for safe interpolation into HTML text content. */
 function escapeHtmlText(text: string): string {
@@ -105,11 +106,13 @@ function plaintextBodyHtml(content: string): string {
  * `contentJson` rendered through the shared JSON→HTML serializer when present
  * (text nodes are HTML-escaped by the serializer), else the plain-text content
  * wrapped in escaped paragraphs. Empty when there's nothing to render, in which
- * case the template falls back to its truncated preview quote.
+ * case the template falls back to its truncated preview quote. A teammate
+ * mention reads as `@Label` either way: an email has no use for the mention's
+ * principal id.
  */
 function messageBodyHtml(content: string, contentJson?: JSONContent | null): string {
-  if (contentJson) return generateContentHTML(withEmailProxyHint(contentJson))
-  return plaintextBodyHtml(content)
+  if (contentJson) return generateContentHTML(withEmailProxyHint(mentionNodesToText(contentJson)))
+  return plaintextBodyHtml(mentionDirectivesToText(content))
 }
 
 /**
@@ -203,7 +206,7 @@ async function loadQuotedPreviousMessage(
   const previous = rows[1]
   if (!previous?.content) return null
   const name = previous.name?.trim() || (previous.senderType === 'agent' ? 'Support' : 'Customer')
-  return { date: previous.createdAt, name, text: previous.content }
+  return { date: previous.createdAt, name, text: mentionDirectivesToText(previous.content) }
 }
 
 async function loadConversationMailContext(conversationId: ConversationId): Promise<{

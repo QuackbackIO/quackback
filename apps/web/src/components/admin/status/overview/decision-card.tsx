@@ -201,7 +201,11 @@ export function DecisionCard({
       </div>
 
       <NotPostedActions
-        incident={{ id: decision.downtimeId, subscriberCount: decision.recipients }}
+        incident={{
+          id: decision.downtimeId,
+          subscriberCount: decision.recipients,
+          postBlockedReason: decision.postBlockedReason,
+        }}
         className="border-t border-border/40 bg-muted/30 px-4 py-2.5"
       />
     </section>

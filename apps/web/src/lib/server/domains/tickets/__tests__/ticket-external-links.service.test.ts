@@ -599,6 +599,44 @@ describe.skipIf(!fixture.available)('ticket-external-links.service (real DB, rol
     }
   })
 
+  it('writes a teammate mention in the issue body as @Label, never its principal id', async () => {
+    await seedSettings()
+    await seedDefaultStatus()
+    await seedGitHubIntegration({})
+    await testDb
+      .update(integrations)
+      .set({ secrets: 'encrypted-blob' })
+      .where(eq(integrations.integrationType, 'github'))
+    const actor = await seedActor()
+    const ticketId = await makeTicket(actor)
+    const { conversationMessages } = await import('@/lib/server/db')
+    await testDb.insert(conversationMessages).values({
+      ticketId,
+      principalId: actor.principalId,
+      senderType: 'agent',
+      content: 'Asking [@ id="principal_01m98exjfee01v75hhe8j245hj" label="Ben Agent"] now',
+    })
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ number: 79, html_url: 'https://github.com/acme/widgets/issues/79' }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+    try {
+      await createAndRun(ticketId, actor)
+      const sent = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string) as {
+        body: string
+      }
+      expect(sent.body).toContain('Asking @Ben Agent now')
+      expect(sent.body).not.toContain('principal_01m98')
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
   it('jira create splits the composite channelId into project and issue type', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(JSON.stringify({ key: 'PROJ-9' }), {

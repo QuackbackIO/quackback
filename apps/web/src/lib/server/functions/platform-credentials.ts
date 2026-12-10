@@ -109,13 +109,25 @@ export const savePlatformCredentialsFn = createServerFn({ method: 'POST' })
   })
 
 /**
- * Delete platform credentials for an integration type.
+ * Delete platform credentials for an integration type. Only an integration's
+ * own: sign-in provider credentials share the table, but removing them can
+ * take away a way to sign in, so they go only through the sign-in settings
+ * (`deleteAuthProviderCredentialsFn`, the identity-provider functions), under
+ * `auth.manage` and the keep-one-method rule.
  */
 export const deletePlatformCredentialsFn = createServerFn({ method: 'POST' })
   .validator(deletePlatformCredentialsSchema)
   .handler(async ({ data }) => {
     log.debug({ integration_type: data.integrationType }, 'delete platform credentials')
     const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+
+    const { getIntegration } = await import('@/lib/server/integrations')
+    if (!getIntegration(data.integrationType)) {
+      throw new ValidationError(
+        'UNKNOWN_INTEGRATION_TYPE',
+        `Unknown integration type: ${data.integrationType}`
+      )
+    }
 
     await deletePlatformCredentials(data.integrationType)
 

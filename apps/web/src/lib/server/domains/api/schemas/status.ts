@@ -408,7 +408,8 @@ const PublicStatusSummarySchema = z
     }),
     status: ComponentStatusSchema.meta({ description: 'Worst-of status across the services' }),
     uptime: UptimeRangesSchema.meta({
-      description: "The mean of the services' uptime over each range",
+      description:
+        "The mean of the services' uptime over each range, leaving out services with under 24 hours of measured history unless every service is that new",
     }),
     components: z.array(
       z.object({
