@@ -170,8 +170,28 @@ describe.skipIf(!fixture.available)('widget identify and segments', () => {
     await identify({ sub, email: `${sub}@example.com`, segments: [known, unknown] })
 
     expect(logSpies.warn).toHaveBeenCalledWith(
-      expect.objectContaining({ unknownSlugs: [unknown], principalId: expect.any(String) }),
+      expect.objectContaining({
+        unknown_slugs: [unknown],
+        unknown_slug_count: 1,
+        principal_id: expect.any(String),
+      }),
       expect.any(String)
     )
+  })
+
+  it('logs a bounded sample of a long list of unknown slugs', async () => {
+    const unknown = Array.from({ length: 30 }, (_, i) => `ghost-${i}-${suffix()}${'x'.repeat(200)}`)
+    const sub = `sub-${suffix()}`
+    logSpies.warn.mockClear()
+
+    await identify({ sub, email: `${sub}@example.com`, segments: unknown })
+
+    const call = logSpies.warn.mock.calls.find(
+      ([, msg]) => msg === 'widget identify claimed unknown segment slugs'
+    )
+    expect(call?.[0]).toMatchObject({ unknown_slug_count: 30 })
+    const logged = (call?.[0] as { unknown_slugs: string[] }).unknown_slugs
+    expect(logged).toHaveLength(20)
+    expect(logged.every((slug) => slug.length <= 100)).toBe(true)
   })
 })

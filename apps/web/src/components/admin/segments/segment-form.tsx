@@ -532,9 +532,10 @@ function RuleBuilder({
 export interface SegmentFormValues {
   name: string
   /**
-   * In `initialValues`, the stored slug. On submit, the slug to set, present
-   * only when the person set a new one: without it, create derives the slug
-   * from the name and update keeps the stored one.
+   * In `initialValues`, the stored slug. On submit, the slug to set. Create
+   * sends the slug the field shows (absent only when the name has no slug
+   * form, so the server derives one). Update sends it only when the person
+   * changed it, and otherwise keeps the stored one.
    */
   slug?: string
   description: string
@@ -595,6 +596,9 @@ export function SegmentFormDialog({
 
   const slugChanged = slug !== null && slug !== savedSlug
   const slugInvalid = slugChanged && !isValidSegmentSlug(slug)
+  // The slug the field shows. On create it is also the slug sent, so a taken
+  // one is refused under the form rather than stored with a suffix.
+  const shownSlug = slug ?? slugify(name, { maxLength: SEGMENT_SLUG_MAX })
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -602,7 +606,7 @@ export function SegmentFormDialog({
     try {
       await onSubmit({
         name: name.trim(),
-        slug: slugChanged ? slug : undefined,
+        slug: isEditing ? (slugChanged ? slug : undefined) : shownSlug || undefined,
         description: description.trim(),
         type,
         rules: {
@@ -712,7 +716,7 @@ export function SegmentFormDialog({
               id="seg-slug"
               dir="ltr"
               className="typed-field"
-              value={slug ?? slugify(name)}
+              value={shownSlug}
               maxLength={SEGMENT_SLUG_MAX}
               aria-invalid={slugInvalid || undefined}
               // Clearing a new segment's slug hands it back to the name.

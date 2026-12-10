@@ -103,14 +103,17 @@ async function isSlugTaken(slug: string): Promise<boolean> {
 
 /**
  * Build a unique segment slug from a display name. Probes the DB for
- * collisions and appends a numeric suffix until a free slug is found.
+ * collisions and appends a numeric suffix until a free slug is found. Every
+ * candidate fits SEGMENT_SLUG_MAX: the base is cut to leave room for the
+ * suffix.
  */
 async function uniqueSegmentSlug(name: string): Promise<string> {
-  const base = slugify(name) || 'segment'
+  const base = slugify(name, { maxLength: SEGMENT_SLUG_MAX }) || 'segment'
   let candidate = base
   let counter = 2
   while (await isSlugTaken(candidate)) {
-    candidate = `${base}-${counter}`
+    const suffix = `-${counter}`
+    candidate = `${base.slice(0, SEGMENT_SLUG_MAX - suffix.length).replace(/-+$/, '')}${suffix}`
     counter++
   }
   return candidate
@@ -304,14 +307,18 @@ export async function updateSegment(
     })
 
   const segment = rowToSegment(row)
-  if (actor) {
+  const before = auditView(existing)
+  const after = auditView(segment)
+  // The audit row records name, slug and description: a save that changed
+  // none of them (rules only, or nothing) has nothing to record.
+  if (actor && JSON.stringify(before) !== JSON.stringify(after)) {
     await recordAuditEvent({
       event: 'segment.updated',
       actor,
       headers,
       target: { type: 'segment', id: segmentId },
-      before: auditView(existing),
-      after: auditView(segment),
+      before,
+      after,
     })
   }
   return segment

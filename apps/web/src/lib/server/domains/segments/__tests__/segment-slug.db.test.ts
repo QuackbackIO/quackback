@@ -10,6 +10,7 @@ import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixt
 import { and, auditLog, boards, eq, isNull, segments, DEFAULT_BOARD_ACCESS } from '@/lib/server/db'
 import type { BoardAccess } from '@/lib/server/db'
 import type { AuditActor } from '@/lib/server/audit/log'
+import { isValidSegmentSlug } from '@/lib/shared/schemas/segments'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -108,6 +109,24 @@ describe.skipIf(!fixture.available)('segment slugs (real DB)', () => {
       }
     )
 
+    it('caps a slug derived from a long name, and its suffix, at 100 characters', async () => {
+      const name = `${'Acme '.repeat(30)}${suffix()}`
+      const first = await createSegment({ name, type: 'manual' })
+      expect(first.slug.length).toBeLessThanOrEqual(100)
+      expect(isValidSegmentSlug(first.slug)).toBe(true)
+      const second = await createSegment({ name, type: 'manual' })
+      expect(second.slug).toMatch(/-2$/)
+      expect(second.slug.length).toBeLessThanOrEqual(100)
+      expect(isValidSegmentSlug(second.slug)).toBe(true)
+    })
+
+    it('suffixes a taken 100-character slug within 100 characters', async () => {
+      const base = `${suffix()}${'a'.repeat(100)}`.slice(0, 100)
+      await seedSegment(base)
+      const seg = await createSegment({ name: base, type: 'manual' })
+      expect(seg.slug).toBe(`${base.slice(0, 98)}-2`)
+    })
+
     it('records segment.created', async () => {
       const seg = await createSegment({ name: `Acme ${suffix()}`, type: 'manual' }, actor)
       const rows = await auditRows('segment.created', seg.id)
@@ -172,6 +191,13 @@ describe.skipIf(!fixture.available)('segment slugs (real DB)', () => {
       expect(rows[0].before).toMatchObject({ name: 'Acme', slug })
       expect(rows[0].after).toMatchObject({ name: 'Globex', slug: next })
     })
+
+    it('records no segment.updated when name, slug and description are unchanged', async () => {
+      const id = await seedSegment(`acme-${suffix()}`, 'Acme')
+      await updateSegment(id, { name: 'Acme', description: null }, actor)
+      await updateSegment(id, { color: '#000000' }, actor)
+      expect(await auditRows('segment.updated', id)).toHaveLength(0)
+    })
   })
 
   describe('delete', () => {
@@ -211,6 +237,26 @@ describe.skipIf(!fixture.available)('segment slugs (real DB)', () => {
       })
       await expect(deleteSegment(id)).rejects.toMatchObject({ code: 'SEGMENT_IN_USE' })
     })
+
+    it.each(['vote', 'comment'] as const)(
+      'reads a missing %s tier as submit, not view',
+      async (action) => {
+        const id = await seedSegment(`acme-${suffix()}`)
+        // view lets everyone in and submit is restricted with no list of its
+        // own: only the action falling back to submit makes its list count.
+        await testDb.insert(boards).values({
+          id: createId('board') as BoardId,
+          name: 'Older board',
+          slug: `b-${suffix()}`,
+          access: {
+            view: 'anonymous',
+            submit: 'segments',
+            segments: { [action]: [id] },
+          } as unknown as BoardAccess,
+        })
+        await expect(deleteSegment(id)).rejects.toMatchObject({ code: 'SEGMENT_IN_USE' })
+      }
+    )
 
     it('allows a segment only an inactive list mentions', async () => {
       const id = await seedSegment(`acme-${suffix()}`)

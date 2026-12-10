@@ -48,6 +48,7 @@ import { captureCountryFromHeaders } from '@/lib/server/auth/country-capture'
 import { detectLocale } from '@/lib/server/auth/locale-capture'
 import { normalizeLocale } from '@/lib/shared/i18n'
 import { logger } from '@/lib/server/logger'
+import { SEGMENT_SLUG_MAX } from '@/lib/shared/schemas/segments'
 
 const log = logger.child({ component: 'widget-identify' })
 
@@ -95,6 +96,8 @@ export function extractCustomClaims(payload: Record<string, unknown>): Record<st
 }
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
+/** How many unknown claimed segment slugs one warning lists. */
+const UNKNOWN_SLUGS_LOGGED = 20
 
 function jsonError(code: string, message: string, status: number): Response {
   return Response.json({ error: { code, message } }, { status })
@@ -525,7 +528,17 @@ export const Route = createFileRoute('/api/widget/identify')({
           const found = new Set(rows.map((r) => r.slug))
           const unknownSlugs = slugList.filter((slug) => !found.has(slug))
           if (unknownSlugs.length > 0) {
-            log.warn({ unknownSlugs, principalId }, 'widget identify claimed unknown segment slugs')
+            // The claim is the host app's input: log a bounded sample.
+            log.warn(
+              {
+                unknown_slugs: unknownSlugs
+                  .slice(0, UNKNOWN_SLUGS_LOGGED)
+                  .map((slug) => slug.slice(0, SEGMENT_SLUG_MAX)),
+                unknown_slug_count: unknownSlugs.length,
+                principal_id: principalId,
+              },
+              'widget identify claimed unknown segment slugs'
+            )
           }
         }
         await reconcileWidgetMemberships({
