@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{name} sitesinden {count, plural, one {# sayfa} other {# sayfa}} artık kullanılmayacak.",
   "automation.knowledge.websites.alreadyInSite": "{page} zaten {site} sitesinin bir parçası. Onu kimin kullandığını orada değiştirin.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} zaten eklendi. Onu kimin kullandığını listeden değiştirin.",
+  "automation.knowledge.websites.droppedHeldBy": "{site} adresinde yeni bir şey bulunamadı, bu yüzden eklenmedi. {holder} bunu zaten kapsıyor.",
+  "automation.knowledge.websites.dropped": "{site} adresinde yeni bir şey bulunamadı, bu yüzden eklenmedi. Zaten bu listede.",
   "automation.knowledge.websites.alreadyAdded": "{page} zaten eklendi.",
   "automation.actions.newServer": "Yeni MCP sunucusu",
   "automation.actions.empty.title": "Henüz MCP sunucusu yok",

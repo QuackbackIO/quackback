@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{count, plural, one {# página} other {# páginas}} de {name} deixarão de ser usadas.",
   "automation.knowledge.websites.alreadyInSite": "{page} já faz parte de {site}. Altere aí quem a usa.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} já foi adicionada. Altere na lista quem a usa.",
+  "automation.knowledge.websites.droppedHeldBy": "Nada de novo encontrado em {site}, por isso não foi adicionado. {holder} já o abrange.",
+  "automation.knowledge.websites.dropped": "Nada de novo encontrado em {site}, por isso não foi adicionado. Já está nesta lista.",
   "automation.knowledge.websites.alreadyAdded": "{page} já foi adicionada.",
   "automation.actions.newServer": "Novo servidor MCP",
   "automation.actions.empty.title": "Ainda não há servidores MCP",

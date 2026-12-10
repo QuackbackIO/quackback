@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{count, plural, other {# halaman}} dari {name} tidak akan digunakan lagi.",
   "automation.knowledge.websites.alreadyInSite": "{page} sudah menjadi bagian dari {site}. Ubah siapa yang menggunakannya di sana.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} sudah ditambahkan. Ubah siapa yang menggunakannya di daftar.",
+  "automation.knowledge.websites.droppedHeldBy": "Tidak ada yang baru di {site}, jadi tidak ditambahkan. {holder} sudah mencakupnya.",
+  "automation.knowledge.websites.dropped": "Tidak ada yang baru di {site}, jadi tidak ditambahkan. Sudah ada di daftar ini.",
   "automation.knowledge.websites.alreadyAdded": "{page} sudah ditambahkan.",
   "automation.actions.newServer": "Server MCP baru",
   "automation.actions.empty.title": "Belum ada server MCP",

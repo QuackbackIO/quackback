@@ -11234,6 +11234,8 @@
   "admin.status.subscribersView.withdrawLink": "Thu hồi liên kết đã gửi tới {email}",
   "automation.knowledge.websites.alreadyInSite": "{page} đã thuộc {site}. Hãy thay đổi đối tượng dùng trang này ở đó.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} đã được thêm. Hãy thay đổi đối tượng dùng trang này trong danh sách.",
+  "automation.knowledge.websites.droppedHeldBy": "Không tìm thấy gì mới tại {site}, nên không được thêm. {holder} đã bao gồm nội dung này.",
+  "automation.knowledge.websites.dropped": "Không tìm thấy gì mới tại {site}, nên không được thêm. Nội dung này đã có trong danh sách.",
   "automation.knowledge.websites.alreadyAdded": "{page} đã được thêm.",
   "admin.status.monitors.planHidden": "{count, plural, other {# dịch vụ đang bị ẩn khỏi trang trạng thái của bạn. Chúng sẽ trở lại khi bạn nâng cấp.}}",
   "admin.status.monitors.planHiddenOnPlan": "{count, plural, other {# dịch vụ đang bị ẩn khỏi trang trạng thái của bạn trên gói {plan}. Chúng sẽ trở lại khi bạn nâng cấp.}}",

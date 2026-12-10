@@ -10468,6 +10468,8 @@
   "automation.knowledge.websites.addError": "Не удалось прочитать этот адрес.",
   "automation.knowledge.websites.alreadyInSite": "{page} уже входит в {site}. Измените там, кто её использует.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} уже добавлена. Измените в списке, кто её использует.",
+  "automation.knowledge.websites.droppedHeldBy": "На {site} не найдено ничего нового, поэтому он не добавлен. {holder} уже охватывает его.",
+  "automation.knowledge.websites.dropped": "На {site} не найдено ничего нового, поэтому он не добавлен. Он уже есть в этом списке.",
   "automation.knowledge.websites.alreadyAdded": "{page} уже добавлена.",
   "automation.knowledge.websites.hint": "Только публичные страницы. Синхронизация каждую неделю.",
   "automation.knowledge.websites.pages": "{count, plural, one {# страница} few {# страницы} many {# страниц} other {# страницы}}",

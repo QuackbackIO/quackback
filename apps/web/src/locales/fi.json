@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{count, plural, one {# sivu} other {# sivua}} sivustolta {name} jää pois käytöstä.",
   "automation.knowledge.websites.alreadyInSite": "{page} kuuluu jo sivustoon {site}. Muuta siellä, kuka sitä käyttää.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} on jo lisätty. Muuta luettelossa, kuka sitä käyttää.",
+  "automation.knowledge.websites.droppedHeldBy": "Osoitteesta {site} ei löytynyt mitään uutta, joten sitä ei lisätty. {holder} kattaa sen jo.",
+  "automation.knowledge.websites.dropped": "Osoitteesta {site} ei löytynyt mitään uutta, joten sitä ei lisätty. Se on jo tällä listalla.",
   "automation.knowledge.websites.alreadyAdded": "{page} on jo lisätty.",
   "automation.actions.newServer": "Uusi MCP-palvelin",
   "automation.actions.empty.title": "MCP-palvelimia ei vielä ole",

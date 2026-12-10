@@ -11234,6 +11234,8 @@
   "admin.status.subscribersView.withdrawLink": "پس گرفتن لینک ارسال‌شده به {email}",
   "automation.knowledge.websites.alreadyInSite": "{page} از قبل بخشی از {site} است. استفاده‌کنندگان آن را همان‌جا تغییر دهید.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} از قبل اضافه شده است. استفاده‌کنندگان آن را در فهرست تغییر دهید.",
+  "automation.knowledge.websites.droppedHeldBy": "چیز جدیدی در {site} پیدا نشد، بنابراین اضافه نشد. {holder} از قبل آن را پوشش می‌دهد.",
+  "automation.knowledge.websites.dropped": "چیز جدیدی در {site} پیدا نشد، بنابراین اضافه نشد. از قبل در این فهرست است.",
   "automation.knowledge.websites.alreadyAdded": "{page} از قبل اضافه شده است.",
   "admin.status.monitors.planHidden": "{count, plural, one {# سرویس از صفحه وضعیت شما پنهان است. با ارتقا برمی‌گردد.} other {# سرویس از صفحه وضعیت شما پنهان است. با ارتقا برمی‌گردند.}}",
   "admin.status.monitors.planHiddenOnPlan": "{count, plural, one {در پلن {plan}، # سرویس از صفحه وضعیت شما پنهان است. با ارتقا برمی‌گردد.} other {در پلن {plan}، # سرویس از صفحه وضعیت شما پنهان است. با ارتقا برمی‌گردند.}}",

@@ -11234,6 +11234,8 @@
   "admin.status.subscribersView.withdrawLink": "{email} کو بھیجا گیا لنک واپس لیں",
   "automation.knowledge.websites.alreadyInSite": "{page} پہلے سے {site} کا حصہ ہے۔ اسے کون استعمال کرتا ہے، یہ وہیں تبدیل کریں۔",
   "automation.knowledge.websites.alreadyAddedPage": "{page} پہلے سے شامل ہے۔ اسے کون استعمال کرتا ہے، یہ فہرست میں تبدیل کریں۔",
+  "automation.knowledge.websites.droppedHeldBy": "{site} پر کچھ نیا نہیں ملا، اس لیے اسے شامل نہیں کیا گیا۔ {holder} پہلے ہی اس کا احاطہ کرتا ہے۔",
+  "automation.knowledge.websites.dropped": "{site} پر کچھ نیا نہیں ملا، اس لیے اسے شامل نہیں کیا گیا۔ یہ پہلے ہی اس فہرست میں ہے۔",
   "automation.knowledge.websites.alreadyAdded": "{page} پہلے سے شامل ہے۔",
   "admin.status.monitors.planHidden": "{count, plural, one {# سروس آپ کے اسٹیٹس پیج سے چھپی ہوئی ہے۔ اپ گریڈ کرنے پر یہ واپس آ جائے گی۔} other {# سروسز آپ کے اسٹیٹس پیج سے چھپی ہوئی ہیں۔ اپ گریڈ کرنے پر یہ واپس آ جائیں گی۔}}",
   "admin.status.monitors.planHiddenOnPlan": "{count, plural, one {{plan} پلان پر # سروس آپ کے اسٹیٹس پیج سے چھپی ہوئی ہے۔ اپ گریڈ کرنے پر یہ واپس آ جائے گی۔} other {{plan} پلان پر # سروسز آپ کے اسٹیٹس پیج سے چھپی ہوئی ہیں۔ اپ گریڈ کرنے پر یہ واپس آ جائیں گی۔}}",

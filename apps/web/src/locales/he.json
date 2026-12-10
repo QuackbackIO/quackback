@@ -11234,6 +11234,8 @@
   "admin.status.subscribersView.withdrawLink": "ביטול הקישור שנשלח אל {email}",
   "automation.knowledge.websites.alreadyInSite": "{page} כבר חלק מ-{site}. אפשר לשנות שם מי משתמש בו.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} כבר נוסף. אפשר לשנות ברשימה מי משתמש בו.",
+  "automation.knowledge.websites.droppedHeldBy": "לא נמצא שום דבר חדש ב-{site}, ולכן הוא לא נוסף. {holder} כבר מכסה אותו.",
+  "automation.knowledge.websites.dropped": "לא נמצא שום דבר חדש ב-{site}, ולכן הוא לא נוסף. הוא כבר ברשימה הזו.",
   "automation.knowledge.websites.alreadyAdded": "{page} כבר נוסף.",
   "admin.status.monitors.planHidden": "{count, plural, one {שירות אחד מוסתר מדף הסטטוס שלכם. הוא יחזור כשתשדרגו.} two {שני שירותים מוסתרים מדף הסטטוס שלכם. הם יחזרו כשתשדרגו.} other {# שירותים מוסתרים מדף הסטטוס שלכם. הם יחזרו כשתשדרגו.}}",
   "admin.status.monitors.planHiddenOnPlan": "{count, plural, one {בתוכנית {plan}, שירות אחד מוסתר מדף הסטטוס שלכם. הוא יחזור כשתשדרגו.} two {בתוכנית {plan}, שני שירותים מוסתרים מדף הסטטוס שלכם. הם יחזרו כשתשדרגו.} other {בתוכנית {plan}, # שירותים מוסתרים מדף הסטטוס שלכם. הם יחזרו כשתשדרגו.}}",

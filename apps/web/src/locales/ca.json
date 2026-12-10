@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{count, plural, one {# pàgina} other {# pàgines}} del lloc {name} ja no es faran servir.",
   "automation.knowledge.websites.alreadyInSite": "{page} ja forma part de {site}. Canvia-hi qui la fa servir.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} ja s’ha afegit. Canvia a la llista qui la fa servir.",
+  "automation.knowledge.websites.droppedHeldBy": "No s'ha trobat res de nou a {site}, així que no s'ha afegit. {holder} ja el cobreix.",
+  "automation.knowledge.websites.dropped": "No s'ha trobat res de nou a {site}, així que no s'ha afegit. Ja és en aquesta llista.",
   "automation.knowledge.websites.alreadyAdded": "{page} ja s’ha afegit.",
   "automation.actions.newServer": "Servidor MCP nou",
   "automation.actions.empty.title": "Encara no hi ha servidors MCP",

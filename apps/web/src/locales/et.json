@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "Saidi {name} {count, plural, one {# lehte} other {# lehte}} ei kasutata enam.",
   "automation.knowledge.websites.alreadyInSite": "{page} on juba osa saidist {site}. Muuda seal, kes seda kasutab.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} on juba lisatud. Muuda loendis, kes seda kasutab.",
+  "automation.knowledge.websites.droppedHeldBy": "Aadressilt {site} ei leitud midagi uut, seega seda ei lisatud. {holder} katab selle juba.",
+  "automation.knowledge.websites.dropped": "Aadressilt {site} ei leitud midagi uut, seega seda ei lisatud. See on juba selles loendis.",
   "automation.knowledge.websites.alreadyAdded": "{page} on juba lisatud.",
   "automation.actions.newServer": "Uus MCP-server",
   "automation.actions.empty.title": "MCP-servereid pole veel",

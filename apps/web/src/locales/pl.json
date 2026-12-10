@@ -10468,6 +10468,8 @@
   "automation.knowledge.websites.addError": "Nie udało się odczytać tego adresu.",
   "automation.knowledge.websites.alreadyInSite": "{page} jest już częścią {site}. Zmień tam, kto jej używa.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} jest już dodana. Zmień na liście, kto jej używa.",
+  "automation.knowledge.websites.droppedHeldBy": "Nie znaleziono niczego nowego pod adresem {site}, więc nie dodano. {holder} już to obejmuje.",
+  "automation.knowledge.websites.dropped": "Nie znaleziono niczego nowego pod adresem {site}, więc nie dodano. Już jest na tej liście.",
   "automation.knowledge.websites.alreadyAdded": "{page} jest już dodana.",
   "automation.knowledge.websites.hint": "Tylko strony publiczne. Synchronizacja co tydzień.",
   "automation.knowledge.websites.pages": "{count, plural, one {# strona} few {# strony} many {# stron} other {# strony}}",

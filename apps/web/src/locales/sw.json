@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{count, plural, one {Ukurasa #} other {Kurasa #}} kutoka {name} {count, plural, one {hautatumika} other {hazitatumika}} tena.",
   "automation.knowledge.websites.alreadyInSite": "{page} tayari ni sehemu ya {site}. Badilisha wanaoutumia huko.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} tayari imeongezwa. Badilisha wanaoitumia kwenye orodha.",
+  "automation.knowledge.websites.droppedHeldBy": "Hakuna jipya lililopatikana kwenye {site}, kwa hivyo haikuongezwa. {holder} tayari inaishughulikia.",
+  "automation.knowledge.websites.dropped": "Hakuna jipya lililopatikana kwenye {site}, kwa hivyo haikuongezwa. Tayari iko kwenye orodha hii.",
   "automation.knowledge.websites.alreadyAdded": "{page} tayari imeongezwa.",
   "automation.actions.newServer": "Seva mpya ya MCP",
   "automation.actions.empty.title": "Bado hakuna seva za MCP",

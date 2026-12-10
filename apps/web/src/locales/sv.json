@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{count, plural, one {# sida} other {# sidor}} från {name} kommer inte längre att användas.",
   "automation.knowledge.websites.alreadyInSite": "{page} ingår redan i {site}. Ändra vem som använder den där.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} har redan lagts till. Ändra vem som använder den i listan.",
+  "automation.knowledge.websites.droppedHeldBy": "Inget nytt hittades på {site}, så den lades inte till. {holder} täcker den redan.",
+  "automation.knowledge.websites.dropped": "Inget nytt hittades på {site}, så den lades inte till. Den finns redan i den här listan.",
   "automation.knowledge.websites.alreadyAdded": "{page} har redan lagts till.",
   "automation.actions.newServer": "Ny MCP-server",
   "automation.actions.empty.title": "Inga MCP-servrar än",

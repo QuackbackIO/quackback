@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "Страниците от {name} ({count, plural, one {# страница} other {# страници}}) вече няма да се използват.",
   "automation.knowledge.websites.alreadyInSite": "{page} вече е част от {site}. Променете там кой я използва.",
   "automation.knowledge.websites.alreadyAddedPage": "Страницата {page} вече е добавена. Променете в списъка кой я използва.",
+  "automation.knowledge.websites.droppedHeldBy": "Нищо ново не беше намерено на {site}, затова не е добавен. {holder} вече го покрива.",
+  "automation.knowledge.websites.dropped": "Нищо ново не беше намерено на {site}, затова не е добавен. Вече е в този списък.",
   "automation.knowledge.websites.alreadyAdded": "Страницата {page} вече е добавена.",
   "automation.actions.newServer": "Нов MCP сървър",
   "automation.actions.empty.title": "Все още няма MCP сървъри",

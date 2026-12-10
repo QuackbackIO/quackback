@@ -10468,6 +10468,8 @@
   "automation.knowledge.websites.addError": "Não foi possível ler este endereço.",
   "automation.knowledge.websites.alreadyInSite": "{page} já faz parte de {site}. Altere lá quem a usa.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} já foi adicionada. Altere na lista quem a usa.",
+  "automation.knowledge.websites.droppedHeldBy": "Nada novo encontrado em {site}, então não foi adicionado. {holder} já o cobre.",
+  "automation.knowledge.websites.dropped": "Nada novo encontrado em {site}, então não foi adicionado. Já está nesta lista.",
   "automation.knowledge.websites.alreadyAdded": "{page} já foi adicionada.",
   "automation.knowledge.websites.hint": "Somente páginas públicas. Sincronizado toda semana.",
   "automation.knowledge.websites.pages": "{count, plural, one {# página} other {# páginas}}",

@@ -10468,6 +10468,8 @@
   "automation.knowledge.websites.addError": "تعذّرت قراءة هذا العنوان.",
   "automation.knowledge.websites.alreadyInSite": "{page} جزء بالفعل من {site}. غيّر من يستخدمها هناك.",
   "automation.knowledge.websites.alreadyAddedPage": "{page} مضافة بالفعل. غيّر من يستخدمها من القائمة.",
+  "automation.knowledge.websites.droppedHeldBy": "لم يُعثر على جديد في {site}، لذا لم يُضف. {holder} يغطيه بالفعل.",
+  "automation.knowledge.websites.dropped": "لم يُعثر على جديد في {site}، لذا لم يُضف. إنه موجود بالفعل في هذه القائمة.",
   "automation.knowledge.websites.alreadyAdded": "{page} مضافة بالفعل.",
   "automation.knowledge.websites.hint": "الصفحات العامة فقط. تتم المزامنة كل أسبوع.",
   "automation.knowledge.websites.pages": "{count, plural, zero {# صفحة} one {صفحة واحدة} two {صفحتان} few {# صفحات} many {# صفحة} other {# صفحة}}",

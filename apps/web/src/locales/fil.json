@@ -11234,6 +11234,8 @@
   "admin.status.subscribersView.withdrawLink": "Bawiin ang link na ipinadala sa {email}",
   "automation.knowledge.websites.alreadyInSite": "Bahagi na ng {site} ang {page}. Doon palitan kung sino ang gumagamit nito.",
   "automation.knowledge.websites.alreadyAddedPage": "Naidagdag na ang {page}. Palitan sa listahan kung sino ang gumagamit nito.",
+  "automation.knowledge.websites.droppedHeldBy": "Walang bagong nakita sa {site}, kaya hindi ito idinagdag. Sakop na ito ng {holder}.",
+  "automation.knowledge.websites.dropped": "Walang bagong nakita sa {site}, kaya hindi ito idinagdag. Nasa listahang ito na ito.",
   "automation.knowledge.websites.alreadyAdded": "Naidagdag na ang {page}.",
   "admin.status.monitors.planHidden": "{count, plural, one {# serbisyo ang nakatago sa iyong status page. Babalik ito kapag nag-upgrade ka.} other {# serbisyo ang nakatago sa iyong status page. Babalik ang mga ito kapag nag-upgrade ka.}}",
   "admin.status.monitors.planHiddenOnPlan": "{count, plural, one {# serbisyo ang nakatago sa iyong status page sa {plan} plan. Babalik ito kapag nag-upgrade ka.} other {# serbisyo ang nakatago sa iyong status page sa {plan} plan. Babalik ang mga ito kapag nag-upgrade ka.}}",

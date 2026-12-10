@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{count, plural, one {# pagina} other {# pagine}} di {name} non {count, plural, one {verrà più usata} other {verranno più usate}}.",
   "automation.knowledge.websites.alreadyInSite": "La pagina {page} fa già parte del sito {site}. Cambia lì chi la usa.",
   "automation.knowledge.websites.alreadyAddedPage": "La pagina {page} è già stata aggiunta. Cambia nell’elenco chi la usa.",
+  "automation.knowledge.websites.droppedHeldBy": "Nessuna novità trovata su {site}, quindi non è stato aggiunto. {holder} lo copre già.",
+  "automation.knowledge.websites.dropped": "Nessuna novità trovata su {site}, quindi non è stato aggiunto. È già in questo elenco.",
   "automation.knowledge.websites.alreadyAdded": "La pagina {page} è già stata aggiunta.",
   "automation.actions.newServer": "Nuovo server MCP",
   "automation.actions.empty.title": "Ancora nessun server MCP",

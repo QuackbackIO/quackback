@@ -10503,6 +10503,8 @@
   "automation.knowledge.websites.deleteDescription": "{count, plural, one {# pagină} few {# pagini} other {# de pagini}} de pe {name} nu vor mai fi folosite.",
   "automation.knowledge.websites.alreadyInSite": "Pagina {page} face deja parte din {site}. Modificați acolo cine o folosește.",
   "automation.knowledge.websites.alreadyAddedPage": "Pagina {page} a fost deja adăugată. Modificați în listă cine o folosește.",
+  "automation.knowledge.websites.droppedHeldBy": "Nu s-a găsit nimic nou la {site}, așa că nu a fost adăugat. {holder} îl acoperă deja.",
+  "automation.knowledge.websites.dropped": "Nu s-a găsit nimic nou la {site}, așa că nu a fost adăugat. Este deja în această listă.",
   "automation.knowledge.websites.alreadyAdded": "Pagina {page} a fost deja adăugată.",
   "automation.actions.newServer": "Server MCP nou",
   "automation.actions.empty.title": "Nu există încă servere MCP",

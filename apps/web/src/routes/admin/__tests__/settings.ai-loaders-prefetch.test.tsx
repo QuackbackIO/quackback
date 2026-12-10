@@ -61,7 +61,7 @@ vi.mock('@/lib/server/functions/assistant-snippets', async (importOriginal) => (
 }))
 vi.mock('@/lib/server/functions/assistant-web-sources', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/functions/assistant-web-sources')>()),
-  listWebsitesFn: stub('websites', []),
+  listWebsitesFn: stub('websites', { websites: [], dropNotices: [] }),
 }))
 vi.mock('@/lib/server/functions/entitlement-status', () => ({
   hasEntitlementFn: () => Promise.resolve(true),
