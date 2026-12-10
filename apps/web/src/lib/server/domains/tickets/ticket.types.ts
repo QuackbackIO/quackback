@@ -132,6 +132,18 @@ export interface TicketListFilter {
    * thread), even if a link row exists for them.
    */
   excludeConversationLinked?: boolean
+  /**
+   * Mentions view: only tickets whose own thread carries a live internal note
+   * that @-mentions this principal. Always the requesting teammate, resolved
+   * server-side.
+   */
+  mentionedPrincipalId?: PrincipalId
+  /** Order by the newest mention of `mentionedPrincipalId` (the Mentions
+   *  view under its 'recent' sort), in place of `sort`. */
+  mentionOrder?: boolean
+  /** The mention order's cursor, in place of `cursor`: the previous page's
+   *  last ticket and its mention time in epoch microseconds. */
+  afterMention?: { id: TicketId; atMicros: number }
 }
 
 // ---------------------------------------------------------------------------
@@ -303,6 +315,9 @@ export interface RequesterTicketDTO {
 export interface TicketListPage {
   tickets: TicketDTO[]
   hasMore: boolean
+  /** Mention order only: each row's latest mention time in epoch
+   *  microseconds, keyed by ticket id (the order key, for a cursor). */
+  mentionedAtMicros?: Record<string, number>
 }
 
 // ---------------------------------------------------------------------------

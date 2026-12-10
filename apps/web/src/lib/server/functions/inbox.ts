@@ -67,6 +67,10 @@ export const listInboxItemsSchema = z.object({
   limit: PageLimitMinOneSchema,
   cursor: z.string().optional(),
   channel: inboxChannelFilterSchema.optional(),
+  /** The Mentions view: threads whose internal notes @-mention the requesting
+   *  teammate. A flag, never a principal id: whose mentions are listed is
+   *  resolved from auth, so no one can read who mentioned whom. */
+  mentions: z.boolean().optional(),
 })
 
 /** The unified inbox list (union of conversations + tickets, RBAC-scoped
@@ -112,6 +116,7 @@ export const listInboxItemsFn = createServerFn({ method: 'GET' })
       limit: data.limit,
       cursor: data.cursor,
       channel: data.channel,
+      mentionedPrincipalId: data.mentions ? ctx.principal.id : undefined,
     })
   })
 

@@ -10,7 +10,7 @@ import {
   user,
 } from '@/lib/server/db'
 import { realEmail } from '@/lib/shared/anonymous-email'
-import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
+import { contentJsonToMarkdown, mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 import type {
   ConversationCreatedEvent,
   MessageCreatedEvent,
@@ -74,7 +74,10 @@ export async function refreshConversationSyncEvent(
         authorPrincipalId: message.principalId,
         authorName: author?.displayName ?? null,
         authorEmail: realEmail(person?.email),
-        content: contentJsonToMarkdown(message.contentJson, message.content),
+        // Posted outside the product: a teammate mention reads as @Label.
+        content: mentionDirectivesToText(
+          contentJsonToMarkdown(message.contentJson, message.content)
+        ),
         createdAt: message.createdAt.toISOString(),
       },
     }

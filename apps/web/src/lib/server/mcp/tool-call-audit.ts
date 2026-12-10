@@ -100,6 +100,11 @@ export async function recordMcpToolCall(input: {
         role: auth.role,
         type: auth.userId ? 'user' : 'service',
         authMethod: auth.authMethod === 'oauth' ? 'oauth' : 'api_key',
+        // The row names the role of a person signed in through OAuth, or of a
+        // workspace key. A personal key (it follows its creator's scope) acts
+        // within its creator's access, so its row keeps only the tier.
+        principalId:
+          auth.authMethod === 'oauth' || !auth.scopePrincipalId ? auth.principalId : null,
       },
       headers: headersFrom(input.extra),
       target: target ?? undefined,

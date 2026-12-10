@@ -2,13 +2,13 @@
  * Real-Postgres proof that removing a provider's credentials and turning off
  * another sign-in method at the same moment never leave the workspace with none.
  *
- * The credentials delete turns the provider off through the auth-config save,
- * judged under the settings row lock, and removes the credentials only after
- * that save succeeds. A delete refused for being the last method keeps them.
+ * The credentials delete removes the credentials and turns the provider off in
+ * one transaction, judged under the settings row lock. A delete refused for
+ * being the last method keeps them.
  *
- * Runs against copies of `settings` and `integration_platform_credentials` in
- * a schema of this suite's own, so the racing connections see only this
- * suite's rows.
+ * Runs against copies of `settings`, `integration_platform_credentials` and
+ * `identity_provider` in a schema of this suite's own, so the racing
+ * connections see only this suite's rows.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
@@ -86,7 +86,7 @@ try {
   if (!url) throw new Error('no test database')
   admin = postgres(url, { max: 1, onnotice: () => {} })
   await admin.unsafe(`create schema ${suite.schema}`)
-  for (const table of ['settings', 'integration_platform_credentials']) {
+  for (const table of ['settings', 'integration_platform_credentials', 'identity_provider']) {
     await admin.unsafe(`create table ${suite.schema}.${table} (like public.${table} including all)`)
   }
   pool = postgres(url, {

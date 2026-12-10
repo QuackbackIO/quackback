@@ -17,7 +17,7 @@
 import { CloudCredentialSource } from './cloud-source'
 import { CLOUD_INTEGRATION_FIELDS } from '@/lib/shared/integration-credentials'
 import { generateId, type PrincipalId } from '@quackback/ids'
-import { db, integrationPlatformCredentials, eq } from '@/lib/server/db'
+import { db, integrationPlatformCredentials, eq, type Transaction } from '@/lib/server/db'
 import { cacheGet, cacheSet, cacheDel, CACHE_KEYS } from '@/lib/server/cache'
 import { encryptPlatformCredentials } from '@/lib/server/integrations/encryption'
 import { config } from '@/lib/server/config'
@@ -236,18 +236,27 @@ async function computeConfiguredIntegrationTypes(): Promise<Set<string>> {
 
 /**
  * Delete platform credentials for an integration type. Refused in managed-cloud mode.
+ *
+ * `beforeCommit` runs last inside the delete's transaction, once the version
+ * bump has locked the settings row, and is told whether a row was deleted.
+ * Throwing from it keeps the credentials.
  */
-export async function deletePlatformCredentials(integrationType: string): Promise<void> {
+export async function deletePlatformCredentials(
+  integrationType: string,
+  options: { beforeCommit?: (tx: Transaction, removed: boolean) => Promise<unknown> } = {}
+): Promise<void> {
   if (await arePlatformCredentialsManaged(integrationType))
     throw new PlatformCredentialsManagedError()
 
   const { bumpAuthConfigVersionInTx } = await import('@/lib/server/auth/config-version')
   const { resetAuth } = await import('@/lib/server/auth')
   await db.transaction(async (tx) => {
-    await tx
+    const removed = await tx
       .delete(integrationPlatformCredentials)
       .where(eq(integrationPlatformCredentials.integrationType, integrationType))
+      .returning({ id: integrationPlatformCredentials.id })
     await bumpAuthConfigVersionInTx(tx)
+    await options.beforeCommit?.(tx, removed.length > 0)
   })
   resetAuth()
   await cacheDel(

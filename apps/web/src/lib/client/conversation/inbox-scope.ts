@@ -361,7 +361,7 @@ export function normalizeInboxChannel(v: unknown): Channel | undefined {
 /**
  * Adapt a triage facet to the legacy `StatusFilter` shape `buildListParams`
  * (and the conversation-inbox query factory) expect — the scopes that still
- * run the pre-unified-inbox conversation-only list (mentions/quinn/saved,
+ * run the pre-unified-inbox conversation-only list (quinn/saved,
  * tag/segment/custom views) keep calling `buildListParams` unchanged, so its
  * `ConversationStatus | 'all'` contract can't drift. `waiting` maps back to
  * `snoozed`; `all` has no conversation-status equivalent.
@@ -373,11 +373,11 @@ export function facetToStatusFilter(facet: InboxTriageFacet): StatusFilter {
 // ---------------------------------------------------------------------------
 // Unified list params (UNIFIED-INBOX-SPEC.md §3.1) — the subset of
 // InboxNavItem scopes the unified `listInboxItemsFn` endpoint actually
-// supports today: assignee queues (mine/unassigned/all), a per-team inbox,
-// and the Tickets-section scopes. Tag/segment/custom/mentions/quinn/
+// supports today: assignee queues (mine/unassigned/all), Mentions, a
+// per-team inbox, and the Tickets-section scopes. Tag/segment/custom/quinn/
 // saved stay on the legacy `buildListParams` + conversation-only endpoint
 // (see the inbox route report — the unified endpoint's filter has no
-// tagIds/segmentIds/mentionedPrincipalId/assistantStatuses support yet).
+// tagIds/segmentIds/assistantStatuses support yet).
 // ---------------------------------------------------------------------------
 
 /** The subset of `ConversationSort` the unified endpoint's `inboxSortSchema`
@@ -420,13 +420,16 @@ export interface InboxListParams {
   due?: TicketDueFilter
   sort?: 'recent' | 'oldest' | 'created' | 'priority' | 'sla' | 'waiting' | 'due' | 'relevance'
   channel?: Channel
+  /** The Mentions view: threads (conversations and tickets) whose internal
+   *  notes @-mention the requesting teammate, resolved server-side. */
+  mentions?: boolean
 }
 
 /**
  * Whether `nav` is one of the scopes the unified `listInboxItemsFn` endpoint
- * supports (mine/unassigned/all, a per-team inbox, a Tickets-section scope,
+ * supports (mine/unassigned/all, Mentions, a per-team inbox, a Tickets-section scope,
  * or a custom saved view carrying a ticket-only rule — §2.8). Everything else
- * (tag/segment/mentions/quinn/saved/spam, and a custom view with NO ticket rules)
+ * (tag/segment/quinn/saved/spam, and a custom view with NO ticket rules)
  * stays on the legacy conversation-only endpoint via `buildListParams`.
  */
 export function usesUnifiedInboxList(
@@ -440,6 +443,7 @@ export function usesUnifiedInboxList(
       nav.view === 'mine' ||
       nav.view === 'unassigned' ||
       nav.view === 'all' ||
+      nav.view === 'mentions' ||
       isTicketInboxView(nav.view)
     )
   }
@@ -531,6 +535,17 @@ export function buildInboxListParams(
       ...(due ? { due } : {}),
       sort: sortParam,
       ...(channel ? { channel } : {}),
+    }
+  }
+  if (nav.kind === 'view' && nav.view === 'mentions') {
+    // A personal feed of both kinds, whatever their status: the list owns its
+    // scope, so the status and priority chips are not offered here.
+    return {
+      facet: 'all',
+      mentions: true,
+      search: searchParam,
+      companyId: company,
+      sort: sortParam,
     }
   }
   if (nav.kind === 'view' && nav.view === 'all') {

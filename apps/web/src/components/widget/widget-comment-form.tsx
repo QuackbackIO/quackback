@@ -32,6 +32,10 @@ interface WidgetUser {
 // Kept local so this file loads no extra module.
 const isBlockedRefusal = (err: unknown): boolean =>
   (err as { code?: unknown } | null)?.code === 'BLOCKED'
+// A private portal's refusal of a visitor it does not let in
+// (portal-access-refusal.ts), matched by its code.
+const isPortalAccessRefusal = (err: unknown): boolean =>
+  (err as { code?: unknown } | null)?.code === 'PORTAL_ACCESS_REQUIRED'
 
 interface WidgetCommentFormProps {
   isIdentified: boolean
@@ -99,13 +103,18 @@ export function WidgetCommentForm({
               id: 'widget.blocked',
               defaultMessage: "You can't post, vote or comment here.",
             })
-          : errorText(
-              err,
-              intl.formatMessage({
-                id: 'widget.commentForm.errorPost',
-                defaultMessage: 'Could not post comment. Please try again.',
+          : isPortalAccessRefusal(err)
+            ? intl.formatMessage({
+                id: 'widget.postDetail.commentNoAccess',
+                defaultMessage: "You don't have access to comment on this board",
               })
-            )
+            : errorText(
+                err,
+                intl.formatMessage({
+                  id: 'widget.commentForm.errorPost',
+                  defaultMessage: 'Could not post comment. Please try again.',
+                })
+              )
       )
     } finally {
       setIsSubmitting(false)

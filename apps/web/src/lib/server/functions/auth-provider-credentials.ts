@@ -10,7 +10,6 @@ import { requireAuth } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import {
   savePlatformCredentials,
-  deletePlatformCredentials,
   getPlatformCredentials,
   getConfiguredIntegrationTypes,
 } from '@/lib/server/domains/platform-credentials/platform-credential.service'
@@ -136,31 +135,22 @@ export const deleteAuthProviderCredentialsFn = createServerFn({ method: 'POST' }
       )
     }
 
-    // Turn the method off first, with the sign-in method guard judged on the
-    // config under the settings row lock. A refusal (LAST_SIGN_IN_METHOD) leaves
-    // the credentials in place. Only a method that is on can be the last one, so
-    // a provider that is off skips the save.
-    const { getAuthConfig, updateAuthConfig } =
+    // The credentials go and the method is turned off in one transaction,
+    // judged by the sign-in method guard under the settings row lock against
+    // the providers and credentials as they stand then. That holds whether
+    // the method reads as on or off here: a save turning it on may commit
+    // first. A refusal (LAST_SIGN_IN_METHOD) keeps the credentials.
+    const { signInMethodGuard } = await import('@/lib/server/auth/sign-in-method-availability')
+    const { removeSignInProviderCredentials } =
       await import('@/lib/server/domains/settings/settings.service')
-    const authConfig = await getAuthConfig('fresh')
-    const oauthConfig = (authConfig.oauth ?? {}) as Record<string, boolean | undefined>
-    if (oauthConfig[provider.id]) {
-      const { signInMethodGuard } = await import('@/lib/server/auth/sign-in-method-availability')
-      const guard = await signInMethodGuard()
-      await updateAuthConfig(
-        { oauth: { [provider.id]: false } },
-        {
-          assertMerged: (merged) =>
-            guard((merged.oauth ?? {}) as Record<string, boolean | undefined>),
-        }
-      )
-    }
-
-    await deletePlatformCredentials(data.credentialType)
-
-    // Reset auth instance
-    const { resetAuth } = await import('@/lib/server/auth/index')
-    resetAuth()
+    const guard = await signInMethodGuard('removeCredentials')
+    const { wasEnabled } = await removeSignInProviderCredentials(
+      { providerId: provider.id, credentialType: data.credentialType },
+      {
+        assertMerged: (merged, lockedTx) =>
+          guard((merged.oauth ?? {}) as Record<string, boolean | undefined>, lockedTx),
+      }
+    )
 
     const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
     await recordAdminChange(auth, {
@@ -168,7 +158,7 @@ export const deleteAuthProviderCredentialsFn = createServerFn({ method: 'POST' }
       target: { type: 'auth_provider', id: provider.id },
       metadata: {
         credentialType: data.credentialType,
-        signInMethodDisabled: !!oauthConfig[provider.id],
+        signInMethodDisabled: wasEnabled,
       },
     })
 

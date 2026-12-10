@@ -243,8 +243,12 @@ describe('updateAuthConfigFn sign-in method guard', () => {
 
     const options = hoisted.mockUpdateAuthConfig.mock.calls[0]?.[1]
     expect(options?.assertMerged).toBeTypeOf('function')
-    options.assertMerged({ oauth: { password: false, magicLink: true } })
-    expect(hoisted.mockSignInGuard).toHaveBeenCalledWith({ password: false, magicLink: true })
+    const lockedTx = {}
+    await options.assertMerged({ oauth: { password: false, magicLink: true } }, lockedTx)
+    expect(hoisted.mockSignInGuard).toHaveBeenCalledWith(
+      { password: false, magicLink: true },
+      lockedTx
+    )
   })
 
   it('records the failure and rethrows when the guard refuses the merged config', async () => {

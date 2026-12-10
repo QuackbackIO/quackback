@@ -23,8 +23,9 @@ import {
   sql,
   inArray,
   asc,
+  type Transaction,
 } from '@/lib/server/db'
-import type { BoardId, PostId } from '@quackback/ids'
+import type { BoardId, PostId, SegmentId } from '@quackback/ids'
 import { emitBestEffort } from '@/lib/server/events/emit'
 import { boardCreated, boardDeleted } from '@/lib/server/events/catalogue'
 import { NotFoundError, ValidationError, ConflictError } from '@/lib/shared/errors'
@@ -352,6 +353,37 @@ export async function listBoards(): Promise<Board[]> {
     orderBy: [asc(boards.name)],
   })
   return boardList
+}
+
+/**
+ * The live boards whose access lets a segment in: some action's tier is
+ * `segments` and that action's list holds the segment. A list behind any
+ * other tier grants nothing, so it does not count. An action missing from
+ * the stored matrix takes the tier `normalizeBoardAccess` gives it.
+ */
+export async function findBoardsReferencingSegment(
+  executor: typeof db | Transaction,
+  segmentId: SegmentId
+): Promise<Array<{ id: BoardId; name: string }>> {
+  const access = boards.access
+  const view = sql`coalesce(${access}->>'view', 'team')`
+  const submit = sql`coalesce(${access}->>'submit', ${view})`
+  const tiers = {
+    view,
+    submit,
+    vote: sql`coalesce(${access}->>'vote', ${submit})`,
+    comment: sql`coalesce(${access}->>'comment', ${submit})`,
+  }
+  const holds = Object.entries(tiers).map(
+    ([action, tier]) =>
+      sql`(${tier} = 'segments' AND coalesce(${access}->'segments'->${action}, '[]'::jsonb) @> jsonb_build_array(${segmentId}::text))`
+  )
+  const rows = await executor
+    .select({ id: boards.id, name: boards.name })
+    .from(boards)
+    .where(and(isNull(boards.deletedAt), sql`(${sql.join(holds, sql` OR `)})`))
+    .orderBy(asc(boards.name))
+  return rows.map((row) => ({ id: row.id as BoardId, name: row.name }))
 }
 
 /**
