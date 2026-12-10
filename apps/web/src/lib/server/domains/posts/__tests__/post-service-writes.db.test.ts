@@ -29,6 +29,8 @@ import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { DEFAULT_PORTAL_CONFIG } from '@/lib/server/domains/settings/settings.types'
 
 const dispatchPostStatusChanged = vi.hoisted(() => vi.fn())
+const queuePostLanguageNaming = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('@/lib/server/domains/posts/post-language.queue', () => ({ queuePostLanguageNaming }))
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
@@ -87,6 +89,7 @@ beforeEach(async () => {
   expect(fixture.available).toBe(true)
   await fixture.begin()
   dispatchPostStatusChanged.mockReset()
+  queuePostLanguageNaming.mockClear()
   admin = createId('principal')
   const adminUser = createId('user')
   await testDb.insert(user).values({ id: adminUser, name: 'Admin', email: 'admin@example.com' })
@@ -127,6 +130,18 @@ afterEach(fixture.rollback)
 afterAll(fixture.close)
 
 // ---------------------------------------------------------------- createPost
+
+it('queues naming the language of a new post, and of edited words only', async () => {
+  const post = await createPost({ boardId, title: 'Dark mode', statusId: open }, teamAuthor(), {
+    skipDispatch: true,
+  })
+  expect(queuePostLanguageNaming.mock.calls).toEqual([[post.id]])
+  queuePostLanguageNaming.mockClear()
+  await updatePost(postId, { statusId: done }, actor(), { notifySubscribers: false })
+  expect(queuePostLanguageNaming).not.toHaveBeenCalled()
+  await updatePost(postId, { title: 'A better idea' }, actor())
+  expect(queuePostLanguageNaming.mock.calls).toEqual([[postId]])
+})
 
 it('refuses an unknown tag on create without leaving a post', async () => {
   const before = await postsOnBoard()

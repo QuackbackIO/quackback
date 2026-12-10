@@ -15,7 +15,11 @@ import type { FileFamily } from '@/lib/shared/files/file-types'
 import { truncate } from '@/lib/shared/utils/string'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import { contentJsonForClient } from '@/lib/server/content/storage-read-urls'
-import { tiptapJsonToText, hasTextLeaf } from '@/lib/server/markdown-tiptap'
+import {
+  tiptapJsonToText,
+  hasTextLeaf,
+  mentionDirectivesToText,
+} from '@/lib/server/markdown-tiptap'
 import type { PrincipalId } from '@quackback/ids'
 import {
   MAX_CONVERSATION_MESSAGE_LENGTH,
@@ -97,9 +101,14 @@ export function validateContent(raw: string, hasAttachments = false): string {
   return content
 }
 
-/** The list/notification preview line for a message (text, else an attachment). */
+/**
+ * The list/notification preview line for a message (text, else an attachment).
+ * The customer sees it, so a teammate mention reads as `@Label`, never the
+ * directive holding the principal id; cleaned before the cut so no cut can
+ * leave half a directive behind.
+ */
 export function preview(content: string, attachments: ConversationAttachment[] = []): string {
-  if (content) return truncate(content, PREVIEW_LENGTH)
+  if (content) return truncate(mentionDirectivesToText(content), PREVIEW_LENGTH)
   if (attachments.length > 0) return attachments[0].name || PREVIEW_LABELS.attachment
   return ''
 }

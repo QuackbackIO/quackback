@@ -19,8 +19,11 @@ const SITES: Array<[file: string, atLeast: number]> = [
 
 // The tag directly around an <OwnDirection>, allowing JSX comments between
 // them. The attribute text cannot cross another tag, so a class on a
-// neighbouring element does not count.
-const WRAPPER = /<(\w+)\b((?:[^<>]|=>)*)>\s*(?:\{\/\*[\s\S]*?\*\/\}\s*)*<OwnDirection\b/g
+// neighbouring element does not count. Every repeated part has one way to
+// match each character (a comment body cannot contain its own `*/`), so the
+// pattern cannot backtrack exponentially.
+const WRAPPER =
+  /<(\w+)\b((?:[^<>=]|=>|=(?!>))*)>\s*(?:\{\/\*(?:[^*]|\*(?!\/))*\*\/\}\s*)*<OwnDirection\b/g
 
 describe('names rendered with OwnDirection in sidebar rows', () => {
   it.each(SITES)('%s wraps every name in a shrinkable block', (file, atLeast) => {

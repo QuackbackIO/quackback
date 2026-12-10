@@ -207,6 +207,20 @@ describe('recordAuditEvent', () => {
   })
 })
 
+describe('the actor role name', () => {
+  it('still writes the row, with only the tier, when the role name cannot be read', async () => {
+    // The mocked db has no select, so the lookup fails.
+    await recordAuditEvent({
+      event: 'webhook.created',
+      actor: { email: 'a@b.com', role: 'member', principalId: 'principal_1' as never },
+      metadata: { host: 'example.com' },
+    })
+
+    const row = mockInsertValues.mock.calls[0][0]
+    expect(row).toMatchObject({ actorRole: 'member', metadata: { host: 'example.com' } })
+  })
+})
+
 describe('actorFromAuth', () => {
   it('maps requireAuth output into an AuditActor including type', () => {
     const actor = actorFromAuth({
@@ -222,6 +236,7 @@ describe('actorFromAuth', () => {
       email: 'admin@example.com',
       role: 'admin',
       type: 'user',
+      principalId: 'principal_admin1',
     })
   })
 })

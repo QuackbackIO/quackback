@@ -19,7 +19,7 @@ import {
 import type { TicketId } from '@quackback/ids'
 import type { TicketIssueSource } from '@/lib/server/integrations/types'
 import { getBaseUrl } from '@/lib/server/config'
-import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
+import { contentJsonToMarkdown, mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 import { truncate } from '@/lib/shared/utils/string'
 import { loadTicketOr404 } from './ticket.service'
 import { resolvePairConversationId } from './pair-thread.service'
@@ -74,7 +74,10 @@ export async function buildTicketIssueData(
     ticketId,
     number: ticket.number,
     title: ticket.title,
-    narrative: first ? contentJsonToMarkdown(first.contentJson, first.content) : '',
+    // The issue lives outside the product: a teammate mention reads as @Label.
+    narrative: first
+      ? mentionDirectivesToText(contentJsonToMarkdown(first.contentJson, first.content))
+      : '',
     attachments: messages.flatMap((m) =>
       (m.attachments ?? []).map((a) => ({ name: a.name, url: a.url, contentType: a.contentType }))
     ),

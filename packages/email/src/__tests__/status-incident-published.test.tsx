@@ -109,6 +109,56 @@ describe('StatusIncidentUpdateEmail', () => {
     expect(html).toMatch(/Maintenance.*Completed/s)
   })
 
+  it('links the incident while the status page shows it', async () => {
+    const email = (
+      <StatusIncidentUpdateEmail {...update} kind="update" statusLabel="Identified" body="Found." />
+    )
+    const html = await render(email)
+    const text = await render(email, { plainText: true })
+    expect(html).toContain('View live status')
+    expect(html).toContain('href="https://acme.example.com/status/status_incident_1"')
+    expect(text).toContain('https://acme.example.com/status/status_incident_1')
+  })
+
+  it('offers no link to an incident the page no longer shows, and keeps the rest', async () => {
+    const email = (
+      <StatusIncidentUpdateEmail
+        {...update}
+        incidentUrl={null}
+        kind="resolved"
+        statusLabel="Resolved"
+        body="Fixed."
+      />
+    )
+    const html = await render(email)
+    const text = await render(email, { plainText: true })
+    for (const part of [html, text]) {
+      expect(part).not.toContain('View live status')
+      expect(part).not.toContain('/status/status_incident_1')
+      expect(part).toContain('Fixed.')
+      // The way out still works.
+      expect(part).toContain('https://acme.example.com/unsubscribe?token=t')
+    }
+    expect(html).toContain('Incident resolved')
+    expect(html).toContain('Acme has resolved this incident.')
+  })
+
+  it('does not say an update was posted on the status page when the page no longer shows it', async () => {
+    const email = (
+      <StatusIncidentUpdateEmail
+        {...update}
+        incidentUrl={null}
+        kind="update"
+        statusLabel="Identified"
+        body="Found."
+      />
+    )
+    for (const part of [await render(email), await render(email, { plainText: true })]) {
+      expect(part).not.toContain('on its status page')
+      expect(part).toContain('Found.')
+    }
+  })
+
   it('has a subject for each copy', () => {
     expect(statusUpdateEmailSubject('resolved', 'API errors')).toBe('Resolved: API errors')
     expect(statusUpdateEmailSubject('update', 'API errors')).toBe('Update: API errors')

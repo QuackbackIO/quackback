@@ -180,7 +180,7 @@ describe.skipIf(!fixture.available)('overview monitors (real Postgres)', () => {
 
   it('carries why the post guard holds a decision back', async () => {
     const held = await component({ name: 'Held' })
-    const waiting = await component({ name: 'Waiting' })
+    const waiting = await component({ name: 'Waiting', firstUpAt: ago(60) })
     await downtime(held, { postBlockedReason: 'never_up' })
     await downtime(waiting, { startedAt: ago(3) })
 
@@ -188,6 +188,25 @@ describe.skipIf(!fixture.available)('overview monitors (real Postgres)', () => {
     expect(decisions.map((d) => [d.name, d.postBlockedReason])).toEqual([
       ['Held', 'never_up'],
       ['Waiting', null],
+    ])
+  })
+
+  it('holds a decision for a person before its deadline when it cannot post by itself', async () => {
+    const neverUp = await component({ name: 'Never Up' })
+    await downtime(neverUp)
+    const [draft] = await testDb
+      .insert(statusGroupDrafts)
+      .values({ postAt: new Date(Date.now() + 5 * MINUTE) })
+      .returning({ id: statusGroupDrafts.id })
+    for (const name of ['Web', 'Api']) {
+      const id = await component({ name })
+      await downtime(id, { groupDraftId: draft.id, postAt: null, startedAt: ago(2) })
+    }
+
+    const { decisions } = await getOverviewMonitors(await listUngroupedStatusComponents())
+    expect(decisions.map((d) => [d.name, d.postBlockedReason])).toEqual([
+      ['Never Up', 'never_up'],
+      ['Web', 'never_up'],
     ])
   })
 
