@@ -123,8 +123,13 @@ export function noteMarkdownToTiptapJson(markdown: string): TiptapContent {
 /** Every directive outside a backslash escape, in order. */
 function findDirectives(markdown: string): MentionDirective[] {
   const out: MentionDirective[] = []
-  for (const match of markdown.matchAll(new RegExp(MENTION_DIRECTIVE_SOURCE, 'g'))) {
-    if (isEscaped(markdown, match.index)) continue
+  const pattern = new RegExp(MENTION_DIRECTIVE_SOURCE, 'g')
+  for (let match = pattern.exec(markdown); match; match = pattern.exec(markdown)) {
+    // An escaped `[` is text; look again just after it, so a directive its label runs into still counts.
+    if (isEscaped(markdown, match.index)) {
+      pattern.lastIndex = match.index + 1
+      continue
+    }
     const [raw, id, label] = match as unknown as [string, string, string | undefined]
     const nested = label?.indexOf(NESTED_DIRECTIVE_START) ?? -1
     const clean = nested >= 0 ? label?.slice(0, nested) : label
@@ -196,10 +201,20 @@ function escapeMarkdown(text: string): string {
 
 /** The first two characters from the private-use area that the markdown does not hold. */
 function pickMarkers(markdown: string): Markers {
+  // A character reference (&#xE000;) decodes to its character, so it takes a marker too.
+  const taken =
+    markdown +
+    markdown.replace(
+      /&#(?:[xX]([0-9a-fA-F]{1,6})|(\d{1,7}));/g,
+      (_m, hex?: string, dec?: string) => {
+        const code = hex ? parseInt(hex, 16) : Number(dec)
+        return code <= 0x10ffff ? String.fromCodePoint(code) : ''
+      }
+    )
   const free: string[] = []
   for (let code = 0xe000; free.length < 2; code++) {
     const char = String.fromCharCode(code)
-    if (!markdown.includes(char)) free.push(char)
+    if (!taken.includes(char)) free.push(char)
   }
   const [open, close] = free as [string, string]
   return { open, close }

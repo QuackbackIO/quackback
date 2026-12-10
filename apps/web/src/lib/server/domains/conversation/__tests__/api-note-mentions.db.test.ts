@@ -378,6 +378,48 @@ describe('a note written through the API', () => {
     expect(await storedDoc(table.id)).not.toContain(emily.id)
   })
 
+  it('reads typed references and escapes as text without forging or hiding a mention', async () => {
+    const token = await workspaceKey()
+    const quinn = await seedPerson('Quinn', 'member')
+    const emily = await seedPerson('Emily', 'member')
+    const { conversation } = await seedConversation({})
+    const params = { conversationId: conversation.id as ConversationId }
+
+    // Private-use characters spelled as references cannot pass for a placeholder.
+    const alt = await postNote(
+      ConversationNoteRoute,
+      token,
+      params,
+      `![[@ id="${emily.id}" label="Emily"]](https://x.test/i.png) %&#xE000;0 &#xE001;%`
+    )
+    expect(await mentionRows(alt.id)).toEqual([])
+    const altDoc = await storedDoc(alt.id)
+    expect(altDoc).toContain('"alt":"@Emily"')
+    expect(altDoc).not.toContain('"mention"')
+    expect(altDoc).not.toContain(emily.id)
+
+    const twice = await postNote(
+      ConversationNoteRoute,
+      token,
+      params,
+      `[@ id="${quinn.id}" label="Quinn"] and %&#57344;0 &#57345;%`
+    )
+    expect(await mentionRows(twice.id)).toEqual([quinn.id])
+    expect((await storedDoc(twice.id)).match(/"type":"mention"/g)).toHaveLength(1)
+
+    // An escaped directive stays text; one its label runs into is still a mention.
+    const escaped = await postNote(
+      ConversationNoteRoute,
+      token,
+      params,
+      `\\[@ id="x" label="oops [@ id="${quinn.id}" label="Quinn"] tail`
+    )
+    expect(await mentionRows(escaped.id)).toEqual([quinn.id])
+    const escapedDoc = await storedDoc(escaped.id)
+    expect(escapedDoc.split(quinn.id)).toHaveLength(2)
+    expect(escapedDoc).toContain('"type":"mention"')
+  })
+
   it('mentions a teammate on a ticket note', async () => {
     const token = await workspaceKey()
     const mate = await seedPerson('Casey Mate', 'member')

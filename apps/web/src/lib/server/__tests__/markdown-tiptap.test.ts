@@ -972,6 +972,46 @@ describe('noteMarkdownToTiptapJson', () => {
     ])
   })
 
+  test.each([
+    ['hex', '&#xE000;', '&#xE001;'],
+    ['upper hex with zeros', '&#X0E000;', '&#X0E001;'],
+    ['decimal', '&#57344;', '&#57345;'],
+    ['decimal with zeros', '&#0057344;', '&#0057345;'],
+  ])("private-use characters spelled as references (%s) stay the note's own text", (_n, a, b) => {
+    const typed = `%${a}0 ${b}%`
+    const shown = ' %\uE0000 \uE001%'
+    // The placeholder of an image's directive does not survive into its alt.
+    const image = firstParagraph(`![[@ id="q" label="Quinn"]](u) ${typed}`)
+    expect(image).toEqual([
+      { type: 'image', attrs: expect.objectContaining({ src: 'u', alt: '@Quinn' }) },
+      { type: 'text', text: shown },
+    ])
+    // The typed text does not become a second mention.
+    const doc = noteMarkdownToTiptapJson(`[@ id="q" label="Quinn"] and ${typed}`)
+    expect(mentionsIn(doc)).toHaveLength(1)
+    expect(firstParagraphOf(doc)).toEqual([
+      { type: 'mention', attrs: { id: 'q', label: 'Quinn' } },
+      { type: 'text', text: ` and${shown}` },
+    ])
+  })
+
+  test('a placeholder-shaped reference to no directive is kept as typed', () => {
+    expect(firstParagraph('[@ id="q" label="Quinn"] keep %&#xE000;9 &#xE001;% this')).toEqual([
+      { type: 'mention', attrs: { id: 'q', label: 'Quinn' } },
+      { type: 'text', text: ' keep %\uE0009 \uE001% this' },
+    ])
+  })
+
+  test('an escaped directive whose label runs into a real one still mentions it', () => {
+    const doc = noteMarkdownToTiptapJson('\\[@ id="x" label="oops [@ id="q" label="Quinn"] tail')
+    expect(firstParagraphOf(doc)).toEqual([
+      { type: 'text', text: '[@ id="x" label="oops ' },
+      { type: 'mention', attrs: { id: 'q', label: 'Quinn' } },
+      { type: 'text', text: ' tail' },
+    ])
+    expect(JSON.stringify(doc)).not.toContain('id=\\"q\\"')
+  })
+
   test('a directive inside code stays code, as written', () => {
     const directive = `[@ id="${ID}" label="Q"]`
     const inline = noteMarkdownToTiptapJson(`see \`${directive}\``)
