@@ -171,15 +171,20 @@ describe('noteWorkspaceActivity', () => {
     ])
   })
 
-  it('gives up on a write that never answers, and tries again on the next request', async () => {
+  it('gives up on a write that never answers, and backs off for a minute before the next', async () => {
+    // A stalled control database must not get a transaction per request.
     vi.useFakeTimers()
     try {
-      const { noteWorkspaceActivity } = await load()
+      const { noteWorkspaceActivity, STAMP_RETRY_MS } = await load()
+      expect(STAMP_RETRY_MS).toBeGreaterThanOrEqual(60_000)
       begin.mockImplementationOnce(() => new Promise(() => {}))
       const pending = noteWorkspaceActivity('inst_a', NOW)
       await vi.advanceTimersByTimeAsync(5_000)
       await expect(pending).resolves.toBeUndefined()
-      await noteWorkspaceActivity('inst_a', NOW + 1_000)
+      await noteWorkspaceActivity('inst_a', NOW + 5_000)
+      await noteWorkspaceActivity('inst_a', NOW + STAMP_RETRY_MS - 1)
+      expect(begin).toHaveBeenCalledTimes(1)
+      await noteWorkspaceActivity('inst_a', NOW + STAMP_RETRY_MS)
       expect(begin).toHaveBeenCalledTimes(2)
     } finally {
       vi.useRealTimers()
@@ -200,11 +205,13 @@ describe('noteWorkspaceActivity', () => {
     expect(unsafe).not.toHaveBeenCalled()
   })
 
-  it('swallows a failed write and retries on the next request', async () => {
-    const { noteWorkspaceActivity } = await load()
+  it('swallows a failed write and retries after the back-off, not on the next request', async () => {
+    const { noteWorkspaceActivity, STAMP_RETRY_MS } = await load()
     begin.mockRejectedValueOnce(new Error('relation does not exist'))
     await expect(noteWorkspaceActivity('inst_a', NOW)).resolves.toBeUndefined()
     await noteWorkspaceActivity('inst_a', NOW + 1_000)
+    expect(begin).toHaveBeenCalledTimes(1)
+    await noteWorkspaceActivity('inst_a', NOW + STAMP_RETRY_MS)
     expect(begin).toHaveBeenCalledTimes(2)
   })
 })

@@ -75,6 +75,12 @@ export const STAMP_INTERVAL_MS = 5 * 60_000
 const STAMP_STATEMENT_TIMEOUT_MS = 2_000
 /** Client-side bound on the whole stamp, connect included. */
 const STAMP_DEADLINE_MS = 5_000
+/**
+ * After a failed stamp, how long before the same workspace tries again. Long
+ * enough that a stalled control database gets one attempt per workspace a
+ * minute, not one per request.
+ */
+export const STAMP_RETRY_MS = 60_000
 
 const lastStampedAt = new Map<string, number>()
 
@@ -164,8 +170,8 @@ export function noteWorkspaceActivity(workspaceKey: string, now = Date.now()): P
   // Everything — config, throttle, the write — sits behind one async boundary so
   // that nothing here can throw into the request path synchronously.
   return stampIfDue(workspaceKey, now).catch((err: unknown) => {
-    // Try again on the next request rather than in five minutes.
-    lastStampedAt.delete(workspaceKey)
+    // Try again in a minute rather than in five, and not on the next request.
+    lastStampedAt.set(workspaceKey, now - STAMP_INTERVAL_MS + STAMP_RETRY_MS)
     log.warn(
       { err, workspaceKey },
       'could not stamp workspace activity; the worker may park this workspace as dormant'
@@ -182,15 +188,18 @@ async function stampIfDue(workspaceKey: string, now: number): Promise<void> {
 }
 
 async function stamp(workspaceKey: string): Promise<void> {
-  const write = getControlSql().begin(async (tx) => {
-    await tx.unsafe(`SET LOCAL statement_timeout = ${STAMP_STATEMENT_TIMEOUT_MS}`)
-    await tx.unsafe(
+  // Returned as an array, the two statements are pipelined: sent together, not
+  // one after the other's reply. The timeout still applies to the write, which
+  // runs after it on the same connection.
+  const write = getControlSql().begin((tx) => [
+    tx.unsafe(`SET LOCAL statement_timeout = ${STAMP_STATEMENT_TIMEOUT_MS}`),
+    tx.unsafe(
       `INSERT INTO cp_workspace_activity (workspace_key, last_active_at)
        VALUES ($1, now())
        ON CONFLICT (workspace_key) DO UPDATE SET last_active_at = now()`,
       [workspaceKey]
-    )
-  })
+    ),
+  ])
   // A late rejection after the deadline won must not surface as unhandled.
   write.catch(() => {})
   let deadline: ReturnType<typeof setTimeout> | undefined
