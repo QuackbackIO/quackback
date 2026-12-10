@@ -27,6 +27,7 @@ vi.mock('@/lib/server/config', async (importOriginal) => ({
 }))
 
 import { getMonitorDetail, listMonitorHealth } from '../status.monitor-health'
+import { listMonitorDowntimes } from '../status.monitor-downtimes'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -225,6 +226,61 @@ describe.skipIf(!fixture.available)('monitor health (real Postgres)', () => {
     expect(open(hidden)).toMatchObject({ state: 'not_posted', postAt: null })
     expect(open(shown)).toMatchObject({ postAt: ago(MINUTE).toISOString() })
     expect((await getMonitorDetail(hidden, NOW))!.health.openDowntime?.postAt).toBeNull()
+  })
+
+  it('gives a hidden monitor’s open downtime no reason it was held back, since it never posts', async () => {
+    // Both were Up before, so neither waits for a person by itself.
+    const hidden = await monitor({ name: 'Internal', visibility: 'hidden', firstUpAt: ago(HOUR) })
+    const shown = await monitor({ name: 'Public', firstUpAt: ago(HOUR) })
+    // Both were held back while on the page; one was hidden afterwards.
+    for (const id of [hidden, shown]) {
+      await testDb.insert(statusMonitorDowntimes).values({
+        componentId: id,
+        startedAt: ago(5 * MINUTE),
+        confirmedAt: ago(4 * MINUTE),
+        state: 'not_posted',
+        postAt: ago(MINUTE),
+        postBlockedReason: 'maintenance',
+      })
+    }
+
+    const list = await listMonitorHealth(NOW)
+    const open = (id: StatusComponentId) =>
+      list.monitors.find((m) => m.componentId === id)?.openDowntime
+    expect(open(hidden)).toMatchObject({ postAt: null, postBlockedReason: null })
+    expect(open(shown)).toMatchObject({ postBlockedReason: 'maintenance' })
+    expect((await getMonitorDetail(hidden, NOW))!.health.openDowntime?.postBlockedReason).toBeNull()
+    // The downtimes list (REST) says the same.
+    const page = { offset: 0, limit: 10 }
+    expect((await listMonitorDowntimes(hidden, page)).items[0]).toMatchObject({
+      postAt: null,
+      postBlockedReason: null,
+    })
+    expect((await listMonitorDowntimes(shown, page)).items[0]).toMatchObject({
+      postAt: ago(MINUTE),
+      postBlockedReason: 'maintenance',
+    })
+  })
+
+  it('keeps the history of a hidden monitor’s ended downtimes', async () => {
+    const hidden = await monitor({ name: 'Internal', visibility: 'hidden' })
+    // Held back and ended while the monitor was still on the page.
+    await testDb.insert(statusMonitorDowntimes).values({
+      componentId: hidden,
+      startedAt: ago(3 * HOUR),
+      confirmedAt: ago(3 * HOUR - MINUTE),
+      endedAt: ago(2 * HOUR),
+      endReason: 'recovered',
+      state: 'not_posted',
+      postAt: ago(2 * HOUR + 10 * MINUTE),
+      postBlockedReason: 'maintenance',
+    })
+
+    const { items } = await listMonitorDowntimes(hidden, { offset: 0, limit: 10 })
+    expect(items.find((d) => d.endedAt !== null)).toMatchObject({
+      postAt: ago(2 * HOUR + 10 * MINUTE),
+      postBlockedReason: 'maintenance',
+    })
   })
 
   it('does not count failed checks in hours a downtime dismissed as Not an outage covers', async () => {

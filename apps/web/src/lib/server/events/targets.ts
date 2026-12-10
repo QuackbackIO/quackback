@@ -3012,12 +3012,36 @@ export async function getStatusSubscriberTargets(
           )
         )
     : []
+  // With no live public service left, there is none to check readers
+  // against, and finding none must not read as "no services" and reach every
+  // page subscriber. An incident whose services are all hidden is not on the
+  // status page (toPublicIncident), so it is never announced; someone who
+  // followed it while it was on the page still hears how it ends, and no one
+  // else does. One still on the page through a deleted service is told to
+  // exactly the readers its page shows it to (pageOnly, below).
+  let followersOnly = false
+  let pageOnly = false
+  if (affectedComponentIds.length > 0 && affected.length === 0) {
+    const [onPage] = await db
+      .select({ id: statusComponents.id })
+      .from(statusComponents)
+      .where(
+        and(
+          inArrayOp(statusComponents.id, affectedComponentIds as never),
+          componentReadFilter('public', { includeDeleted: true })
+        )
+      )
+      .limit(1)
+    if (!onPage && !isUpdate) return []
+    followersOnly = !onPage
+    pageOnly = !!onPage
+  }
   // Components the plan hides from the public page (past its cap, after the
   // grace) are left out of subscriber notifications the same way: never
   // listed, never followed. An incident on hidden components alone tells nobody.
   const { visibleStatusComponentIds } =
     await import('@/lib/server/domains/plan-limits/plan-limits.service')
-  const planVisible = affected.length > 0 ? await visibleStatusComponentIds() : null
+  const planVisible = await visibleStatusComponentIds()
   const shownAffected =
     planVisible === null ? affected : affected.filter((c) => planVisible.includes(String(c.id)))
   if (affected.length > 0 && shownAffected.length === 0) return []
@@ -3031,10 +3055,12 @@ export async function getStatusSubscriberTargets(
   // following this incident), with the components each person chose (null:
   // every affected one). A person with several subscriptions follows the
   // widest of them, and is told once.
-  const subscriptions = await getActiveSubscriptionsForComponents(
-    affectedComponentIds as never,
-    incident.id as StatusIncidentId
-  )
+  const subscriptions = (
+    await getActiveSubscriptionsForComponents(
+      affectedComponentIds as never,
+      incident.id as StatusIncidentId
+    )
+  ).filter((s) => !followersOnly || s.scope === 'incident')
   if (subscriptions.length === 0) return []
   const chosenComponents = new Map<string, Set<string> | null>()
   for (const s of subscriptions) {
@@ -3076,6 +3102,16 @@ export async function getStatusSubscriberTargets(
     segmentsByPrincipal.set(key, set)
   }
 
+  // The incident's own page shows it to a reader by the rule below
+  // (getPublicStatusIncident); an update must not link a page its reader
+  // finds missing, as a follower does once every service is hidden.
+  const { getComponentLinksForIncidents, publicIncidentLinks } =
+    await import('@/lib/server/domains/status/status.projection')
+  const pageLinks =
+    isUpdate || pageOnly
+      ? await getComponentLinksForIncidents([incident.id as StatusIncidentId])
+      : []
+
   // Eligible = passes page gate AND can see ≥1 affected component it follows
   // (any, for a whole-page subscriber; one it chose, otherwise). A subscriber
   // who chose only components they can no longer see isn't told about the
@@ -3106,7 +3142,12 @@ export async function getStatusSubscriberTargets(
       // the page works it out (toPublicIncident).
       visibleAffected.length < affected.length
     )
-    return [{ ...p, visibleAffected, impact }]
+    // A publish on a live service reaches only those who see a service on
+    // the page, so the page shows them the incident.
+    const pageShowsIncident =
+      (!isUpdate && !pageOnly) || publicIncidentLinks(pageLinks, actor, planVisible).length > 0
+    if (pageOnly && !pageShowsIncident) return []
+    return [{ ...p, visibleAffected, impact, pageShowsIncident }]
   })
   if (eligible.length === 0) return []
 
@@ -3200,7 +3241,7 @@ export async function getStatusSubscriberTargets(
                 preferencesUrl:
                   p.userId !== null ? `${context.portalBaseUrl}/settings/preferences` : undefined,
                 incidentTitle: incident.title,
-                incidentUrl,
+                incidentUrl: p.pageShowsIncident ? incidentUrl : null,
                 impact: p.impact,
                 statusLabel: statusLifecycleLabel(incident.status),
                 incidentStatus: incident.status,

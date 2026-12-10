@@ -42,6 +42,24 @@ type ComponentLinkRow = {
 }
 
 /**
+ * The affected-service links of an incident that `actor` sees on the status
+ * page: those the page lists (see {@link getComponentLinksForIncidents}),
+ * that the plan shows, and that `actor` may view. None means the page does
+ * not show the incident to `actor` at all: its page is not found.
+ */
+export function publicIncidentLinks<T extends Pick<ComponentLinkRow, 'componentId' | 'segmentIds'>>(
+  links: T[],
+  actor: Actor,
+  planVisible: readonly string[] | null
+): T[] {
+  return links.filter(
+    (l) =>
+      canViewStatusComponent(actor, { segmentIds: l.segmentIds }) &&
+      (planVisible === null || planVisible.includes(l.componentId))
+  )
+}
+
+/**
  * Project an incident to its public shape for `actor`, filtering the
  * affected-components list to what they can see. Returns null when the
  * incident has zero visible affected components — the incident itself must
@@ -58,11 +76,7 @@ export async function toPublicIncident(
   prefetchedUpdates?: IncidentUpdateRow[]
 ): Promise<PublicStatusIncident | null> {
   const shown = planVisible === undefined ? await planVisibleComponentIds() : planVisible
-  const visibleLinks = links.filter(
-    (l) =>
-      canViewStatusComponent(actor, { segmentIds: l.segmentIds }) &&
-      (shown === null || shown.includes(l.componentId))
-  )
+  const visibleLinks = publicIncidentLinks(links, actor, shown)
   if (visibleLinks.length === 0) return null
 
   const updates =

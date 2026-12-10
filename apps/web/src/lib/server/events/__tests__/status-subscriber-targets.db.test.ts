@@ -65,6 +65,7 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', async (importOri
 
 import {
   eq,
+  inArray,
   principal,
   segments,
   statusComponents,
@@ -576,6 +577,135 @@ describe.skipIf(!fixture.available)('status incident emails (execution-level)', 
         },
       ])
       expect(bellIds(targets)).not.toContain(CONTACT)
+    })
+
+    const incidentPage = `${context.portalBaseUrl}/status/${INCIDENT}`
+    const emailedUrls = (targets: Awaited<ReturnType<typeof getStatusSubscriberTargets>>) =>
+      targets
+        .filter((t) => t.type === 'email')
+        .map((t) => (t.config as { incidentUrl: string | null }).incidentUrl)
+
+    const urlFor = (
+      targets: Awaited<ReturnType<typeof getStatusSubscriberTargets>>,
+      to: string
+    ) => {
+      const [email] = emailTo(targets, to)
+      expect(email).toBeDefined()
+      return (email.config as { incidentUrl: string | null }).incidentUrl
+    }
+
+    const setVisibility = (ids: StatusComponentId[], visibility: 'hidden' | 'everyone') =>
+      testDb.update(statusComponents).set({ visibility }).where(inArray(statusComponents.id, ids))
+
+    it('announces an incident whose services are all hidden to no one, followers included', async () => {
+      // Hidden from the status page: the incident is not on the page either.
+      await setVisibility([API, BILLING], 'hidden')
+      expect(await getStatusSubscriberTargets(incidentCreated, context)).toEqual([])
+    })
+
+    it('tells only its followers how an incident goes once its services are all hidden', async () => {
+      await testDb
+        .insert(statusIncidentSubscriptions)
+        .values({ principalId: CONTACT, incidentId: INCIDENT, source: 'email' })
+      await setVisibility([API, BILLING], 'hidden')
+      const targets = await getStatusSubscriberTargets(updated, context)
+      expect(emailTo(targets, FOLLOWER_EMAIL)).toHaveLength(1)
+      // A page subscriber who also follows it hears through the follow, once.
+      expect(emailTo(targets, CONTACT_EMAIL)).toHaveLength(1)
+      // No page-wide fallback: subscribers who do not follow it hear nothing.
+      expect(emailTo(targets, MEMBER_EMAIL)).toEqual([])
+      expect(emailTo(targets, OUTSIDER_EMAIL)).toEqual([])
+      // Each email lists no hidden service.
+      expect(emailedComponents(targets)[FOLLOWER_EMAIL]).toEqual([])
+      // Nor links its page, which is not found now that the incident is off it.
+      expect(urlFor(targets, FOLLOWER_EMAIL)).toBeNull()
+      expect(urlFor(targets, CONTACT_EMAIL)).toBeNull()
+      // The email's unsubscribe link still ends the follow.
+      const { unsubscribe } = await import('@/lib/server/domains/status/status.subscription')
+      await unsubscribe(FOLLOWER)
+      expect(emailTo(await getStatusSubscriberTargets(updated, context), FOLLOWER_EMAIL)).toEqual(
+        []
+      )
+    })
+
+    const softDelete = (ids: StatusComponentId[]) =>
+      testDb
+        .update(statusComponents)
+        .set({ deletedAt: new Date() })
+        .where(inArray(statusComponents.id, ids))
+
+    it('tells only those the page shows it to about an incident left on a deleted service', async () => {
+      await setVisibility([API], 'hidden')
+      // Still on the page, shown only to Billing's segment.
+      await softDelete([BILLING])
+      const targets = await getStatusSubscriberTargets(updated, context)
+      expect(urlFor(targets, MEMBER_EMAIL)).toBe(incidentPage)
+      // Its page is not found for everyone else, followers included, so
+      // they are not told its title and update either.
+      expect(emailTo(targets, OUTSIDER_EMAIL)).toEqual([])
+      expect(emailTo(targets, CONTACT_EMAIL)).toEqual([])
+      expect(emailTo(targets, FOLLOWER_EMAIL)).toEqual([])
+      // A publish is announced the same way.
+      const published = await getStatusSubscriberTargets(incidentCreated, context)
+      expect(urlFor(published, MEMBER_EMAIL)).toBe(incidentPage)
+      expect(emailTo(published, OUTSIDER_EMAIL)).toEqual([])
+      expect(emailTo(published, CONTACT_EMAIL)).toEqual([])
+    })
+
+    it('tells every reader the page shows it to about an incident left on a deleted service, with its link', async () => {
+      await setVisibility([BILLING], 'hidden')
+      // API is shown to everyone, so the page shows the incident to all.
+      await softDelete([API])
+      const targets = await getStatusSubscriberTargets(updated, context)
+      for (const to of [MEMBER_EMAIL, OUTSIDER_EMAIL, CONTACT_EMAIL, FOLLOWER_EMAIL]) {
+        expect(urlFor(targets, to)).toBe(incidentPage)
+      }
+    })
+
+    it('tells no one, followers included, when the plan hides the deleted service left on the page', async () => {
+      await setVisibility([API], 'hidden')
+      await softDelete([BILLING])
+      planVisible.ids = [API]
+      expect(await getStatusSubscriberTargets(updated, context)).toEqual([])
+    })
+
+    it('tells only those the plan still shows it to once its services are deleted', async () => {
+      await softDelete([API, BILLING])
+      // API, shown to everyone, is past the plan's cap: the page shows the
+      // incident through Billing alone, to Billing's segment.
+      planVisible.ids = [BILLING]
+      const targets = await getStatusSubscriberTargets(updated, context)
+      expect(urlFor(targets, MEMBER_EMAIL)).toBe(incidentPage)
+      expect(emailTo(targets, OUTSIDER_EMAIL)).toEqual([])
+      expect(emailTo(targets, FOLLOWER_EMAIL)).toEqual([])
+    })
+
+    it('tells no one, followers included, when the plan hides the services left on the page', async () => {
+      await setVisibility([API], 'hidden')
+      // Billing is on the page but past the plan's cap.
+      planVisible.ids = [API]
+      expect(await getStatusSubscriberTargets(updated, context)).toEqual([])
+    })
+
+    it('tells everyone again once a hidden service is back on the page', async () => {
+      await setVisibility([API, BILLING], 'hidden')
+      await setVisibility([API], 'everyone')
+      const targets = await getStatusSubscriberTargets(updated, context)
+      expect(emailTo(targets, FOLLOWER_EMAIL)).toHaveLength(1)
+      expect(emailTo(targets, CONTACT_EMAIL)).toHaveLength(1)
+    })
+
+    it('still tells everyone about an incident with one service on the page', async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ visibility: 'hidden' })
+        .where(eq(statusComponents.id, BILLING))
+      const targets = await getStatusSubscriberTargets(updated, context)
+      expect(emailTo(targets, FOLLOWER_EMAIL)).toHaveLength(1)
+      expect(emailTo(targets, CONTACT_EMAIL)).toHaveLength(1)
+      // The page still shows the incident, so every email links it.
+      expect(emailedUrls(targets).length).toBeGreaterThan(0)
+      expect(new Set(emailedUrls(targets))).toEqual(new Set([incidentPage]))
     })
 
     it("emails an incident's follower its updates", async () => {
