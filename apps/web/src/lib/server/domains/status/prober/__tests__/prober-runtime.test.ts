@@ -512,25 +512,35 @@ describe('prober runtime', () => {
     /** Hold the next load until the returned function is called. */
     function holdNextLoad(h: Harness): () => void {
       let loaded!: () => void
-      const original = h.backend.assignments.getMockImplementation() as (args: {
-        grants: LeaseGrant[]
-      }) => Promise<WorkspaceAssignments[]>
-      h.backend.assignments.mockImplementationOnce(async (args: { grants: LeaseGrant[] }) => {
+      const original = h.backend.assignments.getMockImplementation()!
+      h.backend.assignments.mockImplementationOnce(async (...args: unknown[]) => {
         await new Promise<void>((resolve) => (loaded = resolve))
-        return original(args)
+        return original(...args)
       })
       return () => loaded()
     }
 
-    // Whether a claim came between is the flush scheduler's call (prober-flush.test.ts).
-    it('are written under the next epoch when this process claims it with nobody in between', async () => {
+    /** Start, run five minutes of checks, and return how many ran. */
+    async function afterChecks(): Promise<number> {
       h = harness()
       h.runtime.start()
       await vi.advanceTimersByTimeAsync(5 * 60_000)
-      const checks = h.probe.mock.calls.length
-      expect(checks).toBeGreaterThanOrEqual(4)
-      h.backend.lease.renew.mockResolvedValueOnce([])
-      h.backend.lease.claim.mockResolvedValueOnce({ shardCount: 1, grants: [grant(5)] })
+      expect(h.probe.mock.calls.length).toBeGreaterThanOrEqual(4)
+      return h.probe.mock.calls.length
+    }
+
+    /** The next renews find the lease lapsed; the claims after them get these epochs. */
+    function lapse(...epochs: number[]) {
+      for (const epoch of epochs) {
+        h.backend.lease.renew.mockResolvedValueOnce([])
+        h.backend.lease.claim.mockResolvedValueOnce({ shardCount: 1, grants: [grant(epoch)] })
+      }
+    }
+
+    // Whether a claim came between is the flush scheduler's call (prober-flush.test.ts).
+    it('are written under the next epoch when this process claims it with nobody in between', async () => {
+      const checks = await afterChecks()
+      lapse(5)
       await vi.advanceTimersByTimeAsync(10_000)
       expect(h.runtime.snapshot().shards).toEqual([grant(5)])
       await h.runtime.stop()
@@ -538,16 +548,10 @@ describe('prober runtime', () => {
     })
 
     it('carry over through a second lapse that comes before the workspace is loaded again', async () => {
-      h = harness()
-      h.runtime.start()
-      await vi.advanceTimersByTimeAsync(5 * 60_000)
-      const checks = h.probe.mock.calls.length
+      const checks = await afterChecks()
       // The load after the first re-claim waits until after the second.
       const loaded = holdNextLoad(h)
-      h.backend.lease.renew.mockResolvedValueOnce([]).mockResolvedValueOnce([])
-      h.backend.lease.claim
-        .mockResolvedValueOnce({ shardCount: 1, grants: [grant(5)] })
-        .mockResolvedValueOnce({ shardCount: 1, grants: [grant(6)] })
+      lapse(5, 6)
       await vi.advanceTimersByTimeAsync(20_000)
       loaded()
       await vi.advanceTimersByTimeAsync(0)
@@ -557,15 +561,10 @@ describe('prober runtime', () => {
     })
 
     it('are written at shutdown under the epoch they were carried over to, before the workspace is loaded again', async () => {
-      h = harness()
-      h.runtime.start()
-      await vi.advanceTimersByTimeAsync(5 * 60_000)
-      const checks = h.probe.mock.calls.length
-      expect(checks).toBeGreaterThanOrEqual(4)
+      const checks = await afterChecks()
       // The load after the re-claim has not answered when the process stops.
       const loaded = holdNextLoad(h)
-      h.backend.lease.renew.mockResolvedValueOnce([])
-      h.backend.lease.claim.mockResolvedValueOnce({ shardCount: 1, grants: [grant(5)] })
+      lapse(5)
       await vi.advanceTimersByTimeAsync(10_000)
       expect(h.runtime.snapshot().workspaces).toEqual({})
       await h.runtime.stop()
