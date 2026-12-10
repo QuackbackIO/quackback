@@ -88,6 +88,15 @@ vi.mock('@/lib/server/domains/teams', () => ({
   listTeamMemberPrincipalIds: () => listTeamMemberPrincipalIds(),
 }))
 
+// --- current owner: a removed teammate reads as no owner (current-owner.ts) ---
+// The rule itself runs over real rows in removed-teammate-ownership.db.test.ts;
+// here the stored owner is current unless a case says otherwise.
+const currentOwnerOf = vi.fn((owner: string | null | undefined) => Promise.resolve(owner ?? null))
+vi.mock('@/lib/server/policy/current-owner', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/policy/current-owner')>()),
+  currentOwnerOf: (owner: string | null | undefined) => currentOwnerOf(owner),
+}))
+
 // --- channel-account From resolution ---
 // A ticket's From: its linked conversation's thread sender, else support's
 // address. Which of the two it is is pinned in sender-resolver.db.test.ts; this
@@ -142,6 +151,7 @@ const context: HookContext = {
 
 beforeEach(() => {
   selectQueue.length = 0
+  currentOwnerOf.mockReset().mockImplementation((owner) => Promise.resolve(owner ?? null))
   isSupportTicketsEnabled.mockReset().mockResolvedValue(true)
   getTicketNotifiableWatchers.mockReset().mockResolvedValue([])
   conversationEmailCarriesReplies.mockReset().mockResolvedValue(false)
@@ -819,6 +829,23 @@ describe('getTicketDueEmailTargets', () => {
     expect(targets[0].config).toMatchObject({ kind: 'overdue', purpose: 'tickets.overdue' })
   })
 
+  it('skips a removed teammate and falls back to the assigned team', async () => {
+    currentOwnerOf.mockResolvedValue(null)
+    listTeamMemberPrincipalIds.mockResolvedValue(['principal_member'])
+    queueSelect([{ id: 'principal_member', email: 'member@example.com', contactEmail: null }])
+    const targets = await getTicketDueEmailTargets(
+      dueEvent('ticket.overdue', {
+        assignedPrincipalId: 'principal_removed',
+        assignedTeamId: 'team_1',
+      }),
+      context
+    )
+    expect(currentOwnerOf).toHaveBeenCalledWith('principal_removed')
+    expect(targets.map((t) => (t.target as { email: string }).email)).toEqual([
+      'member@example.com',
+    ])
+  })
+
   it('returns [] for an unassigned ticket', async () => {
     expect(await getTicketDueEmailTargets(dueEvent('ticket.overdue'), context)).toEqual([])
   })
@@ -859,6 +886,23 @@ describe('getTicketDueTargets (bell)', () => {
     )
     expect(team?.target).toEqual({ principalIds: ['principal_member'] })
     expect(await getTicketDueTargets(dueEvent('ticket.due_soon'))).toBeNull()
+  })
+
+  it('never bells a removed teammate: their ticket goes to its team, or nobody', async () => {
+    currentOwnerOf.mockResolvedValue(null)
+    listTeamMemberPrincipalIds.mockResolvedValue(['principal_member'])
+    const team = await getTicketDueTargets(
+      dueEvent('ticket.due_soon', {
+        assignedPrincipalId: 'principal_removed',
+        assignedTeamId: 'team_1',
+      })
+    )
+    expect(team?.target).toEqual({ principalIds: ['principal_member'] })
+    expect(
+      await getTicketDueTargets(
+        dueEvent('ticket.overdue', { assignedPrincipalId: 'principal_removed' })
+      )
+    ).toBeNull()
   })
 })
 
