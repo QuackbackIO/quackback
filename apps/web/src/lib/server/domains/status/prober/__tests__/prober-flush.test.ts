@@ -1,7 +1,8 @@
 /**
  * The flush scheduler on a fake clock: each workspace at its own point in
  * the interval, a few at a time, a failed batch resent unchanged before the
- * next, a stale epoch dropping what is pending, and the final flush.
+ * next, a stale epoch dropping what is pending, a workspace parked while
+ * its lease is re-claimed, and the final flush.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StatusComponentId } from '@quackback/ids'
@@ -83,7 +84,7 @@ describe('FlushScheduler', () => {
     })
     const key = SINGLE_WORKSPACE_KEY
     epochs.set(key, 3)
-    flusher.track(key)
+    flusher.track(key, 1)
     flusher.record(key, check(Date.now()))
     flusher.record(key, check(Date.now()))
     await vi.advanceTimersByTimeAsync(15 * MIN)
@@ -121,7 +122,7 @@ describe('FlushScheduler', () => {
     const keys = Array.from({ length: 8 }, (_, i) => `ws_${i}`)
     for (const key of keys) {
       epochs.set(key, 1)
-      flusher.track(key)
+      flusher.track(key, 1)
       flusher.record(key, check(Date.now()))
     }
     await vi.advanceTimersByTimeAsync(30 * MIN)
@@ -140,7 +141,7 @@ describe('FlushScheduler', () => {
     write.mockRejectedValueOnce(new Error('connection reset'))
     const { flusher, epochs } = scheduler(write)
     epochs.set('ws_a', 2)
-    flusher.track('ws_a')
+    flusher.track('ws_a', 1)
     flusher.record('ws_a', check(Date.now()))
     await flusher.flushNow('ws_a', 2)
     expect(write).toHaveBeenCalledTimes(1)
@@ -166,7 +167,7 @@ describe('FlushScheduler', () => {
       batches.push(batch)
       return 'written'
     })
-    flusher.track('ws_a')
+    flusher.track('ws_a', 1)
     flusher.record('ws_a', check(Date.now()))
     await flusher.flushNow('ws_a', 1)
     vi.setSystemTime(Date.now() - 10 * MIN)
@@ -184,12 +185,12 @@ describe('FlushScheduler', () => {
         })
     )
     const { flusher, epochs } = scheduler(write)
-    flusher.track('ws_a')
+    flusher.track('ws_a', 1)
     flusher.record('ws_a', check(Date.now()))
     const released = flusher.release('ws_a', 1)
     await vi.advanceTimersByTimeAsync(0)
     // Tracked again while the release's flush is still writing.
-    flusher.track('ws_a')
+    flusher.track('ws_a', 1)
     epochs.set('ws_a', 2)
     finish()
     await released
@@ -203,18 +204,191 @@ describe('FlushScheduler', () => {
   it('drops what is pending when another prober owns the workspace', async () => {
     const write = vi.fn(async (): Promise<FlushResult> => 'stale_epoch')
     const { flusher } = scheduler(write)
-    flusher.track('ws_a')
+    flusher.track('ws_a', 1)
     flusher.record('ws_a', check(Date.now()))
     await flusher.flushNow('ws_a', 2)
     await flusher.flushNow('ws_a', 2)
     expect(write).toHaveBeenCalledTimes(1)
   })
 
+  describe('a workspace whose lease lapsed', () => {
+    const grant = (epoch: number, shard = 0) => ({ shard, epoch, token: `tok-${epoch}` })
+    const lapsed = { shard: 0, epoch: 1 }
+
+    function parkedAfterOneCheck(write: Parameters<typeof scheduler>[0]) {
+      const { flusher } = scheduler(write)
+      flusher.claimed([grant(1)], [grant(1)])
+      flusher.track('ws_a', 1)
+      flusher.record('ws_a', check(Date.now()))
+      flusher.letGo('ws_a', lapsed)
+      return flusher
+    }
+
+    const sent = (write: ReturnType<typeof vi.fn>) =>
+      (write.mock.calls as unknown as Array<[string, FlushBatch, boolean]>).map(([, b, retry]) => [
+        b.epoch,
+        b.rollups[0].counts.checks,
+        retry,
+      ])
+
+    it('writes nothing while parked, then resumes under the next epoch, a resent batch still marked as one', async () => {
+      const write = vi.fn(async (_k: string, _b: FlushBatch, _r: boolean): Promise<FlushResult> => {
+        return 'written'
+      })
+      write.mockRejectedValueOnce(new Error('connection reset'))
+      const { flusher } = scheduler(write)
+      flusher.claimed([grant(1)], [grant(1)])
+      flusher.track('ws_a', 1)
+      flusher.record('ws_a', check(Date.now()))
+      // Sent once under epoch 1; the reply was lost, so it may have landed.
+      await flusher.flushNow('ws_a', 1)
+      flusher.record('ws_a', check(Date.now()))
+      flusher.letGo('ws_a', lapsed)
+      await flusher.flushNow('ws_a', 1)
+      await vi.advanceTimersByTimeAsync(5 * MIN)
+      expect(write).toHaveBeenCalledTimes(1)
+
+      flusher.claimed([grant(2)], [grant(2)])
+      flusher.track('ws_a', 2)
+      await flusher.flushNow('ws_a', 2)
+      expect(sent(write)).toEqual([
+        [1, 1, false],
+        [2, 1, true],
+        [2, 1, false],
+      ])
+    })
+
+    it('carries over a second lapse that comes before the workspace is loaded again', async () => {
+      const write = vi.fn(async (_k: string, _b: FlushBatch, _r: boolean): Promise<FlushResult> => {
+        return 'written'
+      })
+      const flusher = parkedAfterOneCheck(write)
+      flusher.claimed([grant(2)], [grant(2)])
+      // Another shard claimed meanwhile leaves it waiting for its load.
+      flusher.claimed([grant(3, 1)], [grant(2), grant(3, 1)])
+      // Lost again, and claimed again by this process.
+      flusher.claimed([grant(4)], [grant(3, 1), grant(4)])
+      flusher.track('ws_a', 4)
+      await flusher.flushNow('ws_a', 4)
+      expect(sent(write)).toEqual([[4, 1, false]])
+    })
+
+    it('drops the counts when another owner claimed in between', async () => {
+      const write = vi.fn(async (_k: string, _b: FlushBatch, _r: boolean): Promise<FlushResult> => {
+        return 'written'
+      })
+      const flusher = parkedAfterOneCheck(write)
+      // Epoch 2 went to someone else.
+      flusher.claimed([grant(3)], [grant(3)])
+      flusher.track('ws_a', 3)
+      await flusher.flushNow('ws_a', 3)
+      expect(write).not.toHaveBeenCalled()
+    })
+
+    it('drops the counts when a claim comes back without the shard', async () => {
+      const write = vi.fn(async (_k: string, _b: FlushBatch, _r: boolean): Promise<FlushResult> => {
+        return 'written'
+      })
+      const flusher = parkedAfterOneCheck(write)
+      flusher.claimed([], [])
+      flusher.claimed([grant(2)], [grant(2)])
+      flusher.track('ws_a', 2)
+      await flusher.flushNow('ws_a', 2)
+      expect(write).not.toHaveBeenCalled()
+    })
+
+    it('drops the counts when the workspace is loaded at another epoch, or not within an interval', async () => {
+      const write = vi.fn(async (_k: string, _b: FlushBatch, _r: boolean): Promise<FlushResult> => {
+        return 'written'
+      })
+      const flusher = parkedAfterOneCheck(write)
+      flusher.claimed([grant(2)], [grant(2)])
+      flusher.track('ws_a', 5)
+      await flusher.flushNow('ws_a', 5)
+      expect(write).not.toHaveBeenCalled()
+
+      flusher.record('ws_b', check(Date.now()))
+      flusher.track('ws_b', 2)
+      flusher.record('ws_b', check(Date.now()))
+      flusher.letGo('ws_b', { shard: 0, epoch: 2 })
+      flusher.claimed([grant(3)], [grant(3)])
+      await vi.advanceTimersByTimeAsync(15 * MIN)
+      flusher.track('ws_b', 3)
+      await flusher.flushNow('ws_b', 3)
+      expect(write).not.toHaveBeenCalled()
+    })
+
+    it('writes counts carried over to a held epoch at shutdown, and drops the rest', async () => {
+      const write = vi.fn(async (_k: string, _b: FlushBatch, _r: boolean): Promise<FlushResult> => {
+        return 'written'
+      })
+      const flusher = parkedAfterOneCheck(write)
+      // Re-stamped to epoch 2 and waiting for its load when the process stops.
+      flusher.claimed([grant(2)], [grant(2)])
+      // Parked on a shard lost for good: never carried over.
+      flusher.claimed([grant(3, 1)], [grant(2), grant(3, 1)])
+      flusher.track('ws_b', 3)
+      flusher.record('ws_b', check(Date.now()))
+      flusher.letGo('ws_b', { shard: 1, epoch: 3 })
+      await flusher.flushAll([], [grant(2)])
+      expect(write.mock.calls.map(([key, batch]) => [key, batch.epoch])).toEqual([['ws_a', 2]])
+      await vi.advanceTimersByTimeAsync(60 * MIN)
+      expect(write).toHaveBeenCalledTimes(1)
+    })
+
+    it('drops parked counts at shutdown when their epoch is not held', async () => {
+      const write = vi.fn(async (_k: string, _b: FlushBatch, _r: boolean): Promise<FlushResult> => {
+        return 'written'
+      })
+      const flusher = parkedAfterOneCheck(write)
+      // Not claimed again before the stop: still under the lapsed epoch.
+      await flusher.flushAll([], [grant(5, 1)])
+      expect(write).not.toHaveBeenCalled()
+    })
+
+    it('drops parked counts at shutdown when their shard is held under another epoch', async () => {
+      const write = vi.fn(async (_k: string, _b: FlushBatch, _r: boolean): Promise<FlushResult> => {
+        return 'written'
+      })
+      const flusher = parkedAfterOneCheck(write)
+      await flusher.flushAll([], [grant(5)])
+      expect(write).not.toHaveBeenCalled()
+    })
+
+    it("resends a batch refused while it was re-stamped for this process's own re-claim", async () => {
+      let refuse!: () => void
+      const write = vi.fn(
+        (_key: string, batch: FlushBatch, _retry: boolean): Promise<FlushResult> =>
+          batch.epoch === 1
+            ? new Promise((resolve) => (refuse = () => resolve('stale_epoch')))
+            : Promise.resolve('written')
+      )
+      const { flusher } = scheduler(write)
+      flusher.claimed([grant(1)], [grant(1)])
+      flusher.track('ws_a', 1)
+      flusher.record('ws_a', check(Date.now()))
+      const inFlight = flusher.flushNow('ws_a', 1)
+      await vi.advanceTimersByTimeAsync(0)
+      // The lease lapses and is claimed again while that write waits; the
+      // new claim's stamp is why it is refused.
+      flusher.letGo('ws_a', lapsed)
+      flusher.claimed([grant(2)], [grant(2)])
+      flusher.track('ws_a', 2)
+      refuse()
+      await inFlight
+      await flusher.flushNow('ws_a', 2)
+      expect(write.mock.calls.map(([, batch, retry]) => [batch.epoch, retry])).toEqual([
+        [1, false],
+        [2, false],
+      ])
+    })
+  })
+
   it('flushes every workspace with the epoch it held, then stops', async () => {
     const write = vi.fn(async (_key: string, _batch: FlushBatch): Promise<FlushResult> => 'written')
     const { flusher } = scheduler(write)
     for (const key of ['ws_a', 'ws_b']) {
-      flusher.track(key)
+      flusher.track(key, 1)
       flusher.record(key, check(Date.now()))
     }
     await flusher.flushAll([

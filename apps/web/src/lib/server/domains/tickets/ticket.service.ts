@@ -46,6 +46,13 @@ import {
   type SystemCascadeOptions,
 } from '@/lib/server/policy/types'
 import { ticketFilter } from '@/lib/server/policy/tickets'
+import {
+  afterMentionCursorSql,
+  mentionTimeMicrosSql,
+  mentionTimesJoinOn,
+  ticketMentionTimesSql,
+  ticketsMentioningSql,
+} from '@/lib/server/messages/note-mentions'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { PermissionKey } from '@/lib/shared/permissions'
 import { isTeamMember } from '@/lib/shared/roles'
@@ -78,6 +85,12 @@ import { resolvePairConversationId } from './pair-thread.service'
 import { createTicketCore, publishTicketUpdated } from './ticket-intake.service'
 import { resolveTicketTypeForCreate } from './ticket-type.service'
 import { ticketScopeOf } from '@/lib/server/realtime/inbox-envelope'
+import {
+  currentOwnerOf,
+  currentOwnerPrincipal,
+  hasNoCurrentOwnerJoinedSql,
+  joinCurrentOwner,
+} from '@/lib/server/policy/current-owner'
 import { publishInboxRemoval } from '@/lib/server/realtime/inbox-publish'
 import type {
   CreateTicketInput,
@@ -337,8 +350,14 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
   const limit = Math.min(Math.max(filter.limit ?? DEFAULT_LIST_LIMIT, 1), MAX_LIST_LIMIT)
   const sort = filter.sort ?? 'recent'
 
+  // The Mentions view's own order joins one grouped row per mentioned ticket
+  // (its latest mention), which is also the list's filter.
+  const mentioned = filter.mentionedPrincipalId
+  const mentionTimes = mentioned && filter.mentionOrder ? ticketMentionTimesSql(mentioned) : null
+
   let cursor: Ticket | null = null
-  if (filter.cursor) {
+  // The mention order's cursor carries its own position (afterMention).
+  if (filter.cursor && !mentionTimes) {
     const [row] = await db.select().from(tickets).where(eq(tickets.id, filter.cursor)).limit(1)
     if (row) cursor = row
   }
@@ -349,7 +368,7 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
         ? eq(tickets.assigneePrincipalId, rowScopePrincipalId(actor)!)
         : sql`false`
       : filter.assignee === 'unassigned'
-        ? isNull(tickets.assigneePrincipalId)
+        ? hasNoCurrentOwnerJoinedSql(tickets.assigneePrincipalId)
         : filter.assignee
           ? eq(tickets.assigneePrincipalId, filter.assignee)
           : undefined
@@ -365,9 +384,22 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
       })()
     : undefined
 
-  const rows = await db
-    .select()
+  let listQuery = db
+    .select({
+      ticket: tickets,
+      mentionedAtMicros: mentionTimes
+        ? sql<number>`${mentionTimeMicrosSql}::float8`
+        : sql<number | null>`NULL::float8`,
+    })
     .from(tickets)
+    .$dynamic()
+  if (mentionTimes) {
+    listQuery = listQuery.innerJoin(mentionTimes, mentionTimesJoinOn(tickets.id))
+  }
+  const rows = await listQuery
+    // The Unassigned filter reads the owner's principal from this join, once,
+    // never per row. Postgres drops the join when no filter reads it.
+    .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(tickets.assigneePrincipalId))
     .where(
       and(
         // ticketFilter(actor) already excludes soft-deleted rows in every branch.
@@ -413,19 +445,42 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
             )
           : undefined,
         searchCondition,
+        // In mention order the joined table already is this set.
+        mentioned && !mentionTimes ? ticketsMentioningSql(mentioned) : undefined,
         // Keyset comparison for the active sort (re-resolved cursor row). id is
         // always the final tiebreak so a page boundary never dupes or skips.
-        cursor ? cursorConditionForTicketSort(sort, cursor) : undefined
+        mentionTimes
+          ? filter.afterMention
+            ? afterMentionCursorSql(tickets.id, filter.afterMention)
+            : undefined
+          : cursor
+            ? cursorConditionForTicketSort(sort, cursor)
+            : undefined
       )
     )
-    .orderBy(...orderByForTicketSort(sort))
+    .orderBy(
+      ...(mentionTimes
+        ? [sql`${mentionTimeMicrosSql} DESC`, desc(tickets.id)]
+        : orderByForTicketSort(sort))
+    )
     .limit(limit + 1)
 
   const hasMore = rows.length > limit
   const page = hasMore ? rows.slice(0, limit) : rows
+  const pageTickets = page.map((r) => r.ticket)
 
-  const ctx = await buildTicketContext(page)
-  return { tickets: page.map((r) => ticketToDTO(r, ctx)), hasMore }
+  const ctx = await buildTicketContext(pageTickets)
+  return {
+    tickets: pageTickets.map((r) => ticketToDTO(r, ctx)),
+    hasMore,
+    ...(mentionTimes
+      ? {
+          mentionedAtMicros: Object.fromEntries(
+            page.map((r) => [r.ticket.id, Number(r.mentionedAtMicros)])
+          ),
+        }
+      : {}),
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -456,9 +511,10 @@ export async function createTicket(input: CreateTicketInput, actor: Actor): Prom
     : null
 
   // Assignee resolution: explicit > source conversation's assignee > creating
-  // agent. The creator default is best-effort — a creator whose principal
-  // doesn't resolve to a team member simply leaves the ticket unassigned (a
-  // default must never fail the create); an EXPLICIT assignee, by contrast, is
+  // agent. The defaults are best-effort: a removed teammate still stored on
+  // the source conversation is skipped, and a creator whose principal doesn't
+  // resolve to a team member simply leaves the ticket unassigned (a default
+  // must never fail the create); an EXPLICIT assignee, by contrast, is
   // validated hard, mirroring assignTicket.
   let assigneePrincipalId = input.assigneePrincipalId ?? null
   if (assigneePrincipalId) {
@@ -471,7 +527,7 @@ export async function createTicket(input: CreateTicketInput, actor: Actor): Prom
       throw new ValidationError('INVALID_ASSIGNEE', 'Can only assign to a team member')
     }
   } else {
-    assigneePrincipalId = sourceAssignee
+    assigneePrincipalId = await currentOwnerOf(sourceAssignee)
   }
   // The person filing it is the default assignee: a personal API key's
   // creator, so the ticket stays inside the scope the key reads with (the key

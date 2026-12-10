@@ -8,7 +8,7 @@
 import { db, eq, conversationMessages } from '@/lib/server/db'
 import type { ConversationMessageId, PrincipalId, TicketId } from '@quackback/ids'
 import type { TicketReplySource } from '@/lib/server/integrations/types'
-import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
+import { contentJsonToMarkdown, mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 import { attachmentForClient } from '@/lib/server/messages/message-core'
 import { loadAuthors } from '../principals/principal-display'
 import { resolvePairConversationId } from './pair-thread.service'
@@ -43,7 +43,8 @@ export async function buildTicketReplySource(
     principalId: message.principalId,
     senderType: message.senderType,
     authorName,
-    markdown: contentJsonToMarkdown(message.contentJson, message.content),
+    // The issue lives outside the product: a teammate mention reads as @Label.
+    markdown: mentionDirectivesToText(contentJsonToMarkdown(message.contentJson, message.content)),
     attachments: (message.attachments ?? []).map((stored) => {
       const file = attachmentForClient(stored)
       return { name: file.name, url: file.url, contentType: file.contentType }

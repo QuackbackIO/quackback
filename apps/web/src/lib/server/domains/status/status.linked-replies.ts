@@ -7,8 +7,10 @@
  *   it (`applyIncidentUpdate`), so it exists exactly when the resolve
  *   commits. A Not posted incident that recovers on its own schedules it a
  *   resume window later: a Down inside the window resumes the incident, and
- *   the run then finds it open and sends nothing. A dismissed incident sends
- *   nothing.
+ *   the run then finds it open and sends nothing. A Down inside the window
+ *   that opens a new incident instead (the monitor changed group) takes the
+ *   waiting links with it, so they are answered when that one ends. A
+ *   dismissed incident sends nothing.
  * - **Once per conversation.** Each link is claimed by compare-and-set and
  *   its message carries the link id (`statusIncidentLinkId`). A run that
  *   finds a claim it lost track of (a crash between the send and the stamp)

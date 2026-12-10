@@ -35,7 +35,7 @@ import {
 } from '@/lib/client/mutations/status'
 import { componentStatusLabel } from '../status-admin-colors'
 import { StatusNoAccess, useStatusAccess } from '../status-access'
-import { MonitorIncidentLine } from './monitor-incident-line'
+import { incidentWaitsOnSomeone, MonitorIncidentLine } from './monitor-incident-line'
 import {
   MonitorStatePill,
   durationLabel,
@@ -230,13 +230,14 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
       {health.openDowntime && (
         <MonitorIncidentLine
           downtime={health.openDowntime}
+          hidden={component.visibility === 'hidden'}
           now={now}
           className={cn(
             'rounded-lg border px-4 py-2.5',
             // Only an incident still waiting on someone gets the amber box.
-            health.openDowntime.state === 'posted' || health.openDowntime.state === 'dismissed'
-              ? 'border-border/60'
-              : 'border-warning/40 bg-warning/5'
+            incidentWaitsOnSomeone(health.openDowntime, component.visibility === 'hidden')
+              ? 'border-warning/40 bg-warning/5'
+              : 'border-border/60'
           )}
         />
       )}

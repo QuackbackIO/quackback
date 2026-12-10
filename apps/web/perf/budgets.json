@@ -313,11 +313,11 @@
       "componentRenders": 405
     },
     "sweep:doc:admin:/admin/settings/ai/training": {
-      "dbQueries": 15,
+      "dbQueries": 16,
       "htmlKB": 80.7
     },
     "sweep:ui:admin:/admin/settings/ai/training": {
-      "dbQueries": 15,
+      "dbQueries": 16,
       "serverRequests": 1,
       "requests": 129,
       "jsRequests": 122,
