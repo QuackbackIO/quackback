@@ -194,10 +194,12 @@ async function checkMigrations(): Promise<void> {
  *
  *   db          the control store (pooled) or the single database — the thing
  *               every request needs. Down or slow ⇒ 503. With a fleet id it is
- *               the fleet directory instead: not loaded, empty (unless the
- *               fleet is bootstrapping) or failing for a reason other than the
- *               network ⇒ 503. Without one, a registry that spans more than one
- *               cluster ⇒ 503 `fleet_id_required` (re-checked every 30 s).
+ *               the fleet directory instead: never loaded, or empty (unless the
+ *               fleet is bootstrapping) ⇒ 503. A failed pull after the first
+ *               load never fails readiness. Without a fleet id, a registry
+ *               counted as spanning more than one cluster ⇒ 503
+ *               `fleet_id_required` (re-counted at most every 30 s; a count
+ *               that fails or is slow keeps the last answer).
  *   migrations  single-workspace only: the applied ledger is behind the bundled
  *               one, so this build's queries can hit columns that do not exist
  *               yet ⇒ 503 `behind`. Pooled skips it deliberately (§10.5).
