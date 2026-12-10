@@ -238,6 +238,24 @@ describe('a note written through the API', () => {
     expect(doc).toContain('cc @Ghost and @Pat')
   })
 
+  it('keeps the marks on a mention of someone outside the team written as text', async () => {
+    const token = await workspaceKey()
+    const customer = await seedPerson('Pat Customer', 'user')
+    const { conversation } = await seedConversation({})
+
+    const note = await postNote(
+      ConversationNoteRoute,
+      token,
+      { conversationId: conversation.id as ConversationId },
+      `cc **[@ id="${customer.id}" label="Pat"]** now`
+    )
+
+    expect(await mentionRows(note.id)).toEqual([])
+    expect(await storedDoc(note.id)).toContain(
+      '{"text":"@Pat","type":"text","marks":[{"type":"bold"}]}'
+    )
+  })
+
   it('keeps a malformed id as plain text instead of refusing the note', async () => {
     const token = await workspaceKey()
     const { conversation } = await seedConversation({})
@@ -295,6 +313,16 @@ describe('a note written through the API', () => {
     expect(await mentionRows(alone.id)).toEqual([mate.id])
     expect(await storedDoc(alone.id)).toContain('[FYI]: ')
 
+    // A quote ending the next line does not make the line a definition.
+    const quoted = await postNote(
+      ConversationNoteRoute,
+      token,
+      { conversationId: conversation.id as ConversationId },
+      `[FYI]: [@ id="${mate.id}" label="Quinn"]\nplease look"`
+    )
+    expect(await mentionRows(quoted.id)).toEqual([mate.id])
+    expect(await storedDoc(quoted.id)).toContain('{"text":"[FYI]: ","type":"text"}')
+
     const withText = await postNote(
       TicketNoteRoute,
       token,
@@ -315,19 +343,29 @@ describe('a note written through the API', () => {
     const { conversation } = await seedConversation({})
     const params = { conversationId: conversation.id as ConversationId }
 
-    // A quote in the label breaks the definition's title, so the line reads as text.
+    // An image's alt cannot hold a mention, so that directive reads as @Name.
+    const alt = await postNote(
+      ConversationNoteRoute,
+      token,
+      params,
+      `![[@ id="${emily.id}" label="Emily"]](https://x.test/i.png)\n\n` +
+        `**Note** id="main"] stays, and [@ id="${quinn.id}" label="Quinn"] should be notified`
+    )
+    expect(await mentionRows(alt.id)).toEqual([quinn.id])
+    const altDoc = await storedDoc(alt.id)
+    expect(altDoc).toContain('"alt":"@Emily"')
+    expect(altDoc).toContain(' id=\\"main\\"] stays, and ')
+    expect(altDoc).not.toContain(emily.id)
+
+    // A quote in a label breaks the definition's title, so markdown reads the
+    // lines as a paragraph, and both teammates are mentioned.
     const oddTitle = await postNote(
       ConversationNoteRoute,
       token,
       params,
-      `[x]: https://x.test '[@ id="${emily.id}" label="it's"]'\n\n` +
-        `**Note** id="main"] stays, and [@ id="${quinn.id}" label="Quinn"] should be notified`
+      `[x]: https://x.test '[@ id="${emily.id}" label="it's"]\nplease [@ id="${quinn.id}" label="Quinn"] look'`
     )
-    expect(await mentionRows(oddTitle.id)).toEqual([quinn.id])
-    const oddDoc = await storedDoc(oddTitle.id)
-    expect(oddDoc).toContain(`'@it's'`)
-    expect(oddDoc).toContain(' id=\\"main\\"] stays, and ')
-    expect(oddDoc).not.toContain(emily.id)
+    expect(await mentionRows(oddTitle.id)).toEqual([emily.id, quinn.id].sort())
 
     // Text after a table row's last pipe is dropped, the directive with it.
     const table = await postNote(

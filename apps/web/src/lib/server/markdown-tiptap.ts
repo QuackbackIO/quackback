@@ -94,13 +94,15 @@ export function mentionAsText(label: string | undefined): string {
  * keep {@link markdownToTiptapJson}, where the directive stays text.
  *
  * Each directive is swapped for a placeholder before the markdown is parsed
- * and turned into a mention node afterwards. The placeholder holds a space and
- * a quote, as the directive does, so the line around it reads as it would with
- * the directive in place, but it has no brackets, so markdown never reads it as
- * a link. In code it goes back to its own text. A directive that does not come
- * out as a mention (an image's alt, an angle-bracket link target, a link's
- * title, text markdown drops) is written into the markdown as plain `@Name`
- * instead, and the markdown is parsed once more; every other mention is kept.
+ * and turned into a mention node afterwards. The placeholder keeps the
+ * directive's spaces, quotes, parentheses and angle brackets where they are,
+ * and starts and ends with punctuation as the directive does, so the line
+ * around it reads as it would with the directive in place. It has no brackets,
+ * so markdown never reads it as a link. In code it goes back to its own text.
+ * A directive that does not come out as a mention (an image's alt, an
+ * angle-bracket link target, a link's title, text markdown drops) is written
+ * into the markdown as plain `@Name` instead, and the markdown is parsed once
+ * more; every other mention is kept.
  * The ids are not checked here: callers resolve them against the team before
  * storing (see note-markdown.ts).
  */
@@ -154,7 +156,7 @@ function parseWithMentions(
     source += markdown.slice(last, directive.start)
     source += asText.has(index)
       ? escapeMarkdown(mentionAsText(directive.label))
-      : placeholder(markers, index)
+      : placeholder(markers, index, directive)
     last = directive.end
   })
   source += markdown.slice(last)
@@ -167,8 +169,24 @@ function parseWithMentions(
   return { doc, stranded }
 }
 
-function placeholder(markers: Markers, index: number): string {
-  return `${markers.open}${index} "${markers.close}`
+/**
+ * The directive characters a placeholder keeps where they are: the ones that
+ * start or end a link title or target. Every other character becomes `0`.
+ */
+const KEPT = String.raw`'"()<> =\\`
+
+/**
+ * `%`, the open marker and the index, then the directive between `[@` and `]`
+ * with every character but {@link KEPT} as `0`, then the close marker and `%`.
+ * So `[@ id="p_1" label="O'Neil"]` becomes `%<open>0 00="000" 00000="0'000"<close>%`.
+ * `%` is punctuation with no meaning in markdown, so emphasis next to the
+ * placeholder opens and closes as it does next to the directive's brackets.
+ */
+function placeholder(markers: Markers, index: number, directive: MentionDirective): string {
+  const body = directive.raw
+    .slice('[@'.length, -']'.length)
+    .replace(new RegExp(`[^${KEPT}]`, 'g'), '0')
+  return `%${markers.open}${index}${body}${markers.close}%`
 }
 
 /** Backslash-escape the characters markdown could read as syntax inside `@Name`. */
@@ -193,8 +211,8 @@ function writePlaceholdersAsText(
   directives: readonly MentionDirective[],
   markers: Markers
 ): TiptapContent {
-  const start = new RegExp(`${markers.open}(\\d+)(?: "${markers.close})?`, 'g')
-  const rest = new RegExp(`(?: ")?${markers.close}`, 'g')
+  const start = new RegExp(`%?${markers.open}(\\d+)(?: [${KEPT}0]*(?:${markers.close}%?)?)?`, 'g')
+  const rest = new RegExp(`[${KEPT}0]*${markers.close}%?`, 'g')
   const visit = (value: unknown): unknown => {
     if (typeof value === 'string') {
       return value
@@ -249,7 +267,7 @@ function splitPlaceholders(
   const out: TiptapContent[] = []
   let text = ''
   let last = 0
-  const pattern = new RegExp(`${markers.open}(\\d+) "${markers.close}`, 'g')
+  const pattern = new RegExp(`%${markers.open}(\\d+) [${KEPT}0]*${markers.close}%`, 'g')
   for (const match of (node.text ?? '').matchAll(pattern)) {
     const index = Number(match[1])
     const directive = directives[index]
