@@ -98,7 +98,10 @@ export interface RegistryLeaseStoreOptions {
  * Shard leases in the registry database: `cp_monitor_prober_shards`, or with a
  * fleet id `cp_monitor_fleet_prober_shards` keyed by that fleet too. Epochs
  * come from `cp_monitor_epochs` either way, one sequence per source shared by
- * every fleet, so a workspace that moves fleet never sees its epoch go back.
+ * every fleet, so no two leases carry the same epoch. After a workspace moves
+ * fleet, the destination's lease can still be older than the source's last
+ * stamp there; the workspace's fence refuses it until the destination
+ * re-claims that shard at a newer epoch (about 30 s), then it heals.
  */
 export function createRegistryLeaseStore(
   options: RegistryLeaseStoreOptions = {},

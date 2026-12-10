@@ -766,8 +766,14 @@ takes the registry path, narrowed to this fleet.
 
 **Uptime checks.** A prober with a fleet id leases its shards from
 `cp_monitor_fleet_prober_shards`, one lease per (source, fleet, shard), so
-fleets sharing a registry each probe their own workspaces; epochs stay one
-sequence per source in `cp_monitor_epochs`. A prober without a fleet id keeps
+fleets sharing a registry each probe their own workspaces. Epochs stay one
+sequence per source in `cp_monitor_epochs`, shared by every fleet, so no two
+leases ever carry the same epoch. That does not order one fleet's lease after
+another's: after a workspace moves, the destination fleet's lease on its shard
+can be older than the source fleet's last stamp in that workspace, and the
+workspace's fence refuses it until the destination re-claims the shard at a
+newer epoch. That shard goes unprobed for about 30 seconds, then heals on its
+own. A prober without a fleet id keeps
 using `cp_monitor_prober_shards`. Deploy order: apply the registry migration
 that creates `cp_monitor_fleet_prober_shards` before any process runs with a
 fleet id. Until it exists, a prober with a fleet id logs an error and does not
@@ -794,9 +800,22 @@ while every row is on one cluster. "More than one cluster" has one definition
 valid rows the fleet listing serves. Every listing checks it and, when it
 trips, logs an error and returns nothing, so sweeps, fleet passes, job loops (at
 their next refresh) and the prober's index stop, and the migrator's `run` and
-`enrol` exit with an error. Readiness, the prober's index and a job wake reuse
-the last count for up to 30 seconds; readiness then refuses with
-`fleet_id_required`, and a job wake reads no workspace.
+`enrol` exit with an error. Readiness, the prober's index and a job wake share
+one count, reused for up to 30 seconds, with one listing in flight at a time;
+readiness then refuses with `fleet_id_required`, and a job wake reads no
+workspace. Only a positive count trips it: a count that fails, or takes longer
+than 2 seconds, keeps the last answer (not tripped, before any count).
+
+What a process without a fleet id does differently from before fleets existed,
+on a registry that is on one cluster:
+
+- readiness lists the active registry rows at most once every 30 seconds (it
+  used to read nothing beyond its connection check), waiting up to 2 seconds
+  for the answer;
+- the prober's index, and a job wake that has to start a loop, use the same
+  count, so at most one extra listing every 30 seconds between them;
+- a failed activity stamp is retried after a minute rather than on the next
+  request.
 
 **Database hosts.** With `QUACKBACK_FLEET_PG_HOSTS` set, a workspace whose
 pooled or direct database URL names a host outside the list is refused
