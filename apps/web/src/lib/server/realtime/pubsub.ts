@@ -254,11 +254,16 @@ async function acquireConnection(namespace: string): Promise<WorkspaceConnection
   }
 }
 
-async function releaseConnection(namespace: string): Promise<void> {
-  const conn = connections.get(namespace)
-  if (!conn) return
+/**
+ * Drop one reference to the connection a subscribe() acquired. By identity,
+ * not by workspace: once a departure has closed that connection, a newer one
+ * for the same workspace may be registered, and an old stream's unsubscribe
+ * must not count against it.
+ */
+async function releaseConnection(namespace: string, conn: WorkspaceConnection): Promise<void> {
   conn.refs -= 1
   if (conn.refs > 0) return
+  if (connections.get(namespace) !== conn) return // already closed on departure
   connections.delete(namespace)
   await conn.listener.close().catch((err) => log.warn({ err }, 'listener close failed'))
 }
@@ -283,7 +288,7 @@ export async function subscribe(
   // session-mode LISTEN for it would pin the tenant compute for the life of
   // a heartbeat. The connection is acquired only when there is something to hear.
   const needsListener = channels.length > 0
-  if (needsListener) await acquireConnection(namespace)
+  const conn = needsListener ? await acquireConnection(namespace) : null
 
   const registered: Array<{ key: string; fn: Handler }> = []
   for (const channel of channels) {
@@ -312,7 +317,7 @@ export async function subscribe(
     }
     if (released) return
     released = true
-    if (needsListener) await releaseConnection(namespace)
+    if (conn) await releaseConnection(namespace, conn)
   }
 }
 

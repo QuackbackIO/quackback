@@ -8,17 +8,22 @@ const hoisted = vi.hoisted(() => ({
   left: new Set<string>(),
   closed: [] as string[],
   hook: null as (() => Promise<void>) | null,
+  /** Each listener's onPayload, newest last. */
+  deliver: [] as Array<(raw: string) => void>,
 }))
 
 vi.mock('../pg-listener', () => ({
   REALTIME_CHANNEL: 'quackback_realtime',
-  openRealtimeListener: async (input: { label: string }) => ({
-    fetchOverflow: async () => null,
-    close: async () => {
-      hoisted.closed.push(input.label)
-    },
-    verify: async () => true,
-  }),
+  openRealtimeListener: async (input: { label: string; onPayload: (raw: string) => void }) => {
+    hoisted.deliver.push(input.onPayload)
+    return {
+      fetchOverflow: async () => null,
+      close: async () => {
+        hoisted.closed.push(input.label)
+      },
+      verify: async () => true,
+    }
+  },
 }))
 vi.mock('@/lib/server/db', () => ({ db: { execute: async () => [] } }))
 vi.mock('../../workspaces/mode', () => ({ isPooledTenancy: () => true }))
@@ -35,9 +40,10 @@ const { subscribe, closeSubscriber, openListenerCount } = await import('../pubsu
 const { withWorkspace } = await import('@/lib/server/__tests__/workspace-scope')
 
 afterEach(async () => {
+  await closeSubscriber()
   hoisted.left.clear()
   hoisted.closed.length = 0
-  await closeSubscriber()
+  hoisted.deliver.length = 0
 })
 
 describe('realtime connections on departure', () => {
@@ -50,5 +56,27 @@ describe('realtime connections on departure', () => {
     await hoisted.hook?.()
     expect(hoisted.closed).toEqual(['ws_gone'])
     expect(openListenerCount()).toBe(1)
+  })
+
+  it('an old stream closing after a departure does not close the newer connection', async () => {
+    // Suspended: the old stream's connection is closed under it.
+    const unsubscribeOld = await withWorkspace('ws1', () => subscribe(['feed'], () => {}))
+    hoisted.left.add('ws1')
+    await hoisted.hook?.()
+    expect(openListenerCount()).toBe(0)
+
+    // Unsuspended, and a new tab opens a stream on a fresh connection.
+    hoisted.left.clear()
+    const heard: string[] = []
+    await withWorkspace('ws1', () => subscribe(['feed'], (_c, message) => heard.push(message)))
+    expect(openListenerCount()).toBe(1)
+
+    // The old tab closes. The new connection must stay open and keep delivering.
+    await unsubscribeOld()
+    expect(openListenerCount()).toBe(1)
+    expect(hoisted.closed).toEqual(['ws1'])
+    const envelope = JSON.stringify({ t: 'ws1', c: 'feed', p: 'hello' })
+    hoisted.deliver.at(-1)?.(envelope)
+    expect(heard).toEqual(['"hello"'])
   })
 })
