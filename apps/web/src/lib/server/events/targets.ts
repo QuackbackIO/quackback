@@ -57,7 +57,7 @@ import {
   inScopeRecipients,
   type Candidate,
 } from '@/lib/server/domains/notifications/recipient-scope'
-import { currentOwnerSql } from '@/lib/server/policy/current-owner'
+import { currentOwnerOf, currentOwnerSql } from '@/lib/server/policy/current-owner'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
 import type { HookTarget, EmailTarget, NoteMentionEmailConfig } from './hook-types'
 import { truncate } from './hook-utils'
@@ -2605,13 +2605,16 @@ export async function getSlaEmailTargets(
  * Who hears a ticket's due-date alerts: the assignee when there is one, else
  * the assigned team's members, else nobody (the getSlaEmailTargets rule). Read
  * off the event's ticket ref, which the sweep built from the row at the moment
- * it noticed the deadline. There is no actor to exclude: a timer fired it.
+ * it noticed the deadline. A removed teammate is never alerted: like an SLA
+ * alert, the ticket falls back to its team. There is no actor to exclude: a
+ * timer fired it.
  */
 async function ticketDueRecipients(ticket: {
   assignedPrincipalId?: string | null
   assignedTeamId?: string | null
 }): Promise<PrincipalId[]> {
-  if (ticket.assignedPrincipalId) return [ticket.assignedPrincipalId as PrincipalId]
+  const owner = await currentOwnerOf(ticket.assignedPrincipalId as PrincipalId | null | undefined)
+  if (owner) return [owner]
   if (!ticket.assignedTeamId) return []
   const { listTeamMemberPrincipalIds } = await import('@/lib/server/domains/teams')
   return listTeamMemberPrincipalIds(ticket.assignedTeamId as TeamId)
