@@ -13,8 +13,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 
+const configState = vi.hoisted(() => ({ controlDatabaseUrl: 'postgresql://unused' }))
 vi.mock('@/lib/server/config', () => ({
-  config: { controlDatabaseUrl: 'postgresql://unused', workspaceRegistryTtlMs: 30_000 },
+  config: {
+    get controlDatabaseUrl() {
+      return configState.controlDatabaseUrl
+    },
+    workspaceRegistryTtlMs: 30_000,
+  },
 }))
 
 import {
@@ -22,8 +28,10 @@ import {
   __setDirectorySqlForTests,
   directoryActive,
   directoryHost,
+  directoryStatus,
   directoryWorkspace,
   refreshDirectory,
+  stopDirectory,
 } from '../directory'
 import {
   countRegistryClusters,
@@ -180,6 +188,25 @@ describe.skipIf(!available)('fleet filtering (real Postgres)', () => {
     expect(a.workspaces.map((w) => w.workspaceKey)).toEqual(['wsa1'])
     const all = await listActiveWorkspaces(sql!)
     expect(all.workspaces.map((w) => w.workspaceKey)).toEqual(['wsa1', 'wsb1', 'wsnone'])
+  })
+
+  it('loads through its own one-connection handle on a cold start', async () => {
+    // Every other case injects a handle. This one lets the directory build its
+    // own, so a driver that needed a second connection mid-transaction (a type
+    // lookup for the text[] column, say) would show up here as a pull that
+    // never loads rather than in production as readiness that never passes.
+    __resetDirectoryForTests()
+    const base = new URL(process.env.DATABASE_URL!)
+    base.searchParams.set('search_path', schema)
+    configState.controlDatabaseUrl = base.toString()
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    try {
+      await refreshDirectory()
+      expect(directoryStatus()).toMatchObject({ loaded: true, ready: true, workspaces: 2 })
+      expect(directoryHost('wsa1.example.com')).toMatchObject({ kind: 'ok' })
+    } finally {
+      await stopDirectory()
+    }
   })
 
   it('counts the distinct clusters the registry names', async () => {
