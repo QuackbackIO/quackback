@@ -2395,6 +2395,13 @@
       "when": 1791010400000,
       "tag": "0364_status_downtime_group",
       "breakpoints": true
+    },
+    {
+      "idx": 342,
+      "version": "7",
+      "when": 1791010500000,
+      "tag": "0365_status_notified_recipient_count",
+      "breakpoints": true
     }
   ]
 }

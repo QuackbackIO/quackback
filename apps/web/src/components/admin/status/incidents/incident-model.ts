@@ -212,6 +212,9 @@ export type ReportEntry =
       /** What became of the email: the publishing update says how it was
        *  published, a later one only whether it was emailed. */
       email: UpdateEmail | null
+      /** How many subscribers the send emailed, as it recorded the number;
+       *  null when it has not (an older send, or one still to run). */
+      recipients: number | null
     }
 
 export type UpdateEmail = 'emailed' | 'published' | 'published_not_emailed' | 'backfilled'
@@ -224,7 +227,7 @@ export type UpdateEmail = 'emailed' | 'published' | 'published_not_emailed' | 'b
 export function reportTimeline(
   incident: Pick<
     StatusIncidentAdmin,
-    'updates' | 'backfilled' | 'notifySubscribers' | 'notifiedAt'
+    'updates' | 'backfilled' | 'notifySubscribers' | 'notifiedAt' | 'notifiedRecipientCount'
   >,
   downtimes: StatusReportDowntime[],
   authorNames: Record<string, string>,
@@ -242,6 +245,12 @@ export function reportTimeline(
     (first, u) => (!first || Date.parse(u.createdAt) < Date.parse(first.createdAt) ? u : first),
     null
   )
+  // The publishing row reads as the publish, unless it was emailed as an
+  // update itself: a monitor incident posted after recovery goes out quietly,
+  // and its one update, the resolution, is the email.
+  const asPublish = (u: (typeof incident.updates)[number]) =>
+    u === publishing &&
+    !(!incident.notifySubscribers && u.notifiedAt && u.notifiedRecipientCount != null)
   const updates: ReportEntry[] = incident.updates.map((u) => ({
     type: 'public' as const,
     at: u.createdAt,
@@ -250,7 +259,8 @@ export function reportTimeline(
     authorName: u.createdBy ? (authorNames[u.createdBy] ?? null) : null,
     // A monitor incident's update with no author was written by the monitor.
     auto: u.createdBy === null && downtimes.length > 0,
-    email: u === publishing ? publishEmail(incident) : u.notifiedAt ? 'emailed' : null,
+    email: asPublish(u) ? publishEmail(incident) : u.notifiedAt ? 'emailed' : null,
+    recipients: (asPublish(u) ? incident.notifiedRecipientCount : u.notifiedRecipientCount) ?? null,
   }))
   return [...internal, ...updates].sort((a, b) => {
     const diff = Date.parse(b.at) - Date.parse(a.at)

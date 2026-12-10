@@ -3085,6 +3085,7 @@ export async function getStatusSubscriberTargets(
       email: user.email,
       contactEmail: principal.contactEmail,
       userId: principal.userId,
+      blockedAt: principal.blockedAt,
     })
     .from(principal)
     .leftJoin(user, eq(principal.userId, user.id))
@@ -3214,7 +3215,11 @@ export async function getStatusSubscriberTargets(
       const held = byAddress.get(key)
       if (!held || (held.userId === null && p.userId !== null)) byAddress.set(key, { ...p, to })
     }
-    const withEmail = [...byAddress.values()]
+    // A blocked person gets no automated email (the email hook skips them
+    // too, for a block that lands after queueing), so they are no target and
+    // the stored "emailed N subscribers" leaves them out. Dropped after the
+    // one-per-address choice: a blocked account still speaks for its address.
+    const withEmail = [...byAddress.values()].filter((p) => p.blockedAt === null)
     if (withEmail.length > 0) {
       const prefsMap = await batchGetNotificationPreferences(
         withEmail.map((p) => p.id as PrincipalId)
