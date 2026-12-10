@@ -44,9 +44,13 @@
 import { randomUUID } from 'node:crypto'
 import type postgres from 'postgres'
 import type { StatusMonitorSourceKind } from '@/lib/server/db'
+import { logger } from '@/lib/server/logger'
+import { fleetId } from '@/lib/server/workspaces/fleet-id'
 import { getControlSql } from '@/lib/server/workspaces/registry'
 import type { MonitorSource, MonitorSourceRegistry } from '../status.monitor-sources'
 import { LEASE_TTL_MS, matchHeld, type LeaseGrant, type ProberLeaseStore } from './prober-lease'
+
+const log = logger.child({ component: 'prober-registry' })
 
 /** The tables a pooled prober needs in the registry database. */
 export const PROBER_REGISTRY_TABLES = [
@@ -231,15 +235,35 @@ export interface WorkspaceMonitoringRow {
  * Active workspaces with at least one checked monitor, and each one's
  * `config_revision`. A suspended or removed workspace is left out even when
  * its row remains.
+ *
+ * With a fleet id only that fleet's workspaces are listed. Without one, the
+ * list is empty (and an error is logged) while the active registry rows name
+ * more than one database cluster: probing every fleet's monitors from one
+ * process is the mistake a fleet id exists to prevent.
  */
 export async function listMonitoredWorkspaces(
-  sql: postgres.Sql = getControlSql()
+  sql: postgres.Sql = getControlSql(),
+  fleet: string | null = fleetId()
 ): Promise<WorkspaceMonitoringRow[]> {
+  if (fleet === null) {
+    const [{ clusters }] = await sql<{ clusters: number }[]>`
+      SELECT count(DISTINCT pg_cluster_id)::int AS clusters
+      FROM cp_workspace_registry WHERE state = 'active'`
+    if (clusters > 1) {
+      log.error(
+        { clusters },
+        'active registry rows span more than one database cluster and QUACKBACK_FLEET_ID is ' +
+          'unset; probing no monitors'
+      )
+      return []
+    }
+  }
   const rows = await sql<{ workspace_key: string; config_revision: string }[]>`
     SELECT m.workspace_key, m.config_revision
     FROM cp_workspace_monitoring m
     JOIN cp_workspace_registry r ON r.workspace_key = m.workspace_key
     WHERE r.state = 'active' AND m.checked_count > 0
+      ${fleet === null ? sql`` : sql`AND r.pg_cluster_id = ${fleet}`}
     ORDER BY m.workspace_key`
   return rows.map((r) => ({
     workspaceKey: r.workspace_key,

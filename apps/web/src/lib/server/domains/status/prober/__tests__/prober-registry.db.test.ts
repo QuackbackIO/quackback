@@ -29,7 +29,8 @@ const SOURCE = 'builtin'
 const DDL = `
 CREATE TABLE cp_workspace_registry (
   workspace_key text PRIMARY KEY,
-  state text NOT NULL
+  state text NOT NULL,
+  pg_cluster_id text
 );
 
 CREATE TABLE "cp_monitor_sources" (
@@ -90,6 +91,10 @@ try {
   available = true
 } catch {
   // Unit-only runs without Postgres skip this integration proof.
+}
+// CI always has a database. A skip there would be a green run that proved nothing.
+if (!available && process.env.CI === 'true') {
+  throw new Error('prober-registry.db.test.ts needs a test database in CI, and none was reachable')
 }
 
 afterAll(async () => {
@@ -229,10 +234,35 @@ describe.skipIf(!available)('registry leases and index (real Postgres)', () => {
       { workspaceKey: 'ws_acme', configRevision: 1 },
       { workspaceKey: 'ws_beta', configRevision: 2 },
     ])
+    // Rows with no cluster are on one cluster as far as a process without a fleet id knows.
+    expect(await listMonitoredWorkspaces(two!, null)).toHaveLength(2)
     const [beta] = await one!<{ min_interval_s: number; heartbeat_count: number }[]>`
       select min_interval_s, heartbeat_count from cp_workspace_monitoring
       where workspace_key = 'ws_beta'`
     expect(beta).toEqual({ min_interval_s: 30, heartbeat_count: 0 })
+  })
+})
+
+describe.skipIf(!available)('the monitoring index across fleets (real Postgres)', () => {
+  beforeEach(async () => {
+    if ((await missingProberRegistryTables(one!)).length > 0) await one!.unsafe(DDL)
+    await one!`delete from cp_workspace_monitoring`
+    await one!`delete from cp_workspace_registry`
+    await one!`insert into cp_workspace_registry (workspace_key, state, pg_cluster_id) values
+      ('ws_a', 'active', 'fleet-a'), ('ws_b', 'active', 'fleet-b')`
+    const counts = { checkedCount: 1, heartbeatCount: 0, minIntervalSeconds: 60 }
+    await writeWorkspaceMonitoring('ws_a', counts, one!)
+    await writeWorkspaceMonitoring('ws_b', counts, one!)
+  })
+
+  it('lists only its own fleet\u2019s workspaces with a fleet id', async () => {
+    expect(await listMonitoredWorkspaces(two!, 'fleet-b')).toEqual([
+      { workspaceKey: 'ws_b', configRevision: 1 },
+    ])
+  })
+
+  it('lists nothing without a fleet id once the registry spans two clusters', async () => {
+    expect(await listMonitoredWorkspaces(two!, null)).toEqual([])
   })
 })
 
