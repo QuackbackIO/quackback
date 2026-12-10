@@ -346,6 +346,15 @@ describe('FlushScheduler', () => {
       expect(write).not.toHaveBeenCalled()
     })
 
+    it('drops parked counts at shutdown when their shard is held under another epoch', async () => {
+      const write = vi.fn(async (_k: string, _b: FlushBatch, _r: boolean): Promise<FlushResult> => {
+        return 'written'
+      })
+      const flusher = parkedAfterOneCheck(write)
+      await flusher.flushAll([], [grant(5)])
+      expect(write).not.toHaveBeenCalled()
+    })
+
     it("resends a batch refused while it was re-stamped for this process's own re-claim", async () => {
       let refuse!: () => void
       const write = vi.fn(

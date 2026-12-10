@@ -204,20 +204,26 @@ describe.skipIf(!store.available)('a renew that commits late (real Postgres)', (
 
   it('renews again at once after a renew that overran its interval, so the lease is kept', async () => {
     // The renew at 3 s waits at least 6.2 s and extends the lease to about
-    // 10.5 s. The ticks at 6 s and 9 s pass meanwhile; the next (12 s) would
+    // 11.4 s. The ticks at 6 s and 9 s pass meanwhile; the next (12 s) would
     // come after the lease lapsed, so only a renew sent at once keeps it.
-    // That one has about 1.3 s to spare.
-    const ttlMs = 7_500
+    // That one has about 2.2 s to spare.
+    const ttlMs = 8_400
     const { runtime } = prober('owner-a', { ttlMs, safetyMs: 300, renewMs: 3_000 })
     let release!: () => void
     try {
       runtime.start()
       await until(() => loadedAt(runtime, 1), 'the first claim')
       let releasedAt = 0
+      let stalledStart: number | null = null
       const held = holdLeaseRow(new Promise<void>((resolve) => (release = resolve)), async (tx) => {
         const [row] = await tx<{ ms: number }[]>`
             select extract(epoch from clock_timestamp())::float8 * 1000 as ms`
         releasedAt = row.ms
+        const [waiting] = await tx<{ ms: number }[]>`
+            select extract(epoch from query_start)::float8 * 1000 as ms from pg_stat_activity
+            where application_name = ${schema} and wait_event_type = 'Lock'
+              and query ilike 'update%status_monitor_leases%'`
+        stalledStart = waiting?.ms ?? null
       })
       await held.locked
       await until(async () => ((await renewWaitingFor()) ?? 0) >= 6.2, 'a renew waiting 6.2 s')
@@ -230,7 +236,18 @@ describe.skipIf(!store.available)('a renew that commits late (real Postgres)', (
         row = await lease()
         return row?.epoch !== 1 || (row?.lockedUntil?.getTime() ?? 0) >= releasedAt + ttlMs
       }, 'the renew after the stalled one')
-      expect(row).toMatchObject({ owner: 'owner-a', epoch: 1 })
+      // On failure, say how much of the lease was left when the stalled renew
+      // committed and how long after that the next renew began.
+      const timing = {
+        marginAtReleaseMs:
+          stalledStart === null ? null : Math.round(stalledStart + ttlMs - releasedAt),
+        nextRenewAfterReleaseMs:
+          row?.epoch === 1
+            ? Math.round((row.lockedUntil?.getTime() ?? 0) - ttlMs - releasedAt)
+            : null,
+      }
+      expect(row?.epoch, `the lease was lost: ${JSON.stringify(timing)}`).toBe(1)
+      expect(row?.owner).toBe('owner-a')
       expect(runtime.snapshot().shards.map((g) => g.epoch)).toEqual([1])
     } finally {
       release?.()
