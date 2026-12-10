@@ -609,7 +609,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       expect(urls).toHaveLength(2)
     })
 
-    it('edge case: an already-stored page is not duplicated on re-crawl', async () => {
+    it('edge case: adding the same site again is refused and stores nothing twice', async () => {
       fakeSite({
         'https://docs.example.com/': page('Home', 'root', ['/a']),
         'https://docs.example.com/a': page('A', 'page a', ['/']),
@@ -620,12 +620,13 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
         url: 'https://docs.example.com/',
         crawl: true,
       })
-      await addWebSourceFromUrl({
+      const again = await addWebSourceFromUrl({
         availability: BOTH,
         url: 'https://docs.example.com/',
         crawl: true,
-      })
+      }).catch((err: unknown) => err)
 
+      expect(again).toBeInstanceOf(WebPageAlreadyAddedError)
       expect(await ownSources()).toHaveLength(2)
     })
 

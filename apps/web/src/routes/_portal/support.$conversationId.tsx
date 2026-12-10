@@ -28,11 +28,12 @@ import { useSessionContext, useWorkspaceSettings } from '@/lib/client/hooks/use-
 
 type PortalSettings = ReturnType<typeof useWorkspaceSettings>
 
-/** Teammate faces show in the thread header unless the workspace turns team
- *  avatars off or the assistant fronts the thread instead. */
-function showsTeamFaces(settings: PortalSettings): boolean {
-  const widget = settings?.publicWidgetConfig
-  return (widget?.home?.showTeamAvatars ?? true) && !widget?.messenger?.assistant?.enabled
+/** Whether the thread header may show teammate faces. The header shows them
+ *  only while the team fronts the thread, which the thread load decides from
+ *  whether the AI agent answers right now, so only the avatar setting is read
+ *  here. */
+function showsTeamFaces(widget: NonNullable<PortalSettings>['publicWidgetConfig'] | undefined) {
+  return widget?.home?.showTeamAvatars ?? true
 }
 
 const teamAvatarsQuery = () => ({
@@ -46,7 +47,12 @@ export const Route = createFileRoute('/_portal/support/$conversationId')({
   // arrive. Best effort: a failed read leaves the client query to retry.
   loader: async ({ context }) => {
     const user = context.session?.user
-    if (!user || user.principalType === 'anonymous' || !showsTeamFaces(context.settings)) return
+    if (
+      !user ||
+      user.principalType === 'anonymous' ||
+      !showsTeamFaces(context.settings?.publicWidgetConfig)
+    )
+      return
     await context.queryClient.ensureQueryData(teamAvatarsQuery()).catch(() => {})
   },
   component: SupportThreadPage,
@@ -97,7 +103,7 @@ function SupportThreadPage() {
   // Teammate faces for the thread header: the same few the widget shows.
   // None when they are switched off (cached faces never linger).
   const messengerConfig = settings?.publicWidgetConfig?.messenger
-  const showTeam = showsTeamFaces(settings)
+  const showTeam = showsTeamFaces(settings?.publicWidgetConfig)
   const teamQuery = useQuery({
     ...teamAvatarsQuery(),
     enabled: supportEnabled && isLoggedIn && showTeam,

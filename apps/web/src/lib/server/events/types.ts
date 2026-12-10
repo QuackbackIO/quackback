@@ -465,6 +465,7 @@ export interface EventMessageData {
   authorPrincipalId: string | null
   authorName: string | null
   authorEmail: string | null // realEmail()
+  /** The stored markdown, with a teammate mention written as `@Label`. */
   content: string
   createdAt: string
   /** The kind of conversation block the message answers ('csat', 'buttons',
@@ -550,7 +551,10 @@ export interface ConversationCsatChangedPayload {
  * consumers can treat it as the final recipient set.
  */
 export interface ConversationNoteMentionedPayload {
-  conversationId: string
+  /** The note's conversation. Absent for a note on a ticket's own thread. */
+  conversationId?: string
+  /** The note's ticket, set (instead of conversationId) for a ticket-thread note. */
+  ticketId?: string
   conversationMessageId: string
   mentionedPrincipalIds: string[]
   authorName: string
@@ -708,7 +712,8 @@ export interface EventTicketMessageAttachment {
 export interface EventTicketMessageData {
   ticket: EventTicketRef
   messageId: string
-  /** Markdown-rendered content — images preserved from the stored contentJson. */
+  /** Markdown-rendered content: images preserved from the stored contentJson,
+   *  a teammate mention written as `@Label`. */
   content: string
   attachments: EventTicketMessageAttachment[] | null
   /** 'agent' for a teammate reply or internal note; 'visitor' for a requester reply. */

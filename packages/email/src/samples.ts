@@ -104,7 +104,7 @@ const fakeLink = (ctx: EmailSampleContext, what: string) => `${ctx.baseUrl}/emai
 const links = (ctx: EmailSampleContext) => ({
   post: `${ctx.baseUrl}/`,
   unsubscribe: fakeLink(ctx, 'sample-unsubscribe'),
-  preferences: `${ctx.baseUrl}/settings/notifications`,
+  preferences: `${ctx.baseUrl}/settings/preferences`,
   inbox: `${ctx.baseUrl}/admin/inbox`,
   changelog: `${ctx.baseUrl}/changelog`,
   status: `${ctx.baseUrl}/status`,

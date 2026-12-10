@@ -317,19 +317,64 @@ describe('upgradeDatabase when the mutex holder goes away mid-step', () => {
   }, 120_000)
 
   it('asks before every index build, so a holder lost during one stops the next', async () => {
-    let terminated = false
-    const built: string[] = []
-    const run = upgradeDatabase(dsn, {
-      requireSessionMode: false,
-      onIndexBuild: (event) => {
-        if (event.phase === 'done') built.push(event.name)
-        if (event.phase === 'start' && !terminated) {
-          terminated = true
-          terminateLockHolderSoon()
-        }
-      },
+    // The holder has to be gone before the first build ends. An empty table
+    // builds in tens of milliseconds, less than a busy machine can take to
+    // deliver the termination, so the first build is held open: a concurrent
+    // build waits for every older snapshot before it finishes, and this one is
+    // released only once the holder's lock has gone with its backend.
+    const blocker = postgres(dsn, { max: 1, onnotice: () => {} })
+    let release!: () => void
+    const released = new Promise<void>((resolve) => (release = resolve))
+    let snapshotTaken!: () => void
+    const taken = new Promise<void>((resolve) => (snapshotTaken = resolve))
+    const olderSnapshot = blocker.begin('isolation level repeatable read', async (tx) => {
+      await tx`SELECT 1`
+      snapshotTaken()
+      await released
     })
-    await expect(run).rejects.toBeInstanceOf(MigrationMutexLost)
+    olderSnapshot.catch(() => {})
+    await Promise.race([taken, olderSnapshot])
+
+    const holderGone = async () => {
+      await admin.unsafe(TERMINATE_LOCK_HOLDER)
+      const deadline = Date.now() + 30_000
+      for (;;) {
+        const [row] = await admin.unsafe<{ n: number }[]>(
+          `SELECT count(*)::int AS n FROM pg_locks l
+           JOIN pg_database d ON d.oid = l.database
+           WHERE l.locktype = 'advisory' AND l.classid = ${MIGRATION_LOCK_NS} AND d.datname = '${DB}'`
+        )
+        if (row?.n === 0) return
+        if (Date.now() > deadline) throw new Error('the mutex holder is still there after 30 s')
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+    }
+
+    let gone: Promise<void> | undefined
+    const built: string[] = []
+    try {
+      const run = upgradeDatabase(dsn, {
+        requireSessionMode: false,
+        onIndexBuild: (event) => {
+          if (event.phase === 'done') built.push(event.name)
+          if (event.phase === 'start' && !gone) {
+            gone = holderGone()
+            void gone.then(release, release)
+          }
+        },
+      })
+      const outcome = await run.then(
+        () => 'finished',
+        (error: unknown) => error
+      )
+      // A holder that never goes fails here, by name, instead of as a timeout.
+      await gone
+      expect(outcome).toBeInstanceOf(MigrationMutexLost)
+    } finally {
+      release()
+      await olderSnapshot.catch(() => {})
+      await blocker.end({ timeout: 5 }).catch(() => {})
+    }
     // The lineage committed. The build in flight was left to finish (killing
     // it would leave an invalid index to rebuild from nothing), and none
     // followed it.

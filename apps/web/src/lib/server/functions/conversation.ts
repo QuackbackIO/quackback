@@ -48,6 +48,7 @@ import {
 import { officeHoursSnapshot } from '@/lib/shared/office-hours'
 import type { ConversationPresence } from '@/lib/shared/conversation/presence'
 import { realEmail } from '@/lib/shared/anonymous-email'
+import { resolveWidgetAssistant } from '@/lib/shared/widget/assistant-presence'
 import { inboxChannelFilterSchema } from '@/lib/shared/channels/inbox-filter'
 import { AGENT_CONVERSATION_PANELS } from '@/lib/shared/conversation/agent-panels'
 import {
@@ -462,11 +463,27 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
   const { widgetTranslationFor } = await import('@/lib/shared/widget/translations')
   const { assistantConfigSchema, DEFAULT_ASSISTANT_CONFIG } =
     await import('@/lib/shared/assistant/config')
-  const [enabled, messengerConfig, appSettings, widgetConfig] = await Promise.all([
+  const { assistantLiveness } = await import('@/lib/server/domains/assistant/assistant-liveness')
+  const messengerConfigRead = getMessengerConfig()
+  // The same verdict that decides whether a turn runs, so the thread never
+  // fronts with an AI that will not answer. A failed check fronts the team.
+  // It runs alongside the other reads, and may reuse an allowance answer from
+  // the last few seconds: every widget open reads it, and the turn re-checks.
+  const assistantLiveRead = messengerConfigRead
+    .then((messenger) => assistantLiveness(messenger, { reuseRecentAllowance: true }))
+    .then(
+      (liveness) => liveness === 'live',
+      (err: unknown) => {
+        log.warn({ err }, 'assistant liveness check failed; the team fronts the thread')
+        return false
+      }
+    )
+  const [enabled, messengerConfig, appSettings, widgetConfig, assistantLive] = await Promise.all([
     isConversationsEnabledFor(ctx?.principal.id),
-    getMessengerConfig(),
+    messengerConfigRead,
     getSettings(),
     getWidgetConfig(),
+    assistantLiveRead,
   ])
   // Per-locale copy override for this visitor's language (base copy is the
   // fallback).
@@ -491,14 +508,9 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
     // reply-time caption word their expectation from it.
     replyTime: resolveReplyTime(messengerConfig.replyTime),
     // AI-assistant display identity: fronts new conversations (greeting
-    // author + thread header) when enabled. Identity only — replies still
-    // come from the team until the integrated agent lands.
-    assistant: messengerConfig.assistant?.enabled
-      ? {
-          name: assistantIdentity.name,
-          avatarUrl: assistantIdentity.avatarUrl,
-        }
-      : null,
+    // author + thread header) only while the agent answers; otherwise the
+    // team fronts them.
+    assistant: resolveWidgetAssistant(assistantLive, assistantIdentity),
     // Whether we already have a contact email for this visitor.
     visitorHasEmail: false,
     // Whether an offline reply could actually reach this visitor by email —
@@ -772,6 +784,7 @@ export const runGetReplyPreview = createServerOnlyFn(async function runGetReplyP
   const { loadAuthors, getSupportTeamName } =
     await import('@/lib/server/domains/principals/principal-display')
   const { contentPreview } = await import('@/lib/shared/utils/string')
+  const { mentionDirectivesToText } = await import('@/lib/server/markdown-tiptap')
   const [authors, teamName] = await Promise.all([
     // The card's replies share the newest one's author.
     loadAuthors(
@@ -786,9 +799,13 @@ export const runGetReplyPreview = createServerOnlyFn(async function runGetReplyP
     const name = author?.displayName && author.displayName !== teamName ? author.displayName : null
     return { name, avatarUrl: name ? (author?.avatarUrl ?? null) : null }
   }
-  const textOf = (m: { content: string; cited: boolean }, max: number) =>
+  const textOf = (m: { content: string; cited: boolean }, max: number) => {
+    // The host page sees this text too, so a teammate mention reads as @Label,
+    // never the directive holding the principal id.
+    const content = mentionDirectivesToText(m.content)
     // An assistant reply's [n] source markers mean nothing without the list.
-    capText(contentPreview(m.cited ? m.content.replace(/\s?\[\d+\]/g, '') : m.content), max)
+    return capText(contentPreview(m.cited ? content.replace(/\s?\[\d+\]/g, '') : content), max)
+  }
 
   // The card credits every bubble to one author, so it keeps only the newest
   // author's latest run of replies.

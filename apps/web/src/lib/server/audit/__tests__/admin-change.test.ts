@@ -51,7 +51,13 @@ describe('recordAdminChange', () => {
     await recordAdminChange(auth, change)
     expect(mocks.recordAuditEvent).toHaveBeenCalledWith({
       ...change,
-      actor: { userId: 'user_1', email: 'you@example.com', role: 'admin', type: 'user' },
+      actor: {
+        userId: 'user_1',
+        email: 'you@example.com',
+        role: 'admin',
+        type: 'user',
+        principalId: 'principal_1',
+      },
       headers,
     })
   })

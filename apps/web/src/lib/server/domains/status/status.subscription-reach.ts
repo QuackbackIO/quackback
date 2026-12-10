@@ -9,6 +9,7 @@ import {
   eq,
   and,
   isNull,
+  lte,
   or,
   sql,
   statusSubscriptions,
@@ -19,20 +20,21 @@ import type { StatusSubscriptionScope } from './status.types'
 
 /** Count-only variant of `getActiveSubscribersForComponents` — same pool,
  *  without materializing every principal id (the editor's "emailed ~N"
- *  marker only needs the number). With `incidentId`, the people following
- *  that incident are counted too, each person once. */
+ *  marker only needs the number). With `subscribedBy`, only subscriptions
+ *  created by then count: who a past send could have reached. */
 export async function countActiveSubscribersForComponents(
   affectedComponentIds: StatusComponentId[],
-  incidentId?: StatusIncidentId
+  subscribedBy?: Date
 ): Promise<number> {
-  if (incidentId) {
-    const rows = await getActiveSubscriptionsForComponents(affectedComponentIds, incidentId)
-    return new Set(rows.map((r) => String(r.principalId))).size
-  }
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(statusSubscriptions)
-    .where(activePageSubscriptionFor(affectedComponentIds))
+    .where(
+      and(
+        activePageSubscriptionFor(affectedComponentIds),
+        subscribedBy ? lte(statusSubscriptions.createdAt, subscribedBy) : undefined
+      )
+    )
   return row?.count ?? 0
 }
 

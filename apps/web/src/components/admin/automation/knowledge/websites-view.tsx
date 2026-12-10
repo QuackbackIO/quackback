@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { ArrowPathIcon, GlobeAltIcon } from '@heroicons/react/24/outline'
 import { PlusIcon } from '@heroicons/react/16/solid'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { Alert } from '@/components/ui/alert'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -33,7 +34,9 @@ import {
   deleteWebsiteFn,
   setWebsiteAvailabilityFn,
   syncWebsiteFn,
+  type listWebsitesFn,
 } from '@/lib/server/functions/assistant-web-sources'
+import { dismissWebsiteDropNoticeFn } from '@/lib/server/functions/assistant-website-notices'
 import { canChangeAiItem } from '@/lib/shared/ai-permissions'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -124,10 +127,35 @@ function pageLabel(url: string): string {
   }
 }
 
+/** A website removed after its crawl found nothing new (the server's `listWebsiteDropNotices`). */
+type DropNotice = Awaited<ReturnType<typeof listWebsitesFn>>['dropNotices'][number]
+
+/** Why a new website is gone: nothing new at its address, and who already has it. */
+function dropNoticeText(intl: IntlShape, notice: DropNotice): string {
+  if (notice.holder && notice.holder !== notice.site) {
+    return intl.formatMessage(
+      {
+        id: 'automation.knowledge.websites.droppedHeldBy',
+        defaultMessage:
+          'Nothing new found at {site}, so it was not added. {holder} already covers it.',
+      },
+      { site: notice.site, holder: notice.holder }
+    )
+  }
+  return intl.formatMessage(
+    {
+      id: 'automation.knowledge.websites.dropped',
+      defaultMessage:
+        'Nothing new found at {site}, so it was not added. It is already in this list.',
+    },
+    { site: notice.site }
+  )
+}
+
 /** Where a page that is already added lives, and where to change who uses it. */
 function alreadyAddedLabel(intl: IntlShape, { url, website }: AlreadyAdded): string {
   const page = pageLabel(url)
-  if (website?.mode === 'site') {
+  if (website?.mode === 'site' && website.label !== page) {
     return intl.formatMessage(
       {
         id: 'automation.knowledge.websites.alreadyInSite',
@@ -227,7 +255,7 @@ export function WebsitesView({ head: sectionHead }: { head: TrainingSectionHead 
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: assistantKnowledgeKeys.websites() })
-  const websites = websitesQuery.data ?? []
+  const websites = websitesQuery.data?.websites ?? []
   const canEdit = (site: WebsiteRow) =>
     site.id !== null && canChangeAiItem(held, site.availability, null)
 
@@ -252,6 +280,43 @@ export function WebsitesView({ head: sectionHead }: { head: TrainingSectionHead 
     }
   }
 
+  async function dismissNotice(id: string) {
+    try {
+      await dismissWebsiteDropNoticeFn({ data: { id } })
+    } catch {
+      toast.error(
+        intl.formatMessage({
+          id: 'automation.knowledge.documents.dismissError',
+          defaultMessage: 'This could not be dismissed.',
+        })
+      )
+    }
+    await queryClient.invalidateQueries({ queryKey: assistantKnowledgeKeys.websites() })
+  }
+
+  const dropNotices = websitesQuery.data?.dropNotices ?? []
+  const notices =
+    dropNotices.length > 0 ? (
+      <div data-testid="website-drop-notices" className="space-y-2">
+        {dropNotices.map((notice) => (
+          <Alert key={notice.id} role="status" className="flex items-center gap-3 py-2">
+            <p className="min-w-0 flex-1">{dropNoticeText(intl, notice)}</p>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-[26px] shrink-0 px-2"
+              onClick={() => void dismissNotice(notice.id)}
+            >
+              {intl.formatMessage({
+                id: 'automation.knowledge.documents.dismiss',
+                defaultMessage: 'Dismiss',
+              })}
+            </Button>
+          </Alert>
+        ))}
+      </div>
+    ) : null
+
   async function confirmDelete() {
     if (!deleting?.id) return
     try {
@@ -272,6 +337,7 @@ export function WebsitesView({ head: sectionHead }: { head: TrainingSectionHead 
   if (websitesQuery.isError) {
     body = (
       <SettingsCard {...head}>
+        {notices && <div className="mb-4">{notices}</div>}
         <div className="flex flex-col items-start gap-3">
           <p role="alert" className="text-sm text-destructive">
             {intl.formatMessage({
@@ -299,6 +365,7 @@ export function WebsitesView({ head: sectionHead }: { head: TrainingSectionHead 
   } else if (websites.length === 0) {
     body = (
       <SettingsCard {...head}>
+        {notices && <div className="mb-4">{notices}</div>}
         <div
           data-testid="websites-empty"
           className="flex flex-col items-center justify-center rounded-xl border-[1.5px] border-dashed border-border px-4 py-11 text-center"
@@ -315,6 +382,7 @@ export function WebsitesView({ head: sectionHead }: { head: TrainingSectionHead 
   } else {
     body = (
       <SettingsCard {...head} flush>
+        {notices && <div className="px-4 pt-3 pb-1 sm:px-6">{notices}</div>}
         <div className="divide-y divide-border/50">
           {websites.map((site) => {
             const editable = canEdit(site)

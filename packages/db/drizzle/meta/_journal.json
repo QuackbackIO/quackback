@@ -2388,6 +2388,20 @@
       "when": 1791010300000,
       "tag": "0363_post_comment_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 341,
+      "version": "7",
+      "when": 1791010400000,
+      "tag": "0364_status_downtime_group",
+      "breakpoints": true
+    },
+    {
+      "idx": 342,
+      "version": "7",
+      "when": 1791010500000,
+      "tag": "0365_status_notified_recipient_count",
+      "breakpoints": true
     }
   ]
 }

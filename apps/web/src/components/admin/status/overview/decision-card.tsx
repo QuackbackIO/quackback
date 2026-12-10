@@ -18,6 +18,7 @@ import {
   IMPACT_LABEL,
 } from '@/components/portal/status/status-colors'
 import { durationLabel } from '../monitors/monitor-labels'
+import { deadlineLine } from '../incidents/incident-labels'
 import { NotPostedActions } from '../incidents/not-posted-actions'
 import type { OverviewDecision } from './overview-model'
 import { dotLine, writtenName } from '../written-parts'
@@ -43,7 +44,7 @@ export function DecisionCard({
   const startedAt = new Date(decision.startedAt)
   // Visitors read times in UTC.
   const utcTime = formatDate(startedAt, { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
-  const deadline = decision.postAt ? new Date(decision.postAt).getTime() : null
+  const deadline = deadlineLine(intl, formatDate, decision, now)
   const { preview } = decision
   const visitorHex = COMPONENT_STATUS_COLORS[visitorStatus]
 
@@ -102,16 +103,7 @@ export function DecisionCard({
         {deadline !== null && (
           <p className="flex items-center gap-1.5 rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs font-medium text-warning">
             <ClockIcon className="h-4 w-4 shrink-0" />
-            {intl.formatMessage(
-              {
-                id: 'admin.status.monitors.incident.deadline',
-                defaultMessage: 'Posts in {duration}, at {time}, unless someone acts.',
-              },
-              {
-                duration: durationLabel(intl, Math.max(0, deadline - now)),
-                time: time(new Date(deadline)),
-              }
-            )}
+            {deadline}
           </p>
         )}
       </div>
@@ -209,7 +201,11 @@ export function DecisionCard({
       </div>
 
       <NotPostedActions
-        incident={{ id: decision.downtimeId, subscriberCount: decision.recipients }}
+        incident={{
+          id: decision.downtimeId,
+          subscriberCount: decision.recipients,
+          postBlockedReason: decision.postBlockedReason,
+        }}
         className="border-t border-border/40 bg-muted/30 px-4 py-2.5"
       />
     </section>

@@ -123,6 +123,17 @@ describe.skipIf(!fixture.available)('incident admin reads (real Postgres)', () =
     expect(before).toBeGreaterThanOrEqual(2)
   })
 
+  it('shows a monitor never Up as held for a person before its deadline, on the list and its page', async () => {
+    const never = await addMonitor({ name: 'Never Up health', firstUpAt: null })
+    const open = await goDown(never)
+    expect((await downtime(open.id)).postBlockedReason).toBeNull()
+
+    const { items } = await listOpenNotPosted()
+    expect(items.find((i) => i.id === open.id)?.postBlockedReason).toBe('never_up')
+    const page = await getDowntimeIncident(open.id, { canManage: true })
+    expect(page?.postBlockedReason).toBe('never_up')
+  })
+
   it('History merges posted incidents and Not posted downtimes newest first, with filters and search', async () => {
     const marker = `hist-${Date.now()}`
     const api = await addMonitor({ name: `${marker} Checkout API health` })

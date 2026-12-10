@@ -19,6 +19,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
   AssignValidationErrorSchema,
+  NOTE_MENTION_DESCRIPTION,
 } from './common'
 import { TICKET_TYPES, TICKET_PRIORITIES, TicketSchema, TicketMessageSchema } from './tickets'
 import { errorResponses } from './errors'
@@ -180,7 +181,9 @@ registerPath('/tickets/{ticketId}/note', {
   post: {
     tags: ['Tickets'],
     summary: 'Add an internal note to a ticket',
-    description: 'Add an agent-only internal note (never visible to the requester).',
+    description:
+      'Add an agent-only internal note (never visible to the requester). ' +
+      NOTE_MENTION_DESCRIPTION,
     parameters: [ticketIdParam],
     requestBody: {
       required: true,

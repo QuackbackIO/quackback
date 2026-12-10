@@ -1,8 +1,10 @@
 /**
  * The line about a monitor's open incident: Not posted with its deadline
- * ("Posts in 5 min, at 09:51, unless someone acts."), or posted, each with a
- * way to open it. Nothing when the monitor has no open downtime. Not posted is
- * plain text, never a red pill; the deadline is amber.
+ * ("Posts in 5 min, at 09:51, unless someone acts.") or why it will not post by
+ * itself, dismissed, or posted, each with a way to open it. Nothing when the
+ * monitor has no open downtime. Not posted is plain text, never a red pill;
+ * the deadline is amber. A hidden monitor's incident never posts and has no
+ * incident page until it does, so it offers no way to open one.
  */
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useIntl } from 'react-intl'
@@ -10,14 +12,28 @@ import { Button } from '@/components/ui/button'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import { cn } from '@/lib/shared/utils'
 import type { StatusMonitorHealth } from '@/lib/client/queries/status'
-import { durationLabel } from './monitor-labels'
+import { deadlineLine } from '../incidents/incident-labels'
+
+/**
+ * Whether the open incident still waits on someone: not posted, not dismissed,
+ * and on a monitor that is on the status page (a hidden one never posts).
+ */
+export function incidentWaitsOnSomeone(
+  downtime: NonNullable<StatusMonitorHealth['openDowntime']>,
+  hidden: boolean
+): boolean {
+  return !hidden && downtime.state !== 'posted' && downtime.state !== 'dismissed'
+}
 
 export function MonitorIncidentLine({
   downtime,
+  hidden = false,
   now = Date.now(),
   className,
 }: {
   downtime: StatusMonitorHealth['openDowntime']
+  /** The monitor is hidden from the status page. */
+  hidden?: boolean
   now?: number
   className?: string
 }) {
@@ -27,7 +43,10 @@ export function MonitorIncidentLine({
   if (!downtime) return null
 
   const posted = downtime.state === 'posted'
-  const deadline = !posted && downtime.postAt ? new Date(downtime.postAt).getTime() : null
+  const dismissed = downtime.state === 'dismissed'
+  // One wording with the Incidents page: the deadline, why it is held back, or
+  // nothing for an incident that is dismissed or never posts by itself.
+  const deadline = posted || dismissed ? null : deadlineLine(intl, formatDate, downtime, now)
   return (
     <div
       data-monitor-incident-line=""
@@ -39,26 +58,18 @@ export function MonitorIncidentLine({
               id: 'admin.status.monitors.incident.posted',
               defaultMessage: 'Incident posted.',
             })
-          : intl.formatMessage({
-              id: 'admin.status.monitors.incident.notPosted',
-              defaultMessage: 'Incident not posted.',
-            })}
+          : dismissed
+            ? intl.formatMessage({
+                id: 'admin.status.monitors.incident.dismissed',
+                defaultMessage: 'Dismissed as Not an outage.',
+              })
+            : intl.formatMessage({
+                id: 'admin.status.monitors.incident.notPosted',
+                defaultMessage: 'Incident not posted.',
+              })}
       </span>
-      {deadline !== null && (
-        <span className="text-warning">
-          {intl.formatMessage(
-            {
-              id: 'admin.status.monitors.incident.deadline',
-              defaultMessage: 'Posts in {duration}, at {time}, unless someone acts.',
-            },
-            {
-              duration: durationLabel(intl, Math.max(0, deadline - now)),
-              time: formatDate(new Date(deadline), { hour: '2-digit', minute: '2-digit' }),
-            }
-          )}
-        </span>
-      )}
-      {!downtime.incidentId && (
+      {deadline !== null && <span className="text-warning">{deadline}</span>}
+      {!downtime.incidentId && !hidden && (
         <Button variant="outline" size="sm" className="ms-auto h-7" asChild>
           <Link to="/admin/status/incidents/$incidentId" params={{ incidentId: downtime.id }}>
             {intl.formatMessage({
