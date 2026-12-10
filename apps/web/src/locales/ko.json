@@ -10725,6 +10725,7 @@
   "admin.status.incidents.refused.notDismissed": "더 이상 무시된 상태가 아니에요.",
   "admin.status.incidents.refused.hidden": "모니터가 숨겨져 있어서 알릴 대상이 없어요.",
   "admin.status.incidents.refused.invalidTime": "앞으로 7일 이내의 시간을 선택해 주세요.",
+  "admin.status.incidents.refused.held": "자동으로 게시되지 않으므로 보류할 것이 없어요.",
   "admin.status.incidents.refused.notFound": "이 인시던트는 더 이상 존재하지 않아요.",
   "admin.status.incidents.outcome.ongoing": "진행 중",
   "admin.status.incidents.outcome.recovered": "저절로 복구됨",

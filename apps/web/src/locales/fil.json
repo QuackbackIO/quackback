@@ -10725,6 +10725,7 @@
   "admin.status.incidents.refused.notDismissed": "Hindi na ito naka-dismiss.",
   "admin.status.incidents.refused.hidden": "Nakatago ang monitor, kaya walang dapat sabihan.",
   "admin.status.incidents.refused.invalidTime": "Pumili ng oras sa loob ng susunod na 7 araw.",
+  "admin.status.incidents.refused.held": "Hindi ito kusang ipo-post, kaya walang kailangang i-snooze.",
   "admin.status.incidents.refused.notFound": "Hindi na umiiral ang insidenteng ito.",
   "admin.status.incidents.outcome.ongoing": "nagpapatuloy",
   "admin.status.incidents.outcome.recovered": "kusang naka-recover",

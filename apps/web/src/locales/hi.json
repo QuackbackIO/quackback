@@ -10725,6 +10725,7 @@
   "admin.status.incidents.refused.notDismissed": "यह अब खारिज नहीं है।",
   "admin.status.incidents.refused.hidden": "मॉनिटर छिपा है, इसलिए बताने के लिए कोई नहीं है।",
   "admin.status.incidents.refused.invalidTime": "अगले 7 दिनों में कोई समय चुनें।",
+  "admin.status.incidents.refused.held": "यह अपने-आप पोस्ट नहीं होगा, इसलिए स्नूज़ करने को कुछ नहीं है।",
   "admin.status.incidents.refused.notFound": "यह इंसिडेंट अब मौजूद नहीं है।",
   "admin.status.incidents.outcome.ongoing": "जारी है",
   "admin.status.incidents.outcome.recovered": "अपने-आप ठीक हो गया",

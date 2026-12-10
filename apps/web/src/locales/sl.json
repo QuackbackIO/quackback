@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Ni več zavrnjeno.",
   "admin.status.incidents.refused.hidden": "Nadzor je skrit, zato ni nikogar, ki bi ga lahko obvestili.",
   "admin.status.incidents.refused.invalidTime": "Izberite čas v naslednjih 7 dneh.",
+  "admin.status.incidents.refused.held": "Ne bo se objavil samodejno, zato ni ničesar za odložiti.",
   "admin.status.incidents.refused.notFound": "Ta incident ne obstaja več.",
   "admin.status.incidents.outcome.ongoing": "poteka",
   "admin.status.incidents.outcome.recovered": "obnovljeno samo od sebe",

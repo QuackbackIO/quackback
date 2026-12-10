@@ -14,6 +14,7 @@ import { testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   asc,
   eq,
+  inArray,
   statusComponentGroups,
   statusComponents,
   statusGroupDrafts,
@@ -415,6 +416,86 @@ describe.skipIf(!fixture.available)("a group's shared incident (real Postgres)",
         incidentId: incident.id,
       })
       expect(await linksOf(incident.id)).toHaveLength(2)
+    })
+
+    it('a group incident whose monitors were never Up cannot be snoozed while its first hold runs', async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ firstUpAt: null })
+        .where(inArray(statusComponents.id, [a, b]))
+      const first = await goDown(a)
+      await goDown(b)
+      const before = await draftOf(first.id)
+      expect(before.postBlockedReason).toBeNull()
+
+      expect(await snoozeDowntime(first.id, person, new Date(Date.now() + 30 * MIN))).toMatchObject(
+        { ok: false, code: 'HELD', reason: 'never_up' }
+      )
+      const after = await draftOf(first.id)
+      expect(after.postAt).toEqual(before.postAt)
+      expect(after.snoozedUntil).toBeNull()
+    })
+
+    it('a group incident with one monitor that can still post may be snoozed', async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ firstUpAt: null })
+        .where(eq(statusComponents.id, b))
+      const first = await goDown(a)
+      await goDown(b)
+      const until = new Date(Date.now() + 30 * MIN)
+      expect(await snoozeDowntime(first.id, person, until)).toEqual({ ok: true })
+      expect((await draftOf(first.id)).snoozedUntil).toEqual(until)
+    })
+
+    it('Snooze is refused from a monitor hidden since it joined, as Post is', async () => {
+      const first = await goDown(a)
+      await goDown(b)
+      await testDb
+        .update(statusComponents)
+        .set({ visibility: 'hidden' })
+        .where(eq(statusComponents.id, a))
+      expect(await snoozeDowntime(first.id, person, new Date(Date.now() + 30 * MIN))).toMatchObject(
+        { ok: false, code: 'HIDDEN' }
+      )
+      expect((await draftOf(first.id)).snoozedUntil).toBeNull()
+    })
+
+    it('undo of Not an outage keeps the hold of a group incident that only a person clears', async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ firstUpAt: null })
+        .where(inArray(statusComponents.id, [a, b]))
+      const first = await goDown(a)
+      await goDown(b)
+      await sweepAt((await draftOf(first.id)).postAt)
+      expect((await draftOf(first.id)).postBlockedReason).toBe('never_up')
+      expect(await dismissDowntime(first.id, person)).toEqual({ ok: true })
+
+      expect(await undoDismissDowntime(first.id)).toEqual({ ok: true })
+      expect((await draftOf(first.id)).postBlockedReason).toBe('never_up')
+      expect(await nextEscalationAt()).toBeNull()
+    })
+
+    it('a group incident held until a person acts cannot be snoozed, and keeps its hold', async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ firstUpAt: null })
+        .where(eq(statusComponents.id, b))
+      const first = await goDown(a)
+      const second = await goDown(b)
+      await sweepAt((await draftOf(first.id)).postAt)
+      const held = await draftOf(second.id)
+      expect(held.postBlockedReason).toBe('never_up')
+
+      expect(
+        await snoozeDowntime(second.id, person, new Date(Date.now() + 30 * MIN))
+      ).toMatchObject({ ok: false, code: 'HELD', reason: 'never_up' })
+      const after = await draftOf(second.id)
+      expect(after.postBlockedReason).toBe('never_up')
+      expect(after.postAt).toEqual(held.postAt)
+      expect(after.snoozedUntil).toBeNull()
+      expect(await nextEscalationAt()).toBeNull()
     })
   })
 

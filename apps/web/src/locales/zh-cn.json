@@ -10740,6 +10740,7 @@
   "admin.status.incidents.refused.notDismissed": "已不再处于忽略状态。",
   "admin.status.incidents.refused.hidden": "该监控已隐藏，没有需要通知的人。",
   "admin.status.incidents.refused.invalidTime": "请选择未来 7 天内的时间。",
+  "admin.status.incidents.refused.held": "不会自动发布，因此无需暂缓。",
   "admin.status.incidents.refused.notFound": "此事件已不存在。",
   "admin.status.incidents.outcome.ongoing": "仍在持续",
   "admin.status.incidents.outcome.recovered": "已自行恢复",

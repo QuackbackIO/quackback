@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Már nincs elvetve.",
   "admin.status.incidents.refused.hidden": "A figyelő rejtett, így nincs kit értesíteni.",
   "admin.status.incidents.refused.invalidTime": "Válassz egy időpontot a következő 7 napon belül.",
+  "admin.status.incidents.refused.held": "Magától nem lesz közzétéve, így nincs mit elhalasztani.",
   "admin.status.incidents.refused.notFound": "Ez az üzemzavar már nem létezik.",
   "admin.status.incidents.outcome.ongoing": "folyamatban",
   "admin.status.incidents.outcome.recovered": "magától helyreállt",

@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Хэрэгсэхгүй болгосныг аль хэдийн буцаасан.",
   "admin.status.incidents.refused.hidden": "Монитор нуугдсан тул мэдэгдэх хүн алга.",
   "admin.status.incidents.refused.invalidTime": "Ирэх 7 хоногийн доторх цагийг сонгоно уу.",
+  "admin.status.incidents.refused.held": "Өөрөө нийтлэгдэхгүй тул хойшлуулах зүйл алга.",
   "admin.status.incidents.refused.notFound": "Энэ доголдол байхгүй болсон.",
   "admin.status.incidents.outcome.ongoing": "үргэлжилж байна",
   "admin.status.incidents.outcome.recovered": "өөрөө сэргэсэн",

@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Už nie je zamietnuté.",
   "admin.status.incidents.refused.hidden": "Monitor je skrytý, takže nie je koho upozorniť.",
   "admin.status.incidents.refused.invalidTime": "Vyberte čas v nasledujúcich 7 dňoch.",
+  "admin.status.incidents.refused.held": "Sám sa nezverejní, takže nie je čo odložiť.",
   "admin.status.incidents.refused.notFound": "Tento incident už neexistuje.",
   "admin.status.incidents.outcome.ongoing": "prebieha",
   "admin.status.incidents.outcome.recovered": "obnovené samo",

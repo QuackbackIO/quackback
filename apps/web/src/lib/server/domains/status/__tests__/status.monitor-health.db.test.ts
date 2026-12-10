@@ -173,6 +173,39 @@ describe.skipIf(!fixture.available)('monitor health (real Postgres)', () => {
     }
   })
 
+  it('says an open downtime that can only wait for a person is held, before the sweep stamps it', async () => {
+    const solo = await monitor({ name: 'Solo' })
+    const [draft] = await testDb
+      .insert(statusGroupDrafts)
+      .values({ postAt: ago(-5 * MINUTE) })
+      .returning({ id: statusGroupDrafts.id })
+    const members = [await monitor({ name: 'Web' }), await monitor({ name: 'Api' })]
+    await testDb.insert(statusMonitorDowntimes).values([
+      {
+        componentId: solo,
+        startedAt: ago(5 * MINUTE),
+        state: 'not_posted',
+        postAt: ago(-5 * MINUTE),
+      },
+      ...members.map((id) => ({
+        componentId: id,
+        groupDraftId: draft.id,
+        startedAt: ago(5 * MINUTE),
+        state: 'not_posted' as const,
+      })),
+    ])
+
+    const list = await listMonitorHealth(NOW)
+    for (const id of [solo, ...members]) {
+      expect(list.monitors.find((m) => m.componentId === id)?.openDowntime).toMatchObject({
+        postBlockedReason: 'never_up',
+      })
+    }
+    expect((await getMonitorDetail(solo, NOW))!.health.openDowntime?.postBlockedReason).toBe(
+      'never_up'
+    )
+  })
+
   it('gives a hidden monitor’s open downtime no post deadline, since it never posts', async () => {
     const hidden = await monitor({ name: 'Internal', visibility: 'hidden' })
     const shown = await monitor({ name: 'Public' })

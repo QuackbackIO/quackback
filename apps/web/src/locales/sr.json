@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Више није одбачено.",
   "admin.status.incidents.refused.hidden": "Монитор је сакривен, па нема кога да се обавести.",
   "admin.status.incidents.refused.invalidTime": "Изаберите време у наредних 7 дана.",
+  "admin.status.incidents.refused.held": "Неће се објавити сам, па нема шта да се одложи.",
   "admin.status.incidents.refused.notFound": "Овај инцидент више не постоји.",
   "admin.status.incidents.outcome.ongoing": "у току",
   "admin.status.incidents.outcome.recovered": "опоравио се сам",

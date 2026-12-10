@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "See pole enam kõrvale jäetud.",
   "admin.status.incidents.refused.hidden": "Monitor on peidetud, seega pole kellelegi teada anda.",
   "admin.status.incidents.refused.invalidTime": "Vali aeg järgmise 7 päeva jooksul.",
+  "admin.status.incidents.refused.held": "See ei postitu ise, seega pole midagi edasi lükata.",
   "admin.status.incidents.refused.notFound": "Seda intsidenti pole enam olemas.",
   "admin.status.incidents.outcome.ongoing": "kestab",
   "admin.status.incidents.outcome.recovered": "taastus iseenesest",

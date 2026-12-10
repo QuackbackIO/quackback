@@ -10725,6 +10725,7 @@
   "admin.status.incidents.refused.notDismissed": "اب یہ مسترد شدہ نہیں رہا۔",
   "admin.status.incidents.refused.hidden": "مانیٹر چھپا ہوا ہے، اس لیے بتانے کے لیے کوئی نہیں۔",
   "admin.status.incidents.refused.invalidTime": "اگلے 7 دنوں میں کوئی وقت چنیں۔",
+  "admin.status.incidents.refused.held": "یہ خود پوسٹ نہیں ہو گا، اس لیے مؤخر کرنے کو کچھ نہیں ہے۔",
   "admin.status.incidents.refused.notFound": "یہ واقعہ اب موجود نہیں۔",
   "admin.status.incidents.outcome.ongoing": "جاری",
   "admin.status.incidents.outcome.recovered": "خود ٹھیک ہو گیا",

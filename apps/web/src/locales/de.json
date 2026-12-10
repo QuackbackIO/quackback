@@ -10740,6 +10740,7 @@
   "admin.status.incidents.refused.notDismissed": "Nicht mehr verworfen.",
   "admin.status.incidents.refused.hidden": "Der Monitor ist ausgeblendet, also gibt es niemanden zu informieren.",
   "admin.status.incidents.refused.invalidTime": "Wähle eine Zeit in den nächsten 7 Tagen.",
+  "admin.status.incidents.refused.held": "Wird nicht automatisch veröffentlicht, daher gibt es nichts stummzuschalten.",
   "admin.status.incidents.refused.notFound": "Dieser Vorfall existiert nicht mehr.",
   "admin.status.incidents.outcome.ongoing": "andauernd",
   "admin.status.incidents.outcome.recovered": "von selbst erholt",

@@ -10752,6 +10752,7 @@
   "admin.status.incidents.refused.notDismissed": "Jis nebėra atmestas.",
   "admin.status.incidents.refused.hidden": "Monitorius paslėptas, todėl nėra kam pranešti.",
   "admin.status.incidents.refused.invalidTime": "Pasirinkite laiką per artimiausias 7 dienas.",
+  "admin.status.incidents.refused.held": "Jis nebus paskelbtas automatiškai, todėl nėra ko atidėti.",
   "admin.status.incidents.refused.notFound": "Šio incidento nebėra.",
   "admin.status.incidents.outcome.ongoing": "tęsiasi",
   "admin.status.incidents.outcome.recovered": "atsistatė savaime",

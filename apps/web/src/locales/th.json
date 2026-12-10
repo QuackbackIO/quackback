@@ -10740,6 +10740,7 @@
   "admin.status.incidents.refused.notDismissed": "ไม่ได้ปิดไว้แล้ว",
   "admin.status.incidents.refused.hidden": "มอนิเตอร์ถูกซ่อนอยู่ จึงไม่มีใครให้แจ้ง",
   "admin.status.incidents.refused.invalidTime": "เลือกเวลาภายใน 7 วันข้างหน้า",
+  "admin.status.incidents.refused.held": "ระบบจะไม่เผยแพร่เอง จึงไม่มีอะไรให้เลื่อน",
   "admin.status.incidents.refused.notFound": "ไม่มีเหตุขัดข้องนี้แล้ว",
   "admin.status.incidents.outcome.ongoing": "ยังดำเนินอยู่",
   "admin.status.incidents.outcome.recovered": "กลับมาปกติเอง",
