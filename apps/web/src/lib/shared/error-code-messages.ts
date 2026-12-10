@@ -277,6 +277,11 @@ export const ERROR_CODE_MESSAGES = {
     defaultMessage:
       'This tag is used by these automations: {names}. Update those automations first.',
   },
+  SEGMENT_IN_USE: {
+    id: 'admin.shell.errorNotice.code.segmentInUse',
+    defaultMessage:
+      'This segment controls access to these boards: {names}. Remove it from those boards first.',
+  },
   TAG_NAME_TAKEN: {
     id: 'admin.shell.errorNotice.code.tagNameTaken',
     defaultMessage: 'A tag with that name already exists',

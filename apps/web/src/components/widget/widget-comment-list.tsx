@@ -19,6 +19,7 @@ import {
   widgetRemoveReactionFn,
 } from '@/lib/server/functions/widget/comments'
 import { getWidgetAuthHeaders } from '@/lib/client/widget-auth'
+import { throwIfPortalAccessRefusal } from '@/lib/shared/widget/portal-access-refusal'
 import { widgetQueryKeys } from '@/lib/client/hooks/use-widget-vote'
 import { useWidgetAuth } from './widget-auth-provider'
 import { cn } from '@/lib/shared/utils'
@@ -156,10 +157,12 @@ function WidgetCommentItem({
       // Bearer and requireAuth() rejects it silently (GH #464).
       const versionBefore = getSessionVersion()
       await ensureSessionThen(async () => {
-        const result = await fn({
-          data: { commentId: comment.id, emoji },
-          headers: getWidgetAuthHeaders(),
-        })
+        const result = throwIfPortalAccessRefusal(
+          await fn({
+            data: { commentId: comment.id, emoji },
+            headers: getWidgetAuthHeaders(),
+          })
+        )
         setReactions(result.reactions)
       })
       // Minting re-keyed the post-detail query, and that refetch raced this

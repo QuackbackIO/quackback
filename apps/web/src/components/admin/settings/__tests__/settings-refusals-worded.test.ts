@@ -15,6 +15,7 @@ import ar from '@/locales/ar.json'
 import { describeError, ENGLISH_NOTICE_WORDS } from '@/lib/shared/describe-error'
 import { ERROR_CODE_MESSAGES, ERROR_CODE_VALUE_NAMES } from '@/lib/shared/error-code-messages'
 import {
+  ConflictError,
   ForbiddenError,
   ServiceUnavailableError,
   ValidationError,
@@ -269,6 +270,16 @@ describe('the settings pages’ refusals', () => {
     )
     expect(describeError(overTheWire(inUse), 'x', team, germanWords()).title).toBe(
       'Dieser Tag wird von diesen Automatisierungen verwendet: "Route VIPs". Passe sie zuerst an.'
+    )
+  })
+
+  it("read in German with the boards' own names when a segment is in use", () => {
+    const inUse = withRefusalValues(
+      new ConflictError('SEGMENT_IN_USE', 'This segment controls access to these boards: "Acme".'),
+      { names: '"Acme"' }
+    )
+    expect(describeError(overTheWire(inUse), 'x', team, germanWords()).title).toBe(
+      'Dieses Segment steuert den Zugriff auf diese Boards: "Acme". Entferne es zuerst aus diesen Boards.'
     )
   })
 

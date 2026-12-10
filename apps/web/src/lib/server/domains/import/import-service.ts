@@ -41,6 +41,7 @@ import type { ImportInput, ImportResult, ImportRowError, ImportVoterRecord } fro
 import { ImportUserResolver } from './user-resolver'
 import { BATCH_SIZE, IMPORT_LINK_TYPE, loadRowContext, resolveRows } from './import-row-resolver'
 import { assertImportWithinPlanLimits } from './import-plan-limits'
+import { queuePostLanguageBackfill } from '@/lib/server/domains/posts/post-language.queue'
 
 /** integration_type/sourceType tag on post_votes rows this pipeline creates. */
 const VOTE_SOURCE_TYPE = 'import'
@@ -462,6 +463,8 @@ export async function processImport(data: ImportInput): Promise<ImportResult> {
     )
     result = mergeResults(result, batchResult)
   }
+  // Name the new and rewritten posts' languages on the worker.
+  if (result.imported + result.updated > 0) await queuePostLanguageBackfill()
 
   return result
 }

@@ -519,23 +519,44 @@ function When({ at }: { at: string }) {
 function emailLine(
   intl: ReturnType<typeof useIntl>,
   email: UpdateEmail,
-  subscriberCount: number | null | undefined
+  recipients: number | null,
+  estimate: number | null | undefined
 ): string {
   switch (email) {
     case 'emailed':
-      return intl.formatMessage({
-        id: 'admin.status.incidentEditor.emailedSubscribers',
-        defaultMessage: 'Emailed subscribers',
-      })
+      return recipients !== null
+        ? intl.formatMessage(
+            {
+              id: 'admin.status.incidentEditor.emailedSubscriberCount',
+              defaultMessage:
+                '{count, plural, =0 {No subscribers emailed} one {Emailed # subscriber} other {Emailed # subscribers}}',
+            },
+            { count: recipients }
+          )
+        : intl.formatMessage({
+            id: 'admin.status.incidentEditor.emailedSubscribers',
+            defaultMessage: 'Emailed subscribers',
+          })
     case 'published':
-      return typeof subscriberCount === 'number' && subscriberCount > 0
+      // The number the send recorded; an older send has only an estimate.
+      if (recipients !== null) {
+        return intl.formatMessage(
+          {
+            id: 'admin.status.incidentEditor.publishedEmailedExact',
+            defaultMessage:
+              '{count, plural, =0 {Published · no subscribers emailed} one {Published · emailed # subscriber} other {Published · emailed # subscribers}}',
+          },
+          { count: recipients }
+        )
+      }
+      return typeof estimate === 'number' && estimate > 0
         ? intl.formatMessage(
             {
               id: 'admin.status.incidentEditor.publishedEmailed',
               defaultMessage:
                 'Published · emailed ~{count, plural, one {# subscriber} other {# subscribers}}',
             },
-            { count: subscriberCount }
+            { count: estimate }
           )
         : intl.formatMessage({
             id: 'admin.status.incidentEditor.published',
@@ -626,7 +647,7 @@ function Timeline({
                   {(e.email === 'emailed' || e.email === 'published') && (
                     <EnvelopeIcon className="size-3.5 shrink-0" aria-hidden="true" />
                   )}
-                  {emailLine(intl, e.email, subscriberCount)}
+                  {emailLine(intl, e.email, e.recipients, subscriberCount)}
                 </p>
               )}
             </div>

@@ -2,8 +2,9 @@
  * Real-Postgres proof of feedback post translation: only posts the reader may
  * see are read, sent to the model or answered; a translation is made once per
  * post and language and kept until the post's words change; the post page's
- * call names the post's language; and new translations stop, while kept ones
- * still show, at the AI allowance and the daily limit.
+ * call names the post's language; a post whose language the worker named
+ * costs its own readers no model call; and new translations stop, while kept
+ * ones still show, at the AI allowance and the daily limit.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type BoardId, type PostId, type PrincipalId } from '@quackback/ids'
@@ -74,6 +75,8 @@ import { boards, eq, posts, postTranslations, principal, user } from '@/lib/serv
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
 import { translatePostBody, translatePostTitles } from '../post-translation.service'
+import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
+import { runPostLanguageBackfill } from '../post-language.jobs'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -408,6 +411,41 @@ describe('post page', () => {
     const id = await seedPost({ content: 'Wort '.repeat(1700) })
     expect(await body(id)).toEqual({ postId: id, status: 'unavailable', reason: 'too_long' })
     expect(mockChat).not.toHaveBeenCalled()
+  })
+})
+
+describe('a language named on the worker', () => {
+  const english = {
+    title: 'Dark mode for the dashboard',
+    content: 'It would be great to have a dark mode, my eyes hurt when I work at night.',
+  }
+
+  it('costs readers of that language no model call, on the list or the post page', async () => {
+    const ids = [await seedPost(english), await seedPost(english)]
+    await runPostLanguageBackfill({} as ClaimedJob)
+
+    const results = await titles(ids, 'en')
+    expect(results.map((r) => r.status)).toEqual(['same_language', 'same_language'])
+    expect(await body(ids[0], 'en')).toEqual({ postId: ids[0], status: 'same_language' })
+    expect(mockChat).not.toHaveBeenCalled()
+  })
+
+  it('still sends a reader of another language to the model', async () => {
+    const id = await seedPost(english)
+    await runPostLanguageBackfill({} as ClaimedJob)
+    mockChat.mockResolvedValue(titleAnswer([id]))
+
+    await titles([id], 'fr')
+    expect(mockChat).toHaveBeenCalledTimes(1)
+    expect(titlesSentToModel()).toContain('Dark mode for the dashboard')
+  })
+
+  it('a post not yet named still goes to the model, as before', async () => {
+    const id = await seedPost(english)
+    mockChat.mockResolvedValue({ titles: [{ id, sameLanguage: true, title: english.title }] })
+
+    await titles([id], 'en')
+    expect(mockChat).toHaveBeenCalledTimes(1)
   })
 })
 
