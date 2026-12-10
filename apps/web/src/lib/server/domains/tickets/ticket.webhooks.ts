@@ -359,7 +359,7 @@ export async function emitTicketReplyUpdated(
       toEventActor(actor),
       ticketRef(ticket),
       message.id,
-      contentJsonToMarkdown(message.contentJson, message.content),
+      eventContent(message),
       messageAttachments(message),
       message.senderType === 'visitor' ? 'visitor' : 'agent',
       ticket.title,

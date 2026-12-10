@@ -454,6 +454,15 @@ describe('ticket.webhooks reply edit + delete emit helpers', () => {
     expect(editedAt).toBe('2026-07-05T00:00:00.000Z')
   })
 
+  it('emitTicketReplyUpdated writes a teammate mention as @Label, never its principal id', async () => {
+    const edited = {
+      ...baseMessage,
+      content: 'Over to [@ id="principal_01m98exay6e8h9qgfsgckp2crm" label="Quinn Johnson"].',
+    } as unknown as ConversationMessageDTO
+    await emitTicketReplyUpdated(agentActor, 'ticket_1' as TicketId, edited, new Date())
+    expect(dispatch.dispatchTicketReplyUpdated.mock.calls[0][3]).toBe('Over to @Quinn Johnson.')
+  })
+
   it('emitTicketReplyDeleted names the deleted reply and its side', async () => {
     await emitTicketReplyDeleted(
       agentActor,
