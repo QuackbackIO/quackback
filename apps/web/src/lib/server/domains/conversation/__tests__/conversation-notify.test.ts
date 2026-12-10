@@ -1035,6 +1035,56 @@ describe('conversation email body (P4.5)', () => {
     // messagePreview stays the truncated excerpt.
     expect((call.messagePreview as string).length).toBeLessThan(body.length)
   })
+
+  const MENTIONED = 'principal_01m98exay6e8h9qgfsgckp2crm'
+
+  it('writes a teammate mention in the rich body and preview as @Label, never its principal id', async () => {
+    isPrincipalOnline.mockResolvedValue(false)
+    visitorRows = [{ type: 'user', email: 'account@x.com' }]
+    const contentJson = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Looping in ' },
+            { type: 'mention', attrs: { id: MENTIONED, label: 'Quinn Johnson' } },
+            { type: 'text', text: ' now' },
+          ],
+        },
+      ],
+    }
+
+    await notifyAgentReply({
+      conversationId,
+      visitorPrincipalId,
+      content: `Looping in [@ id="${MENTIONED}" label="Quinn Johnson"] now`,
+      contentJson,
+      agentName: 'Agent',
+      channel: 'messenger',
+    })
+
+    const call = sendConversationMessageEmail.mock.calls[0][0]
+    expect(call.bodyHtml).toBe('<p>Looping in @Quinn Johnson now</p>')
+    expect(call.messagePreview).toBe('Looping in @Quinn Johnson now')
+  })
+
+  it('writes a teammate mention in a plain-text body as @Label', async () => {
+    isPrincipalOnline.mockResolvedValue(false)
+    visitorRows = [{ type: 'user', email: 'account@x.com' }]
+
+    await notifyAgentReply({
+      conversationId,
+      visitorPrincipalId,
+      content: `Looping in [@ id="${MENTIONED}" label="Quinn Johnson"] now`,
+      agentName: 'Agent',
+      channel: 'messenger',
+    })
+
+    const call = sendConversationMessageEmail.mock.calls[0][0]
+    expect(call.bodyHtml).toBe('<p>Looping in @Quinn Johnson now</p>')
+    expect(call.messagePreview).toBe('Looping in @Quinn Johnson now')
+  })
 })
 
 // Outbound email carries attachments: a real MIME part for a file that fits

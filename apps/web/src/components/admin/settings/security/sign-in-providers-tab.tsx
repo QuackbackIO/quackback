@@ -361,6 +361,7 @@ export function SignInProvidersTab({
           providerName={configDialog.providerName}
           helpUrl={configDialog.helpUrl}
           fields={configDialog.fields}
+          isLastWorkingMethod={isLastMethod(configDialog.providerId)}
         />
       )}
     </div>

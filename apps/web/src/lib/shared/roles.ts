@@ -60,6 +60,18 @@ export function isTeamMember(role: string | null | undefined): boolean {
   return role === 'admin' || role === 'member'
 }
 
+/**
+ * True for a person (or Cloud support) who is no longer on the team: removed
+ * or demoted to a portal user. Their stored ownership stays for history, but
+ * for current work they own nothing and are never newly assigned. Service
+ * principals (API keys, the AI agent) are never removed teammates.
+ */
+export function isRemovedTeammate(
+  p: { type: string | null | undefined; role: string | null | undefined } | null | undefined
+): boolean {
+  return !!p && (p.type === 'user' || p.type === 'support') && !isTeamMember(p.role)
+}
+
 /** True for the 'admin' tier. */
 export function isAdmin(role: string | null | undefined): boolean {
   return role === 'admin'

@@ -34,6 +34,7 @@ import { companiesDirectoryQueries } from '@/lib/client/queries/users-page'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
+import { toastError } from '@/lib/client/error-notice'
 import { useOpenedOnce } from '@/lib/client/hooks/use-opened-once'
 import type { PrincipalId, SegmentId } from '@quackback/ids'
 import type { SegmentCondition } from '@/lib/shared/db-types'
@@ -218,6 +219,7 @@ export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
     const segmentIndex = segments?.length ?? 0
     await createSegment.mutateAsync({
       name: values.name,
+      slug: values.slug,
       description: values.description || undefined,
       type: values.type,
       color: getAutoColor(segmentIndex),
@@ -242,6 +244,7 @@ export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
     await updateSegment.mutateAsync({
       segmentId: editTarget.id as SegmentId,
       name: values.name,
+      slug: values.slug,
       description: values.description || null,
       rules:
         editTarget.type === 'dynamic'
@@ -263,7 +266,20 @@ export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
 
   const handleDeleteSegment = async () => {
     if (!deleteTarget) return
-    await deleteSegment.mutateAsync(deleteTarget.id as SegmentId)
+    try {
+      await deleteSegment.mutateAsync(deleteTarget.id as SegmentId)
+    } catch (error) {
+      // The confirm dialog stays open; the toast says why, such as the
+      // boards whose access still depends on the segment.
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.people.container.deleteFailed',
+          defaultMessage: "Couldn't delete the segment",
+        })
+      )
+      return
+    }
     // Remove from selection if it was selected
     const currentIds = filters.segmentIds ?? []
     if (currentIds.includes(deleteTarget.id)) {
@@ -401,6 +417,7 @@ export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
                 ? {
                     id: editTarget.id as SegmentId,
                     name: editTarget.name,
+                    slug: editTarget.slug,
                     description: editTarget.description ?? '',
                     type: editTarget.type as 'manual' | 'dynamic',
                     rules: editTarget.rules

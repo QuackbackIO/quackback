@@ -58,10 +58,11 @@ import {
   inScopeRecipients,
   type Candidate,
 } from '@/lib/server/domains/notifications/recipient-scope'
+import { currentOwnerSql } from '@/lib/server/policy/current-owner'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
 import type { HookTarget, EmailTarget, NoteMentionEmailConfig } from './hook-types'
 import { truncate } from './hook-utils'
-import { commentPlainText } from '@/lib/server/markdown-tiptap'
+import { commentPlainText, mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 import { type HookContext } from './hook-context'
 import { hookOrigins } from './hook-origins'
 import {
@@ -1387,7 +1388,7 @@ export async function getAssistantHandedOffTargets(event: EventData): Promise<Ho
 
   const [conv] = await db
     .select({
-      assigneePrincipalId: conversations.assignedAgentPrincipalId,
+      assigneePrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
       teamId: conversations.assignedTeamId,
     })
     .from(conversations)
@@ -1660,19 +1661,6 @@ export async function getTicketRepliedTargets(event: EventData): Promise<HookTar
       requesterPrincipalId: requesterPrincipalId ?? null,
     },
   }
-}
-
-/**
- * A markdown mention directive (`[@ id="..." label="Name"]`) read as `@Name`.
- * The label may hold quotes (the client writes it unescaped), the directive may
- * carry more attributes or no label at all; a directive without a label reads
- * as `@someone`. The principal id never survives.
- */
-export function mentionDirectivesToText(markdown: string): string {
-  return markdown.replace(
-    /\[@ id="[^"]*"(?: label="([\s\S]*?)")?(?: \w+="[^"]*")*\]/g,
-    (_directive, label?: string) => `@${label || 'someone'}`
-  )
 }
 
 /**
@@ -2485,7 +2473,8 @@ export async function getSlaEmailTargets(
   const [conv] = await db
     .select({
       status: conversations.status,
-      assignedAgentPrincipalId: conversations.assignedAgentPrincipalId,
+      // A removed teammate is never alerted: their conversation falls back to its team.
+      assignedAgentPrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
       assignedTeamId: conversations.assignedTeamId,
       visitorName: principal.displayName,
     })
@@ -2509,8 +2498,8 @@ export async function getSlaEmailTargets(
   } else {
     return []
   }
-  // A direct assignee is not role-checked, and removing a teammate does not
-  // unassign them, so the scope rule decides who still hears.
+  // The scope rule still decides who hears: a team member whose own scope
+  // does not hold the conversation is not mailed.
   recipientIds = await conversationRecipients(conversationId, recipientIds, {
     assigneePrincipalId: conv.assignedAgentPrincipalId,
     teamId: conv.assignedTeamId,
@@ -3134,12 +3123,36 @@ export async function getStatusSubscriberTargets(
           )
         )
     : []
+  // With no live public service left, there is none to check readers
+  // against, and finding none must not read as "no services" and reach every
+  // page subscriber. An incident whose services are all hidden is not on the
+  // status page (toPublicIncident), so it is never announced; someone who
+  // followed it while it was on the page still hears how it ends, and no one
+  // else does. One still on the page through a deleted service is told to
+  // exactly the readers its page shows it to (pageOnly, below).
+  let followersOnly = false
+  let pageOnly = false
+  if (affectedComponentIds.length > 0 && affected.length === 0) {
+    const [onPage] = await db
+      .select({ id: statusComponents.id })
+      .from(statusComponents)
+      .where(
+        and(
+          inArrayOp(statusComponents.id, affectedComponentIds as never),
+          componentReadFilter('public', { includeDeleted: true })
+        )
+      )
+      .limit(1)
+    if (!onPage && !isUpdate) return []
+    followersOnly = !onPage
+    pageOnly = !!onPage
+  }
   // Components the plan hides from the public page (past its cap, after the
   // grace) are left out of subscriber notifications the same way: never
   // listed, never followed. An incident on hidden components alone tells nobody.
   const { visibleStatusComponentIds } =
     await import('@/lib/server/domains/plan-limits/plan-limits.service')
-  const planVisible = affected.length > 0 ? await visibleStatusComponentIds() : null
+  const planVisible = await visibleStatusComponentIds()
   const shownAffected =
     planVisible === null ? affected : affected.filter((c) => planVisible.includes(String(c.id)))
   if (affected.length > 0 && shownAffected.length === 0) return []
@@ -3153,10 +3166,12 @@ export async function getStatusSubscriberTargets(
   // following this incident), with the components each person chose (null:
   // every affected one). A person with several subscriptions follows the
   // widest of them, and is told once.
-  const subscriptions = await getActiveSubscriptionsForComponents(
-    affectedComponentIds as never,
-    incident.id as StatusIncidentId
-  )
+  const subscriptions = (
+    await getActiveSubscriptionsForComponents(
+      affectedComponentIds as never,
+      incident.id as StatusIncidentId
+    )
+  ).filter((s) => !followersOnly || s.scope === 'incident')
   if (subscriptions.length === 0) return []
   const chosenComponents = new Map<string, Set<string> | null>()
   for (const s of subscriptions) {
@@ -3181,6 +3196,7 @@ export async function getStatusSubscriberTargets(
       email: user.email,
       contactEmail: principal.contactEmail,
       userId: principal.userId,
+      blockedAt: principal.blockedAt,
     })
     .from(principal)
     .leftJoin(user, eq(principal.userId, user.id))
@@ -3197,6 +3213,16 @@ export async function getStatusSubscriberTargets(
     set.add(row.segmentId as SegmentId)
     segmentsByPrincipal.set(key, set)
   }
+
+  // The incident's own page shows it to a reader by the rule below
+  // (getPublicStatusIncident); an update must not link a page its reader
+  // finds missing, as a follower does once every service is hidden.
+  const { getComponentLinksForIncidents, publicIncidentLinks } =
+    await import('@/lib/server/domains/status/status.projection')
+  const pageLinks =
+    isUpdate || pageOnly
+      ? await getComponentLinksForIncidents([incident.id as StatusIncidentId])
+      : []
 
   // Eligible = passes page gate AND can see ≥1 affected component it follows
   // (any, for a whole-page subscriber; one it chose, otherwise). A subscriber
@@ -3228,7 +3254,12 @@ export async function getStatusSubscriberTargets(
       // the page works it out (toPublicIncident).
       visibleAffected.length < affected.length
     )
-    return [{ ...p, visibleAffected, impact }]
+    // A publish on a live service reaches only those who see a service on
+    // the page, so the page shows them the incident.
+    const pageShowsIncident =
+      (!isUpdate && !pageOnly) || publicIncidentLinks(pageLinks, actor, planVisible).length > 0
+    if (pageOnly && !pageShowsIncident) return []
+    return [{ ...p, visibleAffected, impact, pageShowsIncident }]
   })
   if (eligible.length === 0) return []
 
@@ -3295,7 +3326,11 @@ export async function getStatusSubscriberTargets(
       const held = byAddress.get(key)
       if (!held || (held.userId === null && p.userId !== null)) byAddress.set(key, { ...p, to })
     }
-    const withEmail = [...byAddress.values()]
+    // A blocked person gets no automated email (the email hook skips them
+    // too, for a block that lands after queueing), so they are no target and
+    // the stored "emailed N subscribers" leaves them out. Dropped after the
+    // one-per-address choice: a blocked account still speaks for its address.
+    const withEmail = [...byAddress.values()].filter((p) => p.blockedAt === null)
     if (withEmail.length > 0) {
       const prefsMap = await batchGetNotificationPreferences(
         withEmail.map((p) => p.id as PrincipalId)
@@ -3322,7 +3357,7 @@ export async function getStatusSubscriberTargets(
                 preferencesUrl:
                   p.userId !== null ? `${context.portalBaseUrl}/settings/preferences` : undefined,
                 incidentTitle: incident.title,
-                incidentUrl,
+                incidentUrl: p.pageShowsIncident ? incidentUrl : null,
                 impact: p.impact,
                 statusLabel: statusLifecycleLabel(incident.status),
                 incidentStatus: incident.status,

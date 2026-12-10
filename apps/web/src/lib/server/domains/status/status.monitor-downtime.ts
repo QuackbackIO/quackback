@@ -30,6 +30,7 @@ import type { QuorumResult } from './status.quorum'
 import { initialDraft, publicNameOf } from './status.monitor-draft'
 import { monitorPublicWords } from './status.monitor-words'
 import { scheduleLinkedReplies } from './status.linked-replies'
+import { carryLinksToDowntime } from './status.conversation-link-writes'
 import { liveDraftFor, settleDraftOnAttach, sharedGroupOf } from './status.monitor-group'
 import { settleGroupRecovery, settlePostedRecovery } from './status.monitor-settle'
 
@@ -154,6 +155,9 @@ export async function goDown(
   // When it posts: the downtime's own time, or its group draft's.
   let postAt = open?.postAt ?? null
   let joinedGroup = false
+  // A downtime this Down would have resumed but for a group change; the
+  // conversations waiting on it follow the monitor to the new one.
+  let carryFrom: StatusMonitorDowntimeId | null = null
   if (open?.groupDraftId) {
     const [draft] = await tx
       .select({ postAt: statusGroupDrafts.postAt })
@@ -169,6 +173,7 @@ export async function goDown(
         endReason: statusMonitorDowntimes.endReason,
         state: statusMonitorDowntimes.state,
         configRevision: statusMonitorDowntimes.configRevision,
+        groupId: statusMonitorDowntimes.groupId,
       })
       .from(statusMonitorDowntimes)
       .where(
@@ -180,25 +185,29 @@ export async function goDown(
       .orderBy(desc(statusMonitorDowntimes.endedAt))
       .limit(1)
       .for('update')
+    // A monitor moved into, out of or between groups since that downtime
+    // opened goes Down afresh, so it takes part in its new group's incident.
+    const sameGroup = latest?.groupId === monitor.groupId
     // A downtime in a group draft resumes only while the draft is open; a
     // closed one's group has moved on, and the Down attaches afresh.
-    const [latestDraft] = latest?.groupDraftId
-      ? await tx
-          .select()
-          .from(statusGroupDrafts)
-          .where(
-            and(eq(statusGroupDrafts.id, latest.groupDraftId), isNull(statusGroupDrafts.closedAt))
-          )
-          .for('update')
-      : []
-    if (
+    const [latestDraft] =
+      sameGroup && latest?.groupDraftId
+        ? await tx
+            .select()
+            .from(statusGroupDrafts)
+            .where(
+              and(eq(statusGroupDrafts.id, latest.groupDraftId), isNull(statusGroupDrafts.closedAt))
+            )
+            .for('update')
+        : []
+    const recentlyRecovered =
       latest?.endedAt &&
       latest.state === 'not_posted' &&
       latest.endReason === 'recovered' &&
       latest.configRevision === monitor.configRevision &&
-      now.getTime() - latest.endedAt.getTime() < RESUME_WINDOW_MS &&
-      (!latest.groupDraftId || latestDraft)
-    ) {
+      now.getTime() - latest.endedAt.getTime() < RESUME_WINDOW_MS
+    if (recentlyRecovered && !sameGroup) carryFrom = latest.id
+    if (recentlyRecovered && sameGroup && (!latest.groupDraftId || latestDraft)) {
       await tx
         .update(statusMonitorDowntimes)
         // Judged afresh: a hold from before it recovered (the First Up
@@ -211,6 +220,9 @@ export async function goDown(
           postBlockedReason: null,
           confirmedAt: now,
           confirmingSources: quorum.downSourceIds,
+          // What this Down says went wrong, not what the last one said.
+          rootCause,
+          sample,
           // One that left a posted group draft has no time of its own yet.
           ...(latestDraft || latest.postAt
             ? {}
@@ -236,6 +248,7 @@ export async function goDown(
         startedAt,
         confirmedAt: now,
         groupDraftId: draft.id,
+        groupId: monitor.groupId,
         state: 'not_posted',
         rootCause,
         sample,
@@ -256,6 +269,7 @@ export async function goDown(
         confirmedAt: now,
         postAt: initialPostAt(monitor, startedAt, now),
         reopenIncidentId: await reopenCandidate(tx, componentId, now),
+        groupId: monitor.groupId,
         state: 'not_posted',
         rootCause,
         sample,
@@ -268,6 +282,7 @@ export async function goDown(
     downtime = created
     postAt = created.postAt
   }
+  if (carryFrom) await carryLinksToDowntime(tx, carryFrom, downtime.id)
 
   await tx
     .update(statusMonitorState)

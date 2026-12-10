@@ -24,21 +24,33 @@ function site(id: string | null, label: string, over: Record<string, unknown> = 
   }
 }
 
-const state = vi.hoisted(() => ({ sites: [] as unknown[], held: new Set<string>() }))
+const state = vi.hoisted(() => ({
+  sites: [] as unknown[],
+  notices: [] as { id: string; site: string; holder: string | null }[],
+  held: new Set<string>(),
+}))
 const addWebSource = vi.fn()
 const deleteWebsite = vi.fn()
 const setAvailability = vi.fn()
 const syncWebsite = vi.fn()
+const listWebsites = vi.fn(async () => ({ websites: state.sites, dropNotices: state.notices }))
+const dismissNotice = vi.fn(async ({ data }: { data: { id: string } }) => {
+  state.notices = state.notices.filter((notice) => notice.id !== data.id)
+  return { id: data.id }
+})
 
 vi.mock('@/lib/client/hooks/use-permission', () => ({
   usePermission: (key: string) => state.held.has(key),
 }))
 vi.mock('@/lib/server/functions/assistant-web-sources', () => ({
-  listWebsitesFn: async () => state.sites,
+  listWebsitesFn: () => listWebsites(),
   addWebSourceFn: (input: unknown) => addWebSource(input),
   deleteWebsiteFn: (input: unknown) => deleteWebsite(input),
   setWebsiteAvailabilityFn: (input: unknown) => setAvailability(input),
   syncWebsiteFn: (input: unknown) => syncWebsite(input),
+}))
+vi.mock('@/lib/server/functions/assistant-website-notices', () => ({
+  dismissWebsiteDropNoticeFn: (input: { data: { id: string } }) => dismissNotice(input),
 }))
 vi.mock('@/lib/server/functions/assistant-documents', () => ({ listAssistantDocumentsFn: vi.fn() }))
 vi.mock('@/lib/server/functions/assistant-snippets', () => ({ listSnippetsFn: vi.fn() }))
@@ -71,6 +83,7 @@ function rowOf(label: string): HTMLElement {
 beforeEach(() => {
   state.held = new Set(['ai.customer.manage', 'ai.teammate.manage'])
   state.sites = []
+  state.notices = []
 })
 afterEach(() => {
   cleanup()
@@ -81,6 +94,67 @@ afterEach(() => {
 })
 
 describe('WebsitesView', () => {
+  it('says why a new website is gone, naming the website that has it, until dismissed', async () => {
+    state.sites = [site('w1', 'acme.com')]
+    state.notices = [
+      { id: 'w2', site: 'acme.com/docs', holder: 'acme.com' },
+      { id: 'w3', site: 'acme.com/pricing', holder: 'acme.com/pricing' },
+    ]
+    renderView()
+    expect(
+      await screen.findByText(
+        'Nothing new found at acme.com/docs, so it was not added. acme.com already covers it.'
+      )
+    ).toBeTruthy()
+    // Held under the same name: no sentence naming a website after itself.
+    expect(
+      screen.getByText(
+        'Nothing new found at acme.com/pricing, so it was not added. It is already in this list.'
+      )
+    ).toBeTruthy()
+
+    const notices = screen.getByTestId('website-drop-notices')
+    await userEvent.click(within(notices).getAllByRole('button', { name: 'Dismiss' })[0])
+
+    expect(dismissNotice).toHaveBeenCalledWith({ data: { id: 'w2' } })
+    await waitFor(() => expect(screen.queryByText(/acme\.com\/docs/)).toBeNull())
+    expect(screen.getByText(/acme\.com\/pricing, so it was not added/)).toBeTruthy()
+  })
+
+  it('a website removed by the sync the list was waiting on brings its notice in', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      state.sites = [site('w1', 'acme.com'), site('w2', 'acme.com/docs', { syncing: true })]
+      renderView()
+      await screen.findByText('acme.com/docs')
+      expect(screen.queryByTestId('website-drop-notices')).toBeNull()
+
+      // The run removes the website and records its notice together.
+      state.sites = [site('w1', 'acme.com')]
+      state.notices = [{ id: 'w2', site: 'acme.com/docs', holder: 'acme.com' }]
+      const readsBefore = listWebsites.mock.calls.length
+      await vi.advanceTimersByTimeAsync(WEBSITES_POLL_MS)
+
+      expect(
+        await screen.findByText(
+          'Nothing new found at acme.com/docs, so it was not added. acme.com already covers it.'
+        )
+      ).toBeTruthy()
+      // The row leaves and its notice arrives in the same single read.
+      expect(screen.queryByText('acme.com/docs')).toBeNull()
+      expect(listWebsites.mock.calls.length - readsBefore).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows no notice when no website was removed', async () => {
+    state.sites = [site('w1', 'acme.com')]
+    renderView()
+    await screen.findByText('acme.com')
+    expect(screen.queryByTestId('website-drop-notices')).toBeNull()
+  })
+
   it('shows one row per website with its page count and last sync', async () => {
     state.sites = [
       site('w1', 'docs.acme.com', { pageCount: 342 }),

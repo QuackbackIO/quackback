@@ -56,6 +56,10 @@ describe('the tray cannot load', () => {
       )
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+    // The message shows as the tray renders; its report to the composer comes
+    // in an effect just after. A click before that report lands would be
+    // followed by it, holding the submit for files already removed.
+    await waitFor(() => expect(latest.state?.hasErrors).toBe(true))
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove files' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled(), {

@@ -36,6 +36,9 @@ vi.mock('@/lib/server/domains/settings/cloud/cloud.service', async () => {
   return { getCloudConfig: async () => DISABLED_CLOUD_CONFIG }
 })
 
+const queuePostLanguageBackfill = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('@/lib/server/domains/posts/post-language.queue', () => ({ queuePostLanguageBackfill }))
+
 const { processImport } = await import('../import-service')
 const { ensureBatchTag } = await import('../import-run.service')
 
@@ -99,9 +102,12 @@ describe.skipIf(!fixture.available)('CSV import (real DB)', () => {
       await run([
         { title: `first ${tag}`, status: `planned_${tag}`, vote_count: '7', source_id: source },
       ])
+      queuePostLanguageBackfill.mockClear()
       const result = await run([{ title: `retitled ${tag}`, source_id: source }])
 
       expect(result.updated).toBe(1)
+      // Rewritten words need their language named again: one walk per import.
+      expect(queuePostLanguageBackfill).toHaveBeenCalledTimes(1)
       const post = await postTitled(`retitled ${tag}`)
       expect(post.voteCount).toBe(7)
       expect(post.statusId).toBe(planned)
