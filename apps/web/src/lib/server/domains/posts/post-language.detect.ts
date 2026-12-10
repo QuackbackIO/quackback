@@ -29,7 +29,8 @@
  * Portuguese (Brazilian and European likewise, and it names only "pt"), and
  * Malay (it has no Indonesian, so Indonesian text comes back as Malay), and
  * Croatian and Serbian (it has no Bosnian and reads Serbian only in Cyrillic,
- * so Bosnian and Serbian written in Latin script come back as Croatian).
+ * so Bosnian and Serbian written in Latin script come back as Croatian, and
+ * Bosnian or Montenegrin in Cyrillic would come back as Serbian).
  * Languages the product does not offer are not named either.
  */
 import { SUPPORTED_LOCALES, loadMessages } from '@/lib/shared/i18n'
