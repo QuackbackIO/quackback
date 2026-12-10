@@ -526,6 +526,33 @@ describe('notificationHook — ticket.status_changed', () => {
     })
   })
 
+  it('records closedGeneric beside the audience on every row of a current outbox event', async () => {
+    const target: NotificationTarget = {
+      principalIds: ['principal_requester' as never, 'principal_watcher' as never],
+    }
+    const config = {
+      ticketId: 'ticket_1',
+      title: 'Cannot log in',
+      stageLabel: 'Closed',
+      previousStageLabel: 'Received',
+      closedGeneric: true,
+      requesterPrincipalId: 'principal_requester',
+    }
+
+    await notificationHook.run(makeEvent(), target, config)
+    const batch = batchSpy.mock.calls[0][0] as Array<Record<string, unknown>>
+    expect(batch.map((row) => [row.principalId, row.metadata])).toEqual([
+      [
+        'principal_requester',
+        expect.objectContaining({ stageLabel: 'Closed', closedGeneric: true, audience: 'portal' }),
+      ],
+      [
+        'principal_watcher',
+        expect.objectContaining({ stageLabel: 'Closed', closedGeneric: true, audience: 'admin' }),
+      ],
+    ])
+  })
+
   it('falls back to a generic body when there was no prior stage', async () => {
     const target: NotificationTarget = { principalIds: ['principal_requester' as never] }
     const config = {

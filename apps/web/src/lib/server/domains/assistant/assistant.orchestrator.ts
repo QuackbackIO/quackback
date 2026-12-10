@@ -40,9 +40,7 @@ import {
   writeActivitySnapshot,
   clearActivitySnapshot,
 } from '@/lib/server/domains/assistant/assistant-activity-snapshot'
-import { enforceAiTokenBudget } from '@/lib/server/domains/settings/tier-enforce'
-import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
-import { isFeatureLive } from '@/lib/server/domains/plan-limits/plan-limits.service'
+import { assistantLiveness } from '@/lib/server/domains/assistant/assistant-liveness'
 import { getLiveWorkflowReferencedAttributeKeys } from '@/lib/server/domains/workflows/workflow.service'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
 import {
@@ -57,7 +55,6 @@ import {
   recordHandoff,
   recordAssistantAnswer,
   setInvolvementRating,
-  isAssistantConfigured,
   respondEligible,
   runAssistantTurn,
   activityToStatus,
@@ -113,8 +110,8 @@ async function triggerLiveAttributeRecheck(conversationId: ConversationId): Prom
 }
 
 /**
- * Run one out-of-band assistant turn for a widget conversation. Gated on a
- * configured AI client and the `assistant.respond` setting; the silence rule
+ * Run one out-of-band assistant turn for a widget conversation. Gated on
+ * {@link assistantLiveness} (AI client, deployment, plan, allowance); the silence rule
  * mutes it when a human has replied since Quinn's last message. Persists Quinn's
  * reply as an ordinary assistant-authored message, maintains the involvement
  * record, and executes any escalation the engine decided on. Best-effort
@@ -138,17 +135,7 @@ export async function previewAssistantTurnForConversation(
   conversationId: ConversationId,
   opts?: { surface?: 'widget' | 'workflow_step' }
 ): Promise<AssistantTurnEligibility> {
-  if (!isAssistantConfigured()) return 'declined'
-  if (!(await isFeatureLive('aiAssistant'))) return 'declined'
-  try {
-    await enforceAiTokenBudget()
-  } catch (err) {
-    if (err instanceof TierLimitError) return 'declined'
-    throw err
-  }
-  const { getMessengerConfig } = await import('@/lib/server/domains/settings/settings.widget')
-  const messenger = await getMessengerConfig()
-  if (messenger.assistant?.respond !== true) return 'declined'
+  if ((await assistantLiveness()) !== 'live') return 'declined'
 
   const [assistantPrincipalId, threadRows] = await Promise.all([
     ensureAssistantPrincipalId(),
@@ -172,30 +159,15 @@ export async function runAssistantTurnForConversation(
     stepInstructions?: string | null
   }
 ): Promise<void> {
-  if (!isAssistantConfigured()) return
-
-  // The plan gate, kept live through the plan limits grace. Without it the
+  // The same verdict the widget fronts conversations by: without it the
   // conversation stays with the team.
-  if (!(await isFeatureLive('aiAssistant'))) {
-    log.info({ conversationId }, 'assistant turn skipped: ai assistant not on this plan')
+  const liveness = await assistantLiveness()
+  if (liveness !== 'live') {
+    if (liveness === 'not_on_plan' || liveness === 'budget_used_up') {
+      log.info({ conversationId, liveness }, 'assistant turn skipped')
+    }
     return
   }
-
-  try {
-    await enforceAiTokenBudget()
-  } catch (err) {
-    if (err instanceof TierLimitError) {
-      log.info({ conversationId }, 'assistant turn skipped: ai token budget exceeded')
-      return
-    }
-    throw err
-  }
-
-  // Messenger config is read uncached, but only past the sync AI-configured gate
-  // above — so it costs a settings round trip solely when AI is set up.
-  const { getMessengerConfig } = await import('@/lib/server/domains/settings/settings.widget')
-  const messenger = await getMessengerConfig()
-  if (messenger.assistant?.respond !== true) return
 
   // Overlap the principal find-or-create with the thread read: the raw read is
   // principal-independent (only the pure mapping needs the id), so both run at

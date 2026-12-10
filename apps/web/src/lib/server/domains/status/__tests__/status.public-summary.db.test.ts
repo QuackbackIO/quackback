@@ -206,13 +206,14 @@ describe.skipIf(!fixture.available)('public status summary and badges (execution
       })
     })
 
-    it('adds the uptime when asked, the same as the summary, only where the bar is on', async () => {
+    it('adds the uptime when asked, the same as the summary for one monitor, only where the bar is on', async () => {
       const summary = await getPublicStatusSummary(ANONYMOUS_ACTOR)
       const docs = summary.components.find((c) => c.id === MANUAL)
       expect(docs?.uptime?.d30).toEqual(expect.any(Number))
       expect((await getStatusBadge(MANUAL, 'd30')).uptimePct).toBe(docs?.uptime?.d30)
       expect((await getStatusBadge(MANUAL, null)).uptimePct).toBeNull()
       expect((await getStatusBadge(WEB, 'd30')).uptimePct).toBeNull()
+      // One measured service: the weighted page figure is its own.
       expect((await getStatusBadge(null, 'd90')).uptimePct).toBe(summary.uptime.d90)
     })
 
@@ -229,6 +230,61 @@ describe.skipIf(!fixture.available)('public status summary and badges (execution
       for (const id of [HIDDEN, GATED, createId('status_component'), 'not-an-id', OPEN]) {
         expect(await getStatusBadge(id, 'd30')).toEqual(UNKNOWN_STATUS_BADGE)
       }
+    })
+  })
+
+  describe('a monitor added minutes ago', () => {
+    const FRESH = createId('status_component') as StatusComponentId
+    const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
+
+    beforeEach(async () => {
+      // Added 40 minutes ago, Up, then down for 20 minutes until it recovered.
+      const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000)
+      await testDb.insert(statusComponents).values({
+        id: FRESH,
+        name: 'New API',
+        checkType: 'http',
+        checkConfig: { url: 'https://example.com/new' },
+        intervalSeconds: 60,
+        createdAt: ago(40),
+        firstUpAt: ago(40),
+        position: 5,
+      })
+      await testDb.insert(statusMonitorDowntimes).values({
+        componentId: FRESH,
+        startedAt: ago(40),
+        endedAt: ago(20),
+        endReason: 'recovered',
+      })
+    })
+
+    it('keeps its own figures but stays out of the headline', async () => {
+      const summary = await getPublicStatusSummary(ANONYMOUS_ACTOR)
+      const fresh = summary.components.find((c) => c.id === FRESH)?.uptime?.d90
+      expect(fresh).toBeCloseTo(50, 0)
+      const others = summary.components
+        .filter((c) => c.id !== FRESH)
+        .map((c) => c.uptime?.d90)
+        .filter((v): v is number => typeof v === 'number')
+      expect(others.length).toBeGreaterThan(0)
+      expect(summary.uptime.d90).toBeCloseTo(mean(others), 9)
+      expect(summary.uptime.h24).toBeCloseTo(
+        mean(
+          summary.components
+            .filter((c) => c.id !== FRESH)
+            .map((c) => c.uptime?.h24)
+            .filter((v): v is number => typeof v === 'number')
+        ),
+        9
+      )
+    })
+
+    it('weighs it in the badge by its 40 minutes of measured time', async () => {
+      const summary = await getPublicStatusSummary(ANONYMOUS_ACTOR)
+      const badge = (await getStatusBadge(null, 'd90')).uptimePct!
+      // Below the headline, which leaves it out, but by a sliver of a point.
+      expect(badge).toBeLessThan(summary.uptime.d90!)
+      expect(summary.uptime.d90! - badge).toBeLessThan(0.05)
     })
   })
 

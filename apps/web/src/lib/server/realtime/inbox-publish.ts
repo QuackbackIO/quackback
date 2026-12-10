@@ -14,6 +14,12 @@
  * enough to spill to `realtime_overflow` is re-read asynchronously on receipt,
  * which can still reorder it; both are as before.
  *
+ * Owners. A caller passes the stored owner, so a removed teammate is mapped to
+ * no owner here (current-owner.ts), once for the frame and its `prev`, before
+ * the stream's scope gate sees it. A teammate whose scope holds the Unassigned
+ * queue then gets the updates and removals for a removed teammate's items. A
+ * scope read by id already applies the rule.
+ *
  * Callers never wait: the publish stays fire-and-forget, and a failed read or
  * NOTIFY goes to a warn log and never blocks the next link. A frame with no
  * item, or whose row is gone and no envelope was passed, is dropped: the
@@ -23,6 +29,7 @@
  */
 import { publishAsync } from './pubsub'
 import { readInboxItemScope } from './inbox-scope-read'
+import { removedTeammateIds } from '@/lib/server/policy/current-owner'
 import type { InboxItemScope } from './inbox-envelope'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
 import type { InboxScopeStreamEvent } from '@/lib/shared/conversation/types'
@@ -110,7 +117,7 @@ function enqueue(
   const send = async (): Promise<void> => {
     let resolved: InboxItemScope | null
     try {
-      resolved = scope ?? (await readInboxItemScope(ref))
+      resolved = scope ? await withCurrentOwners(scope) : await readInboxItemScope(ref)
     } catch (err) {
       log.warn({ err, item_kind: ref.kind, item_id: ref.id }, 'inbox frame scope read failed')
       return
@@ -133,6 +140,29 @@ function enqueue(
     if (chains.get(key) === tail) chains.delete(key)
   })
   return tail
+}
+
+/**
+ * The scope with each removed teammate read as no owner, in one read. If that
+ * read fails the stored owners are kept, so the frame still reaches everyone
+ * it reached before.
+ */
+async function withCurrentOwners(scope: InboxItemScope): Promise<InboxItemScope> {
+  const owners = [scope.assigneePrincipalId, scope.prev?.assigneePrincipalId]
+  if (!owners.some(Boolean)) return scope
+  let removed: Set<string>
+  try {
+    removed = await removedTeammateIds(owners)
+  } catch (err) {
+    log.warn({ err }, 'inbox frame owner read failed; stored owner kept')
+    return scope
+  }
+  if (removed.size === 0) return scope
+  const current = <T extends ScopedRow>(row: T): T =>
+    row.assigneePrincipalId && removed.has(row.assigneePrincipalId)
+      ? { ...row, assigneePrincipalId: null }
+      : row
+  return { ...current(scope), ...(scope.prev ? { prev: current(scope.prev) } : {}) }
 }
 
 /** Test seam: resolves once every inbox frame published so far has been sent or dropped. */

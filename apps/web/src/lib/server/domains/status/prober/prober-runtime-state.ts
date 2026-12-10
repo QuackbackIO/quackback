@@ -4,12 +4,14 @@
  */
 import type { Logger } from 'pino'
 import type { ProbeResult } from '../monitor/probe-client'
-import type { MonitorProbe } from '../monitor/probe-monitor'
+import { monitorProbeHost, type MonitorProbe } from '../monitor/probe-monitor'
 import type { MonitorAssignment } from './prober-assignments'
-import type { ProberBackend } from './prober-backend'
+import type { ProberBackend, WorkspaceAssignments } from './prober-backend'
+import { breakerHostKey } from './prober-breaker'
 import type { BreakerControlOptions } from './prober-breaker-control'
 import type { LagGuard, ProberClock } from './prober-lag'
-import type { SourceThresholdState } from './prober-thresholds'
+import { checkOffsetMs } from './prober-schedule'
+import { initialThresholdState, type SourceThresholdState } from './prober-thresholds'
 
 /**
  * Pooled mode: the most checks one workspace has running at once. A check due
@@ -55,6 +57,45 @@ export interface WorkspaceState {
   monitors: Map<string, MonitorEntry>
   /** Checks of this workspace running now (`MAX_WORKSPACE_CHECKS_IN_FLIGHT`). */
   running: number
+}
+
+/**
+ * A target's host as the breaker's hosts leg counts it. Pooled: by
+ * registrable name (`breakerHostKey`).
+ */
+export function breakerHostFor(probe: MonitorProbe, pooled: boolean): string | null {
+  const host = monitorProbeHost(probe)
+  return host && pooled ? breakerHostKey(host) : host
+}
+
+/** A workspace just loaded, with no monitors yet. */
+export function newWorkspaceState(result: WorkspaceAssignments): WorkspaceState {
+  return {
+    key: result.workspaceKey,
+    shard: result.shard,
+    epoch: result.epoch,
+    monitors: new Map(),
+    running: 0,
+  }
+}
+
+/** A monitor just loaded: not scheduled yet, with fresh thresholds. */
+export function newMonitorEntry(
+  workspaceKey: string,
+  assignment: MonitorAssignment,
+  host: string | null,
+  sourceId: string
+): MonitorEntry {
+  return {
+    workspaceKey,
+    assignment,
+    host,
+    offsetMs: checkOffsetMs(sourceId, assignment.componentId, assignment.intervalMs),
+    timer: null,
+    running: false,
+    retired: false,
+    threshold: initialThresholdState(),
+  }
 }
 
 /** Log once if the returned stop function is not called within `ms`. Never keeps the process alive. */

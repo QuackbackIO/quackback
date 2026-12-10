@@ -43,7 +43,7 @@ function actionResult(result: GuardedPostResult | DowntimeActionResult) {
   if (!result.ok) {
     if (result.code === 'NOT_FOUND') throw new NotFoundError(result.code, result.message)
     if (result.code === 'INVALID_TIME') throw new ValidationError(result.code, result.message)
-    if (result.code === 'BLOCKED') {
+    if (result.code === 'BLOCKED' || result.code === 'HELD') {
       throw new ConflictError(result.code, `${result.message} Reason: ${result.reason}`)
     }
     throw new ConflictError(result.code, result.message)
@@ -248,7 +248,7 @@ Example: {"downtime_id":"status_downtime_01h455vb4pex5vsknk084sn02q"}`,
     name: 'snooze_status_incident',
     title: 'Snooze a Not posted incident',
     permissions: [PERMISSIONS.STATUS_PAGE_PUBLISH],
-    description: `Snooze a monitor's Not posted incident until a time (ISO 8601, within 7 days): it posts then if the monitor is still down. Refused once posted, dismissed or recovered.
+    description: `Snooze a monitor's Not posted incident until a time (ISO 8601, within 7 days): it posts then if the monitor is still down. Refused once posted, dismissed or recovered, and with HELD (and its reason, such as never_up) for one that does not post by itself, which only a person can post.
 Example: {"downtime_id":"status_downtime_01h455vb4pex5vsknk084sn02q","until":"2026-12-02T10:15:00Z"}`,
     schema: {
       downtime_id: z.string().min(1).describe('Downtime TypeID (status_downtime_...)'),
