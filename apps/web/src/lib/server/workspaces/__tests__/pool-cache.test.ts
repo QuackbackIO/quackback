@@ -89,6 +89,14 @@ vi.mock('@quackback/db/client', async (importOriginal) => {
   }
 })
 
+/** The fleet directory as the cache sees it: unloaded unless a test loads it. */
+const directory = vi.hoisted(() => ({ served: null as Set<string> | null }))
+vi.mock('../directory', () => ({
+  directoryActive: () => (directory.served === null ? null : { workspaces: [], refused: [] }),
+  directoryWorkspace: (key: string) =>
+    directory.served === null || !directory.served.has(key) ? undefined : { kind: 'ok' },
+}))
+
 vi.mock('@/lib/server/fleet/ensure-schema-current', () => ({
   ensureWorkspaceSchemaCurrent: vi.fn(async () => {}),
 }))
@@ -143,6 +151,7 @@ describe('workspace pool cache', () => {
   beforeEach(async () => {
     vi.resetModules()
     vi.clearAllMocks()
+    directory.served = null
     ended.length = 0
     statements.length = 0
     minAppVersion = null
@@ -242,6 +251,31 @@ describe('workspace pool cache', () => {
     await cache.acquireWorkspacePool(descriptor('t1'))
     await cache.evict('t1', 'manual')
     expect(ended).toEqual([expect.stringContaining('/t1')])
+  })
+
+  it('closes a pool on the next sweep once its workspace leaves the fleet directory, busy or not', async () => {
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    const cache = await loadCache()
+    const { db } = await cache.acquireWorkspacePool(descriptor('t1'))
+    await cache.acquireWorkspacePool(descriptor('t2'))
+    const open = db.transaction(() => new Promise<void>(() => {}))
+    void open
+
+    directory.served = new Set(['t1', 't2'])
+    expect(await cache.sweepIdlePools(Date.now())).toBe(0)
+
+    // Relabelled, suspended or deleted: the directory no longer serves it.
+    directory.served = new Set(['t2'])
+    expect(await cache.sweepIdlePools(Date.now())).toBe(1)
+    expect(ended).toEqual([expect.stringContaining('/t1')])
+    expect(cache.getPoolCacheStats().evictedByReason.left_fleet).toBe(1)
+  })
+
+  it('closes nothing for the directory before it has loaded', async () => {
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    const cache = await loadCache()
+    await cache.acquireWorkspacePool(descriptor('t1'))
+    expect(await cache.sweepIdlePools(Date.now())).toBe(0)
   })
 
   it('evicts pools idle past the threshold, and counts them', async () => {

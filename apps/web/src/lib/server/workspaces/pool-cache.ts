@@ -51,7 +51,8 @@ import {
 import { openWorkspaceSecret } from './vendor/fleet-secrets'
 import type { WorkspaceDescriptor } from './registry'
 import { isPooledTenancy } from './mode'
-import { fleetDatabaseHostRefusal } from './fleet-id'
+import { fleetDatabaseHostRefusal, fleetId } from './fleet-id'
+import { directoryActive, directoryWorkspace } from './directory'
 import { getWorkspaceScope } from './workspace-context'
 import { clearWorkspaceSecretsCache, resolveWorkspaceSecrets } from './workspace-secrets'
 import { parseSecretRef, redactRef, withPassword } from './vendor/secret-ref'
@@ -59,7 +60,8 @@ import type { ResolvedWorkspaceSecrets } from './vendor/workspace-secret-resolut
 
 const log = logger.child({ component: 'workspace-pool-cache' })
 
-export type EvictionReason = 'idle' | 'lru' | 'revision' | 'refused' | 'shutdown' | 'manual'
+export type EvictionReason =
+  'idle' | 'lru' | 'revision' | 'refused' | 'shutdown' | 'manual' | 'left_fleet'
 
 interface PoolEntry {
   workspaceKey: string
@@ -586,13 +588,25 @@ export async function evict(workspaceKey: string, reason: EvictionReason): Promi
  */
 export async function sweepIdlePools(now = Date.now()): Promise<number> {
   const thresholdMs = config.workspacePoolIdleSeconds * 1000
-  const doomed: string[] = []
+  const doomed: Array<[string, EvictionReason]> = []
   for (const [workspaceKey, entry] of pools) {
-    if (isInUse(entry)) continue
-    if (now - entry.lastUsedAt >= thresholdMs) doomed.push(workspaceKey)
+    if (leftFleet(workspaceKey)) doomed.push([workspaceKey, 'left_fleet'])
+    else if (isInUse(entry)) continue
+    else if (now - entry.lastUsedAt >= thresholdMs) doomed.push([workspaceKey, 'idle'])
   }
-  for (const workspaceKey of doomed) await evict(workspaceKey, 'idle')
+  for (const [workspaceKey, reason] of doomed) await evict(workspaceKey, reason)
   return doomed.length
+}
+
+/**
+ * The fleet directory has loaded and no longer serves this workspace: it was
+ * moved to another fleet, suspended or deleted. Its pool is closed even while
+ * busy, because nothing in this process should be using it any more; the
+ * driver lets running queries finish for a few seconds first.
+ */
+function leftFleet(workspaceKey: string): boolean {
+  if (fleetId() === null || directoryActive() === null) return false
+  return directoryWorkspace(workspaceKey)?.kind !== 'ok'
 }
 
 function ensureSweeper(): void {
