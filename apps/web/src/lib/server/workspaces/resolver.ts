@@ -183,7 +183,7 @@ export async function listServedWorkspaces(): Promise<ActiveWorkspaces> {
       'active registry rows span more than one database cluster and QUACKBACK_FLEET_ID is ' +
         'unset; listing no workspaces'
     )
-    return { workspaces: [], refused: [] }
+    return { workspaces: [], refused: [], withheld: 'multiple_clusters' }
   }
   return listed
 }

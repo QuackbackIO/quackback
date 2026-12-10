@@ -91,3 +91,14 @@ describe('a migrator on fleet-b', () => {
     await expect(requireWorkspace('ws_b')).resolves.toMatchObject({ workspaceKey: 'ws_b' })
   })
 })
+
+describe('a migrator with no fleet id over a registry that spans two clusters', () => {
+  it('claims nothing and fails nothing', async () => {
+    vi.stubEnv('QUACKBACK_FLEET_ID', '')
+    const { runReconcilePass } = await import('../migrator')
+    const result = await runReconcilePass({ workerId: 'w', concurrency: 4 })
+    expect(claimed).toEqual([])
+    expect(failed).toEqual([])
+    expect(result.claimed).toBe(0)
+  })
+})

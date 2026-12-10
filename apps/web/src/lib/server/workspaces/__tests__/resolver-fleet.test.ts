@@ -207,8 +207,9 @@ describe('the fleet listing without a fleet id', () => {
       refused: [],
     })
     const { listServedWorkspaces } = await load()
-    expect(await listServedWorkspaces()).toEqual({ workspaces: [], refused: [] })
-    expect(await listServedWorkspaces()).toEqual({ workspaces: [], refused: [] })
+    const withheld = { workspaces: [], refused: [], withheld: 'multiple_clusters' }
+    expect(await listServedWorkspaces()).toEqual(withheld)
+    expect(await listServedWorkspaces()).toEqual(withheld)
     expect(listActiveWorkspaces).toHaveBeenCalledTimes(2)
   })
 })

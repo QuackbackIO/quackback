@@ -406,6 +406,12 @@ export async function listActiveWorkspaces(
 export interface ActiveWorkspaces {
   workspaces: WorkspaceDescriptor[]
   refused: Array<{ workspaceKey: string; problems: string[] }>
+  /**
+   * Set when the listing was withheld rather than empty: no fleet id, and the
+   * rows span more than one cluster. A caller that would act on rows missing
+   * from the list (the migrator fails a claimed row it cannot find) must stop.
+   */
+  withheld?: 'multiple_clusters'
 }
 
 /**

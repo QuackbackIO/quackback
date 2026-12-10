@@ -717,14 +717,16 @@ export async function runReconcilePass(
 
   const reaped = await reapExpiredWorkspaceLeases()
 
-  const { workspaces, refused } = await listServedWorkspaces()
+  const { workspaces, refused, withheld } = await listServedWorkspaces()
   if (refused.length > 0) {
     log.error({ refused }, 'migrator skipping workspaces with invalid registry records')
   }
   const byId = new Map(workspaces.map((t) => [t.workspaceKey, t]))
   // With a fleet id, claim only this fleet's rows. Another fleet's row would
   // otherwise be claimed here, found missing from byId, and failed.
-  const workspaceKeys = fleetId() === null ? undefined : [...byId.keys()]
+  // A withheld listing claims nothing: every claimed row would be missing from
+  // byId and be failed.
+  const workspaceKeys = fleetId() === null && !withheld ? undefined : [...byId.keys()]
 
   const result: ReconcilePassResult = {
     claimed: 0,
