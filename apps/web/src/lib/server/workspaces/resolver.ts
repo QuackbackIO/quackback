@@ -192,7 +192,10 @@ export async function listServedWorkspaces(): Promise<ActiveWorkspaces> {
 
 /** How long a cluster count is reused by callers that do not list. */
 export const CLUSTER_CHECK_MEMO_MS = 30_000
+/** How long a caller waits for a fresh count before answering from the last one. */
+export const CLUSTER_CHECK_WAIT_MS = 2_000
 let clusterCheck: { at: number; clusters: number } | null = null
+let clusterCheckInFlight: Promise<void> | null = null
 
 function noteClusters(clusters: number): number {
   clusterCheck = { at: Date.now(), clusters }
@@ -202,13 +205,35 @@ function noteClusters(clusters: number): number {
 /**
  * Does this process have no fleet id while the registry spans more than one
  * cluster? For callers that do not list (readiness, the prober's index, a job
- * wake): the same count {@link listServedWorkspaces} makes, reused for
- * {@link CLUSTER_CHECK_MEMO_MS}. Always false with a fleet id.
+ * wake): the same count {@link listServedWorkspaces} makes, shared by all of
+ * them and reused for {@link CLUSTER_CHECK_MEMO_MS}. Always false with a fleet
+ * id.
+ *
+ * Only a positive count trips it. A listing that fails, or takes longer than
+ * {@link CLUSTER_CHECK_WAIT_MS}, leaves the last answer standing (false before
+ * any count has been made), so a slow control database cannot take a process
+ * out of rotation that it would not have before. Concurrent callers share one
+ * listing.
  */
 export async function clusterGuardTripped(): Promise<boolean> {
   if (fleetId() !== null) return false
   if (clusterCheck === null || Date.now() - clusterCheck.at >= CLUSTER_CHECK_MEMO_MS) {
-    noteClusters(clustersOf((await listActiveWorkspaces()).workspaces))
+    clusterCheckInFlight ??= listActiveWorkspaces()
+      .then(({ workspaces }) => void noteClusters(clustersOf(workspaces)))
+      .catch((err: unknown) => {
+        log.warn({ err }, 'could not count registry clusters; keeping the last answer')
+      })
+      .finally(() => {
+        clusterCheckInFlight = null
+      })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      clusterCheckInFlight,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, CLUSTER_CHECK_WAIT_MS)
+      }),
+    ])
+    clearTimeout(timer)
   }
   return (clusterCheck?.clusters ?? 0) > 1
 }
@@ -216,6 +241,7 @@ export async function clusterGuardTripped(): Promise<boolean> {
 /** Test seam: forget the memoised cluster count. */
 export function __resetClusterCheckForTests(): void {
   clusterCheck = null
+  clusterCheckInFlight = null
 }
 
 /**

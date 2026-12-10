@@ -234,6 +234,29 @@ describe('the fleet listing without a fleet id', () => {
     expect(listActiveWorkspaces).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps the last answer (initially not tripped) when the listing fails or is slow', async () => {
+    vi.useFakeTimers()
+    listActiveWorkspaces.mockRejectedValueOnce(new Error('control database down'))
+    const { clusterGuardTripped } = await load()
+    expect(await clusterGuardTripped()).toBe(false)
+
+    // A slow listing: the caller answers from the last count after the wait.
+    listActiveWorkspaces.mockImplementationOnce(() => new Promise(() => {}))
+    const slow = clusterGuardTripped()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await slow).toBe(false)
+  })
+
+  it('shares one listing between concurrent callers', async () => {
+    let finish!: (v: unknown) => void
+    listActiveWorkspaces.mockImplementationOnce(() => new Promise((r) => (finish = r)))
+    const { clusterGuardTripped } = await load()
+    const both = Promise.all([clusterGuardTripped(), clusterGuardTripped()])
+    finish({ workspaces: [row('a', 'c1'), row('b', 'c2')], refused: [] })
+    expect(await both).toEqual([true, true])
+    expect(listActiveWorkspaces).toHaveBeenCalledTimes(1)
+  })
+
   it('refuses to read a workspace by id once the rows span two clusters', async () => {
     listActiveWorkspaces.mockResolvedValue({
       workspaces: [row('a', 'c1'), row('b', 'c2')],

@@ -1458,6 +1458,14 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
   },
   {
     file: 'apps/web/src/lib/server/workspaces/resolver.ts',
+    name: 'clusterCheckInFlight',
+    category: 'fleet-wide',
+    reason:
+      'The one registry listing a cluster count is waiting on, shared by concurrent callers so a ' +
+      'burst of probes and wakes lists the registry once. Names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/resolver.ts',
     name: 'clusterCheck',
     category: 'fleet-wide',
     reason:
