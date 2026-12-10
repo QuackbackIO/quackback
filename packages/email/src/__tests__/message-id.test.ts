@@ -10,6 +10,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  fitReferences,
   isSesMessageIdHost,
   sesBareMessageId,
   sesMessageIdHost,
@@ -103,5 +104,33 @@ describe('the producer and the recogniser agree', () => {
       expect(isSesMessageIdHost(quoted.split('@')[1])).toBe(true)
       expect(sesBareMessageId(quoted)).toBe(assigned)
     }
+  })
+})
+
+describe('fitting a References value inside a header', () => {
+  const id = (n: number) => `<m${n}.${'x'.repeat(60)}@workspace-a.test>`
+  const thread = (count: number) => Array.from({ length: count }, (_, i) => id(i))
+
+  it('leaves a value that fits exactly as it was', () => {
+    const value = thread(5).join(' ')
+    expect(fitReferences(value)).toBe(value)
+    expect(fitReferences('a'.repeat(995))).toBe('a'.repeat(995))
+  })
+
+  it('drops the middle of one that does not, keeping the root and the newest', () => {
+    const all = thread(40)
+    const kept = fitReferences(all.join(' ')).split(' ')
+    expect(kept.join(' ').length).toBeLessThanOrEqual(995)
+    expect(kept[0]).toBe(all[0])
+    expect(kept.slice(1)).toEqual(all.slice(-(kept.length - 1)))
+    // As many as fit: one more would not.
+    const next = all[all.length - kept.length]
+    expect(kept.join(' ').length + 1 + next.length).toBeGreaterThan(995)
+  })
+
+  it('drops an id too long to send at all, and the header when none is left', () => {
+    const huge = `<${'x'.repeat(1000)}@workspace-a.test>`
+    expect(fitReferences(`${huge} ${id(1)}`)).toBe(id(1))
+    expect(fitReferences(huge)).toBe('')
   })
 })

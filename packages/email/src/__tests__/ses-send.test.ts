@@ -559,6 +559,31 @@ describe('completing the threading tokens that name an id this transport assigne
     ])
   })
 
+  it('keeps a long thread within the header the provider accepts', async () => {
+    // Bare ids, so the value only outgrows the limit once they are completed.
+    const ids = Array.from({ length: 40 }, (_, i) => `<0100018f-${String(i).padStart(12, '0')}>`)
+    const supplied = ids.join(' ')
+    expect(supplied.length).toBeLessThanOrEqual(995)
+
+    const { client, commands } = acceptingClient('ses-assigned-2')
+    await sendViaSes(
+      {
+        from: 'hi@platform.test',
+        to: 'a@b.test',
+        subject: 's',
+        headers: { References: supplied },
+      },
+      DEPS(client)
+    )
+    const value = sentSimple(commands)?.Headers?.[0]?.Value ?? ''
+    expect(value.length).toBeLessThanOrEqual(995)
+    const sent = value.split(' ')
+    expect(sent[0]).toBe(`<0100018f-000000000000@${HOST}>`)
+    expect(sent.at(-1)).toBe(`<0100018f-000000000039@${HOST}>`)
+    expect(sent.length).toBeGreaterThan(10)
+    for (const id of sent) expect(id).toMatch(/^<[^<>\s]+>$/)
+  })
+
   it('touches no header but the two that carry ids', async () => {
     // A bare-looking value in some other header is somebody else's data. The
     // rewrite is scoped by header name, not by what a value happens to look

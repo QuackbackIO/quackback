@@ -110,3 +110,29 @@ export function sesWireMessageId(id: string, region: string): string {
   const trimmed = id.trim()
   return trimmed.includes('@') ? trimmed : `${trimmed}@${sesMessageIdHost(region)}`
 }
+
+/** The longest header value a provider accepts: an RFC 5322 line, less its name. */
+const MAX_HEADER_VALUE_LENGTH = 995
+
+/**
+ * Fit a `References` value inside the longest header a provider accepts.
+ *
+ * A thread grows by an id a message and the header has no such room, and a
+ * provider refuses the whole send over one header that is too long. The first
+ * id names the thread and the last ones name what is being answered, so the
+ * middle is what goes. The result never ends mid-token.
+ */
+export function fitReferences(value: string): string {
+  if (value.length <= MAX_HEADER_VALUE_LENGTH) return value
+  const ids = value.split(/\s+/).filter((id) => id.length <= MAX_HEADER_VALUE_LENGTH)
+  const [root, ...rest] = ids
+  if (root === undefined) return ''
+  const recent: string[] = []
+  let length = root.length
+  for (const id of rest.reverse()) {
+    if (length + 1 + id.length > MAX_HEADER_VALUE_LENGTH) break
+    recent.unshift(id)
+    length += 1 + id.length
+  }
+  return [root, ...recent].join(' ')
+}
