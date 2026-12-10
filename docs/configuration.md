@@ -115,7 +115,7 @@ A single install needs none of these. They apply only with `QUACKBACK_TENANCY=po
 | `QUACKBACK_FLEET_PG_HOSTS`  | unset   | Comma list of database hostnames this fleet may connect to. With it set, a workspace whose pooled or direct database URL names any other host is refused before a connection is opened. Write an IPv6 address in brackets, as in a URL (`[2001:db8::1]`). Needs `QUACKBACK_FLEET_ID`. |
 | `QUACKBACK_FLEET_BOOTSTRAP` | unset   | Set to `1` for a new fleet that has no workspaces yet, so readiness passes on an empty directory. Remove it once the fleet serves a workspace.                                                                                                                                        |
 
-Without `QUACKBACK_FLEET_ID`, a pooled process refuses to become ready if the registry's rows name more than one `pg_cluster_id`: set the id on every fleet before a second one gets rows.
+Without `QUACKBACK_FLEET_ID`, a pooled process stops serving fleet-wide work and refuses to become ready once the active, valid registry rows name more than one non-empty `pg_cluster_id` (checked on every listing, and at least every 30 seconds by readiness): set the id on every fleet before a second one gets rows. Before any process runs with `QUACKBACK_FLEET_ID`, apply the registry migration that adds `cp_monitor_fleet_prober_shards`; a prober with a fleet id does not start without it.
 
 ## Setting up without a browser
 
