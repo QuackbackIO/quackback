@@ -62,7 +62,7 @@ import { currentOwnerSql } from '@/lib/server/policy/current-owner'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
 import type { HookTarget, EmailTarget, NoteMentionEmailConfig } from './hook-types'
 import { truncate } from './hook-utils'
-import { commentPlainText } from '@/lib/server/markdown-tiptap'
+import { commentPlainText, mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 import { type HookContext } from './hook-context'
 import { hookOrigins } from './hook-origins'
 import {
@@ -1643,19 +1643,6 @@ export async function getTicketRepliedTargets(event: EventData): Promise<HookTar
       requesterPrincipalId: requesterPrincipalId ?? null,
     },
   }
-}
-
-/**
- * A markdown mention directive (`[@ id="..." label="Name"]`) read as `@Name`.
- * The label may hold quotes (the client writes it unescaped), the directive may
- * carry more attributes or no label at all; a directive without a label reads
- * as `@someone`. The principal id never survives.
- */
-export function mentionDirectivesToText(markdown: string): string {
-  return markdown.replace(
-    /\[@ id="[^"]*"(?: label="([\s\S]*?)")?(?: \w+="[^"]*")*\]/g,
-    (_directive, label?: string) => `@${label || 'someone'}`
-  )
 }
 
 /**

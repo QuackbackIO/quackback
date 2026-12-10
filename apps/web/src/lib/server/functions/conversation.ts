@@ -784,6 +784,7 @@ export const runGetReplyPreview = createServerOnlyFn(async function runGetReplyP
   const { loadAuthors, getSupportTeamName } =
     await import('@/lib/server/domains/principals/principal-display')
   const { contentPreview } = await import('@/lib/shared/utils/string')
+  const { mentionDirectivesToText } = await import('@/lib/server/markdown-tiptap')
   const [authors, teamName] = await Promise.all([
     // The card's replies share the newest one's author.
     loadAuthors(
@@ -798,9 +799,13 @@ export const runGetReplyPreview = createServerOnlyFn(async function runGetReplyP
     const name = author?.displayName && author.displayName !== teamName ? author.displayName : null
     return { name, avatarUrl: name ? (author?.avatarUrl ?? null) : null }
   }
-  const textOf = (m: { content: string; cited: boolean }, max: number) =>
+  const textOf = (m: { content: string; cited: boolean }, max: number) => {
+    // The host page sees this text too, so a teammate mention reads as @Label,
+    // never the directive holding the principal id.
+    const content = mentionDirectivesToText(m.content)
     // An assistant reply's [n] source markers mean nothing without the list.
-    capText(contentPreview(m.cited ? m.content.replace(/\s?\[\d+\]/g, '') : m.content), max)
+    return capText(contentPreview(m.cited ? content.replace(/\s?\[\d+\]/g, '') : content), max)
+  }
 
   // The card credits every bubble to one author, so it keeps only the newest
   // author's latest run of replies.

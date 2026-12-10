@@ -516,6 +516,57 @@ function normalizeForMarkdown(node: JSONContent): JSONContent {
 }
 
 /**
+ * A markdown mention directive. The label may hold quotes (the client writes it
+ * unescaped) but never runs into another directive's opening, and both it and
+ * the attribute list are bounded, so the pattern costs time linear in the input
+ * even on crafted text.
+ */
+const MENTION_DIRECTIVE =
+  /\[@ id="[^"[]*"(?: label="((?:(?!\[@ id=")[\s\S]){0,512}?)")?(?: \w+="[^"[]*"){0,8}\]/g
+
+/**
+ * The opening of a directive the passes could not read (a name that holds an
+ * opening, or a label too long to match). It reads as `@`, so the rest of the
+ * label shows and the principal id never does.
+ */
+const MENTION_DIRECTIVE_OPENING = /\[@ id="[^"[]*"(?: label=")?/g
+
+/** Passes over the text, so a directive written inside a label is read too. */
+const MENTION_DIRECTIVE_PASSES = 3
+
+/**
+ * A markdown mention directive (`[@ id="..." label="Name"]`) read as `@Name`.
+ * The directive may carry more attributes or no label at all; a directive
+ * without a label reads as `@someone`. The principal id never survives.
+ */
+export function mentionDirectivesToText(markdown: string): string {
+  let text = markdown
+  for (let pass = 0; pass < MENTION_DIRECTIVE_PASSES; pass++) {
+    const next = text.replace(
+      MENTION_DIRECTIVE,
+      (_directive, label?: string) => `@${label || 'someone'}`
+    )
+    if (next === text) break
+    text = next
+  }
+  return text.replace(MENTION_DIRECTIVE_OPENING, '@')
+}
+
+/**
+ * The same doc with each `mention` node replaced by its `@Label` text, for
+ * output that leaves the product (a customer email), where the mention chip
+ * and the principal id it carries mean nothing.
+ */
+export function mentionNodesToText<T extends JSONContent>(node: T): T {
+  if (node.type === 'mention') {
+    const label = (node.attrs?.label as string) || 'someone'
+    return { type: 'text', text: `@${label}` } as T
+  }
+  if (!Array.isArray(node.content)) return node
+  return { ...node, content: node.content.map(mentionNodesToText) }
+}
+
+/**
  * Parse comment markdown with the same extension set as posts, then sanitize.
  * API/MCP callers post markdown; UI clients send contentJson directly.
  */
