@@ -104,6 +104,19 @@ Check counts and response times are kept in memory and written to the database e
 
 For optional email, storage, AI, authentication, and integration settings, see [`.env.example`](../.env.example).
 
+### Fleets (pooled hosting only)
+
+A single install needs none of these. They apply only with `QUACKBACK_TENANCY=pooled`, where one deployment serves many workspaces from a shared registry, and are ignored otherwise. See `apps/web/src/lib/server/workspaces/TENANCY.md` for the full model.
+
+| Variable                    | Default | Description                                                                                                                                                                                                         |
+| --------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `QUACKBACK_FLEET_ID`        | unset   | The fleet this process belongs to. It serves only registry rows whose `pg_cluster_id` equals this value, from an in-memory directory refreshed every 30 seconds. Unset: every row, read per lookup, as before.      |
+| `QUACKBACK_FLEET_LABEL`     | unset   | Display text for this fleet, added to every log line as `fleet` (the fleet id is used when unset). Nothing else reads it.                                                                                           |
+| `QUACKBACK_FLEET_PG_HOSTS`  | unset   | Comma list of database hostnames this fleet may connect to. With it set, a workspace whose pooled or direct database URL names any other host is refused before a connection is opened. Needs `QUACKBACK_FLEET_ID`. |
+| `QUACKBACK_FLEET_BOOTSTRAP` | unset   | Set to `1` for a new fleet that has no workspaces yet, so readiness passes on an empty directory. Remove it once the fleet serves a workspace.                                                                      |
+
+Without `QUACKBACK_FLEET_ID`, a pooled process refuses to become ready if the registry's rows name more than one `pg_cluster_id`: set the id on every fleet before a second one gets rows.
+
 ## Setting up without a browser
 
 On a new install you can skip the setup wizard. Set `SETUP_TOKEN` to a secret of at least 32 characters, or leave it unset and read the one-time token the server prints to its log on first boot (a line starting `First-run setup token`). Then send it as a bearer token:

@@ -97,6 +97,7 @@ receiver. The pattern already existed in-repo at
 | -------------------------------------------------------- | ----------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ok`                                                     | serves                              | yes                  |                                                                                                                                                                                                                         |
 | `unknown_host` — no registry record claims this hostname | **404**                             | no                   | Also the shape a port scan produces; cached briefly so it does not become a control-DB amplifier                                                                                                                        |
+| `other_fleet` — the record is served by another fleet    | **503** + `Retry-After: 60`         | no                   | Only with a fleet id (§6a). The workspace exists, so this says "try again", never "gone"; nothing about the other fleet is shown                                                                                        |
 | `suspended` — record exists, gated off                   | **403** + reason                    | no                   | State is checked _before_ validation, so suspending a workspace whose record is stale still reads as "suspended" rather than as corruption                                                                              |
 | `deleting` — teardown in flight                          | **410**                             | no                   |                                                                                                                                                                                                                         |
 | `invalid` — a record exists but fails the contract       | **503**, alert                      | no                   | Should essentially never fire: the control plane's write path refuses to commit a record its own reader would reject. If it fires, something edited the control database by hand or the reader is older than the writer |
@@ -681,20 +682,76 @@ fire — but the swallow is worth narrowing.
 
 ## 6. Configuration
 
-| Variable                                                | Meaning                                                                                                    |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `QUACKBACK_TENANCY`                                     | `single` (default) or `pooled`                                                                             |
-| `QUACKBACK_CONTROL_DATABASE_URL`                        | Control-plane Postgres holding `cp_workspace_registry` / `cp_workspace_hostnames`. Required under `pooled` |
-| `DATABASE_URL`                                          | Required under `single`. **Refused under `pooled`**                                                        |
-| `WORKSPACE_POOL_MAX` / `_MAX_ENTRIES` / `_IDLE_SECONDS` | See §4                                                                                                     |
-| `WORKSPACE_REGISTRY_TTL_MS`                             | Hostname cache TTL                                                                                         |
-| `WORKSPACE_DORMANT_AFTER_HOURS`                         | Hours without a request before a workspace is parked (§5.2a). Default 168; `0` disables                    |
+| Variable                                                     | Meaning                                                                                                    |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `QUACKBACK_TENANCY`                                          | `single` (default) or `pooled`                                                                             |
+| `QUACKBACK_CONTROL_DATABASE_URL`                             | Control-plane Postgres holding `cp_workspace_registry` / `cp_workspace_hostnames`. Required under `pooled` |
+| `DATABASE_URL`                                               | Required under `single`. **Refused under `pooled`**                                                        |
+| `WORKSPACE_POOL_MAX` / `_MAX_ENTRIES` / `_IDLE_SECONDS`      | See §4                                                                                                     |
+| `WORKSPACE_REGISTRY_TTL_MS`                                  | Hostname cache TTL                                                                                         |
+| `WORKSPACE_DORMANT_AFTER_HOURS`                              | Hours without a request before a workspace is parked (§5.2a). Default 168; `0` disables                    |
+| `QUACKBACK_FLEET_ID` / `_LABEL` / `_PG_HOSTS` / `_BOOTSTRAP` | Fleets, §6a. All optional; unset keeps the behaviour above                                                 |
 
 **A pooled fleet refuses to boot with a `DATABASE_URL` set.** That is the
 dangerous shape: a stray fleet-wide DSN means a missing workspace scope would
 silently connect somewhere real instead of throwing. The `db` trap refuses
 independently of the config check — two barriers, because this is the failure
 that looks correct.
+
+### 6a. Fleets
+
+One registry can be served by several fleets: separate deployments, each with
+its own processes and its own database servers. A fleet has an opaque id,
+`QUACKBACK_FLEET_ID`, and serves exactly the registry rows whose
+`pg_cluster_id` equals it. The app compares the two strings and never reads
+meaning into either. With no fleet id nothing in this section runs, and every
+lookup reads the registry as described above.
+
+**The directory.** A process with a fleet id holds its fleet's rows in memory
+(`directory.ts`). Every 30 seconds it reads them, with their hostnames and
+activity stamps, in one read-only transaction on a connection of its own,
+bounded by `SET LOCAL statement_timeout` and a client-side deadline, and swaps
+the maps in one assignment. Nothing is pushed to it. A pull that fails keeps
+the last good directory, because an old directory still serves everything that
+has not changed; the cost is that a suspension made in the registry reaches the
+fleet at its next good pull. The pull keeps the control database awake, which
+is the price of serving without it on the request path.
+
+**Readers.** Host lookup, id lookup and the fleet listing (`listServedWorkspaces`:
+job loops, sweeps) answer from the directory. A host the directory does not
+hold falls through to the single-host registry read, narrowed to this fleet, so
+a workspace created since the last pull is served at once. The answer is cached
+like any other miss (5 s), and the fallthrough is skipped while the control
+database is failing. A row on another fleet answers `other_fleet` (503, §3); no
+row answers `unknown_host` (404). A row with no `pg_cluster_id` belongs to no
+fleet, so a process with a fleet id serves it to nobody. Before the first pull
+has loaded, every reader takes the registry path, narrowed to this fleet.
+
+**Readiness** (`/api/health/ready`) passes on a loaded directory and does not
+read the control database. It fails on an empty directory unless
+`QUACKBACK_FLEET_BOOTSTRAP=1` (a new fleet with no workspaces yet), and on a
+pull that failed for a reason retrying will not fix: authentication,
+configuration, anything not recognised as a network error, a connection limit
+or a timeout. The directory's age is in the probe body for alerting; it is not
+a gate.
+
+**Without a fleet id** a pooled process serves every row, which is only right
+while every row is on one cluster. Readiness checks this once at boot and
+refuses (`fleet_id_required`) when the registry names more than one
+`pg_cluster_id`. It is a boot-time check: a process that was already ready
+stays ready, and its job worker is not stopped by it.
+
+**Database hosts.** With `QUACKBACK_FLEET_PG_HOSTS` set, a workspace whose
+pooled or direct database URL names a host outside the list is refused
+(`database_host_not_in_fleet`) before any connection is opened: at pool build,
+at direct-pool build and at password resolution, which between them cover every
+path that connects to a workspace database by its record.
+
+**Logs** carry `fleet` (`QUACKBACK_FLEET_LABEL`, or the fleet id) on every line.
+
+**Not covered yet.** The fleet migrator still lists and claims every active
+row; narrowing it to the fleet is separate work. Provisioning, which migrates a
+database before it has a registry row, is not subject to the host list.
 
 ---
 
