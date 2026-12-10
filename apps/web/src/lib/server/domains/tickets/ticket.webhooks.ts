@@ -34,7 +34,7 @@ import {
   dispatchTicketSubscriberAdded,
   dispatchTicketSubscriberRemoved,
 } from '@/lib/server/events/dispatch'
-import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
+import { contentJsonToMarkdown, mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 import { logger } from '@/lib/server/logger'
 import { makeSafeDispatch } from '@/lib/server/events/safe-dispatch'
 import { loadAuthors } from '../principals/principal-display'
@@ -178,6 +178,15 @@ export async function emitTicketAssigned(
   )
 }
 
+/**
+ * A message's content for a ticket event: markdown with images restored from
+ * the stored doc, and each teammate mention written as `@Label`. Consumers get
+ * the mentioned name, never the mention directive or the principal id inside it.
+ */
+function eventContent(message: ConversationMessageDTO): string {
+  return mentionDirectivesToText(contentJsonToMarkdown(message.contentJson, message.content))
+}
+
 /** A reply on a customer ticket thread — an agent reply or the requester's own
  *  reply. senderType disambiguates the two for consumers. */
 export async function emitTicketReplied(
@@ -196,7 +205,7 @@ export async function emitTicketReplied(
       toEventActor(actor),
       ticketRef(ticket),
       message.id,
-      contentJsonToMarkdown(message.contentJson, message.content),
+      eventContent(message),
       messageAttachments(message),
       message.senderType === 'visitor' ? 'visitor' : 'agent',
       ticket.title,
@@ -217,7 +226,7 @@ export async function emitTicketNoteAdded(
       toEventActor(actor),
       ticketRef(ticket),
       message.id,
-      contentJsonToMarkdown(message.contentJson, message.content),
+      eventContent(message),
       messageAttachments(message),
       'agent',
       ticket.title,

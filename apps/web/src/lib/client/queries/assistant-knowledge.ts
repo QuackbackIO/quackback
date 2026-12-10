@@ -45,6 +45,6 @@ export const assistantKnowledgeQueries = {
       queryFn: () => listWebsitesFn(),
       staleTime: STALE_TIME,
       refetchInterval: (query) =>
-        query.state.data?.some((site) => site.syncing) ? WEBSITES_POLL_MS : false,
+        query.state.data?.websites.some((site) => site.syncing) ? WEBSITES_POLL_MS : false,
     }),
 }

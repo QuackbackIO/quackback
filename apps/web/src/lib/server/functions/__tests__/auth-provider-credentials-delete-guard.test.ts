@@ -1,20 +1,20 @@
 /**
  * Lockout guard on credential deletion.
  *
- * `deleteAuthProviderCredentialsFn` turns the provider off through the
- * auth-config save, judged by the sign-in method guard on the config under the
- * settings row lock, and deletes the credentials only after that save succeeds.
- * A removal refused for being the last method must leave them in place.
+ * `deleteAuthProviderCredentialsFn` removes the credentials and turns the
+ * provider off in one transaction, judged by the sign-in method guard under
+ * the settings row lock, whether or not the provider reads as on beforehand.
+ * A removal refused for being the last method must leave the credentials in
+ * place; the real-Postgres proof of that is
+ * `auth-provider-credentials-race.db.test.ts`.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ConflictError } from '@/lib/shared/errors'
 
 const hoisted = vi.hoisted(() => ({
-  mockDeletePlatformCredentials: vi.fn(async () => undefined),
-  mockGetAuthConfig: vi.fn(),
-  mockUpdateAuthConfig: vi.fn(),
+  mockRemove: vi.fn(),
   mockGuard: vi.fn(),
-  mockResetAuth: vi.fn(),
+  mockRecord: vi.fn(async () => {}),
 }))
 
 vi.mock('../auth-helpers', () => ({
@@ -23,7 +23,6 @@ vi.mock('../auth-helpers', () => ({
 
 vi.mock('@/lib/server/domains/platform-credentials/platform-credential.service', () => ({
   savePlatformCredentials: vi.fn(),
-  deletePlatformCredentials: hoisted.mockDeletePlatformCredentials,
   getPlatformCredentials: vi.fn(),
   getConfiguredIntegrationTypes: vi.fn(async () => new Set()),
 }))
@@ -33,17 +32,14 @@ vi.mock('@/lib/server/auth/auth-providers', () => ({
 }))
 
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
-  getAuthConfig: hoisted.mockGetAuthConfig,
-  updateAuthConfig: hoisted.mockUpdateAuthConfig,
+  removeSignInProviderCredentials: hoisted.mockRemove,
 }))
 
 vi.mock('@/lib/server/auth/sign-in-method-availability', () => ({
   signInMethodGuard: async () => hoisted.mockGuard,
 }))
 
-vi.mock('@/lib/server/auth/index', () => ({ resetAuth: hoisted.mockResetAuth }))
-
-vi.mock('@/lib/server/audit/admin-change', () => ({ recordAdminChange: vi.fn(async () => {}) }))
+vi.mock('@/lib/server/audit/admin-change', () => ({ recordAdminChange: hoisted.mockRecord }))
 
 vi.mock('@/lib/server/logger', () => ({
   logger: { child: () => ({ debug: vi.fn(), error: vi.fn() }) },
@@ -51,57 +47,65 @@ vi.mock('@/lib/server/logger', () => ({
 
 import { deleteAuthProviderCredentialsFn } from '../auth-provider-credentials'
 
-type Options = { assertMerged: (merged: { oauth: Record<string, boolean> }) => void }
+type Options = {
+  assertMerged: (merged: { oauth: Record<string, boolean> }, tx: unknown) => Promise<void>
+}
+
+const lockedTx = { locked: true }
+
+/** The removal hands the merged config, with the provider off, to the caller's rule under its lock. */
+function removalWithStoredOauth(oauth: Record<string, boolean>) {
+  hoisted.mockRemove.mockImplementation(async (input: { providerId: string }, options: Options) => {
+    await options.assertMerged({ oauth: { ...oauth, [input.providerId]: false } }, lockedTx)
+    return { wasEnabled: oauth[input.providerId] === true }
+  })
+}
 
 beforeEach(() => {
   vi.resetAllMocks()
-  // The save hands the merged config to the caller's rule, as the real one does.
-  hoisted.mockUpdateAuthConfig.mockImplementation(
-    async (input: { oauth: Record<string, boolean> }, options: Options) => {
-      options.assertMerged({ oauth: { password: false, ...input.oauth } })
-    }
-  )
 })
 
 describe('deleteAuthProviderCredentialsFn: last-method lockout guard', () => {
-  it('keeps the credentials when the save is refused for the only working method', async () => {
-    hoisted.mockGetAuthConfig.mockResolvedValue({ oauth: { google: true } })
-    hoisted.mockGuard.mockImplementation(() => {
-      throw new ConflictError('LAST_SIGN_IN_METHOD', 'last method')
-    })
+  it('refuses when the guard refuses, judged on the merged config under the lock', async () => {
+    removalWithStoredOauth({ password: false, google: true })
+    hoisted.mockGuard.mockRejectedValue(new ConflictError('LAST_SIGN_IN_METHOD', 'last method'))
 
     await expect(
       deleteAuthProviderCredentialsFn({ data: { credentialType: 'google' } })
     ).rejects.toBeInstanceOf(ConflictError)
 
-    expect(hoisted.mockDeletePlatformCredentials).not.toHaveBeenCalled()
-    // The guard judged the merged oauth map with the provider off.
-    expect(hoisted.mockGuard).toHaveBeenCalledWith({ password: false, google: false })
+    expect(hoisted.mockGuard).toHaveBeenCalledWith({ password: false, google: false }, lockedTx)
+    expect(hoisted.mockRecord).not.toHaveBeenCalled()
   })
 
-  it('turns the method off, then deletes, when another working method remains', async () => {
-    hoisted.mockGetAuthConfig.mockResolvedValue({ oauth: { google: true, password: true } })
-    const order: string[] = []
-    hoisted.mockUpdateAuthConfig.mockImplementation(async () => {
-      order.push('disable')
-    })
-    hoisted.mockDeletePlatformCredentials.mockImplementation(async () => {
-      order.push('delete')
-    })
+  it('removes the credentials of the provider asked for and records that it went off', async () => {
+    removalWithStoredOauth({ password: true, google: true })
 
     await deleteAuthProviderCredentialsFn({ data: { credentialType: 'google' } })
 
-    expect(order).toEqual(['disable', 'delete'])
-    expect(hoisted.mockUpdateAuthConfig.mock.calls[0]?.[0]).toEqual({ oauth: { google: false } })
-    expect(hoisted.mockDeletePlatformCredentials).toHaveBeenCalledWith('google')
+    expect(hoisted.mockRemove).toHaveBeenCalledWith(
+      { providerId: 'google', credentialType: 'google' },
+      expect.anything()
+    )
+    expect(hoisted.mockRecord).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        metadata: { credentialType: 'google', signInMethodDisabled: true },
+      })
+    )
   })
 
-  it('skips the save for a provider that is not enabled (removing it cannot lock out)', async () => {
-    hoisted.mockGetAuthConfig.mockResolvedValue({ oauth: { password: true } }) // google absent/off
+  it('still judges the removal when the provider reads as off', async () => {
+    removalWithStoredOauth({ password: true })
 
     await deleteAuthProviderCredentialsFn({ data: { credentialType: 'google' } })
 
-    expect(hoisted.mockUpdateAuthConfig).not.toHaveBeenCalled()
-    expect(hoisted.mockDeletePlatformCredentials).toHaveBeenCalledWith('google')
+    expect(hoisted.mockGuard).toHaveBeenCalledWith({ password: true, google: false }, lockedTx)
+    expect(hoisted.mockRecord).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        metadata: { credentialType: 'google', signInMethodDisabled: false },
+      })
+    )
   })
 })

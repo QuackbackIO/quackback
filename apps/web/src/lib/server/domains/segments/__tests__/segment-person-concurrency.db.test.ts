@@ -87,7 +87,16 @@ import { jobDefinitions, maxAttemptsFor } from '@/lib/server/jobs/definitions'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 
 const { schema } = race
-const TABLES = ['user', 'companies', 'principal', 'segments', 'user_segments', 'job_queue']
+// `boards`: deleting a segment first checks no board's access depends on it.
+const TABLES = [
+  'user',
+  'companies',
+  'principal',
+  'segments',
+  'user_segments',
+  'job_queue',
+  'boards',
+]
 
 let admin: postgres.Sql | null = null
 let pool: postgres.Sql | null = null

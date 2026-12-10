@@ -189,18 +189,29 @@ describe('the sign-in methods guard a save runs again under its lock', () => {
   it('refuses an SSO-only config when no recovery code exists', async () => {
     state.recoveryCodes = false
     const guard = await signInMethodGuard()
-    expect(() => guard({ ...ssoOnlyOauth })).toThrow(/recovery_codes_required/)
-    expect(() => guard({ password: true, magicLink: false })).not.toThrow()
+    await expect(guard({ ...ssoOnlyOauth })).rejects.toThrow(/recovery_codes_required/)
+    await expect(guard({ password: true, magicLink: false })).resolves.toBeUndefined()
   })
 
   it('lets an SSO-only config through when a recovery code exists', async () => {
     const guard = await signInMethodGuard()
-    expect(() => guard({ ...ssoOnlyOauth })).not.toThrow()
+    await expect(guard({ ...ssoOnlyOauth })).resolves.toBeUndefined()
   })
 
   it('refuses a config that leaves no way in', async () => {
     state.providers = []
     const guard = await signInMethodGuard()
-    expect(() => guard({ ...ssoOnlyOauth })).toThrow(/last enabled sign-in method/)
+    await expect(guard({ ...ssoOnlyOauth })).rejects.toThrow(/last enabled sign-in method/)
+  })
+
+  it('words the refusal of a credentials removal as a removal', async () => {
+    state.providers = []
+    const guard = await signInMethodGuard('removeCredentials')
+    await expect(guard({ ...ssoOnlyOauth })).rejects.toMatchObject({
+      code: 'LAST_SIGN_IN_METHOD',
+      message: expect.stringMatching(
+        /^Removing these credentials would remove the last working sign-in method\./
+      ),
+    })
   })
 })

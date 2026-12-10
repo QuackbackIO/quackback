@@ -5,10 +5,15 @@
  *
  * A schema of this suite's own stands in for the registry database, with the
  * four tables created as the registry database's migration creates them, and
- * a minimal `cp_workspace_registry` for the index's join.
+ * a minimal `cp_workspace_registry` for the index's join. The last suite checks
+ * that the registry's epochs tell the flush scheduler whether counts parked
+ * by a lapsed lease may be kept.
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import postgres from 'postgres'
+import type { StatusComponentId } from '@quackback/ids'
+import { FlushScheduler } from '../prober-flush'
+import type { FlushBatch } from '../prober-rollups'
 import {
   createRegistryLeaseStore,
   createRegistrySourceRegistry,
@@ -228,5 +233,96 @@ describe.skipIf(!available)('registry leases and index (real Postgres)', () => {
       select min_interval_s, heartbeat_count from cp_workspace_monitoring
       where workspace_key = 'ws_beta'`
     expect(beta).toEqual({ min_interval_s: 30, heartbeat_count: 0 })
+  })
+})
+
+describe.skipIf(!available)('registry epochs and parked counts (real Postgres)', () => {
+  beforeEach(async () => {
+    if ((await missingProberRegistryTables(one!)).length > 0) await one!.unsafe(DDL)
+    for (const table of TABLES) await one!.unsafe(`delete from ${table}`)
+    await one!`insert into cp_monitor_sources (id, kind) values (${SOURCE}, 'probe')`
+  })
+
+  const lapse = (shard?: number) =>
+    shard === undefined
+      ? one!`update cp_monitor_prober_shards set locked_until = now() - interval '1 second'`
+      : one!`update cp_monitor_prober_shards set locked_until = now() - interval '1 second' where shard = ${shard}`
+
+  /** A scheduler with one parked check, and the epochs it writes. */
+  async function parkedAfterOneCheck() {
+    const a = createRegistryLeaseStore({ ttlMs: 60_000 }, one!)
+    const writes: number[] = []
+    const f = new FlushScheduler({
+      write: async (_key, batch: FlushBatch) => {
+        writes.push(batch.epoch)
+        return 'written'
+      },
+      clock: { now: () => Date.now(), monotonic: () => performance.now() },
+      epochOf: () => null,
+      intervalMs: 3_600_000,
+    })
+    const c1 = await a.claim(SOURCE, 'owner-a')
+    f.claimed(c1.grants, c1.grants)
+    f.track('w', c1.grants[0].epoch)
+    f.record('w', {
+      componentId: 'status_comp_acme' as StatusComponentId,
+      at: Date.now(),
+      failed: false,
+      latencyMs: 20,
+      statusCode: 200,
+      rootCause: null,
+      sample: null,
+    })
+    f.letGo('w', { shard: 0, epoch: c1.grants[0].epoch })
+    return { a, f, c1, writes }
+  }
+
+  it('keeps them under the new epoch when this process claims again with nobody in between', async () => {
+    const { a, f, writes } = await parkedAfterOneCheck()
+    await lapse()
+    const c2 = await a.claim(SOURCE, 'owner-a')
+    f.claimed(c2.grants, c2.grants)
+    f.track('w', 2)
+    await f.flushNow('w', 2)
+    expect(writes).toEqual([2])
+  })
+
+  it('drops them when another owner claimed and let go in between', async () => {
+    const { a, f, writes } = await parkedAfterOneCheck()
+    await lapse()
+    await createRegistryLeaseStore({ ttlMs: 60_000 }, two!).claim(SOURCE, 'owner-b')
+    await lapse()
+    const c2 = await a.claim(SOURCE, 'owner-a')
+    expect(c2.grants.map((g) => g.epoch)).toEqual([3])
+    f.claimed(c2.grants, c2.grants)
+    f.track('w', 3)
+    await f.flushNow('w', 3)
+    expect(writes).toEqual([])
+  })
+
+  it('keeps them only if this process wins a race for the shard', async () => {
+    const { a, f, writes } = await parkedAfterOneCheck()
+    await lapse()
+    const b = createRegistryLeaseStore({ ttlMs: 60_000 }, two!)
+    const [cb, ca] = await Promise.all([b.claim(SOURCE, 'owner-b'), a.claim(SOURCE, 'owner-a')])
+    expect(cb.grants.length + ca.grants.length).toBe(1)
+    f.claimed(ca.grants, ca.grants)
+    const epoch = ca.grants[0]?.epoch ?? cb.grants[0].epoch
+    f.track('w', epoch)
+    await f.flushNow('w', epoch)
+    expect(writes).toEqual(ca.grants.length ? [2] : [])
+  })
+
+  it('keeps them when this process claims one of two shards again with nobody in between', async () => {
+    await one!`update cp_monitor_sources set shard_count = 2`
+    const { a, f, c1, writes } = await parkedAfterOneCheck()
+    expect(c1.grants.map((g) => g.epoch)).toEqual([1, 2])
+    await lapse(0)
+    const c2 = await a.claim(SOURCE, 'owner-a')
+    expect(c2.grants.map((g) => [g.shard, g.epoch])).toEqual([[0, 3]])
+    f.claimed(c2.grants, [c2.grants[0], c1.grants[1]])
+    f.track('w', 3)
+    await f.flushNow('w', 3)
+    expect(writes).toEqual([3])
   })
 })

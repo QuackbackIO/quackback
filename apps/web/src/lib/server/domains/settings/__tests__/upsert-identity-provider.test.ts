@@ -87,8 +87,11 @@ vi.mock('@/lib/server/db', () => ({
       const tx = {
         select: () => ({
           from: () => ({
-            // Returns whatever txSelectResult holds at call time.
-            where: () => Promise.resolve(hoisted.txSelectResult),
+            // Returns whatever txSelectResult holds at call time, locked or not.
+            where: () =>
+              Object.assign(Promise.resolve(hoisted.txSelectResult), {
+                for: () => Promise.resolve(hoisted.txSelectResult),
+              }),
             // The redirect-style write locks `settings`: no settings row.
             limit: () => ({ for: () => Promise.resolve([]) }),
           }),
