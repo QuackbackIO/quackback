@@ -1465,6 +1465,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'by readiness. A fact about the one registry database; it names no workspace.',
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/status.fleet-state.ts',
+    name: 'refusedAt',
+    category: 'fleet-wide',
+    reason:
+      'Which per-fleet uptime tables (ingest liveness, breakers) this process found missing in the ' +
+      'registry database, and when it last logged so; reported by readiness. A fact about the one ' +
+      'registry database and this process\u2019s fleet; it names no workspace.',
+  },
+  {
     file: 'apps/web/src/lib/server/workspaces/resolver.ts',
     name: 'clusterCheckInFlight',
     category: 'fleet-wide',

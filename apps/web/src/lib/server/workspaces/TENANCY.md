@@ -655,7 +655,9 @@ registry table, `cp_status_ingest_liveness` (`role` text primary key,
 `alive_at` and `alive_since` timestamptz), rather than in every workspace's
 `status_ingest_liveness`. A workspace's heartbeat sweep reads it before
 confirming a missed heartbeat. Until the registry migration creates it,
-ingest reads as not alive: misses are held and logged, never confirmed.
+ingest reads as not alive: misses are held and logged, never confirmed. A
+process with a fleet id uses `cp_status_fleet_ingest_liveness` instead, keyed
+by (fleet, role) (§6a).
 
 ### 5.3 `BASE_URL` is the workspace's, not the fleet's
 
@@ -781,6 +783,20 @@ fleet id. Until it exists, a prober with a fleet id does not start: it logs an
 error every minute, retries, and starts once the table appears, and readiness
 reports `prober: "refused"` meanwhile without failing. It never falls back to
 the shared table.
+
+Ingest liveness and circuit breakers are per fleet in the same way. A process
+with a fleet id stamps and reads `cp_status_fleet_ingest_liveness` (one row
+per fleet and role), so one fleet's live web tier never vouches for another
+fleet's missed heartbeats; and it opens and reads breakers in
+`cp_monitor_fleet_breakers` (one per source and fleet), so one fleet's open
+breaker holds only its own Downs. Neither the shared
+`cp_status_ingest_liveness` nor `cp_monitor_sources.breaker_open_until` is
+read or written with a fleet id, and without one nothing changes. Apply the
+registry migration that creates both tables before setting a fleet id. While
+the liveness table is missing, heartbeat misses are held; while the breaker
+table is missing, every breaker reads as open (probe Downs held) and the
+prober does not start. Each logs an error every minute and readiness reports
+`ingestLiveness: "refused"` or `breakers: "refused"` without failing.
 
 **Rows with a NULL `pg_cluster_id`** belong to no fleet. Once a fleet id is
 set they answer `other_fleet` (503) on every fleet and are served by none, so

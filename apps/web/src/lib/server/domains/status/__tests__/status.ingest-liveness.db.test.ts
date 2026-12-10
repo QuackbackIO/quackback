@@ -4,7 +4,7 @@
  * database. Before its migration has created the table, ingest reads as not
  * alive and stamps do nothing; after, it tracks the unbroken run of stamps.
  */
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import { createRegistryIngestLiveness } from '../status.ingest-liveness'
 
@@ -56,5 +56,80 @@ describe.skipIf(!available)('ingest liveness in the registry database (real Post
     expect(await store.aliveSince(at(60_000))).toBeNull()
     await store.stamp('web', at(60_000))
     expect(await store.aliveSince(at(60_000))).toEqual(at(60_000))
+  })
+})
+
+const FLEET_DDL = `
+CREATE TABLE "cp_status_fleet_ingest_liveness" (
+  "fleet_id" text NOT NULL,
+  "role" text NOT NULL,
+  "alive_at" timestamptz NOT NULL,
+  "alive_since" timestamptz,
+  PRIMARY KEY ("fleet_id", "role")
+);
+`
+
+describe.skipIf(!available)('ingest liveness per fleet (real Postgres)', () => {
+  // Runs after the suite above, so the shared table exists and holds a live
+  // `web` row from the last stamp there (at 60 s).
+  afterEach(async () => {
+    const { clearFleetStateRefusal } = await import('../status.fleet-state')
+    clearFleetStateRefusal('ingestLiveness')
+  })
+
+  it('refuses visibly while the fleet table is missing, and never reads the shared one', async () => {
+    const { fleetStateRefusals } = await import('../status.fleet-state')
+    const shared = createRegistryIngestLiveness(() => scoped!, null)
+    await shared.stamp('web', at(100_000))
+    expect(await shared.aliveSince(at(100_000))).not.toBeNull()
+
+    const fleetA = createRegistryIngestLiveness(() => scoped!, 'fleet-a')
+    await fleetA.stamp('web', at(100_000))
+    expect(await fleetA.aliveSince(at(100_000))).toBeNull()
+    expect(fleetStateRefusals()).toEqual(['ingestLiveness'])
+    // The shared row was not written by the fleet process.
+    const [row] = await scoped!<{ n: number }[]>`
+      select count(*)::int as n from cp_status_ingest_liveness`
+    expect(row!.n).toBe(1)
+
+    await scoped!.unsafe(FLEET_DDL)
+    await fleetA.stamp('web', at(100_000))
+    expect(await fleetA.aliveSince(at(100_000))).toEqual(at(100_000))
+    expect(fleetStateRefusals()).toEqual([])
+  })
+
+  it('lets no fleet vouch for another, and leaves a process without a fleet id on the shared row', async () => {
+    const fleetA = createRegistryIngestLiveness(() => scoped!, 'fleet-a')
+    const fleetB = createRegistryIngestLiveness(() => scoped!, 'fleet-b')
+    const shared = createRegistryIngestLiveness(() => scoped!, null)
+    await scoped!`delete from cp_status_ingest_liveness`
+
+    await fleetA.stamp('web', at(200_000))
+    await fleetA.stamp('web', at(215_000))
+    // Fleet A is alive; fleet B, which never stamped, is not.
+    expect(await fleetA.aliveSince(at(220_000))).toEqual(at(200_000))
+    expect(await fleetB.aliveSince(at(220_000))).toBeNull()
+    // By default the store is this process's fleet's (QUACKBACK_FLEET_ID).
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    try {
+      expect(await createRegistryIngestLiveness(() => scoped!).aliveSince(at(220_000))).toEqual(
+        at(200_000)
+      )
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    // Nor does fleet A's stamp reach a process without a fleet id.
+    expect(await shared.aliveSince(at(220_000))).toBeNull()
+
+    // A shared stamp vouches for no fleet either.
+    await shared.stamp('web', at(220_000))
+    expect(await shared.aliveSince(at(220_000))).toEqual(at(220_000))
+    expect(await fleetB.aliveSince(at(220_000))).toBeNull()
+
+    // Each fleet's run is its own: B starts later, A keeps its start.
+    await fleetB.stamp('web', at(230_000))
+    expect(await fleetB.aliveSince(at(230_000))).toEqual(at(230_000))
+    expect(await fleetA.aliveSince(at(230_000))).toEqual(at(200_000))
   })
 })

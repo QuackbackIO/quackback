@@ -268,6 +268,25 @@ describe('GET /api/health/ready while the prober refuses to start', () => {
   })
 })
 
+describe('GET /api/health/ready while per-fleet uptime state is refused', () => {
+  afterEach(async () => {
+    const { clearFleetStateRefusal } =
+      await import('@/lib/server/domains/status/status.fleet-state')
+    clearFleetStateRefusal('ingestLiveness')
+    clearFleetStateRefusal('breakers')
+  })
+
+  it('reports each refused feature in the body without failing the probe', async () => {
+    const { refuseFleetState } = await import('@/lib/server/domains/status/status.fleet-state')
+    refuseFleetState('ingestLiveness', 'fleet-a')
+    const res = await handleReadinessProbe()
+    const body = await res.json()
+    expect(res.status).toBe(200)
+    expect(body.ingestLiveness).toBe('refused')
+    expect(body.breakers).toBeUndefined()
+  })
+})
+
 describe('GET /api/health/ready with a fleet id', () => {
   beforeEach(() => {
     vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
