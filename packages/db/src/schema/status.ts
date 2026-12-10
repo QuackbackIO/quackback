@@ -710,6 +710,9 @@ export const statusMonitorDowntimes = pgTable(
     ),
     // The group draft it is attached to; its decisions live there.
     groupDraftId: typeIdColumnNullable('status_group_draft')('group_draft_id'),
+    // The group the monitor was in when this downtime opened; a Down after
+    // the monitor moved to another group does not resume it.
+    groupId: typeIdColumnNullable('status_group')('group_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -739,6 +742,15 @@ export const statusMonitorDowntimes = pgTable(
     index('status_monitor_downtimes_group_draft_idx')
       .on(table.groupDraftId)
       .where(sql`${table.groupDraftId} IS NOT NULL`),
+    // Named explicitly: drizzle's generated name is over Postgres's 63 characters.
+    foreignKey({
+      name: 'status_monitor_downtimes_group_id_fk',
+      columns: [table.groupId],
+      foreignColumns: [statusComponentGroups.id],
+    }).onDelete('set null'),
+    index('status_monitor_downtimes_group_idx')
+      .on(table.groupId)
+      .where(sql`${table.groupId} IS NOT NULL`),
     index('status_monitor_downtimes_auto_posted_idx')
       .on(table.postedAt)
       .where(sql`${table.postedAt} IS NOT NULL AND ${table.postedBy} IS NULL`),

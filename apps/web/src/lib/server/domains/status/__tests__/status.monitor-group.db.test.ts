@@ -19,6 +19,7 @@ import {
   statusComponents,
   statusGroupDrafts,
   statusIncidentComponents,
+  statusMonitorDowntimes,
 } from '@/lib/server/db'
 import {
   dismissDowntime,
@@ -211,6 +212,89 @@ describe.skipIf(!fixture.available)("a group's shared incident (real Postgres)",
       const draft = await draftOf(first.id)
       expect(draft.postAt).toEqual(until)
       expect(draft.snoozedBy).toBe(person)
+    })
+  })
+
+  describe('a monitor that changed group since its last downtime', () => {
+    async function moveTo(id: StatusComponentId, groupId: StatusComponentGroupId | null) {
+      await testDb.update(statusComponents).set({ groupId }).where(eq(statusComponents.id, id))
+    }
+
+    it('moved into a group, joins the incident of a monitor already down there', async () => {
+      const solo = await addMonitor({ checkConfig: { url: URL_C } })
+      const old = await goDown(solo, { rootCause: 'DB on fire' })
+      expect(old.groupDraftId).toBeNull()
+      await goUp(solo)
+      await moveTo(solo, group)
+
+      const first = await goDown(a)
+      const joined = await goDown(solo, { rootCause: 'Load balancer down' })
+      expect(joined.id).not.toBe(old.id)
+      expect(joined.groupDraftId).toBe(first.groupDraftId)
+      expect(joined.rootCause).toBe('Load balancer down')
+      expect((await downtime(old.id)).endedAt).not.toBeNull()
+      expect(await drafts()).toHaveLength(1)
+      const [down] = (await eventsOfType('status.monitor_down')).slice(-1)
+      expect(down.payload).toMatchObject({ resumed: false, joinedGroup: true })
+    })
+
+    it("moved into a group and down first, opens the group's incident for the next one", async () => {
+      const solo = await addMonitor({ checkConfig: { url: URL_C } })
+      const old = await goDown(solo)
+      await goUp(solo)
+      await moveTo(solo, group)
+
+      const opened = await goDown(solo)
+      expect(opened.id).not.toBe(old.id)
+      expect(opened.groupDraftId).not.toBeNull()
+      expect((await goDown(a)).groupDraftId).toBe(opened.groupDraftId)
+    })
+
+    it("moved to another group, joins the new group's incident, not the old one's", async () => {
+      const other = await addGroup({ name: 'Search' })
+      const c = await addMonitor({ groupId: other, checkConfig: { url: URL_C } })
+      const d = await addMonitor({ groupId: other, checkConfig: { url: URL_C } })
+      const oldFirst = await goDown(d)
+      const old = await goDown(c)
+      expect(old.groupDraftId).toBe(oldFirst.groupDraftId)
+      await goUp(c)
+      await moveTo(c, group)
+
+      const first = await goDown(a)
+      const joined = await goDown(c)
+      expect(joined.id).not.toBe(old.id)
+      expect(joined.groupDraftId).toBe(first.groupDraftId)
+      expect(joined.groupDraftId).not.toBe(oldFirst.groupDraftId)
+    })
+
+    it('with a downtime from before groups were recorded on it, goes Down afresh once, then resumes as usual', async () => {
+      const first = await goDown(a)
+      const old = await goDown(b)
+      await goUp(b)
+      await testDb
+        .update(statusMonitorDowntimes)
+        .set({ groupId: null })
+        .where(eq(statusMonitorDowntimes.id, old.id))
+
+      const fresh = await goDown(b)
+      expect(fresh.id).not.toBe(old.id)
+      expect(fresh.groupId).toBe(group)
+      expect(fresh.groupDraftId).toBe(first.groupDraftId)
+      await goUp(b)
+      expect((await goDown(b)).id).toBe(fresh.id)
+      expect(await drafts()).toHaveLength(1)
+    })
+
+    it('moved out of its group, gets a time to post of its own', async () => {
+      await goDown(a)
+      const old = await goDown(b)
+      await goUp(b)
+      await moveTo(b, null)
+
+      const own = await goDown(b)
+      expect(own.id).not.toBe(old.id)
+      expect(own.groupDraftId).toBeNull()
+      expect(own.postAt).not.toBeNull()
     })
   })
 
