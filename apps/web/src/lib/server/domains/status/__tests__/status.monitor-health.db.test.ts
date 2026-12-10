@@ -262,6 +262,27 @@ describe.skipIf(!fixture.available)('monitor health (real Postgres)', () => {
     })
   })
 
+  it('keeps the history of a hidden monitor’s ended downtimes', async () => {
+    const hidden = await monitor({ name: 'Internal', visibility: 'hidden' })
+    // Held back and ended while the monitor was still on the page.
+    await testDb.insert(statusMonitorDowntimes).values({
+      componentId: hidden,
+      startedAt: ago(3 * HOUR),
+      confirmedAt: ago(3 * HOUR - MINUTE),
+      endedAt: ago(2 * HOUR),
+      endReason: 'recovered',
+      state: 'not_posted',
+      postAt: ago(2 * HOUR + 10 * MINUTE),
+      postBlockedReason: 'maintenance',
+    })
+
+    const { items } = await listMonitorDowntimes(hidden, { offset: 0, limit: 10 })
+    expect(items.find((d) => d.endedAt !== null)).toMatchObject({
+      postAt: ago(2 * HOUR + 10 * MINUTE),
+      postBlockedReason: 'maintenance',
+    })
+  })
+
   it('does not count failed checks in hours a downtime dismissed as Not an outage covers', async () => {
     const api = await monitor({ name: 'API' })
     await testDb.insert(statusMonitorState).values({ componentId: api, state: 'up' })
