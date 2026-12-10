@@ -39,6 +39,7 @@ import { preview } from '@/lib/server/messages/message-core'
 import { loadAuthorAudiences, fallbackAuthor } from '../principals/principal-display'
 import { getStageLabels } from '../settings/settings.tickets'
 import { resolveStage } from './ticket.lifecycle'
+import { removedTeammateIds } from '@/lib/server/policy/current-owner'
 import { resolvePairConversationIds } from './pair-thread.service'
 import type { TicketSlaApplied } from '../sla/ticket-sla.service'
 import type { TicketDTO, TicketPrincipalRef, TicketSlaRef, TicketTypeRef } from './ticket.types'
@@ -55,6 +56,8 @@ export interface TicketDTOContext {
   companies: Map<CompanyId, string>
   stageLabels: TicketStageLabels
   activity: Map<TicketId, TicketActivity>
+  /** Assignees who are removed teammates; they read as no assignee. */
+  removedTeammates: Set<PrincipalId>
 }
 
 /** A ticket's activity snapshot for the list/DTO (see `loadTicketActivity`). */
@@ -293,37 +296,43 @@ export async function buildTicketContext(rows: Ticket[]): Promise<TicketDTOConte
   const teamIds = uniqueIds(rows.map((r) => r.assigneeTeamId))
   const companyIds = uniqueIds(rows.map((r) => r.companyId))
 
-  const [statusRows, ticketTypeRows, principals, teamRows, companyRows, stageLabels, activity] =
-    await Promise.all([
-      statusIds.length
-        ? db.select().from(ticketStatuses).where(inArray(ticketStatuses.id, statusIds))
-        : Promise.resolve([] as TicketStatusEntity[]),
-      // Archived types included deliberately: an archived type still renders
-      // its chip on ticket history (archive keeps history — Phase 4).
-      ticketTypeIds.length
-        ? db.select().from(ticketTypes).where(inArray(ticketTypes.id, ticketTypeIds))
-        : Promise.resolve([] as TicketTypeEntity[]),
-      // Reuse the inbox's principal loader so the avatar-precedence rule
-      // (user.image → uploaded key → principal copy) stays in one place.
-      loadAuthorAudiences([
-        ...rows.map((r) => r.requesterPrincipalId),
-        ...rows.map((r) => r.assigneePrincipalId),
-      ]),
-      teamIds.length
-        ? db
-            .select({ id: teams.id, name: teams.name })
-            .from(teams)
-            .where(inArray(teams.id, teamIds))
-        : Promise.resolve([] as Array<{ id: TeamId; name: string }>),
-      companyIds.length
-        ? db
-            .select({ id: companies.id, name: companies.name })
-            .from(companies)
-            .where(inArray(companies.id, companyIds))
-        : Promise.resolve([] as Array<{ id: CompanyId; name: string }>),
-      getStageLabels(),
-      loadTicketActivity(rows),
-    ])
+  const [
+    statusRows,
+    ticketTypeRows,
+    principals,
+    teamRows,
+    companyRows,
+    stageLabels,
+    activity,
+    removedTeammates,
+  ] = await Promise.all([
+    statusIds.length
+      ? db.select().from(ticketStatuses).where(inArray(ticketStatuses.id, statusIds))
+      : Promise.resolve([] as TicketStatusEntity[]),
+    // Archived types included deliberately: an archived type still renders
+    // its chip on ticket history (archive keeps history — Phase 4).
+    ticketTypeIds.length
+      ? db.select().from(ticketTypes).where(inArray(ticketTypes.id, ticketTypeIds))
+      : Promise.resolve([] as TicketTypeEntity[]),
+    // Reuse the inbox's principal loader so the avatar-precedence rule
+    // (user.image → uploaded key → principal copy) stays in one place.
+    loadAuthorAudiences([
+      ...rows.map((r) => r.requesterPrincipalId),
+      ...rows.map((r) => r.assigneePrincipalId),
+    ]),
+    teamIds.length
+      ? db.select({ id: teams.id, name: teams.name }).from(teams).where(inArray(teams.id, teamIds))
+      : Promise.resolve([] as Array<{ id: TeamId; name: string }>),
+    companyIds.length
+      ? db
+          .select({ id: companies.id, name: companies.name })
+          .from(companies)
+          .where(inArray(companies.id, companyIds))
+      : Promise.resolve([] as Array<{ id: CompanyId; name: string }>),
+    getStageLabels(),
+    loadTicketActivity(rows),
+    removedTeammateIds(rows.map((r) => r.assigneePrincipalId)),
+  ])
 
   return {
     statuses: new Map(statusRows.map((s) => [s.id, s])),
@@ -333,6 +342,7 @@ export async function buildTicketContext(rows: Ticket[]): Promise<TicketDTOConte
     companies: new Map(companyRows.map((c) => [c.id, c.name])),
     stageLabels,
     activity,
+    removedTeammates,
   }
 }
 
@@ -362,7 +372,12 @@ export function ticketToDTO(row: Ticket, ctx: TicketDTOContext): TicketDTO {
     return ctx.principals.get(id)?.supportAuthor ?? fallbackAuthor(id)
   }
   const requester = principalFor(row.requesterPrincipalId)
-  const assignee = principalFor(row.assigneePrincipalId)
+  // A removed teammate keeps the stored assignee for history, but no longer owns it.
+  const assigneeId =
+    row.assigneePrincipalId && !ctx.removedTeammates.has(row.assigneePrincipalId)
+      ? row.assigneePrincipalId
+      : null
+  const assignee = principalFor(assigneeId)
 
   return {
     id: row.id,
@@ -384,7 +399,7 @@ export function ticketToDTO(row: Ticket, ctx: TicketDTOContext): TicketDTO {
         }
       : null,
     assignee: {
-      principalId: row.assigneePrincipalId ?? null,
+      principalId: assigneeId,
       displayName: assignee?.displayName ?? null,
       teamId: row.assigneeTeamId ?? null,
       teamName: row.assigneeTeamId ? (ctx.teams.get(row.assigneeTeamId) ?? null) : null,

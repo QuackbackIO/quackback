@@ -61,6 +61,7 @@ function incident(overrides: Record<string, unknown>) {
     backfilled: false,
     notifiedAt: at,
     notifySubscribers: true,
+    notifiedRecipientCount: null,
     createdBy: null,
     createdAt: at,
     updatedAt: at,
@@ -92,6 +93,17 @@ describe('getStatusIncidentAdminFn recipient count', () => {
     mockFindIncident.mockResolvedValue(incident({}))
     await getDetail({ data: { id: INCIDENT_ID } })
     expect(mockCountSubscribers).toHaveBeenCalledWith([API], new Date('2026-10-10T08:00:00.000Z'))
+  })
+
+  it('skips the estimate once the send recorded its number', async () => {
+    mockFindIncident.mockResolvedValue(incident({ notifiedRecipientCount: 3 }))
+    const detail = (await getDetail({ data: { id: INCIDENT_ID } })) as unknown as {
+      notifiedSubscriberCount: number | null
+      notifiedRecipientCount: number | null
+    }
+    expect(detail.notifiedRecipientCount).toBe(3)
+    expect(detail.notifiedSubscriberCount).toBeNull()
+    expect(mockCountSubscribers).not.toHaveBeenCalled()
   })
 
   it('has none for a row published with "Email subscribers" off', async () => {

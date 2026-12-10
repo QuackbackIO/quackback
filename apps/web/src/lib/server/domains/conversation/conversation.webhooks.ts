@@ -20,6 +20,7 @@ import type {
   EventMessageData,
 } from '@/lib/server/events/types'
 import { realEmail } from '@/lib/shared/anonymous-email'
+import { mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 import { isTestCustomer } from '@/lib/server/test-data'
 import {
   dispatchConversationCreated,
@@ -93,7 +94,9 @@ function messageData(
     authorPrincipalId: m.principalId ?? null,
     authorName: author.displayName ?? null,
     authorEmail: realEmail(author.email ?? null),
-    content: m.content,
+    // The same text the ticket events carry: a teammate mention as `@Label`,
+    // never the directive holding the principal id.
+    content: mentionDirectivesToText(m.content),
     createdAt: m.createdAt.toISOString(),
     // Stored metadata is written by the server only: a block reply is kept
     // there only after it matched a block on this conversation.

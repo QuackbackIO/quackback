@@ -54,7 +54,9 @@ export type ReaderSession = 'session' | 'widget'
  * them. The stable link and both viewer server functions read through here.
  */
 export async function resolveSessionReader(kind: ReaderSession): Promise<Actor | null> {
-  if (!(await portalOpenToRequest())) return null
+  if (!(await (kind === 'widget' ? widgetPortalOpenToRequest() : portalOpenToRequest()))) {
+    return null
+  }
   const { hasAuthCredentials, getOptionalAuth, policyActorFromAuth } =
     await import('@/lib/server/functions/auth-helpers')
   if (!hasAuthCredentials()) return ANONYMOUS_ACTOR
@@ -90,6 +92,12 @@ export async function resolveFileReader(request: Request): Promise<Actor | null>
 async function portalOpenToRequest(): Promise<boolean> {
   const { resolvePortalAccessForRequest } = await import('@/lib/server/functions/portal-access')
   return (await resolvePortalAccessForRequest()).granted
+}
+
+/** The widget's own gate, so a widget visitor sees the files on the posts it shows them. */
+async function widgetPortalOpenToRequest(): Promise<boolean> {
+  const { isPortalOpenToWidgetRequest } = await import('@/lib/server/widget/portal-gate')
+  return isPortalOpenToWidgetRequest()
 }
 
 function variantOf(url: URL): FileVariant | undefined | null {

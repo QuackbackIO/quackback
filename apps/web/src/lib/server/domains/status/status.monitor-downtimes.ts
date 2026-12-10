@@ -3,7 +3,9 @@
  * posted or dismissed, newest first. A Not posted one carries its draft,
  * which visitors never see, so this read is for people who post on the
  * status page. A downtime in a group's shared incident carries the group
- * draft's decisions: when it posts, the Snooze and the draft.
+ * draft's decisions: when it posts, the Snooze and the draft. A hidden
+ * monitor's open downtime never posts, so it carries no deadline and no
+ * reason it was held back (one stamped before the monitor was hidden).
  */
 import type { StatusComponentId } from '@quackback/ids'
 import { getTableColumns } from 'drizzle-orm'
@@ -27,7 +29,7 @@ export async function listMonitorDowntimes(
   page: { offset: number; limit: number }
 ): Promise<{ items: MonitorDowntimeRow[]; hasMore: boolean }> {
   const [monitor] = await db
-    .select({ id: statusComponents.id })
+    .select({ visibility: statusComponents.visibility })
     .from(statusComponents)
     .where(and(eq(statusComponents.id, componentId), componentReadFilter('team')))
   if (!monitor) {
@@ -44,5 +46,11 @@ export async function listMonitorDowntimes(
     .orderBy(desc(statusMonitorDowntimes.startedAt), desc(statusMonitorDowntimes.id))
     .offset(page.offset)
     .limit(page.limit + 1)
-  return { items: rows.slice(0, page.limit), hasMore: rows.length > page.limit }
+  const hidden = monitor.visibility === 'hidden'
+  const items = rows
+    .slice(0, page.limit)
+    .map((row) =>
+      hidden && row.endedAt === null ? { ...row, postAt: null, postBlockedReason: null } : row
+    )
+  return { items, hasMore: rows.length > page.limit }
 }

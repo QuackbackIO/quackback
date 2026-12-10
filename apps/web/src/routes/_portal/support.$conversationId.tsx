@@ -23,9 +23,18 @@ import {
   PORTAL_MY_CONVERSATIONS_QUERY_KEY,
   PORTAL_TEAM_AVATARS_QUERY_KEY,
 } from '@/lib/client/queries/portal-support'
-import { showsTeamFaces } from '@/lib/shared/widget/assistant-presence'
 import { isPortalSupportSurfaceEnabled } from '@/lib/shared/support-surfaces'
 import { useSessionContext, useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
+
+type PortalSettings = ReturnType<typeof useWorkspaceSettings>
+
+/** Whether the thread header may show teammate faces. The header shows them
+ *  only while the team fronts the thread, which the thread load decides from
+ *  whether the AI agent answers right now, so only the avatar setting is read
+ *  here. */
+function showsTeamFaces(widget: NonNullable<PortalSettings>['publicWidgetConfig'] | undefined) {
+  return widget?.home?.showTeamAvatars ?? true
+}
 
 const teamAvatarsQuery = () => ({
   queryKey: PORTAL_TEAM_AVATARS_QUERY_KEY,
