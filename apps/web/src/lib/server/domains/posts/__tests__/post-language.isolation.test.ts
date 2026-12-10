@@ -11,6 +11,7 @@ import { resolveSrcSpecifier, scanTree } from '@/lib/server/policy/dep-graph/sca
 const SRC_ROOT = join(__dirname, '../../../../..') // apps/web/src
 const DETECT = 'lib/server/domains/posts/post-language.detect'
 const JOBS = 'lib/server/domains/posts/post-language.jobs'
+const NAME_JOB = 'lib/server/domains/posts/post-language-name-queue'
 
 const files = scanTree(SRC_ROOT)
 const refsTo = (target: string) =>
@@ -26,6 +27,9 @@ describe('the language detector stays in the worker', () => {
   })
 
   it('the jobs are loaded only by the job registry, on demand', () => {
-    expect(new Set(refsTo(JOBS))).toEqual(new Set(['lib/server/jobs/definitions.ts dynamic']))
+    expect(new Set(refsTo(JOBS))).toEqual(
+      new Set(['lib/server/jobs/definitions.ts dynamic', `${NAME_JOB}.ts static`])
+    )
+    expect(refsTo(NAME_JOB)).toEqual(['lib/server/jobs/definitions.ts dynamic'])
   })
 })

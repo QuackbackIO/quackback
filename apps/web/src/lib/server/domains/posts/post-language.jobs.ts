@@ -4,7 +4,8 @@
  * (or pay for) a call to learn it.
  *
  * - `post-language-name` names one post, queued after it is created or its
- *   words are edited (`post-language.queue.ts`).
+ *   words are edited (`post-language.queue.ts`). Its handler is
+ *   `post-language-name-queue.ts`, which writes through this module.
  * - `post-language-backfill` names every post that has none, queued when the
  *   setting is turned on and after an import. It walks the posts by id in
  *   short batches, so a post the detector is not sure about stays unnamed
@@ -20,7 +21,7 @@
  * outside any workspace scope; the detector itself is loaded on first use.
  */
 import { toUuid, type PostId } from '@quackback/ids'
-import { db, and, asc, eq, gt, isNull, posts, sql } from '@/lib/server/db'
+import { db, and, asc, gt, isNull, posts, sql } from '@/lib/server/db'
 import type { JobHandler } from '@/lib/server/jobs/definitions'
 import { logger } from '@/lib/server/logger'
 import { detectPostLanguage } from './post-language.detect'
@@ -41,7 +42,7 @@ interface UnnamedPost {
   fingerprint: string
 }
 
-const unnamedPostColumns = {
+export const unnamedPostColumns = {
   id: posts.id,
   title: posts.title,
   content: posts.content,
@@ -71,16 +72,6 @@ export async function namePostLanguages(batch: readonly UnnamedPost[]): Promise<
       AND ${wordsFingerprint} = v.fingerprint
   `)
   return named.length
-}
-
-export const runPostLanguageName: JobHandler = async (job) => {
-  const postId = job.payload.postId as PostId | undefined
-  if (!postId || !(await postLanguagesWanted('fresh'))) return
-  const batch = await db
-    .select(unnamedPostColumns)
-    .from(posts)
-    .where(and(eq(posts.id, postId), isNull(posts.contentLanguage), isNull(posts.deletedAt)))
-  await namePostLanguages(batch)
 }
 
 export const runPostLanguageBackfill: JobHandler = async () => {

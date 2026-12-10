@@ -841,7 +841,9 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     retentionMs: DAY_MS,
     failedRetentionMs: 14 * DAY_MS,
     handler: () =>
-      import('@/lib/server/domains/posts/post-language.jobs').then((m) => m.runPostLanguageName),
+      import('@/lib/server/domains/posts/post-language-name-queue').then(
+        (m) => m.runPostLanguageName
+      ),
   },
   {
     // Reads one uploaded knowledge document into text and passages

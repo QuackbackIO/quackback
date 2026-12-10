@@ -38,11 +38,8 @@ import { and, boards, eq, inArray, isNotNull, posts, principal, sql, user } from
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { detectPostLanguage } from '../post-language.detect'
-import {
-  POST_LANGUAGE_BATCH,
-  runPostLanguageBackfill,
-  runPostLanguageName,
-} from '../post-language.jobs'
+import { POST_LANGUAGE_BATCH, runPostLanguageBackfill } from '../post-language.jobs'
+import { runPostLanguageName } from '../post-language-name-queue'
 import { POST_LANGUAGE_NAME_QUEUE, queuePostLanguageNaming } from '../post-language.queue'
 
 const fixture = await createDbTestFixture({
