@@ -90,11 +90,23 @@ vi.mock('@quackback/db/client', async (importOriginal) => {
 })
 
 /** The fleet directory as the cache sees it: unloaded unless a test loads it. */
-const directory = vi.hoisted(() => ({ served: null as Set<string> | null }))
+const directory = vi.hoisted(() => ({
+  served: null as Set<string> | null,
+  /** Workspaces the directory holds in a state other than ok (suspended, say). */
+  held: new Set<string>(),
+  fetchedAt: 0,
+}))
 vi.mock('../directory', () => ({
   directoryActive: () => (directory.served === null ? null : { workspaces: [], refused: [] }),
   directoryWorkspace: (key: string) =>
-    directory.served === null || !directory.served.has(key) ? undefined : { kind: 'ok' },
+    directory.served === null
+      ? undefined
+      : directory.served.has(key)
+        ? { kind: 'ok' }
+        : directory.held.has(key)
+          ? { kind: 'suspended' }
+          : undefined,
+  directoryFetchedAt: () => (directory.served === null ? null : directory.fetchedAt),
 }))
 
 vi.mock('@/lib/server/fleet/ensure-schema-current', () => ({
@@ -152,6 +164,8 @@ describe('workspace pool cache', () => {
     vi.resetModules()
     vi.clearAllMocks()
     directory.served = null
+    directory.held = new Set()
+    directory.fetchedAt = 0
     ended.length = 0
     statements.length = 0
     minAppVersion = null
@@ -253,7 +267,7 @@ describe('workspace pool cache', () => {
     expect(ended).toEqual([expect.stringContaining('/t1')])
   })
 
-  it('closes a pool on the next sweep once its workspace leaves the fleet directory, busy or not', async () => {
+  it('closes a pool, busy or not, once a pull taken after it was built no longer holds its workspace', async () => {
     vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
     const cache = await loadCache()
     const { db } = await cache.acquireWorkspacePool(descriptor('t1'))
@@ -261,25 +275,46 @@ describe('workspace pool cache', () => {
     const open = db.transaction(() => new Promise<void>(() => {}))
     void open
 
-    directory.served = new Set(['t1', 't2'])
-    expect(await cache.sweepIdlePools(Date.now())).toBe(0)
-
-    // Relabelled, suspended or deleted: the directory no longer serves it.
+    // Moved to another fleet or deleted: a later pull no longer holds it,
+    // however the pool was built (directory, fallthrough or a held descriptor).
     directory.served = new Set(['t2'])
+    directory.fetchedAt = Date.now() + 1
     expect(await cache.sweepIdlePools(Date.now())).toBe(1)
     expect(ended).toEqual([expect.stringContaining('/t1')])
     expect(cache.getPoolCacheStats().evictedByReason.left_fleet).toBe(1)
   })
 
-  it('keeps the pool of a workspace the directory has not picked up yet', async () => {
-    // Created since the last pull: served through the registry fallthrough, so
-    // it has a pool and no directory entry. That is not leaving the fleet.
+  it('closes a pool at once when the directory holds its workspace in a state it does not serve', async () => {
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    const cache = await loadCache()
+    await cache.acquireWorkspacePool(descriptor('t1'))
+    directory.served = new Set()
+    directory.held = new Set(['t1'])
+    directory.fetchedAt = 0
+    expect(await cache.sweepIdlePools(Date.now())).toBe(1)
+  })
+
+  it('keeps the pool of a workspace created since the last pull', async () => {
+    // Served through the registry fallthrough, so it has a pool and the
+    // directory, pulled before the pool was built, cannot hold it yet.
     vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
     const cache = await loadCache()
     directory.served = new Set(['t2'])
+    directory.fetchedAt = Date.now() - 1_000
     await cache.acquireWorkspacePool(descriptor('t1'))
     expect(await cache.sweepIdlePools(Date.now())).toBe(0)
     expect(ended).toHaveLength(0)
+  })
+
+  it('runs the registered sweep hooks after every sweep', async () => {
+    const cache = await loadCache()
+    const hook = vi.fn(async () => {})
+    const remove = cache.onPoolSweep(hook)
+    await cache.sweepIdlePools(Date.now())
+    expect(hook).toHaveBeenCalledTimes(1)
+    remove()
+    await cache.sweepIdlePools(Date.now())
+    expect(hook).toHaveBeenCalledTimes(1)
   })
 
   it('closes nothing for the directory before it has loaded', async () => {

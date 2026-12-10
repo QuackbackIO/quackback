@@ -1418,6 +1418,14 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'this process\u2019s one directory; it names no workspace.',
   },
   {
+    file: 'apps/web/src/lib/server/workspaces/pool-cache.ts',
+    name: 'sweepHooks',
+    category: 'process-lifetime',
+    reason:
+      'Callbacks registered once at module load by modules that hold their own per-workspace ' +
+      'connections (realtime LISTEN), run after each pool sweep. Code, not data: it names no workspace.',
+  },
+  {
     file: 'apps/web/src/lib/server/workspaces/directory.ts',
     name: 'lastMisconfiguredLogAt',
     category: 'fleet-wide',

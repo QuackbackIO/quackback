@@ -332,6 +332,11 @@ export function directoryWorkspace(workspaceKey: string): WorkspaceLookup | unde
   return current?.byKey.get(workspaceKey)
 }
 
+/** When the loaded directory's pull began (its snapshot is no older), or null before one has loaded. */
+export function directoryFetchedAt(): number | null {
+  return current?.fetchedAt ?? null
+}
+
 /** This fleet's active workspaces, or null before the first pull has loaded. */
 export function directoryActive(): ActiveWorkspaces | null {
   return current?.active ?? null

@@ -52,7 +52,7 @@ import { openWorkspaceSecret } from './vendor/fleet-secrets'
 import type { WorkspaceDescriptor } from './registry'
 import { isPooledTenancy } from './mode'
 import { fleetDatabaseHostRefusal, fleetId } from './fleet-id'
-import { directoryActive, directoryWorkspace } from './directory'
+import { directoryActive, directoryFetchedAt, directoryWorkspace } from './directory'
 import { getWorkspaceScope } from './workspace-context'
 import { clearWorkspaceSecretsCache, resolveWorkspaceSecrets } from './workspace-secrets'
 import { parseSecretRef, redactRef, withPassword } from './vendor/secret-ref'
@@ -84,12 +84,6 @@ interface PoolEntry {
    * state rather than two that can disagree.
    */
   verification: Promise<ResolvedWorkspaceSecrets>
-  /**
-   * A sweep has seen the fleet directory serve this workspace. Only then does
-   * its absence mean the workspace left: one created since the last pull is
-   * served through the registry before the directory holds it.
-   */
-  seenInDirectory: boolean
 }
 
 /** Insertion order is the LRU order; a touch is delete-then-set. */
@@ -227,8 +221,6 @@ function createEntry(workspace: WorkspaceDescriptor): PoolEntry {
     openTransactions: 0,
     holds: 0,
     verification: verifyWorkspaceDatabase(workspace, sql),
-    seenInDirectory:
-      fleetId() !== null && directoryWorkspace(workspace.workspaceKey)?.kind === 'ok',
   }
   trackTransactions(entry)
   // A rejected verification promise with no attached handler would surface as an
@@ -598,25 +590,46 @@ export async function sweepIdlePools(now = Date.now()): Promise<number> {
   const thresholdMs = config.workspacePoolIdleSeconds * 1000
   const doomed: Array<[string, EvictionReason]> = []
   for (const [workspaceKey, entry] of pools) {
-    if (leftFleet(entry)) doomed.push([workspaceKey, 'left_fleet'])
+    if (workspaceLeftFleet(workspaceKey, entry.createdAt)) doomed.push([workspaceKey, 'left_fleet'])
     else if (isInUse(entry)) continue
     else if (now - entry.lastUsedAt >= thresholdMs) doomed.push([workspaceKey, 'idle'])
   }
   for (const [workspaceKey, reason] of doomed) await evict(workspaceKey, reason)
+  for (const hook of sweepHooks) {
+    await hook().catch((err: unknown) => log.warn({ err }, 'pool sweep hook failed'))
+  }
   return doomed.length
 }
 
 /**
- * The fleet directory served this workspace at an earlier sweep and no longer
- * does: it was moved to another fleet, suspended or deleted. Its pool is closed
- * even while busy, because nothing in this process should be using it any
- * more; the driver lets running queries finish for a few seconds first.
+ * Other per-workspace connections (realtime LISTEN) that must close when their
+ * workspace leaves the fleet. Each hook runs after every sweep and uses
+ * {@link workspaceLeftFleet}; registered by the module that owns them, which
+ * already imports this one.
  */
-function leftFleet(entry: PoolEntry): boolean {
+const sweepHooks = new Set<() => Promise<void>>()
+
+/** Run `hook` after every pool sweep. Returns a function that removes it. */
+export function onPoolSweep(hook: () => Promise<void>): () => void {
+  sweepHooks.add(hook)
+  return () => sweepHooks.delete(hook)
+}
+
+/**
+ * This fleet no longer serves the workspace: the directory holds it in a state
+ * it does not serve (suspended, say), or a pull whose snapshot was taken after
+ * `openedAt` (when the pool or connection was built) does not hold it at all (moved to another fleet,
+ * deleted). That covers every way a pool is built: from the directory, a
+ * registry fallthrough or a descriptor a job held. A workspace created since
+ * the last pull keeps its pool until a later pull has had the chance to see it.
+ * The pool is closed even while busy; the driver lets running queries finish
+ * for a few seconds first.
+ */
+export function workspaceLeftFleet(workspaceKey: string, openedAt: number): boolean {
   if (fleetId() === null || directoryActive() === null) return false
-  const served = directoryWorkspace(entry.workspaceKey)?.kind === 'ok'
-  if (served) entry.seenInDirectory = true
-  return entry.seenInDirectory && !served
+  const held = directoryWorkspace(workspaceKey)
+  if (held) return held.kind !== 'ok'
+  return (directoryFetchedAt() ?? 0) > openedAt
 }
 
 function ensureSweeper(): void {
