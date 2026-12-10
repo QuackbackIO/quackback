@@ -207,17 +207,24 @@ function buildDirectory(
     const base = byKey.get(h.workspace_key)
     if (!row || !base) continue
     if (h.requested_kind === 'platform_redirect') {
-      byHostname.set(
-        h.hostname,
-        interpretRow(
-          {
-            ...row,
-            requested_kind: h.requested_kind,
-            redirect_to_hostname: h.redirect_to_hostname,
-          },
-          h.hostname
+      try {
+        byHostname.set(
+          h.hostname,
+          interpretRow(
+            {
+              ...row,
+              requested_kind: h.requested_kind,
+              redirect_to_hostname: h.redirect_to_hostname,
+            },
+            h.hostname
+          )
         )
-      )
+      } catch (err) {
+        log.error(
+          { err, workspaceKey: h.workspace_key, hostname: h.hostname },
+          'fleet directory is skipping a malformed hostname row'
+        )
+      }
     } else {
       byHostname.set(h.hostname, base.kind === 'ok' ? base : { ...base, hostname: h.hostname })
     }

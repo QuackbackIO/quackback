@@ -282,6 +282,35 @@ describe('a pull', () => {
     )
   })
 
+  it('skips a malformed hostname row and keeps the rest of the pull', async () => {
+    pullResult = {
+      workspaces: [registryRow('ws1')],
+      hostnames: [
+        { hostname: 'ws1.example.com', workspace_key: 'ws1', requested_kind: 'primary' },
+        // A row the driver handed back in a shape nothing expects.
+        Object.defineProperty(
+          {
+            hostname: 'old.example.com',
+            workspace_key: 'ws1',
+            requested_kind: 'platform_redirect',
+          },
+          'redirect_to_hostname',
+          {
+            get() {
+              throw new Error('unreadable')
+            },
+          }
+        ),
+      ],
+    }
+    await refreshDirectory()
+    expect(directoryHost('ws1.example.com')).toMatchObject({ kind: 'ok' })
+    expect(logError).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining('skipping a malformed hostname row')
+    )
+  })
+
   it('gives up on a pull that never answers, so the next tick can run', async () => {
     vi.useFakeTimers()
     pullResult = () => new Promise<Pull>(() => {})
