@@ -95,7 +95,7 @@ export function mentionAsText(label: string | undefined): string {
  *
  * Each directive is swapped for a placeholder before the markdown is parsed
  * and turned into a mention node afterwards. The placeholder keeps the
- * directive's spaces, quotes, parentheses and angle brackets where they are,
+ * directive's spaces, quotes, parentheses, angle brackets and backslashes where they are,
  * and starts and ends with punctuation as the directive does, so the line
  * around it reads as it would with the directive in place. It has no brackets,
  * so markdown never reads it as a link. In code it goes back to its own text.
@@ -171,14 +171,14 @@ function parseWithMentions(
 
 /**
  * The directive characters a placeholder keeps where they are: the ones that
- * start or end a link title or target. Every other character becomes `0`.
+ * start, end or escape a link title or target. Every other character becomes `0`.
  */
-const KEPT = String.raw`'"()<> =\\`
+const KEPT = String.raw`'"()<> \\`
 
 /**
  * `%`, the open marker and the index, then the directive between `[@` and `]`
  * with every character but {@link KEPT} as `0`, then the close marker and `%`.
- * So `[@ id="p_1" label="O'Neil"]` becomes `%<open>0 00="000" 00000="0'000"<close>%`.
+ * So `[@ id="p_1" label="O'Neil"]` becomes `%<open>0 00"000" 00000"0'000"<close>%`.
  * `%` is punctuation with no meaning in markdown, so emphasis next to the
  * placeholder opens and closes as it does next to the directive's brackets.
  */

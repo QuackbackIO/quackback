@@ -787,6 +787,18 @@ describe('noteMarkdownToTiptapJson', () => {
     ])
   })
 
+  test('a backslash in a label escapes what follows it, as plain markdown reads it', () => {
+    // Markdown reads `\'` as a quote inside the title, so the title holds the
+    // directive and the link stands; that directive reads as @Name.
+    const doc = noteMarkdownToTiptapJson(
+      `see [l](https://x.test '[@ id="e" label="a\\'"]') and [@ id="q" label="Quinn"]`
+    )
+    expect(mentionsIn(doc)).toEqual([{ id: 'q', label: 'Quinn' }])
+    expect(firstParagraphOf(doc)[1]).toEqual(
+      expect.objectContaining({ text: 'l', marks: [expect.objectContaining({ type: 'link' })] })
+    )
+  })
+
   test('a later paragraph is untouched by a definition target with a quote below it', () => {
     const doc = noteMarkdownToTiptapJson(
       '[FYI]: [@ id="a" label="A"]\nplease look\nand that"\n\nnext [@ id="b" label="B"]'
@@ -842,14 +854,23 @@ describe('noteMarkdownToTiptapJson', () => {
       'a quote, a letter, then a parenthesis',
       `see [l](https://x.test '[@ id="e" label="x'y) z"]') [@ id="q" label="Quinn"]`,
     ],
-  ])('a quote or parenthesis in one label never turns a later line into text (%s)', (_name, md) => {
-    // Markdown reads these lines as a paragraph, so both directives are mentions.
-    expect(mentionsIn(noteMarkdownToTiptapJson(md))).toEqual([
-      { id: 'e', label: expect.any(String) },
-      { id: 'q', label: 'Quinn' },
-    ])
-    expect(JSON.stringify(noteMarkdownToTiptapJson(md))).not.toMatch(/@Quinn|id=/)
-  })
+    [
+      'an open parenthesis in a parenthesised title',
+      `[x]: https://x.test ([@ id="e" label="a(b"]\n[@ id="q" label="Quinn"] look)`,
+    ],
+    ['< in an angle-bracket target', `[t](<[@ id="e" label="a<b"]>) [@ id="q" label="Quinn"]`],
+    ['> in an angle-bracket target', `[t](<[@ id="e" label="a>b"]>) [@ id="q" label="Quinn"]`],
+  ])(
+    'a quote, parenthesis or angle bracket in one label never turns another mention into text (%s)',
+    (_name, md) => {
+      // Markdown reads these lines as a paragraph, so both directives are mentions.
+      expect(mentionsIn(noteMarkdownToTiptapJson(md))).toEqual([
+        { id: 'e', label: expect.any(String) },
+        { id: 'q', label: 'Quinn' },
+      ])
+      expect(JSON.stringify(noteMarkdownToTiptapJson(md))).not.toMatch(/@Quinn|id=/)
+    }
+  )
 
   test('a directive markdown drops in a table, as it drops any text there, does not turn off the others', () => {
     const md =
@@ -905,10 +926,16 @@ describe('noteMarkdownToTiptapJson', () => {
     const doc = noteMarkdownToTiptapJson(
       'see www.x.test/[@ id="a" label="A"][@ id="b" label="B"] tail [@ id="c" label="C"]'
     )
-    const json = JSON.stringify(doc)
-    expect(json).toContain('"text":"www.x.test/@A@B"')
-    expect(mentionsIn(doc)).toEqual([{ id: 'c', label: 'C' }])
-    expect(json).not.toMatch(/"(a|b)"|[\uE000-\uF8FF]/)
+    expect(firstParagraphOf(doc)).toEqual([
+      { type: 'text', text: 'see ' },
+      {
+        type: 'text',
+        text: 'www.x.test/@A@B',
+        marks: [{ type: 'link', attrs: { href: 'http://www.x.test/@A@B', title: null } }],
+      },
+      { type: 'text', text: ' tail ' },
+      { type: 'mention', attrs: { id: 'c', label: 'C' } },
+    ])
   })
 
   test('code and ordinary text are left alone when a directive is written as text', () => {
@@ -938,9 +965,9 @@ describe('noteMarkdownToTiptapJson', () => {
   })
 
   test('placeholder-like characters in the note do not turn off mentions', () => {
-    const doc = noteMarkdownToTiptapJson('x %\uE0000 00="0"\uE001% [@ id="b" label="B"]')
+    const doc = noteMarkdownToTiptapJson('x %\uE0000 00"0"\uE001% [@ id="b" label="B"]')
     expect(firstParagraphOf(doc)).toEqual([
-      { type: 'text', text: 'x %\uE0000 00="0"\uE001% ' },
+      { type: 'text', text: 'x %\uE0000 00"0"\uE001% ' },
       { type: 'mention', attrs: expect.objectContaining({ id: 'b', label: 'B' }) },
     ])
   })
@@ -1096,10 +1123,12 @@ describe('noteMarkdownToTiptapJson over generated notes', () => {
       const json = JSON.stringify(doc)
       const context = `input: ${JSON.stringify(md)}`
 
-      // No placeholder character the note did not hold.
+      // No placeholder character the note did not hold, and nothing left of a
+      // placeholder's body (the notes hold no `%` and no `00"`).
       for (const char of json.match(/[-]/g) ?? []) {
         expect(md.includes(char), context).toBe(true)
       }
+      expect(visibleStrings(doc).join('\n'), context).not.toMatch(/%|00"/)
       // Only directives written in the note become mentions.
       for (const mention of mentions(doc)) {
         expect(md, context).toContain(`id="${mention.id}"`)
