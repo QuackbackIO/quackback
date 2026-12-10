@@ -9,19 +9,26 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const logError = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/server/logger', () => {
+  const child = () => ({ info: vi.fn(), warn: vi.fn(), error: logError, debug: vi.fn() })
+  return { logger: { child, info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }
+})
+
 vi.mock('@/lib/server/config', () => ({
   config: { controlDatabaseUrl: 'postgresql://u@localhost:5432/control' },
 }))
 
 import {
   __resetDirectoryForTests,
+  __setDirectorySqlFactoryForTests,
   __setDirectorySqlForTests,
   directoryActive,
   directoryControlDown,
   directoryHost,
   directoryStatus,
   directoryWorkspace,
-  isTransientControlError,
+  isControlMisconfigured,
   refreshDirectory,
   startDirectory,
 } from '../directory'
@@ -73,6 +80,7 @@ const beginOptions: string[] = []
 
 /** A postgres.js stand-in that answers the two directory queries in one transaction. */
 const fakeSql = {
+  end: vi.fn(async () => {}),
   begin: vi.fn(async (options: string, fn: (tx: unknown) => Promise<unknown>) => {
     beginOptions.push(options)
     const result = typeof pullResult === 'function' ? await pullResult() : pullResult
@@ -211,6 +219,69 @@ describe('a pull', () => {
     expect(fakeSql.begin).toHaveBeenCalledTimes(1)
   })
 
+  it('replaces a handle stuck on a hung pull, so later ticks do not queue behind it', async () => {
+    // A one-connection handle runs one transaction at a time: a second begin
+    // waits for the first. This fake queues the same way, so reusing the stuck
+    // handle would leave every later pull waiting forever.
+    vi.useFakeTimers()
+    const handles: Array<{ ended: boolean }> = []
+    __setDirectorySqlFactoryForTests(() => {
+      let queue: Promise<unknown> = Promise.resolve()
+      let calls = 0
+      const handle = {
+        ended: false,
+        end: vi.fn(async () => {
+          handle.ended = true
+        }),
+        begin: (_options: string, fn: (tx: unknown) => Promise<unknown>) => {
+          calls += 1
+          const hangs = handles.length === 1 && calls === 1
+          const run = queue.then(() =>
+            hangs
+              ? new Promise(() => {})
+              : fn({
+                  unsafe: async (query: string) =>
+                    /FROM cp_workspace_hostnames h JOIN/.test(query)
+                      ? []
+                      : /FROM cp_workspace_registry r/.test(query)
+                        ? [registryRow('ws1')]
+                        : [],
+                })
+          )
+          queue = run.catch(() => {})
+          return run
+        },
+      }
+      handles.push(handle)
+      return handle as never
+    })
+    const stuck = refreshDirectory()
+    await vi.advanceTimersByTimeAsync(25_000)
+    await stuck
+    expect(directoryStatus().loaded).toBe(false)
+    expect(handles[0]?.ended).toBe(true)
+
+    const next = refreshDirectory()
+    await vi.advanceTimersByTimeAsync(0)
+    await next
+    expect(handles).toHaveLength(2)
+    expect(directoryStatus().loaded).toBe(true)
+  })
+
+  it('skips a malformed row and keeps the rest of the pull', async () => {
+    pullResult = {
+      workspaces: [registryRow('ws1'), null, registryRow('ws4', { storage: 'not json' })],
+      hostnames: [{ hostname: 'ws1.example.com', workspace_key: 'ws1', requested_kind: 'primary' }],
+    }
+    await refreshDirectory()
+    expect(directoryStatus()).toMatchObject({ loaded: true })
+    expect(directoryHost('ws1.example.com')).toMatchObject({ kind: 'ok' })
+    expect(logError).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining('skipping a malformed registry row')
+    )
+  })
+
   it('gives up on a pull that never answers, so the next tick can run', async () => {
     vi.useFakeTimers()
     pullResult = () => new Promise<Pull>(() => {})
@@ -274,33 +345,33 @@ describe('directoryStatus (readiness)', () => {
   })
 })
 
-describe('isTransientControlError', () => {
+describe('isControlMisconfigured', () => {
+  it.each(['28P01', '28000', '3D000', '42P01', '42501'])(
+    'treats %s as misconfiguration',
+    (code) => {
+      expect(isControlMisconfigured(pgError(code))).toBe(true)
+    }
+  )
+
   it.each([
     'ECONNREFUSED',
-    'ECONNRESET',
     'ETIMEDOUT',
-    'ENOTFOUND',
-    'EAI_AGAIN',
     'CONNECTION_CLOSED',
-    'CONNECTION_DESTROYED',
-    'CONNECTION_ENDED',
     'CONNECT_TIMEOUT',
     '08006',
     '53300',
     '57014',
     '57P01',
-    '57P03',
-  ])('forgives %s', (code) => {
-    expect(isTransientControlError(pgError(code))).toBe(true)
+    'XX000',
+    '40001',
+  ])('treats %s as transient', (code) => {
+    expect(isControlMisconfigured(pgError(code))).toBe(false)
   })
 
-  it.each(['28P01', '28000', '3D000', '42P01', '42501', undefined])(
-    'does not forgive %s',
-    (code) => {
-      const err = code === undefined ? new Error('something else') : pgError(code)
-      expect(isTransientControlError(err)).toBe(false)
-    }
-  )
+  it('treats an error with no code as transient', () => {
+    expect(isControlMisconfigured(new Error('something else'))).toBe(false)
+    expect(isControlMisconfigured(undefined)).toBe(false)
+  })
 })
 
 describe('startDirectory', () => {
@@ -310,6 +381,23 @@ describe('startDirectory', () => {
     await Promise.resolve()
     expect(fakeSql.begin).not.toHaveBeenCalled()
     expect(directoryStatus().loaded).toBe(false)
+  })
+
+  it('logs an error when the directory is older than five minutes, at most once a minute', async () => {
+    vi.useFakeTimers()
+    startDirectory()
+    await vi.advanceTimersByTimeAsync(0)
+    pullResult = pgError('ECONNREFUSED')
+    await vi.advanceTimersByTimeAsync(4 * 60_000)
+    const stale = () =>
+      logError.mock.calls.filter(([, msg]) => String(msg).includes('fleet directory is stale'))
+    expect(stale()).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(90_000)
+    expect(stale()).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(stale()).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(stale()).toHaveLength(2)
   })
 
   it('pulls at once and then every 30 seconds', async () => {

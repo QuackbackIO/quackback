@@ -70,6 +70,11 @@ export function shutdownSteps(): Array<{ name: string; run: () => Promise<void> 
       run: () => import('./jobs/worker').then(({ stopJobWorker }) => stopJobWorker()),
     },
     {
+      // After the job worker, which reads the directory while it drains.
+      name: 'fleet-directory',
+      run: () => import('./workspaces/directory').then(({ stopDirectory }) => stopDirectory()),
+    },
+    {
       name: 'pubsub',
       run: () => import('./realtime/pubsub').then(({ closeSubscriber }) => closeSubscriber()),
     },

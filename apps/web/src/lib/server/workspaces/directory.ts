@@ -54,6 +54,10 @@ export const REFRESH_MS = 30_000
 const PULL_STATEMENT_TIMEOUT_MS = 10_000
 /** Client-side bound on a whole pull, connect included. */
 const PULL_DEADLINE_MS = 20_000
+/** A directory older than this is logged as an error: pulls have been failing for minutes. */
+export const STALE_AFTER_MS = 5 * 60_000
+/** At most one staleness error per this interval. */
+const STALE_LOG_INTERVAL_MS = 60_000
 
 interface HostnameRow {
   hostname: string
@@ -77,21 +81,40 @@ let lastPullFailed = false
 let controlMisconfigured = false
 let timer: ReturnType<typeof setInterval> | null = null
 let directorySql: postgres.Sql | null = null
+/** When the staleness error was last logged. */
+let lastStaleLogAt = 0
+/** Test seam: builds the handle in place of the driver. */
+let sqlFactory: (() => postgres.Sql) | null = null
 
-function getDirectorySql(): postgres.Sql {
-  if (directorySql) return directorySql
+function createDirectorySql(): postgres.Sql {
+  if (sqlFactory) return sqlFactory()
   const url = config.controlDatabaseUrl
   if (!url) {
     throw new Error('QUACKBACK_CONTROL_DATABASE_URL is not set; the fleet directory cannot be read')
   }
-  directorySql = postgres(url, {
+  return postgres(url, {
     max: 1,
     // Above the refresh interval, so the socket survives from one pull to the next.
     idle_timeout: Math.ceil(REFRESH_MS / 1000) + 15,
     connect_timeout: 10,
     onnotice: () => {},
   })
+}
+
+function getDirectorySql(): postgres.Sql {
+  directorySql ??= createDirectorySql()
   return directorySql
+}
+
+/**
+ * Throw away a handle whose pull missed its deadline. It holds one connection,
+ * and that connection is still busy with the stuck transaction: every later
+ * pull on the same handle would queue behind it and miss its deadline too.
+ */
+function discardDirectorySql(): void {
+  const sql = directorySql
+  directorySql = null
+  if (sql) void sql.end({ timeout: 0 }).catch(() => {})
 }
 
 class DirectoryPullTimeout extends Error {
@@ -101,41 +124,27 @@ class DirectoryPullTimeout extends Error {
   }
 }
 
-/** Node socket errors and the driver's own connection codes. */
-const TRANSIENT_CODES: ReadonlySet<string> = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ETIMEDOUT',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'EPIPE',
-  'CONNECTION_CLOSED',
-  'CONNECTION_DESTROYED',
-  'CONNECTION_ENDED',
-  'CONNECT_TIMEOUT',
-  'DIRECTORY_PULL_TIMEOUT',
-])
-
 /**
- * SQLSTATE classes that say "try again": connection exceptions (08), resource
- * limits (53, e.g. too many connections) and operator intervention (57: a
- * statement timeout, a shutdown, a server still starting).
+ * SQLSTATE classes that say the control database is reachable but this process
+ * is configured wrongly for it: authorization (28: a bad password or role),
+ * invalid catalog (3D: no such database) and syntax or access rule (42: a
+ * missing table or column, a permission denied).
  */
-const TRANSIENT_SQLSTATE_CLASSES: ReadonlySet<string> = new Set(['08', '53', '57'])
+const MISCONFIGURED_SQLSTATE_CLASSES: ReadonlySet<string> = new Set(['28', '3D', '42'])
 
 /**
- * Is this a failure the control database recovers from by itself?
+ * Is this a failure waiting will not fix?
  *
- * Anything not recognised is treated as not transient: an error nobody
- * anticipated should fail readiness and be looked at, not be waited out.
+ * Only the explicit classes above. Everything else (network errors, the
+ * driver's connection codes, timeouts, resource limits, an error with no code
+ * at all) is treated as transient: the last directory is kept and readiness
+ * holds, because taking a serving fleet out of rotation for a blip is worse
+ * than serving a directory that is a few pulls old.
  */
-export function isTransientControlError(err: unknown): boolean {
-  const code = (err as { code?: unknown } | null)?.code
-  if (typeof code !== 'string') return false
-  if (TRANSIENT_CODES.has(code)) return true
-  return /^[0-9A-Z]{5}$/.test(code) && TRANSIENT_SQLSTATE_CLASSES.has(code.slice(0, 2))
+export function isControlMisconfigured(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null | undefined)?.code
+  if (typeof code !== 'string' || !/^[0-9A-Z]{5}$/.test(code)) return false
+  return MISCONFIGURED_SQLSTATE_CLASSES.has(code.slice(0, 2))
 }
 
 async function pull(sql: postgres.Sql, fleet: string): Promise<Directory> {
@@ -178,9 +187,19 @@ function buildDirectory(
 ): Directory {
   const rowsByKey = new Map<string, RegistryRow>()
   const byKey = new Map<string, WorkspaceLookup>()
+  const usable: RegistryRow[] = []
   for (const row of rows) {
-    rowsByKey.set(row.workspace_key, row)
-    byKey.set(row.workspace_key, interpretRow(row, row.primary_hostname))
+    // One bad row must not cost the fleet its whole directory.
+    try {
+      byKey.set(row.workspace_key, interpretRow(row, row.primary_hostname))
+      rowsByKey.set(row.workspace_key, row)
+      usable.push(row)
+    } catch (err) {
+      log.error(
+        { err, workspaceKey: (row as { workspace_key?: unknown } | null)?.workspace_key ?? null },
+        'fleet directory is skipping a malformed registry row'
+      )
+    }
   }
   const byHostname = new Map<string, WorkspaceLookup>()
   for (const h of hostRows) {
@@ -203,7 +222,7 @@ function buildDirectory(
       byHostname.set(h.hostname, base.kind === 'ok' ? base : { ...base, hostname: h.hostname })
     }
   }
-  const active = activeFromRows(rows, (row) => byKey.get(row.workspace_key) as WorkspaceLookup)
+  const active = activeFromRows(usable, (row) => byKey.get(row.workspace_key) as WorkspaceLookup)
   return { fetchedAt, byHostname, byKey, active }
 }
 
@@ -243,8 +262,9 @@ async function runPull(fleet: string): Promise<void> {
     lastPullFailed = false
     controlMisconfigured = false
   } catch (err) {
+    if (err instanceof DirectoryPullTimeout) discardDirectorySql()
     lastPullFailed = true
-    controlMisconfigured = !isTransientControlError(err)
+    controlMisconfigured = isControlMisconfigured(err)
     const ageMs = directoryAgeMs()
     if (controlMisconfigured) {
       log.error({ err, ageMs }, 'fleet directory pull failed and will not recover by retrying')
@@ -261,8 +281,22 @@ async function runPull(fleet: string): Promise<void> {
 export function startDirectory(): void {
   if (fleetId() === null || timer !== null) return
   void refreshDirectory()
-  timer = setInterval(() => void refreshDirectory(), REFRESH_MS)
+  timer = setInterval(() => void refreshDirectory().then(logIfStale), REFRESH_MS)
   timer.unref?.()
+}
+
+/**
+ * The directory has no expiry: during a control-database outage an old one is
+ * better than none. Its age still needs a human, so past {@link STALE_AFTER_MS}
+ * it is logged as an error, at most once a minute.
+ */
+function logIfStale(): void {
+  const ageMs = directoryAgeMs()
+  if (ageMs === null || ageMs <= STALE_AFTER_MS) return
+  const now = Date.now()
+  if (now - lastStaleLogAt < STALE_LOG_INTERVAL_MS) return
+  lastStaleLogAt = now
+  log.error({ ageMs }, 'fleet directory is stale: no good pull for over five minutes')
 }
 
 function directoryAgeMs(): number | null {
@@ -332,6 +366,13 @@ export async function stopDirectory(): Promise<void> {
 /** Test seam: swap the directory's connection. */
 export function __setDirectorySqlForTests(sql: postgres.Sql | null): void {
   directorySql = sql
+  sqlFactory = sql === null ? null : () => sql
+}
+
+/** Test seam: build each new connection with this instead of the driver. */
+export function __setDirectorySqlFactoryForTests(factory: (() => postgres.Sql) | null): void {
+  directorySql = null
+  sqlFactory = factory
 }
 
 /** Test seam: forget everything, as a fresh process would. */
@@ -343,4 +384,6 @@ export function __resetDirectoryForTests(): void {
   lastPullFailed = false
   controlMisconfigured = false
   directorySql = null
+  sqlFactory = null
+  lastStaleLogAt = 0
 }

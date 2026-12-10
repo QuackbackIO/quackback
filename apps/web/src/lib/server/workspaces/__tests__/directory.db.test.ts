@@ -91,6 +91,10 @@ try {
 } catch {
   // Unit-only runs without Postgres skip this integration proof.
 }
+// CI always has a database. A skip there would be a green run that proved nothing.
+if (!available && process.env.CI === 'true') {
+  throw new Error('directory.db.test.ts needs a test database in CI, and none was reachable')
+}
 
 afterAll(async () => {
   __resetDirectoryForTests()

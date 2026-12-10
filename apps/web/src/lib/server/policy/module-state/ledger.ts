@@ -1411,6 +1411,22 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
   },
   {
     file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'lastStaleLogAt',
+    category: 'fleet-wide',
+    reason:
+      'When the stale-directory error was last logged, so it fires at most once a minute. A fact about ' +
+      'this process\u2019s one directory; it names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'sqlFactory',
+    category: 'process-lifetime',
+    reason:
+      'A test seam that builds the directory\u2019s control-database handle. Null in production; when ' +
+      'set it builds the same single fleet-wide handle the driver would.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
     name: 'timer',
     category: 'process-lifetime',
     reason:
