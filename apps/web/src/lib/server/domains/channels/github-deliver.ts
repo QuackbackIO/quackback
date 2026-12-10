@@ -1,7 +1,7 @@
 import { db, eq, and, channelAccounts, integrations } from '@/lib/server/db'
 import { decryptSecrets } from '@/lib/server/integrations/encryption'
 import { issueError } from '@/lib/server/integrations/message-utils'
-import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
+import { contentJsonToMarkdown, mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 import { lookupChannelThreadByConversation } from '@/lib/server/domains/conversation/conversation.inbound-resolve'
 import { persistChannelDelivery } from '@/lib/server/domains/conversation/conversation.channel-delivery'
 import { logger } from '@/lib/server/logger'
@@ -88,6 +88,15 @@ async function resolveIssueTarget(
   return { ok: true, ...parsed, accessToken, integrationId: integration.id }
 }
 
+/**
+ * A comment body as it reaches the issue, which anyone with access to the repo
+ * can read: a teammate mention reads as `@Label`, never the directive holding
+ * the principal id.
+ */
+function issueCommentBody(markdown: string): string {
+  return mentionDirectivesToText(markdown)
+}
+
 async function postIssueComment(
   accessToken: string,
   ownerRepo: string,
@@ -99,7 +108,7 @@ async function postIssueComment(
     {
       method: 'POST',
       headers: githubHeaders(accessToken),
-      body: JSON.stringify({ body }),
+      body: JSON.stringify({ body: issueCommentBody(body) }),
     }
   )
   if (!response.ok) {
@@ -260,7 +269,7 @@ export async function updateGitHubIssueComment(
     {
       method: 'PATCH',
       headers: githubHeaders(target.accessToken),
-      body: JSON.stringify({ body }),
+      body: JSON.stringify({ body: issueCommentBody(body) }),
     }
   )
   // The comment is already gone upstream. Keep the local edit.

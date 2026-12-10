@@ -40,7 +40,8 @@ interface StatusIncidentUpdateEmailProps {
   body: string
   /** Each affected service with its status as it stands. */
   affectedComponents: Array<{ name: string; status: string }>
-  incidentUrl: string
+  /** The incident's page; null when the status page no longer shows it. */
+  incidentUrl: string | null
   unsubscribeUrl: string
   preferencesUrl?: string
   logoUrl?: string
@@ -98,9 +99,12 @@ export function StatusIncidentUpdateEmail({
       i18n={i18n}
     >
       <Heading style={typography.h1}>{t(resolved ? M.resolvedHeading : M.updateHeading)}</Heading>
-      <Text style={typography.text}>
-        {t(resolved ? M.resolvedBody : M.updateBody, { workspace: workspaceName })}
-      </Text>
+      {/* An update to an incident the page no longer shows was not posted on it. */}
+      {(resolved || incidentUrl) && (
+        <Text style={typography.text}>
+          {t(resolved ? M.resolvedBody : M.updateBody, { workspace: workspaceName })}
+        </Text>
+      )}
 
       {/* Status bar */}
       <Section
@@ -182,9 +186,11 @@ export function StatusIncidentUpdateEmail({
         </Section>
       )}
 
-      <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <BrandButton href={incidentUrl}>{t(S.viewLive)}</BrandButton>
-      </Section>
+      {incidentUrl && (
+        <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
+          <BrandButton href={incidentUrl}>{t(S.viewLive)}</BrandButton>
+        </Section>
+      )}
 
       <NotificationFooter
         reason={t(S.reason)}

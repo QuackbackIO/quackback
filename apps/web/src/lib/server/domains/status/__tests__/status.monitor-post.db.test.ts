@@ -483,6 +483,65 @@ describe.skipIf(!fixture.available)('posting monitor incidents (real Postgres)',
       expect(await sweepAt(until)).toMatchObject({ posted: 1 })
     })
 
+    it('is refused for one held until a person acts, and leaves the hold as it was', async () => {
+      monitor = await addMonitor({ firstUpAt: null })
+      const dt = await goDown(monitor)
+      await sweepAt(dt.postAt)
+      const held = await downtime(dt.id)
+      expect(held.postBlockedReason).toBe('never_up')
+
+      expect(await snoozeDowntime(dt.id, person, new Date(Date.now() + 30 * MIN))).toMatchObject({
+        ok: false,
+        code: 'HELD',
+        reason: 'never_up',
+      })
+      const after = await downtime(dt.id)
+      expect(after.postBlockedReason).toBe('never_up')
+      expect(after.postAt).toEqual(held.postAt)
+      expect(after.snoozedUntil).toBeNull()
+      expect(after.snoozedBy).toBeNull()
+      expect(await nextEscalationAt()).toBeNull()
+    })
+
+    it('is refused for a monitor never Up while its first hold still runs', async () => {
+      monitor = await addMonitor({ firstUpAt: null })
+      const dt = await goDown(monitor)
+      expect(dt.postBlockedReason).toBeNull()
+      expect(await snoozeDowntime(dt.id, person, new Date(Date.now() + 30 * MIN))).toMatchObject({
+        ok: false,
+        code: 'HELD',
+        reason: 'never_up',
+      })
+      const after = await downtime(dt.id)
+      expect(after.postAt).toEqual(dt.postAt)
+      expect(after.snoozedUntil).toBeNull()
+    })
+
+    it('is refused for a hidden monitor, which never posts', async () => {
+      monitor = await addMonitor({ visibility: 'hidden' })
+      const dt = await goDown(monitor)
+      expect(await snoozeDowntime(dt.id, person, new Date(Date.now() + 30 * MIN))).toMatchObject({
+        ok: false,
+        code: 'HIDDEN',
+      })
+      expect((await downtime(dt.id)).snoozedUntil).toBeNull()
+    })
+
+    it('still moves one held for a reason that clears by itself', async () => {
+      const dt = await goDown(monitor)
+      doubles.freshByUrl[URL_A] = 'not_checked'
+      await sweepAt(dt.postAt)
+      expect((await downtime(dt.id)).postBlockedReason).toBe('not_checked')
+
+      const until = new Date(Date.now() + 30 * MIN)
+      expect(await snoozeDowntime(dt.id, person, until)).toEqual({ ok: true })
+      const snoozed = await downtime(dt.id)
+      expect(snoozed.postBlockedReason).toBeNull()
+      expect(snoozed.postAt).toEqual(until)
+      doubles.freshByUrl[URL_A] = 'down'
+      expect(await sweepAt(until)).toMatchObject({ posted: 1 })
+    })
+
     it('refuses a time in the past or too far ahead', async () => {
       const dt = await goDown(monitor)
       expect(await snoozeDowntime(dt.id, person, new Date(Date.now() - 1_000))).toMatchObject({
@@ -581,6 +640,25 @@ describe.skipIf(!fixture.available)('posting monitor incidents (real Postgres)',
       expect(undone).toMatchObject({ state: 'not_posted', dismissedBy: null, dismissedAt: null })
       expect(undone.postAt!.getTime()).toBeGreaterThanOrEqual(undoneAt + MIN_HOLD_MS - 1_000)
       expect(await undoDismissDowntime(dt.id)).toMatchObject({ code: 'NOT_DISMISSED' })
+    })
+
+    it('undo keeps a hold that only a person clears, so it promises no post', async () => {
+      monitor = await addMonitor({ firstUpAt: null })
+      const dt = await goDown(monitor)
+      await sweepAt(dt.postAt)
+      expect((await downtime(dt.id)).postBlockedReason).toBe('never_up')
+      expect(await dismissDowntime(dt.id, person)).toEqual({ ok: true })
+
+      expect(await undoDismissDowntime(dt.id)).toEqual({ ok: true })
+      expect(await downtime(dt.id)).toMatchObject({
+        state: 'not_posted',
+        postBlockedReason: 'never_up',
+      })
+      expect(await snoozeDowntime(dt.id, person, new Date(Date.now() + 30 * MIN))).toMatchObject({
+        code: 'HELD',
+        reason: 'never_up',
+      })
+      expect(await nextEscalationAt()).toBeNull()
     })
 
     it('a recovered, dismissed one cannot be posted as a past incident', async () => {

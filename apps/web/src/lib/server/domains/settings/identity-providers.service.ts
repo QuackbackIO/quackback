@@ -55,7 +55,12 @@ import { AUTH_CREDENTIAL_PREFIX } from '@/lib/server/auth/auth-providers'
 import { verifiedDomainCount, shouldRenderPublicButton } from '@/lib/server/auth/provider-ids'
 import type { VerifiedDomain } from './settings.types'
 import { invalidateSettingsCache, wrapDbError } from './settings.helpers'
-import { ConflictError, ForbiddenError, ValidationError } from '@/lib/shared/errors'
+import {
+  ConflictError,
+  DomainException,
+  ForbiddenError,
+  ValidationError,
+} from '@/lib/shared/errors'
 
 const log = logger.child({ component: 'identity-providers' })
 
@@ -159,7 +164,23 @@ export interface UpsertIdentityProviderInput {
    * save without one is refused.
    */
   checkRoleGrants?: RoleRuleGrantCheck
+  /**
+   * Runs inside the save's transaction when it takes an enabled provider out
+   * of service, after the settings row is locked, with the provider as it
+   * stood before. Throw to refuse; the save rolls back.
+   */
+  assertCanTakeOutOfService?: RemovalCheck
 }
+
+/**
+ * A check on taking a provider out of service (the auth layer's
+ * `identityProviderRemovalGuard`), run inside the write's transaction once the
+ * settings row is locked, with the provider as it stood before the write.
+ */
+export type RemovalCheck = (
+  tx: Transaction,
+  before: { id: IdentityProviderId; registrationId: string; enabled: boolean }
+) => Promise<void>
 
 // ============================================================================
 // Pure predicates (no DB) — THE canonical visibility logic.
@@ -520,12 +541,21 @@ export async function upsertIdentityProvider(
     const { resetAuth } = await import('@/lib/server/auth')
 
     const saved = await db.transaction(async (tx) => {
+      // Locked, so whether this save takes the provider out of service is
+      // decided on the row as it stands, not on a copy another save is about
+      // to change. The provider row comes before the settings row, the order
+      // every provider write takes them in.
       const [existing] = input.id
-        ? await tx.select().from(identityProvider).where(eq(identityProvider.id, input.id))
+        ? await tx
+            .select()
+            .from(identityProvider)
+            .where(eq(identityProvider.id, input.id))
+            .for('no key update')
         : await tx
             .select()
             .from(identityProvider)
             .where(eq(identityProvider.registrationId, input.registrationId))
+            .for('no key update')
 
       // An enabled provider must have a usable OAuth endpoint source, or
       // buildGenericOAuthConfigs registers a config with nowhere to send users
@@ -670,6 +700,9 @@ export async function upsertIdentityProvider(
           .returning()
       }
       await bumpAuthConfigVersionInTx(tx)
+      if (existing?.enabled && !row.enabled) {
+        await input.assertCanTakeOutOfService?.(tx, existing)
+      }
       return row
     })
 
@@ -683,6 +716,8 @@ export async function upsertIdentityProvider(
     ])
     return rowToIdentityProvider(saved, domains, configured, redirectStyles)
   } catch (error) {
+    // A refusal is a decision, not a database fault: pass it on without an error log.
+    if (error instanceof DomainException && error.statusCode < 500) throw error
     log.error({ err: error }, 'upsert identity provider failed')
     wrapDbError('upsert identity provider', error)
   }
@@ -695,7 +730,10 @@ export async function upsertIdentityProvider(
  * version + resets auth + drops the configured-types cache). No-op when
  * the provider doesn't exist.
  */
-export async function deleteIdentityProvider(id: IdentityProviderId): Promise<void> {
+export async function deleteIdentityProvider(
+  id: IdentityProviderId,
+  options: { assertCanRemove?: RemovalCheck } = {}
+): Promise<void> {
   log.info({ id }, 'delete identity provider')
   try {
     const { bumpAuthConfigVersionInTx } = await import('@/lib/server/auth/config-version')
@@ -726,13 +764,15 @@ export async function deleteIdentityProvider(id: IdentityProviderId): Promise<vo
         )
       }
 
-      const [row] = await tx
-        .delete(identityProvider)
-        .where(eq(identityProvider.id, id))
-        .returning({ registrationId: identityProvider.registrationId })
+      const [row] = await tx.delete(identityProvider).where(eq(identityProvider.id, id)).returning({
+        id: identityProvider.id,
+        registrationId: identityProvider.registrationId,
+        enabled: identityProvider.enabled,
+      })
       if (!row) return null
       await writeRedirectStyle(tx, row.registrationId, null)
       await bumpAuthConfigVersionInTx(tx)
+      await options.assertCanRemove?.(tx, row)
       return row
     })
 
@@ -742,9 +782,9 @@ export async function deleteIdentityProvider(id: IdentityProviderId): Promise<vo
     // the trailing resetAuth() + cache invalidation for the whole delete.
     await deletePlatformCredentials(`${AUTH_CREDENTIAL_PREFIX}${deleted.registrationId}`)
   } catch (error) {
-    // A refusal is a decision, not a database fault — let it through intact so
-    // the admin sees why rather than a generic write error.
-    if (error instanceof ValidationError) throw error
+    // A refusal is a decision, not a database fault: let it through intact, and
+    // without an error log, so the admin sees why rather than a generic write error.
+    if (error instanceof DomainException && error.statusCode < 500) throw error
     log.error({ err: error }, 'delete identity provider failed')
     wrapDbError('delete identity provider', error)
   }
