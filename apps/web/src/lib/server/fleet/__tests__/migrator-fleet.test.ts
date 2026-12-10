@@ -95,12 +95,22 @@ describe('a migrator on fleet-b', () => {
 })
 
 describe('a migrator with no fleet id over a registry that spans two clusters', () => {
-  it('claims nothing and fails nothing', async () => {
+  beforeEach(() => {
     vi.stubEnv('QUACKBACK_FLEET_ID', '')
+  })
+
+  it('stops the pass with a clear error, having claimed and failed nothing', async () => {
     const { runReconcilePass } = await import('../migrator')
-    const result = await runReconcilePass({ workerId: 'w', concurrency: 4 })
+    await expect(runReconcilePass({ workerId: 'w', concurrency: 4 })).rejects.toThrow(
+      /QUACKBACK_FLEET_ID is unset/
+    )
     expect(claimed).toEqual([])
     expect(failed).toEqual([])
-    expect(result.claimed).toBe(0)
+  })
+
+  it('refuses to enrol, rather than enrolling nothing', async () => {
+    const { enrolActiveWorkspaces } = await import('../migrator')
+    await expect(enrolActiveWorkspaces()).rejects.toThrow(/more than one database cluster/)
+    expect(enrolled).toEqual([])
   })
 })
