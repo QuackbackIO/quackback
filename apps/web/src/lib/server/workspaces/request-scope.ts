@@ -18,6 +18,7 @@
  * | --- | --- | --- |
  * | `unknown_host` — no record claims this hostname | 404, "no workspace here" page | none |
  * | `other_fleet` — the record is served by another fleet | 503 + `Retry-After: 60` | none |
+ * | `registry_unavailable` — not in the fleet directory, and the control database is failing | 503 + `Retry-After: 60` | none |
  * | `redirect` — obsolete friendly platform hostname | 308 for GET/HEAD, 409 otherwise | none |
  * | `suspended` because deleted — in its restore window | 404, "isn't available" page | none |
  * | `suspended` as a takedown — fraud, spam, prohibited content, a legal request | 404, "isn't available" page | none |
@@ -142,6 +143,15 @@ export async function resolveWorkspaceAndContinue<T>({
       log.warn(
         { workspaceKey: acquisition.workspaceKey, host: acquisition.hostname },
         'host belongs to a workspace on another fleet; refusing with 503'
+      )
+      return refusal(503, 'This workspace is temporarily unavailable.', { 'retry-after': '60' })
+
+    case 'registry_unavailable':
+      // Not in this fleet's directory, and the registry cannot be asked: the host
+      // may be new, gone or on another fleet. A 404 would claim to know.
+      log.warn(
+        { host: acquisition.hostname },
+        'host is not in the fleet directory and the control database is unreachable; refusing with 503'
       )
       return refusal(503, 'This workspace is temporarily unavailable.', { 'retry-after': '60' })
 

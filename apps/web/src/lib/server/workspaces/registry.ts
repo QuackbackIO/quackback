@@ -67,10 +67,22 @@ export interface OtherFleetLookup {
   hostname: string
 }
 
+/**
+ * The registry could not be asked (the control database is failing) and this
+ * process holds no answer of its own. Not "no workspace here": the host may be
+ * new, or on another fleet, and nothing can tell which until the registry
+ * answers again. Local to the app, like {@link OtherFleetLookup}.
+ */
+export interface RegistryUnavailableLookup {
+  kind: 'registry_unavailable'
+  hostname: string
+}
+
 export type WorkspaceLookup =
   | { kind: 'ok'; workspace: WorkspaceDescriptor }
   | Exclude<WorkspaceResolution, { kind: 'ok' }>
   | OtherFleetLookup
+  | RegistryUnavailableLookup
 
 export interface RegistryRow {
   workspace_key: string

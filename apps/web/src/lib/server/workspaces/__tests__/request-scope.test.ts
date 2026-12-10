@@ -395,6 +395,17 @@ describe('resolveWorkspaceAndContinue', () => {
     )
   })
 
+  it('answers 503 with a Retry-After when the registry cannot be asked, never 404', async () => {
+    acquireScopeForHost.mockResolvedValue({
+      kind: 'registry_unavailable',
+      hostname: 'n.example.com',
+    })
+    const res = (await serve('n.example.com')) as Response
+    expect(res.status).toBe(503)
+    expect(res.headers.get('retry-after')).toBe('60')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+  })
+
   it('answers 503 with a short Retry-After for a host another fleet serves, never 404', async () => {
     // The record exists; this fleet is just not the one that serves it, and a
     // routing layer that sent the request here will catch up. 404 would tell the

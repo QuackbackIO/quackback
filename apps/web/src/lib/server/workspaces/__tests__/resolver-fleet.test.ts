@@ -98,11 +98,13 @@ describe('host lookup with a fleet id', () => {
     expect(resolveWorkspaceByHostname).toHaveBeenCalledTimes(2)
   })
 
-  it('does not fall through while the control database is failing', async () => {
+  it('does not fall through while the control database is failing, and says it cannot tell', async () => {
+    // "Gone" and "on another fleet" look the same while the registry is
+    // unreachable, so the answer is "try again", never "no workspace here".
     directory.down = true
     const { lookupWorkspaceByHost } = await load()
     expect(await lookupWorkspaceByHost('new.example.com')).toEqual({
-      kind: 'unknown_host',
+      kind: 'registry_unavailable',
       hostname: 'new.example.com',
     })
     expect(resolveWorkspaceByHostname).not.toHaveBeenCalled()
@@ -144,8 +146,8 @@ describe('id lookup with a fleet id', () => {
   it('does not fall through while the control database is failing', async () => {
     directory.down = true
     const { lookupWorkspaceById, readWorkspaceById } = await load()
-    expect(await lookupWorkspaceById('wsb')).toMatchObject({ kind: 'unknown_host' })
-    expect(await readWorkspaceById('wsb')).toMatchObject({ kind: 'unknown_host' })
+    expect(await lookupWorkspaceById('wsb')).toMatchObject({ kind: 'registry_unavailable' })
+    expect(await readWorkspaceById('wsb')).toMatchObject({ kind: 'registry_unavailable' })
     expect(resolveWorkspaceById).not.toHaveBeenCalled()
   })
 })

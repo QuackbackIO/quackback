@@ -82,7 +82,8 @@ export function invalidateWorkspaceCache(hostnameOrWorkspaceKey?: string): void 
 /**
  * What the directory says, or that the registry must not be asked: with a
  * fleet id, a directory hit is final, and a miss while the control database is
- * failing is a miss. Undefined means "ask the registry".
+ * failing is `registry_unavailable` (503, try again), never a 404. Undefined
+ * means "ask the registry".
  */
 function fromDirectory(
   fleet: string | null,
@@ -91,7 +92,7 @@ function fromDirectory(
 ): WorkspaceLookup | undefined {
   if (fleet === null) return undefined
   if (hit) return hit
-  if (directoryControlDown()) return { kind: 'unknown_host', hostname }
+  if (directoryControlDown()) return { kind: 'registry_unavailable', hostname }
   return undefined
 }
 
