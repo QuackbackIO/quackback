@@ -36,6 +36,7 @@ export function useCreateSegment() {
   return useMutation({
     mutationFn: (input: {
       name: string
+      slug?: string
       description?: string
       type: 'manual' | 'dynamic'
       color?: string
@@ -72,6 +73,7 @@ export function useUpdateSegment() {
     mutationFn: (input: {
       segmentId: SegmentId
       name?: string
+      slug?: string
       description?: string | null
       color?: string
       rules?: {
