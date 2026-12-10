@@ -71,6 +71,7 @@ import { resolveTestFeedbackActor } from '@/lib/server/test-customer-feedback'
 import { getSectionOrigins } from '@/lib/server/domains/settings/section-links'
 import { assertBoardOpen } from '@/lib/server/domains/plan-limits/plan-limits.board-guard'
 import { takeOverHeldStatusNotice } from './post.status-hold'
+import { queuePostLanguageNaming } from './post-language.queue'
 import {
   attachFilesToPost,
   namesHeldMediaFile,
@@ -440,6 +441,9 @@ export async function createPost(
       .then(({ autoTagPost }) => autoTagPost(post.id, post.title, post.content ?? ''))
       .catch((err) => log.error({ err, post_id: post.id }, 'ai auto-tag failed'))
 
+  // Name the post's language on the worker, so its own readers need no AI call.
+  await queuePostLanguageNaming(post.id)
+
   if (!options?.skipDispatch) {
     // Auto-subscribe the author to their own post. Runs even when held for
     // moderation, so once approved the author follows the thread. The
@@ -735,6 +739,7 @@ export async function updatePost(
 
   // Regenerate embedding (and cascade to merge check) if title or content changed
   if (input.title !== undefined || input.content !== undefined || input.contentJson !== undefined) {
+    await queuePostLanguageNaming(id)
     import('@/lib/server/domains/embeddings/embedding.service')
       .then(({ generatePostEmbedding }) =>
         generatePostEmbedding(id, updatedPost.title, updatedPost.content)

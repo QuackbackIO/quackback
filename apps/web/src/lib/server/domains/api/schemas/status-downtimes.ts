@@ -56,7 +56,8 @@ const DowntimeSchema = z
   })
   .meta({ description: "A monitor's confirmed Down: Not posted, posted or dismissed" })
 
-const RefusalSchema = z
+/** A person's action on a downtime that was refused, with what the code needs said. */
+export const DowntimeRefusalSchema = z
   .object({
     error: z.object({
       code: z.enum([
@@ -66,14 +67,29 @@ const RefusalSchema = z
         'NOT_RECOVERED',
         'NOT_DISMISSED',
         'HIDDEN',
+        'BLOCKED',
+        'HELD',
       ]),
       message: z.string(),
-      details: z.object({ postedAt: NullableTimestampSchema }).optional(),
+      details: z
+        .object({
+          postedAt: NullableTimestampSchema.optional().meta({
+            description: 'ALREADY_POSTED: when it posted',
+          }),
+          reason: z.string().optional().meta({
+            description:
+              'BLOCKED and HELD: why it does not post, such as never_up, not_verifiable, paused or config_changed',
+          }),
+          postAt: NullableTimestampSchema.optional().meta({
+            description: 'BLOCKED: when it still posts with no person, if it does',
+          }),
+        })
+        .optional(),
     }),
   })
   .meta({
     description:
-      'ALREADY_POSTED (with postedAt), DISMISSED (undo Not an outage first), RECOVERED (post it as a past incident), NOT_RECOVERED (still down: post it), NOT_DISMISSED, HIDDEN (a hidden monitor has no status page line)',
+      'ALREADY_POSTED (with postedAt), DISMISSED (undo Not an outage first), RECOVERED (post it as a past incident), NOT_RECOVERED (still down: post it), NOT_DISMISSED, HIDDEN (a hidden monitor has no status page line), BLOCKED (the unattended post guard held it back, with its reason and postAt), HELD (a Snooze on one that does not post by itself, with its reason)',
   })
 
 const PostedSchema = z.object({
@@ -110,7 +126,7 @@ const errors = {
   },
   409: {
     description: 'Refused: see the code',
-    content: { 'application/json': { schema: RefusalSchema } },
+    content: { 'application/json': { schema: DowntimeRefusalSchema } },
   },
 }
 
@@ -200,7 +216,7 @@ registerPath('/status/downtimes/{downtimeId}/snooze', {
   post: {
     tags: ['Status'],
     summary: 'Snooze a Not posted incident',
-    description: `Moves when the Not posted incident posts with no person. It posts then if the monitor is still down. The time must be in the next 7 days.${REQUIRES}`,
+    description: `Moves when the Not posted incident posts with no person. It posts then if the monitor is still down. The time must be in the next 7 days. One that does not post by itself has no posting time to move: it is refused with HELD and its \`reason\`, and only a person can post it. That is a monitor never up since it was set up or its check changed (never_up), or one whose check type has no fresh check (not_verifiable), from the moment it goes down. A hold the guard tries again each minute, such as maintenance or a fresh check that could not run yet (not_checked), can still be snoozed. A hidden monitor is refused with HIDDEN.${REQUIRES}`,
     parameters: downtimeParam,
     requestBody: {
       required: true,

@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 869 surfaces
+### Server functions (`requireAuth`) — 870 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -179,6 +179,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/admin.ts`::searchPeopleFn | people.view |
 | `lib/server/functions/admin.ts`::updateMemberRoleFn | member.manage |
 | `lib/server/functions/admin.ts`::forceSignOutUserFn | auth.manage |
+| `lib/server/functions/admin.ts`::fetchOpenWorkOwnedByFn | member.manage |
 | `lib/server/functions/admin.ts`::removeTeamMemberFn | member.manage |
 | `lib/server/functions/admin.ts`::fetchOnboardingStatus | member.view |
 | `lib/server/functions/admin.ts`::setLaunchTaskResolutionFn | settings.manage |
@@ -269,6 +270,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/assistant-web-sources.ts`::syncWebsiteFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::setWebsiteAvailabilityFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::deleteWebsiteFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-website-notices.ts`::dismissWebsiteDropNoticeFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/audit-log.ts`::listAuditEventsFn | audit.view |
 | `lib/server/functions/auth-provider-credentials.ts`::saveAuthProviderCredentialsFn | auth.manage |
 | `lib/server/functions/auth-provider-credentials.ts`::deleteAuthProviderCredentialsFn | auth.manage |
@@ -610,7 +612,6 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/post-merge.ts`::fetchMergePreviewFn | post.view_private |
 | `lib/server/functions/post-owner-context.ts`::listOwnerCandidatesFn | post.set_owner |
 | `lib/server/functions/post-owner-context.ts`::getPostOwnerFn | post.set_owner |
-| `lib/server/functions/post-status-bulk.ts`::bulkChangePostStatusFn | post.set_status |
 | `lib/server/functions/post-status-hold.ts`::cancelHeldStatusNoticeFn | post.set_status |
 | `lib/server/functions/post-status-hold.ts`::pauseHeldStatusNoticeFn | post.set_status |
 | `lib/server/functions/post-subscribers.ts`::listPostSubscribersFn | post.view_private |
@@ -1285,7 +1286,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-284 of 1300 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+284 of 1301 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 

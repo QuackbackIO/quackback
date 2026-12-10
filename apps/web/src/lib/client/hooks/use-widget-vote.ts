@@ -10,6 +10,7 @@ import { useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { widgetToggleVoteFn, widgetGetVotedPostsFn } from '@/lib/server/functions/widget/posts'
 import { getWidgetAuthHeaders, hasWidgetToken } from '@/lib/client/widget-auth'
+import { throwIfPortalAccessRefusal } from '@/lib/shared/widget/portal-access-refusal'
 import { sendToHost } from '@/lib/client/widget-bridge'
 import { voteCountKeys } from './use-post-vote'
 import type { PostId } from '@quackback/ids'
@@ -147,8 +148,10 @@ export function useWidgetVote({
   const hasVoted = votedPosts?.has(postId) ?? false
 
   const voteMutation = useMutation({
-    mutationFn: (id: PostId) =>
-      widgetToggleVoteFn({ data: { postId: id }, headers: getWidgetAuthHeaders() }),
+    mutationFn: async (id: PostId) =>
+      throwIfPortalAccessRefusal(
+        await widgetToggleVoteFn({ data: { postId: id }, headers: getWidgetAuthHeaders() })
+      ),
     onMutate: async (id) => {
       const previouslyVoted = votedPosts?.has(id) ?? false
       const key = widgetQueryKeys.votedPosts.bySession(sessionVersionRef.current)

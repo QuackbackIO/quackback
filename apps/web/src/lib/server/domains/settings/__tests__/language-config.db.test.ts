@@ -196,6 +196,23 @@ describe.skipIf(!fixture.available)('the workspace languages', () => {
     })
   })
 
+  it('queues naming the languages of existing posts when post translation is turned on', async () => {
+    await storeHelpCenterLocales({ default: 'en', additional: [] })
+    const queued = async () => {
+      const rows = await testDb.execute<{ n: number }>(
+        sql`SELECT count(*)::int AS n FROM job_queue WHERE queue = 'post-language-backfill'`
+      )
+      return rows[0].n
+    }
+    const before = await queued()
+    await updateLanguageConfig({ translatePosts: true, changelogLanguages: [] })
+    expect(await queued()).toBe(before + 1)
+    // Already on, or turned off: nothing more.
+    await updateLanguageConfig({ translatePosts: true, changelogLanguages: [] })
+    await updateLanguageConfig({ translatePosts: false, changelogLanguages: [] })
+    expect(await queued()).toBe(before + 1)
+  })
+
   it('refuses to turn feedback post translation on without an AI model', async () => {
     await storeHelpCenterLocales({ default: 'en', additional: [] })
     ai.model = null

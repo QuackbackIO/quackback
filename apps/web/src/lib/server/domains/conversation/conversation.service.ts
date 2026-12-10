@@ -98,6 +98,7 @@ import {
   publishTyping,
 } from '@/lib/server/realtime/conversation-channels'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
+import { currentOwnerOf, hasNoCurrentOwnerSql } from '@/lib/server/policy/current-owner'
 import { conversationScopeOf } from '@/lib/server/realtime/inbox-envelope'
 import { publishInboxRemoval } from '@/lib/server/realtime/inbox-publish'
 import {
@@ -1037,6 +1038,13 @@ export async function sendAgentMessage(
       throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
     }
 
+    // The owner as current work reads it: a removed teammate owns nothing, so
+    // a reply claims their conversation like an unassigned one.
+    const currentOwner =
+      existing.assignedAgentPrincipalId === agent.principalId
+        ? existing.assignedAgentPrincipalId
+        : await currentOwnerOf(existing.assignedAgentPrincipalId, tx)
+
     const channelDelivery = isThreadAddressedChannel(existing.channel)
       ? pendingChannelDelivery(existing.channel)
       : undefined
@@ -1063,17 +1071,19 @@ export async function sendAgentMessage(
       existing.status,
       getChannelDescriptor(existing.channel)?.reopenOnReply ?? 'always'
     )
+    const owner =
+      currentOwner ??
+      (actor.principalType === 'service' ? existing.assignedAgentPrincipalId : agent.principalId)
     const [updated] = await tx
       .update(conversations)
       .set({
         lastMessageAt: message.createdAt,
         lastMessagePreview: preview(content || fallbackLabel, attachments),
         // Replying counts as reading. A person claims the conversation if
-        // unassigned; a service principal is never a routing owner.
+        // unassigned; a service principal is never a routing owner and leaves
+        // the stored owner as it is.
         agentLastReadAt: message.createdAt,
-        assignedAgentPrincipalId:
-          existing.assignedAgentPrincipalId ??
-          (actor.principalType === 'service' ? null : agent.principalId),
+        assignedAgentPrincipalId: owner,
         status: agentNextStatus,
         // A teammate reply answers the customer — the wait clock stops. (A
         // snoozed thread stays snoozed on ANY teammate reply: send-and-stay, per
@@ -1093,6 +1103,7 @@ export async function sendAgentMessage(
       message,
       conversation: updated,
       previousAgentPrincipalId: existing.assignedAgentPrincipalId,
+      claimed: currentOwner === null && owner !== existing.assignedAgentPrincipalId,
     }
   })
 
@@ -1108,9 +1119,7 @@ export async function sendAgentMessage(
   // A reply that claims an unassigned conversation takes it out of the
   // Unassigned queue, so the update names it as it was: every other scoped
   // teammate who held it gets its removal.
-  const claimed =
-    txResult.previousAgentPrincipalId == null &&
-    txResult.conversation.assignedAgentPrincipalId != null
+  const claimed = txResult.claimed
   await publishConversationUpdate(
     conversationDTO.id,
     conversationDTO,
@@ -1190,10 +1199,7 @@ export async function sendAgentMessage(
         )
       )
   }
-  if (
-    txResult.previousAgentPrincipalId === null &&
-    txResult.conversation.assignedAgentPrincipalId !== null
-  ) {
+  if (txResult.claimed) {
     void emitConversationAssigned(
       actor,
       txResult.conversation,
@@ -1868,7 +1874,8 @@ export async function publishConversationStarted(
 export async function routeUnassignedConversation(
   conversation: Conversation
 ): Promise<PrincipalId | null> {
-  if (conversation.assignedAgentPrincipalId) return conversation.assignedAgentPrincipalId
+  const owner = await currentOwnerOf(conversation.assignedAgentPrincipalId)
+  if (owner) return owner
   return assignRoutedConversation(conversation)
 }
 
@@ -1890,13 +1897,17 @@ async function assignRoutedConversation(
   const { routeConversation } = await import('./routing')
   const { assignedPrincipalId } = await routeConversation(conversation)
   if (!assignedPrincipalId) return null
-  // Atomic claim — only assign while still unassigned, so concurrent routing
-  // (a racing first message, or two agents going offline) can't double-assign.
+  // Atomic claim: only assign while it still has no owner (none, or a
+  // removed teammate), so concurrent routing (a racing first message, or two
+  // agents going offline) can't double-assign.
   const [assigned] = await db
     .update(conversations)
     .set({ assignedAgentPrincipalId: assignedPrincipalId, updatedAt: new Date() })
     .where(
-      and(eq(conversations.id, conversation.id), isNull(conversations.assignedAgentPrincipalId))
+      and(
+        eq(conversations.id, conversation.id),
+        hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId)
+      )
     )
     .returning()
   if (!assigned) return null

@@ -19,7 +19,24 @@ import { conversations } from '@/lib/server/db'
 import { can } from './authorize'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { teamsForActor } from './tickets'
+import {
+  currentOwnerPrincipal,
+  hasNoCurrentOwnerJoinedSql,
+  hasNoCurrentOwnerSql,
+  joinCurrentOwner,
+} from './current-owner'
 import { isUnscopedService, rowScopePrincipalId, type Actor } from './types'
+
+/**
+ * The left join a read passes `{ ownerJoined: true }` with: the conversation
+ * owner's principal, joined once. Spread it into `.leftJoin(...)`.
+ */
+export function conversationOwnerJoin() {
+  return [
+    currentOwnerPrincipal(),
+    joinCurrentOwner(conversations.assignedAgentPrincipalId),
+  ] as const
+}
 
 /**
  * SQL predicate for agent-side conversation list queries. Branches, in order:
@@ -35,8 +52,15 @@ import { isUnscopedService, rowScopePrincipalId, type Actor } from './types'
  *    assigned-to-me plus the Unassigned queue. A conversation assigned to
  *    someone else with no team, or to another team, stays hidden.
  * 4. Anything else fails closed (no principal, or no conversation.view).
+ *
+ * `ownerJoined`: the query left-joined `currentOwnerPrincipal()` on the owner
+ * (current-owner.ts), so the Unassigned queue reads the joined row instead of
+ * looking the owner up once per row. Counts over the whole inbox pass it.
  */
-export function conversationFilter(actor: Actor): SQL {
+export function conversationFilter(
+  actor: Actor,
+  { ownerJoined = false }: { ownerJoined?: boolean } = {}
+): SQL {
   // (1) Unscoped service principals first — workspace-wide, membership-independent.
   // A personal API key carries its creator and falls through to their scope.
   if (isUnscopedService(actor)) return sql`true`
@@ -50,8 +74,12 @@ export function conversationFilter(actor: Actor): SQL {
 
   const assignedToMe = eq(conversations.assignedAgentPrincipalId, principalId as never)
   const assignedToMyTeam = sql`${conversations.assignedTeamId} IN (${teamsForActor(principalId)})`
+  // A removed teammate's conversation is in the Unassigned queue: they no
+  // longer own it, though the stored owner stays for history.
   const unassignedQueue = and(
-    isNull(conversations.assignedAgentPrincipalId),
+    ownerJoined
+      ? hasNoCurrentOwnerJoinedSql(conversations.assignedAgentPrincipalId)
+      : hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId),
     isNull(conversations.assignedTeamId)
   )
 

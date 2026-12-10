@@ -95,7 +95,7 @@ function downtime(over: Record<string, unknown> = {}) {
     endReason: null as 'recovered' | null,
     rootCause: 'HTTP 503',
     postAt: iso(9, 51),
-    postBlockedReason: null,
+    postBlockedReason: null as 'never_up' | 'not_checked' | null,
     snoozedUntil: null as string | null,
     snoozedByName: null as string | null,
     dismissedAt: null as string | null,
@@ -116,6 +116,15 @@ describe('activity', () => {
       downtime({ snoozedUntil: iso(10, 15), snoozedByName: 'Marco', postAt: iso(10, 15) })
     )
     expect(entries.map((e) => e.kind)).toEqual(['went_down', 'confirmed', 'snoozed', 'will_post'])
+  })
+
+  it('says no post is coming for one that waits for a person, but does for a retried hold', () => {
+    expect(
+      downtimeActivity(downtime({ postBlockedReason: 'never_up' })).map((e) => e.kind)
+    ).toEqual(['went_down', 'confirmed'])
+    expect(
+      downtimeActivity(downtime({ postBlockedReason: 'not_checked' })).map((e) => e.kind)
+    ).toEqual(['went_down', 'confirmed', 'will_post'])
   })
 
   it('reads an auto-posted one that recovered, in time order, with no deadline', () => {
@@ -179,6 +188,7 @@ describe('activity', () => {
         backfilled: false,
         notifySubscribers: true,
         notifiedAt: iso(9, 51),
+        notifiedRecipientCount: null,
       },
       [d] as never,
       { principal_1: 'Dana' }
@@ -208,6 +218,7 @@ describe('activity', () => {
         backfilled: false,
         notifySubscribers: true,
         notifiedAt: iso(9, 51),
+        notifiedRecipientCount: null,
       },
       [d] as never,
       {},
@@ -279,6 +290,49 @@ describe('Timeline email lines', () => {
       'emailed',
       'backfilled',
     ])
+  })
+  it('carries the number each send recorded: the publish row the incident’s, an update its own', () => {
+    const recipients = reportTimeline(
+      {
+        updates: updates.map((u, i) => ({
+          ...u,
+          notifiedRecipientCount: [99, 4, null][i] ?? null,
+        })),
+        backfilled: false,
+        notifySubscribers: true,
+        notifiedAt: iso(9, 0),
+        notifiedRecipientCount: 7,
+      } as never,
+      [],
+      {}
+    ).map((e) => (e.type === 'public' ? e.recipients : 'internal'))
+    expect(recipients).toEqual([null, 4, 7])
+  })
+
+  it('reads a monitor incident posted after recovery as emailed with its one update, the Resolved one', () => {
+    // Published quietly; its only update, the resolution, was the email.
+    const timeline = reportTimeline(
+      {
+        updates: [
+          {
+            id: 'r',
+            status: 'resolved',
+            body: 'Recovered.',
+            createdBy: null,
+            notifiedAt: iso(10, 0),
+            notifiedRecipientCount: 3,
+            createdAt: iso(10, 0),
+          },
+        ],
+        backfilled: false,
+        notifySubscribers: false,
+        notifiedAt: iso(10, 0),
+        notifiedRecipientCount: null,
+      } as never,
+      [],
+      {}
+    ).map((e) => (e.type === 'public' ? [e.email, e.recipients] : 'internal'))
+    expect(timeline).toEqual([['emailed', 3]])
   })
 })
 
