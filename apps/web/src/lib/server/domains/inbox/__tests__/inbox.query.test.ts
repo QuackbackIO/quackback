@@ -685,6 +685,43 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
       const after = await countInboxScopes(actor)
       expect(after.ticketsByType.customer).toBe(1)
     })
+
+    it('counts a pair once however many tickets the conversation links, and never a deleted ticket', async () => {
+      await seedSettings()
+      await seedStatuses()
+      const { createTicket } = await import('@/lib/server/domains/tickets/ticket.service')
+      const visitor = await seedVisitor()
+      const actor = buildActor({
+        principalId: createId('principal') as PrincipalId,
+        permissions: new Set([PERMISSIONS.CONVERSATION_VIEW_ALL]),
+      })
+
+      // A pair whose conversation also links a back-office ticket.
+      const pair = await seedConversation(visitor)
+      const pairTicket = await createTicket({ type: 'customer', title: 'Pair' }, writeActor())
+      await linkTicketToConversation(pairTicket.id, pair)
+      const backOffice = await createTicket({ type: 'back_office', title: 'BO' }, writeActor())
+      // A conversation that links only a back-office ticket is no pair.
+      const backOfficeOnly = await seedConversation(visitor)
+      await testDb.insert(ticketConversations).values([
+        { ticketId: backOffice.id as never, conversationId: pair, ticketType: 'back_office' },
+        {
+          ticketId: backOffice.id as never,
+          conversationId: backOfficeOnly,
+          ticketType: 'back_office',
+        },
+      ])
+      // A link to a deleted customer ticket is no pair either.
+      const deletedPair = await seedConversation(visitor)
+      const deleted = await createTicket({ type: 'customer', title: 'Deleted' }, writeActor())
+      await linkTicketToConversation(deleted.id, deletedPair)
+      await testDb.update(tickets).set({ deletedAt: new Date() }).where(eq(tickets.id, deleted.id))
+
+      const counts = await countInboxScopes(actor)
+      expect(counts.ticketsByType.customer).toBe(1)
+      // The joins add no rows: each open conversation is counted once.
+      expect(counts.unassigned).toBe(3)
+    })
   })
 
   describe('alias semantics (convergence Phase 2)', () => {

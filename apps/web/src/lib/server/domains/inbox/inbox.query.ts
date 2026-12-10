@@ -58,7 +58,10 @@ import {
   joinCurrentOwner,
 } from '@/lib/server/policy/current-owner'
 import { ticketFilter } from '@/lib/server/policy/tickets'
-import { hasLinkedCustomerTicketSql } from '@/lib/server/messages/pair-link'
+import {
+  hasLinkedCustomerTicketJoinedSql,
+  linkedCustomerTicketJoins,
+} from '@/lib/server/messages/pair-link'
 import { isTestPrincipalSql, notTestPrincipal } from '@/lib/server/test-data'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { isUnscopedService, rowScopePrincipalId, type Actor } from '@/lib/server/policy/types'
@@ -690,19 +693,24 @@ async function countConversationScopes(
 ): Promise<{ mine: number; unassigned: number; pair: number; test: number }> {
   const test = isTestPrincipalSql(conversations.visitorPrincipalId)
   const openReal = sql`${conversations.status} = 'open' and not ${test}`
+  const pairJoins = linkedCustomerTicketJoins()
   const [row] = await db
     .select({
       mine: sql<number>`count(*) FILTER (WHERE ${openReal} and ${
         principalId ? eq(conversations.assignedAgentPrincipalId, principalId) : sql`false`
       })::int`,
       unassigned: sql<number>`count(*) FILTER (WHERE ${openReal} and ${hasNoCurrentOwnerJoinedSql(conversations.assignedAgentPrincipalId)})::int`,
-      pair: sql<number>`count(*) FILTER (WHERE ${openReal} and ${hasLinkedCustomerTicketSql()})::int`,
+      pair: sql<number>`count(*) FILTER (WHERE ${openReal} and ${hasLinkedCustomerTicketJoinedSql()})::int`,
       test: sql<number>`count(*) FILTER (WHERE ${test})::int`,
     })
     .from(conversations)
-    // The owner's principal is joined once, so whether it is a removed
-    // teammate is read from the join and never looked up per row.
+    // The owner's principal and the linked customer ticket are each joined
+    // once, so neither is looked up per row. A lookup per row priced this
+    // count past Postgres's JIT thresholds on mid-sized inboxes, and JIT
+    // compilation then cost several times the query itself.
     .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(conversations.assignedAgentPrincipalId))
+    .leftJoin(...pairJoins.link)
+    .leftJoin(...pairJoins.ticket)
     .where(
       and(
         conversationFilter(actor, { ownerJoined: true }),
