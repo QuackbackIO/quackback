@@ -1441,13 +1441,13 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'request path\u2019s so a slow pull cannot starve it. One control store per fleet by definition.',
   },
   {
-    file: 'apps/web/src/routes/api/health.ready.ts',
-    name: 'singleClusterConfirmedAt',
+    file: 'apps/web/src/lib/server/workspaces/resolver.ts',
+    name: 'clusterCheck',
     category: 'fleet-wide',
     reason:
-      'When the shared registry was last seen to name at most one database cluster: a 30-second memo ' +
-      'so the readiness probe asks the control database at most that often. A fact about the one registry ' +
-      'every workspace is read from; it names no workspace.',
+      'The last count of database clusters the shared registry\u2019s active rows name, with when it ' +
+      'was made, reused for 30 seconds by readiness, the prober index and job wakes. A fact about ' +
+      'the one registry every workspace is read from; it names no workspace.',
   },
   {
     file: 'apps/web/src/lib/server/fleet/schema-state.ts',

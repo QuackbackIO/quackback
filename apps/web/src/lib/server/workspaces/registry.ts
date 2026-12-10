@@ -438,19 +438,18 @@ export function activeFromRows(
 }
 
 /**
- * How many distinct database clusters the registry's rows name.
- *
- * A pooled process with no fleet id serves every row, which is only right while
- * every row lives on one cluster. Readiness asks this once, so a process started
- * without a fleet id next to a registry that already spans several refuses to
- * take traffic instead of reaching across. Rows with no cluster id are not
- * counted: they name none.
+ * How many distinct database clusters these workspaces name: the one
+ * definition of "the registry spans more than one cluster". Counted over the
+ * active, valid rows a listing serves, so readiness, the listing and the
+ * prober cannot disagree. A row with no cluster id, or an empty one, names none.
  */
-export async function countRegistryClusters(sql: postgres.Sql = getControlSql()): Promise<number> {
-  const rows = (await recordControlRead(
-    sql.unsafe(`SELECT count(DISTINCT pg_cluster_id)::int AS clusters FROM cp_workspace_registry`)
-  )) as unknown as Array<{ clusters: number | string }>
-  return Number(rows[0]?.clusters ?? 0)
+export function clustersOf(workspaces: readonly WorkspaceDescriptor[]): number {
+  const clusters = new Set<string>()
+  for (const w of workspaces) {
+    const id = w.physical?.clusterId?.trim()
+    if (id) clusters.add(id)
+  }
+  return clusters.size
 }
 
 /**

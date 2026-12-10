@@ -34,7 +34,7 @@ import {
   stopDirectory,
 } from '../directory'
 import {
-  countRegistryClusters,
+  clustersOf,
   listActiveWorkspaces,
   resolveWorkspaceByHostname,
   resolveWorkspaceById,
@@ -213,7 +213,9 @@ describe.skipIf(!available)('fleet filtering (real Postgres)', () => {
     }
   })
 
-  it('counts the distinct clusters the registry names', async () => {
-    expect(await countRegistryClusters(sql!)).toBe(2)
+  it('counts the clusters the active, valid rows name', async () => {
+    // wsa1 (fleet-a) and wsb1 (fleet-b); wsnone names none.
+    const { workspaces } = await listActiveWorkspaces(sql!)
+    expect(clustersOf(workspaces)).toBe(2)
   })
 })

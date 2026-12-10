@@ -26,6 +26,8 @@ vi.mock('@/lib/server/workspaces/registry', () => ({
   resolveWorkspaceById: (...args: [string, unknown?, (string | null)?]) =>
     resolveWorkspaceById(...args),
   resolveWorkspaceByHostname: vi.fn(),
+  clustersOf: (ws: Array<{ physical?: { clusterId?: string | null } }>) =>
+    new Set(ws.map((w) => w.physical?.clusterId).filter((c) => c)).size,
   getControlSql: () => ({}),
 }))
 

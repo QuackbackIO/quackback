@@ -18,11 +18,14 @@ vi.mock('@/lib/server/jobs/worker', () => ({
 // what they answer.
 const getControlReadState = vi.fn()
 const probeControlDatabase = vi.fn()
-const countRegistryClusters = vi.fn()
 vi.mock('@/lib/server/workspaces/registry', () => ({
   getControlReadState: () => getControlReadState(),
   probeControlDatabase: () => probeControlDatabase(),
-  countRegistryClusters: () => countRegistryClusters(),
+}))
+// The cluster count and its memo belong to the resolver (tested there).
+const clusterGuardTripped = vi.fn()
+vi.mock('@/lib/server/workspaces/resolver', () => ({
+  clusterGuardTripped: () => clusterGuardTripped(),
 }))
 const directoryStatus = vi.fn()
 vi.mock('@/lib/server/workspaces/directory', () => ({
@@ -224,39 +227,28 @@ describe('GET /api/health/ready under pooled tenancy without a fleet id', () => 
     vi.stubEnv('QUACKBACK_FLEET_ID', '')
     getControlReadState.mockReturnValue({ lastOkAt: 0, lastErrorAt: 0, lastError: null })
     probeControlDatabase.mockResolvedValue(undefined)
-    countRegistryClusters.mockResolvedValue(1)
+    clusterGuardTripped.mockResolvedValue(false)
   })
   afterEach(() => {
     vi.unstubAllEnvs()
   })
 
-  it('is ready when every registry row is on one cluster, and asks at most every 30 seconds', async () => {
-    vi.useFakeTimers()
-    const first = await handleReadinessProbe()
-    expect(first.status).toBe(200)
-    await handleReadinessProbe()
-    expect(countRegistryClusters).toHaveBeenCalledTimes(1)
+  it('is ready when every registry row is on one cluster', async () => {
+    const res = await handleReadinessProbe()
+    expect(res.status).toBe(200)
     expect(directoryStatus).not.toHaveBeenCalled()
-
-    // A second cluster appearing later takes the process out within the window.
-    countRegistryClusters.mockResolvedValue(2)
-    vi.advanceTimersByTime(30_000)
-    const later = await handleReadinessProbe()
-    expect(later.status).toBe(503)
-    expect(countRegistryClusters).toHaveBeenCalledTimes(2)
   })
 
-  it('refuses to become ready when the registry spans more than one cluster', async () => {
+  it('refuses to become ready when the registry spans more than one cluster, and asks on every probe', async () => {
     // A process with no fleet id serves every row, which is only right while
     // there is one cluster. It must not take traffic next to a second.
-    countRegistryClusters.mockResolvedValue(2)
+    clusterGuardTripped.mockResolvedValue(true)
     const res = await handleReadinessProbe()
     expect(res.status).toBe(503)
     expect((await res.json()).checks.db).toEqual({ ok: false, error: 'fleet_id_required' })
-    // Asked again on the next probe: the operator's fix is to set the id and restart,
-    // but a row that moved back must not leave the process out for good.
-    await handleReadinessProbe()
-    expect(countRegistryClusters).toHaveBeenCalledTimes(2)
+    // A row that moved back must not leave the process out for good.
+    clusterGuardTripped.mockResolvedValue(false)
+    expect((await handleReadinessProbe()).status).toBe(200)
   })
 })
 
@@ -283,7 +275,7 @@ describe('GET /api/health/ready with a fleet id', () => {
     expect(body.checks.db).toEqual({ ok: true })
     expect(body.directory).toEqual({ ageMs: 12_000 })
     expect(probeControlDatabase).not.toHaveBeenCalled()
-    expect(countRegistryClusters).not.toHaveBeenCalled()
+    expect(clusterGuardTripped).not.toHaveBeenCalled()
   })
 
   it.each([

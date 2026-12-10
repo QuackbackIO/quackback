@@ -14,6 +14,7 @@ vi.mock('@/lib/server/config', () => ({ config: { workspaceRegistryTtlMs: 30_000
 vi.mock('../pool-cache', () => ({ acquireWorkspacePool: vi.fn() }))
 vi.mock('../registry', async (importOriginal) => ({
   normalizeHostHeader: (await importOriginal<typeof import('../registry')>()).normalizeHostHeader,
+  clustersOf: (await importOriginal<typeof import('../registry')>()).clustersOf,
   resolveWorkspaceByHostname,
   resolveWorkspaceById,
   listActiveWorkspaces,
@@ -46,7 +47,9 @@ beforeEach(async () => {
   directory.key.clear()
   directory.active = null
   directory.down = false
-  ;(await load()).invalidateWorkspaceCache()
+  const resolver = await load()
+  resolver.invalidateWorkspaceCache()
+  resolver.__resetClusterCheckForTests()
 })
 
 afterEach(() => {
@@ -194,8 +197,11 @@ describe('the fleet listing without a fleet id', () => {
     physical: { catalogName: null, catalogOid: null, clusterId },
   })
 
-  it('lists every row while they all name one cluster (rows naming none do not count)', async () => {
-    const listed = { workspaces: [row('a', 'c1'), row('b', 'c1'), row('n', null)], refused: [] }
+  it('lists every row while they all name one cluster (rows naming none, or an empty one, do not count)', async () => {
+    const listed = {
+      workspaces: [row('a', 'c1'), row('b', 'c1'), row('n', null), row('e', '')],
+      refused: [],
+    }
     listActiveWorkspaces.mockResolvedValue(listed)
     const { listServedWorkspaces } = await load()
     expect(await listServedWorkspaces()).toBe(listed)
@@ -211,6 +217,35 @@ describe('the fleet listing without a fleet id', () => {
     expect(await listServedWorkspaces()).toEqual(withheld)
     expect(await listServedWorkspaces()).toEqual(withheld)
     expect(listActiveWorkspaces).toHaveBeenCalledTimes(2)
+  })
+
+  it('answers the guard from the same count, reused for 30 seconds', async () => {
+    vi.useFakeTimers()
+    listActiveWorkspaces.mockResolvedValue({ workspaces: [row('a', 'c1')], refused: [] })
+    const { clusterGuardTripped } = await load()
+    expect(await clusterGuardTripped()).toBe(false)
+    listActiveWorkspaces.mockResolvedValue({
+      workspaces: [row('a', 'c1'), row('b', 'c2')],
+      refused: [],
+    })
+    expect(await clusterGuardTripped()).toBe(false)
+    vi.advanceTimersByTime(30_000)
+    expect(await clusterGuardTripped()).toBe(true)
+    expect(listActiveWorkspaces).toHaveBeenCalledTimes(2)
+  })
+
+  it('refuses to read a workspace by id once the rows span two clusters', async () => {
+    listActiveWorkspaces.mockResolvedValue({
+      workspaces: [row('a', 'c1'), row('b', 'c2')],
+      refused: [],
+    })
+    resolveWorkspaceById.mockResolvedValue(OK)
+    const { readWorkspaceById } = await load()
+    expect(await readWorkspaceById('a')).toEqual({
+      kind: 'registry_unavailable',
+      workspaceKey: 'a',
+    })
+    expect(resolveWorkspaceById).not.toHaveBeenCalled()
   })
 })
 

@@ -230,12 +230,12 @@ describe.skipIf(!available)('registry leases and index (real Postgres)', () => {
       { checkedCount: 0, heartbeatCount: 1, minIntervalSeconds: null },
       one!
     )
-    expect(await listMonitoredWorkspaces(two!)).toEqual([
+    expect(await listMonitoredWorkspaces(two!, null, async () => false)).toEqual([
       { workspaceKey: 'ws_acme', configRevision: 1 },
       { workspaceKey: 'ws_beta', configRevision: 2 },
     ])
     // Rows with no cluster are on one cluster as far as a process without a fleet id knows.
-    expect(await listMonitoredWorkspaces(two!, null)).toHaveLength(2)
+    expect(await listMonitoredWorkspaces(two!, null, async () => false)).toHaveLength(2)
     const [beta] = await one!<{ min_interval_s: number; heartbeat_count: number }[]>`
       select min_interval_s, heartbeat_count from cp_workspace_monitoring
       where workspace_key = 'ws_beta'`
@@ -262,7 +262,8 @@ describe.skipIf(!available)('the monitoring index across fleets (real Postgres)'
   })
 
   it('lists nothing without a fleet id once the registry spans two clusters', async () => {
-    expect(await listMonitoredWorkspaces(two!, null)).toEqual([])
+    expect(await listMonitoredWorkspaces(two!, null, async () => true)).toEqual([])
+    expect(await listMonitoredWorkspaces(two!, null, async () => false)).toHaveLength(2)
   })
 })
 

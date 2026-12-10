@@ -67,33 +67,22 @@ async function runCheck(name: string, check: () => Promise<void>): Promise<Check
 const CONTROL_OBSERVATION_TTL_MS = 600_000
 
 /**
- * When a pooled process without a fleet id last confirmed that the registry
- * names at most one cluster. Re-checked every {@link SINGLE_CLUSTER_MEMO_MS},
- * so a second cluster appearing later takes the process out of rotation within
- * that window, while the probe asks the control database at most that often.
- */
-let singleClusterConfirmedAt = 0
-const SINGLE_CLUSTER_MEMO_MS = 30_000
-
-/**
  * Without a fleet id a pooled process serves every registry row. That is
  * today's single-fleet shape and stays allowed; next to a registry whose rows
  * name more than one cluster it would serve workspaces another fleet owns, so
- * the process refuses to be ready and says why.
+ * the process refuses to be ready and says why. The count is the one the
+ * fleet listing makes (`clusterGuardTripped`), reused for 30 seconds, so the
+ * probe asks the control database at most that often.
  */
 async function assertSingleCluster(): Promise<void> {
-  if (Date.now() - singleClusterConfirmedAt < SINGLE_CLUSTER_MEMO_MS) return
-  const { countRegistryClusters } = await import('@/lib/server/workspaces/registry')
-  const clusters = await countRegistryClusters()
-  if (clusters > 1) {
+  const { clusterGuardTripped } = await import('@/lib/server/workspaces/resolver')
+  if (await clusterGuardTripped()) {
     log.error(
-      { clusters },
       'the workspace registry spans more than one database cluster and QUACKBACK_FLEET_ID ' +
         'is unset; refusing to become ready'
     )
     throw new FleetIdRequired()
   }
-  singleClusterConfirmedAt = Date.now()
 }
 
 async function checkDb(): Promise<void> {
@@ -158,7 +147,6 @@ let migrationsKnownUpToDate = false
 /** Test seam: clears the memoized migration result between cases. */
 export function resetReadinessCache(): void {
   migrationsKnownUpToDate = false
-  singleClusterConfirmedAt = 0
 }
 
 /**

@@ -111,6 +111,8 @@ async function bootJobWorker(
       kind: 'ok',
       workspace: { ...workspace, workspaceKey: id },
     }),
+    clustersOf: (ws: Array<{ physical?: { clusterId?: string | null } }>) =>
+      new Set(ws.map((w) => w.physical?.clusterId).filter((c) => c)).size,
     getControlSql: () => ({}),
   }))
   vi.doMock('../deadlines', async (importOriginal) => ({

@@ -147,7 +147,8 @@ describe('the readiness memo cannot go blind under pooled workspaces', () => {
         getControlReadState: () => ({ lastOkAt: 0, lastErrorAt: 0, lastError: null }),
         probeControlDatabase: async () => {},
         // A registry on one cluster: a pooled process without a fleet id is ready.
-        countRegistryClusters: async () => 1,
+        listActiveWorkspaces: async () => ({ workspaces: [], refused: [] }),
+        clustersOf: () => 1,
       }))
       const { handleReadinessProbe } = await import('@/routes/api/health.ready')
       const response = await handleReadinessProbe()

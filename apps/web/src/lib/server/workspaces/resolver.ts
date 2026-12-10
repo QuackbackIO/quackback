@@ -36,6 +36,7 @@ import {
 } from './directory'
 import { fleetId } from './fleet-id'
 import {
+  clustersOf,
   listActiveWorkspaces,
   normalizeHostHeader,
   resolveWorkspaceById,
@@ -143,6 +144,14 @@ export async function readWorkspaceById(workspaceKey: string): Promise<Workspace
   const known = fleet === null ? undefined : directoryWorkspace(workspaceKey)
   if (known) return known
   if (registryUnreachable(fleet)) return { kind: 'registry_unavailable', workspaceKey }
+  if (await clusterGuardTripped()) {
+    log.error(
+      { workspaceKey },
+      'not reading a workspace: the registry spans more than one database cluster and ' +
+        'QUACKBACK_FLEET_ID is unset'
+    )
+    return { kind: 'registry_unavailable', workspaceKey }
+  }
   return readWorkspaceByIdFromRegistry(workspaceKey, fleet)
 }
 
@@ -158,34 +167,55 @@ function readWorkspaceByIdFromRegistry(
 /**
  * Every active workspace this process serves, for fleet-wide passes.
  *
- * Without a fleet id it refuses (logs an error, lists nothing) when the active
- * rows name more than one database cluster: see below.
- *
  * With a fleet id, the directory once it has loaded, and before that the
- * registry narrowed to this fleet. Without one, the whole registry, as before.
+ * registry narrowed to this fleet. Without one, the whole registry, as before,
+ * unless its rows span more than one cluster ({@link clustersOf}): then the
+ * listing is withheld (logged, empty, marked) on every call, so a second
+ * cluster appearing later stops sweeps, job loops and the migrator at their
+ * next pass rather than at the next restart.
  */
 export async function listServedWorkspaces(): Promise<ActiveWorkspaces> {
   const fleet = fleetId()
   if (fleet !== null) return directoryActive() ?? listActiveWorkspaces(undefined, fleet)
   const listed = await listActiveWorkspaces()
-  // Without a fleet id this process would act on every row, which is only
-  // right while every row lives on one cluster. Checked on every listing, so a
-  // second cluster appearing later stops sweeps, job loops and the migrator at
-  // their next pass rather than at the next restart.
-  const clusters = new Set(
-    listed.workspaces
-      .map((w) => w.physical?.clusterId ?? null)
-      .filter((c): c is string => c !== null)
-  )
-  if (clusters.size > 1) {
+  const clusters = noteClusters(clustersOf(listed.workspaces))
+  if (clusters > 1) {
     log.error(
-      { clusters: clusters.size },
+      { clusters },
       'active registry rows span more than one database cluster and QUACKBACK_FLEET_ID is ' +
         'unset; listing no workspaces'
     )
     return { workspaces: [], refused: [], withheld: 'multiple_clusters' }
   }
   return listed
+}
+
+/** How long a cluster count is reused by callers that do not list. */
+export const CLUSTER_CHECK_MEMO_MS = 30_000
+let clusterCheck: { at: number; clusters: number } | null = null
+
+function noteClusters(clusters: number): number {
+  clusterCheck = { at: Date.now(), clusters }
+  return clusters
+}
+
+/**
+ * Does this process have no fleet id while the registry spans more than one
+ * cluster? For callers that do not list (readiness, the prober's index, a job
+ * wake): the same count {@link listServedWorkspaces} makes, reused for
+ * {@link CLUSTER_CHECK_MEMO_MS}. Always false with a fleet id.
+ */
+export async function clusterGuardTripped(): Promise<boolean> {
+  if (fleetId() !== null) return false
+  if (clusterCheck === null || Date.now() - clusterCheck.at >= CLUSTER_CHECK_MEMO_MS) {
+    noteClusters(clustersOf((await listActiveWorkspaces()).workspaces))
+  }
+  return (clusterCheck?.clusters ?? 0) > 1
+}
+
+/** Test seam: forget the memoised cluster count. */
+export function __resetClusterCheckForTests(): void {
+  clusterCheck = null
 }
 
 /**
