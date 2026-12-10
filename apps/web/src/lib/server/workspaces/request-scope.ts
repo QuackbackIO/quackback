@@ -150,7 +150,7 @@ export async function resolveWorkspaceAndContinue<T>({
       // Not in this fleet's directory, and the registry cannot be asked: the host
       // may be new, gone or on another fleet. A 404 would claim to know.
       log.warn(
-        { host: acquisition.hostname },
+        { host: acquisition.hostname ?? host },
         'host is not in the fleet directory and the control database is unreachable; refusing with 503'
       )
       return refusal(503, 'This workspace is temporarily unavailable.', { 'retry-after': '60' })

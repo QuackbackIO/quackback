@@ -80,20 +80,13 @@ export function invalidateWorkspaceCache(hostnameOrWorkspaceKey?: string): void 
 }
 
 /**
- * What the directory says, or that the registry must not be asked: with a
- * fleet id, a directory hit is final, and a miss while the control database is
- * failing is `registry_unavailable` (503, try again), never a 404. Undefined
- * means "ask the registry".
+ * The registry cannot be asked: this process has a fleet id, its directory is
+ * loaded, and the last pull failed. A lookup that neither the directory nor the
+ * caches can answer is then `registry_unavailable` (503, try again), never a
+ * 404: "gone" and "elsewhere" cannot be told apart.
  */
-function fromDirectory(
-  fleet: string | null,
-  hit: WorkspaceLookup | undefined,
-  hostname: string
-): WorkspaceLookup | undefined {
-  if (fleet === null) return undefined
-  if (hit) return hit
-  if (directoryControlDown()) return { kind: 'registry_unavailable', hostname }
-  return undefined
+function registryUnreachable(fleet: string | null): boolean {
+  return fleet !== null && directoryControlDown()
 }
 
 /** Resolve a Host header to a registry lookup, cached. */
@@ -101,13 +94,15 @@ export async function lookupWorkspaceByHost(hostHeader: string | null): Promise<
   const hostname = normalizeHostHeader(hostHeader)
   if (hostname === null) return { kind: 'unknown_host', hostname: String(hostHeader ?? '') }
 
+  // With a fleet id the directory comes first, and a hit there is final.
   const fleet = fleetId()
-  const known = fromDirectory(fleet, fleet === null ? undefined : directoryHost(hostname), hostname)
+  const known = fleet === null ? undefined : directoryHost(hostname)
   if (known) return known
 
   const now = Date.now()
   const hit = byHostname.get(hostname)
   if (hit && hit.expiresAt > now) return hit.lookup
+  if (registryUnreachable(fleet)) return { kind: 'registry_unavailable', hostname }
 
   const lookup =
     fleet === null
@@ -124,16 +119,13 @@ export async function lookupWorkspaceByHost(hostHeader: string | null): Promise<
 /** Resolve a workspace id to a registry lookup, cached. For background subsystems. */
 export async function lookupWorkspaceById(workspaceKey: string): Promise<WorkspaceLookup> {
   const fleet = fleetId()
-  const known = fromDirectory(
-    fleet,
-    fleet === null ? undefined : directoryWorkspace(workspaceKey),
-    ''
-  )
+  const known = fleet === null ? undefined : directoryWorkspace(workspaceKey)
   if (known) return known
 
   const now = Date.now()
   const hit = byWorkspaceKey.get(workspaceKey)
   if (hit && hit.expiresAt > now) return hit.lookup
+  if (registryUnreachable(fleet)) return { kind: 'registry_unavailable', workspaceKey }
 
   const lookup = await readWorkspaceByIdFromRegistry(workspaceKey, fleet)
   const ttl = lookup.kind === 'ok' ? config.workspaceRegistryTtlMs : missTtlMs()
@@ -148,12 +140,9 @@ export async function lookupWorkspaceById(workspaceKey: string): Promise<Workspa
  */
 export async function readWorkspaceById(workspaceKey: string): Promise<WorkspaceLookup> {
   const fleet = fleetId()
-  const known = fromDirectory(
-    fleet,
-    fleet === null ? undefined : directoryWorkspace(workspaceKey),
-    ''
-  )
+  const known = fleet === null ? undefined : directoryWorkspace(workspaceKey)
   if (known) return known
+  if (registryUnreachable(fleet)) return { kind: 'registry_unavailable', workspaceKey }
   return readWorkspaceByIdFromRegistry(workspaceKey, fleet)
 }
 

@@ -110,6 +110,15 @@ describe('host lookup with a fleet id', () => {
     expect(resolveWorkspaceByHostname).not.toHaveBeenCalled()
   })
 
+  it('still serves a fallthrough answer it cached before the control database failed', async () => {
+    resolveWorkspaceByHostname.mockResolvedValue(OK)
+    const { lookupWorkspaceByHost } = await load()
+    await lookupWorkspaceByHost('new.example.com')
+    directory.down = true
+    expect(await lookupWorkspaceByHost('new.example.com')).toBe(OK)
+    expect(resolveWorkspaceByHostname).toHaveBeenCalledTimes(1)
+  })
+
   it('prefers the directory over a fallthrough answer cached earlier', async () => {
     resolveWorkspaceByHostname.mockResolvedValue(OK)
     const { lookupWorkspaceByHost } = await load()
@@ -146,8 +155,14 @@ describe('id lookup with a fleet id', () => {
   it('does not fall through while the control database is failing', async () => {
     directory.down = true
     const { lookupWorkspaceById, readWorkspaceById } = await load()
-    expect(await lookupWorkspaceById('wsb')).toMatchObject({ kind: 'registry_unavailable' })
-    expect(await readWorkspaceById('wsb')).toMatchObject({ kind: 'registry_unavailable' })
+    expect(await lookupWorkspaceById('wsb')).toEqual({
+      kind: 'registry_unavailable',
+      workspaceKey: 'wsb',
+    })
+    expect(await readWorkspaceById('wsb')).toEqual({
+      kind: 'registry_unavailable',
+      workspaceKey: 'wsb',
+    })
     expect(resolveWorkspaceById).not.toHaveBeenCalled()
   })
 })

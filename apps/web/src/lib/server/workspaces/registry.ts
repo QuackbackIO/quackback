@@ -75,7 +75,10 @@ export interface OtherFleetLookup {
  */
 export interface RegistryUnavailableLookup {
   kind: 'registry_unavailable'
-  hostname: string
+  /** Set on a host lookup. */
+  hostname?: string
+  /** Set on an id lookup. */
+  workspaceKey?: string
 }
 
 export type WorkspaceLookup =

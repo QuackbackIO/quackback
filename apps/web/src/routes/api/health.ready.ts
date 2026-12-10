@@ -276,7 +276,7 @@ export async function handleReadinessProbe(): Promise<Response> {
     if (fleetId() !== null) {
       const { directoryStatus } = await import('@/lib/server/workspaces/directory')
       const directory = directoryStatus()
-      body.directory = { ageMs: directory.ageMs, workspaces: directory.workspaces }
+      body.directory = { ageMs: directory.ageMs }
     }
   }
   return Response.json(body, { status: ready ? 200 : 503 })
