@@ -124,8 +124,7 @@ export async function listLinkableTrackers(): Promise<LinkableTrackerDTO[]> {
   })
   const trackers: LinkableTrackerDTO[] = []
   for (const row of rows) {
-    const definition = getIntegration(row.integrationType)
-    const issues = definition?.issues
+    const issues = getIntegration(row.integrationType)?.issues
     if (!issues?.parseRef && !issues?.create) continue
     const destinations = (await enabledDestinations(row))
       .filter(destinationSends)
@@ -287,11 +286,8 @@ export async function linkTicketToIssue(
   const config = (integration.config ?? {}) as Record<string, unknown>
   const definition = getIntegration(integrationType)
   const destinations = await enabledDestinations(integration)
-  const ref = parseRef(
-    issueRef,
-    config,
-    destinations.map((d) => ({ id: d.id, externalId: d.externalId }))
-  )
+  const candidates = destinations.map(({ id, externalId }) => ({ id, externalId }))
+  const ref = parseRef(issueRef, config, candidates)
   if (!ref) {
     throw new ValidationError(
       'INVALID_ISSUE_REF',
