@@ -776,7 +776,11 @@ another's: after a workspace moves, the destination fleet's lease on its shard
 can be older than the source fleet's last stamp in that workspace, and the
 workspace's fence refuses it until the destination re-claims the shard at a
 newer epoch. That shard goes unprobed for about 30 seconds, then heals on its
-own. A prober without a fleet id keeps
+own. Heartbeats get the same care: a workspace's checks trust this fleet's
+ingest liveness only from when this process's directory first held the
+workspace, so after a move a miss is confirmed no sooner than a whole period
+and grace after arrival, never on pings sent to the old fleet or lost in the
+cutover. A restart starts that count again, which only delays a confirmation. A prober without a fleet id keeps
 using `cp_monitor_prober_shards`. Deploy order: apply the registry migration
 that creates `cp_monitor_fleet_prober_shards` before any process runs with a
 fleet id. Until it exists, a prober with a fleet id does not start: it logs an
@@ -795,7 +799,8 @@ read or written with a fleet id, and without one nothing changes. Apply the
 registry migration that creates both tables before setting a fleet id. While
 the liveness table is missing, heartbeat misses are held; while the breaker
 table is missing, every breaker reads as open (probe Downs held) and the
-prober does not start. Each logs an error every minute and readiness reports
+prober does not start. Every pooled process with a fleet id also looks for
+both tables each minute. Each refusal logs an error every minute and readiness reports
 `ingestLiveness: "refused"` or `breakers: "refused"` without failing.
 
 **Rows with a NULL `pg_cluster_id`** belong to no fleet. Once a fleet id is

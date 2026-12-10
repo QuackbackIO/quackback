@@ -24,7 +24,11 @@
  *   `cp_status_fleet_ingest_liveness`, so one fleet's web tier never vouches
  *   for another's. Until that table exists ingest reads as not alive, the
  *   error is logged every minute and readiness reports it
- *   (`status.fleet-state.ts`); the shared table is never read.
+ *   (`status.fleet-state.ts`); the shared table is never read. A workspace's
+ *   checks also trust it only from when this process's fleet directory first
+ *   held the workspace (`boundByArrival`): a workspace that just moved here
+ *   from another fleet is not judged on pings this fleet could not have
+ *   received.
  */
 import type postgres from 'postgres'
 import { db, gte, sql, statusIngestLiveness } from '@/lib/server/db'
@@ -32,7 +36,9 @@ import { logger } from '@/lib/server/logger'
 import { getProcessRole } from '@/lib/server/process-role'
 import { fleetId } from '@/lib/server/workspaces/fleet-id'
 import { isPooledTenancy } from '@/lib/server/workspaces/mode'
+import { directoryFirstSeenAt } from '@/lib/server/workspaces/directory'
 import { getControlSql } from '@/lib/server/workspaces/registry'
+import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { clearFleetStateRefusal, isMissingTable, refuseFleetState } from './status.fleet-state'
 
 const log = logger.child({ component: 'status-ingest-liveness' })
@@ -183,9 +189,45 @@ function fleetIngestLiveness(sqlClient: () => postgres.Sql, fleet: string): Inge
   }
 }
 
-/** The ingest liveness store for this deployment. */
+/**
+ * `store` as one workspace's heartbeat checks may trust it: alive no earlier
+ * than `arrivedAt()`, when this process's fleet directory first held the
+ * workspace, and not alive while it does not hold it. A workspace that just
+ * moved here from another fleet then gets a whole period and grace before a
+ * miss is confirmed, as after an ingest outage: pings lost on the old fleet
+ * or during the cutover never confirm a Down here. A restart starts the
+ * count again, which only delays a confirmation.
+ */
+export function boundByArrival(
+  store: IngestLivenessStore,
+  arrivedAt: () => Date | null
+): IngestLivenessStore {
+  return {
+    stamp: (role, now) => store.stamp(role, now),
+    async aliveSince(now) {
+      const since = await store.aliveSince(now)
+      if (!since) return null
+      const arrived = arrivedAt()
+      if (!arrived) return null
+      return arrived.getTime() > since.getTime() ? arrived : since
+    },
+  }
+}
+
+/** When this process's fleet directory first held the current workspace. */
+function currentWorkspaceArrival(): Date | null {
+  const key = getCurrentWorkspace()?.workspaceKey
+  return key ? directoryFirstSeenAt(key) : null
+}
+
+/**
+ * The ingest liveness store for this deployment. With a fleet id it is that
+ * fleet's, bounded by when the current workspace arrived in the directory.
+ */
 export function ingestLiveness(): IngestLivenessStore {
-  return isPooledTenancy() ? createRegistryIngestLiveness() : databaseIngestLiveness
+  if (!isPooledTenancy()) return databaseIngestLiveness
+  const store = createRegistryIngestLiveness()
+  return fleetId() === null ? store : boundByArrival(store, currentWorkspaceArrival)
 }
 
 let stampTimer: ReturnType<typeof setInterval> | null = null
