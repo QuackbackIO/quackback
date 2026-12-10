@@ -28,6 +28,17 @@ import {
 import { isUnscopedService, rowScopePrincipalId, type Actor } from './types'
 
 /**
+ * The left join a read passes `{ ownerJoined: true }` with: the conversation
+ * owner's principal, joined once. Spread it into `.leftJoin(...)`.
+ */
+export function conversationOwnerJoin() {
+  return [
+    currentOwnerPrincipal(),
+    joinCurrentOwner(conversations.assignedAgentPrincipalId),
+  ] as const
+}
+
+/**
  * SQL predicate for agent-side conversation list queries. Branches, in order:
  *
  * 1. Unscoped service principals (workspace API keys, the AI agent, workflows)
@@ -46,17 +57,6 @@ import { isUnscopedService, rowScopePrincipalId, type Actor } from './types'
  * (current-owner.ts), so the Unassigned queue reads the joined row instead of
  * looking the owner up once per row. Counts over the whole inbox pass it.
  */
-/**
- * The left join a read passes `{ ownerJoined: true }` with: the conversation
- * owner's principal, joined once. Spread it into `.leftJoin(...)`.
- */
-export function conversationOwnerJoin() {
-  return [
-    currentOwnerPrincipal(),
-    joinCurrentOwner(conversations.assignedAgentPrincipalId),
-  ] as const
-}
-
 export function conversationFilter(
   actor: Actor,
   { ownerJoined = false }: { ownerJoined?: boolean } = {}
