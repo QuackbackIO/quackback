@@ -14,6 +14,24 @@ vi.mock('@/lib/server/jobs/worker', () => ({
   getJobWorkerStatus: (...a: unknown[]) => getJobWorkerStatus(...a),
 }))
 
+// Pooled readiness reads the control database through these; each case sets
+// what they answer.
+const getControlReadState = vi.fn()
+const probeControlDatabase = vi.fn()
+const countRegistryClusters = vi.fn()
+vi.mock('@/lib/server/workspaces/registry', () => ({
+  getControlReadState: () => getControlReadState(),
+  probeControlDatabase: () => probeControlDatabase(),
+  countRegistryClusters: () => countRegistryClusters(),
+}))
+const directoryStatus = vi.fn()
+vi.mock('@/lib/server/workspaces/directory', () => ({
+  directoryStatus: () => directoryStatus(),
+}))
+vi.mock('@/lib/server/workspaces/pool-cache', () => ({
+  getPoolCacheStats: () => ({ live: 0, evicted: 0 }),
+}))
+
 import { handleLivenessProbe } from '../health.live'
 import { handleHealthProbe } from '../health'
 import { SEEN_HOST_HEADER } from '@/lib/server/domains/domain-proof/seen-host'
@@ -197,5 +215,85 @@ describe('GET /api/health/ready on a prober in another place', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+})
+
+describe('GET /api/health/ready under pooled tenancy without a fleet id', () => {
+  beforeEach(() => {
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('QUACKBACK_FLEET_ID', '')
+    getControlReadState.mockReturnValue({ lastOkAt: 0, lastErrorAt: 0, lastError: null })
+    probeControlDatabase.mockResolvedValue(undefined)
+    countRegistryClusters.mockResolvedValue(1)
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('is ready when every registry row is on one cluster, and asks only once', async () => {
+    const first = await handleReadinessProbe()
+    expect(first.status).toBe(200)
+    await handleReadinessProbe()
+    expect(countRegistryClusters).toHaveBeenCalledTimes(1)
+    expect(directoryStatus).not.toHaveBeenCalled()
+  })
+
+  it('refuses to become ready when the registry spans more than one cluster', async () => {
+    // A process with no fleet id serves every row, which is only right while
+    // there is one cluster. It must not take traffic next to a second.
+    countRegistryClusters.mockResolvedValue(2)
+    const res = await handleReadinessProbe()
+    expect(res.status).toBe(503)
+    expect((await res.json()).checks.db).toEqual({ ok: false, error: 'fleet_id_required' })
+    // Asked again on the next probe: the operator's fix is to set the id and restart,
+    // but a row that moved back must not leave the process out for good.
+    await handleReadinessProbe()
+    expect(countRegistryClusters).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('GET /api/health/ready with a fleet id', () => {
+  beforeEach(() => {
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('is ready on a loaded directory without reading the control database, and reports its age', async () => {
+    directoryStatus.mockReturnValue({
+      loaded: true,
+      ready: true,
+      ageMs: 12_000,
+      workspaces: 4,
+      problem: null,
+    })
+    const res = await handleReadinessProbe()
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.checks.db).toEqual({ ok: true })
+    expect(body.directory).toEqual({ ageMs: 12_000, workspaces: 4 })
+    expect(probeControlDatabase).not.toHaveBeenCalled()
+    expect(countRegistryClusters).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['not_loaded', null],
+    ['empty', 3_000],
+    ['control_misconfigured', 90_000],
+  ] as const)('is not ready when the directory is %s', async (problem, ageMs) => {
+    directoryStatus.mockReturnValue({
+      loaded: problem !== 'not_loaded',
+      ready: false,
+      ageMs,
+      workspaces: 0,
+      problem,
+    })
+    const res = await handleReadinessProbe()
+    expect(res.status).toBe(503)
+    const body = await res.json()
+    expect(body.checks.db).toEqual({ ok: false, error: problem })
+    expect(body.directory).toEqual({ ageMs, workspaces: 0 })
   })
 })

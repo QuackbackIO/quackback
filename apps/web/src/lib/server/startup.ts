@@ -282,6 +282,16 @@ export function logStartupBanner(): void {
     return
   }
 
+  // A pooled process with a fleet id serves from its fleet directory, pulled
+  // every 30 seconds (workspaces/directory.ts); readiness waits for the first
+  // pull. Without a fleet id this starts nothing. A one-shot job above does not
+  // need it: its listing reads the registry, narrowed to the fleet.
+  if (config.isPooledTenancy) {
+    import('@/lib/server/workspaces/directory')
+      .then(({ startDirectory }) => startDirectory())
+      .catch((err) => log.error({ err }, 'failed to start the fleet directory'))
+  }
+
   // Surface a mail domain that names no domain, for the same reason as the AI
   // check below: the failure is otherwise entirely silent. Every reader treats
   // an unusable value as absent, which is the safe behaviour — nothing is minted

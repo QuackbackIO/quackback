@@ -1375,6 +1375,65 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'The control-plane database connection handle. One control store per fleet by definition.',
   },
   {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'current',
+    category: 'fleet-wide',
+    reason:
+      'The fleet directory: every registry record of this process\u2019s fleet, keyed by hostname and by ' +
+      'workspace key, swapped whole on each pull. It IS the resolution step for a process with a fleet ' +
+      'id, so its keys are the workspace discriminators rather than something needing one; a lookup ' +
+      'returns the record the registry holds for that hostname or key, the same answer the ' +
+      'single-host registry read would give.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'inFlight',
+    category: 'fleet-wide',
+    reason:
+      'The pull in progress, so a second tick joins it instead of starting another. It resolves to ' +
+      'nothing and names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'lastPullFailed',
+    category: 'fleet-wide',
+    reason:
+      'Whether the last pull of the shared control database failed. A fact about the one control ' +
+      'database every workspace of the fleet is read from; it names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'controlMisconfigured',
+    category: 'fleet-wide',
+    reason:
+      'Whether that failure was one retrying will not fix (authentication, configuration). Read by ' +
+      'readiness; a fact about the shared control database, naming no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'timer',
+    category: 'process-lifetime',
+    reason:
+      'The directory refresh interval handle. One loop per process pulls for the whole fleet.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'directorySql',
+    category: 'process-lifetime',
+    reason:
+      'The directory\u2019s own one-connection handle to the control database, kept apart from the ' +
+      'request path\u2019s so a slow pull cannot starve it. One control store per fleet by definition.',
+  },
+  {
+    file: 'apps/web/src/routes/api/health.ready.ts',
+    name: 'singleClusterConfirmed',
+    category: 'fleet-wide',
+    reason:
+      'A memo that the shared registry names at most one database cluster, set once on success so ' +
+      'the readiness probe does not become a control-database client. A fact about the one registry ' +
+      'every workspace is read from; it names no workspace.',
+  },
+  {
     file: 'apps/web/src/lib/server/fleet/schema-state.ts',
     name: 'controlDbMemo',
     category: 'process-lifetime',

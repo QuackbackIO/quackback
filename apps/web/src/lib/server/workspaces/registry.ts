@@ -55,10 +55,24 @@ export interface WorkspaceDescriptor extends WorkspaceRecord {
   readonly lastActiveAt?: Date | null
 }
 
-export type WorkspaceLookup =
-  { kind: 'ok'; workspace: WorkspaceDescriptor } | Exclude<WorkspaceResolution, { kind: 'ok' }>
+/**
+ * A record that exists but is served by another fleet (its `pg_cluster_id` is
+ * not this process's fleet id). Local to the app rather than part of the
+ * vendored contract: the contract describes a record, and this is a statement
+ * about which process is asking. It carries no connection material.
+ */
+export interface OtherFleetLookup {
+  kind: 'other_fleet'
+  workspaceKey: string
+  hostname: string
+}
 
-interface RegistryRow {
+export type WorkspaceLookup =
+  | { kind: 'ok'; workspace: WorkspaceDescriptor }
+  | Exclude<WorkspaceResolution, { kind: 'ok' }>
+  | OtherFleetLookup
+
+export interface RegistryRow {
   workspace_key: string
   contract_version: number
   state: string
@@ -262,9 +276,35 @@ export function normalizeHostHeader(hostHeader: string | null | undefined): stri
   return host
 }
 
+/**
+ * A row on another fleet, or null when this process may read it.
+ *
+ * Checked on the raw row, before {@link interpretRow}, so a record this fleet
+ * must not serve never becomes a descriptor and never yields a DSN. A row with
+ * no `pg_cluster_id` belongs to no fleet, so a process with a fleet id does not
+ * serve it either. With no fleet id (`fleet === null`) every row is readable,
+ * which is how every lookup worked before fleets existed.
+ */
+function otherFleet(
+  row: RegistryRow,
+  hostname: string,
+  fleet: string | null
+): OtherFleetLookup | null {
+  if (fleet === null || row.pg_cluster_id === fleet) return null
+  return { kind: 'other_fleet', workspaceKey: row.workspace_key, hostname }
+}
+
+/**
+ * Look one hostname up in the registry.
+ *
+ * `fleet` is this process's fleet id, or null for none. With one, a hostname
+ * whose workspace lives on another fleet answers `other_fleet` rather than a
+ * record, and an unclaimed hostname still answers `unknown_host`.
+ */
 export async function resolveWorkspaceByHostname(
   hostHeader: string,
-  sql: postgres.Sql = getControlSql()
+  sql: postgres.Sql = getControlSql(),
+  fleet: string | null = null
 ): Promise<WorkspaceLookup> {
   const hostname = normalizeHostHeader(hostHeader)
   if (hostname === null) return { kind: 'unknown_host', hostname: String(hostHeader) }
@@ -284,7 +324,7 @@ export async function resolveWorkspaceByHostname(
 
   const row = rows[0]
   if (!row) return { kind: 'unknown_host', hostname }
-  return interpretRow(row, hostname)
+  return otherFleet(row, hostname, fleet) ?? interpretRow(row, hostname)
 }
 
 /**
@@ -295,7 +335,8 @@ export async function resolveWorkspaceByHostname(
  */
 export async function resolveWorkspaceById(
   workspaceKey: string,
-  sql: postgres.Sql = getControlSql()
+  sql: postgres.Sql = getControlSql(),
+  fleet: string | null = null
 ): Promise<WorkspaceLookup> {
   const rows = (await recordControlRead(
     sql.unsafe(
@@ -306,7 +347,7 @@ export async function resolveWorkspaceById(
 
   const row = rows[0]
   if (!row) return { kind: 'unknown_host', hostname: '' }
-  return interpretRow(row, row.primary_hostname)
+  return otherFleet(row, row.primary_hostname, fleet) ?? interpretRow(row, row.primary_hostname)
 }
 
 /**
@@ -318,31 +359,77 @@ export async function resolveWorkspaceById(
  * Carries each workspace's last-activity stamp (`cp_workspace_activity`, a
  * LEFT JOIN so a missing row reads as null rather than dropping the workspace)
  * for the dormancy decision in `activity.ts`.
+ *
+ * `fleet` narrows the listing to one fleet's rows; null lists every row, as
+ * before fleets existed.
  */
-export async function listActiveWorkspaces(sql: postgres.Sql = getControlSql()): Promise<{
+export async function listActiveWorkspaces(
+  sql: postgres.Sql = getControlSql(),
+  fleet: string | null = null
+): Promise<ActiveWorkspaces> {
+  const rows = (await recordControlRead(
+    fleet === null
+      ? sql.unsafe(
+          `SELECT ${SELECT_COLUMNS}, a.last_active_at
+             FROM cp_workspace_registry r
+             LEFT JOIN cp_workspace_activity a ON a.workspace_key = r.workspace_key
+            WHERE r.state = 'active'
+            ORDER BY r.workspace_key`
+        )
+      : sql.unsafe(
+          `SELECT ${SELECT_COLUMNS}, a.last_active_at
+             FROM cp_workspace_registry r
+             LEFT JOIN cp_workspace_activity a ON a.workspace_key = r.workspace_key
+            WHERE r.state = 'active' AND r.pg_cluster_id = $1
+            ORDER BY r.workspace_key`,
+          [fleet]
+        )
+  )) as unknown as RegistryRow[]
+  return activeFromRows(rows)
+}
+
+export interface ActiveWorkspaces {
   workspaces: WorkspaceDescriptor[]
   refused: Array<{ workspaceKey: string; problems: string[] }>
-}> {
-  const rows = (await recordControlRead(
-    sql.unsafe(
-      `SELECT ${SELECT_COLUMNS}, a.last_active_at
-         FROM cp_workspace_registry r
-         LEFT JOIN cp_workspace_activity a ON a.workspace_key = r.workspace_key
-        WHERE r.state = 'active'
-        ORDER BY r.workspace_key`
-    )
-  )) as unknown as RegistryRow[]
+}
 
+/**
+ * The active, servable records among `rows`, in the order given, with the ones
+ * the contract refuses set aside. Shared by the registry listing and the fleet
+ * directory so the two cannot disagree about what "active" means.
+ */
+export function activeFromRows(
+  rows: readonly RegistryRow[],
+  interpret: (row: RegistryRow) => WorkspaceLookup = (row) =>
+    interpretRow(row, row.primary_hostname)
+): ActiveWorkspaces {
   const workspaces: WorkspaceDescriptor[] = []
   const refused: Array<{ workspaceKey: string; problems: string[] }> = []
   for (const row of rows) {
-    const lookup = interpretRow(row, row.primary_hostname)
+    if (row.state !== 'active') continue
+    const lookup = interpret(row)
     if (lookup.kind === 'ok') workspaces.push(lookup.workspace)
     else if (lookup.kind === 'invalid') {
       refused.push({ workspaceKey: row.workspace_key, problems: lookup.problems })
     }
   }
   return { workspaces, refused }
+}
+
+/**
+ * How many distinct database clusters the registry's rows name.
+ *
+ * A pooled process with no fleet id serves every row, which is only right while
+ * every row lives on one cluster. Readiness asks this once, so a process started
+ * without a fleet id next to a registry that already spans several refuses to
+ * take traffic instead of reaching across. Rows with no cluster id are not
+ * counted: they name none.
+ */
+export async function countRegistryClusters(sql: postgres.Sql = getControlSql()): Promise<number> {
+  const rows = (await recordControlRead(
+    sql.unsafe(`SELECT count(DISTINCT pg_cluster_id)::int AS clusters FROM cp_workspace_registry`)
+  )) as unknown as Array<{ clusters: number | string }>
+  return Number(rows[0]?.clusters ?? 0)
 }
 
 /**

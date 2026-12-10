@@ -188,6 +188,34 @@ describe('workspace pool cache', () => {
     await cache.closeAllWorkspacePools()
   })
 
+  it('refuses a workspace database whose host is not one of this fleet’s, before connecting', async () => {
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    // The pooled host is listed and the direct one is not: either is enough to refuse.
+    vi.stubEnv('QUACKBACK_FLEET_PG_HOSTS', 'pooler.example')
+    const cache = await loadCache()
+    await expect(cache.acquireWorkspacePool(descriptor('t1'))).rejects.toMatchObject({
+      code: 'database_host_not_in_fleet',
+    })
+    await expect(cache.openWorkspaceDirectPool(descriptor('t1'))).rejects.toMatchObject({
+      code: 'database_host_not_in_fleet',
+    })
+    // The migrator reaches the direct DSN through the password; it is refused there too.
+    await expect(cache.resolveWorkspacePassword(descriptor('t1'))).rejects.toMatchObject({
+      code: 'database_host_not_in_fleet',
+    })
+    expect(postgresFactory).not.toHaveBeenCalled()
+    expect(cache.getPoolCacheStats().created).toBe(0)
+  })
+
+  it('opens a workspace database whose hosts are both listed', async () => {
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    vi.stubEnv('QUACKBACK_FLEET_PG_HOSTS', 'pooler.example,direct.example')
+    const cache = await loadCache()
+    await cache.acquireWorkspacePool(descriptor('t1'))
+    expect(postgresFactory).toHaveBeenCalledTimes(1)
+    await cache.closeAllWorkspacePools()
+  })
+
   it('reuses the pool on a second acquisition', async () => {
     const cache = await loadCache()
     const first = await cache.acquireWorkspacePool(descriptor('t1'))

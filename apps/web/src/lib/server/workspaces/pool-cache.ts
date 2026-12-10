@@ -51,6 +51,7 @@ import {
 import { openWorkspaceSecret } from './vendor/fleet-secrets'
 import type { WorkspaceDescriptor } from './registry'
 import { isPooledTenancy } from './mode'
+import { fleetDatabaseHostRefusal } from './fleet-id'
 import { getWorkspaceScope } from './workspace-context'
 import { clearWorkspaceSecretsCache, resolveWorkspaceSecrets } from './workspace-secrets'
 import { parseSecretRef, redactRef, withPassword } from './vendor/secret-ref'
@@ -151,6 +152,7 @@ export async function acquireWorkspacePool(workspace: WorkspaceDescriptor): Prom
   }
 
   if (!entry) {
+    assertFleetDatabaseHost(workspace)
     entry = createEntry(workspace)
     pools.set(workspace.workspaceKey, entry)
     stats.created += 1
@@ -313,7 +315,25 @@ export async function directConnection(): Promise<{
   return { url: workspace.database.directUrl, password: () => resolveWorkspacePassword(workspace) }
 }
 
+/** The code a refusal by {@link assertFleetDatabaseHost} carries. */
+export const FLEET_DATABASE_HOST_REFUSAL_CODE = 'database_host_not_in_fleet'
+
+/**
+ * Refuse, before any socket is opened, a workspace database this fleet is not
+ * allowed to reach (`QUACKBACK_FLEET_PG_HOSTS`). A no-op when no list is set.
+ * Called where a pool is built and where a password is resolved, which between
+ * them cover every path that connects to a workspace database by its record.
+ */
+function assertFleetDatabaseHost(workspace: WorkspaceDescriptor): void {
+  const refusal = fleetDatabaseHostRefusal(workspace.database)
+  if (refusal === null) return
+  throw Object.assign(new Error(`${workspace.workspaceKey}: ${refusal}`), {
+    code: FLEET_DATABASE_HOST_REFUSAL_CODE,
+  })
+}
+
 async function resolvePassword(workspace: WorkspaceDescriptor): Promise<string> {
+  assertFleetDatabaseHost(workspace)
   const ref = workspace.database.credentialRef
   const parsed = parseSecretRef(ref)
   switch (parsed.scheme) {
@@ -511,6 +531,7 @@ export async function openWorkspaceDirectPool(
   workspace: WorkspaceDescriptor,
   opts: { max?: number } = {}
 ): Promise<DirectWorkspacePool> {
+  assertFleetDatabaseHost(workspace)
   const sql = postgres(workspace.database.directUrl, {
     max: opts.max ?? 1,
     // An always-warm tier: letting the connection lapse would pay a reconnect on

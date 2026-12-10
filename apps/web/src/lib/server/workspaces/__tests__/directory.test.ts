@@ -1,0 +1,323 @@
+/**
+ * The fleet directory: one pull, one swap, and what readiness makes of it.
+ *
+ * The control database is a stand-in here, so what is under test is the
+ * directory's own decisions: which rows become which lookups, that a failed
+ * pull keeps the last good directory, which failures readiness forgives, and
+ * that a stuck pull cannot wedge the loop. The SQL itself is proven against
+ * real Postgres in `directory.db.test.ts`.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/lib/server/config', () => ({
+  config: { controlDatabaseUrl: 'postgresql://u@localhost:5432/control' },
+}))
+
+import {
+  __resetDirectoryForTests,
+  __setDirectorySqlForTests,
+  directoryActive,
+  directoryControlDown,
+  directoryHost,
+  directoryStatus,
+  directoryWorkspace,
+  isTransientControlError,
+  refreshDirectory,
+  startDirectory,
+} from '../directory'
+
+function registryRow(key: string, over: Record<string, unknown> = {}) {
+  return {
+    workspace_key: key,
+    contract_version: 1,
+    state: 'active',
+    state_reason: null,
+    primary_hostname: `${key}.example.com`,
+    base_url: `https://${key}.example.com`,
+    db_pooled_url: `postgresql://${key}@pooler.example.com/${key}?sslmode=require`,
+    db_direct_url: `postgresql://${key}@db.example.com/${key}?sslmode=require`,
+    db_name: key,
+    db_role: key,
+    db_credential_ref: `sealed+aead://v1/${key}/db/AAAAAAAAAAAAAAAA`,
+    app_secrets_ref: `derived+hkdf://v1/${key}/app-secrets`,
+    workspace_id: '019fe1ca-596e-7ff7-9edf-feecc2ce41b8',
+    fingerprint_stamped_at: '2026-08-08T14:32:43.928Z',
+    storage: {
+      provider: 'r2',
+      bucket: `qb-${key}`,
+      endpoint: 'https://account.r2.cloudflarestorage.com',
+      region: 'auto',
+      forcePathStyle: false,
+      publicUrl: `https://${key}.example.com/api/storage`,
+    },
+    email_from: 'Example <noreply@example.com>',
+    mail_slug: key,
+    ai_enabled: false,
+    revision: 3,
+    pg_database_oid: 4242,
+    pg_cluster_id: 'fleet-a',
+    hostnames: [`${key}.example.com`],
+    last_active_at: '2026-12-01T00:00:00.000Z',
+    ...over,
+  }
+}
+
+interface Pull {
+  workspaces: unknown[]
+  hostnames: unknown[]
+}
+
+let pullResult: Pull | Error | (() => Promise<Pull>) = { workspaces: [], hostnames: [] }
+const statements: string[] = []
+const beginOptions: string[] = []
+
+/** A postgres.js stand-in that answers the two directory queries in one transaction. */
+const fakeSql = {
+  begin: vi.fn(async (options: string, fn: (tx: unknown) => Promise<unknown>) => {
+    beginOptions.push(options)
+    const result = typeof pullResult === 'function' ? await pullResult() : pullResult
+    if (result instanceof Error) throw result
+    const tx = {
+      unsafe: vi.fn(async (query: string) => {
+        statements.push(query.replace(/\s+/g, ' ').trim())
+        if (/FROM cp_workspace_hostnames h JOIN/.test(query)) return result.hostnames
+        if (/FROM cp_workspace_registry r/.test(query)) return result.workspaces
+        return []
+      }),
+    }
+    return fn(tx)
+  }),
+}
+
+function pgError(code: string, message = 'boom'): Error {
+  return Object.assign(new Error(message), { code })
+}
+
+beforeEach(() => {
+  vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+  vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+  vi.stubEnv('QUACKBACK_FLEET_BOOTSTRAP', '')
+  __resetDirectoryForTests()
+  __setDirectorySqlForTests(fakeSql as never)
+  statements.length = 0
+  beginOptions.length = 0
+  vi.clearAllMocks()
+  pullResult = {
+    workspaces: [
+      registryRow('ws1'),
+      registryRow('ws2', { state: 'suspended', state_reason: 'admin' }),
+      registryRow('ws3', { db_pooled_url: '' }),
+    ],
+    hostnames: [
+      { hostname: 'ws1.example.com', workspace_key: 'ws1', requested_kind: 'primary' },
+      { hostname: 'custom.example.org', workspace_key: 'ws1', requested_kind: 'custom' },
+      {
+        hostname: 'old.example.com',
+        workspace_key: 'ws1',
+        requested_kind: 'platform_redirect',
+        redirect_to_hostname: 'ws1.example.com',
+      },
+      { hostname: 'ws2.example.com', workspace_key: 'ws2', requested_kind: 'primary' },
+    ],
+  }
+})
+
+afterEach(() => {
+  __resetDirectoryForTests()
+  vi.unstubAllEnvs()
+  vi.useRealTimers()
+})
+
+describe('a pull', () => {
+  it('reads in one read-only transaction with a statement timeout set inside it', async () => {
+    await refreshDirectory()
+    expect(fakeSql.begin).toHaveBeenCalledTimes(1)
+    expect(beginOptions[0]).toMatch(/read only/)
+    expect(statements[0]).toMatch(/^SET LOCAL statement_timeout = \d+$/)
+    // Both queries are narrowed to this fleet.
+    expect(statements.filter((s) => /pg_cluster_id = \$1/.test(s))).toHaveLength(2)
+  })
+
+  it('maps every hostname and every workspace, keeping each lookup kind', async () => {
+    await refreshDirectory()
+    expect(directoryHost('ws1.example.com')).toMatchObject({ kind: 'ok' })
+    expect(directoryHost('custom.example.org')).toMatchObject({ kind: 'ok' })
+    expect(directoryHost('old.example.com')).toEqual({
+      kind: 'redirect',
+      workspaceKey: 'ws1',
+      hostname: 'old.example.com',
+      location: 'https://ws1.example.com',
+    })
+    expect(directoryHost('ws2.example.com')).toEqual({
+      kind: 'suspended',
+      workspaceKey: 'ws2',
+      hostname: 'ws2.example.com',
+      reason: 'admin',
+    })
+    expect(directoryHost('nowhere.example.com')).toBeUndefined()
+    expect(directoryWorkspace('ws1')).toMatchObject({ kind: 'ok' })
+    expect(directoryWorkspace('ws3')).toMatchObject({ kind: 'invalid' })
+    expect(directoryWorkspace('missing')).toBeUndefined()
+  })
+
+  it('lists active servable workspaces with their activity stamp, and refused ones apart', async () => {
+    await refreshDirectory()
+    const active = directoryActive()
+    expect(active?.workspaces.map((w) => w.workspaceKey)).toEqual(['ws1'])
+    expect(active?.workspaces[0]?.lastActiveAt).toEqual(new Date('2026-12-01T00:00:00.000Z'))
+    expect(active?.workspaces[0]?.revision).toBe(3)
+    expect(active?.refused.map((r) => r.workspaceKey)).toEqual(['ws3'])
+  })
+
+  it('swaps the whole directory, so a workspace gone from the registry is gone from it', async () => {
+    await refreshDirectory()
+    pullResult = {
+      workspaces: [registryRow('ws9')],
+      hostnames: [{ hostname: 'ws9.example.com', workspace_key: 'ws9', requested_kind: 'primary' }],
+    }
+    await refreshDirectory()
+    expect(directoryHost('ws1.example.com')).toBeUndefined()
+    expect(directoryHost('ws9.example.com')).toMatchObject({ kind: 'ok' })
+    expect(directoryActive()?.workspaces.map((w) => w.workspaceKey)).toEqual(['ws9'])
+  })
+
+  it('keeps the last good directory when a pull fails, and says the control database is down', async () => {
+    await refreshDirectory()
+    expect(directoryControlDown()).toBe(false)
+    pullResult = pgError('ECONNREFUSED')
+    await refreshDirectory()
+    expect(directoryHost('ws1.example.com')).toMatchObject({ kind: 'ok' })
+    expect(directoryControlDown()).toBe(true)
+    pullResult = { workspaces: [registryRow('ws1')], hostnames: [] }
+    await refreshDirectory()
+    expect(directoryControlDown()).toBe(false)
+  })
+
+  it('does not claim the control database is down before anything has loaded', async () => {
+    pullResult = pgError('ECONNREFUSED')
+    await refreshDirectory()
+    expect(directoryControlDown()).toBe(false)
+    expect(directoryActive()).toBeNull()
+  })
+
+  it('joins the running pull instead of starting a second one', async () => {
+    let release: (value: Pull) => void = () => {}
+    pullResult = () => new Promise<Pull>((resolve) => (release = resolve))
+    const first = refreshDirectory()
+    const second = refreshDirectory()
+    await vi.waitFor(() => expect(fakeSql.begin).toHaveBeenCalledTimes(1))
+    release({ workspaces: [], hostnames: [] })
+    await Promise.all([first, second])
+    expect(fakeSql.begin).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives up on a pull that never answers, so the next tick can run', async () => {
+    vi.useFakeTimers()
+    pullResult = () => new Promise<Pull>(() => {})
+    const stuck = refreshDirectory()
+    await vi.advanceTimersByTimeAsync(25_000)
+    await stuck
+    expect(directoryStatus().loaded).toBe(false)
+    pullResult = { workspaces: [registryRow('ws1')], hostnames: [] }
+    await refreshDirectory()
+    expect(directoryStatus().loaded).toBe(true)
+  })
+})
+
+describe('directoryStatus (readiness)', () => {
+  it('is not ready before the first pull', () => {
+    expect(directoryStatus()).toMatchObject({ loaded: false, ready: false, ageMs: null })
+  })
+
+  it('is ready on a loaded directory and reports its age and size', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-10T00:00:00Z'))
+    await refreshDirectory()
+    vi.setSystemTime(new Date('2026-12-10T00:00:07Z'))
+    expect(directoryStatus()).toEqual({
+      loaded: true,
+      ready: true,
+      ageMs: 7_000,
+      workspaces: 3,
+      problem: null,
+    })
+  })
+
+  it('fails on an empty directory unless the fleet is bootstrapping', async () => {
+    pullResult = { workspaces: [], hostnames: [] }
+    await refreshDirectory()
+    expect(directoryStatus()).toMatchObject({ loaded: true, ready: false, problem: 'empty' })
+    vi.stubEnv('QUACKBACK_FLEET_BOOTSTRAP', '1')
+    expect(directoryStatus()).toMatchObject({ ready: true, problem: null })
+  })
+
+  it('stays ready through a network error once a directory is loaded', async () => {
+    await refreshDirectory()
+    pullResult = pgError('CONNECT_TIMEOUT')
+    await refreshDirectory()
+    expect(directoryStatus()).toMatchObject({ ready: true })
+  })
+
+  it('fails on an authentication or configuration error even with a directory loaded', async () => {
+    await refreshDirectory()
+    pullResult = pgError('28P01', 'password authentication failed')
+    await refreshDirectory()
+    expect(directoryStatus()).toMatchObject({
+      loaded: true,
+      ready: false,
+      problem: 'control_misconfigured',
+    })
+    // And recovers with the next good pull.
+    pullResult = { workspaces: [registryRow('ws1')], hostnames: [] }
+    await refreshDirectory()
+    expect(directoryStatus()).toMatchObject({ ready: true, problem: null })
+  })
+})
+
+describe('isTransientControlError', () => {
+  it.each([
+    'ECONNREFUSED',
+    'ECONNRESET',
+    'ETIMEDOUT',
+    'ENOTFOUND',
+    'EAI_AGAIN',
+    'CONNECTION_CLOSED',
+    'CONNECTION_DESTROYED',
+    'CONNECTION_ENDED',
+    'CONNECT_TIMEOUT',
+    '08006',
+    '53300',
+    '57014',
+    '57P01',
+    '57P03',
+  ])('forgives %s', (code) => {
+    expect(isTransientControlError(pgError(code))).toBe(true)
+  })
+
+  it.each(['28P01', '28000', '3D000', '42P01', '42501', undefined])(
+    'does not forgive %s',
+    (code) => {
+      const err = code === undefined ? new Error('something else') : pgError(code)
+      expect(isTransientControlError(err)).toBe(false)
+    }
+  )
+})
+
+describe('startDirectory', () => {
+  it('starts nothing without a fleet id', async () => {
+    vi.stubEnv('QUACKBACK_FLEET_ID', '')
+    startDirectory()
+    await Promise.resolve()
+    expect(fakeSql.begin).not.toHaveBeenCalled()
+    expect(directoryStatus().loaded).toBe(false)
+  })
+
+  it('pulls at once and then every 30 seconds', async () => {
+    vi.useFakeTimers()
+    startDirectory()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fakeSql.begin).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(fakeSql.begin).toHaveBeenCalledTimes(2)
+  })
+})

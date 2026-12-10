@@ -395,6 +395,27 @@ describe('resolveWorkspaceAndContinue', () => {
     )
   })
 
+  it('answers 503 with a short Retry-After for a host another fleet serves, never 404', async () => {
+    // The record exists; this fleet is just not the one that serves it, and a
+    // routing layer that sent the request here will catch up. 404 would tell the
+    // visitor the workspace is gone.
+    acquireScopeForHost.mockResolvedValue({
+      kind: 'other_fleet',
+      workspaceKey: 'inst_b',
+      hostname: 'b.example.com',
+    })
+    const res = (await serve('b.example.com')) as Response
+    expect(res.status).toBe(503)
+    expect(res.headers.get('retry-after')).toBe('60')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    const body = await res.text()
+    expect(body).not.toContain('inst_b')
+    expect(silentLog.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceKey: 'inst_b' }),
+      expect.stringContaining('another fleet')
+    )
+  })
+
   it('names a schema-floor refusal distinguishably from a fingerprint refusal', async () => {
     // Two refusals share the `refused` branch and mean opposite things. A
     // fingerprint refusal is "this is the wrong database" — a security event. A

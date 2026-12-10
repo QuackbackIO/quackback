@@ -17,6 +17,7 @@
  * | Outcome | Status | Database touched |
  * | --- | --- | --- |
  * | `unknown_host` — no record claims this hostname | 404, "no workspace here" page | none |
+ * | `other_fleet` — the record is served by another fleet | 503 + `Retry-After: 60` | none |
  * | `redirect` — obsolete friendly platform hostname | 308 for GET/HEAD, 409 otherwise | none |
  * | `suspended` because deleted — in its restore window | 404, "isn't available" page | none |
  * | `suspended` as a takedown — fraud, spam, prohibited content, a legal request | 404, "isn't available" page | none |
@@ -133,6 +134,16 @@ export async function resolveWorkspaceAndContinue<T>({
     case 'unknown_host':
       warnUnknownHost(acquisition.hostname, log)
       return unavailableResponse(request, 'unknown', { status: 404, host: acquisition.hostname })
+
+    case 'other_fleet':
+      // The workspace exists, on another fleet. Whatever routed the request here
+      // is behind and will catch up, so this says "try again", never "gone".
+      // Nothing about the other fleet is shown, and nothing here is served.
+      log.warn(
+        { workspaceKey: acquisition.workspaceKey, host: acquisition.hostname },
+        'host belongs to a workspace on another fleet; refusing with 503'
+      )
+      return refusal(503, 'This workspace is temporarily unavailable.', { 'retry-after': '60' })
 
     case 'redirect': {
       if (request.method !== 'GET' && request.method !== 'HEAD') {

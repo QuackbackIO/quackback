@@ -16,15 +16,31 @@
  * Negative results are cached too, and for the same reason: an unknown host is
  * exactly what a scanner sends, and an uncached miss makes the control database
  * the target.
+ *
+ * With a fleet id (`fleet-id.ts`) the fleet directory (`directory.ts`) comes
+ * first. It answers every host and workspace on this fleet from memory, and the
+ * caches above only ever hold the answers for what it did not know: a workspace
+ * created since its last pull, another fleet's host (`other_fleet`), or a host
+ * nobody claims. Those registry reads are narrowed to this fleet, and skipped
+ * while the control database is failing.
  */
 import { config } from '@/lib/server/config'
 import { SCHEMA_FLOOR_REFUSAL_CODE } from '@/lib/server/fleet/schema-floor'
 import { logger } from '@/lib/server/logger'
 import { acquireWorkspacePool } from './pool-cache'
 import {
+  directoryActive,
+  directoryControlDown,
+  directoryHost,
+  directoryWorkspace,
+} from './directory'
+import { fleetId } from './fleet-id'
+import {
+  listActiveWorkspaces,
   normalizeHostHeader,
   resolveWorkspaceById,
   resolveWorkspaceByHostname,
+  type ActiveWorkspaces,
   type WorkspaceDescriptor,
   type WorkspaceLookup,
 } from './registry'
@@ -63,16 +79,39 @@ export function invalidateWorkspaceCache(hostnameOrWorkspaceKey?: string): void 
   byWorkspaceKey.delete(hostnameOrWorkspaceKey)
 }
 
+/**
+ * What the directory says, or that the registry must not be asked: with a
+ * fleet id, a directory hit is final, and a miss while the control database is
+ * failing is a miss. Undefined means "ask the registry".
+ */
+function fromDirectory(
+  fleet: string | null,
+  hit: WorkspaceLookup | undefined,
+  hostname: string
+): WorkspaceLookup | undefined {
+  if (fleet === null) return undefined
+  if (hit) return hit
+  if (directoryControlDown()) return { kind: 'unknown_host', hostname }
+  return undefined
+}
+
 /** Resolve a Host header to a registry lookup, cached. */
 export async function lookupWorkspaceByHost(hostHeader: string | null): Promise<WorkspaceLookup> {
   const hostname = normalizeHostHeader(hostHeader)
   if (hostname === null) return { kind: 'unknown_host', hostname: String(hostHeader ?? '') }
 
+  const fleet = fleetId()
+  const known = fromDirectory(fleet, fleet === null ? undefined : directoryHost(hostname), hostname)
+  if (known) return known
+
   const now = Date.now()
   const hit = byHostname.get(hostname)
   if (hit && hit.expiresAt > now) return hit.lookup
 
-  const lookup = await resolveWorkspaceByHostname(hostname)
+  const lookup =
+    fleet === null
+      ? await resolveWorkspaceByHostname(hostname)
+      : await resolveWorkspaceByHostname(hostname, undefined, fleet)
   const ttl = lookup.kind === 'ok' ? config.workspaceRegistryTtlMs : missTtlMs()
   byHostname.set(hostname, { lookup, expiresAt: now + ttl })
   if (lookup.kind === 'ok') {
@@ -83,14 +122,59 @@ export async function lookupWorkspaceByHost(hostHeader: string | null): Promise<
 
 /** Resolve a workspace id to a registry lookup, cached. For background subsystems. */
 export async function lookupWorkspaceById(workspaceKey: string): Promise<WorkspaceLookup> {
+  const fleet = fleetId()
+  const known = fromDirectory(
+    fleet,
+    fleet === null ? undefined : directoryWorkspace(workspaceKey),
+    ''
+  )
+  if (known) return known
+
   const now = Date.now()
   const hit = byWorkspaceKey.get(workspaceKey)
   if (hit && hit.expiresAt > now) return hit.lookup
 
-  const lookup = await resolveWorkspaceById(workspaceKey)
+  const lookup = await readWorkspaceByIdFromRegistry(workspaceKey, fleet)
   const ttl = lookup.kind === 'ok' ? config.workspaceRegistryTtlMs : missTtlMs()
   byWorkspaceKey.set(workspaceKey, { lookup, expiresAt: now + ttl })
   return lookup
+}
+
+/**
+ * A workspace id to a lookup, uncached: for a caller that must see the record
+ * as it is now (the job worker starting a loop). With a fleet id that is the
+ * directory, which is as fresh as anything this process holds.
+ */
+export async function readWorkspaceById(workspaceKey: string): Promise<WorkspaceLookup> {
+  const fleet = fleetId()
+  const known = fromDirectory(
+    fleet,
+    fleet === null ? undefined : directoryWorkspace(workspaceKey),
+    ''
+  )
+  if (known) return known
+  return readWorkspaceByIdFromRegistry(workspaceKey, fleet)
+}
+
+function readWorkspaceByIdFromRegistry(
+  workspaceKey: string,
+  fleet: string | null
+): Promise<WorkspaceLookup> {
+  return fleet === null
+    ? resolveWorkspaceById(workspaceKey)
+    : resolveWorkspaceById(workspaceKey, undefined, fleet)
+}
+
+/**
+ * Every active workspace this process serves, for fleet-wide passes.
+ *
+ * With a fleet id, the directory once it has loaded, and before that the
+ * registry narrowed to this fleet. Without one, the whole registry, as before.
+ */
+export async function listServedWorkspaces(): Promise<ActiveWorkspaces> {
+  const fleet = fleetId()
+  if (fleet === null) return listActiveWorkspaces()
+  return directoryActive() ?? listActiveWorkspaces(undefined, fleet)
 }
 
 /**
