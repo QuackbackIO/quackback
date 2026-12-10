@@ -716,17 +716,39 @@ the maps in one assignment. Nothing is pushed to it. A pull that fails keeps
 the last good directory, because an old directory still serves everything that
 has not changed; the cost is that a suspension made in the registry reaches the
 fleet at its next good pull. The pull keeps the control database awake, which
-is the price of serving without it on the request path.
+is the price of serving without it on the request path. A pull that misses its
+deadline throws its connection away, so the next one opens a fresh one instead
+of queueing behind the stuck transaction. A malformed row is logged and skipped;
+it does not cost the fleet the rest of the pull.
+
+**How stale it can be.** Normally 30 to 50 seconds: one refresh interval plus at
+most one pull deadline. During a control-database outage there is no bound, by
+design: the last good directory keeps serving for as long as the outage lasts.
+Past five minutes the process logs an error (at most once a minute) with the
+directory's age, and the age is in the readiness body for alerting.
+
+**Leaving the fleet.** When a row is moved to another fleet, suspended or
+deleted, the first pull that sees it drops it from the directory. Worst case
+from the registry change: about 50 seconds until requests stop being served
+(30 s refresh plus a 20 s pull); the job loop stops at the worker's next loop
+refresh, at most 60 seconds after that; the workspace's pool is closed at the
+pool cache's next sweep (every 15 seconds by default, a third of
+`WORKSPACE_POOL_IDLE_SECONDS`), busy or not, with up to 5 seconds for running
+queries to finish. All told, about two minutes at worst; about a minute for the
+pool alone.
 
 **Readers.** Host lookup, id lookup and the fleet listing (`listServedWorkspaces`:
-job loops, sweeps) answer from the directory. A host the directory does not
+job loops, sweeps, fleet passes, the migrator) answer from the directory. The
+pooled prober's monitoring index and the migrator's claims are narrowed to the
+fleet's rows too, so a process never claims another fleet's workspace. A host the directory does not
 hold falls through to the single-host registry read, narrowed to this fleet, so
 a workspace created since the last pull is served at once. The answer is cached
 like any other miss (5 s). A row on another fleet answers `other_fleet` (503,
 §3); only a registry that answered "no row" gives `unknown_host` (404). While
 the control database is failing the fallthrough is skipped, and a host the
-directory does not hold answers `registry_unavailable` (503 + `Retry-After:
-60`): "gone" and "elsewhere" cannot be told apart then. Before the first pull
+directory does not hold, and the lookup cache does not either, answers
+`registry_unavailable` (503 + `Retry-After: 60`): "gone" and "elsewhere"
+cannot be told apart then. Before the first pull
 has loaded, every reader takes the registry path, narrowed to this fleet.
 
 **Rows with a NULL `pg_cluster_id`** belong to no fleet. Once a fleet id is
@@ -736,29 +758,32 @@ give every row a cluster id before setting `QUACKBACK_FLEET_ID`.
 **Readiness** (`/api/health/ready`) passes on a loaded directory and does not
 read the control database. It fails on an empty directory unless
 `QUACKBACK_FLEET_BOOTSTRAP=1` (a new fleet with no workspaces yet), and on a
-pull that failed for a reason retrying will not fix: authentication,
-configuration, anything not recognised as a network error, a connection limit
-or a timeout. The directory's age is in the probe body for alerting; it is not
-a gate.
+pull that failed for a reason retrying will not fix: SQLSTATE class 28
+(authentication), 3D (no such database) or 42 (a missing table or column, a
+permission denied). Every other failure, including one with no code, is
+treated as transient: the last directory is kept and readiness holds. The
+directory's age (and nothing else) is in the probe body for alerting; it is
+not a gate.
 
 **Without a fleet id** a pooled process serves every row, which is only right
-while every row is on one cluster. Readiness checks this once at boot and
-refuses (`fleet_id_required`) when the registry names more than one
-`pg_cluster_id`, and the job worker refuses to start its loops for the same
-reason, since it would run jobs on databases another fleet serves. Both are
-boot-time checks: a process that was already running is not stopped.
+while every row is on one cluster. Every fleet listing checks this: when the
+active rows name more than one non-NULL `pg_cluster_id`, the listing logs an
+error and returns nothing, so sweeps, fleet passes, job loops (at their next
+refresh), the migrator and the prober's index stop. Readiness re-checks at most
+every 30 seconds and refuses with `fleet_id_required`.
 
 **Database hosts.** With `QUACKBACK_FLEET_PG_HOSTS` set, a workspace whose
 pooled or direct database URL names a host outside the list is refused
 (`database_host_not_in_fleet`) before any connection is opened: at pool build,
 at direct-pool build and at password resolution, which between them cover every
-path that connects to a workspace database by its record.
+path that connects to a workspace database by its record. Entries are compared
+with the URL's hostname, lowercased; write an IPv6 address in brackets, as it
+appears in a URL (`[2001:db8::1]`).
 
 **Logs** carry `fleet` (`QUACKBACK_FLEET_LABEL`, or the fleet id) on every line.
 
-**Not covered yet.** The fleet migrator still lists and claims every active
-row; narrowing it to the fleet is separate work. Provisioning, which migrates a
-database before it has a registry row, is not subject to the host list.
+**Not covered yet.** Provisioning, which migrates a database before it has a
+registry row, is not subject to the host list.
 
 ---
 

@@ -50,6 +50,7 @@ export function fleetBootstrap(env: Env = process.env): boolean {
 /**
  * The database hosts this fleet may open, or null when no list is configured.
  * Hostnames only, compared case-insensitively; a port is not part of the match.
+ * An IPv6 address is matched as a URL spells it, in brackets: `[2001:db8::1]`.
  */
 export function fleetDatabaseHosts(env: Env = process.env): ReadonlySet<string> | null {
   if (fleetId(env) === null) return null
