@@ -10,12 +10,7 @@ import { parseTypeId } from '@/lib/server/domains/api/validation'
 import { serviceActorFromApiAuth } from '@/lib/server/domains/api/service-actor'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { serializeMessage } from './-serialize'
-import {
-  messageContentSchema,
-  attachmentsSchema,
-  toAttachments,
-  markdownToSanitizedJson,
-} from './-validation'
+import { messageContentSchema, attachmentsSchema, toAttachments } from './-validation'
 import type { ConversationId } from '@quackback/ids'
 import { readJsonBody } from '@/lib/server/domains/api/request'
 
@@ -54,7 +49,10 @@ export const Route = createFileRoute('/api/v1/conversations/$conversationId/note
             displayName: auth.principal?.displayName ?? 'API',
             email: auth.principal?.user?.email ?? null,
           }
-          const contentJson = markdownToSanitizedJson(parsed.data.content)
+          // Mention directives naming a teammate become mentions, as in the inbox.
+          const { noteMarkdownToContentJson } =
+            await import('@/lib/server/domains/conversation/note-markdown')
+          const contentJson = await noteMarkdownToContentJson(parsed.data.content)
 
           const { addAgentNote } =
             await import('@/lib/server/domains/conversation/conversation.service')

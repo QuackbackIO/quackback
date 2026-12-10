@@ -356,6 +356,17 @@ describe('ticket.webhooks reply + note emit helpers', () => {
     expect(senderType).toBe('agent')
   })
 
+  it('writes a teammate mention in note and reply content as @Label, never its principal id', async () => {
+    const message = {
+      ...baseMessage,
+      content: 'Over to [@ id="principal_01m98exay6e8h9qgfsgckp2crm" label="Quinn Johnson"].',
+    } as unknown as ConversationMessageDTO
+    await emitTicketNoteAdded(agentActor, baseTicket, { ...message, isInternal: true })
+    await emitTicketReplied(agentActor, baseTicket, message)
+    expect(dispatch.dispatchTicketNoteAdded.mock.calls[0][3]).toBe('Over to @Quinn Johnson.')
+    expect(dispatch.dispatchTicketReplied.mock.calls[0][3]).toBe('Over to @Quinn Johnson.')
+  })
+
   it('a dispatch failure never propagates from the reply/note helpers (fire-and-forget)', async () => {
     dispatch.dispatchTicketReplied.mockRejectedValueOnce(new Error('bus down'))
     dispatch.dispatchTicketNoteAdded.mockRejectedValueOnce(new Error('bus down'))

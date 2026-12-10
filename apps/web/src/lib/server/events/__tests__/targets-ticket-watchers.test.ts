@@ -9,6 +9,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { EventData } from '../types'
+import { mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 
 // --- db: the pair lookup (pairConversationId) resolves the converged
 // Messages deep link; every select here returns the pair row. ---
@@ -67,7 +68,6 @@ vi.mock('@/lib/server/domains/tickets/ticket-subscription.service', () => ({
 }))
 
 const {
-  mentionDirectivesToText,
   getTicketRepliedTargets,
   getTicketNoteAddedTargets,
   getTicketStatusChangedTargets,
@@ -271,6 +271,21 @@ describe('getTicketRepliedTargets', () => {
     expect(preview).not.toContain('[@')
   })
 
+  it.each([
+    ['Sam [@ Ops', 'Sam [@ Ops'],
+    ['A [@ id="x', 'A [@ id="x'],
+    ['of 601 characters holding a quote', `${'a'.repeat(300)}"${'b'.repeat(300)}`],
+  ])('keeps the principal id out of the reply preview for the name %s', async (_name, label) => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_requester'])
+    const target = await getTicketRepliedTargets(
+      repliedEvent({ content: `Reply [@ id="${ID}" label="${label}"] thanks` })
+    )
+    const preview = (target?.config as { preview: string }).preview
+    expect(preview).toMatch(/^Reply @/)
+    expect(preview).not.toContain('principal_')
+    expect(preview).not.toContain('[@ id="')
+  })
+
   it('returns null with no watchers (mute precedence: muted watchers never leave the service)', async () => {
     expect(await getTicketRepliedTargets(repliedEvent())).toBeNull()
   })
@@ -298,6 +313,55 @@ describe('mentionDirectivesToText', () => {
     expect(out).toBe(expected)
     expect(out).not.toContain('principal_')
     expect(out).not.toContain('[@')
+  })
+
+  it.each([
+    // A typed, unterminated directive before a real mention.
+    [
+      'unterminated directive first',
+      `Probe \\[@ id="x" label="foo and [@ id="${ID}" label="Quinn"] thanks`,
+    ],
+    // A display name that is itself a directive.
+    ['directive as the label', `Hi [@ id="${ID}" label="[@ id="principal_inner"]"] bye`],
+  ])('%s keeps neither principal id', (_name, input) => {
+    const out = mentionDirectivesToText(input)
+    expect(out).not.toContain('principal_')
+    expect(out).toContain('@')
+  })
+
+  // A display name is any 2 to 100 characters, and SSO or imported names can be
+  // longer: whatever the name holds, the principal id never comes through.
+  it.each([
+    ['a name holding an opening bracket and @', 'Sam [@ Ops', 'Hi @Sam [@ Ops bye'],
+    ['a name holding a whole opening', 'A [@ id="x', 'Hi @A @someone bye'],
+  ])('%s keeps no principal id', (_name, label, expected) => {
+    const out = mentionDirectivesToText(`Hi [@ id="${ID}" label="${label}"] bye`)
+    expect(out).toBe(expected)
+    expect(out).not.toContain('principal_')
+    expect(out).not.toContain('[@ id="')
+  })
+
+  it('keeps no principal id for a name over 512 characters holding a quote', () => {
+    const label = `${'a'.repeat(300)}"${'b'.repeat(300)}`
+    const out = mentionDirectivesToText(`Hi [@ id="${ID}" label="${label}"] bye`)
+    expect(out).toBe(`Hi @${label}"] bye`)
+    expect(out).not.toContain('principal_')
+    expect(out).not.toContain('[@')
+  })
+
+  // Inbound email bodies are stored uncapped, and the helper runs on them for
+  // previews, quotes and webhooks: crafted markup must not cost seconds.
+  it.each([
+    ['repeated openings', '[@ id="x" label="'.repeat(12_000)],
+    ['an opening, then a quote and attribute run', `[@ id="x" label="${'" a="'.repeat(40_000)}`],
+    ['openings with attribute chains', `[@ id="x" label="a${' b=""'.repeat(10)}`.repeat(3_000)],
+    ['bare openings', '[@ id="'.repeat(60_000)],
+    ['an opening with no closing quote', `[@ id="${'x'.repeat(400_000)}`],
+    ['names holding openings', `[@ id="p" label="Sam [@ Ops`.repeat(15_000)],
+  ])('stays fast on 200k to 400k characters of %s', (_name, input) => {
+    const started = performance.now()
+    mentionDirectivesToText(input)
+    expect(performance.now() - started).toBeLessThan(500)
   })
 })
 
@@ -387,6 +451,20 @@ describe('getTicketNoteAddedTargets', () => {
     expect(preview).not.toContain('principal_')
     expect(preview).not.toContain('[@')
     expect(preview).toMatch(/^Hi @/)
+  })
+
+  it.each([
+    ['Sam [@ Ops', 'Sam [@ Ops'],
+    ['A [@ id="x', 'A [@ id="x'],
+    ['of 601 characters holding a quote', `${'a'.repeat(300)}"${'b'.repeat(300)}`],
+  ])('keeps the principal id out of the note preview for the name %s', async (_name, label) => {
+    getTicketAgentWatchersForEvent.mockResolvedValue(['principal_agent_1'])
+    storedNote = { content: `Hi [@ id="${ID}" label="${label}"] x`, contentJson: null }
+    const target = await getTicketNoteAddedTargets(noteEvent({ content: storedNote.content }))
+    const preview = (target?.config as { preview: string }).preview
+    expect(preview).toMatch(/^Hi @/)
+    expect(preview).not.toContain('principal_')
+    expect(preview).not.toContain('[@ id="')
   })
 
   it('returns null when no agent watches (a requester-only watcher set stays silent)', async () => {

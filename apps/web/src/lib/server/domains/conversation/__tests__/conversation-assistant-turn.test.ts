@@ -372,6 +372,18 @@ describe('runAssistantTurnForConversation gate', () => {
     expect(assistantMock.runAssistantTurn).not.toHaveBeenCalled()
   })
 
+  it('skips the turn when the agent is off but replying', async () => {
+    // Switched off with replies left on, as an older settings card saved it.
+    // The widget fronts the team then, so the agent must not answer either.
+    getMessengerConfig.mockResolvedValue({ assistant: { enabled: false, respond: true } })
+    assistantMock.runAssistantTurn.mockResolvedValue(answered({}))
+    expect(await previewAssistantTurnForConversation(CONV)).toBe('declined')
+    await runAssistantTurnForConversation(CONV)
+    expect(assistantMock.loadConversationThread).not.toHaveBeenCalled()
+    expect(assistantMock.runAssistantTurn).not.toHaveBeenCalled()
+    expect(insertedMessages).toHaveLength(0)
+  })
+
   it('does not run when the AI client is not configured', async () => {
     assistantMock.isAssistantConfigured.mockReturnValue(false)
     await runAssistantTurnForConversation(CONV)
@@ -437,7 +449,7 @@ describe('runAssistantTurnForConversation gate', () => {
       new TierLimitError({ limit: 'aiTokensPerMonth', message: 'over budget' })
     )
     await expect(runAssistantTurnForConversation(CONV)).resolves.toBeUndefined()
-    expect(getMessengerConfig).not.toHaveBeenCalled()
+    expect(assistantMock.loadConversationThread).not.toHaveBeenCalled()
     expect(assistantMock.runAssistantTurn).not.toHaveBeenCalled()
     expect(insertedMessages).toHaveLength(0)
   })

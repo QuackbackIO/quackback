@@ -38,7 +38,10 @@ export const Route = createFileRoute('/auth/open-handoff')({
   // browser after hydration (it rewrites a returnTo with a space or
   // parentheses into its own encoding), which would crash the page.
   shouldReload: false,
-  loader: async ({ location }) => {
+  loader: async ({ location }): Promise<OriginTransferResult> => {
+    // A load in the browser (Back after signing in, which invalidates every
+    // cached match) cannot spend a token: by then the page request has.
+    if (typeof window !== 'undefined') return { kind: 'error', status: 'invalid' }
     const search = location.search as z.infer<typeof searchSchema>
     return consumeOpenHandoffOnRequest(search)
   },
