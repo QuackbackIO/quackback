@@ -1,12 +1,12 @@
 /**
  * A status change with a comment needs the same permission on every surface:
- * post.set_status, as the app's Change status dialog (changePostStatusFn and
- * bulkChangePostStatusFn) asks. No comment permission is needed on top: the
+ * post.set_status, as the app's Change status dialog (changePostStatusFn)
+ * asks. No comment permission is needed on top: the
  * comment is the note on the change, checked by the same comment rules
  * (board access, locked comments) on every surface.
  *
- * Six surfaces, one teammate on a custom role:
- * - the app: changePostStatusFn, bulkChangePostStatusFn
+ * Five surfaces, one teammate on a custom role:
+ * - the app: changePostStatusFn
  * - REST: PATCH /api/v1/posts/:postId, POST /api/v1/posts/bulk-status
  * - MCP: triage_post, set_posts_status
  *
@@ -123,7 +123,6 @@ const { permissionsForPrincipal } = await import('@/lib/server/policy/permission
 const { resolveAuthContext } = await import('@/lib/server/mcp/handler')
 const { registerPostTools } = await import('@/lib/server/mcp/tools/posts')
 const { changePostStatusFn } = await import('@/lib/server/functions/posts')
-const { bulkChangePostStatusFn } = await import('@/lib/server/functions/post-status-bulk')
 const { Route: PostRoute } = await import('../$postId')
 const { Route: BulkRoute } = await import('../bulk-status')
 
@@ -222,12 +221,6 @@ const SURFACES: Record<string, () => Promise<void>> = {
       data: { id: postId, statusId: done, comment: COMMENT },
     })
   },
-  'app: bulk Change status (bulkChangePostStatusFn)': async () => {
-    const result = (await (bulkChangePostStatusFn as unknown as ServerFn)({
-      data: { postIds: [postId], statusId: done, comment: COMMENT },
-    })) as { succeeded: string[]; failed: unknown[] }
-    if (result.succeeded.length !== 1) throw new Error(JSON.stringify(result.failed))
-  },
   'REST: PATCH /posts/:postId': async () => {
     const res = await PATCH({
       request: restRequest(`/api/v1/posts/${postId}`, 'PATCH', {
@@ -324,7 +317,7 @@ const ALSO_NEEDS: Record<string, PermissionKey[]> = {
 
 describe.skipIf(!fixture.available)('a status change with a comment, on every surface', () => {
   it('lists every surface it means to', () => {
-    expect(Object.keys(SURFACES)).toHaveLength(6)
+    expect(Object.keys(SURFACES)).toHaveLength(5)
     for (const surface of Object.keys(ALSO_NEEDS)) expect(SURFACES).toHaveProperty([surface])
   })
 

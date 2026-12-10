@@ -59,6 +59,7 @@ vi.mock('@/lib/server/domains/settings/identity-providers.service', () => ({
 
 vi.mock('@/lib/server/auth/sign-in-method-availability', () => ({
   checkIsOnlyWorkingSignInMethod: hoisted.mockCheckIsOnlyWorkingSignInMethod,
+  identityProviderRemovalGuard: async () => vi.fn(async () => {}),
 }))
 
 vi.mock('@/lib/server/audit/log', () => ({

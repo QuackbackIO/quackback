@@ -1164,6 +1164,7 @@ export async function getStatusIncidentById(
     backfilled: incident.backfilled,
     notifiedAt: incident.notifiedAt,
     notifySubscribers: incident.notifySubscribers,
+    notifiedRecipientCount: incident.notifiedRecipientCount,
     createdBy: incident.createdBy,
     createdAt: incident.createdAt,
     updatedAt: incident.updatedAt,

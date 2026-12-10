@@ -14,10 +14,12 @@ import { testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   asc,
   eq,
+  inArray,
   statusComponentGroups,
   statusComponents,
   statusGroupDrafts,
   statusIncidentComponents,
+  statusMonitorDowntimes,
 } from '@/lib/server/db'
 import {
   dismissDowntime,
@@ -210,6 +212,89 @@ describe.skipIf(!fixture.available)("a group's shared incident (real Postgres)",
       const draft = await draftOf(first.id)
       expect(draft.postAt).toEqual(until)
       expect(draft.snoozedBy).toBe(person)
+    })
+  })
+
+  describe('a monitor that changed group since its last downtime', () => {
+    async function moveTo(id: StatusComponentId, groupId: StatusComponentGroupId | null) {
+      await testDb.update(statusComponents).set({ groupId }).where(eq(statusComponents.id, id))
+    }
+
+    it('moved into a group, joins the incident of a monitor already down there', async () => {
+      const solo = await addMonitor({ checkConfig: { url: URL_C } })
+      const old = await goDown(solo, { rootCause: 'DB on fire' })
+      expect(old.groupDraftId).toBeNull()
+      await goUp(solo)
+      await moveTo(solo, group)
+
+      const first = await goDown(a)
+      const joined = await goDown(solo, { rootCause: 'Load balancer down' })
+      expect(joined.id).not.toBe(old.id)
+      expect(joined.groupDraftId).toBe(first.groupDraftId)
+      expect(joined.rootCause).toBe('Load balancer down')
+      expect((await downtime(old.id)).endedAt).not.toBeNull()
+      expect(await drafts()).toHaveLength(1)
+      const [down] = (await eventsOfType('status.monitor_down')).slice(-1)
+      expect(down.payload).toMatchObject({ resumed: false, joinedGroup: true })
+    })
+
+    it("moved into a group and down first, opens the group's incident for the next one", async () => {
+      const solo = await addMonitor({ checkConfig: { url: URL_C } })
+      const old = await goDown(solo)
+      await goUp(solo)
+      await moveTo(solo, group)
+
+      const opened = await goDown(solo)
+      expect(opened.id).not.toBe(old.id)
+      expect(opened.groupDraftId).not.toBeNull()
+      expect((await goDown(a)).groupDraftId).toBe(opened.groupDraftId)
+    })
+
+    it("moved to another group, joins the new group's incident, not the old one's", async () => {
+      const other = await addGroup({ name: 'Search' })
+      const c = await addMonitor({ groupId: other, checkConfig: { url: URL_C } })
+      const d = await addMonitor({ groupId: other, checkConfig: { url: URL_C } })
+      const oldFirst = await goDown(d)
+      const old = await goDown(c)
+      expect(old.groupDraftId).toBe(oldFirst.groupDraftId)
+      await goUp(c)
+      await moveTo(c, group)
+
+      const first = await goDown(a)
+      const joined = await goDown(c)
+      expect(joined.id).not.toBe(old.id)
+      expect(joined.groupDraftId).toBe(first.groupDraftId)
+      expect(joined.groupDraftId).not.toBe(oldFirst.groupDraftId)
+    })
+
+    it('with a downtime from before groups were recorded on it, goes Down afresh once, then resumes as usual', async () => {
+      const first = await goDown(a)
+      const old = await goDown(b)
+      await goUp(b)
+      await testDb
+        .update(statusMonitorDowntimes)
+        .set({ groupId: null })
+        .where(eq(statusMonitorDowntimes.id, old.id))
+
+      const fresh = await goDown(b)
+      expect(fresh.id).not.toBe(old.id)
+      expect(fresh.groupId).toBe(group)
+      expect(fresh.groupDraftId).toBe(first.groupDraftId)
+      await goUp(b)
+      expect((await goDown(b)).id).toBe(fresh.id)
+      expect(await drafts()).toHaveLength(1)
+    })
+
+    it('moved out of its group, gets a time to post of its own', async () => {
+      await goDown(a)
+      const old = await goDown(b)
+      await goUp(b)
+      await moveTo(b, null)
+
+      const own = await goDown(b)
+      expect(own.id).not.toBe(old.id)
+      expect(own.groupDraftId).toBeNull()
+      expect(own.postAt).not.toBeNull()
     })
   })
 
@@ -415,6 +500,86 @@ describe.skipIf(!fixture.available)("a group's shared incident (real Postgres)",
         incidentId: incident.id,
       })
       expect(await linksOf(incident.id)).toHaveLength(2)
+    })
+
+    it('a group incident whose monitors were never Up cannot be snoozed while its first hold runs', async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ firstUpAt: null })
+        .where(inArray(statusComponents.id, [a, b]))
+      const first = await goDown(a)
+      await goDown(b)
+      const before = await draftOf(first.id)
+      expect(before.postBlockedReason).toBeNull()
+
+      expect(await snoozeDowntime(first.id, person, new Date(Date.now() + 30 * MIN))).toMatchObject(
+        { ok: false, code: 'HELD', reason: 'never_up' }
+      )
+      const after = await draftOf(first.id)
+      expect(after.postAt).toEqual(before.postAt)
+      expect(after.snoozedUntil).toBeNull()
+    })
+
+    it('a group incident with one monitor that can still post may be snoozed', async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ firstUpAt: null })
+        .where(eq(statusComponents.id, b))
+      const first = await goDown(a)
+      await goDown(b)
+      const until = new Date(Date.now() + 30 * MIN)
+      expect(await snoozeDowntime(first.id, person, until)).toEqual({ ok: true })
+      expect((await draftOf(first.id)).snoozedUntil).toEqual(until)
+    })
+
+    it('Snooze is refused from a monitor hidden since it joined, as Post is', async () => {
+      const first = await goDown(a)
+      await goDown(b)
+      await testDb
+        .update(statusComponents)
+        .set({ visibility: 'hidden' })
+        .where(eq(statusComponents.id, a))
+      expect(await snoozeDowntime(first.id, person, new Date(Date.now() + 30 * MIN))).toMatchObject(
+        { ok: false, code: 'HIDDEN' }
+      )
+      expect((await draftOf(first.id)).snoozedUntil).toBeNull()
+    })
+
+    it('undo of Not an outage keeps the hold of a group incident that only a person clears', async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ firstUpAt: null })
+        .where(inArray(statusComponents.id, [a, b]))
+      const first = await goDown(a)
+      await goDown(b)
+      await sweepAt((await draftOf(first.id)).postAt)
+      expect((await draftOf(first.id)).postBlockedReason).toBe('never_up')
+      expect(await dismissDowntime(first.id, person)).toEqual({ ok: true })
+
+      expect(await undoDismissDowntime(first.id)).toEqual({ ok: true })
+      expect((await draftOf(first.id)).postBlockedReason).toBe('never_up')
+      expect(await nextEscalationAt()).toBeNull()
+    })
+
+    it('a group incident held until a person acts cannot be snoozed, and keeps its hold', async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ firstUpAt: null })
+        .where(eq(statusComponents.id, b))
+      const first = await goDown(a)
+      const second = await goDown(b)
+      await sweepAt((await draftOf(first.id)).postAt)
+      const held = await draftOf(second.id)
+      expect(held.postBlockedReason).toBe('never_up')
+
+      expect(
+        await snoozeDowntime(second.id, person, new Date(Date.now() + 30 * MIN))
+      ).toMatchObject({ ok: false, code: 'HELD', reason: 'never_up' })
+      const after = await draftOf(second.id)
+      expect(after.postBlockedReason).toBe('never_up')
+      expect(after.postAt).toEqual(held.postAt)
+      expect(after.snoozedUntil).toBeNull()
+      expect(await nextEscalationAt()).toBeNull()
     })
   })
 

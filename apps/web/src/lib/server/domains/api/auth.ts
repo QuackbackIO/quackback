@@ -212,6 +212,10 @@ function apiKeyAuditActor(auth: ApiAuthContext): AuditActor {
     role: auth.role,
     type: (auth.principal?.type as AuditActorType | undefined) ?? 'service',
     authMethod: 'api_key',
+    // A workspace key holds its own role, which the row names. A personal key
+    // acts within its creator's access, so the API write row keeps only the
+    // tier; rows whose actor is the creator name the creator's role.
+    principalId: auth.apiKey.kind === 'workspace' ? auth.principalId : null,
   }
 }
 

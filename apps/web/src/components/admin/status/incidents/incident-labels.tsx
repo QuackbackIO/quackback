@@ -60,7 +60,8 @@ export function notPostedTitle(intl: IntlShape, name: string, ongoing: boolean):
       )
 }
 
-type Blocked =
+/** Why the unattended post guard is holding a Not posted incident back. */
+export type Blocked =
   | 'paused'
   | 'deleted'
   | 'not_monitored'
@@ -189,6 +190,11 @@ export function refusalLine(
       return intl.formatMessage({
         id: 'admin.status.incidents.refused.invalidTime',
         defaultMessage: 'Pick a time in the next 7 days.',
+      })
+    case 'HELD':
+      return intl.formatMessage({
+        id: 'admin.status.incidents.refused.held',
+        defaultMessage: 'It does not post by itself, so there is nothing to snooze.',
       })
     case 'NOT_FOUND':
       return intl.formatMessage({

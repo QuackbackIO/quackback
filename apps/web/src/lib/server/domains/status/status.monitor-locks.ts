@@ -52,6 +52,8 @@ export type DowntimeRefusal =
   | { ok: false; code: 'NOT_DISMISSED'; message: string }
   | { ok: false; code: 'HIDDEN'; message: string }
   | { ok: false; code: 'INVALID_TIME'; message: string }
+  /** Snooze on one that does not post by itself: there is no posting time to move. */
+  | { ok: false; code: 'HELD'; reason: StatusPostBlockedReason; message: string }
 
 /**
  * A post asked for with no person looking (status.monitor-requested-post.ts)
@@ -113,6 +115,13 @@ export const refusals = {
     ok: false,
     code: 'INVALID_TIME',
     message: 'Choose a time later today or in the next 7 days.',
+  }),
+  held: (reason: StatusPostBlockedReason): DowntimeRefusal => ({
+    ok: false,
+    code: 'HELD',
+    reason,
+    message:
+      'This incident does not post by itself, so there is nothing to snooze. Post it, or mark it Not an outage.',
   }),
   blocked: (reason: BlockedRefusal['reason'], postAt: Date | null): BlockedRefusal => ({
     ok: false,

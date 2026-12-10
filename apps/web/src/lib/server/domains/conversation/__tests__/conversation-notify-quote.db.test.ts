@@ -33,7 +33,9 @@ beforeEach(async () => {
 afterEach(fixture.rollback)
 afterAll(fixture.close)
 
-async function replyAfter(previous: Array<{ senderType: 'visitor' | 'system'; content: string }>) {
+async function replyAfter(
+  previous: Array<{ senderType: 'visitor' | 'agent' | 'system'; content: string }>
+) {
   const [visitor] = await testDb
     .insert(principal)
     .values({ type: 'anonymous', role: 'user', createdAt: new Date() })
@@ -86,4 +88,15 @@ it('quotes nothing when only system events precede the reply', async () => {
     { senderType: 'system', content: 'Conversation assigned to the Billing team' },
   ])
   expect(quoted).toBeUndefined()
+})
+
+it('quotes a teammate mention as @Label, never its principal id', async () => {
+  const quoted = await replyAfter([
+    { senderType: 'visitor', content: 'The question' },
+    {
+      senderType: 'agent',
+      content: 'Asking [@ id="principal_01m98exay6e8h9qgfsgckp2crm" label="Quinn Johnson"]',
+    },
+  ])
+  expect(quoted?.text).toBe('Asking @Quinn Johnson')
 })
