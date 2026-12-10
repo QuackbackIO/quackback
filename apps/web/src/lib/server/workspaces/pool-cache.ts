@@ -84,6 +84,12 @@ interface PoolEntry {
    * state rather than two that can disagree.
    */
   verification: Promise<ResolvedWorkspaceSecrets>
+  /**
+   * A sweep has seen the fleet directory serve this workspace. Only then does
+   * its absence mean the workspace left: one created since the last pull is
+   * served through the registry before the directory holds it.
+   */
+  seenInDirectory: boolean
 }
 
 /** Insertion order is the LRU order; a touch is delete-then-set. */
@@ -221,6 +227,8 @@ function createEntry(workspace: WorkspaceDescriptor): PoolEntry {
     openTransactions: 0,
     holds: 0,
     verification: verifyWorkspaceDatabase(workspace, sql),
+    seenInDirectory:
+      fleetId() !== null && directoryWorkspace(workspace.workspaceKey)?.kind === 'ok',
   }
   trackTransactions(entry)
   // A rejected verification promise with no attached handler would surface as an
@@ -590,7 +598,7 @@ export async function sweepIdlePools(now = Date.now()): Promise<number> {
   const thresholdMs = config.workspacePoolIdleSeconds * 1000
   const doomed: Array<[string, EvictionReason]> = []
   for (const [workspaceKey, entry] of pools) {
-    if (leftFleet(workspaceKey)) doomed.push([workspaceKey, 'left_fleet'])
+    if (leftFleet(entry)) doomed.push([workspaceKey, 'left_fleet'])
     else if (isInUse(entry)) continue
     else if (now - entry.lastUsedAt >= thresholdMs) doomed.push([workspaceKey, 'idle'])
   }
@@ -599,14 +607,16 @@ export async function sweepIdlePools(now = Date.now()): Promise<number> {
 }
 
 /**
- * The fleet directory has loaded and no longer serves this workspace: it was
- * moved to another fleet, suspended or deleted. Its pool is closed even while
- * busy, because nothing in this process should be using it any more; the
- * driver lets running queries finish for a few seconds first.
+ * The fleet directory served this workspace at an earlier sweep and no longer
+ * does: it was moved to another fleet, suspended or deleted. Its pool is closed
+ * even while busy, because nothing in this process should be using it any
+ * more; the driver lets running queries finish for a few seconds first.
  */
-function leftFleet(workspaceKey: string): boolean {
+function leftFleet(entry: PoolEntry): boolean {
   if (fleetId() === null || directoryActive() === null) return false
-  return directoryWorkspace(workspaceKey)?.kind !== 'ok'
+  const served = directoryWorkspace(entry.workspaceKey)?.kind === 'ok'
+  if (served) entry.seenInDirectory = true
+  return entry.seenInDirectory && !served
 }
 
 function ensureSweeper(): void {

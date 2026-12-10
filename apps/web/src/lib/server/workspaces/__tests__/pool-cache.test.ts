@@ -271,6 +271,17 @@ describe('workspace pool cache', () => {
     expect(cache.getPoolCacheStats().evictedByReason.left_fleet).toBe(1)
   })
 
+  it('keeps the pool of a workspace the directory has not picked up yet', async () => {
+    // Created since the last pull: served through the registry fallthrough, so
+    // it has a pool and no directory entry. That is not leaving the fleet.
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    const cache = await loadCache()
+    directory.served = new Set(['t2'])
+    await cache.acquireWorkspacePool(descriptor('t1'))
+    expect(await cache.sweepIdlePools(Date.now())).toBe(0)
+    expect(ended).toHaveLength(0)
+  })
+
   it('closes nothing for the directory before it has loaded', async () => {
     vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
     const cache = await loadCache()
