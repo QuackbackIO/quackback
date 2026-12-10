@@ -104,7 +104,7 @@ export function scanResponses(text: string): CacheableResponse[] {
   const stripped = stripComments(text)
   const out: CacheableResponse[] = []
   // The helper emits Cache-Control and Vary together, so it is its own witness.
-  const helper = /publicWorkspaceCacheHeaders\s*\(/g
+  const helper = /privateWorkspaceCacheHeaders\s*\(/g
   for (const m of stripped.matchAll(helper)) {
     out.push({ line: lineOf(stripped, m.index ?? 0), variesOnHost: true })
   }
@@ -191,16 +191,30 @@ describe('the scanner judges each response, not each file', () => {
   })
 })
 
-describe('publicWorkspaceCacheHeaders', () => {
-  it('always includes Host, first', async () => {
-    const { publicWorkspaceCacheHeaders } = await import('../http-cache')
-    expect(publicWorkspaceCacheHeaders(60)).toEqual({
-      'Cache-Control': 'public, max-age=60',
+describe('privateWorkspaceCacheHeaders', () => {
+  it('lets only the browser cache, and always varies on Host first', async () => {
+    const { privateWorkspaceCacheHeaders } = await import('../http-cache')
+    expect(privateWorkspaceCacheHeaders(60)).toEqual({
+      'Cache-Control': 'private, max-age=60',
       Vary: 'Host',
     })
-    expect(publicWorkspaceCacheHeaders(3600, 'Accept-Encoding')).toEqual({
-      'Cache-Control': 'public, max-age=3600',
+    expect(privateWorkspaceCacheHeaders(3600, 'Accept-Encoding')).toEqual({
+      'Cache-Control': 'private, max-age=3600',
       Vary: 'Host, Accept-Encoding',
     })
+  })
+})
+
+describe('per-workspace responses on shared paths stay out of shared caches', () => {
+  // These paths are identical for every workspace and the body is not. A shared
+  // cache that keys on the path alone (or on the origin's own hostname, when
+  // several workspace hosts reach one origin) would serve one workspace's body
+  // to another. `private` keeps them in the browser, which keys on the full URL.
+  const ROUTES = ['sitemap[.]xml.ts', 'api/widget/config[.]json.ts', 'api/widget/sdk[.]js.ts']
+
+  it.each(ROUTES)('%s uses the private helper and never a public Cache-Control', (rel) => {
+    const text = stripComments(readFileSync(join(ROUTES_DIR, rel), 'utf8'))
+    expect(text).toMatch(/privateWorkspaceCacheHeaders\s*\(/)
+    expect(text).not.toMatch(/public,\s*max-age|s-maxage|publicWorkspaceCacheHeaders/)
   })
 })

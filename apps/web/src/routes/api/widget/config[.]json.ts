@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { publicWorkspaceCacheHeaders } from '@/lib/server/workspaces/http-cache'
+import { privateWorkspaceCacheHeaders } from '@/lib/server/workspaces/http-cache'
 
 function jsonResponse(body: unknown, maxAge: number): Response {
   return new Response(JSON.stringify(body), {
@@ -7,7 +7,7 @@ function jsonResponse(body: unknown, maxAge: number): Response {
       'Content-Type': 'application/json; charset=utf-8',
       'Access-Control-Allow-Origin': '*',
       // Same path for every workspace, different body for each — see http-cache.ts.
-      ...publicWorkspaceCacheHeaders(maxAge),
+      ...privateWorkspaceCacheHeaders(maxAge),
     },
   })
 }
