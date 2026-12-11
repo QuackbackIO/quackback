@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { defineMessages, useIntl } from 'react-intl'
-import { SettingsPage, FORM_WIDTH_CLASS } from '@/components/admin/settings/settings-page'
+import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EmailsTab } from '@/components/admin/settings/email/emails-tab'
 import { oldSenderLinkTarget, type EmailSettingsTab } from '@/lib/shared/email-settings-tabs'
@@ -57,7 +57,6 @@ export function WorkspaceEmailPage({
   return (
     <SettingsPage
       page="/admin/settings/email"
-      width={tab === 'emails' ? 'wide' : 'form'}
       description={tab === 'sender' ? intl.formatMessage(messages.senderDescription) : undefined}
     >
       <Tabs
@@ -73,7 +72,7 @@ export function WorkspaceEmailPage({
         className="space-y-6"
       >
         {tabs.length > 1 && (
-          <TabsList className={FORM_WIDTH_CLASS}>
+          <TabsList>
             <TabsTrigger value="emails">{intl.formatMessage(messages.emails)}</TabsTrigger>
             <TabsTrigger value="sender">{intl.formatMessage(messages.sender)}</TabsTrigger>
           </TabsList>

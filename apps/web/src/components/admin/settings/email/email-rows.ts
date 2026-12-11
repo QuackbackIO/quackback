@@ -1,13 +1,14 @@
 /**
  * The rows of the Emails tab (Settings > Email): which emails it lists, under
  * which group, in what order and with what words. Pure, so the grouping,
- * module hiding and search are tested without rendering.
+ * module hiding are tested without rendering.
  *
  * A row is one thing a recipient gets, named for it. Most rows are one
  * purpose (packages/email/src/purposes.ts); Ticket resolved is two, the
  * customer's copy and the watching teammates' copy, switched together.
  * The words are message descriptors (admin.settings.workspace.email.*), formatted
- * where they are shown; search matches the names in the viewer's language.
+ * where they are shown. Emails nobody can turn off are listed apart from the
+ * rest, under Always sent.
  */
 import { defineMessages, type IntlShape, type MessageDescriptor } from 'react-intl'
 import {
@@ -49,7 +50,7 @@ export interface EmailRowDef {
   /** A grey line under the name, only where the name is not enough. */
   when?: MessageDescriptor
   purposes: readonly EmailPurposeId[]
-  group: EmailGroupKey
+  group: EmailGroupKey | 'security'
   /** The Tickets sub-group of Support. */
   tickets?: true
 }
@@ -96,10 +97,6 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
     name: {
       id: 'admin.settings.workspace.email.rows.moderationDecision',
       defaultMessage: 'Moderation decision',
-    },
-    when: {
-      id: 'admin.settings.workspace.email.rows.moderationDecisionWhen',
-      defaultMessage: 'When a held post or comment is approved or rejected',
     },
     purposes: ['feedback.moderation_decision'],
     group: 'feedback',
@@ -179,10 +176,6 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
       id: 'admin.settings.workspace.email.rows.teamReply',
       defaultMessage: 'Reply from your team',
     },
-    when: {
-      id: 'admin.settings.workspace.email.rows.teamReplyWhen',
-      defaultMessage: 'Customers can stop replies on tickets they no longer watch',
-    },
     purposes: ['support.team_reply'],
     group: 'support',
   },
@@ -204,10 +197,6 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
     name: {
       id: 'admin.settings.workspace.email.rows.ticketReceived',
       defaultMessage: 'Ticket received',
-    },
-    when: {
-      id: 'admin.settings.workspace.email.rows.ticketReceivedWhen',
-      defaultMessage: 'When a customer raises a ticket',
     },
     purposes: ['tickets.received'],
     group: 'support',
@@ -282,10 +271,6 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
       id: 'admin.settings.workspace.email.rows.subscribeConfirm',
       defaultMessage: 'Subscription confirmation',
     },
-    when: {
-      id: 'admin.settings.workspace.email.rows.subscribeConfirmWhen',
-      defaultMessage: 'When someone subscribes with just an email address',
-    },
     purposes: ['status.subscribe_confirm'],
     group: 'status',
   },
@@ -327,37 +312,13 @@ const SECURITY_NAMES: Partial<Record<EmailPurposeId, MessageDescriptor>> = {
   },
 }
 
-export interface SecurityEmail {
-  id: EmailPurposeId
-  /** Its name; none only for an email added to the registry without one. */
-  name: MessageDescriptor | null
-}
-
-/** The sign-in and security emails, all always sent, listed read-only. */
-export const SECURITY_EMAILS: readonly SecurityEmail[] = EMAIL_PURPOSES.filter(
-  (p) => p.module === 'security'
-).map((p) => ({ id: p.id, name: SECURITY_NAMES[p.id] ?? null }))
-
-/** A sign-in or security email's name as the viewer reads it. */
-export function securityEmailName(intl: IntlShape, email: SecurityEmail): string {
-  return email.name ? intl.formatMessage(email.name) : email.id
-}
-
-const SECURITY_WORDS = {
-  title: {
-    id: 'admin.settings.workspace.email.security.title',
-    defaultMessage: 'Sign-in and security',
-  },
-  summary: {
-    id: 'admin.settings.workspace.email.security.summary',
-    defaultMessage:
-      '{count, plural, one {# email, such as sign-in links and password resets} other {# emails, such as sign-in links and password resets}}',
-  },
-} satisfies Record<string, MessageDescriptor>
-
-export const securityTitle = (intl: IntlShape) => intl.formatMessage(SECURITY_WORDS.title)
-export const securitySummary = (intl: IntlShape, count: number) =>
-  intl.formatMessage(SECURITY_WORDS.summary, { count })
+/** The sign-in and security emails, all always sent, in registry order. */
+export const SECURITY_ROWS: readonly EmailRowDef[] = EMAIL_PURPOSES.flatMap((p) => {
+  const name = SECURITY_NAMES[p.id]
+  return p.module === 'security' && name
+    ? [{ key: p.id, name, purposes: [p.id], group: 'security' as const }]
+    : []
+})
 
 /** How a row is controlled: every purpose in a row shares one mode. */
 export function rowMode(row: EmailRowDef): EmailPurposeMode {
@@ -372,6 +333,16 @@ export function rowSentTo(row: EmailRowDef): SentTo {
   if (audiences.has('subscribers')) return 'subscribers'
   if (audiences.has('both') || (audiences.has('customers') && audiences.has('team'))) return 'both'
   return audiences.has('team') ? 'team' : 'customers'
+}
+
+const ACCOUNT_HOLDERS: MessageDescriptor = {
+  id: 'admin.settings.workspace.email.tab.accountHolders',
+  defaultMessage: 'Account holders',
+}
+
+/** Who a row's email goes to, in words. */
+export function rowAudience(row: EmailRowDef): MessageDescriptor {
+  return row.group === 'security' ? ACCOUNT_HOLDERS : SENT_TO_NAMES[rowSentTo(row)]
 }
 
 /**
@@ -472,11 +443,6 @@ function rowView(row: EmailRowDef, switches: ReadonlyMap<string, SwitchState>): 
   }
 }
 
-/** One row as the viewer sees it now, for the sheet. */
-export function emailRowView(row: EmailRowDef, switches: readonly SwitchState[]): EmailRowView {
-  return rowView(row, new Map(switches.map((s) => [s.id, s])))
-}
-
 export interface EmailGroupView {
   key: EmailGroupKey
   name: MessageDescriptor
@@ -484,42 +450,24 @@ export interface EmailGroupView {
   ticketRows: EmailRowView[]
 }
 
-/** Whether a group's module is on, as the Sender tab reads it. */
-function groupShown(group: EmailGroupKey, flags: Partial<FeatureFlags> | null | undefined) {
-  return emailModuleOn(flags, group)
-}
-
-const matches = (name: string, query: string) =>
-  !query || name.toLowerCase().includes(query.trim().toLowerCase())
-
-/** Whether a row matches the search: by its name, or by its module heading. */
-function rowMatches(intl: IntlShape, row: EmailRowDef, query: string): boolean {
-  return (
-    matches(intl.formatMessage(row.name), query) ||
-    matches(intl.formatMessage(GROUP_NAMES[row.group]), query) ||
-    (row.tickets === true && matches(intl.formatMessage(SHARED_WORDS.tickets), query))
-  )
+/** Whether a row's module is on, as the Sender tab reads it. */
+function rowShown(row: EmailRowDef, flags: Partial<FeatureFlags> | null | undefined) {
+  return row.group === 'security' || emailModuleOn(flags, row.tickets ? 'tickets' : row.group)
 }
 
 /**
  * The groups the tab shows: modules that are off are hidden (the Tickets
- * sub-group with tickets), rows not matching the search are left out, and a
- * group with no rows left is hidden. A search matching a module's heading
- * (Changelog, Support, Tickets) shows every email of that module.
+ * sub-group with tickets), and so are always-sent emails, listed apart.
  */
 export function buildEmailGroups(input: {
-  intl: IntlShape
   switches: readonly SwitchState[]
   flags: Partial<FeatureFlags> | null | undefined
-  query?: string
 }): EmailGroupView[] {
   const switches = new Map(input.switches.map((s) => [s.id, s]))
-  const query = input.query?.trim() ?? ''
-  const ticketsOn = emailModuleOn(input.flags, 'tickets')
-  return GROUP_ORDER.filter((group) => groupShown(group, input.flags))
+  return GROUP_ORDER.filter((group) => emailModuleOn(input.flags, group))
     .map((group) => {
       const rows = EMAIL_ROWS.filter(
-        (r) => r.group === group && rowMatches(input.intl, r, query) && (!r.tickets || ticketsOn)
+        (r) => r.group === group && rowShown(r, input.flags) && rowMode(r) !== 'always'
       ).map((r) => rowView(r, switches))
       return {
         key: group,
@@ -531,26 +479,11 @@ export function buildEmailGroups(input: {
     .filter((g) => g.rows.length + g.ticketRows.length > 0)
 }
 
-/** The sign-in and security emails a search matches: all of them when the title matches. */
-export function securityMatches(
-  intl: IntlShape,
-  query: string | undefined
-): typeof SECURITY_EMAILS {
-  const q = query?.trim() ?? ''
-  if (!q || matches(securityTitle(intl), q)) return SECURITY_EMAILS
-  return SECURITY_EMAILS.filter((e) => matches(securityEmailName(intl, e), q))
-}
-
-/** The row a key names, for the sheet. */
-export function findRow(key: string): EmailRowDef | undefined {
-  return EMAIL_ROWS.find((r) => r.key === key)
-}
-
-/** The Sender tab's surface a row's email is sent from. */
-export function rowSenderSurface(
-  row: EmailRowDef
-): 'feedback' | 'support' | 'changelog' | 'status' {
-  return row.group
+/** The emails nobody can turn off: those of the modules that are on, then sign-in and security. */
+export function alwaysSentRows(flags: Partial<FeatureFlags> | null | undefined): EmailRowDef[] {
+  return [...EMAIL_ROWS, ...SECURITY_ROWS].filter(
+    (r) => rowMode(r) === 'always' && rowShown(r, flags)
+  )
 }
 
 const TURN_OFF_WORDS = {
@@ -631,7 +564,7 @@ export function turnOffCopy(
   }
 }
 
-/** One email a sheet can preview (email-preview.tsx): a purpose and one of its templates. */
+/** One email the preview can show (email-preview.tsx): a purpose and one of its templates. */
 export interface PreviewChoice {
   purposeId: EmailPurposeId
   templateIndex: number
