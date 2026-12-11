@@ -252,7 +252,10 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   })
   // Unknown (the bootstrap failed) counts as removed: see BrandingRemovedContext.
   const brandingRemoved = Route.useRouteContext({
-    select: (context) => context.brandingRemoved === true || context.cloudEnabled === undefined,
+    select: (context) =>
+      context.brandingRemoved
+        ? (context.settings?.brandingData ?? true)
+        : context.cloudEnabled === undefined,
   })
   useSeedRootContext()
   // Portal routes can force a specific theme (light/dark) via branding config.

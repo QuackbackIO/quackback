@@ -124,7 +124,7 @@ function PageShell({ children }: { children: React.ReactNode }) {
         }}
       />
       <div className="relative w-full max-w-md py-12">
-        <QuackbackPageMark />
+        <QuackbackPageMark workspaceShown />
         {children}
       </div>
     </div>

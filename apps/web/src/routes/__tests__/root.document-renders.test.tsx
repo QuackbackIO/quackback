@@ -221,6 +221,14 @@ describe('branding removal', () => {
   it.each([
     ['shows the logo on an error page', {}, true],
     ['drops it once bought', { brandingRemoved: true }, false],
+    [
+      "shows the workspace's own logo once bought",
+      {
+        brandingRemoved: true,
+        settings: { featureFlags: {}, brandingData: { name: 'Acme', logoUrl: '/acme.png' } },
+      },
+      'Acme',
+    ],
     ['drops it when the workspace could not be read', { cloudEnabled: undefined }, false],
   ])('%s', async (_name, extra, shown) => {
     bootstrap('dark')
@@ -237,6 +245,7 @@ describe('branding removal', () => {
     })
     render(<RouterProvider router={router} />, { container: document as never })
     await screen.findByText('Page not found')
-    expect(document.querySelector('img[alt="Quackback"]') !== null).toBe(shown)
+    const shownLogo = document.querySelector('img')?.getAttribute('alt')
+    expect(shownLogo).toBe(shown === true ? 'Quackback' : shown || undefined)
   })
 })

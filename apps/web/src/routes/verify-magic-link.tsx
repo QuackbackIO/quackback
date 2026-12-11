@@ -98,7 +98,7 @@ function InvitationVerifyPage({
   }
 
   return (
-    <PageShell>
+    <PageShell workspaceShown>
       <Card>
         {branding ? (
           <>
@@ -229,7 +229,13 @@ function WorkspaceIdentity({ branding }: { branding: InviteBranding }) {
   )
 }
 
-function PageShell({ children }: { children: React.ReactNode }) {
+function PageShell({
+  children,
+  workspaceShown,
+}: {
+  children: React.ReactNode
+  workspaceShown?: boolean
+}) {
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-background overflow-hidden px-4">
       <div
@@ -242,7 +248,7 @@ function PageShell({ children }: { children: React.ReactNode }) {
         }}
       />
       <div className="relative w-full max-w-md py-12">
-        <QuackbackPageMark />
+        <QuackbackPageMark workspaceShown={workspaceShown} />
         {children}
       </div>
     </div>

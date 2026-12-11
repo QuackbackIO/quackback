@@ -1,6 +1,9 @@
 import { lazy, Suspense, useContext, useState } from 'react'
 import { IntlContext, useIntl, type MessageDescriptor } from 'react-intl'
-import { BrandingRemovedContext } from '@/components/shared/branding-removed-context'
+import {
+  BrandingRemovedContext,
+  type WorkspaceBrand,
+} from '@/components/shared/branding-removed-context'
 import { DocumentLocaleContext } from '@/components/shared/document-locale-context'
 import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
 import { CheckIcon, ClipboardDocumentIcon } from '@heroicons/react/24/outline'
@@ -72,8 +75,17 @@ function PageLanguage({ children }: { children: (copy: Copy) => React.ReactNode 
   return children((message, values) => intl.formatMessage(message, values))
 }
 
+function ShellMark({ name, logoUrl, headerLogoUrl }: WorkspaceBrand) {
+  const logo = logoUrl ?? headerLogoUrl
+  return logo ? (
+    <img src={logo} alt={name} className="mx-auto mb-6 h-16 max-w-60 object-contain" />
+  ) : (
+    <p className="mb-6 text-xl font-semibold">{name}</p>
+  )
+}
+
 export function FriendlyShell({ children, fullPage = true }: FriendlyShellProps) {
-  const brandingRemoved = useContext(BrandingRemovedContext)
+  const brand = useContext(BrandingRemovedContext) || { name: 'Quackback', logoUrl: '/logo.png' }
   return (
     <div
       className={cn(
@@ -82,9 +94,7 @@ export function FriendlyShell({ children, fullPage = true }: FriendlyShellProps)
       )}
     >
       <div className="w-full max-w-md text-center">
-        {!brandingRemoved && (
-          <img src="/logo.png" alt="Quackback" className="mx-auto mb-6 h-16 w-16" />
-        )}
+        {brand !== true && <ShellMark {...brand} />}
         {children}
       </div>
     </div>
