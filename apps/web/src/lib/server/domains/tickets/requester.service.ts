@@ -26,10 +26,7 @@ import {
 import type { ConversationId, TicketId, TicketTypeId, PrincipalId } from '@quackback/ids'
 import type { Actor, PrincipalType } from '@/lib/server/policy/types'
 import type { TiptapContent, ConversationAttachment } from '@/lib/shared/db-types'
-import {
-  MAX_EMAIL_MESSAGE_LENGTH,
-  type ConversationMessageDTO,
-} from '@/lib/shared/conversation/types'
+import type { ConversationMessageDTO } from '@/lib/shared/conversation/types'
 import { NotFoundError, ForbiddenError } from '@/lib/shared/errors'
 import { isBlocked } from '@/lib/server/domains/principals/blocking'
 import { loadTicketOr404, createTicketCore, autoReopenOnRequesterReply } from './ticket.service'
@@ -445,7 +442,8 @@ export async function appendInboundTicketReply(
     segmentIds: new Set(),
   }
   // An email is not held to the composer's limit: the body is fitted to the
-  // email one (over it, the whole text rides along as an attached file).
+  // email one (over it, the whole text rides along as an attached file), and
+  // the write accepts the length the fit settled on.
   const { fitEmailBody } = await import('@/lib/server/domains/conversation/conversation.email-body')
   const fitted = await fitEmailBody(input.content, input.attachments, requesterPrincipalId)
   return appendRequesterReply(
@@ -459,7 +457,7 @@ export async function appendInboundTicketReply(
       metadata: { ...input.metadata, ...fitted.metadata },
     },
     actor,
-    MAX_EMAIL_MESSAGE_LENGTH
+    fitted.maxLength
   )
 }
 

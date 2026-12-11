@@ -11,9 +11,10 @@
  * quoted history could not be told apart from the reply). It is not refused,
  * because a refusal here is a lost email. The message keeps the start of it,
  * the whole text is stored as an attached text file, and the message is marked
- * so the inbox can say so. Only when the file cannot be stored (no file
- * storage, or the store failed) is the rest of the text dropped, and the mark
- * says that instead.
+ * so the inbox can say so. The body is cut only once that file is stored: with
+ * no file to put it in (no file storage, or the store failed) the message
+ * keeps the whole body. Text is dropped in one case only, a body with no file
+ * to go to that the message table also cannot index, and the mark says so.
  *
  * The bound exists for the database, not for taste: `conversation_messages`
  * builds a full-text vector from `content` in the insert, Postgres refuses a
@@ -22,6 +23,7 @@
  * text is made of (pinned in email-long-reply.db.test.ts).
  */
 import type { PrincipalId } from '@quackback/ids'
+import { db, sql } from '@/lib/server/db'
 import type { ConversationAttachment, ConversationMessageMetadata } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import type { TiptapContent } from '@/lib/shared/db-types'
@@ -47,14 +49,16 @@ export const FULL_EMAIL_TEXT_FILE_NAME = 'full-email.txt'
 export interface FittedEmailBody {
   content: string
   attachments: ConversationAttachment[]
-  /** Set only for a body that was over the bound; spread into the message's
-   *  metadata. */
+  /** Set only for a body that was cut; spread into the message's metadata. */
   metadata: Pick<ConversationMessageMetadata, 'emailBodyCut'>
+  /** The length the write is to accept for this body: the email bound, or the
+   *  body's own length when it is stored whole past it. */
+  maxLength: number
 }
 
 /** The first `limit` UTF-16 units of `text`, never ending on half a surrogate
  *  pair: a lone high surrogate is not valid text and Postgres refuses it. */
-function cutOnCodePoint(text: string, limit: number): string {
+export function cutOnCodePoint(text: string, limit: number): string {
   if (text.length <= limit) return text
   const last = text.charCodeAt(limit - 1)
   const splitsPair = last >= 0xd800 && last <= 0xdbff
@@ -62,10 +66,64 @@ function cutOnCodePoint(text: string, limit: number): string {
 }
 
 /**
+ * Keep the whole text as an attached file. Null when it could not be stored,
+ * for any reason: the caller then keeps the text in the message instead.
+ */
+async function storeWholeText(
+  whole: string,
+  senderPrincipalId: PrincipalId | null
+): Promise<ConversationAttachment | null> {
+  if (!isS3Usable()) return null
+  try {
+    const row = await storeFile({
+      bytes: Buffer.from(whole, 'utf8'),
+      name: FULL_EMAIL_TEXT_FILE_NAME,
+      declaredType: 'text/plain',
+      source: 'email',
+      uploadedById: senderPrincipalId,
+      // Text this code wrote out, not a file the sender attached: stored as
+      // text even when the email happens to begin the way a program does.
+      serverWrittenText: true,
+    })
+    return attachmentFromFile(row)
+  } catch (err) {
+    log.warn({ err, bodyChars: whole.length }, 'whole inbound email text could not be stored')
+    return null
+  }
+}
+
+/** Postgres's own error for a full-text vector past its size limit. */
+const PROGRAM_LIMIT_EXCEEDED = '54000'
+
+/**
+ * Can the message table index this text? Asked of the database, because the
+ * answer depends on what the text is made of and not on how long it is: a
+ * megabyte of prose fits, a megabyte of words that never repeat does not. In
+ * its own transaction, so the refusal aborts nothing the caller has open. Any
+ * other failure is thrown, and so retried like every other outage.
+ */
+async function fitsMessageIndex(text: string): Promise<boolean> {
+  try {
+    await db.transaction((tx) => tx.execute(sql`select length(to_tsvector('english', ${text}))`))
+    return true
+  } catch (err) {
+    const code =
+      (err as { code?: unknown })?.code ?? (err as { cause?: { code?: unknown } })?.cause?.code
+    if (code === PROGRAM_LIMIT_EXCEEDED) return false
+    throw err
+  }
+}
+
+/**
  * Fit an inbound email's chosen body and rehosted attachments to one message.
- * A body within the bound comes back untouched. Never throws: every way of
- * failing to keep the overflow ends in a stored message that says it was cut.
- * Logs sizes, never content.
+ * A body within the bound comes back untouched.
+ *
+ * Over the bound, the body is cut only once the whole text is safely in an
+ * attached file. When there is no file to put it in (no storage, a failed
+ * upload), the message keeps the whole body, as a first email always did,
+ * unless the message table could not index it: only then is the rest dropped,
+ * because an insert that fails would fail on every redelivery. Logs sizes,
+ * never content.
  */
 export async function fitEmailBody(
   rawContent: string,
@@ -75,25 +133,17 @@ export async function fitEmailBody(
   const kept = attachments ?? []
   const whole = rawContent?.trim() ?? ''
   if (whole.length <= MAX_EMAIL_MESSAGE_LENGTH) {
-    return { content: rawContent, attachments: kept, metadata: {} }
+    return {
+      content: rawContent,
+      attachments: kept,
+      metadata: {},
+      maxLength: MAX_EMAIL_MESSAGE_LENGTH,
+    }
   }
 
-  const content = cutOnCodePoint(whole, MAX_EMAIL_MESSAGE_LENGTH)
-  const sizes = { bodyChars: whole.length, keptChars: content.length }
-  if (!isS3Usable()) {
-    log.warn(sizes, 'inbound email body over the message limit; rest dropped: no file storage')
-    return { content, attachments: kept, metadata: { emailBodyCut: 'dropped' } }
-  }
-  try {
-    const row = await storeFile({
-      bytes: Buffer.from(whole, 'utf8'),
-      name: FULL_EMAIL_TEXT_FILE_NAME,
-      declaredType: 'text/plain',
-      source: 'email',
-      uploadedById: senderPrincipalId,
-      // The text is the sender's, whatever file this code put it in.
-      unverifiedSender: true,
-    })
+  const sizes = { bodyChars: whole.length, keptChars: MAX_EMAIL_MESSAGE_LENGTH }
+  const file = await storeWholeText(whole, senderPrincipalId)
+  if (file) {
     // The whole text outranks the last of a full tray of files: a message
     // holds a fixed number of attachments and the words are the message.
     const room = kept.slice(0, MAX_CONVERSATION_ATTACHMENTS - 1)
@@ -105,13 +155,25 @@ export async function fitEmailBody(
     }
     log.info(sizes, 'inbound email body over the message limit; whole text attached')
     return {
-      content,
-      attachments: [...room, attachmentFromFile(row)],
+      content: cutOnCodePoint(whole, MAX_EMAIL_MESSAGE_LENGTH),
+      attachments: [...room, file],
       metadata: { emailBodyCut: 'attached' },
+      maxLength: MAX_EMAIL_MESSAGE_LENGTH,
     }
-  } catch (err) {
-    log.warn({ err, ...sizes }, 'inbound email body over the message limit; rest dropped')
-    return { content, attachments: kept, metadata: { emailBodyCut: 'dropped' } }
+  }
+  if (await fitsMessageIndex(whole)) {
+    log.warn(
+      { bodyChars: whole.length },
+      'inbound email body over the message limit with no file to keep it in; stored whole'
+    )
+    return { content: whole, attachments: kept, metadata: {}, maxLength: whole.length }
+  }
+  log.warn(sizes, 'inbound email body too large to index and no file to keep it in; rest dropped')
+  return {
+    content: cutOnCodePoint(whole, MAX_EMAIL_MESSAGE_LENGTH),
+    attachments: kept,
+    metadata: { emailBodyCut: 'dropped' },
+    maxLength: MAX_EMAIL_MESSAGE_LENGTH,
   }
 }
 
@@ -188,7 +250,7 @@ export async function sendEmailVisitorMessage(
       author,
       actor,
       contentJson,
-      { maxContentLength: MAX_EMAIL_MESSAGE_LENGTH }
+      { maxContentLength: fitted.maxLength }
     )
   )
 }

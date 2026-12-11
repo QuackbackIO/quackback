@@ -14,6 +14,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import {
   createId,
+  type ChannelAccountId,
   type ConversationId,
   type PrincipalId,
   type TicketId,
@@ -50,11 +51,12 @@ vi.mock('@/lib/server/utils/rate-bucket', () => ({
   bucketRetryAfter: vi.fn().mockResolvedValue(60),
 }))
 // Storage is the double: an upload is recorded, never sent anywhere.
-const storage = vi.hoisted(() => ({ usable: true, uploads: [] as Uint8Array[] }))
+const storage = vi.hoisted(() => ({ usable: true, failing: false, uploads: [] as Uint8Array[] }))
 vi.mock('@/lib/server/storage/s3', async (orig) => ({
   ...(await orig<typeof import('@/lib/server/storage/s3')>()),
   isS3Usable: () => storage.usable,
   uploadObject: async (_key: string, bytes: Uint8Array) => {
+    if (storage.failing) throw new Error('storage unreachable')
     storage.uploads.push(bytes)
   },
   getPublicUrlOrNull: (key: string) => `https://quackback.test/api/storage/${key}`,
@@ -81,7 +83,9 @@ import {
   MAX_CONVERSATION_MESSAGE_LENGTH,
   MAX_EMAIL_MESSAGE_LENGTH,
 } from '@/lib/shared/conversation/types'
-import { FULL_EMAIL_TEXT_FILE_NAME } from '../conversation.email-body'
+import { FULL_EMAIL_TEXT_FILE_NAME, InboundEmailRefusedError } from '../conversation.email-body'
+import { createEmailConversation } from '../conversation.email-cold-inbound'
+import { appendInboundTicketReply } from '@/lib/server/domains/tickets/requester.service'
 import { tiptapJsonToText } from '@/lib/server/markdown-tiptap'
 
 const fixture = await createDbTestFixture()
@@ -182,6 +186,7 @@ describe.skipIf(!fixture.available)('a long email reply (real DB, rolled back)',
   beforeEach(fixture.begin)
   beforeEach(() => {
     storage.usable = true
+    storage.failing = false
     storage.uploads.length = 0
   })
   afterEach(fixture.rollback)
@@ -331,24 +336,156 @@ describe.skipIf(!fixture.available)('a long email reply (real DB, rolled back)',
       expect(storage.uploads.map((bytes) => Buffer.from(bytes).toString('utf8'))).toEqual([body])
     })
 
-    it('says the rest was dropped when there is no file storage to keep it in', async () => {
+    // Cut only once the whole text is safely in the file. A body the file
+    // could not take is stored whole, as a first email always was.
+    const firstEmail = (text: string) =>
+      email({
+        toAddresses: [`${SLUG}@tenaevexeo.resend.app`],
+        from: `stranger-${suffix()}@acme.com`,
+        subject: 'Logs inline',
+        text,
+      })
+    const firstMessageOf = async (result: unknown) =>
+      (await messagesOf((result as { conversationId: ConversationId }).conversationId))[0]!
+
+    it.each([
+      ['there is no file storage', () => (storage.usable = false)],
+      ['the upload fails', () => (storage.failing = true)],
+    ])('stores a first email whole when %s', async (_name, breakStorage) => {
+      breakStorage()
+      const body = prose(OVER)
+
+      const result = await asWorkspace(() => ingestParsedEmail(firstEmail(body)))
+
+      expect(result.status).toBe('ingested')
+      const stored = await firstMessageOf(result)
+      expect(stored.content).toBe(body)
+      expect(stored.metadata).not.toHaveProperty('emailBodyCut')
+      expect(stored.attachments).toBeNull()
+    })
+
+    it('stores a reply whole when there is no file storage', async () => {
       storage.usable = false
       const customer = await seedCustomer()
       const conversationId = await seedConversation(customer.id)
+      const body = prose(OVER)
 
       const result = await asWorkspace(() =>
-        ingestParsedEmail(conversationReply(conversationId, customer.email, { text: prose(OVER) }))
+        ingestParsedEmail(conversationReply(conversationId, customer.email, { text: body }))
       )
 
       expect(result).toEqual({ status: 'ingested', conversationId })
       const [stored] = await messagesOf(conversationId)
-      expect(stored!.content).toHaveLength(MAX_EMAIL_MESSAGE_LENGTH)
-      expect(stored!.metadata).toMatchObject({ emailBodyCut: 'dropped' })
-      expect(stored!.attachments).toBeNull()
+      expect(stored!.content).toBe(body)
+      expect(stored!.metadata).not.toHaveProperty('emailBodyCut')
+    })
+
+    it('stores a ticket reply whole when there is no file storage', async () => {
+      storage.usable = false
+      const customer = await seedCustomer()
+      const ticketId = await seedTicket(customer.id)
+      const body = prose(OVER)
+
+      await asWorkspace(() =>
+        ingestParsedEmail(
+          email({
+            toAddresses: [inboundTicketReplyToAddress(ticketId, SLUG)!],
+            from: customer.email,
+            text: body,
+          })
+        )
+      )
+
+      const [stored] = await ticketMessagesOf(ticketId)
+      expect(stored!.content).toBe(body)
+    })
+
+    // The file policy refuses a program from an email sender, and reads these
+    // opening bytes as one. The file here is text this server wrote out, so it
+    // is stored as text whatever the email begins with.
+    it.each([
+      ['a Windows program', 'MZ'],
+      ['a script', '#!/bin/sh\n'],
+      ['a Linux program', '\x7fELF'],
+    ])('keeps the whole text of a first email that begins like %s', async (_name, opening) => {
+      const body = opening + prose(OVER)
+
+      const result = await asWorkspace(() => ingestParsedEmail(firstEmail(body)))
+
+      const stored = await firstMessageOf(result)
+      expect(stored.metadata).toMatchObject({ emailBodyCut: 'attached' })
+      expect(stored.content).toBe(body.slice(0, MAX_EMAIL_MESSAGE_LENGTH))
+      expect(stored.attachments).toMatchObject([
+        { name: FULL_EMAIL_TEXT_FILE_NAME, contentType: 'text/plain' },
+      ])
+      expect(storage.uploads.map((bytes) => Buffer.from(bytes).toString('utf8'))).toEqual([body])
+    })
+
+    it('still refuses a program the customer attached to the same email', async () => {
+      const result = await asWorkspace(() =>
+        ingestParsedEmail({
+          ...firstEmail(prose(OVER)),
+          attachments: [
+            {
+              bytes: Buffer.from('MZ\x90\x00 this is a program'),
+              contentType: 'text/plain',
+              filename: 'notes.txt',
+              contentId: null,
+              disposition: 'attachment',
+            },
+          ],
+        })
+      )
+
+      const stored = await firstMessageOf(result)
+      expect(stored.attachments?.map((a) => a.name)).toEqual([FULL_EMAIL_TEXT_FILE_NAME])
+    })
+
+    it('cuts a body with no file to go to only when the message index cannot hold it', async () => {
+      storage.usable = false
+      let body = ''
+      for (let i = 0; body.length < 1_300_000; i++) body += `w${i.toString(36)}x${i} `
+
+      const result = await asWorkspace(() => ingestParsedEmail(firstEmail(body)))
+
+      // Stored, so the delivery is not retried; marked, so the inbox says the
+      // rest is gone.
+      expect(result.status).toBe('ingested')
+      const stored = await firstMessageOf(result)
+      expect(stored.content).toHaveLength(MAX_EMAIL_MESSAGE_LENGTH)
+      expect(stored.metadata).toMatchObject({ emailBodyCut: 'dropped' })
+    })
+
+    it('gives the whole text the last place in a full tray of attachments', async () => {
+      const customer = await seedCustomer()
+      const conversationId = await seedConversation(customer.id)
+      const files = Array.from({ length: 10 }, (_, i) => ({
+        bytes: Buffer.from(`%PDF-1.4\n${i} 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n`),
+        contentType: 'application/pdf',
+        filename: `file-${i}.pdf`,
+        contentId: null,
+        disposition: 'attachment' as const,
+      }))
+
+      const result = await asWorkspace(() =>
+        ingestParsedEmail(
+          conversationReply(conversationId, customer.email, {
+            text: prose(OVER),
+            attachments: files,
+          })
+        )
+      )
+
+      // A message holds ten attachments: an eleventh is refused by the write.
+      expect(result).toEqual({ status: 'ingested', conversationId })
+      const [stored] = await messagesOf(conversationId)
+      expect(stored!.attachments?.map((a) => a.name)).toEqual([
+        ...files.slice(0, 9).map((f) => f.filename),
+        FULL_EMAIL_TEXT_FILE_NAME,
+      ])
     })
 
     it('never cuts a character in half', async () => {
-      storage.usable = false
       const customer = await seedCustomer()
       const conversationId = await seedConversation(customer.id)
       // An emoji is two UTF-16 units; this one straddles the limit.
@@ -474,5 +611,42 @@ describe.skipIf(!fixture.available)('a long email reply (real DB, rolled back)',
       { status: 'duplicate' },
       { status: 'duplicate' },
     ])
+  })
+
+  describe('a write that refuses the message for good', () => {
+    // The ingest acknowledges only this error, so each write has to raise it:
+    // left as the write's own typed error, the refusal would be redelivered.
+    it('is marked by the ticket reply write', async () => {
+      const customer = await seedCustomer()
+      const ticketId = await seedTicket(customer.id)
+
+      await expect(
+        appendInboundTicketReply(ticketId, customer.id, { content: '   ' })
+      ).rejects.toMatchObject({ name: 'InboundEmailRefusedError', code: 'VALIDATION_ERROR' })
+    })
+
+    it('is marked by the first-email write when it will not take an attachment', async () => {
+      const customer = await seedCustomer()
+
+      await expect(
+        createEmailConversation({
+          parsed: email({ from: customer.email }),
+          channelAccountId: createId('channel_account') as ChannelAccountId,
+          principalId: customer.id,
+          unverified: false,
+          content: 'See attached.',
+          // A file this sender never uploaded.
+          attachments: [
+            {
+              fileId: createId('file'),
+              url: 'https://quackback.test/api/storage/files/x.pdf',
+              name: 'x.pdf',
+              contentType: 'application/pdf',
+              size: 10,
+            },
+          ],
+        })
+      ).rejects.toBeInstanceOf(InboundEmailRefusedError)
+    })
   })
 })

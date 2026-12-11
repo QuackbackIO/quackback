@@ -82,6 +82,15 @@ export interface StoreFileInput {
   declaredType?: string | null
   source: FileSource
   uploadedById?: PrincipalId | null
+  /**
+   * The bytes are UTF-8 text this server wrote out itself (an email's body
+   * kept as a file), so they are stored as plain text whatever they begin
+   * with: a body that opens with "#!" or "MZ" is still a body, and reading its
+   * first bytes as a program's would refuse the one copy of the text there is.
+   * Never set for bytes a person uploaded or attached: those are read for what
+   * they are, and the customer file policy applies to them.
+   */
+  serverWrittenText?: boolean
 }
 
 /**
@@ -122,7 +131,15 @@ export async function storeFile(input: StoreFileInput): Promise<FileRecord> {
   const size = input.bytes.byteLength
   if (size === 0) throw new FileRejectedError('empty', 'The file is empty')
 
-  const sniffed = sniffFile(input.bytes, name)
+  const sniffed: ReturnType<typeof sniffFile> = input.serverWrittenText
+    ? {
+        contentType: 'text/plain',
+        family: 'text',
+        executable: false,
+        script: false,
+        macro: false,
+      }
+    : sniffFile(input.bytes, name)
   if (CUSTOMER_SOURCES.has(input.source) && isRefusedFromCustomer(sniffed, name)) {
     throw new FileRejectedError('blocked', "This file type can't be sent")
   }
