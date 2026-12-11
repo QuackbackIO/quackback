@@ -61,6 +61,7 @@ const FIELDS = {
 export function AutomaticTranslationsCard({ view }: { view: LanguageSettingsView }) {
   const intl = useIntl()
   const [upgradeOpen, setUpgradeOpen] = useState(false)
+  const oneLanguage = view.languages.length === 0
   const noModel = AUTOMATIC_TRANSLATION_KINDS.every(
     (kind) => view.automatic[kind].blocked === 'no_model'
   )
@@ -71,13 +72,18 @@ export function AutomaticTranslationsCard({ view }: { view: LanguageSettingsView
         defaultMessage: 'Automatic translations',
       })}
       description={
-        noModel
+        oneLanguage
           ? intl.formatMessage({
-              id: 'admin.settings.language.automatic.noModel',
-              defaultMessage:
-                'Set AI_CHAT_MODEL to turn on automatic translations. You can still write each language yourself.',
+              id: 'admin.settings.language.automatic.oneLanguage',
+              defaultMessage: 'Add a language to turn these on.',
             })
-          : undefined
+          : noModel
+            ? intl.formatMessage({
+                id: 'admin.settings.language.automatic.noModel',
+                defaultMessage:
+                  'Set AI_CHAT_MODEL to turn on automatic translations. You can still write each language yourself.',
+              })
+            : undefined
       }
     >
       <SettingRows>
@@ -86,7 +92,8 @@ export function AutomaticTranslationsCard({ view }: { view: LanguageSettingsView
             key={kind}
             kind={kind}
             state={view.automatic[kind]}
-            showReason={!noModel}
+            oneLanguage={oneLanguage}
+            showReason={!noModel && !oneLanguage}
             translatedThisMonth={kind === 'posts' ? view.postsTranslatedThisMonth : 0}
             onNeedsUpgrade={() => setUpgradeOpen(true)}
           />
@@ -101,16 +108,18 @@ export function AutomaticTranslationsCard({ view }: { view: LanguageSettingsView
   )
 }
 
-/** A blocked switch can be turned off, and not on. */
+/** A switch that cannot run can be turned off, and not on. */
 function AutomaticRow({
   kind,
   state,
+  oneLanguage,
   showReason,
   translatedThisMonth,
   onNeedsUpgrade,
 }: {
   kind: AutomaticTranslationKind
   state: AutomaticTranslationState
+  oneLanguage: boolean
   showReason: boolean
   translatedThisMonth: number
   onNeedsUpgrade: () => void
@@ -121,10 +130,12 @@ function AutomaticRow({
   )
   const on = save.isPending ? save.variables : state.on
   const id = `translate-${kind}`
+  const greyed = !on && (oneLanguage || state.blocked === 'no_model')
   return (
     <SettingRow
       label={intl.formatMessage(LABELS[kind])}
       htmlFor={id}
+      disabled={greyed}
       description={
         state.blocked === 'no_model' && showReason ? (
           <FormattedMessage
@@ -151,7 +162,7 @@ function AutomaticRow({
         <Switch
           id={id}
           checked={on}
-          disabled={(state.blocked === 'no_model' && !on) || save.isPending}
+          disabled={greyed || save.isPending}
           onCheckedChange={(next) => {
             if (next && state.blocked === 'plan') onNeedsUpgrade()
             else save.mutate(next)
