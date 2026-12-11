@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Melnraksti, kurus publicējat jūs.",
   "admin.settings.language.automatic.needsModel": "Nepieciešams MI modelis.",
   "admin.settings.language.automatic.noModel": "Lai ieslēgtu automātiskos tulkojumus, iestatiet AI_CHAT_MODEL. Tekstus katrā valodā joprojām varat rakstīt paši.",
+  "admin.settings.language.automatic.oneLanguage": "Lai tos ieslēgtu, pievienojiet valodu.",
   "admin.settings.language.automatic.posts": "Atsauksmju ieraksti",
   "admin.settings.language.automatic.postsDescription": "Tiek tulkoti, kad kāds tos lasa.",
   "admin.settings.language.automatic.title": "Automātiskie tulkojumi",

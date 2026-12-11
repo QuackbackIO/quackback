@@ -2618,6 +2618,7 @@
   "admin.settings.language.automatic.drafts": "Szkice do opublikowania przez Ciebie.",
   "admin.settings.language.automatic.needsModel": "Wymaga modelu AI.",
   "admin.settings.language.automatic.noModel": "Ustaw AI_CHAT_MODEL, aby włączyć automatyczne tłumaczenia. Nadal możesz samodzielnie pisać w każdym języku.",
+  "admin.settings.language.automatic.oneLanguage": "Dodaj język, aby je włączyć.",
   "admin.settings.language.automatic.posts": "Zgłoszenia",
   "admin.settings.language.automatic.postsDescription": "Tłumaczone, gdy ktoś je czyta.",
   "admin.settings.language.automatic.title": "Automatyczne tłumaczenia",

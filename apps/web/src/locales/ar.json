@@ -2618,6 +2618,7 @@
   "admin.settings.language.automatic.drafts": "مسودات لتنشرها أنت.",
   "admin.settings.language.automatic.needsModel": "يحتاج إلى نموذج ذكاء اصطناعي.",
   "admin.settings.language.automatic.noModel": "اضبط AI_CHAT_MODEL لتفعيل الترجمة التلقائية. لا يزال بإمكانك كتابة كل لغة بنفسك.",
+  "admin.settings.language.automatic.oneLanguage": "أضف لغة لتفعيلها.",
   "admin.settings.language.automatic.posts": "منشورات الملاحظات",
   "admin.settings.language.automatic.postsDescription": "تُترجم عندما يقرؤها أحد.",
   "admin.settings.language.automatic.title": "الترجمة التلقائية",

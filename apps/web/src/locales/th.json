@@ -1202,6 +1202,7 @@
   "admin.settings.language.automatic.drafts": "ฉบับร่างให้คุณเผยแพร่",
   "admin.settings.language.automatic.needsModel": "ต้องมีโมเดล AI",
   "admin.settings.language.automatic.noModel": "ตั้งค่า AI_CHAT_MODEL เพื่อเปิดใช้การแปลอัตโนมัติ คุณยังเขียนแต่ละภาษาเองได้",
+  "admin.settings.language.automatic.oneLanguage": "เพิ่มภาษาเพื่อเปิดใช้",
   "admin.settings.language.automatic.posts": "โพสต์ความคิดเห็น",
   "admin.settings.language.automatic.postsDescription": "แปลเมื่อมีคนอ่าน",
   "admin.settings.language.automatic.title": "การแปลอัตโนมัติ",
