@@ -1,6 +1,7 @@
 /**
- * The cards of Settings > Languages. A workspace with one language sees only
- * the list, since there is nothing to translate into yet.
+ * The cards of Settings > Languages. With one language there is nothing
+ * to translate into yet: the automatic translations are greyed out, and there
+ * is no glossary.
  */
 import { AutomaticTranslationsCard } from './automatic-translations-card'
 import { GlossaryCard } from './glossary-card'
@@ -12,12 +13,8 @@ export function LanguagesCards() {
   return (
     <>
       <SupportedLanguagesCard view={view} />
-      {view.languages.length > 0 && (
-        <>
-          <AutomaticTranslationsCard view={view} />
-          <GlossaryCard view={view} />
-        </>
-      )}
+      <AutomaticTranslationsCard view={view} />
+      {view.languages.length > 0 && <GlossaryCard view={view} />}
     </>
   )
 }
