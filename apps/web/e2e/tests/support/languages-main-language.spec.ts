@@ -1,6 +1,6 @@
 /**
- * The workspace main language on Settings > General (area LANG-ML): the
- * Language card, which only sets the default a person gets when they have not
+ * The workspace's default language on Settings > Languages (area LANG-ML),
+ * which only sets the default a person gets when they have not
  * chosen a language and their browser's is not available; a change of main
  * language waits for a confirmation that counts what it does, and a cancel
  * changes nothing; a language the help center does not offer relabels (text
