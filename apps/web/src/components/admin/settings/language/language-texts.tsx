@@ -15,13 +15,13 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useDebouncedSave } from '@/lib/client/hooks/use-debounced-save'
 import { isRtlLocale } from '@/lib/shared/i18n'
+import { settingsLanguageName } from '@/lib/shared/languages'
 import {
   hasText,
   type SettingsTexts,
   type TextDraft,
   type TextLanguages,
 } from '@/lib/shared/settings-texts'
-import { useLanguageNames } from './use-language-name'
 
 const SAVE_DELAY_MS = 800
 
@@ -57,7 +57,7 @@ export function LanguageTexts({
   canAddLanguage: boolean
 }) {
   const intl = useIntl()
-  const { name } = useLanguageNames()
+  const name = (language: string) => settingsLanguageName(intl, language)
   const { defaultLanguage, extra, held, canTranslate } = languages
   const tabsId = useId()
   const [selected, setSelected] = useState(defaultLanguage)
