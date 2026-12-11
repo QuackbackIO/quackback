@@ -1905,8 +1905,12 @@ export interface SendTicketEventEmailParams {
   ctaUrl: string
   /** Reply body (kind 'reply'): full markdown rendered to plain text. */
   messageBody?: string
-  /** Reply author display name (kind 'reply'). */
+  /** Reply author display name (kind 'reply'); who shared it (kind 'shared'). */
   authorName?: string
+  /** Who the customer-facing kinds address: the person who opened the ticket
+   *  (the default), or a customer it was shared with, whom the copy must not
+   *  call its owner. */
+  audience?: 'requester' | 'participant'
   /** Stage labels (kind 'status_resolved'). */
   /** `newLabel` null is a close that has no public stage; the email words it. */
   statusChange?: { previousLabel: string | null; newLabel: string | null }
@@ -1916,6 +1920,7 @@ export interface SendTicketEventEmailParams {
   closedGeneric?: boolean
   /** SLA kinds: which clock and when it is/was due. */
   clockLabel?: string
+  /** SLA and due-date kinds: when it is/was due, e.g. "Jul 17, 02:00 UTC". */
   dueLabel?: string
   preferencesUrl?: string
   logoUrl?: string
@@ -2065,6 +2070,73 @@ const TICKET_MESSAGES = defineEmailMessages({
     defaultMessage: 'The conversation with {title} has passed its {clock} target.',
   },
   breachFact: { id: 'email.ticket.breachFact', defaultMessage: '{Clock} was due {due}' },
+  dueSoonSubject: {
+    id: 'email.ticket.dueSoonSubject',
+    defaultMessage: 'Ticket {ticket} is due {due}',
+  },
+  dueSoonHeading: { id: 'email.ticket.dueSoonHeading', defaultMessage: 'A ticket is due soon' },
+  dueSoonIntro: {
+    id: 'email.ticket.dueSoonIntro',
+    defaultMessage: '{ticket} "{title}" is due within the next 24 hours.',
+  },
+  dueSoonFact: { id: 'email.ticket.dueSoonFact', defaultMessage: 'Due {due}' },
+  overdueSubject: {
+    id: 'email.ticket.overdueSubject',
+    defaultMessage: 'Ticket {ticket} is overdue',
+  },
+  overdueHeading: { id: 'email.ticket.overdueHeading', defaultMessage: 'A ticket is overdue' },
+  overdueIntro: {
+    id: 'email.ticket.overdueIntro',
+    defaultMessage: '{ticket} "{title}" is past its due date and still open.',
+  },
+  overdueFact: { id: 'email.ticket.overdueFact', defaultMessage: 'Was due {due}' },
+  dueReason: {
+    id: 'email.ticket.dueReason',
+    defaultMessage: "You're receiving this because you're responsible for this ticket.",
+  },
+  participantReason: {
+    id: 'email.ticket.participantReason',
+    defaultMessage:
+      "You're receiving this because ticket {ticket} at {workspace} was shared with you.",
+  },
+  participantViewTicket: {
+    id: 'email.ticket.participantViewTicket',
+    defaultMessage: 'View the ticket',
+  },
+  participantReplyHeading: {
+    id: 'email.ticket.participantReplyHeading',
+    defaultMessage: 'New reply on the ticket',
+  },
+  participantClosedSubject: {
+    id: 'email.ticket.participantClosedSubject',
+    defaultMessage: 'The ticket {ticket} was closed',
+  },
+  participantClosedHeading: {
+    id: 'email.ticket.participantClosedHeading',
+    defaultMessage: 'The ticket was closed',
+  },
+  participantResolvedSubject: {
+    id: 'email.ticket.participantResolvedSubject',
+    defaultMessage: 'The ticket {ticket} was resolved',
+  },
+  participantResolvedHeading: {
+    id: 'email.ticket.participantResolvedHeading',
+    defaultMessage: 'The ticket was resolved',
+  },
+  sharedByTeam: { id: 'email.ticket.sharedByTeam', defaultMessage: 'The {workspace} team' },
+  sharedSubject: {
+    id: 'email.ticket.sharedSubject',
+    defaultMessage: '{name} shared ticket {ticket} with you',
+  },
+  sharedHeading: {
+    id: 'email.ticket.sharedHeading',
+    defaultMessage: 'A ticket was shared with you',
+  },
+  sharedIntro: {
+    id: 'email.ticket.sharedIntro',
+    defaultMessage:
+      '{name} added you to {ticket} "{title}" at {workspace}. You can read the thread, reply on it, and follow its progress.',
+  },
   watcherReason: {
     id: 'email.ticket.watcherReason',
     defaultMessage: "You're receiving this because you're watching ticket {ticket}.",
@@ -2101,7 +2173,7 @@ const TICKET_MESSAGES = defineEmailMessages({
 
 /**
  * Per-kind copy, derived from structured facts — the sendConversationMessageEmail
- * `direction` pattern generalized to the seven ticket kinds. The app passes
+ * `direction` pattern generalized to the ten ticket kinds. The app passes
  * facts (labels, names, times), never prose; `clockLabel` and `dueLabel`
  * arrive already in the reader's language.
  */
@@ -2109,8 +2181,11 @@ function ticketEventCopy(p: SendTicketEventEmailParams): TicketEmailCopy {
   const M = TICKET_MESSAGES
   const { t } = p.i18n ?? ENGLISH_EMAIL
   const words = { ticket: p.ticketLabel, title: p.title, workspace: p.workspaceName }
-  const requesterReason = t(M.requesterReason, words)
-  const viewTicket = t(M.viewTicket)
+  // A 'shared' email only ever goes to someone the ticket was shared with,
+  // and the copy never calls the ticket theirs.
+  const participant = p.audience === 'participant' || p.kind === 'shared'
+  const requesterReason = t(participant ? M.participantReason : M.requesterReason, words)
+  const viewTicket = t(participant ? M.participantViewTicket : M.viewTicket)
   const clock = p.clockLabel ?? t(M.clockResponse)
   const sla = { ...words, clock, Clock: capitalize(clock) }
   // A reply or a close also goes to the teammates who watch the ticket. They
@@ -2144,6 +2219,16 @@ function ticketEventCopy(p: SendTicketEventEmailParams): TicketEmailCopy {
     }
   }
   switch (p.kind) {
+    case 'shared': {
+      const sharer = { ...words, name: p.authorName ?? t(M.sharedByTeam, words) }
+      return {
+        subject: t(M.sharedSubject, sharer),
+        heading: t(M.sharedHeading),
+        intro: t(M.sharedIntro, sharer),
+        ctaLabel: viewTicket,
+        reason: requesterReason,
+      }
+    }
     case 'created':
       return {
         subject: t(M.createdSubject, words),
@@ -2155,7 +2240,7 @@ function ticketEventCopy(p: SendTicketEventEmailParams): TicketEmailCopy {
     case 'reply':
       return {
         subject: t(M.replySubject, words),
-        heading: t(M.replyHeading),
+        heading: t(participant ? M.participantReplyHeading : M.replyHeading),
         intro: t(M.replyIntro, { ...words, name: p.authorName ?? t(M.theTeam) }),
         ctaLabel: viewTicket,
         reason: requesterReason,
@@ -2166,8 +2251,8 @@ function ticketEventCopy(p: SendTicketEventEmailParams): TicketEmailCopy {
       // customer story for a won't-do close is a plain close.
       if (p.closedGeneric) {
         return {
-          subject: t(M.closedSubject, words),
-          heading: t(M.closedHeading),
+          subject: t(participant ? M.participantClosedSubject : M.closedSubject, words),
+          heading: t(participant ? M.participantClosedHeading : M.closedHeading),
           intro: t(M.closedIntro, words),
           note: t(M.closedNote),
           ctaLabel: viewTicket,
@@ -2175,8 +2260,8 @@ function ticketEventCopy(p: SendTicketEventEmailParams): TicketEmailCopy {
         }
       }
       return {
-        subject: t(M.resolvedSubject, words),
-        heading: t(M.resolvedHeading),
+        subject: t(participant ? M.participantResolvedSubject : M.resolvedSubject, words),
+        heading: t(participant ? M.participantResolvedHeading : M.resolvedHeading),
         intro: t(M.resolvedIntro, words),
         note: t(M.resolvedNote),
         ctaLabel: viewTicket,
@@ -2220,6 +2305,26 @@ function ticketEventCopy(p: SendTicketEventEmailParams): TicketEmailCopy {
         reason: t(M.slaReason),
       }
     }
+    case 'due_soon': {
+      const due = p.dueLabel ?? t(M.dueSoon)
+      return {
+        subject: t(M.dueSoonSubject, { ...words, due }),
+        heading: t(M.dueSoonHeading),
+        intro: t(M.dueSoonIntro, words),
+        factLine: t(M.dueSoonFact, { due }),
+        ctaLabel: t(M.openInbox),
+        reason: t(M.dueReason),
+      }
+    }
+    case 'overdue':
+      return {
+        subject: t(M.overdueSubject, words),
+        heading: t(M.overdueHeading),
+        intro: t(M.overdueIntro, words),
+        factLine: t(M.overdueFact, { due: p.dueLabel ?? t(M.dueEarlier) }),
+        ctaLabel: t(M.openInbox),
+        reason: t(M.dueReason),
+      }
   }
 }
 
@@ -2249,7 +2354,7 @@ function capitalize(s: string): string {
   return s.length === 0 ? s : s[0].toUpperCase() + s.slice(1)
 }
 
-/** Send one of the seven ticket lifecycle emails (single template + copy map). */
+/** Send one of the ten ticket lifecycle emails (single template + copy map). */
 export async function sendTicketEventEmail(
   params: SendTicketEventEmailParams
 ): Promise<EmailResult> {

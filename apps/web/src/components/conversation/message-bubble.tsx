@@ -73,6 +73,7 @@ import {
   AssistantAnswer,
 } from '@/components/shared/conversation/assistant-turn'
 import { PendingActionCard } from '@/components/conversation/pending-action-card'
+import { MessageFileMenuItems } from '@/components/conversation/message-file-actions'
 import { RichTextEditor } from '@/components/ui/rich-text-editor'
 import type { MentionItemRef } from '@/components/ui/mention-extension'
 import {
@@ -432,6 +433,10 @@ interface AgentMessageBubbleProps {
   issueThread?: boolean
   /** Retry a failed GitHub (thread-channel) send. */
   onRetryChannelDelivery?: (messageId: ConversationMessageId) => void
+  /** Author-only, like `canEdit`: add files to the sent message. */
+  onAddFiles?: (messageId: ConversationMessageId, files: File[]) => void
+  /** Author-only: remove the file at `index` (named `name`) from the message. */
+  onRemoveFile?: (messageId: ConversationMessageId, index: number, name: string) => void
 }
 
 interface VisitorMessageBubbleProps {
@@ -596,6 +601,8 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   ticketProvenance = false,
   issueThread = false,
   onRetryChannelDelivery,
+  onAddFiles,
+  onRemoveFile,
 }: AgentMessageBubbleProps) {
   const intl = useOptionalIntl()
   // Keep the hover toolbar visible while its emoji popover or overflow menu is
@@ -603,6 +610,8 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [editing, setEditing] = useState(false)
+  // Outlives the overflow menu, which unmounts on close.
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   // System events (e.g. "assigned to …") are status notices, not messages:
   // centered, no avatar, no actions.
@@ -909,6 +918,13 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                         })}
                       </DropdownMenuItem>
                     )}
+                    {canEdit && onAddFiles && onRemoveFile && (
+                      <MessageFileMenuItems
+                        attachments={message.attachments}
+                        onAddFiles={() => fileInputRef.current?.click()}
+                        onRemoveFile={(index, name) => onRemoveFile(message.id, index, name)}
+                      />
+                    )}
                     {onImproveAnswer && (
                       <DropdownMenuItem onClick={() => onImproveAnswer(message)}>
                         <LightBulbIcon className="h-4 w-4" />{' '}
@@ -956,6 +972,21 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
             </>
           )}
         </div>
+
+        {canEdit && onAddFiles && (
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            hidden
+            aria-hidden
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? [])
+              e.target.value = ''
+              if (files.length > 0) onAddFiles(message.id, files)
+            }}
+          />
+        )}
 
         {/* Attachments render BELOW the bubble fill, not inside it, so a card
             reads the same on a gold visitor bubble as on a grey agent one. */}

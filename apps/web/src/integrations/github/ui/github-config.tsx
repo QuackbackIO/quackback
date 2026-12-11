@@ -1,33 +1,17 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import {
-  ArrowPathIcon,
-  FolderIcon,
-  ChevronRightIcon,
-  ChatBubbleLeftRightIcon,
-} from '@heroicons/react/24/solid'
+import { ArrowPathIcon, ChevronRightIcon, ChatBubbleLeftRightIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { MENU_LABEL } from '@/components/ui/menu'
 import { useUpdateIntegration } from '@/lib/client/mutations'
 import { useCanOpenSettingsPage } from '@/lib/client/hooks/use-permission'
-import {
-  fetchGitHubReposFn,
-  getGitHubChannelStatusFn,
-  type GitHubRepo,
-} from '@/integrations/github/server/functions'
+import { getGitHubChannelStatusFn } from '@/integrations/github/server/functions'
+import { GitHubRepositoryList } from '@/integrations/github/ui/github-repository-list'
 import { StatusSyncConfig } from '@/components/admin/settings/integrations/status-sync-config'
 import { TicketStatusSyncConfig } from '@/components/admin/settings/integrations/ticket-status-sync-config'
 import { OnDeleteConfig } from '@/components/admin/settings/integrations/on-delete-config'
@@ -53,27 +37,15 @@ const WORDS = {
     id: 'admin.integrationProviders.github.eventDescription',
     defaultMessage: 'Automatically create a GitHub issue when new feedback is submitted.',
   },
-  repositoriesFailed: {
-    id: 'admin.integrationProviders.github.repositoriesFailed',
-    defaultMessage: 'Failed to load repositories. Please try again.',
-  },
   setUp: { id: 'admin.integrationProviders.github.setUp', defaultMessage: 'Set up' },
   attention: { id: 'admin.integrationProviders.github.attention', defaultMessage: 'Attention' },
   on: { id: 'admin.integrationProviders.github.on', defaultMessage: 'On' },
   off: { id: 'admin.integrationProviders.github.off', defaultMessage: 'Off' },
   connection: { id: 'admin.integrationProviders.github.connection', defaultMessage: 'Connection' },
-  repository: { id: 'admin.integrationProviders.github.repository', defaultMessage: 'Repository' },
-  loadingRepositories: {
-    id: 'admin.integrationProviders.github.loadingRepositories',
-    defaultMessage: 'Loading repositories…',
-  },
-  selectRepository: {
-    id: 'admin.integrationProviders.github.selectRepository',
-    defaultMessage: 'Select a repository',
-  },
-  destination: {
-    id: 'admin.integrationProviders.github.destination',
-    defaultMessage: 'New feedback issues will be created in this repository.',
+  listHelp: {
+    id: 'admin.githubRepository.listHelp',
+    defaultMessage:
+      "Issues from new feedback go to every repository set to send. A ticket's issue goes to the repository you pick, or the default one.",
   },
   feedback: { id: 'admin.integrationProviders.github.feedback', defaultMessage: 'Feedback' },
   support: { id: 'admin.integrationProviders.github.support', defaultMessage: 'Support' },
@@ -117,10 +89,6 @@ export function GitHubConfig({
   const updateMutation = useUpdateIntegration()
   // The inbox channel's page has its own gate; the link shows only to whom it opens.
   const canOpenInboxChannel = useCanOpenSettingsPage('/admin/settings/channels/github')
-  const [repos, setRepos] = useState<GitHubRepo[]>([])
-  const [loadingRepos, setLoadingRepos] = useState(false)
-  const [repoError, setRepoError] = useState<string | null>(null)
-  const [selectedRepo, setSelectedRepo] = useState((initialConfig.channelId as string) || '')
   const [integrationEnabled, setIntegrationEnabled] = useState(enabled)
   const [eventSettings, setEventSettings] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(
@@ -136,31 +104,9 @@ export function GitHubConfig({
     staleTime: 60_000,
   })
 
-  const fetchRepos = useCallback(async () => {
-    setLoadingRepos(true)
-    setRepoError(null)
-    try {
-      const result = await fetchGitHubReposFn()
-      setRepos(result)
-    } catch {
-      setRepoError(intl.formatMessage(WORDS.repositoriesFailed))
-    } finally {
-      setLoadingRepos(false)
-    }
-  }, [intl])
-
-  useEffect(() => {
-    fetchRepos()
-  }, [fetchRepos])
-
   const handleEnabledChange = (checked: boolean) => {
     setIntegrationEnabled(checked)
     updateMutation.mutate({ id: integrationId, enabled: checked })
-  }
-
-  const handleRepoChange = (ownerRepo: string) => {
-    setSelectedRepo(ownerRepo)
-    updateMutation.mutate({ id: integrationId, config: { channelId: ownerRepo } })
   }
 
   const handleEventToggle = (eventId: string, checked: boolean) => {
@@ -176,6 +122,7 @@ export function GitHubConfig({
   }
 
   const saving = updateMutation.isPending
+  const saveError = updateMutation.error
   const inbox = inboxQuery.data
   const inboxAttention = !!inbox?.connected && (!!inbox.lastError || inbox.status !== 'active')
   const inboxBadge = !inbox?.connected
@@ -211,50 +158,8 @@ export function GitHubConfig({
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="repo-select">{intl.formatMessage(WORDS.repository)}</Label>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={fetchRepos}
-                disabled={loadingRepos}
-                className="h-8 gap-1.5 text-xs"
-              >
-                <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingRepos ? 'animate-spin' : ''}`} />
-                {intl.formatMessage(PROVIDER_WORDS.refresh)}
-              </Button>
-            </div>
-            {repoError ? (
-              <p className="text-sm text-destructive">{repoError}</p>
-            ) : (
-              <Select
-                value={selectedRepo}
-                onValueChange={handleRepoChange}
-                disabled={loadingRepos || saving || !integrationEnabled}
-              >
-                <SelectTrigger id="repo-select" className="w-full">
-                  {loadingRepos ? (
-                    <div className="flex items-center gap-2">
-                      <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                      <span>{intl.formatMessage(WORDS.loadingRepositories)}</span>
-                    </div>
-                  ) : (
-                    <SelectValue placeholder={intl.formatMessage(WORDS.selectRepository)} />
-                  )}
-                </SelectTrigger>
-                <SelectContent>
-                  {repos.map((repo) => (
-                    <SelectItem key={repo.id} value={repo.fullName}>
-                      <div className="flex items-center gap-2">
-                        <FolderIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                        <span>{repo.fullName}</span>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
+            <GitHubRepositoryList disabled={!integrationEnabled} />
+            <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.listHelp)}</p>
           </div>
 
           {saving && (
@@ -264,9 +169,9 @@ export function GitHubConfig({
             </div>
           )}
 
-          {updateMutation.isError && (
+          {saveError && (
             <div className="text-sm text-destructive">
-              {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
+              {errorText(saveError, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
             </div>
           )}
         </div>
