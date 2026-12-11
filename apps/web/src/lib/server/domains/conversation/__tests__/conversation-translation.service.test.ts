@@ -323,6 +323,8 @@ describe('maybeDetectCustomerLanguage', () => {
 
     expect(setPayloads[0]).toMatchObject({ detectedCustomerLanguage: 'fr' })
     expect(result.detectedCustomerLanguage).toBe('fr')
+    // A thread opened before the answer came learns it without a reload.
+    expect(publishConversationUpdate).toHaveBeenCalledTimes(1)
   })
 
   it('persists the undetermined sentinel on a completed-but-inconclusive detection, and never re-calls', async () => {
@@ -638,11 +640,11 @@ describe('setInboxTranslationEnabled (activation toggle persistence)', () => {
     expect(publishConversationUpdate).toHaveBeenCalledTimes(1)
   })
 
-  it('persists enabled=false without touching an existing dismissal', async () => {
-    const dismissedAt = new Date('2026-01-01T00:00:00.000Z')
-    conversationRow = makeConversation({
-      translationDismissedAt: dismissedAt,
-    }) as unknown as Record<string, unknown>
+  it('persists enabled=false as a dismissal, so automatic translation stays off', async () => {
+    conversationRow = makeConversation({ translationEnabled: true }) as unknown as Record<
+      string,
+      unknown
+    >
     updateReturns = [
       makeConversation({ translationEnabled: false }) as unknown as Record<string, unknown>,
     ]
@@ -651,7 +653,7 @@ describe('setInboxTranslationEnabled (activation toggle persistence)', () => {
 
     expect(setPayloads[0]).toMatchObject({
       translationEnabled: false,
-      translationDismissedAt: dismissedAt,
+      translationDismissedAt: expect.any(Date),
     })
   })
 

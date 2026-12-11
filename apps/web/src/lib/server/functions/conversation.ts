@@ -66,6 +66,7 @@ import {
   type AuthContext,
 } from './auth-helpers'
 import { isAccessDeniedError } from './auth-errors'
+import { sameLanguage } from '@/lib/shared/content-language'
 import { isTeamMember } from '@/lib/shared/roles'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { RequesterTicketDTO, ConversationTicketSummary } from '@/lib/server/domains/tickets'
@@ -1325,7 +1326,7 @@ export const sendAgentMessageFn = createServerFn({ method: 'POST' })
         content,
         contentJson,
         teammateUserId: ctx.user.id,
-        context: translationContextOf(conversation),
+        context: await translationContextOf(conversation),
       })
       content = resolved.content
       contentJson = resolved.contentJson
@@ -1959,7 +1960,12 @@ export const translateConversationMessagesFn = createServerFn({ method: 'GET' })
     } = await import('@/lib/server/db')
 
     const { readPreferredLanguage } = await import('./teammate-preferences')
-    const targetLocale = (await readPreferredLanguage(ctx.user.id)) ?? 'en'
+    const { getMainLanguage } = await import('@/lib/server/domains/settings/settings.service')
+    const targetLocale = (await readPreferredLanguage(ctx.user.id)) ?? (await getMainLanguage())
+    // Translated automatically, for a teammate who reads the customer's language.
+    if (!conversation.translationEnabled && sameLanguage(targetLocale, context.customerLocale)) {
+      return { translations: {}, overAllowance: false }
+    }
 
     const messages = await appDb
       .select({
