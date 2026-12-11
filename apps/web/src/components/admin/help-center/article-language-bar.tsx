@@ -1,6 +1,7 @@
 import { FormattedMessage, useIntl, type MessageDescriptor, type IntlShape } from 'react-intl'
 import { Link } from '@tanstack/react-router'
 import type { TranslationCheckProblem } from '@/lib/server/db'
+import { useCanOpenSettingsPage } from '@/lib/client/hooks/use-permission'
 import { cn } from '@/lib/shared/utils'
 import { LOCALE_NATIVE_NAMES } from '@/lib/shared/languages'
 
@@ -119,6 +120,7 @@ export function ArticleLanguageBar({
   onSelect: (locale: string) => void
 }) {
   const intl = useIntl()
+  const canOpenLanguages = useCanOpenSettingsPage('/admin/settings/languages')
   const tab = (locale: string, selected: boolean) =>
     cn(
       'flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-sm transition-colors',
@@ -147,7 +149,7 @@ export function ArticleLanguageBar({
           {isMain
             ? intl.formatMessage({
                 id: 'admin.helpCenter.articleLanguageBar.main',
-                defaultMessage: 'Main',
+                defaultMessage: 'Default',
               })
             : intl.formatMessage({
                 id: 'admin.helpCenter.articleLanguageBar.original',
@@ -170,16 +172,17 @@ export function ArticleLanguageBar({
           <span className="sr-only">{intl.formatMessage(DOT_LABEL[entry.state])}</span>
         </button>
       ))}
-      <Link
-        to="/admin/settings/help-center"
-        search={{ tab: 'domains-languages' }}
-        className="ms-1 shrink-0 text-xs text-muted-foreground hover:text-foreground"
-      >
-        <FormattedMessage
-          id="admin.helpCenter.articleLanguageBar.addLanguageInSettings"
-          defaultMessage="+ Add language in Settings"
-        />
-      </Link>
+      {canOpenLanguages && (
+        <Link
+          to="/admin/settings/languages"
+          className="ms-1 shrink-0 text-xs text-muted-foreground hover:text-foreground"
+        >
+          <FormattedMessage
+            id="admin.helpCenter.articleLanguageBar.addLanguageInSettings"
+            defaultMessage="+ Add language in Settings"
+          />
+        </Link>
+      )}
     </div>
   )
 }

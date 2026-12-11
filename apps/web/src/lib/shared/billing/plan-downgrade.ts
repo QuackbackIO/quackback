@@ -139,7 +139,7 @@ const RESOURCE: Record<PlanCapKey, { singular: string; plural: string; href: str
   maxHelpCenterLocales: {
     singular: 'help center language',
     plural: 'help center languages',
-    href: '/admin/settings/help-center?tab=domains-languages',
+    href: '/admin/settings/languages',
   },
   maxStatusSubscribers: {
     singular: 'status subscriber',

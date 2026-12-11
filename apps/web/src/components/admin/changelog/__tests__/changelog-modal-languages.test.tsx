@@ -12,23 +12,20 @@ import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChangelogId } from '@quackback/ids'
 
-const { calls, mutate, saveVersion, canManage, sidebarProps, barProps, versionProps } = vi.hoisted(
-  () => {
-    const calls: string[] = []
-    return {
-      calls,
-      mutate: vi.fn(() => calls.push('save-entry')),
-      saveVersion: vi.fn(async () => {
-        calls.push('save-version')
-        return true
-      }),
-      canManage: { current: true },
-      sidebarProps: { current: null as null | Record<string, unknown> },
-      barProps: { current: null as null | Record<string, unknown> },
-      versionProps: { current: null as null | Record<string, unknown> },
-    }
+const { calls, mutate, saveVersion, canManage, sidebarProps, versionProps } = vi.hoisted(() => {
+  const calls: string[] = []
+  return {
+    calls,
+    mutate: vi.fn(() => calls.push('save-entry')),
+    saveVersion: vi.fn(async () => {
+      calls.push('save-version')
+      return true
+    }),
+    canManage: { current: true },
+    sidebarProps: { current: null as null | Record<string, unknown> },
+    versionProps: { current: null as null | Record<string, unknown> },
   }
-)
+})
 
 vi.mock('@/lib/client/mutations/changelog', () => ({
   useUpdateChangelog: () => ({ mutate, isPending: false, isError: false }),
@@ -79,7 +76,6 @@ vi.mock('../changelog-metadata-sidebar', () => ({
 }))
 vi.mock('../changelog-language-bar', () => ({
   ChangelogLanguageBar: (props: { onSelect: (l: string) => void }) => {
-    barProps.current = props
     return (
       <button type="button" onClick={() => props.onSelect('de')}>
         Deutsch
@@ -130,7 +126,7 @@ afterEach(() => {
   calls.length = 0
   vi.clearAllMocks()
   canManage.current = true
-  sidebarProps.current = barProps.current = versionProps.current = null
+  sidebarProps.current = versionProps.current = null
   document.body.innerHTML = ''
 })
 
@@ -158,7 +154,6 @@ describe('ChangelogModalContent with languages', () => {
     canManage.current = false
     renderModal()
     await openGerman()
-    expect(barProps.current).toMatchObject({ canManage: false })
     expect(versionProps.current).toMatchObject({ canEdit: false })
     await waitFor(() => expect(sidebarProps.current).not.toBeNull())
     expect(sidebarProps.current?.emailAudience).toBeUndefined()

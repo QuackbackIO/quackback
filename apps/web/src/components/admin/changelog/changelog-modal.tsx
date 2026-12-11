@@ -251,7 +251,6 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
               <ChangelogLanguageBar
                 ownLocale={languages.locale}
                 entries={languages.languages}
-                canManage={canManage}
                 active={activeVersion ? activeVersion.locale : languages.locale}
                 onSelect={(locale) => setActiveLocale(locale === languages.locale ? null : locale)}
               />
