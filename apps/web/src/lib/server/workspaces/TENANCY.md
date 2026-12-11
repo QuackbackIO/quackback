@@ -818,6 +818,20 @@ error at most once a minute and named in the staleness error; every other
 failure, including one with no code, is a warning. The directory's age (and
 nothing else) is in the probe body for alerting; it is not a gate.
 
+**The host heartbeat** (`/api/health/host`) asks whether this fleet serves the
+host the request was made on, which `/api/health` does not: any fleet answers
+that one. It reads the directory only, never the registry and never a
+workspace pool. It answers 200 for a host the directory holds as a workspace
+this fleet serves (or a redirecting hostname of one), and 503 with
+`Retry-After: 30` when the directory has not loaded, does not hold the host
+(another fleet's host, or one created since the last pull), or holds a record
+it would refuse. Without a fleet id it answers 404. Every answer carries
+`x-quackback-host-health` (`served`, `not_served` or `unsupported`), so an
+external check can tell this route's 404 from a build without the route.
+With a fleet id, `/api/health` answers carry `x-quackback-host-route: 1`: a
+build without the route resolves `/api/health/host` as a workspace route,
+opening its pool, so an external check asks the route only where this is set.
+
 **Without a fleet id** a pooled process serves every row, which is only right
 while every row is on one cluster. "More than one cluster" has one definition
 (`clustersOf`): distinct non-empty `pg_cluster_id` values across the active,

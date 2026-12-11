@@ -105,6 +105,8 @@ const FLEET_PATHS = [
   '/api/health',
   '/api/health/live',
   '/api/health/ready',
+  // Answers from the fleet directory alone (`routes/api/health.host.ts`).
+  '/api/health/host',
   '/api/internal/job-wake',
   // A prober in another place calls these for every workspace it checks
   // (`domains/status/prober/prober-api.ts`); each request opens the scope of
