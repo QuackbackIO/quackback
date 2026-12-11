@@ -11,7 +11,7 @@ import { db, and, eq, isNull, lte, sql, changelogEntries } from '@/lib/server/db
 import type { ChangelogId } from '@quackback/ids'
 import { enqueueJob, enqueueJobs } from '@/lib/server/jobs/job-queue'
 import { heldHelpCenterLocales } from '@/lib/server/domains/plan-limits/plan-limits.locales'
-import { HELP_CENTER_TRANSLATE_QUEUE } from '@/lib/server/domains/help-center/help-center-translate-jobs'
+import { HELP_CENTER_TRANSLATE_QUEUE } from '@/lib/server/translation/translate-queue'
 import { getLanguageConfig } from '@/lib/server/domains/settings/settings.service'
 import { getSupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
