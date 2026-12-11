@@ -164,7 +164,7 @@ async function nextLocales(
       code: 'HC_LOCALE_LIMIT',
       current: 1 + locales.additional.length,
       max: cap,
-      message: `You've reached your plan's help center languages limit (${cap}). Upgrade to add more.`,
+      message: `You've reached your plan's language limit (${cap}). Upgrade to add more.`,
     })
   assertHeldLanguagesKept(row, locales, { extra, pageLabels, cap })
 

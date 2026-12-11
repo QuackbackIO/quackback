@@ -20,6 +20,19 @@ export async function getSupportedLanguages(
   return supportedLanguagesOf(await readSettingsRow(freshness))
 }
 
+/**
+ * The languages translated into now: the supported ones less those the plan
+ * holds back (past its limit, after the grace).
+ */
+export async function getTranslatedLanguages(): Promise<SupportedLanguages> {
+  const languages = await getSupportedLanguages()
+  const { heldHelpCenterLocales } =
+    await import('@/lib/server/domains/plan-limits/plan-limits.locales')
+  const held = await heldHelpCenterLocales(languages.extra)
+  if (held.length === 0) return languages
+  return { ...languages, extra: languages.extra.filter((language) => !held.includes(language)) }
+}
+
 export async function getGlossary(
   freshness: SettingsFreshness = 'cached'
 ): Promise<GlossaryTerm[]> {

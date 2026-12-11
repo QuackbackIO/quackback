@@ -11,7 +11,7 @@ import type { Conversation } from '@/lib/server/db'
 import { translationModelFor } from '@/lib/server/domains/ai/translate-call'
 import { getLanguageConfig } from '@/lib/server/domains/settings/settings.service'
 import {
-  getSupportedLanguages,
+  getTranslatedLanguages,
   type SupportedLanguages,
 } from '@/lib/server/domains/settings/supported-languages'
 import { sameLanguage } from '@/lib/shared/content-language'
@@ -30,7 +30,7 @@ export async function automaticTranslationLanguages(): Promise<SupportedLanguage
   try {
     if (!translationModelFor('inboxTranslation')) return null
     if (!(await getLanguageConfig()).translateConversations) return null
-    return await getSupportedLanguages()
+    return await getTranslatedLanguages()
   } catch (err) {
     log.warn({ err }, 'automatic translation settings unreadable')
     return null

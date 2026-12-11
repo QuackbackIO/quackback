@@ -45,7 +45,7 @@ export const PLAN_NUMERIC_CAPS: Record<
     maxCustomRoles: 0,
     maxSendingDomains: 1,
     maxInboundEmailAddresses: 1,
-    maxHelpCenterLocales: 1,
+    maxHelpCenterLocales: 3,
     maxStatusSubscribers: 250,
     maxStatusMonitors: 10,
   },
@@ -137,8 +137,8 @@ const RESOURCE: Record<PlanCapKey, { singular: string; plural: string; href: str
     href: '/admin/settings/channels/email',
   },
   maxHelpCenterLocales: {
-    singular: 'help center language',
-    plural: 'help center languages',
+    singular: 'language',
+    plural: 'languages',
     href: '/admin/settings/languages',
   },
   maxStatusSubscribers: {

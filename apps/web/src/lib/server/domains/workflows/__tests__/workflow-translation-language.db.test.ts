@@ -49,7 +49,7 @@ vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal)
   getMainLanguage: async () => main.language,
 }))
 vi.mock('@/lib/server/domains/settings/supported-languages', () => ({
-  getSupportedLanguages: async () => ({
+  getTranslatedLanguages: async () => ({
     defaultLanguage: main.language,
     extra: ['en', 'fr', 'de', 'es', 'nl', 'it', 'pt-br', 'zh-cn'],
   }),

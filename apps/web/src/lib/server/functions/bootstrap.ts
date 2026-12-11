@@ -510,12 +510,12 @@ async function postTranslationLanguages(
   settingOn: boolean
 ): Promise<Pick<BootstrapData, 'postTranslationLanguages'>> {
   if (!settingOn) return {}
-  const [{ translationModelFor }, { getSupportedLanguages }] = await Promise.all([
+  const [{ translationModelFor }, { getTranslatedLanguages }] = await Promise.all([
     import('@/lib/server/domains/ai/translate-call'),
     import('@/lib/server/domains/settings/supported-languages'),
   ])
   if (translationModelFor('postTranslation') === null) return {}
-  const { defaultLanguage, extra } = await getSupportedLanguages()
+  const { defaultLanguage, extra } = await getTranslatedLanguages()
   return { postTranslationLanguages: [defaultLanguage, ...extra] }
 }
 

@@ -61,7 +61,7 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   getLanguageConfig: async () => ({ mainLanguage: 'en', translatePosts: knobs.translatePosts }),
 }))
 vi.mock('@/lib/server/domains/settings/supported-languages', () => ({
-  getSupportedLanguages: async () => ({ defaultLanguage: 'en', extra: knobs.extra }),
+  getTranslatedLanguages: async () => ({ defaultLanguage: 'en', extra: knobs.extra }),
   getTranslationGlossary: async () => knobs.glossary,
 }))
 vi.mock('@/lib/server/utils/rate-bucket', () => ({

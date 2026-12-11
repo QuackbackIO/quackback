@@ -35,7 +35,7 @@ import {
 import { translationModelFor } from '@/lib/server/domains/ai/translate-call'
 import { getLanguageConfig } from '@/lib/server/domains/settings/settings.service'
 import { DEFAULT_LANGUAGE_CONFIG } from '@/lib/server/domains/settings/settings.types'
-import { getSupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
+import { getTranslatedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import { normalizeLocale } from '@/lib/shared/i18n'
 import { detectedLanguageVariant, sameLanguage } from '@/lib/shared/content-language'
 import { UNDETERMINED_LANGUAGE } from '@/lib/shared/conversation/translation'
@@ -189,7 +189,7 @@ export async function resolveCustomerLanguage(
 ): Promise<CustomerLanguage> {
   let mainLanguage = DEFAULT_LANGUAGE_CONFIG.mainLanguage
   try {
-    const { defaultLanguage, extra: extraLanguages } = await getSupportedLanguages()
+    const { defaultLanguage, extra: extraLanguages } = await getTranslatedLanguages()
     mainLanguage = defaultLanguage
     const [row] = await db
       .select({

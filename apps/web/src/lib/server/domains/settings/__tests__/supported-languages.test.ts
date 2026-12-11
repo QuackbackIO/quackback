@@ -9,11 +9,18 @@ vi.mock('../settings.helpers', async (importOriginal) => ({
   readSettingsRow: async () => row,
 }))
 
-const { getTranslationGlossary, getSupportedLanguages } = await import('../supported-languages')
+const plan = vi.hoisted(() => ({ held: [] as string[] }))
+vi.mock('@/lib/server/domains/plan-limits/plan-limits.locales', () => ({
+  heldHelpCenterLocales: async () => plan.held,
+}))
+
+const { getTranslationGlossary, getSupportedLanguages, getTranslatedLanguages } =
+  await import('../supported-languages')
 
 beforeEach(() => {
   row.languageConfig = null
   row.helpCenterConfig = null
+  plan.held = []
 })
 
 describe('getSupportedLanguages', () => {
@@ -67,5 +74,16 @@ describe('getTranslationGlossary', () => {
       protectedTerms: ['Acme'],
       fixedTranslations: [],
     })
+  })
+})
+
+describe('getTranslatedLanguages', () => {
+  it('leaves out a language the plan holds back', async () => {
+    row.helpCenterConfig = JSON.stringify({
+      locales: { default: 'en', additional: ['de', 'fr'], chrome: {} },
+    })
+    plan.held = ['fr']
+    expect(await getTranslatedLanguages()).toEqual({ defaultLanguage: 'en', extra: ['de'] })
+    expect((await getSupportedLanguages()).extra).toEqual(['de', 'fr'])
   })
 })
