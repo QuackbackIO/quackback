@@ -464,12 +464,7 @@ function StepRow({
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
-            {win ? (
-              <FormattedMessage
-                id="onboarding.tabs.wonBody"
-                defaultMessage="Done. Your first one is in."
-              />
-            ) : task.isReady ? (
+            {task.isReady ? (
               <FormattedMessage
                 id="onboarding.tabs.readyBody"
                 defaultMessage="Setup did this for you."
