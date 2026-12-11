@@ -1,6 +1,6 @@
 import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import { M } from './article-modal-messages'
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useId, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useQuery } from '@tanstack/react-query'
@@ -19,7 +19,7 @@ import {
   HelpCenterMetadataSidebar,
   HelpCenterMetadataSidebarContent,
 } from './help-center-metadata-sidebar'
-import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { languagePanel } from '@/components/admin/language-tabs'
 import { ArticleLanguageBar, languageName } from './article-language-bar'
 import { ArticleTranslationPane } from './article-translation-pane'
 import { articleLanguagesKey } from './article-language-actions'
@@ -98,6 +98,7 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
     queryFn: () => getArticleLanguagesFn({ data: { articleId } }),
   })
   const languages = languagesQuery.data
+  const tabsId = useId()
   const selectLanguage = useCallback((locale: string) => {
     setActiveLocale(locale)
     setVisited((v) => (v.includes(locale) ? v : [...v, locale]))
@@ -255,6 +256,9 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
       />
       {languages && languages.languages.length > 0 ? (
         <ArticleLanguageBar
+          id={tabsId}
+          active={active}
+          onSelect={selectLanguage}
           ownLocale={ownLocale}
           isMain={ownLocale === languages.mainLocale}
           entries={languages.languages.map((l) => ({
@@ -265,7 +269,10 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
       ) : null}
     </>
   )
-  const panel = (locale: string) => cn('flex min-h-0 flex-col', active !== locale && 'hidden')
+  const panel = (locale: string) => ({
+    ...(languages?.languages.length ? languagePanel(tabsId, locale) : {}),
+    className: cn('flex min-h-0 flex-1 flex-col', active !== locale && 'hidden'),
+  })
   const audience =
     segmentIds.length === 0
       ? intl.formatMessage(M.everyone)
@@ -275,9 +282,9 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
           .join(', ') || intl.formatMessage(M.somePeople)
 
   return (
-    <Tabs value={active} onValueChange={selectLanguage} className="h-full gap-0">
+    <div className="flex h-full flex-col">
       {header}
-      <TabsContent value={ownLocale} keepMounted tabIndex={-1} className={panel(ownLocale)}>
+      <div {...panel(ownLocale)}>
         <Form {...form}>
           <form
             onSubmit={handleSubmit}
@@ -331,7 +338,7 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
             </ModalFooter>
           </form>
         </Form>
-      </TabsContent>
+      </div>
       {languages
         ? visited
             .filter((l) => l !== ownLocale)
@@ -339,13 +346,7 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
               const entry = languages.languages.find((l) => l.locale === locale)
               if (!entry) return null
               return (
-                <TabsContent
-                  key={locale}
-                  value={locale}
-                  keepMounted
-                  tabIndex={-1}
-                  className={panel(locale)}
-                >
+                <div key={locale} {...panel(locale)}>
                   <ArticleTranslationPane
                     articleId={articleId}
                     ownLocale={ownLocale}
@@ -365,7 +366,7 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
                     onClose={onClose}
                     onDirtyChange={(dirty) => setTranslationDirty(locale, dirty)}
                   />
-                </TabsContent>
+                </div>
               )
             })
         : null}
@@ -374,7 +375,7 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
         open={feedbackOpen}
         onOpenChange={setFeedbackOpen}
       />
-    </Tabs>
+    </div>
   )
 }
 

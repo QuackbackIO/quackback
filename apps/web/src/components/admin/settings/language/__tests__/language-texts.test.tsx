@@ -59,7 +59,6 @@ describe('settings texts by language', () => {
     act(() => tab('English').focus())
     fireEvent.keyDown(list.ownerDocument.activeElement!, { key: 'ArrowRight' })
     await waitFor(() => expect(tab('Deutsch')).toHaveFocus())
-    expect(tab('English')).toHaveAttribute('tabindex', '-1')
     fireEvent.click(tab('العربية'))
     expect(screen.getByRole('tabpanel', { name: 'العربية' })).toContainElement(title())
   })

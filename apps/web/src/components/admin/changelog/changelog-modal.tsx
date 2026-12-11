@@ -1,7 +1,7 @@
 import { errorText } from '@/lib/client/error-text'
 import { CHANGELOG_SAVE_LABELS } from './changelog-status-labels'
 import { FormattedMessage, useIntl } from 'react-intl'
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useId, useRef } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { ModalFooter } from '@/components/shared/modal-footer'
 import { useForm } from 'react-hook-form'
@@ -31,7 +31,7 @@ import {
 import type { JSONContent } from '@tiptap/react'
 import type { EditorDocument } from '@/components/ui/rich-text-editor'
 import { getChangelogLanguagesFn } from '@/lib/server/functions/changelog-translations'
-import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { languagePanel } from '@/components/admin/language-tabs'
 import { ChangelogLanguageBar } from './changelog-language-bar'
 import { ChangelogVersionEditor, changelogVersionKeys } from './changelog-version-editor'
 import { ChangelogEmailAudience } from './changelog-email-audience'
@@ -216,6 +216,7 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
     }
   }
 
+  const tabsId = useId()
   const language = activeVersion?.locale ?? languages?.locale ?? ''
 
   if (isLoading) {
@@ -249,17 +250,20 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
         {/* Main content area - 2 column layout on desktop */}
         <div className="flex flex-1 min-h-0">
           {/* Left: Content editor */}
-          <Tabs
-            value={language}
-            onValueChange={(locale) =>
-              setActiveLocale(locale === languages?.locale ? null : locale)
-            }
-            className="min-h-0 flex-1 gap-0 overflow-hidden"
-          >
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {languages && languages.languages.length > 0 && (
-              <ChangelogLanguageBar ownLocale={languages.locale} entries={languages.languages} />
+              <ChangelogLanguageBar
+                id={tabsId}
+                active={language}
+                onSelect={(locale) => setActiveLocale(locale === languages.locale ? null : locale)}
+                ownLocale={languages.locale}
+                entries={languages.languages}
+              />
             )}
-            <TabsContent value={language} tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
+            <div
+              {...(languages?.languages.length ? languagePanel(tabsId, language) : {})}
+              className="flex min-h-0 flex-1 flex-col"
+            >
               {languages && activeVersion ? (
                 <ChangelogVersionEditor
                   key={activeVersion.locale}
@@ -290,8 +294,8 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
                   }
                 />
               )}
-            </TabsContent>
-          </Tabs>
+            </div>
+          </div>
 
           {/* Right: Metadata sidebar (desktop only) */}
           <ChangelogMetadataSidebar
