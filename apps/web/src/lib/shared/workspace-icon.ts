@@ -14,6 +14,9 @@ export const QUACKBACK_ICON = '/favicon.ico'
 /** Shown on customer-facing pages when the workspace has no logo. */
 export const DEFAULT_WORKSPACE_ICON = '/logo.png'
 
+/** No icon at all. Leaving the link out would fetch /favicon.ico, which is Quackback's. */
+export const BLANK_ICON = 'data:,'
+
 // Pages for the workspace's team rather than its customers.
 const QUACKBACK_PAGES = ['/admin', '/onboarding', '/apps', '/device', '/oauth', '/complete-signup']
 
@@ -31,6 +34,12 @@ export function workspaceIconHref(settings: IconSettings | null | undefined): st
   return settings?.faviconData?.url || settings?.brandingData?.logoUrl || DEFAULT_WORKSPACE_ICON
 }
 
-export function pageIconHref(pathname: string, settings: IconSettings | null | undefined): string {
-  return isQuackbackPage(pathname) ? QUACKBACK_ICON : workspaceIconHref(settings)
+export function pageIconHref(
+  pathname: string,
+  settings: IconSettings | null | undefined,
+  brandingRemoved = false
+): string {
+  if (isQuackbackPage(pathname)) return QUACKBACK_ICON
+  const icon = workspaceIconHref(settings)
+  return brandingRemoved && icon === DEFAULT_WORKSPACE_ICON ? BLANK_ICON : icon
 }

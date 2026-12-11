@@ -22,6 +22,7 @@ import type { WorkspaceSettings } from '@/lib/server/domains/settings'
 import type { SessionId, UserId } from '@quackback/ids'
 import type { StoredCloudConfig } from '@/lib/shared/db-types'
 import { resolveCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.service'
+import { shouldShowPoweredBy } from '@/lib/server/domains/settings/cloud/powered-by'
 import { logger } from '@/lib/server/logger'
 import { runWithoutLogContext } from '@/lib/server/log-context'
 import { shouldRunWorkers } from '@/lib/server/process-role'
@@ -119,6 +120,8 @@ export interface BootstrapData {
    * Gates the Settings Domains row. False on every self-hosted install.
    */
   cloudEnabled: boolean
+  /** Present when this workspace bought branding removal (see shouldShowPoweredBy). */
+  brandingRemoved?: true
   /**
    * Whether section domains are set up the Cloud way (custom domains on the
    * control plane) rather than the self-hosted way (any hostname, verified by
@@ -485,6 +488,7 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     updateBannerDismissedVersion,
     billingEnabled: cloud.enabled && (cloud.canUpgrade || cloud.canManageBilling),
     cloudEnabled: cloud.enabled,
+    ...(shouldShowPoweredBy(cloud) ? {} : { brandingRemoved: true }),
     sectionDomainsCloud: hosting.cloud,
     githubStarPrompt: starPromptAllowedHere(cloud.enabled),
     ...(await postTranslationLanguages(languageConfig.translatePosts)),
