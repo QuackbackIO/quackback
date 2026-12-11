@@ -10,8 +10,9 @@ import type { PlanNoticeFeature } from '@/components/admin/settings/plan-feature
 import { HomepageCard } from '@/components/admin/settings/help-center/homepage-card'
 import { HeaderLinksCard } from '@/components/admin/settings/help-center/header-links-card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { DomainsLanguagesTab } from '@/components/admin/settings/help-center/domains-languages-tab'
+import { DomainTab } from '@/components/admin/settings/help-center/domain-tab'
 import { settingsQueries } from '@/lib/client/queries/settings'
+import { readBatch } from '@/lib/client/queries/read-batch'
 import { settingsTextsQueries } from '@/lib/client/queries/settings-texts'
 import { isProductEnabled, type HelpCenterConfig } from '@/lib/shared/types/settings'
 import { adminPageHead } from '@/lib/client/admin-head'
@@ -41,10 +42,10 @@ export const Route = createFileRoute('/admin/settings/help-center')({
   loader: async ({ context }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/help-center')
 
-    const { queryClient } = context
+    const ensure = readBatch(context.queryClient)
     await Promise.all([
-      queryClient.ensureQueryData(settingsQueries.helpCenterConfig()),
-      queryClient.ensureQueryData(settingsTextsQueries.helpCenter()),
+      ensure(settingsQueries.helpCenterConfig()),
+      ensure(settingsTextsQueries.helpCenter()),
     ])
     return seedAdminAreas(
       context.personLocale,
@@ -105,7 +106,7 @@ function HelpCenterSettingsPage() {
         </TabsContent>
 
         <TabsContent value="domain">
-          <DomainsLanguagesTab config={config} />
+          <DomainTab config={config} />
         </TabsContent>
       </Tabs>
     </SettingsPage>

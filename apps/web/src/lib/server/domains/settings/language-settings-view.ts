@@ -4,15 +4,12 @@ import {
   and,
   count,
   eq,
-  isNotNull,
   isNull,
   ne,
-  or,
   changelogEntries,
   changelogEntryTranslations,
-  helpCenterArticles,
-  helpCenterArticleTranslations,
 } from '@/lib/server/db'
+import { countTranslationsToReview } from '@/lib/server/domains/help-center/help-center-translation-list'
 import { glossaryTerms } from '@/lib/shared/glossary'
 import {
   AUTOMATIC_TRANSLATION_KINDS,
@@ -33,17 +30,21 @@ export async function getLanguageSettingsView(): Promise<LanguageSettingsView> {
   const row = await readSettingsRow('fresh')
   const { defaultLanguage, extra } = supportedLanguagesOf(row)
   const on = automaticTranslationsOf(row)
-  const [limits, held, toReview, postsTranslatedThisMonth] = await Promise.all([
+  const [limits, held, articles, changelog, postsTranslatedThisMonth] = await Promise.all([
     getTierLimits(),
     heldHelpCenterLocales(extra),
-    translationsToReview(),
+    countTranslationsToReview(),
+    changelogDrafts(),
     on.posts ? countPostsTranslatedThisMonth() : 0,
   ])
   return {
     defaultLanguage,
     languages: extra.map((language) => ({
       language,
-      toReview: toReview.get(language) ?? 0,
+      toReview: {
+        articles: articles.get(language) ?? 0,
+        changelog: changelog.get(language) ?? 0,
+      },
       held: held.includes(language),
     })),
     limit: limits.maxHelpCenterLocales,
@@ -58,39 +59,20 @@ export async function getLanguageSettingsView(): Promise<LanguageSettingsView> {
   }
 }
 
-/** Drafts and waiting updates, by language, across articles and changelog entries. */
-async function translationsToReview(): Promise<Map<string, number>> {
-  const article = helpCenterArticleTranslations
+/** Changelog versions still a draft, by language. */
+async function changelogDrafts(): Promise<Map<string, number>> {
   const entry = changelogEntryTranslations
-  const [articles, entries] = await Promise.all([
-    db
-      .select({ locale: article.locale, waiting: count() })
-      .from(article)
-      .innerJoin(helpCenterArticles, eq(helpCenterArticles.id, article.articleId))
-      .where(
-        and(
-          isNull(helpCenterArticles.deletedAt),
-          ne(helpCenterArticles.locale, article.locale),
-          or(eq(article.status, 'draft'), isNotNull(article.pendingTitle))
-        )
+  const rows = await db
+    .select({ locale: entry.locale, waiting: count() })
+    .from(entry)
+    .innerJoin(changelogEntries, eq(changelogEntries.id, entry.changelogEntryId))
+    .where(
+      and(
+        isNull(changelogEntries.deletedAt),
+        ne(changelogEntries.locale, entry.locale),
+        eq(entry.status, 'draft')
       )
-      .groupBy(article.locale),
-    db
-      .select({ locale: entry.locale, waiting: count() })
-      .from(entry)
-      .innerJoin(changelogEntries, eq(changelogEntries.id, entry.changelogEntryId))
-      .where(
-        and(
-          isNull(changelogEntries.deletedAt),
-          ne(changelogEntries.locale, entry.locale),
-          eq(entry.status, 'draft')
-        )
-      )
-      .groupBy(entry.locale),
-  ])
-  const total = new Map<string, number>()
-  for (const { locale, waiting } of [...articles, ...entries]) {
-    total.set(locale, (total.get(locale) ?? 0) + waiting)
-  }
-  return total
+    )
+    .groupBy(entry.locale)
+  return new Map(rows.map(({ locale, waiting }) => [locale, waiting]))
 }

@@ -147,6 +147,7 @@ function LiveHelpCenterFinder({
       search: filters.search,
       sort: filters.sort,
       languages: filters.languages,
+      language: filters.language,
     }),
   })
 

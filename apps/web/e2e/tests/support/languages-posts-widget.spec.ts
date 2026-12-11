@@ -27,7 +27,7 @@ import {
 
 const TRANSLATE_POSTS = {
   language_config: { mainLanguage: 'en', translatePosts: true },
-  help_center_config: { 'locales.default': 'en', 'locales.additional': ['fr', 'de'] },
+  help_center_config: { 'locales.default': 'en', 'locales.additional': ['fr', 'de', 'pt-br'] },
 }
 
 /** A browser set to English: the host page alone asks for another language. */

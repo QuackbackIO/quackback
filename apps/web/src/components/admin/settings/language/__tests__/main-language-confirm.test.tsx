@@ -60,6 +60,19 @@ describe('MainLanguageConfirm', () => {
     await waitFor(() => expect(confirm).toHaveBeenCalledWith('de'))
   })
 
+  it('says what it is about when there is nothing to move', async () => {
+    server.preview.mockResolvedValue({
+      swappedArticles: 0,
+      swappedCollections: 0,
+      relabelledArticles: 0,
+      relabelledCollections: 0,
+      keptArticles: 0,
+      keptCollections: 0,
+    })
+    renderConfirm('de')
+    expect(await screen.findByText('New content is written in German.')).toBeInTheDocument()
+  })
+
   it('says which articles and collections swap in and which stay', async () => {
     server.preview.mockResolvedValue({
       swappedArticles: 1,

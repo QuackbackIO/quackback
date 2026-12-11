@@ -12,6 +12,7 @@ import {
   helpCenterArticles,
   helpCenterArticleTranslations,
   helpCenterCategories,
+  eq,
   principal,
   settings,
   user,
@@ -35,6 +36,7 @@ vi.mock('@/lib/server/cache', async (original) => ({
 }))
 
 const { getHelpCenterConfig, getLanguageConfig } = await import('../settings.service')
+const { getWidgetConfig } = await import('../settings.widget')
 const { addSupportedLanguage, removeSupportedLanguage, updateLanguages } =
   await import('../supported-languages.write')
 const { getLanguageSettingsView } = await import('../language-settings-view')
@@ -290,6 +292,21 @@ it('the glossary replaces the stored one', async () => {
   expect((await getLanguageSettingsView()).glossary).toEqual([{ term: 'Acme', translations: {} }])
 })
 
+it('a new default language takes the messenger texts with it', async () => {
+  await addSupportedLanguage('de')
+  await testDb.update(settings).set({
+    widgetConfig: JSON.stringify({
+      messenger: { welcomeMessage: 'Hi' },
+      translations: { de: { welcomeMessage: 'Hallo' } },
+    }),
+  })
+  await updateLanguages({ defaultLanguage: 'de' })
+  const config = await getWidgetConfig('fresh')
+  expect(config.messenger?.welcomeMessage).toBe('Hallo')
+  expect(config.translations).toMatchObject({ en: { welcomeMessage: 'Hi' } })
+  expect(config.translations).not.toHaveProperty('de')
+})
+
 it('counts the translations waiting for a review, by language', async () => {
   await addSupportedLanguage('fr')
   await addSupportedLanguage('de')
@@ -297,6 +314,12 @@ it('counts the translations waiting for a review, by language', async () => {
   await translation(id, 'fr', { status: 'draft' })
   await translation(id, 'de', { pendingTitle: 'Neu' })
   await translation(await article(), 'fr')
+  const behind = await article()
+  await translation(behind, 'de')
+  await testDb
+    .update(helpCenterArticles)
+    .set({ textRevision: 9 })
+    .where(eq(helpCenterArticles.id, behind))
   const entryId = createId('changelog')
   await testDb
     .insert(changelogEntries)
@@ -310,8 +333,8 @@ it('counts the translations waiting for a review, by language', async () => {
   })
   const { languages } = await getLanguageSettingsView()
   expect(languages.map(({ language, toReview }) => [language, toReview])).toEqual([
-    ['fr', 2],
-    ['de', 1],
+    ['fr', { articles: 1, changelog: 1 }],
+    ['de', { articles: 2, changelog: 0 }],
   ])
 })
 

@@ -84,6 +84,7 @@ import {
   type SettingsRecord,
   type SettingsWriteOptions,
 } from './settings.helpers'
+import { messengerTextsForDefaultLanguage } from './messenger-texts'
 import { helpCenterColumns, parseHelpCenterConfig, parseLanguageConfig } from './settings.languages'
 import { withCurrentStorageReadTokens } from '@/lib/server/content/storage-read-urls'
 
@@ -929,7 +930,7 @@ export async function getMainLanguage(): Promise<string> {
  * help-center-main-language.service): each item with a version in the new
  * language swaps to it, and the rest is relabelled, or kept in its own
  * language when the new main language is one of the help center's extra
- * languages.
+ * languages. The messenger's texts move with it (see messenger-texts).
  */
 export async function updateLanguageConfig(
   input: Partial<LanguageConfig>,
@@ -989,6 +990,16 @@ export async function updateLanguageConfig(
         .set({
           languageConfig: JSON.stringify(next),
           helpCenterConfig: JSON.stringify(movedConfig),
+          ...(org.widgetConfig &&
+            next.mainLanguage !== existing.mainLanguage && {
+              widgetConfig: JSON.stringify(
+                messengerTextsForDefaultLanguage(
+                  parseWidgetConfig(org.widgetConfig),
+                  existing.mainLanguage,
+                  next.mainLanguage
+                )
+              ),
+            }),
         })
         .where(eq(settings.id, org.id))
       return { next, swappedArticleIds: moved.swappedArticleIds }

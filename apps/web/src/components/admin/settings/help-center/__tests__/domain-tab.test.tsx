@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import type { ReactNode } from 'react'
-import { DomainsLanguagesTab } from '../domains-languages-tab'
+import { DomainTab } from '../domain-tab'
 import { DEFAULT_HELP_CENTER_CONFIG } from '@/lib/server/domains/settings/settings.types'
 
 vi.mock('@/components/admin/settings/section-domain-card', () => ({
@@ -54,11 +54,11 @@ const inEnglish = {
   ),
 }
 
-describe('DomainsLanguagesTab', () => {
+describe('DomainTab', () => {
   afterEach(cleanup)
 
   it("shows the help center's custom domain read-only, set on Settings > Portal", () => {
-    render(<DomainsLanguagesTab config={config} />, inEnglish)
+    render(<DomainTab config={config} />, inEnglish)
     expect(screen.getByTestId('section-domain')).toHaveTextContent('help')
     expect(screen.queryByLabelText('Domain')).toBeNull()
     expect(screen.queryByText(/TLS terminates at your own reverse proxy/i)).toBeNull()

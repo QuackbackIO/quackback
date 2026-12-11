@@ -84,6 +84,15 @@ function withWelcome<T>(
   )
 }
 
+/** The messages the workflow sent: Quackback AI may also be on and answer. */
+async function workflowMessages(conversationId: string, marker: string) {
+  const messages = await messagesOf(conversationId)
+  return messages.filter(
+    (m) =>
+      m.sender_type === 'agent' && /(?:ask|bill)-/.test(m.content) && m.content.includes(marker)
+  )
+}
+
 /** Script the French (or German) answers for both blocks the billing path sends. */
 async function scriptTranslations(marker: string, locale: 'fr' | 'de'): Promise<void> {
   const words =
@@ -283,8 +292,9 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
         await waitForRun(conversationId, workflowId, 'done')
         await snap(page, 'lang-bot-3-original-on-failure')
 
-        const sent = (await messagesOf(conversationId)).filter((m) => m.sender_type === 'agent')
-        for (const m of sent) expect(m.metadata).not.toHaveProperty('translatedFrom')
+        const sent = await workflowMessages(conversationId, marker)
+        expect(sent).toHaveLength(2)
+        for (const m of sent) expect(m.metadata?.translatedFrom).toBeUndefined()
         // A failed call is not kept: the next send tries again.
         expect(await blockTranslationRows(workflowId)).toEqual([])
       })
@@ -372,7 +382,7 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
             v.locale,
             v.locale,
           ])
-          const sent = (await messagesOf(conversationId)).filter((m) => m.sender_type === 'agent')
+          const sent = await workflowMessages(conversationId, marker)
           expect(sent.map((m) => m.metadata?.translatedFrom?.targetLocale)).toEqual([
             v.locale,
             v.locale,

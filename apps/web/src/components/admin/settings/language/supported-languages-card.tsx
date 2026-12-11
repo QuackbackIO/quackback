@@ -211,7 +211,7 @@ function LanguageRow({
       }
       control={
         <>
-          {row.toReview > 0 && <ToReview count={row.toReview} />}
+          <ToReview row={row} />
           <Button
             variant="ghost"
             size="icon-sm"
@@ -232,12 +232,12 @@ function LanguageRow({
 }
 
 /** How many translations wait for a review, linked to a list that shows them. */
-function ToReview({ count }: { count: number }) {
-  const articles = useProductEnabled('helpCenter')
+function ToReview({ row }: { row: SupportedLanguageView }) {
+  const helpCenter = useProductEnabled('helpCenter')
   const canEditArticles = usePermission(PERMISSIONS.HELP_CENTER_MANAGE)
   const changelog = useProductEnabled('changelog')
   const canEditChangelog = usePermission(PERMISSIONS.CHANGELOG_MANAGE)
-  const text = (
+  const text = (count: number) => (
     <FormattedMessage
       id="admin.settings.language.toReview"
       defaultMessage="{count, number} to review"
@@ -245,21 +245,27 @@ function ToReview({ count }: { count: number }) {
     />
   )
   const link = 'text-[13px] text-foreground underline-offset-4 hover:underline'
-  if (articles && canEditArticles) {
+  const { toReview } = row
+  if (toReview.articles > 0 && helpCenter && canEditArticles) {
     return (
-      <Link to="/admin/help-center" search={{ languages: 'needs_update' }} className={link}>
-        {text}
+      <Link
+        to="/admin/help-center"
+        search={{ languages: 'to_review', language: row.language }}
+        className={link}
+      >
+        {text(toReview.articles)}
       </Link>
     )
   }
-  if (changelog && canEditChangelog) {
+  if (toReview.changelog > 0 && changelog && canEditChangelog) {
     return (
       <Link to="/admin/changelog" className={link}>
-        {text}
+        {text(toReview.changelog)}
       </Link>
     )
   }
-  return <span className="text-[13px] text-muted-foreground">{text}</span>
+  const total = toReview.articles + toReview.changelog
+  return total > 0 && <span className="text-[13px] text-muted-foreground">{text(total)}</span>
 }
 
 /** In place of Add language once the plan has no room for another one. */

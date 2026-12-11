@@ -1,6 +1,6 @@
 /**
- * The workspace main language on Settings > General (area LANG-ML): the
- * Language card, which only sets the default a person gets when they have not
+ * The workspace's default language on Settings > Languages (area LANG-ML),
+ * which only sets the default a person gets when they have not
  * chosen a language and their browser's is not available; a change of main
  * language waits for a confirmation that counts what it does, and a cancel
  * changes nothing; a language the help center does not offer relabels (text
@@ -225,7 +225,7 @@ test.describe('the default language on Settings > Languages', () => {
   )
 
   test(
-    'LANG-ML-4 a teammate without the settings permission cannot read or change the main language; one without the help center permission cannot add or remove a help center language; nor can an API key',
+    'LANG-ML-4 a teammate without the settings permission cannot read or change the languages, and nor can their API key; the settings permission alone can',
     { tag: ['@core', '@isolated'] },
     async ({ playwright, marker }) => {
       const helpOnly = newTeammate(`${marker}-hc`, ['help_center.manage'])
@@ -272,7 +272,6 @@ test.describe('the default language on Settings > Languages', () => {
           }
           const scopes = ['read:settings', 'write:settings']
           const hcKey = createKey({ creatorEmail: helpOnly.email, scopes }).key
-          const stKey = createKey({ creatorEmail: settingsOnly.email, scopes }).key
           const hcMain = await patch(hcKey, { defaultLanguage: 'de' })
           expect(hcMain.status, hcMain.body).toBe(403)
           // A key without the write scope cannot change anything either.
@@ -283,9 +282,9 @@ test.describe('the default language on Settings > Languages', () => {
           const ro = await patch(readOnly, { defaultLanguage: 'de' })
           expect(ro.status, ro.body).toBe(403)
           expect(await rowText()).toEqual(start)
-          // The settings permission alone is enough for every field.
-          const stExtra = await patch(stKey, { extraLanguages: ['fr', 'es'] })
-          expect(stExtra.status, stExtra.body).toBe(200)
+          // The settings permission alone is enough.
+          const added = await callServerFn(st, 'addLanguageFn', { language: 'es' })
+          expect(added.ok, 'addLanguageFn as a settings teammate').toBe(true)
         } finally {
           await hc.dispose()
           await st.dispose()
