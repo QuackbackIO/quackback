@@ -321,7 +321,7 @@ describe('useInboxTranslation — translationFor (per-message display)', () => {
     expect(result.current.translationFor(visitorMessage())).toBeUndefined()
   })
 
-  it('returns undefined for an internal note or a rich (contentJson) message', () => {
+  it('returns undefined for an internal note', () => {
     const { result } = renderHook(
       () =>
         useInboxTranslation({
@@ -338,9 +338,85 @@ describe('useInboxTranslation — translationFor (per-message display)', () => {
       { wrapper }
     )
     expect(result.current.translationFor(visitorMessage({ isInternal: true }))).toBeUndefined()
-    expect(
-      result.current.translationFor(visitorMessage({ contentJson: { type: 'doc' } as never }))
-    ).toBeUndefined()
+  })
+
+  it('asks for every message with words, with or without formatting', async () => {
+    const doc = (...content: unknown[]) => ({ type: 'doc', content }) as never
+    const says = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const message = (id: string, over: Partial<AgentConversationMessageDTO>) =>
+      visitorMessage({ id: id as AgentConversationMessageDTO['id'], ...over })
+    renderHook(
+      () =>
+        useInboxTranslation({
+          enabledFlag: true,
+          conversationId,
+          translationState: {
+            enabled: true,
+            detectedCustomerLanguage: 'fr',
+            suggestionDismissed: false,
+          },
+          messages: [
+            message('plain', {}),
+            message('composed', { contentJson: doc(says('Bonjour')) }),
+            message('listed', {
+              contentJson: doc({
+                type: 'bulletList',
+                content: [{ type: 'listItem', content: [says('Bonjour')] }],
+              }),
+            }),
+            message('embedded', {
+              contentJson: doc(says('Bonjour'), { type: 'quackbackEmbed', attrs: {} }),
+            }),
+            message('wordless', { content: '👍 100' }),
+          ],
+          onChanged: vi.fn(),
+        }),
+      { wrapper }
+    )
+    await waitFor(() =>
+      expect(hoisted.translateConversationMessagesFn).toHaveBeenCalledWith({
+        data: { conversationId, messageIds: ['plain', 'composed', 'listed'] },
+      })
+    )
+  })
+
+  it('asks for a long thread in the parts the server takes', async () => {
+    hoisted.translateConversationMessagesFn.mockImplementation(
+      async ({ data }: { data: { messageIds: string[] } }) => ({
+        translations: Object.fromEntries(
+          data.messageIds.map((id) => [id, { content: `en ${id}`, sourceLocale: 'fr' }])
+        ),
+        overAllowance: false,
+      })
+    )
+    const messages = Array.from({ length: 51 }, (_, i) =>
+      visitorMessage({ id: `conversation_msg_${i}` as AgentConversationMessageDTO['id'] })
+    )
+    const { result } = renderHook(
+      () =>
+        useInboxTranslation({
+          enabledFlag: true,
+          conversationId,
+          translationState: {
+            enabled: true,
+            detectedCustomerLanguage: 'fr',
+            suggestionDismissed: false,
+          },
+          messages,
+          onChanged: vi.fn(),
+        }),
+      { wrapper }
+    )
+    await waitFor(() =>
+      expect(result.current.translationFor(messages[50])?.translatedContent).toBe(
+        'en conversation_msg_50'
+      )
+    )
+    expect(result.current.translationFor(messages[0])).toBeDefined()
+    const sizes = hoisted.translateConversationMessagesFn.mock.calls.map(
+      ([{ data }]) => data.messageIds.length
+    )
+    expect(sizes).toEqual([50, 1])
   })
 
   it('resolves an incoming visitor message once the fetched translation lands', async () => {
@@ -369,7 +445,7 @@ describe('useInboxTranslation — translationFor (per-message display)', () => {
     const display = result.current.translationFor(message)!
     expect(display.label).toBe('Translated from French')
     expect(display.translatedContent).toBe('Hello')
-    expect(display.originalContent).toBe(message.content)
+    expect(display.originalContent).toBeNull()
     expect(display.showingOriginal).toBe(false)
   })
 
@@ -424,7 +500,7 @@ describe('useInboxTranslation — translationFor (per-message display)', () => {
 
     const display = result.current.translationFor(message)!
     expect(display.label).toBe('Translated to French')
-    expect(display.translatedContent).toBe(message.content)
+    expect(display.translatedContent).toBeNull()
     expect(display.originalContent).toBe('Hi there')
     expect(hoisted.translateConversationMessagesFn).not.toHaveBeenCalled()
   })

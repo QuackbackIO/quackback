@@ -9,7 +9,7 @@
  */
 import { useIntl } from 'react-intl'
 import { useCallback, useMemo, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import type { ConversationId } from '@quackback/ids'
 import {
@@ -23,6 +23,7 @@ import type {
   ConversationTranslationStateDTO,
 } from '@/lib/shared/conversation/types'
 import {
+  isTranslatable,
   UNDETERMINED_LANGUAGE,
   type MessageTranslationDisplay,
 } from '@/lib/shared/conversation/translation'
@@ -46,6 +47,26 @@ function primarySubtag(tag: string | null | undefined): string | null {
   return primary ? primary.toLowerCase() : null
 }
 
+/** How many messages the server takes at once. */
+const TRANSLATE_BATCH = 50
+
+type MessageTranslations = Awaited<ReturnType<typeof translateConversationMessagesFn>>
+
+async function fetchTranslations(
+  conversationId: ConversationId,
+  messageIds: AgentConversationMessageDTO['id'][]
+): Promise<MessageTranslations> {
+  const all: MessageTranslations = { translations: {}, overAllowance: false }
+  for (let i = 0; i < messageIds.length; i += TRANSLATE_BATCH) {
+    const part = await translateConversationMessagesFn({
+      data: { conversationId, messageIds: messageIds.slice(i, i + TRANSLATE_BATCH) },
+    })
+    Object.assign(all.translations, part.translations)
+    all.overAllowance ||= part.overAllowance
+  }
+  return all
+}
+
 export interface UseInboxTranslationOptions {
   enabledFlag: boolean
   conversationId: ConversationId
@@ -67,7 +88,7 @@ export interface UseInboxTranslationResult {
   toggleEnabled: () => void
   togglePending: boolean
   /** Resolve the translation display for one message, or undefined when
-   *  translation doesn't apply (inactive, a note, a rich message, or —
+   *  translation doesn't apply (inactive, a note, or —
    *  for an incoming message — not translated yet). */
   translationFor: (message: AgentConversationMessageDTO) => MessageTranslationDisplay | undefined
   /** One-line notice when translation is running past the AI allowance
@@ -92,22 +113,25 @@ export function useInboxTranslation({
     ...conversationPanelQueries.languagePreference(),
     enabled: enabledFlag,
   })
-  // Only plain-text, non-internal visitor messages are ever translated (see
-  // the message-bubble guard) — no point asking the server to translate the
-  // rest.
-  const visitorMessageIds = useMemo(
+  // The server translates no others.
+  const visitorMessages = useMemo(
     () =>
       messages
-        .filter((m) => m.senderType === 'visitor' && !m.isInternal && !m.contentJson && !!m.content)
-        .map((m) => m.id),
+        .filter((m) => m.senderType === 'visitor' && !m.isInternal && isTranslatable(m))
+        .map(({ id, editedAt }) => ({ id, editedAt })),
     [messages]
   )
 
   const translationsQuery = useQuery({
-    queryKey: ['conversation', conversationId, 'inbox-translations', visitorMessageIds],
+    queryKey: ['conversation', conversationId, 'inbox-translations', visitorMessages],
     queryFn: () =>
-      translateConversationMessagesFn({ data: { conversationId, messageIds: visitorMessageIds } }),
-    enabled: enabledFlag && !!translationState?.enabled && visitorMessageIds.length > 0,
+      fetchTranslations(
+        conversationId,
+        visitorMessages.map((m) => m.id)
+      ),
+    // A new message leaves the ones already translated as they are.
+    placeholderData: keepPreviousData,
+    enabled: enabledFlag && !!translationState?.enabled && visitorMessages.length > 0,
     staleTime: 60_000,
   })
 
@@ -181,13 +205,13 @@ export function useInboxTranslation({
             },
             { language: languageDisplayName(message.translatedFrom.targetLocale, intl.locale) }
           ),
-          translatedContent: message.content,
+          translatedContent: null,
           originalContent: message.translatedFrom.originalContent,
           showingOriginal,
           onToggleOriginal,
         }
       }
-      if (!translationState?.enabled || message.contentJson) return undefined
+      if (!translationState?.enabled) return undefined
 
       if (message.senderType === 'visitor') {
         const fetched = translationsQuery.data?.translations[message.id]
@@ -206,7 +230,7 @@ export function useInboxTranslation({
             }
           ),
           translatedContent: fetched.content,
-          originalContent: message.content,
+          originalContent: null,
           showingOriginal,
           onToggleOriginal,
         }

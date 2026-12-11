@@ -20,7 +20,8 @@ const LANGUAGE_REDIRECT_CACHE_CONTROL = 'public, max-age=300'
  * default (`/hc/en/articles/...`). A language the help center does not offer,
  * such as the main language before it changed, opens the same page in another
  * regional form of that language when one is offered, else in the main
- * language, so old links keep working. Unknown locales 404.
+ * language, so old links keep working. One on the list whose pages are not
+ * open yet does so for now only. Unknown locales 404.
  */
 export const Route = createFileRoute('/_portal/hc/$locale')({
   beforeLoad: ({ context, params, location }) => {
@@ -37,10 +38,12 @@ export const Route = createFileRoute('/_portal/hc/$locale')({
       .replace(/[?#].*$/, '')
       .replace(/^\/hc\/[^/]*/, '')
       .replace(/\/$/, '')
+    const listed = helpCenterConfig?.locales?.additional.includes(params.locale)
     throw redirect({
       href: `${localizedHcPath(target, `/hc${rest}`, defaultLocale)}${location.searchStr}`,
-      statusCode: 301,
-      headers: { 'Cache-Control': LANGUAGE_REDIRECT_CACHE_CONTROL },
+      ...(listed
+        ? { statusCode: 302, headers: { 'Cache-Control': 'no-store' } }
+        : { statusCode: 301, headers: { 'Cache-Control': LANGUAGE_REDIRECT_CACHE_CONTROL } }),
     })
   },
   component: () => <Outlet />,

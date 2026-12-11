@@ -760,8 +760,15 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
       expect(page?.target.reply.body).not.toBe(ENGLISH_MONITOR_WORDS.linkedReply())
     })
 
-    it('writes it in the default language for a teammate who chose none', async () => {
+    it.each([
+      ['the language of their interface', { detectedLocale: 'de' }, 'de'],
+      ['the default language when theirs is not known', {}, 'fr'],
+    ] as const)('writes it for a teammate who chose none in %s', async (_name, known, language) => {
       workspace.mainLanguage = 'fr'
+      await testDb
+        .update(user)
+        .set({ preferredLanguage: null, ...known })
+        .where(eq(user.id, (await principalUser(agent))!))
       const incident = await postedIncident()
       await linkConversationToIncident({
         conversationId: await conversation(),
@@ -769,7 +776,7 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
         linkedBy: agent,
       })
       const page = await listIncidentLinks({ incidentId: incident }, async (ids) => new Set(ids))
-      expect(page?.target.reply.body).toBe((await monitorWordsIn('fr')).linkedReply())
+      expect(page?.target.reply.body).toBe((await monitorWordsIn(language)).linkedReply())
     })
   })
 })

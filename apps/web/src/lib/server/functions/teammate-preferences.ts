@@ -51,20 +51,16 @@ export interface MyLanguagePreference {
 // Server Functions
 // ============================================
 
-/**
- * The language a teammate reads and writes in: the one they set, else the
- * workspace's default. The caller decides whose row it may read.
- */
+/** The language a teammate reads and writes in. The caller decides whose row it may read. */
 export const readTeammateLanguage = createServerOnlyFn(async function readTeammateLanguage(
   userId: UserId
 ): Promise<string> {
   const record = await db.query.user.findFirst({
     where: eq(user.id, userId),
-    columns: { preferredLanguage: true },
+    columns: { preferredLanguage: true, detectedLocale: true },
   })
-  if (record?.preferredLanguage) return record.preferredLanguage
-  const { getMainLanguage } = await import('@/lib/server/domains/settings/settings.service')
-  return getMainLanguage()
+  const { teammateLanguageOf } = await import('@/lib/server/domains/settings/teammate-language')
+  return teammateLanguageOf(record)
 })
 
 /**

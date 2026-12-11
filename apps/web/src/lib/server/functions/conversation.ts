@@ -67,6 +67,7 @@ import {
 } from './auth-helpers'
 import { isAccessDeniedError } from './auth-errors'
 import { sameLanguage } from '@/lib/shared/content-language'
+import { isTranslatable } from '@/lib/shared/conversation/translation'
 import { isTeamMember } from '@/lib/shared/roles'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { RequesterTicketDTO, ConversationTicketSummary } from '@/lib/server/domains/tickets'
@@ -1974,31 +1975,37 @@ export const translateConversationMessagesFn = createServerFn({ method: 'GET' })
         isInternal: messagesTable.isInternal,
         senderType: messagesTable.senderType,
         contentJson: messagesTable.contentJson,
+        editedAt: messagesTable.editedAt,
+        deletedAt: messagesTable.deletedAt,
       })
       .from(messagesTable)
       .where(inArrayOp(messagesTable.id, data.messageIds as ConversationMessageId[]))
 
     const results: Record<string, { content: string; sourceLocale: string | null }> = {}
-    for (const message of messages) {
+    const translate = async (message: (typeof messages)[number]): Promise<void> => {
       // Defense in depth: the client already only ever requests eligible
-      // ids (visitor-sent, non-internal, plain-text — see
-      // use-inbox-translation.ts's visitorMessageIds filter), but this is
+      // ids (see use-inbox-translation.ts's visitorMessageIds), but this is
       // the trust boundary — never translate on a client's say-so alone.
       // Skip (not error) anything ineligible so one bad id in a batch
       // doesn't fail the whole request; a message outside the caller's
       // authorized conversation is skipped the same way.
-      if (message.conversationId !== conversation.id) continue
-      if (message.isInternal || message.senderType !== 'visitor' || message.contentJson) continue
+      if (message.conversationId !== conversation.id) return
+      if (message.isInternal || message.senderType !== 'visitor' || message.deletedAt) return
+      if (!isTranslatable(message)) return
       try {
         const { content } = await translateIncomingMessage(message, targetLocale)
         results[message.id] = { content, sourceLocale: context.customerLocale }
       } catch (err) {
         if (err instanceof TranslationUnavailableError) {
           log.warn({ err, message_id: message.id }, 'inbox translation unavailable for message')
-          continue
+          return
         }
         throw err
       }
+    }
+    // A few at a time: a thread opened for the first time has many to translate.
+    for (let i = 0; i < messages.length; i += 5) {
+      await Promise.all(messages.slice(i, i + 5).map(translate))
     }
     // Past the AI allowance translation keeps running (and counting); the
     // flag drives a one-line notice for the teammate.

@@ -354,7 +354,7 @@ describe('translateConversationMessagesFn', () => {
     })
   })
 
-  it('server-side: skips internal / non-visitor / contentJson-bearing messages in a mixed batch', async () => {
+  it('server-side: skips internal / non-visitor / embedding / wordless messages in a mixed batch', async () => {
     hoisted.isFeatureEnabled.mockResolvedValue(true)
     hoisted.assertConversationVisible.mockResolvedValue({ id: 'conversation_1' })
     hoisted.getInboxTranslationContext.mockResolvedValue({ enabled: true, customerLocale: 'fr' })
@@ -387,11 +387,28 @@ describe('translateConversationMessagesFn', () => {
       },
       {
         id: 'conversation_msg_rich',
-        content: '',
+        content: 'Regardez',
         conversationId: 'conversation_1',
         isInternal: false,
         senderType: 'visitor',
-        contentJson: { type: 'doc', content: [] },
+        contentJson: { type: 'doc', content: [{ type: 'quackbackEmbed', attrs: {} }] },
+      },
+      {
+        id: 'conversation_msg_deleted',
+        content: 'Supprimé',
+        conversationId: 'conversation_1',
+        isInternal: false,
+        senderType: 'visitor',
+        contentJson: null,
+        deletedAt: new Date(),
+      },
+      {
+        id: 'conversation_msg_wordless',
+        content: '👍',
+        conversationId: 'conversation_1',
+        isInternal: false,
+        senderType: 'visitor',
+        contentJson: null,
       },
     ]
 
@@ -403,6 +420,8 @@ describe('translateConversationMessagesFn', () => {
           'conversation_msg_internal',
           'conversation_msg_agent',
           'conversation_msg_rich',
+          'conversation_msg_deleted',
+          'conversation_msg_wordless',
         ],
       },
     })
@@ -412,6 +431,30 @@ describe('translateConversationMessagesFn', () => {
       overAllowance: false,
     })
     expect(hoisted.translateIncomingMessage).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('translateConversationMessagesFn on a composed message', () => {
+  it('translates a message sent from a composer, and one with an image', async () => {
+    hoisted.getInboxTranslationContext.mockResolvedValue({ enabled: true, customerLocale: 'fr' })
+    hoisted.translateIncomingMessage.mockResolvedValue({ content: 'Hello', cached: false })
+    const paragraph = { type: 'paragraph', content: [{ type: 'text', text: 'Bonjour' }] }
+    const image = { type: 'resizableImage', attrs: { src: 'https://cdn.example.com/x.png' } }
+    dbMessageRows = [[paragraph], [paragraph, image]].map((content, i) => ({
+      id: `conversation_msg_${i}`,
+      content: 'Bonjour',
+      conversationId: 'conversation_1',
+      isInternal: false,
+      senderType: 'visitor',
+      contentJson: { type: 'doc', content },
+    }))
+    const { translations } = await translateConversationMessagesFn({
+      data: {
+        conversationId: 'conversation_1',
+        messageIds: ['conversation_msg_0', 'conversation_msg_1'],
+      },
+    })
+    expect(Object.keys(translations)).toEqual(['conversation_msg_0', 'conversation_msg_1'])
   })
 })
 

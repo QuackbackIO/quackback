@@ -376,8 +376,9 @@ describe('maybeDetectCustomerLanguage', () => {
 })
 
 describe('translateIncomingMessage', () => {
-  const message: Pick<ConversationMessage, 'id' | 'content'> = {
+  const message: Pick<ConversationMessage, 'id' | 'content' | 'editedAt'> = {
     id: messageId,
+    editedAt: null,
     content: 'Bonjour, mon colis est en retard.',
   }
 
@@ -389,6 +390,18 @@ describe('translateIncomingMessage', () => {
     expect(result).toEqual({ content: 'Hello, my package is late.', cached: true })
     expect(mockChat).not.toHaveBeenCalled()
     expect(insertedTranslations).toHaveLength(0)
+  })
+
+  it('translates a message again once it was edited', async () => {
+    cachedTranslationRow = { content: 'Old text.', locale: 'en', updatedAt: new Date(1000) }
+    mockGetChatModel.mockReturnValue('gpt-test')
+    mockChat.mockResolvedValue({ content: 'New text.' })
+
+    const edited = { ...message, editedAt: new Date(2000) }
+    expect(await translateIncomingMessage(edited, 'en')).toMatchObject({ content: 'New text.' })
+
+    cachedTranslationRow.updatedAt = new Date(3000)
+    expect(await translateIncomingMessage(edited, 'en')).toMatchObject({ cached: true })
   })
 
   it('translates and writes the cache row on a miss (fresh translation)', async () => {
@@ -549,6 +562,13 @@ describe('resolveOutgoingReplyTranslation', () => {
       sourceLocale: 'en',
       targetLocale: 'fr',
     })
+  })
+
+  it('writes from the language of the interface of a teammate who set none', async () => {
+    conversationRow = { translationEnabled: true, detectedCustomerLanguage: 'fr' }
+    teammateRow = { preferredLanguage: null, detectedLocale: 'fr' }
+    expect((await resolveOutgoingReplyTranslation(baseInput())).translatedFrom).toBeUndefined()
+    expect(mockChat).not.toHaveBeenCalled()
   })
 
   it('defaults the teammate locale to "en" when no preference is set', async () => {

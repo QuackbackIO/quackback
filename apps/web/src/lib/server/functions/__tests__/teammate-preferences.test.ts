@@ -124,7 +124,13 @@ describe('getMyLanguagePreferenceFn', () => {
     expect(result).toEqual({ language: 'fr' })
   })
 
-  it("returns the workspace's default language when none is set", async () => {
+  it('returns the language of their interface when they set none', async () => {
+    mockFindFirst.mockResolvedValue({ preferredLanguage: null, detectedLocale: 'fr' })
+
+    expect(await getMyLanguagePreferenceFn()).toEqual({ language: 'fr' })
+  })
+
+  it("returns the workspace's default language when none is known", async () => {
     mockFindFirst.mockResolvedValue({ preferredLanguage: null })
 
     const result = await getMyLanguagePreferenceFn()

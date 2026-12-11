@@ -85,7 +85,7 @@ import {
 // import; re-exported here so callers have one place to import the P2-D.1
 // translation API surface from.
 import { automaticTranslationLanguages, isTranslated } from './automatic-translation'
-import { getMainLanguage } from '@/lib/server/domains/settings/settings.service'
+import { teammateLanguageOf } from '@/lib/server/domains/settings/teammate-language'
 import { conversationToDTO, translationStateFrom } from './conversation.query'
 import { publishConversationUpdate } from '@/lib/server/realtime/conversation-channels'
 import { isTestCustomer } from '@/lib/server/test-data'
@@ -312,13 +312,15 @@ export interface MessageTranslationResult {
  * `conversation_message_translations`, keyed by (messageId, locale).
  */
 export async function translateIncomingMessage(
-  message: Pick<ConversationMessage, 'id' | 'content'>,
+  message: Pick<ConversationMessage, 'id' | 'content' | 'editedAt'>,
   targetLocale: string
 ): Promise<MessageTranslationResult> {
   const locale = primaryLanguageSubtag(targetLocale) ?? targetLocale
 
   const cached = await getCachedIncomingTranslation(message.id, locale)
-  if (cached) return { content: cached.content, cached: true }
+  // One made before the message was edited is of its old text.
+  const isCurrent = cached && !(message.editedAt && message.editedAt > cached.updatedAt)
+  if (isCurrent) return { content: cached.content, cached: true }
 
   const { system, user: userMessage } = buildInboxTranslationPrompt({
     text: message.content,
@@ -454,12 +456,12 @@ export async function resolveOutgoingReplyTranslation(
   if (!context?.enabled || !context.customerLocale) return passthrough()
 
   const [teammateRow] = await db
-    .select({ preferredLanguage: user.preferredLanguage })
+    .select({ preferredLanguage: user.preferredLanguage, detectedLocale: user.detectedLocale })
     .from(user)
     .where(eq(user.id, input.teammateUserId))
     .limit(1)
-  const teammateLocale =
-    primaryLanguageSubtag(teammateRow?.preferredLanguage) ?? (await getMainLanguage())
+  const teammateLanguage = await teammateLanguageOf(teammateRow)
+  const teammateLocale = primaryLanguageSubtag(teammateLanguage) ?? teammateLanguage
 
   if (sameLanguage(teammateLocale, context.customerLocale)) return passthrough()
 
