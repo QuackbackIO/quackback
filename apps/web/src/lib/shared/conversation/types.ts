@@ -404,18 +404,19 @@ export interface ConversationDTO {
 /**
  * Per-conversation inbox-translation activation state (P2-D.1), projected
  * from the conversation row's translation_enabled / detected_customer_language
- * / translation_dismissed_at columns. Agent-only.
+ * / translation_dismissed_at columns and the workspace's automatic translation. Agent-only.
  */
 export interface ConversationTranslationStateDTO {
-  /** Manual activation toggle — when true, incoming messages render
-   *  translated and outgoing replies are translated before sending. */
+  /** A teammate turned translation on, or it is automatic for the
+   *  customer's language: incoming messages render translated and outgoing
+   *  replies are translated before sending. */
   enabled: boolean
   /** Best-effort, once-detected primary language of the customer's messages
    *  (a bare BCP-47 primary subtag, e.g. "fr"), or null before detection has
    *  run (or found nothing to detect from). */
   detectedCustomerLanguage: string | null
   /** True once a teammate has dismissed the auto-suggest banner for this
-   *  conversation, so it stays dismissed rather than reappearing every load. */
+   *  conversation or turned translation off, so it stays dismissed rather than reappearing every load. */
   suggestionDismissed: boolean
 }
 

@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { openHelpCenterLocales } from '@/lib/shared/help-center-url'
 import type { SitemapArticle, LocaleSitemapEntry } from '@/lib/shared/help-center-sitemap'
 
 export const Route = createFileRoute('/hc/sitemap.xml')({
@@ -61,7 +62,7 @@ export const Route = createFileRoute('/hc/sitemap.xml')({
         const pageParam = url.searchParams.get('page')
         const page = pageParam ? parseInt(pageParam, 10) : null
 
-        const additionalLocales = helpCenterConfig.locales?.additional ?? []
+        const additionalLocales = openHelpCenterLocales(helpCenterConfig.locales)
         const defaultLocale = helpCenterConfig.locales?.default ?? 'en'
 
         // The sitemap is viewer-less by design: every listPublic* call below
