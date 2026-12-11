@@ -15,7 +15,6 @@ import {
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import {
   listCategories,
-  listPublicCategoryEditors,
   getCategoryById,
   createCategory,
   updateCategory,
@@ -502,13 +501,6 @@ export const getPublicCollectionPageFn = createServerFn({ method: 'GET' })
       })),
       allCategories: allCategories.map(serializeCategory),
     }
-  })
-
-export const listPublicCategoryEditorsFn = createServerFn({ method: 'GET' })
-  .validator(z.object({}))
-  .handler(async () => {
-    if (!(await portalLetsCallerIn())) return []
-    return listPublicCategoryEditors()
   })
 
 export const listPopularPublicArticlesFn = createServerFn({ method: 'GET' })
