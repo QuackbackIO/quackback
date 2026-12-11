@@ -1,6 +1,6 @@
 /**
- * The workspace main language on Settings > General (area LANG-ML): the
- * Language card, which only sets the default a person gets when they have not
+ * The workspace's default language on Settings > Languages (area LANG-ML),
+ * which only sets the default a person gets when they have not
  * chosen a language and their browser's is not available; a change of main
  * language waits for a confirmation that counts what it does, and a cancel
  * changes nothing; a language the help center does not offer relabels (text
@@ -12,7 +12,6 @@
  *
  * Set E2E_GALLERY_DIR to also save a screenshot of each result there.
  */
-import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { ISOLATED } from '../../support/automation'
 import { supportDb } from '../../support/db'
@@ -33,6 +32,8 @@ import {
   snap,
   storedHelpCenterLanguages,
   translateArticle,
+  chooseDefaultLanguage,
+  languageRow,
 } from '../../support/languages'
 
 interface Preview {
@@ -48,32 +49,17 @@ interface Preview {
 const plural = (n: number, one: string, other: string) =>
   `${new Intl.NumberFormat('en').format(n)} ${n === 1 ? one : other}`
 
-/** Pick a main language on the card and wait for the confirmation's counts. */
-async function chooseMainLanguage(admin: Page, option: RegExp) {
-  await admin.goto('/admin/settings/general')
-  // A click before the page hydrates opens nothing: open until the list shows.
-  const listbox = admin.getByRole('listbox')
-  await expect(async () => {
-    if (!(await listbox.isVisible())) await admin.locator('#main-language').click()
-    await expect(listbox).toBeVisible({ timeout: 2_000 })
-  }).toPass({ timeout: 20_000 })
-  await listbox.getByRole('option', { name: option }).click({ timeout: 10_000 })
-  const dialog = admin.getByRole('alertdialog')
-  await expect(dialog.getByTestId('main-language-confirm')).toBeVisible({ timeout: 20_000 })
-  return dialog
-}
-
-test.describe('the main language on Settings > General', () => {
+test.describe('the default language on Settings > Languages', () => {
   test.skip(!ISOLATED, 'changes the workspace main language; runs in support-isolated')
 
   test(
-    'LANG-ML-1 the Language card: English by default, and only a default: a French browser still reads French',
+    'LANG-ML-1 the Languages page: English by default, and only a default: a French browser still reads French',
     { tag: ['@core', '@isolated'] },
     async ({ browser, asPerson }) => {
       await withSettings(hcLanguages({ main: 'en' }), async () => {
         const admin = await asPerson('admin')
-        await admin.goto('/admin/settings/general')
-        await expect(admin.locator('#main-language')).toHaveText('English', { timeout: 20_000 })
+        await admin.goto('/admin/settings/languages')
+        await expect(languageRow(admin, 'English')).toContainText('Default', { timeout: 20_000 })
         await snap(admin, 'ml-general-language-card-default')
         await asVisitor(browser, 'fr-FR', async (page) => {
           await page.goto('/hc')
@@ -115,8 +101,8 @@ test.describe('the main language on Settings > General', () => {
         expect(preview.data.relabelledArticles).toBe(visible.articles)
         expect(preview.data.relabelledCollections).toBe(visible.collections)
 
-        let dialog = await chooseMainLanguage(admin, /^Polish \(Polski\)$/)
-        await expect(dialog).toContainText(`Switch your main language to Polish?`)
+        let dialog = await chooseDefaultLanguage(admin, /Polish/)
+        await expect(dialog).toContainText(`Make Polish your default language?`)
         await expect(dialog.getByTestId('main-language-confirm')).toContainText(
           `Your ${plural(preview.data.relabelledArticles, 'article', 'articles')} and ${plural(
             preview.data.relabelledCollections,
@@ -124,7 +110,6 @@ test.describe('the main language on Settings > General', () => {
             'collections'
           )} will be marked as Polish. Nothing is rewritten or translated.`
         )
-        await expect(dialog).toContainText('Help center search understands Polish words.')
         await snap(admin, 'ml-confirm-relabel-polish')
 
         // Cancel: nothing changed.
@@ -132,13 +117,13 @@ test.describe('the main language on Settings > General', () => {
         await expect(dialog).toBeHidden()
         expect((await storedHelpCenterLanguages()).language.mainLanguage ?? 'en').toBe('en')
         expect((await articleRow(article.uuid)).locale).toBe('en')
-        await expect(admin.locator('#main-language')).toHaveText('English')
+        await expect(languageRow(admin, 'English')).toContainText('Default')
 
         try {
-          dialog = await chooseMainLanguage(admin, /^Polish \(Polski\)$/)
-          await dialog.getByRole('button', { name: 'Switch to Polish' }).click()
+          dialog = await chooseDefaultLanguage(admin, /Polish/)
+          await dialog.getByRole('button', { name: 'Change default' }).click()
           await expect(dialog).toBeHidden({ timeout: 60_000 })
-          await expect(admin.locator('#main-language')).toHaveText('Polish (Polski)')
+          await expect(languageRow(admin, 'Polski')).toContainText('Default')
           const stored = await storedHelpCenterLanguages()
           expect(stored.language.mainLanguage).toBe('pl')
           expect(stored.main).toBe('pl')
@@ -169,8 +154,8 @@ test.describe('the main language on Settings > General', () => {
             await snap(page, 'ml-polish-main-article-page')
           })
         } finally {
-          dialog = await chooseMainLanguage(admin, /^English$/)
-          await dialog.getByRole('button', { name: 'Switch to English' }).click()
+          dialog = await chooseDefaultLanguage(admin, /English/)
+          await dialog.getByRole('button', { name: 'Change default' }).click()
           await expect(dialog).toBeHidden({ timeout: 60_000 })
         }
         expect((await articleRow(article.uuid)).locale).toBe('en')
@@ -202,7 +187,7 @@ test.describe('the main language on Settings > General', () => {
       const before = await contentLanguageCounts()
       await withSettings(hcLanguages({ main: 'en' }), async () => {
         const admin = await asPerson('admin')
-        let dialog = await chooseMainLanguage(admin, /^Dutch \(Nederlands\)$/)
+        let dialog = await chooseDefaultLanguage(admin, /Dutch/)
         const confirm = dialog.getByTestId('main-language-confirm')
         await expect(confirm).toContainText(
           /1 article has a Dutch version, which becomes its main text|articles have a Dutch version, which becomes their main text/
@@ -210,7 +195,7 @@ test.describe('the main language on Settings > General', () => {
         await expect(confirm).toContainText(/with no Dutch version will be marked as Dutch/)
         await snap(admin, 'ml-confirm-mixed-dutch')
         try {
-          await dialog.getByRole('button', { name: 'Switch to Dutch' }).click()
+          await dialog.getByRole('button', { name: 'Change default' }).click()
           await expect(dialog).toBeHidden({ timeout: 60_000 })
           expect(await articleRow(kept.uuid)).toMatchObject({
             locale: 'nl',
@@ -227,8 +212,8 @@ test.describe('the main language on Settings > General', () => {
           // English was not an extra language, so it does not become one.
           expect((await storedHelpCenterLanguages()).extra).toEqual([])
         } finally {
-          dialog = await chooseMainLanguage(admin, /^English$/)
-          await dialog.getByRole('button', { name: 'Switch to English' }).click()
+          dialog = await chooseDefaultLanguage(admin, /English/)
+          await dialog.getByRole('button', { name: 'Change default' }).click()
           await expect(dialog).toBeHidden({ timeout: 60_000 })
         }
         expect(await articleRow(kept.uuid)).toMatchObject({ locale: 'en', title: kept.title })
@@ -240,7 +225,7 @@ test.describe('the main language on Settings > General', () => {
   )
 
   test(
-    'LANG-ML-4 a teammate without the settings permission cannot read or change the main language; one without the help center permission cannot add or remove a help center language; nor can an API key',
+    'LANG-ML-4 a teammate without the settings permission cannot read or change the languages, and nor can their API key; the settings permission alone can',
     { tag: ['@core', '@isolated'] },
     async ({ playwright, marker }) => {
       const helpOnly = newTeammate(`${marker}-hc`, ['help_center.manage'])
@@ -260,26 +245,16 @@ test.describe('the main language on Settings > General', () => {
         try {
           for (const [name, data, method] of [
             ['getLanguageSettingsFn', undefined, 'GET'],
-            ['updateLanguageSettingsFn', { mainLanguage: 'de' }, 'POST'],
+            ['updateLanguageSettingsFn', { defaultLanguage: 'de' }, 'POST'],
+            ['addLanguageFn', { language: 'es' }, 'POST'],
+            ['removeLanguageFn', { language: 'fr' }, 'POST'],
+            ['saveGlossaryTermFn', { term: { term: 'Board' } }, 'POST'],
+            ['removeGlossaryTermFn', { term: 'Board' }, 'POST'],
             ['previewMainLanguageChangeFn', { mainLanguage: 'fr' }, 'GET'],
           ] as const) {
             const res = await callServerFn(hc, name, data, { method })
             expect(res.ok, `${name} as a help center teammate`).toBe(false)
             expect(res.error).toContain("Requires permission 'settings.manage'")
-          }
-          for (const [name, data] of [
-            [
-              'enableHelpCenterLocaleFn',
-              {
-                locale: 'es',
-                chrome: { homepageTitle: 'Ayuda', homepageDescription: '', searchPlaceholder: '' },
-              },
-            ],
-            ['disableHelpCenterLocaleFn', { locale: 'fr' }],
-          ] as const) {
-            const res = await callServerFn(st, name, data)
-            expect(res.ok, `${name} as a settings-only teammate`).toBe(false)
-            expect(res.error).toContain("Requires permission 'help_center.manage'")
           }
           expect(await rowText()).toEqual(start)
 
@@ -298,19 +273,19 @@ test.describe('the main language on Settings > General', () => {
           }
           const scopes = ['read:settings', 'write:settings']
           const hcKey = createKey({ creatorEmail: helpOnly.email, scopes }).key
-          const stKey = createKey({ creatorEmail: settingsOnly.email, scopes }).key
-          const hcMain = await patch(hcKey, { mainLanguage: 'de' })
+          const hcMain = await patch(hcKey, { defaultLanguage: 'de' })
           expect(hcMain.status, hcMain.body).toBe(403)
-          const stExtra = await patch(stKey, { extraLanguages: ['fr', 'es'] })
-          expect(stExtra.status, stExtra.body).toBe(403)
           // A key without the write scope cannot change anything either.
           const readOnly = createKey({
             creatorEmail: settingsOnly.email,
             scopes: ['read:settings'],
           }).key
-          const ro = await patch(readOnly, { mainLanguage: 'de' })
+          const ro = await patch(readOnly, { defaultLanguage: 'de' })
           expect(ro.status, ro.body).toBe(403)
           expect(await rowText()).toEqual(start)
+          // The settings permission alone is enough.
+          const added = await callServerFn(st, 'addLanguageFn', { language: 'es' })
+          expect(added.ok, 'addLanguageFn as a settings teammate').toBe(true)
         } finally {
           await hc.dispose()
           await st.dispose()
@@ -328,9 +303,9 @@ test.describe('the main language on Settings > General', () => {
         await withSettings(hcLanguages({ main: 'en' }), async () => {
           const start = await storedHelpCenterLanguages()
           for (const data of [
-            { mainLanguage: 'xx' },
-            { mainLanguage: 'pt-PT' },
-            { mainLanguage: 'EN' },
+            { defaultLanguage: 'xx' },
+            { defaultLanguage: 'pt-PT' },
+            { defaultLanguage: 'EN' },
             {},
           ]) {
             const res = await callServerFn(api, 'updateLanguageSettingsFn', data)

@@ -22,7 +22,14 @@ import type { StreamChunk } from '@tanstack/ai'
 import { db, conversationMessages, eq, and, desc, isNull } from '@/lib/server/db'
 import type { PrincipalId } from '@quackback/ids'
 import { getChatModel } from '@/lib/server/domains/ai/models'
+import { LANGUAGE_LIST } from '@/lib/shared/languages'
 import type { TransformKind } from '@/lib/shared/assistant/copilot-contract'
+import {
+  EMPTY_GLOSSARY,
+  glossaryFor,
+  glossaryPromptLines,
+  type TranslationGlossary,
+} from '@/lib/server/translation/glossary'
 import { runSynthesis, salvageJsonWithSchema } from './synthesis-core'
 import { wrapUntrustedText } from './injection-guard'
 
@@ -50,6 +57,12 @@ function transformTask(transform: TransformKind, language?: string): string {
     return `Translate the text into ${language}. Keep the tone, formality, and level of detail unchanged; keep names, URLs, and placeholders untranslated.`
   }
   return TRANSFORM_TASK[transform]
+}
+
+/** The glossary for a language named in English, as the Translate menu sends it. */
+async function glossaryForLanguage(language: string | undefined): Promise<TranslationGlossary> {
+  const locale = LANGUAGE_LIST.find((l) => l.english === language)?.code
+  return locale ? glossaryFor(locale) : EMPTY_GLOSSARY
 }
 
 const transformOutputSchema = z.object({ text: z.string() })
@@ -135,7 +148,9 @@ export function buildTransformSystemPrompts(
   text: string,
   styleProfile: TeammateStyleProfile | null = null,
   /** The target language for `translate` (required for that kind only). */
-  language?: string
+  language?: string,
+  /** The workspace's glossary, for `translate`. */
+  glossary: TranslationGlossary = EMPTY_GLOSSARY
 ): string[] {
   const instructions = [
     'You are helping a support teammate edit a piece of text for a customer conversation.',
@@ -150,7 +165,7 @@ export function buildTransformSystemPrompts(
     '{"text": "Thanks for flagging this! I\'ve refunded the duplicate charge, and you\'ll see it back on your card within 3-5 business days."}',
   ].join('\n')
 
-  const blocks = [instructions]
+  const blocks = [instructions + glossaryPromptLines(glossary)]
   if (transform === 'my_tone') {
     blocks.push(buildStyleReferenceBlock(styleProfile))
   }
@@ -201,7 +216,8 @@ export async function runCopilotTransform(
     params.transform,
     params.text,
     styleProfile,
-    params.language
+    params.language,
+    params.transform === 'translate' ? await glossaryForLanguage(params.language) : EMPTY_GLOSSARY
   )
 
   const outcome = await runSynthesis<never>({

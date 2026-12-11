@@ -38,6 +38,8 @@ import {
   type AssistantInvolvementStatus,
   type TranslatedFromMetadata,
 } from '@/lib/server/db'
+import { automaticTranslationLanguages, isTranslated } from './automatic-translation'
+import type { SupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import {
   isValidTypeId,
   toUuid,
@@ -482,10 +484,12 @@ export function translationStateFrom(
   conversation: Pick<
     Conversation,
     'translationEnabled' | 'detectedCustomerLanguage' | 'translationDismissedAt'
-  >
+  >,
+  /** From `automaticTranslationLanguages`. */
+  automaticLanguages: SupportedLanguages | null
 ): ConversationTranslationStateDTO {
   return {
-    enabled: conversation.translationEnabled ?? false,
+    enabled: isTranslated(conversation, automaticLanguages),
     detectedCustomerLanguage: conversation.detectedCustomerLanguage ?? null,
     suggestionDismissed: conversation.translationDismissedAt != null,
   }
@@ -680,7 +684,9 @@ export async function conversationToDTO(
     side === 'agent' ? (conversation.assignedTeamId ?? null) : null,
     side === 'agent' ? slaDtoFor(conversation) : null,
     side === 'agent' ? ((conversation.customAttributes ?? {}) as Record<string, JsonValue>) : {},
-    side === 'agent' ? translationStateFrom(conversation) : null,
+    side === 'agent'
+      ? translationStateFrom(conversation, await automaticTranslationLanguages())
+      : null,
     // App-constrained taxonomy (CONVERSATION_SPAM_FILED_BY), like endReason.
     side === 'agent' ? ((conversation.spamReason as ConversationSpamFiledBy | null) ?? null) : null,
     testOwner !== null,
@@ -2228,6 +2234,7 @@ export async function listConversationsForAgent(
 
   // Labels for all rows, batched (one query). Inbox is agent-only.
   const tagMap = await loadConversationTagsForConversations(ids)
+  const automaticLanguages = await automaticTranslationLanguages()
 
   return {
     conversations: page.map((c) => ({
@@ -2247,7 +2254,7 @@ export async function listConversationsForAgent(
         // customAttributes intentionally omitted here (unchanged pre-existing
         // behavior for the inbox list) — the caller's default (`{}`) applies.
         undefined,
-        translationStateFrom(c),
+        translationStateFrom(c, automaticLanguages),
         (c.spamReason as ConversationSpamFiledBy | null) ?? null
       ),
       isTest: c.isTest,

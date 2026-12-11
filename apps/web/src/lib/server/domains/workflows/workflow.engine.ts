@@ -38,8 +38,7 @@ import type { ConditionContext, BlockAnswer, AssistantOutcome } from './conditio
 import { getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
 import { resolveWorkflowVariables } from './workflow-variables'
-import { workflowTranslatesMessages } from './workflow.schemas'
-import { resolveCustomerLanguage } from './workflow-translation-language'
+import { resolveCustomerLanguage, workflowMessagesTranslate } from './workflow-translation-language'
 import { logRunEvent } from './workflow-run-events'
 import { AUTOMATION_PERMISSIONS } from './workflow-actor-permissions'
 import { ensureAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
@@ -175,6 +174,8 @@ export async function runWorkflow(
     return null
   }
 
+  // Read before the run's transaction, which holds the only pooled connection.
+  const autoTranslate = await workflowMessagesTranslate()
   const subjectPrincipalId = opts.subjectPrincipalId ?? null
   const gateOnFrequencyCap = subjectPrincipalId !== null && hasFrequencyCap(workflow)
 
@@ -196,8 +197,8 @@ export async function runWorkflow(
           subjectPrincipalId,
           state: 'running',
           customerFacing: workflow.class === 'customer_facing',
-          // The live switch, fixed for this run (see WaitCursor.autoTranslate).
-          cursor: workflowTranslatesMessages(workflow) ? { autoTranslate: true } : {},
+          // Fixed for this run (see WaitCursor.autoTranslate).
+          cursor: autoTranslate ? { autoTranslate: true } : {},
           // Pin the run to the graph as it exists right now. A resume later
           // walks this snapshot, not whatever the workflow has become by then
           // (see resumeWorkflowRun); it is identical to the live graph at this

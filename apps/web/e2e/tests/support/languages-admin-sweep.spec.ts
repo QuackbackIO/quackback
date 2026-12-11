@@ -59,6 +59,7 @@ const SWEEP = [
   '/admin/settings/ai/actions',
   '/admin/settings/workflows',
   '/admin/settings/general',
+  '/admin/settings/languages',
   '/admin/settings/domains',
   '/admin/settings/members',
   '/admin/settings/members/roles/new',
