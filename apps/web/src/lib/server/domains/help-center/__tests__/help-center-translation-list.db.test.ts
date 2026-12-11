@@ -1,6 +1,6 @@
 /**
  * The admin list's languages against the real database (rolled back): each
- * article's state per language, and the "Needs update" and "Missing a
+ * article's state per language, and the "To review" and "Missing a
  * language" filters, which run inside the relational query builder.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,7 +24,8 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
 }))
 
 const { listArticles } = await import('../help-center.article.query')
-const { listArticleLanguageSummaries } = await import('../help-center-translation-list')
+const { countTranslationsToReview, listArticleLanguageSummaries } =
+  await import('../help-center-translation-list')
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -105,7 +106,7 @@ describe.skipIf(!fixture.available)('the article list in several languages', () 
     ])
   })
 
-  it('filters to articles with a language that needs an update, or a language missing', async () => {
+  it('filters to articles with a language to review, or a language missing', async () => {
     const complete = await seedArticle('Complete')
     await translate(complete, 'de')
     await translate(complete, 'fr')
@@ -118,8 +119,15 @@ describe.skipIf(!fixture.available)('the article list in several languages', () 
     const missing = await seedArticle('Missing')
     await translate(missing, 'de')
 
-    const needsUpdate = await listArticles({ languages: 'needs_update' })
-    expect(needsUpdate.items.map((a) => a.id).sort()).toEqual([behind, waiting].sort())
+    const draft = await seedArticle('Draft')
+    await translate(draft, 'de', { status: 'draft' })
+    await translate(draft, 'fr')
+
+    const toReview = async (language?: string) =>
+      (await listArticles({ languages: 'to_review', language })).items.map((a) => a.id).sort()
+    expect(await toReview()).toEqual([behind, waiting, draft].sort())
+    expect(await toReview('fr')).toEqual([])
+    expect(await toReview('de')).toHaveLength((await countTranslationsToReview()).get('de')!)
 
     const missingOne = await listArticles({ languages: 'missing' })
     expect(missingOne.items.map((a) => a.id)).toEqual([missing])

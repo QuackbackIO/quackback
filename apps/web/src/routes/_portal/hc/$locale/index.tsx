@@ -17,8 +17,8 @@ type Copy = { id: string; defaultMessage: string }
 
 /**
  * The landing title and description for a language: its own wording, or the
- * defaults in the page's language. Enabling a language stores the English
- * default title, so a stored default is worded like a missing one. `word` turns
+ * defaults in the page's language. Settings can hold the English
+ * defaults, so a stored default is worded like a missing one. `word` turns
  * a message into the page's language (react-intl in the page, the help
  * center's loaded strings in `head`).
  */
@@ -60,10 +60,10 @@ export const Route = createFileRoute('/_portal/hc/$locale/')({
     return {
       categories,
       mainLanguage: helpCenterConfig?.locales?.default ?? 'en',
-      // Unset chrome falls back to the default copy in the app's language,
-      // on the page and in its metadata.
-      title: chrome?.homepageTitle || null,
-      description: chrome?.homepageDescription || null,
+      // A language without its own words shows the main language's homepage
+      // words, on the page and in its metadata.
+      title: chrome?.homepageTitle || helpCenterConfig?.homepageTitle || null,
+      description: chrome?.homepageDescription || helpCenterConfig?.homepageDescription || null,
       searchPlaceholder: chrome?.searchPlaceholder || undefined,
       workspaceName: settings?.name ?? 'Help Center',
       logoUrl: resolvePortalOgImageUrl(

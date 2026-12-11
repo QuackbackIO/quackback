@@ -17,11 +17,17 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 
 const languages = vi.hoisted(() => ({
   mainLanguage: 'en',
-  changelogLanguages: ['de', 'fr'] as string[],
+  extra: ['de', 'fr'] as string[],
+}))
+vi.mock('@/lib/server/domains/settings/supported-languages', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/supported-languages')>()),
+  getSupportedLanguages: async () => ({
+    defaultLanguage: languages.mainLanguage,
+    extra: languages.extra,
+  }),
 }))
 vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
-  getLanguageConfig: async () => ({ ...languages }),
   getMainLanguage: async () => languages.mainLanguage,
   isFeatureEnabled: async () => true,
   getPortalConfig: async () => ({ access: { visibility: 'public' } }),
@@ -74,7 +80,7 @@ describe.skipIf(!fixture.available)('changelog entries in more than one language
   beforeEach(async () => {
     await fixture.begin()
     languages.mainLanguage = 'en'
-    languages.changelogLanguages = ['de', 'fr']
+    languages.extra = ['de', 'fr']
     await testDb.insert(changelogEntries).values({
       id: ENTRY,
       title: `Dark mode ${run}`,
@@ -135,7 +141,7 @@ describe.skipIf(!fixture.available)('changelog entries in more than one language
 
   it('offers the new main language to an entry written in the old one', async () => {
     languages.mainLanguage = 'es'
-    languages.changelogLanguages = ['fr']
+    languages.extra = ['fr']
     const overview = await getChangelogLanguageOverview(ENTRY)
     expect(overview.locale).toBe('en')
     expect(overview.languages.map((l) => l.locale)).toEqual(['es', 'fr'])
@@ -256,7 +262,7 @@ describe.skipIf(!fixture.available)('changelog entries in more than one language
     })
 
     it('stops showing a version once its language leaves the changelog', async () => {
-      languages.changelogLanguages = ['fr']
+      languages.extra = ['fr']
       expect(await listed('de')).toMatchObject({ title: `Dark mode ${run}`, fellBack: false })
     })
   })
