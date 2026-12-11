@@ -46,7 +46,8 @@ describe('isDatabaseUnavailableError', () => {
     ['57P03', 'the database system is starting up'],
     ['57P03', 'the database system is shutting down'],
     ['08006', 'connection failure'],
-    ['08P01', 'server login has been failing, try again later'],
+    ['08P01', 'server login has been failing, try again later (server_login_retry)'],
+    ['08P01', 'pgbouncer cannot connect to server'],
   ])('recognises a server answering %s (%s)', (code, message) => {
     expect(isDatabaseUnavailableError(serverError(code, message))).toBe(true)
     expect(isDatabaseUnavailableError(failedQuery(serverError(code, message)))).toBe(true)
@@ -96,6 +97,15 @@ describe('isDatabaseUnavailableError', () => {
     ['a unique violation', failedQuery(serverError('23505', 'duplicate key'))],
     ['a value the column refuses', failedQuery(serverError('22P02', 'invalid input syntax'))],
     ['a serialization failure', failedQuery(serverError('40001', 'could not serialize access'))],
+    [
+      'a protocol violation',
+      failedQuery(
+        serverError(
+          '08P01',
+          'bind message supplies 2 parameters, but prepared statement "" requires 3'
+        )
+      ),
+    ],
     ['a bad password', failedQuery(serverError('28P01', 'password authentication failed'))],
     ['too many connections', failedQuery(serverError('53300', 'too many clients already'))],
     ['a code of the right shape with no severity', { code: '57P01', message: 'hand-written' }],
@@ -120,7 +130,7 @@ describe('isDatabaseUnavailableCode', () => {
     for (const code of ['57P03', '57P01', '08006', 'ECONNREFUSED', 'CONNECT_TIMEOUT']) {
       expect(isDatabaseUnavailableCode(code), code).toBe(true)
     }
-    for (const code of ['pool_unavailable', '28P01', 'schema_below_floor', '3D000']) {
+    for (const code of ['pool_unavailable', '28P01', 'schema_below_floor', '3D000', '08P01']) {
       expect(isDatabaseUnavailableCode(code), code).toBe(false)
     }
   })

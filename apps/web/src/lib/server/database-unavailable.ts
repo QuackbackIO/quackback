@@ -31,9 +31,24 @@ export const DATABASE_UNAVAILABLE_CODE = 'database_unavailable'
  */
 const SHUTDOWN_STATES = new Set(['57P01', '57P02', '57P03'])
 
-/** Class 08, connection exception. A connection pooler in front of a stopped
- *  server answers in this class too. */
-const CONNECTION_EXCEPTION = /^08[0-9A-Z]{3}$/
+/**
+ * Class 08, connection exception, apart from 08P01. That one is a protocol
+ * violation, which is a bug that waiting does not fix (a statement bound with
+ * the wrong number of values, say). A connection pooler also uses it to say
+ * it cannot reach the server behind it, and only that wording counts.
+ */
+const CONNECTION_EXCEPTION = /^08(?!P01)[0-9A-Z]{3}$/
+const PROTOCOL_VIOLATION = '08P01'
+const POOLER_CANNOT_REACH_SERVER = /cannot connect to server|server login has been failing/i
+
+function isServerUnavailable(code: string, message: unknown): boolean {
+  if (SHUTDOWN_STATES.has(code) || CONNECTION_EXCEPTION.test(code)) return true
+  return (
+    code === PROTOCOL_VIOLATION &&
+    typeof message === 'string' &&
+    POOLER_CANNOT_REACH_SERVER.test(message)
+  )
+}
 
 /** The driver's own codes for a connection it lost or could not open. */
 const DRIVER_CODES = new Set([
@@ -80,11 +95,7 @@ export function isDatabaseUnavailableError(error: unknown): boolean {
       underFailedQuery = true
     if (typeof code === 'string') {
       // A server's error carries a severity beside its SQLSTATE.
-      if (
-        typeof severity === 'string' &&
-        (SHUTDOWN_STATES.has(code) || CONNECTION_EXCEPTION.test(code))
-      )
-        return true
+      if (typeof severity === 'string' && isServerUnavailable(code, message)) return true
       // The driver sets `errno` to its own code; a system error's is a number.
       if (DRIVER_CODES.has(code) && errno === code) return true
       if (SOCKET_CODES.has(code) && underFailedQuery) return true

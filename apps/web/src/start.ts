@@ -50,10 +50,10 @@ export const startInstance = createStart(() => {
     // after the plan limits grace is redirected right after, inside the scope.
     // OAuth/MCP CORS answers preflights before workspace resolution: a
     // preflight carries no credentials and needs no database.
-    // Right inside the request boundary, a failure caused by a restarting
-    // database is noted for the server entry, which answers it 503.
     // The user-content host (USER_CONTENT_URL) is narrowed to stored-file
     // reads before anything else looks at the request.
+    // Around everything after it, a failure caused by a restarting database
+    // is noted for the server entry, which answers it 503.
     // Section hosts (help.acme.com for the help center) are routed once the
     // workspace, and so its settings, is known, and after the paused custom
     // domain, whose decision (the default origin, the paused hosts) they read.
@@ -63,8 +63,8 @@ export const startInstance = createStart(() => {
     // every middleware above sees a 409 response rather than a failure.
     requestMiddleware: [
       requestContextMiddleware,
-      databaseUnavailableMiddleware,
       userContentHostMiddleware,
+      databaseUnavailableMiddleware,
       oauthCorsMiddleware,
       workspaceContextMiddleware,
       pausedCustomDomainMiddleware,
