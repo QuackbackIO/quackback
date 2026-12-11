@@ -7,8 +7,8 @@ import { useState, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
+import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { LanguageTabs, LanguageTag } from '@/components/admin/language-tabs'
-import { InlineSpinner } from '@/components/admin/settings/inline-spinner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -206,7 +206,9 @@ export function LanguageTexts({
                   disabled={drafting !== null}
                   onClick={() => void translate()}
                 >
-                  <InlineSpinner visible={drafting === active} />
+                  {drafting === active ? (
+                    <ArrowPathIcon className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                  ) : null}
                   <FormattedMessage
                     id="admin.settings.language.texts.translate"
                     defaultMessage="Translate with AI"

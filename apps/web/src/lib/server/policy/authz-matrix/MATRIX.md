@@ -439,6 +439,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/conversation.ts`::translateConversationMessagesFn | conversation.view |
 | `lib/server/functions/conversation.ts`::setInboxTranslationEnabledFn | conversation.manage |
 | `lib/server/functions/conversation.ts`::dismissInboxTranslationSuggestionFn | conversation.manage |
+| `lib/server/functions/copilot-languages.ts`::getCopilotLanguagesFn | copilot.use |
 | `lib/server/functions/customer-context.ts`::fetchCustomerContextFn | integration.view |
 | `lib/server/functions/data-runs.ts`::listExportRunsFn | settings.manage |
 | `lib/server/functions/data-runs.ts`::listImportRunsFn | settings.manage |
@@ -478,10 +479,10 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/help-center-redirect-rules.ts`::listRedirectRulesFn | help_center.manage |
 | `lib/server/functions/help-center-redirect-rules.ts`::createRedirectRuleFn | help_center.manage |
 | `lib/server/functions/help-center-redirect-rules.ts`::deleteRedirectRuleFn | help_center.manage |
+| `lib/server/functions/help-center-settings-changes.ts`::updateHelpCenterConfigFn | help_center.manage |
+| `lib/server/functions/help-center-settings-changes.ts`::updateHelpCenterSeoFn | help_center.manage |
+| `lib/server/functions/help-center-settings-changes.ts`::updateHelpCenterLocaleChromeFn | help_center.manage |
 | `lib/server/functions/help-center-settings.ts`::getHelpCenterConfigFn | help_center.manage |
-| `lib/server/functions/help-center-settings.ts`::updateHelpCenterConfigFn | help_center.manage |
-| `lib/server/functions/help-center-settings.ts`::updateHelpCenterSeoFn | help_center.manage |
-| `lib/server/functions/help-center-settings.ts`::updateHelpCenterLocaleChromeFn | help_center.manage |
 | `lib/server/functions/help-center-translations.ts`::listArticleTranslationsFn | help_center.manage |
 | `lib/server/functions/help-center-translations.ts`::getArticleTranslationStatusesFn | help_center.manage |
 | `lib/server/functions/help-center-translations.ts`::upsertArticleTranslationFn | help_center.manage |
@@ -672,7 +673,6 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/settings-texts-drafts.ts`::draftMessengerTextsFn | settings.manage |
 | `lib/server/functions/settings-texts.ts`::getHelpCenterTextLanguagesFn | help_center.manage |
 | `lib/server/functions/settings-texts.ts`::getMessengerTextLanguagesFn | settings.manage |
-| `lib/server/functions/settings-texts.ts`::getCopilotLanguagesFn | copilot.use |
 | `lib/server/functions/settings.ts`::fetchPortalConfig | settings.manage |
 | `lib/server/functions/settings.ts`::fetchPortalPageConfigFn | DYNAMIC (settings.manage | settings.moderation | settings.branding) |
 | `lib/server/functions/settings.ts`::fetchAuthConfigFn | auth.manage |
