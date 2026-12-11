@@ -58,7 +58,7 @@ import {
   inScopeRecipients,
   type Candidate,
 } from '@/lib/server/domains/notifications/recipient-scope'
-import { currentOwnerSql } from '@/lib/server/policy/current-owner'
+import { currentOwnerOf, currentOwnerSql } from '@/lib/server/policy/current-owner'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
 import type { HookTarget, EmailTarget, NoteMentionEmailConfig } from './hook-types'
 import { truncate } from './hook-utils'
@@ -675,6 +675,24 @@ async function filterToTeamMembers(subscribers: Subscriber[]): Promise<Subscribe
   const teamPrincipalIds = new Set(principals.filter((p) => p.role !== 'user').map((p) => p.id))
 
   return subscribers.filter((s) => teamPrincipalIds.has(s.principalId as PrincipalId))
+}
+
+/**
+ * Who did it, for a bell or an email that names them. Targets run on the event
+ * the outbox relays, which keeps the actor's type and id but not their name
+ * (to-legacy-event.ts), so a user actor's name is read from their principal.
+ * A service actor (a workflow, an API key) is an automation.
+ */
+async function actorNameOf(actor: EventActor, fallback: string): Promise<string> {
+  if (actor.displayName) return actor.displayName
+  if (actor.type === 'service') return 'An automation'
+  if (!actor.principalId) return fallback
+  const [row] = await db
+    .select({ displayName: principal.displayName })
+    .from(principal)
+    .where(eq(principal.id, actor.principalId as PrincipalId))
+    .limit(1)
+  return row?.displayName?.trim() || fallback
 }
 
 /**
@@ -1725,6 +1743,39 @@ export async function getTicketNoteAddedTargets(event: EventData): Promise<HookT
 }
 
 /**
+ * Notification target for `ticket.subscriber_added`: the person a teammate
+ * added as a watcher, so they know why the ticket's bells start reaching them.
+ * Nobody hears about their own watch, so a self watch (actor = subscriber)
+ * bells no one. The add is teammate-only and checked against the teammate's
+ * view of the ticket when it is made; the role filter here keeps the bell on
+ * the team even for a row some later path writes for a customer.
+ */
+export async function getTicketSubscriberAddedTargets(
+  event: EventData
+): Promise<HookTarget | null> {
+  if (event.type !== 'ticket.subscriber_added') return null
+  const { ticket, title, subscriberPrincipalId } = event.data
+  if (subscriberPrincipalId === event.actor.principalId) return null
+
+  const [subscriber] = await db
+    .select({ type: principal.type, role: principal.role })
+    .from(principal)
+    .where(eq(principal.id, subscriberPrincipalId as PrincipalId))
+    .limit(1)
+  if (subscriber?.type !== 'user' || !isTeamMember(subscriber.role)) return null
+
+  return {
+    type: 'notification',
+    target: { principalIds: [subscriberPrincipalId as PrincipalId] },
+    config: {
+      ticketId: ticket.id,
+      title,
+      authorName: await actorNameOf(event.actor, 'A teammate'),
+    },
+  }
+}
+
+/**
  * Notification target for `ticket.external_status_changed`: agent watchers
  * only (the requester never hears about tracker plumbing — customer-facing
  * resolution flows through the mapped ticket.status_changed stage crossing).
@@ -2390,7 +2441,7 @@ export async function getTicketAssignedEmailTargets(
   )
 }
 
-/** ISO due-date → a short "Jul 17, 02:00 UTC" label for SLA emails. */
+/** ISO due-date → a short "Jul 17, 02:00 UTC" label for SLA and ticket due-date emails. */
 function formatSlaDue(iso: string): string {
   const d = new Date(iso)
   return d.toLocaleString('en-US', {
@@ -2489,6 +2540,80 @@ export async function getSlaEmailTargets(
         dueAt,
       })
     )
+  )
+}
+
+/**
+ * Who hears a ticket's due-date alerts: the assignee when there is one, else
+ * the assigned team's members, else nobody (the getSlaEmailTargets rule). Read
+ * off the event's ticket ref, which the sweep built from the row at the moment
+ * it noticed the deadline. A removed teammate is never alerted: like an SLA
+ * alert, the ticket falls back to its team. There is no actor to exclude: a
+ * timer fired it.
+ */
+async function ticketDueRecipients(ticket: {
+  assignedPrincipalId?: string | null
+  assignedTeamId?: string | null
+}): Promise<PrincipalId[]> {
+  const owner = await currentOwnerOf(ticket.assignedPrincipalId as PrincipalId | null | undefined)
+  if (owner) return [owner]
+  if (!ticket.assignedTeamId) return []
+  const { listTeamMemberPrincipalIds } = await import('@/lib/server/domains/teams')
+  return listTeamMemberPrincipalIds(ticket.assignedTeamId as TeamId)
+}
+
+/**
+ * Notification target for `ticket.due_soon` / `ticket.overdue`: one combined
+ * bell for the ticket's responsible teammates (see ticketDueRecipients). The
+ * handler words the row from the title and stores the due date with it.
+ */
+export async function getTicketDueTargets(event: EventData): Promise<HookTarget | null> {
+  if (event.type !== 'ticket.due_soon' && event.type !== 'ticket.overdue') return null
+  const { ticket, title, dueAt } = event.data
+  const recipients = await ticketDueRecipients(ticket)
+  if (recipients.length === 0) return null
+  return {
+    type: 'notification',
+    target: { principalIds: recipients },
+    config: { ticketId: ticket.id, title, dueAt },
+  }
+}
+
+/**
+ * `ticket.due_soon` / `ticket.overdue` → agent emails to the same teammates as
+ * the bell, filtered by the matrix key of the same name as the notification
+ * type. kinds `due_soon` / `overdue`, inbox CTA, branded From, threaded on the
+ * ticket.
+ */
+export async function getTicketDueEmailTargets(
+  event: EventData,
+  context: HookContext
+): Promise<HookTarget[]> {
+  if (event.type !== 'ticket.due_soon' && event.type !== 'ticket.overdue') return []
+  if (!(await isSupportTicketsEnabled())) return []
+  const { ticket, title, dueAt } = event.data
+
+  const recipientIds = await ticketDueRecipients(ticket)
+  if (recipientIds.length === 0) return []
+
+  const overdue = event.type === 'ticket.overdue'
+  const matrixKey = overdue ? 'ticket_overdue' : 'ticket_due_soon'
+  const { recipients, emailMap } = await resolveEligibleRecipients(recipientIds, matrixKey)
+  if (recipients.length === 0) return []
+
+  const ticketId = ticket.id as TicketId
+  const config = agentFacingConfig({
+    kind: overdue ? 'overdue' : 'due_soon',
+    ticketId,
+    ticketLabel: formatTicketNumber(ticket.number),
+    title,
+    ctaUrl: inboxUrl(context.portalBaseUrl, ticketId),
+    context,
+    dueLabel: formatSlaDue(dueAt),
+    dueAt,
+  })
+  return recipients.map((id) =>
+    ticketEmailTarget({ principalId: id, email: emailMap.get(id)! }, config)
   )
 }
 

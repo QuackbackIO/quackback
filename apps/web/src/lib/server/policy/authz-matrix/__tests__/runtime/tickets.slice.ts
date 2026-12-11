@@ -48,6 +48,7 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
   fn('exportTicketTranscriptFn', { input: ticket }),
   fn('getTicketWatchStatusFn', { input: ticket }),
   fn('listTicketWatchersFn', { input: ticket }),
+  fn('listTicketWatcherCandidatesFn', { input: ticket }),
 
   // Agent writes
   fn('createTicketFn', {
@@ -60,6 +61,9 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
     input: async (w) => ({ ...(await ticket(w)), assigneePrincipalId: w.manager.principalId }),
   }),
   fn('setTicketPriorityFn', { input: async (w) => ({ ...(await ticket(w)), priority: 'high' }) }),
+  fn('setTicketDueAtFn', {
+    input: async (w) => ({ ...(await ticket(w)), dueAt: '2030-01-15T09:00:00Z' }),
+  }),
   fn('bulkUpdateTicketsFn', {
     input: async (w) => ({
       ticketIds: [(await w.newTicket()).ticketId],
@@ -222,6 +226,24 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
     input: async (w): Promise<RouteCall> => ({
       ...(await ticketParams(w)),
       body: { priority: 'high' },
+    }),
+  }),
+  route('tickets/$ticketId.due.ts', 'POST', {
+    input: async (w): Promise<RouteCall> => ({
+      ...(await ticketParams(w)),
+      body: { dueAt: '2030-01-15T09:00:00Z' },
+    }),
+  }),
+  route('tickets/$ticketId.watchers.ts', 'GET', { input: ticketParams }),
+  route('tickets/$ticketId.watchers.ts', 'POST', {
+    input: async (w): Promise<RouteCall> => ({
+      ...(await ticketParams(w)),
+      body: { principalId: w.manager.principalId },
+    }),
+  }),
+  route('tickets/$ticketId.watchers.$principalId.ts', 'DELETE', {
+    input: async (w): Promise<RouteCall> => ({
+      params: { ...(await ticket(w)), principalId: w.manager.principalId },
     }),
   }),
   route('ticket-statuses/index.ts', 'GET', { input: () => ({}) }),

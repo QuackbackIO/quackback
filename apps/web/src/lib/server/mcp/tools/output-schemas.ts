@@ -71,6 +71,13 @@ export const TOOL_OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     nextCursor: cursor,
     untrusted,
   }),
+  list_ticket_watchers: z.looseObject({
+    ticketId: z.string(),
+    watchers: z
+      .array(z.looseObject({ principalId: z.string() }))
+      .describe('Who watches the ticket: names and avatars, never an email'),
+    untrusted,
+  }),
   get_email_switches: z
     .looseObject({
       switches: z.array(item).describe('Every workspace email with whether it is on'),
