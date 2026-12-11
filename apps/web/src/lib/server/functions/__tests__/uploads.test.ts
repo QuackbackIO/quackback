@@ -91,4 +91,12 @@ describe('getWidgetImageUploadUrlFn', () => {
     expect(result.uploadUrl).toContain('widget-images/screenshot.png')
     expect(result.publicUrl).toContain('widget-images/screenshot.png')
   })
+
+  it('names the stored image by its type whatever extension is asked for', async () => {
+    vi.mocked(getWidgetSession).mockResolvedValueOnce(mockSession)
+    const result = await getWidgetImageUploadUrlFn({
+      data: { filename: 'invoice.hta', contentType: 'image/png', fileSize: 5000 },
+    })
+    expect(result.uploadUrl).toContain('widget-images/invoice.hta.png')
+  })
 })

@@ -18,6 +18,7 @@ import {
 import { avatarFolderFor } from '../storage/avatar-keys'
 import { logger } from '@/lib/server/logger'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { nameForMediaType } from '@/lib/shared/files/file-types'
 import { UnauthorizedError, ValidationError, ServiceUnavailableError } from '@/lib/shared/errors'
 
 const log = logger.child({ component: 'uploads' })
@@ -108,7 +109,8 @@ async function presignedImageUpload(
     )
   }
 
-  const key = generateStorageKey(opts.prefix, data.filename)
+  // The upload route checks the bytes against this type, so the key ends in its extension.
+  const key = generateStorageKey(opts.prefix, nameForMediaType(data.filename, data.contentType))
   if (opts.stage) {
     const { recordStagedUpload } =
       await import('@/lib/server/domains/settings/settings.staged-uploads')
@@ -169,7 +171,7 @@ export const getPresignedUploadUrlFn = createServerFn({ method: 'POST' })
     }
 
     // Generate storage key
-    const key = generateStorageKey(data.prefix, data.filename)
+    const key = generateStorageKey(data.prefix, nameForMediaType(data.filename, data.contentType))
 
     // Generate presigned URL
     const result = await generatePresignedUploadUrl(key, data.contentType)
@@ -232,7 +234,10 @@ export const getWidgetImageUploadUrlFn = createServerFn({ method: 'POST' })
       )
     }
 
-    const key = generateStorageKey('widget-images', data.filename)
+    const key = generateStorageKey(
+      'widget-images',
+      nameForMediaType(data.filename, data.contentType)
+    )
     return await generatePresignedUploadUrl(key, data.contentType)
   })
 
