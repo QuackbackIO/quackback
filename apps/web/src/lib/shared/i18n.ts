@@ -356,8 +356,7 @@ export const AREA_MESSAGE_PREFIXES = {
   personalApiKeys: ['portal.settings.apiKeys.'],
   settings: ['portal.settings.'],
   helpCenter: ['portal.hc.'],
-  // The workspace's language settings: the Language card on Settings >
-  // General and the main-language row on the help center's languages.
+  // Settings > Languages.
   // Ahead of the admin settings areas, so its keys stay its own.
   languageSettings: ['admin.settings.language.'],
   // The admin areas. Each admin route seeds its area's strings in its loader

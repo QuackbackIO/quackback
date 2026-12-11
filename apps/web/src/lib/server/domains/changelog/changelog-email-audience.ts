@@ -9,7 +9,8 @@ import type { ChangelogId, PrincipalId } from '@quackback/ids'
 import { buildEventActor } from '@/lib/server/events/dispatch'
 import { changelogAudienceOf } from '@/lib/server/events/targets'
 import { recipientLocalesBatch } from '@/lib/server/email/email-locale'
-import { getLanguageConfig, isFeatureEnabled } from '@/lib/server/domains/settings/settings.service'
+import { isFeatureEnabled } from '@/lib/server/domains/settings/settings.service'
+import { getSupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import {
   changelogOffersLanguage,
   getChangelogSource,
@@ -39,16 +40,16 @@ export async function previewChangelogEmailAudience(
   if (!(await isFeatureEnabled('changelog'))) {
     return { total: 0, ownLocale: source.locale, languages: [] }
   }
-  const [{ emailRecipients }, config, versions] = await Promise.all([
+  const [{ emailRecipients }, supported, versions] = await Promise.all([
     changelogAudienceOf(id, buildEventActor({ principalId: publisher }), opts),
-    getLanguageConfig(),
+    getSupportedLanguages(),
     listChangelogTranslations(id),
   ])
   const published = new Set(versions.filter((v) => v.status === 'published').map((v) => v.locale))
   const locales = await recipientLocalesBatch(emailRecipients.map((r) => r.subscriber.principalId))
   const counts = new Map<string, number>()
   for (const recipient of emailRecipients) {
-    const locale = locales.get(recipient.subscriber.principalId) ?? config.mainLanguage
+    const locale = locales.get(recipient.subscriber.principalId) ?? supported.defaultLanguage
     counts.set(locale, (counts.get(locale) ?? 0) + 1)
   }
   const languages = [...counts.entries()]
@@ -57,7 +58,7 @@ export async function previewChangelogEmailAudience(
       count,
       hasVersion:
         locale === source.locale ||
-        (published.has(locale) && changelogOffersLanguage(config, locale)),
+        (published.has(locale) && changelogOffersLanguage(supported, locale)),
     }))
     .sort((a, b) => b.count - a.count || a.locale.localeCompare(b.locale))
   return { total: emailRecipients.length, ownLocale: source.locale, languages }

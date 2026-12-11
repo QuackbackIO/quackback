@@ -28,7 +28,7 @@ test(
     })
     // Redirect rules are deprecated, so no admin UI creates them.
     const admin = await asPerson('admin')
-    await admin.goto(`${SETTINGS}?tab=domains-languages`)
+    await admin.goto(`${SETTINGS}?tab=domain`)
     await waitForHydration(admin.getByText('Indexing', { exact: true }))
     await expect(admin.getByText('Redirect rules', { exact: true })).toHaveCount(0)
     await expect(admin.getByRole('textbox', { name: 'Redirect path' })).toHaveCount(0)

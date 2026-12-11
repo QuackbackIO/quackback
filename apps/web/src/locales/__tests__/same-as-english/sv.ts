@@ -2,6 +2,7 @@
 // interface uses, technical names, and examples.
 export const SV: readonly string[] = [
   'Feedback',
+  'Term',
   'Portal',
   'Team',
   'Support',
