@@ -8,6 +8,7 @@ import { withRequestBodyLimit } from '@/lib/server/request-body-limit'
 import { installRuntimeErrorLog } from '@/lib/server/runtime-error-log'
 import { isRemoteProber } from '@/lib/server/process-role'
 import { instanceLeaseSettled } from '@/lib/server/upgrade/startup-gate'
+import { asDatabaseUnavailable, trackDatabaseAvailability } from '@/lib/server/database-unavailable'
 
 // FIRST, and above the warmup below on purpose. A misconfigured process must
 // refuse before it opens a single socket, and the warmup opens several. This
@@ -60,7 +61,15 @@ export default createServerEntry({
     await instanceLeaseSettled()
     // Every body is capped for its path before anything reads it (see
     // request-body-limit.ts).
-    const response = await withRequestBodyLimit(request, async (limited) => handler.fetch(limited))
-    return finishResponse(request, response)
+    // A request that failed because the database was restarting answers 503
+    // with Retry-After, whichever way the failure left the framework (see
+    // database-unavailable.ts).
+    const { result: response, databaseUnavailable } = await trackDatabaseAvailability(() =>
+      withRequestBodyLimit(request, async (limited) => handler.fetch(limited))
+    )
+    return finishResponse(
+      request,
+      databaseUnavailable ? asDatabaseUnavailable(request, response) : response
+    )
   },
 })

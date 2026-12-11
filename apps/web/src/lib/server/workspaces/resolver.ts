@@ -20,6 +20,10 @@
 import { config } from '@/lib/server/config'
 import { SCHEMA_FLOOR_REFUSAL_CODE } from '@/lib/server/fleet/schema-floor'
 import { logger } from '@/lib/server/logger'
+import {
+  DATABASE_UNAVAILABLE_CODE,
+  isDatabaseUnavailableError,
+} from '@/lib/server/database-unavailable'
 import { acquireWorkspacePool } from './pool-cache'
 import {
   normalizeHostHeader,
@@ -124,7 +128,12 @@ export async function acquireWorkspaceScope(
       }),
     }
   } catch (err) {
-    const code = (err as { code?: string }).code ?? 'pool_unavailable'
+    // An error with no code of its own that says the database is briefly not
+    // there (the query builder's wrapper around a refused connection) gets one,
+    // so the request is told when to come back.
+    const code =
+      (err as { code?: string }).code ??
+      (isDatabaseUnavailableError(err) ? DATABASE_UNAVAILABLE_CODE : 'pool_unavailable')
     const detail = err instanceof Error ? err.message : String(err)
     // A workspace below the compatibility floor is the expected state during a
     // rollout, not an incident: it is transient, it is that workspace's alone, and
