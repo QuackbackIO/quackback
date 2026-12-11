@@ -74,15 +74,18 @@ export function GlossaryCard({ view }: { view: LanguageSettingsView }) {
       {editing && (
         <GlossaryTermDialog
           term={editing === 'new' ? null : editing}
-          others={glossary.filter((t) => t !== editing).map((t) => t.term)}
+          others={glossary
+            .map((t) => t.term)
+            .filter((name) => editing === 'new' || name !== editing.term)}
           languages={languages}
           onClose={() => setEditing(null)}
           onSave={async (next) => {
-            await save.mutateAsync({
+            // A refused one stays open: the list it is checked against is fresh now.
+            const { result } = await save.mutateAsync({
               term: next,
               replaces: editing === 'new' ? undefined : editing.term,
             })
-            setEditing(null)
+            if (result === 'saved') setEditing(null)
           }}
         />
       )}

@@ -11,7 +11,8 @@ import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
-  db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+  // Guarded: what runs in a transaction must run on its handle.
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
 }))
 
 const state = vi.hoisted(() => ({

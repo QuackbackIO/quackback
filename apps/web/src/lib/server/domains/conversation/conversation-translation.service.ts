@@ -95,6 +95,8 @@ import {
   glossaryPromptLines,
   type TranslationGlossary,
 } from '@/lib/server/translation/glossary'
+import { once } from '@/lib/server/translation/in-flight'
+import { cacheGet, cacheSet } from '@/lib/server/cache'
 import { logger } from '@/lib/server/logger'
 
 export { translationStateFrom, primaryLanguageSubtag, sameLanguage }
@@ -223,6 +225,10 @@ export async function maybeDetectCustomerLanguage(
   conversation: Conversation
 ): Promise<Conversation> {
   if (conversation.detectedCustomerLanguage) return conversation
+  return once(`inbox-detect:${conversation.id}`, () => detectCustomerLanguage(conversation))
+}
+
+async function detectCustomerLanguage(conversation: Conversation): Promise<Conversation> {
   try {
     // A teammate's test thread spends no AI tokens.
     if (await isTestCustomer(conversation.visitorPrincipalId)) return conversation
@@ -309,18 +315,36 @@ export interface MessageTranslationResult {
 /**
  * Translate ONE customer message for display, cache-hit or fresh. Never
  * mutates `conversation_messages` — the translation lives only in
- * `conversation_message_translations`, keyed by (messageId, locale).
+ * `conversation_message_translations`, keyed by (messageId, locale). `readAt`
+ * is when the caller read the message's text.
  */
-export async function translateIncomingMessage(
-  message: Pick<ConversationMessage, 'id' | 'content' | 'editedAt'>,
-  targetLocale: string
+export function translateIncomingMessage(
+  message: IncomingMessage,
+  targetLocale: string,
+  readAt = new Date()
 ): Promise<MessageTranslationResult> {
-  const locale = primaryLanguageSubtag(targetLocale) ?? targetLocale
+  // The whole tag: a variant ("zh-tw", "pt-br") says which script to write.
+  const locale = normalizeLocale(targetLocale) ?? targetLocale.trim().toLowerCase()
+  const key = `inbox-translation:${message.id}:${locale}:${message.editedAt?.getTime() ?? 0}`
+  return once(key, () => translateIncoming(message, locale, readAt, `${key}:failed`))
+}
 
+type IncomingMessage = Pick<ConversationMessage, 'id' | 'content' | 'editedAt'>
+
+/** How long a message whose translation failed is left alone. */
+const FAILED_TTL_SECONDS = 10 * 60
+
+async function translateIncoming(
+  message: IncomingMessage,
+  locale: string,
+  readAt: Date,
+  failedKey: string
+): Promise<MessageTranslationResult> {
   const cached = await getCachedIncomingTranslation(message.id, locale)
   // One made before the message was edited is of its old text.
   const isCurrent = cached && !(message.editedAt && message.editedAt > cached.updatedAt)
   if (isCurrent) return { content: cached.content, cached: true }
+  if (await cacheGet(failedKey)) throw new TranslationUnavailableError()
 
   const { system, user: userMessage } = buildInboxTranslationPrompt({
     text: message.content,
@@ -343,20 +367,30 @@ export async function translateIncomingMessage(
     // hand-parse code had a separate JSON.parse catch branch — both collapse
     // to the same BLOCK-the-send outcome here.
     log.error({ err, message_id: message.id }, 'inbox translation: unparseable AI response')
+    await cacheSet(failedKey, true, FAILED_TTL_SECONDS)
     throw new TranslationUnavailableError()
   }
+  // No model is set up: the next one that is may answer at once.
   if (!result) throw new TranslationUnavailableError()
-  if (!result.content) throw new TranslationUnavailableError()
+  if (!result.content) {
+    await cacheSet(failedKey, true, FAILED_TTL_SECONDS)
+    throw new TranslationUnavailableError()
+  }
 
   await db
     .insert(conversationMessageTranslations)
-    .values({ conversationMessageId: message.id, locale, content: result.content })
+    .values({
+      conversationMessageId: message.id,
+      locale,
+      content: result.content,
+      updatedAt: readAt,
+    })
     .onConflictDoUpdate({
       target: [
         conversationMessageTranslations.conversationMessageId,
         conversationMessageTranslations.locale,
       ],
-      set: { content: result.content, updatedAt: new Date() },
+      set: { content: result.content, updatedAt: readAt },
     })
 
   return { content: result.content, cached: false }

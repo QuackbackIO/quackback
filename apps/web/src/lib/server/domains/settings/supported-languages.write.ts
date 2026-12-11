@@ -5,6 +5,7 @@ import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import type { SupportedLocale } from '@/lib/shared/i18n'
 import {
   glossaryTerms,
+  isTermTaken,
   storedGlossary,
   withGlossaryTerm,
   withoutGlossaryTerm,
@@ -66,10 +67,18 @@ export function addSupportedLanguage(language: SupportedLocale): Promise<void> {
 
 /**
  * Change one glossary term, keeping what others changed meanwhile: in place of
- * the term named `replaces` when it is renamed.
+ * the term named `replaces` when it is renamed. Another term's name is refused.
  */
-export function saveGlossaryTerm(term: GlossaryTerm, replaces?: string): Promise<void> {
-  return changeGlossary((terms) => {
+export async function saveGlossaryTerm(
+  term: GlossaryTerm,
+  replaces?: string
+): Promise<'saved' | 'repeated'> {
+  let result: 'saved' | 'repeated' = 'saved'
+  await changeGlossary((terms) => {
+    if (isTermTaken(terms, term, replaces)) {
+      result = 'repeated'
+      return terms
+    }
     const glossary = withGlossaryTerm(terms, term, replaces)
     if (glossary.length > Math.max(terms.length, MAX_GLOSSARY_TERMS)) {
       throw new ValidationError(
@@ -79,6 +88,7 @@ export function saveGlossaryTerm(term: GlossaryTerm, replaces?: string): Promise
     }
     return glossary
   })
+  return result
 }
 
 export function removeGlossaryTerm(term: string): Promise<void> {

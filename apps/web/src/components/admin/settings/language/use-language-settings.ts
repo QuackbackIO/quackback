@@ -12,7 +12,9 @@ export function useLanguageSettings(): LanguageSettingsView {
   return useSuspenseQuery(languageSettingsQuery()).data
 }
 
-export function useSaveLanguages<V>(save: (variables: V) => Promise<LanguageSettingsView>) {
+export function useSaveLanguages<V, R extends LanguageSettingsView>(
+  save: (variables: V) => Promise<R>
+) {
   const router = useRouter()
   const queryClient = useQueryClient()
   return useMutation({

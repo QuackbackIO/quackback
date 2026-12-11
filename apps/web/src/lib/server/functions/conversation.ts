@@ -1289,7 +1289,14 @@ export const getConversationFn = createServerFn({ method: 'GET' })
       page.pendingActionPointers,
       page.translatedFromPointers
     )
-    return { conversation: dto, messages, hasMore: page.hasMore, panels }
+    const { translationModelFor } = await import('@/lib/server/domains/ai/translate-call')
+    // Whether the detection started above can still tell the customer's language.
+    const awaitsLanguage =
+      !dto.translation?.detectedCustomerLanguage &&
+      !dto.isTest &&
+      messages.some((m) => m.senderType === 'visitor' && !!m.content) &&
+      translationModelFor('inboxTranslation') !== null
+    return { conversation: dto, messages, hasMore: page.hasMore, panels, awaitsLanguage }
   })
 
 /** Agent reply. */
@@ -1967,6 +1974,7 @@ export const translateConversationMessagesFn = createServerFn({ method: 'GET' })
       return { translations: {}, overAllowance: false }
     }
 
+    const readAt = new Date()
     const messages = await appDb
       .select({
         id: messagesTable.id,
@@ -1993,7 +2001,7 @@ export const translateConversationMessagesFn = createServerFn({ method: 'GET' })
       if (message.isInternal || message.senderType !== 'visitor' || message.deletedAt) return
       if (!isTranslatable(message)) return
       try {
-        const { content } = await translateIncomingMessage(message, targetLocale)
+        const { content } = await translateIncomingMessage(message, targetLocale, readAt)
         results[message.id] = { content, sourceLocale: context.customerLocale }
       } catch (err) {
         if (err instanceof TranslationUnavailableError) {

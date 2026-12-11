@@ -32,6 +32,7 @@ vi.mock('@tanstack/react-start', () => ({
 }))
 
 const hoisted = vi.hoisted(() => ({
+  model: { name: 'gpt-test' as string | null },
   requireAuth: vi.fn(),
   policyActorFromAuth: vi.fn(),
   isFeatureEnabled: vi.fn(),
@@ -106,6 +107,9 @@ vi.mock('@/lib/server/domains/conversation/conversation-translation.service', ()
   inboxTranslationOverAllowance: hoisted.inboxTranslationOverAllowance,
   maybeDetectCustomerLanguage: hoisted.maybeDetectCustomerLanguage,
   TranslationUnavailableError: hoisted.TranslationUnavailableError,
+}))
+vi.mock('@/lib/server/domains/ai/translate-call', () => ({
+  translationModelFor: () => hoisted.model.name,
 }))
 vi.mock('@/lib/server/db', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/lib/server/db')>()
@@ -394,6 +398,14 @@ describe('translateConversationMessagesFn', () => {
         contentJson: { type: 'doc', content: [{ type: 'quackbackEmbed', attrs: {} }] },
       },
       {
+        id: 'conversation_msg_elsewhere',
+        content: 'Ailleurs',
+        conversationId: 'conversation_2',
+        isInternal: false,
+        senderType: 'visitor',
+        contentJson: null,
+      },
+      {
         id: 'conversation_msg_deleted',
         content: 'Supprimé',
         conversationId: 'conversation_1',
@@ -420,6 +432,7 @@ describe('translateConversationMessagesFn', () => {
           'conversation_msg_internal',
           'conversation_msg_agent',
           'conversation_msg_rich',
+          'conversation_msg_elsewhere',
           'conversation_msg_deleted',
           'conversation_msg_wordless',
         ],
@@ -549,5 +562,28 @@ describe('getConversationFn — customer-language detection is fire-and-forget',
       expect.objectContaining({ err: expect.any(Error) }),
       expect.stringContaining('detection failed')
     )
+  })
+})
+
+describe('getConversationFn says whether the customer language is still awaited', () => {
+  const visitor = { senderType: 'visitor', content: 'Bonjour' }
+  it.each([
+    ['once the customer wrote', true, {}],
+    ['not before', false, { messages: [{ senderType: 'agent', content: 'Hi' }] }],
+    ['not when it is known', false, { dto: { translation: { detectedCustomerLanguage: 'fr' } } }],
+    ['not for a test customer', false, { dto: { isTest: true } }],
+    ['not without a model', false, { model: null }],
+  ])('%s', async (_name, awaited, over) => {
+    const { dto, messages, model } = {
+      dto: {},
+      messages: [visitor],
+      model: 'gpt-test' as string | null,
+      ...(over as object),
+    }
+    hoisted.model.name = model
+    hoisted.conversationToDTO.mockResolvedValue({ id: 'conversation_1', ...dto })
+    hoisted.enrichMessagesForAgent.mockResolvedValue(messages)
+    const result = await getConversationFn({ data: { conversationId: 'conversation_1' } })
+    expect(result.awaitsLanguage).toBe(awaited)
   })
 })

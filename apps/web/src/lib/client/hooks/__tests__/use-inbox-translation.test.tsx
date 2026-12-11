@@ -34,8 +34,9 @@ import { useInboxTranslation, languageDisplayName } from '../use-inbox-translati
 
 const conversationId = 'conversation_1' as ConversationId
 
+let queryClient: QueryClient
+
 function wrapper({ children }: { children: ReactNode }) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return (
     <IntlProvider locale="en-GB" messages={{}}>
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -83,6 +84,7 @@ function agentMessage(
 
 beforeEach(() => {
   vi.clearAllMocks()
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   hoisted.getMyLanguagePreferenceFn.mockResolvedValue({ language: 'en' })
   hoisted.translateConversationMessagesFn.mockResolvedValue({
     translations: {},
@@ -417,6 +419,69 @@ describe('useInboxTranslation — translationFor (per-message display)', () => {
       ([{ data }]) => data.messageIds.length
     )
     expect(sizes).toEqual([50, 1])
+  })
+
+  describe('a thread that changes', () => {
+    const says = (id: string, over: Partial<AgentConversationMessageDTO> = {}) =>
+      visitorMessage({ id: id as AgentConversationMessageDTO['id'], ...over })
+    const asked = () =>
+      hoisted.translateConversationMessagesFn.mock.calls.map(([{ data }]) => data.messageIds)
+
+    async function openThread(messages: AgentConversationMessageDTO[]) {
+      hoisted.translateConversationMessagesFn.mockImplementation(async ({ data }) => ({
+        translations: Object.fromEntries(
+          (data.messageIds as string[])
+            .filter((id) => id !== 'failing')
+            .map((id) => [id, { content: `en ${id}`, sourceLocale: 'fr' }])
+        ),
+        overAllowance: false,
+      }))
+      const view = renderHook(
+        (shown: AgentConversationMessageDTO[]) =>
+          useInboxTranslation({
+            enabledFlag: true,
+            conversationId,
+            translationState: {
+              enabled: true,
+              detectedCustomerLanguage: 'fr',
+              suggestionDismissed: false,
+            },
+            messages: shown,
+            onChanged: vi.fn(),
+          }),
+        { wrapper, initialProps: messages }
+      )
+      await waitFor(() => expect(view.result.current.translationFor(messages[0]!)).toBeDefined())
+      return view
+    }
+
+    it('asks only for the messages not answered yet', async () => {
+      const first = [says('a'), says('failing')]
+      const { result, rerender } = await openThread(first)
+      const next = [...first, says('b')]
+      rerender(next)
+      expect(result.current.translationFor(first[0]!)).toBeDefined()
+      await waitFor(() => expect(result.current.translationFor(next[2]!)).toBeDefined())
+      expect(result.current.translationFor(first[0]!)).toBeDefined()
+      expect(asked()).toEqual([
+        ['a', 'failing'],
+        ['failing', 'b'],
+      ])
+    })
+
+    it('shows no translation of the text before an edit', async () => {
+      const { result, rerender } = await openThread([says('a')])
+      const editedAt = '2026-07-02T00:00:00.000Z'
+      const wordless = says('a', { content: '12345', editedAt })
+      rerender([wordless])
+      expect(result.current.translationFor(wordless)).toBeUndefined()
+
+      const edited = says('a', { content: 'Bonsoir', editedAt })
+      rerender([edited])
+      expect(result.current.translationFor(edited)).toBeUndefined()
+      await waitFor(() => expect(result.current.translationFor(edited)).toBeDefined())
+      expect(asked()).toEqual([['a'], ['a']])
+    })
   })
 
   it('resolves an incoming visitor message once the fetched translation lands', async () => {

@@ -385,7 +385,7 @@ describe('the glossary', () => {
   })
 
   it('adds a term with the translations filled in', async () => {
-    server.saveTerm.mockResolvedValue(view({ glossary }))
+    server.saveTerm.mockResolvedValue({ ...view({ glossary }), result: 'saved' })
     await renderCards(view())
     fireEvent.click(screen.getByRole('button', { name: 'Add term' }))
     fireEvent.change(await screen.findByLabelText('Term'), { target: { value: ' Board ' } })
@@ -401,7 +401,7 @@ describe('the glossary', () => {
   })
 
   it('edits a term in place, and keeps its translation in a removed language', async () => {
-    server.saveTerm.mockResolvedValue(view({ glossary }))
+    server.saveTerm.mockResolvedValue({ ...view({ glossary }), result: 'saved' })
     await renderCards(view({ glossary }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit Board' }))
     fireEvent.change(await screen.findByLabelText(/^German/), { target: { value: 'Tafel' } })
@@ -422,6 +422,19 @@ describe('the glossary', () => {
     fireEvent.change(await screen.findByLabelText('Term'), { target: { value: 'acme' } })
     expect(screen.getByRole('alert')).toHaveTextContent('This term is already listed.')
     expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
+  })
+
+  it('says so when the term was listed meanwhile by someone else', async () => {
+    const [acme, board] = glossary
+    server.saveTerm.mockResolvedValue({ ...view({ glossary }), result: 'repeated' })
+    await renderCards(view({ glossary: [acme!] }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Acme' }))
+    fireEvent.change(await screen.findByLabelText('Term'), { target: { value: board!.term } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This term is already listed.')
+    fireEvent.change(screen.getByLabelText('Term'), { target: { value: 'Acme' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
   })
 
   it('keeps the dialog open when the save fails', async () => {

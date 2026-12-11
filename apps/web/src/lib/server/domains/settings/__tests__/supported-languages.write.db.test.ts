@@ -307,6 +307,18 @@ it('a saved term keeps the terms others changed meanwhile', async () => {
   expect(await terms()).toEqual(['Board'])
 })
 
+it('a term is not saved over another of its name', async () => {
+  const glossary = [
+    { term: 'Acme', translations: {} },
+    { term: 'Board', translations: { de: 'Tafel' } },
+  ]
+  await updateLanguages({ glossary })
+  expect(await saveGlossaryTerm({ term: 'board', translations: {} }, 'Acme')).toBe('repeated')
+  expect(await saveGlossaryTerm({ term: 'BOARD', translations: {} })).toBe('repeated')
+  expect((await getLanguageSettingsView()).glossary).toEqual(glossary)
+  expect(await saveGlossaryTerm({ term: 'board', translations: {} }, 'Board')).toBe('saved')
+})
+
 it('a full glossary refuses a new term, and still takes a change', async () => {
   const glossary = Array.from({ length: 100 }, (_, i) => ({ term: `t${i}`, translations: {} }))
   await updateLanguages({ glossary })

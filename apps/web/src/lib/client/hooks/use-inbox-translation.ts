@@ -9,7 +9,7 @@
  */
 import { useIntl } from 'react-intl'
 import { useCallback, useMemo, useState } from 'react'
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import type { ConversationId } from '@quackback/ids'
 import {
@@ -52,16 +52,37 @@ const TRANSLATE_BATCH = 50
 
 type MessageTranslations = Awaited<ReturnType<typeof translateConversationMessagesFn>>
 
+type MessageVersion = Pick<AgentConversationMessageDTO, 'id' | 'editedAt'>
+
+/** A translation is of one version of a message's text. */
+function versionKey({ id, editedAt }: MessageVersion): string {
+  return `${id}:${editedAt ?? ''}`
+}
+
+/** The translations of `messages` by {@link versionKey}, asking for those not in `known`. */
 async function fetchTranslations(
   conversationId: ConversationId,
-  messageIds: AgentConversationMessageDTO['id'][]
+  messages: MessageVersion[],
+  known: MessageTranslations[]
 ): Promise<MessageTranslations> {
+  const answered = Object.assign({}, ...known.map((k) => k.translations))
   const all: MessageTranslations = { translations: {}, overAllowance: false }
-  for (let i = 0; i < messageIds.length; i += TRANSLATE_BATCH) {
+  const missing: MessageVersion[] = []
+  for (const message of messages) {
+    const key = versionKey(message)
+    if (key in answered) all.translations[key] = answered[key]
+    else missing.push(message)
+  }
+  if (missing.length === 0) all.overAllowance = known.at(-1)?.overAllowance ?? false
+  for (let i = 0; i < missing.length; i += TRANSLATE_BATCH) {
+    const batch = missing.slice(i, i + TRANSLATE_BATCH)
     const part = await translateConversationMessagesFn({
-      data: { conversationId, messageIds: messageIds.slice(i, i + TRANSLATE_BATCH) },
+      data: { conversationId, messageIds: batch.map((m) => m.id) },
     })
-    Object.assign(all.translations, part.translations)
+    for (const message of batch) {
+      const translation = part.translations[message.id]
+      if (translation) all.translations[versionKey(message)] = translation
+    }
     all.overAllowance ||= part.overAllowance
   }
   return all
@@ -109,7 +130,7 @@ export function useInboxTranslation({
   const [showOriginalIds, setShowOriginalIds] = useState<ReadonlySet<string>>(() => new Set())
 
   // `undefined` until it loads.
-  const { data: myLanguage } = useQuery({
+  const { data: myLanguage, isPending: languagePending } = useQuery({
     ...conversationPanelQueries.languagePreference(),
     enabled: enabledFlag,
   })
@@ -122,16 +143,22 @@ export function useInboxTranslation({
     [messages]
   )
 
+  const queryClient = useQueryClient()
+  const translationsKey = ['conversation', conversationId, 'inbox-translations', myLanguage ?? null]
   const translationsQuery = useQuery({
-    queryKey: ['conversation', conversationId, 'inbox-translations', visitorMessages],
+    queryKey: [...translationsKey, visitorMessages],
     queryFn: () =>
       fetchTranslations(
         conversationId,
-        visitorMessages.map((m) => m.id)
+        visitorMessages,
+        queryClient
+          .getQueriesData<MessageTranslations>({ queryKey: translationsKey })
+          .flatMap(([, data]) => data ?? [])
       ),
     // A new message leaves the ones already translated as they are.
     placeholderData: keepPreviousData,
-    enabled: enabledFlag && !!translationState?.enabled && visitorMessages.length > 0,
+    enabled:
+      enabledFlag && !languagePending && !!translationState?.enabled && visitorMessages.length > 0,
     staleTime: 60_000,
   })
 
@@ -214,7 +241,7 @@ export function useInboxTranslation({
       if (!translationState?.enabled) return undefined
 
       if (message.senderType === 'visitor') {
-        const fetched = translationsQuery.data?.translations[message.id]
+        const fetched = translationsQuery.data?.translations[versionKey(message)]
         if (!fetched) return undefined
         return {
           label: intl.formatMessage(

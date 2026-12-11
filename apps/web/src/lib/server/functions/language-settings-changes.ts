@@ -65,8 +65,8 @@ export const saveGlossaryTermFn = createServerFn({ method: 'POST' })
       import('@/lib/server/domains/settings/supported-languages.write'),
       import('@/lib/server/domains/settings/language-settings-view'),
     ])
-    await saveGlossaryTerm(data.term, data.replaces)
-    return getLanguageSettingsView()
+    const result = await saveGlossaryTerm(data.term, data.replaces)
+    return { ...(await getLanguageSettingsView()), result }
   })
 
 export const removeGlossaryTermFn = createServerFn({ method: 'POST' })

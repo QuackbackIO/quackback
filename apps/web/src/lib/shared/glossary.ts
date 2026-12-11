@@ -34,6 +34,16 @@ export function glossaryTerms(stored: StoredGlossary): GlossaryTerm[] {
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+/** Whether another term than the one named `replaces` has `term`'s name. */
+export function isTermTaken(
+  terms: readonly GlossaryTerm[],
+  term: GlossaryTerm,
+  replaces?: string
+): boolean {
+  if (replaces !== undefined && same(replaces, term.term)) return false
+  return terms.some((t) => same(t.term, term.term))
+}
+
 /**
  * The glossary with `term` in it: in place of the term named `replaces`, or of
  * its own name, else at the end.

@@ -45,7 +45,7 @@ import {
 } from '@/lib/server/domains/ai/translate-call'
 import { markdownToTiptapJson } from '@/lib/server/markdown-tiptap'
 import { glossaryFor, type TranslationGlossary } from '@/lib/server/translation/glossary'
-import { workspaceScopedKey } from '@/lib/server/workspaces/workspace-keyed'
+import { hold, once, running as heldCall } from '@/lib/server/translation/in-flight'
 import { logger } from '@/lib/server/logger'
 import { newTranslationsAllowed, postsTranslatedFor } from './post-translation.limits'
 import {
@@ -155,33 +155,12 @@ function writtenInReaderLanguage(post: VisiblePost, locale: string): boolean {
 
 /**
  * One model call per post and language per process at a time; others wait for
- * it. A post page's call is keyed `body:<locale>:<post>`, a list's title for one
- * post `title:<locale>:<post>`, so a list asking about posts another list is
- * already translating waits for those and sends only the rest.
+ * it. A post page's call and a list's title for one post have keys of their
+ * own, so a list asking about posts another list is already translating waits
+ * for those and sends only the rest.
  */
-const inFlight = new Map<string, Promise<unknown>>()
-
-function inFlightKey(key: string): string {
-  return workspaceScopedKey(`post-translation:${key}`)
-}
-
-/** Holds `promise` as the call for `key` until it settles. */
-function hold<T>(key: string, promise: Promise<T>): Promise<T> {
-  const scoped = inFlightKey(key)
-  inFlight.set(scoped, promise)
-  const release = () => {
-    if (inFlight.get(scoped) === promise) inFlight.delete(scoped)
-  }
-  promise.then(release, release)
-  return promise
-}
-
-async function once<T>(key: string, work: () => Promise<T>): Promise<T> {
-  const running = inFlight.get(inFlightKey(key)) as Promise<T> | undefined
-  return running ?? hold(key, work())
-}
-
-const titleKey = (locale: string, postId: PostId) => `title:${locale}:${postId}`
+const bodyKey = (locale: string, postId: PostId) => `post-translation:body:${locale}:${postId}`
+const titleKey = (locale: string, postId: PostId) => `post-translation:title:${locale}:${postId}`
 
 /**
  * Titles for a list of posts in the reader's language. Posts the reader may
@@ -232,8 +211,8 @@ export async function translatePostTitles(
   const running = new Map<PostId, Promise<PostTranslationResult | undefined>>()
   const notRunning = (list: readonly VisiblePost[]): VisiblePost[] =>
     list.filter((post) => {
-      const call = inFlight.get(inFlightKey(titleKey(locale, post.id)))
-      if (call) running.set(post.id, call as Promise<PostTranslationResult | undefined>)
+      const call = heldCall<PostTranslationResult | undefined>(titleKey(locale, post.id))
+      if (call) running.set(post.id, call)
       return !call
     })
   const fresh = notRunning(needed)
@@ -394,7 +373,7 @@ export async function translatePostBody(
   const gate = await newTranslationsAllowed(1, request.clientIp)
   if (gate === 'off') return null
   if (gate === 'limit') return { postId: post.id, status: 'unavailable', reason: 'limit' }
-  return once(`body:${locale}:${post.id}`, () => translateBody(post, locale, glossary))
+  return once(bodyKey(locale, post.id), () => translateBody(post, locale, glossary))
 }
 
 async function translateBody(

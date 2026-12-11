@@ -51,7 +51,8 @@ export function GlossaryTermDialog({
     await onSave({
       term: word,
       translations: Object.fromEntries(filled) as GlossaryTerm['translations'],
-    }).catch(() => setSaving(false))
+    }).catch(() => undefined)
+    setSaving(false)
   }
 
   return (
