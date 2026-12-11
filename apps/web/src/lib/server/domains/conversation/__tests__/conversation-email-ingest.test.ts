@@ -435,6 +435,16 @@ describe('ingestInboundEmail', () => {
       expect(JSON.stringify(logLines)).not.toContain('jane@example.com')
     })
 
+    it('still throws a typed error from before the write, which an operator may be able to fix', async () => {
+      resolvePrincipalIdByEmail.mockRejectedValue(
+        new NotFoundError('SETTINGS_NOT_FOUND', 'Workspace settings not found')
+      )
+      principalRow = { ...principalRow, contactEmail: 'someone-else@example.com' }
+
+      await expect(ingestInboundEmail(baseEvent)).rejects.toThrow('Workspace settings not found')
+      expect(recordInboundEmailLog).not.toHaveBeenCalled()
+    })
+
     it('still throws anything else, so an outage is retried', async () => {
       sendVisitorMessage.mockRejectedValue(new Error('connection terminated'))
 

@@ -82,6 +82,7 @@ import {
   MAX_EMAIL_MESSAGE_LENGTH,
 } from '@/lib/shared/conversation/types'
 import { FULL_EMAIL_TEXT_FILE_NAME } from '../conversation.email-body'
+import { tiptapJsonToText } from '@/lib/server/markdown-tiptap'
 
 const fixture = await createDbTestFixture()
 
@@ -233,6 +234,31 @@ describe.skipIf(!fixture.available)('a long email reply (real DB, rolled back)',
     expect(stored!.content).toBe(body)
     expect(stored!.metadata).not.toHaveProperty('emailBodyCut')
     expect(storage.uploads).toEqual([])
+  })
+
+  it('stores a long reply that came as both text and HTML whole, in the text and in the rich body', async () => {
+    const customer = await seedCustomer()
+    const conversationId = await seedConversation(customer.id)
+    const lines = Array.from({ length: 2000 }, (_, i) => `Line ${i} of what I tried.`)
+    expect(lines.join('\n').length).toBeGreaterThan(MAX_CONVERSATION_MESSAGE_LENGTH * 10)
+
+    const result = await asWorkspace(() =>
+      ingestParsedEmail(
+        conversationReply(conversationId, customer.email, {
+          text: lines.join('\n'),
+          html: `<div>${lines.map((line) => `<p>${line}</p>`).join('')}</div>`,
+        })
+      )
+    )
+
+    expect(result).toEqual({ status: 'ingested', conversationId })
+    const [stored] = await messagesOf(conversationId)
+    expect(stored!.content).toBe(lines.join('\n'))
+    // The inbox renders the rich body when there is one, so that is the copy a
+    // teammate reads.
+    const shown = tiptapJsonToText(stored!.contentJson!)
+    expect(shown.split('\n').filter(Boolean)).toEqual(lines)
+    expect(stored!.metadata).not.toHaveProperty('emailBodyCut')
   })
 
   it('stores a long reply to a ticket paired with a conversation whole', async () => {

@@ -22,7 +22,7 @@ import { normalizePrincipalType } from '@/lib/server/functions/auth-helpers'
 import { isBlocked } from '@/lib/server/domains/principals/blocking'
 import { getReceivedEmail } from '@quackback/email'
 import { realEmail } from '@/lib/shared/anonymous-email'
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { NotFoundError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
 import {
   parseInboundEmail,
@@ -64,7 +64,7 @@ import {
   assertColdInboundRate,
   ConversationRateLimitError,
 } from './conversation.ratelimit'
-import { sendEmailVisitorMessage } from './conversation.email-body'
+import { InboundEmailRefusedError, sendEmailVisitorMessage } from './conversation.email-body'
 import {
   addressesPlatformInbox,
   ensurePlatformInboundRoute,
@@ -408,16 +408,10 @@ export async function ingestParsedEmail(parsed: ParsedInboundEmail): Promise<Ing
   try {
     return await routeParsedEmail(parsed)
   } catch (err) {
-    // Every front door reads a throw as "try again": the webhooks answer 500
-    // and the mailbox poller leaves the message unseen. That is right for an
-    // outage and wrong for a refusal the write will repeat on every delivery
-    // (a thread this sender may no longer write to, an attachment the write
-    // rejects, a body with nothing in it), which would be redelivered until the
-    // provider gives up, re-uploading its attachments each time, and would hold
-    // a slot in every mailbox poll for good. A refusal is the write's own typed
-    // error; anything else is still thrown, and still retried.
-    if (!isPermanentRefusal(err)) throw err
-    // The code and never the message, which can quote what the sender wrote.
+    // The one failure that is not worth a retry: the message write refused
+    // this message and will refuse it again (see InboundEmailRefusedError).
+    // Everything else is still thrown, so the front doors still retry it.
+    if (!(err instanceof InboundEmailRefusedError)) throw err
     log.error({ reason: err.code }, 'inbound email could not be stored; not retried')
     void import('@/lib/server/email/email-log.sink').then(({ recordInboundEmailLog }) =>
       recordInboundEmailLog({
@@ -431,18 +425,6 @@ export async function ingestParsedEmail(parsed: ParsedInboundEmail): Promise<Ing
     )
     return { status: 'unstorable', reason: err.code }
   }
-}
-
-/** A refusal the message write will repeat however often it is asked. */
-function isPermanentRefusal(
-  err: unknown
-): err is ValidationError | ForbiddenError | NotFoundError | ConflictError {
-  return (
-    err instanceof ValidationError ||
-    err instanceof ForbiddenError ||
-    err instanceof NotFoundError ||
-    err instanceof ConflictError
-  )
 }
 
 async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInboundResult> {

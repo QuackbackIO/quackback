@@ -32,7 +32,7 @@ import {
 import { storeFile, attachmentFromFile } from '@/lib/server/domains/files/files.service'
 import { isS3Usable } from '@/lib/server/storage/s3'
 import { logger } from '@/lib/server/logger'
-import { sendVisitorMessage } from './conversation.service'
+import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import type {
   ConversationAuthorInput,
   SendVisitorMessageInput,
@@ -116,6 +116,53 @@ export async function fitEmailBody(
 }
 
 /**
+ * The message write refused an inbound email for a reason no retry changes.
+ *
+ * Every front door reads a throw as "deliver it again": the webhooks answer
+ * 500 and the mailbox poller leaves the message unseen. That is right for an
+ * outage and wrong for a refusal the write repeats on every delivery (a thread
+ * this sender may no longer write to, an attachment the write rejects, a body
+ * with nothing in it): the message is redelivered until the provider gives up,
+ * its attachments are uploaded again each time, and it holds a slot in every
+ * mailbox poll for good. The ingest acknowledges this error and nothing else.
+ *
+ * Raised only by {@link refusedForGood}, around the write itself. A typed error
+ * from anywhere earlier in the ingest (routing, sender resolution, settings)
+ * is not this, because some of those an operator can fix and the retry that
+ * follows is what then delivers the mail.
+ */
+export class InboundEmailRefusedError extends Error {
+  /** The refusal's own code. Never its message, which can quote the sender. */
+  readonly code: string
+  constructor(code: string, cause: unknown) {
+    super(`inbound email refused by the message write: ${code}`, { cause })
+    this.name = 'InboundEmailRefusedError'
+    this.code = code
+  }
+}
+
+/**
+ * Run a message write, turning the refusals it will repeat on every delivery
+ * (its own validation, permission and not-found errors) into
+ * {@link InboundEmailRefusedError}. Anything else, a database or storage
+ * failure included, is rethrown untouched and so is still retried.
+ */
+export async function refusedForGood<T>(write: () => Promise<T>): Promise<T> {
+  try {
+    return await write()
+  } catch (err) {
+    if (
+      err instanceof ValidationError ||
+      err instanceof ForbiddenError ||
+      err instanceof NotFoundError
+    ) {
+      throw new InboundEmailRefusedError(err.code, err)
+    }
+    throw err
+  }
+}
+
+/**
  * Append an email reply to its conversation as the visitor's message: the
  * ordinary visitor send, with the body fitted to the email bound and that
  * bound, not the composer's, as the limit the send checks.
@@ -126,17 +173,22 @@ export async function sendEmailVisitorMessage(
   actor: Actor,
   contentJson?: TiptapContent | null
 ): Promise<SendVisitorMessageResult> {
+  // Imported here so the fit above stays cheap to import: the ticket and
+  // first-email writes use it without loading the conversation service.
+  const { sendVisitorMessage } = await import('./conversation.service')
   const fitted = await fitEmailBody(input.content, input.attachments, author.principalId)
-  return sendVisitorMessage(
-    {
-      ...input,
-      content: fitted.content,
-      ...(fitted.attachments.length > 0 ? { attachments: fitted.attachments } : {}),
-      metadata: { ...input.metadata, ...fitted.metadata },
-    },
-    author,
-    actor,
-    contentJson,
-    { maxContentLength: MAX_EMAIL_MESSAGE_LENGTH }
+  return refusedForGood(() =>
+    sendVisitorMessage(
+      {
+        ...input,
+        content: fitted.content,
+        ...(fitted.attachments.length > 0 ? { attachments: fitted.attachments } : {}),
+        metadata: { ...input.metadata, ...fitted.metadata },
+      },
+      author,
+      actor,
+      contentJson,
+      { maxContentLength: MAX_EMAIL_MESSAGE_LENGTH }
+    )
   )
 }

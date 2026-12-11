@@ -58,7 +58,7 @@ import {
   type ParsedInboundEmail,
 } from './conversation.email-inbound'
 import type { ConversationAuthorInput } from './conversation.types'
-import { fitEmailBody } from './conversation.email-body'
+import { fitEmailBody, refusedForGood } from './conversation.email-body'
 import { activeTestOwnerOf, isTestCustomer } from '@/lib/server/test-data'
 import { emitConversationCreated, emitMessageCreated } from './conversation.webhooks'
 import { singleLineSubject } from '@quackback/email/subject'
@@ -213,10 +213,11 @@ export async function createEmailConversation(input: {
     ? sanitizeTiptapContent(contentJson, { restrictImagesToTrustedOrigins: true })
     : null
   // The attachments were stored by the inbound pipeline as this sender's files.
-  const attachments = await resolveAttachments(fitted.attachments, {
-    principalId,
-    canAttachAnyFile: false,
-  })
+  // The one typed refusal this write has: an attachment it will not take, on
+  // this delivery or any other.
+  const attachments = await refusedForGood(() =>
+    resolveAttachments(fitted.attachments, { principalId, canAttachAnyFile: false })
+  )
   const now = new Date()
   const { conversation, message } = await db.transaction(async (tx) => {
     // A test customer's thread goes to the teammate trying it out, and keeps
