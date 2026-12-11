@@ -2618,7 +2618,7 @@
   "admin.settings.language.automatic.drafts": "Черновики, которые вы публикуете сами.",
   "admin.settings.language.automatic.needsModel": "Нужна модель ИИ.",
   "admin.settings.language.automatic.noModel": "Задайте AI_CHAT_MODEL, чтобы включить автоматический перевод. Писать тексты на каждом языке можно и самостоятельно.",
-  "admin.settings.language.automatic.oneLanguage": "Добавьте язык, чтобы их включить.",
+  "admin.settings.language.automatic.oneLanguage": "Добавьте язык, чтобы включить автоматический перевод.",
   "admin.settings.language.automatic.posts": "Публикации с отзывами",
   "admin.settings.language.automatic.postsDescription": "Переводятся, когда их кто-то читает.",
   "admin.settings.language.automatic.title": "Автоматический перевод",

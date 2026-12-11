@@ -11256,7 +11256,7 @@
   "admin.settings.language.automatic.drafts": "Draf untuk anda terbitkan.",
   "admin.settings.language.automatic.needsModel": "Memerlukan model AI.",
   "admin.settings.language.automatic.noModel": "Tetapkan AI_CHAT_MODEL untuk menghidupkan terjemahan automatik. Anda masih boleh menulis setiap bahasa sendiri.",
-  "admin.settings.language.automatic.oneLanguage": "Tambah bahasa untuk menghidupkannya.",
+  "admin.settings.language.automatic.oneLanguage": "Tambah bahasa untuk menghidupkan terjemahan automatik.",
   "admin.settings.language.automatic.posts": "Siaran maklum balas",
   "admin.settings.language.automatic.postsDescription": "Diterjemahkan apabila seseorang membacanya.",
   "admin.settings.language.automatic.title": "Terjemahan automatik",
