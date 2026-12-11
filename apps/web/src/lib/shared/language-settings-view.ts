@@ -42,8 +42,8 @@ export const glossarySchema = z
 
 export interface SupportedLanguageView {
   language: string
-  /** Translations waiting for a person to review, across articles and changelog. */
-  toReview: number
+  /** Translations waiting for a person to review. */
+  toReview: { articles: number; changelog: number }
   /** Past the plan's limit after the grace: kept, but cannot be edited. */
   held: boolean
 }

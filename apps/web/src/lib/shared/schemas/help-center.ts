@@ -86,6 +86,10 @@ export const deleteArticleSchema = z.object({
   id: z.string().min(1),
 })
 
+/** The article list's "Languages" filter: a language to review, or one missing. */
+export const ARTICLE_LANGUAGE_FILTERS = ['to_review', 'missing'] as const
+export type ArticleLanguageFilter = (typeof ARTICLE_LANGUAGE_FILTERS)[number]
+
 export const listArticlesSchema = z.object({
   categoryId: z.string().optional(),
   status: z.enum(['draft', 'published', 'all']).optional(),
@@ -94,8 +98,9 @@ export const listArticlesSchema = z.object({
   limit: PageLimitSchema,
   showDeleted: z.boolean().optional(),
   sort: z.enum(['newest', 'oldest']).optional(),
-  /** Articles with a language behind its article, or with a language missing. */
-  languages: z.enum(['needs_update', 'missing']).optional(),
+  languages: z.enum(ARTICLE_LANGUAGE_FILTERS).optional(),
+  /** The one language `languages` is about; every language without it. */
+  language: z.string().optional(),
 })
 
 export const listPublicArticlesSchema = z.object({

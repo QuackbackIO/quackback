@@ -42,7 +42,12 @@ vi.mock('@tanstack/react-router', () => ({
     children: ReactNode
     className?: string
   }) => (
-    <a href={search?.languages ? `${to}?languages=${search.languages}` : to} className={className}>
+    <a
+      href={
+        search?.languages ? `${to}?${new URLSearchParams(search as Record<string, string>)}` : to
+      }
+      className={className}
+    >
       {children}
     </a>
   ),
@@ -70,8 +75,8 @@ function view(changes: Partial<LanguageSettingsView> = {}): LanguageSettingsView
   return {
     defaultLanguage: 'en',
     languages: [
-      { language: 'de', toReview: 0, held: false },
-      { language: 'fr', toReview: 0, held: false },
+      { language: 'de', toReview: { articles: 0, changelog: 0 }, held: false },
+      { language: 'fr', toReview: { articles: 0, changelog: 0 }, held: false },
     ],
     limit: null,
     automatic: { articles: ON, changelog: ON, posts: ON, conversations: IDLE },
@@ -131,7 +136,12 @@ describe('the supported languages', () => {
 
   it('adds a language found by its name, and then shows it', async () => {
     server.add.mockResolvedValue(
-      view({ languages: [...view().languages, { language: 'ja', toReview: 0, held: false }] })
+      view({
+        languages: [
+          ...view().languages,
+          { language: 'ja', toReview: { articles: 0, changelog: 0 }, held: false },
+        ],
+      })
     )
     await renderCards(view())
     fireEvent.click(screen.getByRole('button', { name: 'Add language' }))
@@ -188,7 +198,10 @@ describe('the supported languages', () => {
       keptCollections: 0,
     })
     server.update.mockResolvedValue(
-      view({ defaultLanguage: 'de', languages: [{ language: 'en', toReview: 0, held: false }] })
+      view({
+        defaultLanguage: 'de',
+        languages: [{ language: 'en', toReview: { articles: 0, changelog: 0 }, held: false }],
+      })
     )
     await renderCards(view())
     fireEvent.click(screen.getByRole('button', { name: 'Change default' }))
@@ -206,16 +219,33 @@ describe('the supported languages', () => {
   })
 
   it('links what is waiting for review to the articles that need it', async () => {
-    await renderCards(view({ languages: [{ language: 'de', toReview: 2, held: false }] }))
+    await renderCards(
+      view({
+        languages: [{ language: 'de', toReview: { articles: 2, changelog: 0 }, held: false }],
+      })
+    )
     expect(screen.getByRole('link', { name: '2 to review' })).toHaveAttribute(
       'href',
-      '/admin/help-center?languages=needs_update'
+      '/admin/help-center?languages=to_review&language=de'
     )
+  })
+
+  it('counts only what the link lists', async () => {
+    await renderCards(
+      view({
+        languages: [{ language: 'de', toReview: { articles: 2, changelog: 5 }, held: false }],
+      })
+    )
+    expect(screen.getByRole('link', { name: '2 to review' })).toBeInTheDocument()
   })
 
   it('links it to the changelog when the help center is off', async () => {
     viewer.products = new Set(['changelog'])
-    await renderCards(view({ languages: [{ language: 'de', toReview: 2, held: false }] }))
+    await renderCards(
+      view({
+        languages: [{ language: 'de', toReview: { articles: 0, changelog: 2 }, held: false }],
+      })
+    )
     expect(screen.getByRole('link', { name: '2 to review' })).toHaveAttribute(
       'href',
       '/admin/changelog'
@@ -224,7 +254,11 @@ describe('the supported languages', () => {
 
   it('says it without a link to someone who can open neither', async () => {
     viewer.permissions = new Set()
-    await renderCards(view({ languages: [{ language: 'de', toReview: 2, held: false }] }))
+    await renderCards(
+      view({
+        languages: [{ language: 'de', toReview: { articles: 2, changelog: 0 }, held: false }],
+      })
+    )
     expect(screen.getByText('2 to review')).toBeInTheDocument()
     expect(screen.queryByRole('link')).toBeNull()
   })
