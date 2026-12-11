@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "یہ ورک اسپیس روک دی گئی ہے",
   "workspaceUnavailable.paused.body": "اس کی ٹیم نے فی الحال اسے روک دیا ہے۔ آپ نے جو کچھ پہلے شیئر کیا ہے وہ محفوظ ہے۔",
   "workspaceUnavailable.paused.owner": "کیا یہ ورک اسپیس آپ چلاتے ہیں؟ یہ کیوں روکی گئی ہے، دیکھنے کے لیے Quackback میں سائن ان کریں۔",
+  "workspaceUnavailable.maintenance.title": "یہ ورک اسپیس چند منٹ میں واپس آ جائے گی",
+  "workspaceUnavailable.maintenance.body": "اس وقت اس کی دیکھ بھال جاری ہے۔ آپ نے جو کچھ پہلے شیئر کیا ہے وہ محفوظ ہے۔",
   "workspaceUnavailable.unknown.title": "یہاں کوئی ورک اسپیس نہیں ہے",
   "workspaceUnavailable.unknown.body": "{host} پر کچھ بھی سیٹ اپ نہیں ہے۔ پتہ چیک کریں، یا جس نے آپ کو لنک بھیجا ہے اس سے پوچھیں۔",
   "workspaceUnavailable.unknown.owner": "ورک اسپیس سیٹ اپ کر رہے ہیں؟ Quackback میں سائن ان کریں۔",

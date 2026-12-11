@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Eneo hili la kazi limesitishwa",
   "workspaceUnavailable.paused.body": "Timu yake imelisitisha kwa sasa. Chochote ulichokwisha kushiriki kimehifadhiwa.",
   "workspaceUnavailable.paused.owner": "Je, wewe ndiye unayeendesha eneo hili la kazi? Ingia kwenye Quackback ili uone kwa nini limesitishwa.",
+  "workspaceUnavailable.maintenance.title": "Eneo hili la kazi litarudi baada ya dakika chache",
+  "workspaceUnavailable.maintenance.body": "Linafanyiwa matengenezo kwa sasa. Chochote ulichokwisha kushiriki kimehifadhiwa.",
   "workspaceUnavailable.unknown.title": "Hakuna eneo la kazi hapa",
   "workspaceUnavailable.unknown.body": "Hakuna kilichowekwa kwenye {host}. Angalia anwani, au muulize aliyekutumia kiungo.",
   "workspaceUnavailable.unknown.owner": "Unaweka eneo la kazi? Ingia kwenye Quackback.",

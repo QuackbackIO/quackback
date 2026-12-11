@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "यह वर्कस्पेस रुका हुआ है",
   "workspaceUnavailable.paused.body": "इसकी टीम ने इसे फ़िलहाल रोक दिया है। आपने जो कुछ भी पहले शेयर किया है, वह सुरक्षित है।",
   "workspaceUnavailable.paused.owner": "क्या यह वर्कस्पेस आप चलाते हैं? यह क्यों रुका है, यह देखने के लिए Quackback में साइन इन करें।",
+  "workspaceUnavailable.maintenance.title": "यह वर्कस्पेस कुछ ही मिनटों में वापस आ जाएगा",
+  "workspaceUnavailable.maintenance.body": "अभी इसका रखरखाव चल रहा है। आपने जो कुछ भी पहले शेयर किया है, वह सुरक्षित है।",
   "workspaceUnavailable.unknown.title": "यहां कोई वर्कस्पेस नहीं है",
   "workspaceUnavailable.unknown.body": "{host} पर कुछ भी सेट अप नहीं है। पता जांचें, या जिसने आपको लिंक भेजा है उससे पूछें।",
   "workspaceUnavailable.unknown.owner": "वर्कस्पेस सेट अप कर रहे हैं? Quackback में साइन इन करें।",

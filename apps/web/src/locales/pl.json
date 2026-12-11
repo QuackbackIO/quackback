@@ -2773,6 +2773,8 @@
   "workspaceUnavailable.paused.title": "Ten obszar roboczy jest wstrzymany",
   "workspaceUnavailable.paused.body": "Zespół na razie go wstrzymał. Wszystko, co już udostępniono, zostaje zachowane.",
   "workspaceUnavailable.paused.owner": "Zarządzasz tym obszarem roboczym? Zaloguj się do Quackback, aby sprawdzić, dlaczego jest wstrzymany.",
+  "workspaceUnavailable.maintenance.title": "Ten obszar roboczy wróci za kilka minut",
+  "workspaceUnavailable.maintenance.body": "Trwa konserwacja. Wszystko, co już udostępniono, zostaje zachowane.",
   "workspaceUnavailable.unknown.title": "Nie ma tu żadnego obszaru roboczego",
   "workspaceUnavailable.unknown.body": "Pod adresem {host} nic nie skonfigurowano. Sprawdź adres albo zapytaj osobę, która przysłała ci link.",
   "workspaceUnavailable.unknown.owner": "Konfigurujesz obszar roboczy? Zaloguj się do Quackback.",
