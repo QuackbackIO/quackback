@@ -70,77 +70,78 @@ export function StatusLifecycleStepper({
   }
 
   return (
-    <div
-      ref={group}
-      role="radiogroup"
-      aria-label={intl.formatMessage({
-        id: 'admin.status.lifecycleStepper.lifecycleStage',
-        defaultMessage: 'Lifecycle stage',
-      })}
-      onKeyDown={onKeyDown}
-      className={cn(
+    // Sized by its own width: the menu and details columns can leave it narrow on a wide screen.
+    <div className={cn('@container overflow-hidden', className)}>
+      <div
+        ref={group}
+        role="radiogroup"
+        aria-label={intl.formatMessage({
+          id: 'admin.status.lifecycleStepper.lifecycleStage',
+          defaultMessage: 'Lifecycle stage',
+        })}
+        onKeyDown={onKeyDown}
         // The gaps between steps show this fill, as the dividing hairlines.
-        'grid grid-cols-4 overflow-hidden bg-[color-mix(in_srgb,var(--foreground)_18%,var(--card))] [--tip:9px] md:[--tip:12px]',
-        className
-      )}
-    >
-      {stages.map((stage, i) => {
-        const selected = stage === target
-        const first = i === 0
-        const last = i === stages.length - 1
-        const label = lifecycleLabel(intl, stage)
-        return (
-          <button
-            key={stage}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            tabIndex={selected ? 0 : -1}
-            disabled={disabled || (closed && i < currentIndex)}
-            onClick={() => onSelect(stage)}
-            className={cn(
-              'group relative isolate flex h-14 min-w-0 flex-col items-center justify-center gap-1.5 text-xs outline-none transition-colors md:h-9 md:flex-row md:text-[13px]',
-              'enabled:cursor-pointer enabled:hover:text-foreground disabled:opacity-60',
-              !first && 'ms-[calc(1.5px-var(--tip))]',
-              first ? 'ps-1' : 'ps-[calc(var(--tip)+1px)] md:ps-[calc(var(--tip)+4px)]',
-              last ? 'pe-1' : 'pe-[var(--tip)]',
-              selected ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground'
-            )}
-          >
-            <span
-              aria-hidden="true"
+        className="grid grid-cols-4 bg-[color-mix(in_srgb,var(--foreground)_18%,var(--card))] [--tip:9px] @lg:[--tip:12px]"
+      >
+        {stages.map((stage, i) => {
+          const selected = stage === target
+          const first = i === 0
+          const last = i === stages.length - 1
+          const label = lifecycleLabel(intl, stage)
+          return (
+            <button
+              key={stage}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              aria-current={i === currentIndex ? 'step' : undefined}
+              tabIndex={selected ? 0 : -1}
+              disabled={disabled || (closed && i < currentIndex)}
+              onClick={() => onSelect(stage)}
               className={cn(
-                'absolute inset-0 -z-10 rtl:-scale-x-100',
-                selected
-                  ? 'bg-[color-mix(in_srgb,var(--foreground)_12%,var(--card))]'
-                  : i <= currentIndex
-                    ? 'bg-muted'
-                    : 'bg-card'
+                'group relative isolate flex h-14 min-w-0 flex-col items-center justify-center gap-1.5 text-xs outline-none transition-colors @lg:h-9 @lg:flex-row @lg:text-[13px]',
+                'enabled:cursor-pointer enabled:hover:text-foreground disabled:opacity-60',
+                !first && 'ms-[calc(1.5px-var(--tip))]',
+                first ? 'ps-1' : 'ps-[calc(var(--tip)+1px)] @lg:ps-[calc(var(--tip)+4px)]',
+                last ? 'pe-1' : 'pe-[var(--tip)]',
+                selected ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground'
               )}
-              style={{ clipPath: chevron(first, last) }}
-            />
-            <span
-              aria-hidden="true"
-              className={cn(
-                'size-2 shrink-0 rounded-full',
-                i < currentIndex ? 'bg-muted-foreground' : 'bg-muted-foreground/40'
-              )}
-              // Colour only where things are and where they are going.
-              style={
-                selected || i === currentIndex
-                  ? { backgroundColor: LIFECYCLE_COLORS[stage] }
-                  : undefined
-              }
-            />
-            <span
-              title={label}
-              className="line-clamp-2 max-w-full rounded-xs text-center leading-tight outline-offset-2 outline-ring [overflow-wrap:anywhere] group-focus-visible:outline-2 md:block md:truncate"
             >
-              {label}
-            </span>
-          </button>
-        )
-      })}
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'absolute inset-0 -z-10 rtl:-scale-x-100',
+                  selected
+                    ? 'bg-[color-mix(in_srgb,var(--foreground)_12%,var(--card))]'
+                    : i <= currentIndex
+                      ? 'bg-muted'
+                      : 'bg-card'
+                )}
+                style={{ clipPath: chevron(first, last) }}
+              />
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'size-2 shrink-0 rounded-full',
+                  i < currentIndex ? 'bg-muted-foreground' : 'bg-muted-foreground/40'
+                )}
+                // Colour only where things are and where they are going.
+                style={
+                  selected || i === currentIndex
+                    ? { backgroundColor: LIFECYCLE_COLORS[stage] }
+                    : undefined
+                }
+              />
+              <span
+                title={label}
+                className="line-clamp-2 max-w-full rounded-xs text-center leading-tight outline-offset-2 outline-ring [overflow-wrap:anywhere] group-focus-visible:outline-2 @lg:block @lg:truncate"
+              >
+                {label}
+              </span>
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }

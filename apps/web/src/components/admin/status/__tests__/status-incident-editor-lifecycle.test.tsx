@@ -240,6 +240,47 @@ describe('incident editor, the status an update posts as', () => {
     expect(screen.getByRole('radio', { name: 'Monitoring' })).toBeChecked()
   })
 
+  it('does not post on a status it could not read', async () => {
+    // React Query keeps the old copy when a refetch fails.
+    mockRefetch.mockResolvedValue({ data: detail, isError: true })
+    renderEditor()
+    type('One more note.')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Post update' })))
+    expect(mockPost).not.toHaveBeenCalled()
+    expect(mockToastError).toHaveBeenCalled()
+    expect(box()).toHaveValue('One more note.')
+  })
+
+  it('lets go of a picked status the incident reached on its own', () => {
+    const view = renderEditor()
+    const rerender = () =>
+      view.rerender(
+        <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>
+          <IncidentReport incidentId={INCIDENT_ID} />
+        </IntlProvider>
+      )
+    pick('Identified')
+    detail = incident({ status: 'identified' })
+    rerender()
+    expect(box()).toHaveValue('')
+    // Moving on again takes the picker along, instead of holding the old pick.
+    detail = incident({ status: 'resolved' })
+    rerender()
+    expect(screen.getByRole('radio', { name: 'Resolved' })).toBeChecked()
+  })
+
+  it('shows Posting from the click, and keeps words typed meanwhile', async () => {
+    let answer!: () => void
+    mockPost.mockImplementation(() => new Promise((resolve) => (answer = () => resolve(detail))))
+    renderEditor()
+    type('First.')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Post update' })))
+    expect(screen.getByRole('button', { name: 'Posting…' })).toBeDisabled()
+    type('Second.')
+    await act(async () => answer())
+    expect(box()).toHaveValue('Second.')
+  })
+
   it('names the services it restores, only on the status that restores them', () => {
     renderEditor()
     const restore = 'Restore API to operational'
@@ -645,6 +686,55 @@ describe('incident page, the details in one place', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Details' }))
     expect(screen.getByRole('heading', { name: 'Affected services' })).toBeInTheDocument()
     expect(titles()).toHaveLength(1)
+  })
+})
+
+describe('incident page, renaming in the header', () => {
+  const heading = () => screen.getByRole('heading', { level: 1 })
+  const edit = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Edit title' }))
+    return screen.getByRole('textbox', { name: 'Title' })
+  }
+
+  it('keeps the new title on Enter and gives focus back to the pencil', () => {
+    renderEditor()
+    const field = edit()
+    fireEvent.change(field, { target: { value: 'Slow API' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(heading()).toHaveTextContent('Slow API')
+    expect(screen.getByRole('button', { name: 'Edit title' })).toHaveFocus()
+  })
+
+  it('puts the old title back on Escape', () => {
+    renderEditor()
+    const field = edit()
+    fireEvent.change(field, { target: { value: 'Slow API' } })
+    fireEvent.keyDown(field, { key: 'Escape' })
+    expect(heading()).toHaveTextContent('Elevated errors')
+  })
+
+  it('shows the saved title again when the new one was not saved', async () => {
+    vi.useFakeTimers()
+    mockUpdate.mockRejectedValue(new Error('nope'))
+    renderEditor()
+    const field = edit()
+    fireEvent.change(field, { target: { value: 'Slow API' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+    expect(heading()).toHaveTextContent('Elevated errors')
+  })
+
+  it("follows a teammate's rename", () => {
+    const view = renderEditor()
+    detail = incident({ title: 'API outage' })
+    view.rerender(
+      <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>
+        <IncidentReport incidentId={INCIDENT_ID} />
+      </IntlProvider>
+    )
+    expect(heading()).toHaveTextContent('API outage')
   })
 })
 

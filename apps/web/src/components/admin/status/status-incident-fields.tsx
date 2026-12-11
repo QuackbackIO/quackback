@@ -149,10 +149,13 @@ export function AffectedComponentsField({
  */
 export function AffectedServicesList({
   kind,
+  linked,
   value,
   onChange,
 }: {
   kind: StatusIncidentKind
+  /** The services as the incident has them, to name one the list of choices leaves out. */
+  linked: ReadonlyArray<{ componentId: string; name: string }>
   value: AffectedRow[]
   onChange: (next: AffectedRow[]) => void
 }) {
@@ -165,7 +168,11 @@ export function AffectedServicesList({
     return <AffectedComponentsField kind={kind} value={value} onChange={onChange} />
   }
 
-  const names = new Map(components.map((c) => [c.id, c.name]))
+  const groups = new Map(components.map((c) => [c.id, c.groupName]))
+  const names = new Map<string, string>([
+    ...linked.map((c): [string, string] => [c.componentId, c.name]),
+    ...components.map((c): [string, string] => [c.id, c.name]),
+  ])
   const rows = value.filter((v) => names.has(v.componentId))
   if (rows.length === 0) return null
   return (
@@ -177,8 +184,13 @@ export function AffectedServicesList({
           className="flex items-center gap-2 border-b border-border/40 py-2 ps-3 pe-1 last:border-b-0"
         >
           <div className="min-w-0 flex-1">
-            <span dir="auto" className="block break-words text-sm">
-              {names.get(row.componentId)}
+            <span className="block break-words text-sm">
+              <span dir="auto">{names.get(row.componentId)}</span>
+              {groups.get(row.componentId) && (
+                <span className="ms-1.5 text-xs text-muted-foreground">
+                  · {groups.get(row.componentId)}
+                </span>
+              )}
             </span>
             <StatusSelect
               value={row.componentStatus}

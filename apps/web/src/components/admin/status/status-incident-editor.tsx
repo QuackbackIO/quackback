@@ -90,6 +90,11 @@ function detailsFromIncident(incident: StatusIncidentAdminDetail): DetailsState 
   }
 }
 
+/** React Query's refetch: a failed one keeps the copy it had, with `isError` set. */
+export type RefetchIncident = () => Promise<
+  { data?: StatusIncidentAdminDetail | null; isError?: boolean } | undefined
+>
+
 type WindowFields = Pick<
   DetailsState,
   'scheduledStart' | 'scheduledEnd' | 'autoStart' | 'autoComplete'
@@ -190,7 +195,7 @@ export function useIncidentEditor({
 }: {
   incident: StatusIncidentAdminDetail
   /** Reload the incident (a failed save may have failed on a deleted service). */
-  refetch: () => Promise<{ data?: StatusIncidentAdminDetail | null } | undefined>
+  refetch: RefetchIncident
   /** The message each status starts with when it is picked. */
   suggestedUpdates?: Partial<Record<string, string>>
   onPosted?: () => void
@@ -202,7 +207,7 @@ export function useIncidentEditor({
 
   // ── Details: taken from the incident once, then autosaved (debounced) ──
   const [details, setDetails] = useState<DetailsState>(() => detailsFromIncident(incident))
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
 
   // ── Composer ──
   // The status someone picked; null leaves it as it is, so an untouched page
@@ -213,6 +218,13 @@ export function useIncidentEditor({
   const [body, setBody] = useState('')
   // The suggested message in the box, to tell it from words someone wrote.
   const [suggestion, setSuggestion] = useState('')
+  // The incident reached the picked status on its own: nothing is picked any
+  // more, and the message suggested for getting there has no use.
+  if (pick !== null && pick === currentStatus) {
+    setPick(null)
+    if (body === suggestion) setBody('')
+    setSuggestion('')
+  }
   const [restore, setRestore] = useState(true)
   // "Notify subscribers" as the poster set it; null follows the default for
   // the stage being posted, and picking another stage goes back to it.
@@ -220,6 +232,13 @@ export function useIncidentEditor({
   // Provenance: the template the composer inserted, if any. Rides along with
   // the posted update even if the operator rewrites the inserted text.
   const [templateId, setTemplateId] = useState<string | null>(null)
+
+  // A title changed elsewhere shows here too, unless this one was edited.
+  const [serverTitle, setServerTitle] = useState(incident.title)
+  if (incident.title !== serverTitle) {
+    setServerTitle(incident.title)
+    setDetails((prev) => (prev.title === serverTitle ? { ...prev, title: incident.title } : prev))
+  }
 
   // ── Services deleted while the page is open ──
   // The server leaves a deleted service out of the incident (its detail and
@@ -305,7 +324,7 @@ export function useIncidentEditor({
       setSaveState('saved')
       return true
     } catch (error) {
-      setSaveState('idle')
+      setSaveState('failed')
       toastError(
         error,
         intl.formatMessage({
@@ -373,9 +392,13 @@ export function useIncidentEditor({
   detailsRef.current = details
 
   const posting = useRef(false)
+  // From the click, not from the request: the saves and the read before it count.
+  const [isPosting, setIsPosting] = useState(false)
   async function post() {
     if (!body.trim() || postMutation.isPending || posting.current) return
     posting.current = true
+    setIsPosting(true)
+    const sent = body
     try {
       // A details edit still waiting out its debounce was made before this
       // post. Save it now, and let any save already sent finish, so neither
@@ -390,15 +413,17 @@ export function useIncidentEditor({
       // With no status picked the update keeps the status, so read it now: the
       // page's copy may predate an automatic start or finish, and posting the
       // old status would undo it.
-      const status =
-        pick ??
-        ((await refetch())?.data?.status as StatusIncidentLifecycle | undefined) ??
-        currentStatus
+      let status = target
+      if (pick === null) {
+        const fresh = await refetch()
+        if (fresh?.isError) throw new Error('The current status could not be read')
+        status = (fresh?.data?.status as StatusIncidentLifecycle | undefined) ?? currentStatus
+      }
       const sentWindow = windowFields(detailsRef.current)
       const posted = await postMutation.mutateAsync({
         id: incidentId,
         status,
-        body: body.trim(),
+        body: sent.trim(),
         skipRestore: isTerminalLifecycle(status) ? !restore : undefined,
         // A logged past incident never emails, so it has no choice to send.
         ...(incident.backfilled ? {} : { notifySubscribers: notify }),
@@ -423,7 +448,8 @@ export function useIncidentEditor({
           return next
         })
       }
-      setBody('')
+      // Words typed while it posted belong to the next update.
+      setBody((b) => (b === sent ? '' : b))
       setSuggestion('')
       setRestore(true)
       setNotifyChoice(null)
@@ -446,6 +472,7 @@ export function useIncidentEditor({
       )
     } finally {
       posting.current = false
+      setIsPosting(false)
     }
   }
 
@@ -469,7 +496,7 @@ export function useIncidentEditor({
     /** The affected services' names, in the order shown. */
     affectedNames: affectedNames(details, incident, serviceChoices),
     post,
-    isPosting: postMutation.isPending,
+    isPosting: isPosting || postMutation.isPending,
   }
 }
 
@@ -635,7 +662,10 @@ export function IncidentComposer({ editor }: { editor: IncidentEditor }) {
             <Button
               type="button"
               size="sm"
-              className="max-sm:h-12 max-sm:min-w-0 max-sm:flex-1 max-sm:text-[15px] sm:order-3"
+              className={cn(
+                'max-sm:h-12 max-sm:min-w-0 max-sm:flex-1 max-sm:text-[15px] sm:order-3',
+                incident.backfilled && 'sm:ms-auto'
+              )}
               disabled={!editor.body.trim() || editor.isPosting}
               onClick={() => void editor.post()}
             >
@@ -844,6 +874,7 @@ export function IncidentDetailsFields({
       >
         <AffectedServicesList
           kind={incident.kind}
+          linked={incident.affectedComponents}
           value={details.affected}
           onChange={(next) => onPatch({ affected: next })}
         />
@@ -873,7 +904,7 @@ export function DetailsSaveState({ editor }: { editor: IncidentEditor }) {
   const saving = editor.saveState === 'saving'
   return (
     <span role="status" className="text-xs text-muted-foreground">
-      {editor.saveState === 'idle'
+      {editor.saveState === 'idle' || editor.saveState === 'failed'
         ? null
         : saving
           ? intl.formatMessage({
@@ -897,11 +928,12 @@ export function IncidentTitleInput({
 }: {
   editor: IncidentEditor
   autoFocus?: boolean
-  /** Enter, Escape or leaving the field, while it holds a title. */
-  onDone?: () => void
+  /** Enter or leaving the field, while it holds a title; Escape puts the old one back first. */
+  onDone?: (by: 'key' | 'blur') => void
   className?: string
 }) {
   const intl = useIntl()
+  const before = useRef(editor.details.title)
   const empty = editor.details.title.trim().length === 0
   return (
     <div className="min-w-0 flex-1 space-y-1">
@@ -917,13 +949,20 @@ export function IncidentTitleInput({
         value={editor.details.title}
         onChange={(e) => editor.patchDetails({ title: e.target.value })}
         onBlur={() => {
-          if (!empty) onDone?.()
+          if (!empty) onDone?.('blur')
         }}
         onKeyDown={(e) => {
-          if (e.key !== 'Enter' && e.key !== 'Escape') return
-          if (e.nativeEvent.isComposing) return
-          e.preventDefault()
-          if (!empty) onDone?.()
+          if (!onDone || e.nativeEvent.isComposing) return
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            if (editor.details.title !== before.current) {
+              editor.patchDetails({ title: before.current })
+            }
+            onDone('key')
+          } else if (e.key === 'Enter') {
+            e.preventDefault()
+            if (!empty) onDone('key')
+          }
         }}
         className={className}
       />

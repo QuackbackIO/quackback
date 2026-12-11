@@ -9,7 +9,7 @@
  * affected services, linked conversations and the title, each saved as it
  * changes. A manually reported incident has no monitor side.
  */
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMediaQuery } from '@/lib/client/hooks/use-media-query'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -63,6 +63,7 @@ import {
   IncidentTitleInput,
   useIncidentEditor,
   type IncidentEditor,
+  type RefetchIncident,
 } from '../status-incident-editor'
 import { durationLabel, failedLine } from '../monitors/monitor-labels'
 import { toastError } from '@/lib/client/error-notice'
@@ -152,8 +153,15 @@ function IncidentHeader({
   const intl = useIntl()
   const [renaming, setRenaming] = useState(false)
   const { incident, currentStatus } = editor
-  // The pencil's edit shows at once; one that cannot be saved does not.
-  const title = editor.details.title.trim() || incident.title
+  const pencil = useRef<HTMLButtonElement>(null)
+  const refocus = useRef(false)
+  useEffect(() => {
+    if (renaming || !refocus.current) return
+    refocus.current = false
+    pencil.current?.focus()
+  }, [renaming])
+  // The pencil's edit shows at once; one that was not saved does not.
+  const title = (editor.saveState !== 'failed' && editor.details.title.trim()) || incident.title
   return (
     <header
       data-page-header=""
@@ -187,7 +195,11 @@ function IncidentHeader({
             <IncidentTitleInput
               editor={editor}
               autoFocus
-              onDone={() => setRenaming(false)}
+              onDone={(by) => {
+                // Focus would fall to the page when the field goes.
+                refocus.current = by === 'key'
+                setRenaming(false)
+              }}
               className="h-8 max-w-xl"
             />
           ) : (
@@ -200,6 +212,7 @@ function IncidentHeader({
               </h1>
               {renamable && (
                 <Button
+                  ref={pencil}
                   type="button"
                   variant="ghost"
                   size="icon-sm"
@@ -241,7 +254,7 @@ function ReportBody({
   suggestedUpdates,
 }: {
   incident: StatusIncidentAdminDetail
-  refetch: () => Promise<{ data?: StatusIncidentAdminDetail | null } | undefined>
+  refetch: RefetchIncident
   suggestedUpdates: StatusIncidentReport['suggestedUpdates'] | undefined
   downtimes: StatusReportDowntime[]
   authorNames: Record<string, string>
