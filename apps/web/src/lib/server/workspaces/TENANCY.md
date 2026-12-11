@@ -828,6 +828,9 @@ this fleet serves (or a redirecting hostname of one), and 503 with
 it would refuse. Without a fleet id it answers 404. Every answer carries
 `x-quackback-host-health` (`served`, `not_served` or `unsupported`), so an
 external check can tell this route's 404 from a build without the route.
+With a fleet id, `/api/health` answers carry `x-quackback-host-route: 1`: a
+build without the route resolves `/api/health/host` as a workspace route,
+opening its pool, so an external check asks the route only where this is set.
 
 **Without a fleet id** a pooled process serves every row, which is only right
 while every row is on one cluster. "More than one cluster" has one definition

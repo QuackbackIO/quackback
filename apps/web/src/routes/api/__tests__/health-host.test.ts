@@ -22,7 +22,11 @@ vi.mock('@/lib/server/workspaces/resolver', () => ({
   lookupWorkspaceByHost: forbidden('lookupWorkspaceByHost'),
 }))
 
-import { HOST_HEALTH_HEADER, handleHostHealthProbe } from '../health.host'
+import {
+  HOST_HEALTH_HEADER,
+  HOST_ROUTE_ADVERTISED_HEADER,
+  handleHostHealthProbe,
+} from '../health.host'
 import { resolveWorkspaceAndContinue } from '@/lib/server/workspaces/request-scope'
 
 const POOLED = { QUACKBACK_TENANCY: 'pooled', QUACKBACK_FLEET_ID: 'fleet-a' }
@@ -114,5 +118,16 @@ describe('the request scope middleware', () => {
     })
     expect(next).toHaveBeenCalledOnce()
     expect(out).toBeInstanceOf(Response)
+  })
+})
+
+describe('GET /api/health advertises the host route', () => {
+  it('with a fleet id, so a caller knows asking the route opens no workspace', async () => {
+    const { handleHealthProbe } = await import('../health')
+    const req = () => new Request('https://acme.example.com/api/health')
+    expect(handleHealthProbe(req(), POOLED).headers.get(HOST_ROUTE_ADVERTISED_HEADER)).toBe('1')
+    for (const env of [{ QUACKBACK_TENANCY: 'pooled' }, {}]) {
+      expect(handleHealthProbe(req(), env).headers.get(HOST_ROUTE_ADVERTISED_HEADER)).toBeNull()
+    }
   })
 })

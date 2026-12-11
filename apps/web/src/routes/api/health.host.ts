@@ -11,6 +11,19 @@ import { requestWorkspaceHost } from '@/lib/server/workspaces/saas-edge-host'
  */
 export const HOST_HEALTH_HEADER = 'x-quackback-host-health'
 
+/**
+ * Set to `1` on `/api/health` answers by a process with a fleet id: this build
+ * has the host route, so asking it opens no workspace. A build without it
+ * resolves the path as a workspace route, so a caller asks the route only
+ * where this is set.
+ */
+export const HOST_ROUTE_ADVERTISED_HEADER = 'x-quackback-host-route'
+
+/** Whether this process answers the host route from a fleet directory. */
+export function hostRouteAvailable(env: NodeJS.ProcessEnv = process.env): boolean {
+  return isPooledTenancy(env) && fleetId(env) !== null
+}
+
 /** A host this fleet may be about to serve (a pull is every 30 s). */
 const RETRY_AFTER_SECONDS = '30'
 
@@ -57,7 +70,7 @@ export async function handleHostHealthProbe(
   request: Request,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<Response> {
-  if (!isPooledTenancy(env) || fleetId(env) === null) {
+  if (!hostRouteAvailable(env)) {
     return answer(404, 'unsupported', { status: 'unsupported' })
   }
   // Imported here so a process without a fleet id never loads the workspaces
