@@ -57,12 +57,6 @@ vi.mock('@/components/admin/settings/workspace-data-card', () => ({
 vi.mock('@/components/admin/settings/workspace-danger-card', () => ({
   WorkspaceDangerCard: () => null,
 }))
-vi.mock('@/components/admin/settings/language/language-card', () => ({
-  LanguageCard: () => null,
-}))
-vi.mock('@/components/shared/area-messages', () => ({
-  AreaMessages: ({ children }: { children: ReactNode }) => <>{children}</>,
-}))
 
 const { Route } = await import('../settings.general')
 const GeneralPage = (Route as unknown as { options: { component: () => ReactNode } }).options

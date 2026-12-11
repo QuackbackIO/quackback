@@ -41,11 +41,14 @@ import {
 } from '../../support/sla-csat'
 import { setSwitch, withEmailSwitchesRestored } from '../../product/email-switches'
 
+test.beforeEach(() => {
+  test.skip(!ISOLATED, ISOLATED_SKIP)
+})
+
 test(
   'EML-SWITCH-3 turning off Ticket resolved stops the customer email, and the watching teammate still gets theirs',
   { tag: ['@core', '@isolated'] },
   async ({ playwright, baseURL, people, customerEmail, marker }) => {
-    test.skip(!ISOLATED, ISOLATED_SKIP)
     test.setTimeout(90_000)
     await enableSupportTickets()
     const api = await apiAs(playwright, baseURL!, personalKeyFor(people.people.admin.email))
@@ -91,7 +94,6 @@ test(
   'EML-SWITCH-6 turning off Closing message stops the close email at the send, logged as skipped because the workspace turned it off',
   { tag: ['@nightly', '@isolated'] },
   async ({ playwright, baseURL, people, request, marker }) => {
-    test.skip(!ISOLATED, ISOLATED_SKIP)
     test.setTimeout(90_000)
     const key = await apiAs(playwright, baseURL!, personalKeyFor(people.people.admin.email))
     const admin = await apiAsPerson(playwright, 'admin')

@@ -74,8 +74,8 @@ export interface PlanDefinition {
  * Inclusion rule: an entitlement earns a place here only when the product has
  * a *single server-side chokepoint* where the gate can sit. Anything without
  * one is a marketing bullet, not an entitlement, and gating it would mean
- * scattering half-checks that drift apart. Every `chokepoint` below is a real
- * path in this repo.
+ * scattering half-checks that drift apart. `entitlement-chokepoints.ts` names
+ * each one; it is apart because this file is also in the browser's bundle.
  *
  * `tierFeature` records the pre-existing {@link TierFeatureFlags} key covering
  * the same feature, where one exists. The two layers are complementary, not
@@ -89,14 +89,11 @@ export const ENTITLEMENTS = {
     friendly: 'Custom domains',
     plural: true,
     tierFeature: 'customDomain',
-    chokepoint:
-      'lib/server/functions/cloud-identity.ts (mutateCloudCustomDomainFn); a section domain write refuses without it, as a value (setSectionDomain)',
   },
   sso: {
     friendly: 'Single sign-on',
     plural: false,
     tierFeature: 'customOidcProvider',
-    chokepoint: 'lib/server/functions/sso.ts (upsertIdentityProviderFn)',
   },
   /**
    * Customer-facing AI agent replies in Messenger. Teammate Copilot stays on
@@ -109,8 +106,6 @@ export const ENTITLEMENTS = {
     friendly: 'The AI assistant',
     plural: false,
     tierFeature: null,
-    chokepoint:
-      'lib/server/domains/assistant/assistant-liveness.ts (assistantLiveness), which the assistant turn and the widget and portal conversation reads all call',
   },
   /**
    * Post summaries and sentiment. Deliberately *not* the drafting half of the
@@ -121,8 +116,6 @@ export const ENTITLEMENTS = {
     friendly: 'AI insights',
     plural: true,
     tierFeature: null,
-    chokepoint:
-      'lib/server/domains/summary/summary.service.ts (generateAndSavePostSummary), lib/server/domains/sentiment/sentiment.service.ts (analyzeSentiment)',
   },
   /**
    * Drafting help for teammates answering in the inbox, and the macro library
@@ -132,13 +125,11 @@ export const ENTITLEMENTS = {
     friendly: 'AI drafts',
     plural: true,
     tierFeature: null,
-    chokepoint:
-      'lib/server/domains/assistant/copilot-gate.ts (gateCopilotAguiRequest, the shared gate for the drafting routes), lib/server/domains/macros/macro.service.ts (listMacros, createMacro)',
   },
   /**
    * AI translation: automatic translation of help center articles into the
    * workspace's other languages, and feedback posts translated for readers.
-   * Refused when auto-translate or post translation is switched on.
+   * Refused when the articles, changelog or posts switch is turned on.
    * Background jobs already queued skip silently once the plan excludes it,
    * and post translation stops making new translations, so a plan change
    * takes effect without failing anything.
@@ -147,14 +138,11 @@ export const ENTITLEMENTS = {
     friendly: 'AI translation',
     plural: false,
     tierFeature: null,
-    chokepoint:
-      'lib/server/functions/help-center-settings.ts (updateHelpCenterAutoTranslateFn), lib/server/domains/posts/post-translation.limits.ts (newTranslationsAllowed); turning post translation on is refused in assertPostTranslationCanTurnOn (domains/settings/post-translation-setting)',
   },
   workflows: {
     friendly: 'Workflows',
     plural: true,
     tierFeature: null,
-    chokepoint: 'lib/server/domains/workflows/workflow.service.ts (createWorkflow)',
   },
   /**
    * The one seam named here that is not yet wired, and deliberately so:
@@ -169,26 +157,21 @@ export const ENTITLEMENTS = {
     friendly: 'API access',
     plural: false,
     tierFeature: null,
-    chokepoint: 'not wired: lib/server/domains/api/auth.ts (withApiKeyAuth)',
   },
   mcpServer: {
     friendly: 'The MCP server',
     plural: false,
     tierFeature: 'mcpServer',
-    chokepoint:
-      'lib/server/mcp/handler.ts (handleMcpRequest, after auth), lib/server/domains/settings/settings.service.ts (updateDeveloperConfig when enabling)',
   },
   webhooks: {
     friendly: 'Webhooks',
     plural: true,
     tierFeature: 'webhooks',
-    chokepoint: 'lib/server/domains/webhooks/webhook.service.ts (createWebhook)',
   },
   auditLog: {
     friendly: 'The audit log',
     plural: false,
     tierFeature: null,
-    chokepoint: 'lib/server/functions/audit-log.ts (listAuditEventsFn)',
   },
   /**
    * Display-only overlay. Never granted by a plan. Self-hosted installs must
@@ -199,8 +182,6 @@ export const ENTITLEMENTS = {
     friendly: 'Branding removal',
     plural: false,
     tierFeature: null,
-    chokepoint:
-      'not wired: display-only via shouldShowPoweredBy; lib/server/domains/settings/cloud/powered-by.ts',
   },
 } as const satisfies Record<string, EntitlementDefinition>
 
@@ -217,14 +198,6 @@ export interface EntitlementDefinition {
   plural: boolean
   /** Matching `tier_limits.features` key, or null when there is none. */
   tierFeature: keyof TierFeatureFlags | null
-  /**
-   * Where the gate sits, or will sit. Documentation, not executable — kept
-   * honest by review, and by a test per seam that drives the named entry point
-   * on a plan that does and does not grant the key. An entry that reads
-   * "not wired:" names a verified seam with no live gate, and says why in the
-   * comment above it.
-   */
-  chokepoint: string
 }
 
 export type EntitlementKey = keyof typeof ENTITLEMENTS
