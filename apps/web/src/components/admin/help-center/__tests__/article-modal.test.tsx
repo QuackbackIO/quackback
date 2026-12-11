@@ -45,6 +45,7 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/lib/server/functions/help-center-article-languages', () => ({
   getArticleLanguagesFn: (...args: unknown[]) => mocks.getArticleLanguagesFn(...args),
 }))
+vi.mock('@/lib/client/hooks/use-permission', () => ({ useCanOpenSettingsPage: () => true }))
 vi.mock('../article-translation-pane', () => ({
   articleLanguagesKey: (id: string) => ['help-center', 'article-languages', id],
   ArticleTranslationPane: ({
@@ -167,7 +168,7 @@ describe('ArticleModalContent', () => {
     const bar = await screen.findByRole('tablist', { name: 'Article languages' })
     const tabs = bar.querySelectorAll('[role="tab"]')
     expect([...tabs].map((t) => t.textContent)).toEqual([
-      'EnglishMain',
+      'EnglishDefault',
       'FrançaisPublished',
       'DeutschNeeds update',
       'EspañolNot translated',

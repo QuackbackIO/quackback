@@ -18,7 +18,6 @@
   "components/admin/segments/segment-form.tsx": 7,
   "components/admin/settings/api-keys/api-key-reveal-dialog.tsx": 1,
   "components/admin/settings/conversation-data/conversation-attributes-list.tsx": 3,
-  "components/admin/settings/help-center/domains-languages-tab.tsx": 1,
   "components/admin/settings/imports/export-history-list.tsx": 1,
   "components/admin/settings/integrations/integration-ui.tsx": 2,
   "components/admin/settings/mcp/mcp-setup-guide.tsx": 7,

@@ -1,9 +1,8 @@
 /**
  * The help center settings in the teammate's language (area
  * LANG-ADMIN-HC-SETTINGS), Languages plan phase 4, area A8: the General tab
- * (homepage and header links, with a new link row and its URL check) and the
- * Domains & languages tab (indexing, languages with their
- * texts, and automatic translation) read in German and Arabic (right to left), with the checks of the workspace settings specs.
+ * (the homepage's texts in each language and header links, with a new link
+ * row and its URL check) and the Domain tab (indexing) read in German and Arabic (right to left), with the checks of the workspace settings specs.
  *
  * What the workspace wrote (the homepage texts, link labels,
  * article and collection names) and each language's own name stay as
@@ -21,6 +20,7 @@ import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
 import { supportDb } from '../../support/db'
+import { clickUntilVisible } from '../../support/tickets'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import {
   isolatedSettingsBaseline,
@@ -51,11 +51,14 @@ async function writtenTexts(): Promise<string[]> {
     headerLinks?: { label: string; url: string }[]
     locales?: { chrome?: Record<string, Record<string, string>> }
   }
+  const english = catalogue('en')
   const chrome = Object.values(config.locales?.chrome ?? {}).flatMap((c) => Object.values(c))
   return [
     ...rows.map((row) => row.text ?? ''),
-    config.homepageTitle ?? '',
-    config.homepageDescription ?? '',
+    // What a workspace that has saved no text of its own has.
+    config.homepageTitle ?? english['admin.settings.channels.helpCenterPage.titlePlaceholder']!,
+    config.homepageDescription ??
+      english['admin.settings.channels.helpCenterPage.descriptionPlaceholder']!,
     ...(config.headerLinks ?? []).flatMap((link) => [link.label, link.url]),
     ...chrome,
   ].filter(Boolean)
@@ -128,27 +131,27 @@ test.describe('help center settings in the teammate language', () => {
             await snap(page, `hc-settings-${locale}-header-link-check`)
           }
 
-          await openAdminIn(page, '/admin/settings/help-center?tab=domains-languages', locale)
+          await openAdminIn(page, '/admin/settings/help-center?tab=domain', locale)
           await expect(
             page.getByRole('heading', {
               name: words['admin.settings.channels.helpCenterDomains.indexingTitle'],
             })
           ).toBeVisible({ timeout: 20_000 })
-          await expectReads(page, locale, allow, 'help center domains and languages')
-          await snap(page, `hc-settings-${locale}-domains-languages`)
+          await expectReads(page, locale, allow, 'help center domain')
+          await snap(page, `hc-settings-${locale}-domain`)
 
-          const editTexts = page
-            .getByRole('button', {
-              name: words['admin.settings.channels.helpCenterDomains.editTexts'],
-            })
-            .first()
-          await editTexts.click()
+          // A language with no version of the homepage's texts yet, then its fields.
+          await openAdminIn(page, '/admin/settings/help-center', locale)
+          const french = page.getByRole('tab', { name: 'Français' })
+          const write = page.getByRole('button', {
+            name: words['admin.settings.language.texts.write'],
+          })
+          await clickUntilVisible(french, write)
+          await write.click()
           await expect(
-            page
-              .getByRole('textbox', {
-                name: words['admin.settings.channels.helpCenterDomains.homepageTitle'],
-              })
-              .first()
+            page.getByRole('textbox', {
+              name: words['admin.settings.channels.helpCenterDomains.searchPlaceholder'],
+            })
           ).toBeVisible()
           await expectReads(page, locale, allow, 'language texts')
           await snap(page, `hc-settings-${locale}-language-texts`)
@@ -160,7 +163,7 @@ test.describe('help center settings in the teammate language', () => {
   }
 
   test(
-    'LANG-ADMIN-HC-SETTINGS-2-de a language past the plan cap is refused in German, with the cap',
+    'LANG-ADMIN-HC-SETTINGS-2-de at the plan cap the languages page says so in German, in place of Add language',
     { tag: ['@core', '@isolated'] },
     async ({ browser, newTeammate }) => {
       test.setTimeout(90_000)
@@ -175,25 +178,17 @@ test.describe('help center settings in the teammate language', () => {
       await withTierLimits({ maxHelpCenterLocales: cap }, async () => {
         const { context, page } = await adminPage(browser, newTeammate, { chosen: 'de' })
         try {
-          await openAdminIn(page, '/admin/settings/help-center?tab=domains-languages', 'de')
-          await page
-            .getByRole('combobox')
-            .filter({ hasText: words['admin.settings.channels.helpCenterDomains.addLanguage']! })
-            .click()
-          await page.getByRole('option').first().click()
-          await page
-            .getByRole('button', {
-              name: words['admin.settings.channels.helpCenterDomains.add'],
-              exact: true,
+          await openAdminIn(page, '/admin/settings/languages', 'de')
+          // No room for another: the count stands where Add language would.
+          await expect(
+            page.getByRole('heading', {
+              name: words['admin.settings.language.supported.title'],
             })
-            .click()
-          const refusal = words['admin.shell.errorNotice.code.helpCenterLanguageLimit']!.replace(
-            '{max}',
-            String(cap)
-          )
-          await expect(page.getByText(refusal)).toBeVisible({ timeout: 15_000 })
-          await page.getByText(refusal).scrollIntoViewIfNeeded()
-          await expect(page.getByText(/help center languages limit/i)).toHaveCount(0)
+          ).toBeVisible({ timeout: 20_000 })
+          await expect(page.getByText(new RegExp(`\\b${cap}\\b.*\\b${cap}\\b`))).toBeVisible()
+          await expect(
+            page.getByRole('button', { name: words['admin.settings.language.add'] })
+          ).toHaveCount(0)
           await snap(page, 'hc-settings-de-language-cap')
         } finally {
           await context.close()

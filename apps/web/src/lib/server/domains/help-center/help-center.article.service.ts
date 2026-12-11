@@ -17,6 +17,7 @@ import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server
 import { rehostExternalImages } from '@/lib/server/content/rehost-images'
 import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { slugify } from '@/lib/shared/utils/slugify'
+import { refreshOpenHelpCenterLanguages } from './help-center-open-languages'
 import { uniqueHelpCenterSlug } from './help-center.slug'
 import { deleteRedirectRulesForTarget } from './help-center-redirect-rules.service'
 import { cancelPendingAutoTranslations, queueUpkeep } from './help-center-translate-jobs'
@@ -445,6 +446,7 @@ export async function publishArticle(id: KbArticleId): Promise<HelpCenterArticle
   if (!updated) throw new NotFoundError('ARTICLE_NOT_FOUND', `Article ${id} not found`)
   const resolved = await resolveArticleWithCategory(updated)
 
+  await refreshOpenHelpCenterLanguages()
   queueUpkeep(updated)
 
   return resolved
@@ -510,5 +512,6 @@ export async function restoreArticle(id: KbArticleId): Promise<HelpCenterArticle
     throw new NotFoundError('ARTICLE_NOT_FOUND', `Article ${id} not found`)
   }
 
+  if (restored.publishedAt) await refreshOpenHelpCenterLanguages()
   return resolveArticleWithCategory(restored)
 }

@@ -95,7 +95,7 @@ test.describe('every language in the article editor', { tag: '@isolated' }, () =
           const page = await asPerson('admin')
           const bar = await openArticleEditor(page, article.id)
           await expect(bar.getByRole('tab')).toHaveText([
-            'EnglishMain',
+            'EnglishDefault',
             'العربيةPublished',
             'Português (Brasil)Draft',
             '简体中文Needs update',

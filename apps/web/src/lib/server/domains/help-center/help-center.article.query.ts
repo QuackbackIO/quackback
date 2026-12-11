@@ -79,16 +79,6 @@ const LIST_COLUMNS = {
   deletedAt: true,
 } as const
 
-/** The "Languages" filter over the help center's languages. */
-async function languageFilter(filter: 'needs_update' | 'missing') {
-  const [{ getHelpCenterConfig }, { articleLanguageFilterCondition }] = await Promise.all([
-    import('@/lib/server/domains/settings/settings.service'),
-    import('./help-center-translation-list'),
-  ])
-  const { locales } = await getHelpCenterConfig()
-  return articleLanguageFilterCondition(filter, [locales.default, ...locales.additional])
-}
-
 export async function listArticles(
   params: ListArticlesParams,
   scope: ArticleListScope = {}
@@ -102,6 +92,7 @@ export async function listArticles(
     showDeleted = false,
     sort = 'newest',
     languages,
+    language,
   } = params
   const audience = scope.audience ?? 'team'
   const viewer = scope.viewer ?? ANONYMOUS_ACTOR
@@ -146,7 +137,10 @@ export async function listArticles(
     }
   }
 
-  if (languages) conditions.push(await languageFilter(languages))
+  if (languages) {
+    const { articleLanguageFilter } = await import('./help-center-translation-list')
+    conditions.push(await articleLanguageFilter(languages, language))
+  }
 
   if (search?.trim()) {
     conditions.push(articleTextFilter(search.trim()))

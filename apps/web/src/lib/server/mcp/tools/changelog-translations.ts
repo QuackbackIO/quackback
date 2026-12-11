@@ -30,7 +30,7 @@ const translateChangelogSchema = {
   locale: z
     .string()
     .describe(
-      `The language to act on: the main language or one of the changelog's languages, not the entry's own. ${LOCALE_DESCRIBE}`
+      `The language to act on: the default language or one of the supported languages, not the entry's own. ${LOCALE_DESCRIBE}`
     ),
   action: z
     .enum(ACTIONS)
