@@ -1,7 +1,6 @@
 import { nameInitial } from '@/lib/shared/utils/initial'
-import { useWorkspaceName } from '@/lib/client/hooks/use-root-context'
-import { WorkspacePageMark } from '@/components/auth/quackback-page-mark'
-import { createFileRoute } from '@tanstack/react-router'
+import { QuackbackPageMark, WorkspacePageMark } from '@/components/auth/quackback-page-mark'
+import { createFileRoute, useRouteContext } from '@tanstack/react-router'
 import { useState, useEffect } from 'react'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
@@ -79,7 +78,9 @@ function InvitationVerifyPage({
   invitationId: string
 }) {
   const [branding, setBranding] = useState<InviteBranding | null>(null)
-  const workspaceName = useWorkspaceName() ?? 'Quackback'
+  const workspaceName =
+    useRouteContext({ from: '__root__', select: (context) => context.settings?.name }) ??
+    'Quackback'
   const [isLoading, setIsLoading] = useState(false)
 
   useEffect(() => {
@@ -98,7 +99,8 @@ function InvitationVerifyPage({
   }
 
   return (
-    <PageShell workspaceShown>
+    // The card names the workspace. Only a teammate's invitation shows Quackback too.
+    <PageShell mark={callbackURL?.includes('/complete-signup/') ? <QuackbackPageMark /> : null}>
       <Card>
         {branding ? (
           <>
@@ -231,10 +233,10 @@ function WorkspaceIdentity({ branding }: { branding: InviteBranding }) {
 
 function PageShell({
   children,
-  workspaceShown,
+  mark = <WorkspacePageMark />,
 }: {
   children: React.ReactNode
-  workspaceShown?: boolean
+  mark?: React.ReactNode
 }) {
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-background overflow-hidden px-4">
@@ -248,7 +250,7 @@ function PageShell({
         }}
       />
       <div className="relative w-full max-w-md py-12">
-        {!workspaceShown && <WorkspacePageMark />}
+        {mark}
         {children}
       </div>
     </div>

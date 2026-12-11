@@ -37,7 +37,7 @@ import { hcPathLocale } from '@/lib/shared/help-center-url'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 import { rssAlternateLink } from '@/lib/shared/rss-alternate'
 import { isStatusFeedReadable } from '@/lib/shared/status-settings'
-import { isQuackbackPage, pageIconHref } from '@/lib/shared/workspace-icon'
+import { pageIconHref } from '@/lib/shared/workspace-icon'
 
 // The toast renderer is its own chunk: the root module ships with every
 // document (the embedded widget included), and a toast fired before it mounts
@@ -250,19 +250,18 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   const sectionHome = Route.useRouteContext({
     select: (context) => context.sectionHome ?? null,
   })
-  const isTeamPage = useRouterState({ select: (s) => isQuackbackPage(s.location.pathname) })
-  const errorPageBrand = Route.useRouteContext({
-    select: (context) =>
-      (!isTeamPage || context.brandingRemoved ? context.settings?.brandingData : undefined) ??
-      // With no brand to show, an unreadable workspace (the bootstrap failed)
-      // counts as having bought branding removal.
-      (context.brandingRemoved === true || context.cloudEnabled === undefined),
-  })
   useSeedRootContext()
   // Portal routes can force a specific theme (light/dark) via branding config.
   // Admin and other non-portal routes always respect the user's preference.
   const isPortalRoute = useRouterState({
     select: (s) => !NON_PORTAL_PREFIXES.some((prefix) => s.location.pathname.startsWith(prefix)),
+  })
+  const errorPageBrand = Route.useRouteContext({
+    select: (context) =>
+      (isPortalRoute || context.brandingRemoved ? context.settings?.brandingData : undefined) ??
+      // With no brand to show, an unreadable workspace (the bootstrap failed)
+      // counts as having bought branding removal.
+      (context.brandingRemoved === true || context.cloudEnabled === undefined),
   })
   const isWidgetRoute = useRouterState({
     select: (s) => s.matches.some((m) => m.routeId === '/widget'),

@@ -10,6 +10,7 @@ const search = vi.hoisted(() => ({
   errorCallbackURL: undefined as string | undefined,
 }))
 const root = vi.hoisted(() => ({
+  brandingRemoved: undefined as true | undefined,
   settings: { name: 'Acme', brandingData: { name: 'Acme', logoUrl: '/acme.png' } },
 }))
 vi.mock('@tanstack/react-router', () => ({
@@ -51,4 +52,18 @@ it("shows the workspace's logo on a page that does not name it", () => {
   expect(screen.getByText('Invalid link')).toBeInTheDocument()
   expect(screen.getByRole('img', { name: 'Acme' })).toHaveAttribute('src', '/acme.png')
   expect(screen.queryByText('Quackback')).toBeNull()
+})
+
+it.each([
+  ['/complete-signup/invite_1', undefined, true],
+  ['/complete-signup/invite_1', true as const, false],
+  ['/portal-invite/invite_1', undefined, false],
+])('%s, branding removed %s: Quackback shown is %s', async (url, removed, shown) => {
+  search.token = 'tok'
+  search.callbackURL = url
+  root.brandingRemoved = removed
+  const Page = (Route as unknown as { options: { component: ComponentType } }).options.component
+  render(<Page />)
+  await screen.findByText('Sam invited you to join Acme.')
+  expect(screen.queryByText('Quackback') !== null).toBe(shown)
 })
