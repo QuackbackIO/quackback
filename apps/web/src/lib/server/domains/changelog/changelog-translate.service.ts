@@ -25,6 +25,12 @@ import {
   restoreTranslationText,
 } from '@/lib/server/translation/translation-text'
 import { checkTranslation } from '@/lib/server/translation/translation-checks'
+import {
+  EMPTY_GLOSSARY,
+  glossaryFor,
+  glossaryPromptLines,
+  type TranslationGlossary,
+} from '@/lib/server/translation/glossary'
 import { getSupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import { logger } from '@/lib/server/logger'
 import {
@@ -52,13 +58,14 @@ export function buildChangelogTranslationPrompt(input: {
   title: string
   content: string
   locale: string
+  glossary?: TranslationGlossary
 }): { system: string; user: string } {
   const system = `You are a professional translator localizing product changelog entries.
 Translate the given title and Markdown content into the locale "${input.locale}".
 Preserve all Markdown formatting (headings, lists, links, code blocks) exactly -- translate
 only the human-readable text, never code, URLs, or Markdown syntax. Translate link text and
 image alt text. Keep every token written like ⟦C0⟧, ⟦I0⟧, ⟦U0⟧, ⟦P0⟧ or ⟦N0⟧ exactly as it
-is, once, in the matching place. Keep product and feature names as written.
+is, once, in the matching place. Keep product and feature names as written.${glossaryPromptLines(input.glossary ?? EMPTY_GLOSSARY)}
 
 Return strict JSON only:
 {
@@ -120,10 +127,12 @@ export async function translateChangelogEntry(
 
   const sourceBody: TiptapContent = source.contentJson ?? markdownToTiptapJson(source.text.content)
   const prepared = prepareTranslationText(sourceBody)
+  const glossary = await glossaryFor(locale)
   const { system, user } = buildChangelogTranslationPrompt({
     title: source.text.title,
     content: prepared.markdown,
     locale,
+    glossary,
   })
 
   let answer: z.infer<typeof ChangelogTranslationSchema> | null
@@ -155,6 +164,7 @@ export async function translateChangelogEntry(
   const check = checkTranslation({
     source: { title: source.text.title, body: sourceBody },
     result: { title: answer.title, body: restored.contentJson },
+    protectedTerms: glossary.protectedTerms,
   })
   const written = await insertChangelogTranslationDraft(id, {
     locale,

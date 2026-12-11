@@ -45,6 +45,7 @@ import {
 } from '@/lib/server/domains/ai/translate-call'
 import { getLanguageConfig } from '@/lib/server/domains/settings/settings.service'
 import { markdownToTiptapJson } from '@/lib/server/markdown-tiptap'
+import { glossaryFor, type TranslationGlossary } from '@/lib/server/translation/glossary'
 import { workspaceScopedKey } from '@/lib/server/workspaces/workspace-keyed'
 import { logger } from '@/lib/server/logger'
 import { newTranslationsAllowed } from './post-translation.limits'
@@ -199,6 +200,7 @@ export async function translatePostTitles(
   const ids = [...new Set(request.postIds)].slice(0, MAX_POSTS_PER_REQUEST)
   if (ids.length === 0 || !(await translationOn())) return []
   const locale = request.locale
+  const glossary = await glossaryFor(locale)
   const visible = await loadTranslatablePosts(ids, request.actor)
   const results = new Map<PostId, PostTranslationResult>()
   const cache = await readCache(
@@ -213,7 +215,7 @@ export async function translatePostTitles(
       continue
     }
     const row = cache.get(post.id)
-    if (row && row.sourceHash === postSourceHash(post)) {
+    if (row && row.sourceHash === postSourceHash(post, glossary)) {
       results.set(
         post.id,
         row.sameLanguage
@@ -255,7 +257,7 @@ export async function translatePostTitles(
       let previous: Promise<unknown> = Promise.resolve()
       for (let i = 0; i < sending.length; i += MAX_TITLES_PER_CALL) {
         const chunk = sending.slice(i, i + MAX_TITLES_PER_CALL)
-        const made = previous.then(() => translateTitleChunk(chunk, locale))
+        const made = previous.then(() => translateTitleChunk(chunk, locale, glossary))
         previous = made.catch(() => undefined)
         for (const post of chunk) {
           running.set(
@@ -284,11 +286,13 @@ export async function translatePostTitles(
 
 async function translateTitleChunk(
   chunk: readonly VisiblePost[],
-  locale: string
+  locale: string,
+  glossary: TranslationGlossary
 ): Promise<PostTranslationResult[]> {
   const { system, user } = buildTitlesPrompt({
     titles: chunk.map((p) => ({ id: p.id, title: p.title })),
     targetLocale: locale,
+    glossary,
   })
   let answer
   try {
@@ -329,7 +333,7 @@ async function translateTitleChunk(
         locale,
         title: title.title,
         sameLanguage: title.sameLanguage,
-        sourceHash: postSourceHash(post),
+        sourceHash: postSourceHash(post, glossary),
         model,
       })
       .onConflictDoUpdate({
@@ -339,7 +343,7 @@ async function translateTitleChunk(
           content: null,
           contentJson: null,
           sameLanguage: title.sameLanguage,
-          sourceHash: postSourceHash(post),
+          sourceHash: postSourceHash(post, glossary),
           model,
           updatedAt: new Date(),
         },
@@ -374,7 +378,8 @@ export async function translatePostBody(
   if (!post) return null
   if (writtenInReaderLanguage(post, locale)) return { postId: post.id, status: 'same_language' }
 
-  const hash = postSourceHash(post)
+  const glossary = await glossaryFor(locale)
+  const hash = postSourceHash(post, glossary)
   const row = (await readCache([post.id], locale)).get(post.id)
   // Only a row the post page made has read the body (`content` is set); a
   // list's verdict from the title alone never stands in for it.
@@ -395,15 +400,20 @@ export async function translatePostBody(
   const gate = await newTranslationsAllowed(1, request.clientIp)
   if (gate === 'off') return null
   if (gate === 'limit') return { postId: post.id, status: 'unavailable', reason: 'limit' }
-  return once(`body:${locale}:${post.id}`, () => translateBody(post, locale))
+  return once(`body:${locale}:${post.id}`, () => translateBody(post, locale, glossary))
 }
 
-async function translateBody(post: VisiblePost, locale: string): Promise<PostTranslationResult> {
+async function translateBody(
+  post: VisiblePost,
+  locale: string,
+  glossary: TranslationGlossary
+): Promise<PostTranslationResult> {
   const body = preparePostBody(post.contentJson ?? markdownToTiptapJson(post.content))
   const { system, user } = buildBodyPrompt({
     title: post.title,
     markdown: body.prepared.markdown,
     targetLocale: locale,
+    glossary,
   })
   let answer
   try {
@@ -464,7 +474,7 @@ async function translateBody(post: VisiblePost, locale: string): Promise<PostTra
         { title: post.title, content: '', contentJson: null, sameLanguage: true }
   const row = {
     ...values,
-    sourceHash: postSourceHash(post),
+    sourceHash: postSourceHash(post, glossary),
     model: translationModelFor('postTranslation'),
   }
   await db

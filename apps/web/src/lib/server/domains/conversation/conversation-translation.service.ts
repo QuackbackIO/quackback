@@ -87,6 +87,12 @@ import {
 import { conversationToDTO, translationStateFrom } from './conversation.query'
 import { publishConversationUpdate } from '@/lib/server/realtime/conversation-channels'
 import { isTestCustomer } from '@/lib/server/test-data'
+import {
+  EMPTY_GLOSSARY,
+  glossaryFor,
+  glossaryPromptLines,
+  type TranslationGlossary,
+} from '@/lib/server/translation/glossary'
 import { logger } from '@/lib/server/logger'
 
 export { translationStateFrom, primaryLanguageSubtag, sameLanguage }
@@ -135,13 +141,17 @@ Example output:
   return { system, user }
 }
 
-export function buildInboxTranslationPrompt(input: { text: string; targetLocale: string }): {
+export function buildInboxTranslationPrompt(input: {
+  text: string
+  targetLocale: string
+  glossary?: TranslationGlossary
+}): {
   system: string
   user: string
 } {
   const system = `You are a professional translator for live customer-support conversations.
 Translate the given text into the locale "${input.targetLocale}". Preserve tone and meaning;
-do not add commentary, greetings, or explanations that are not present in the source text.
+do not add commentary, greetings, or explanations that are not present in the source text.${glossaryPromptLines(input.glossary ?? EMPTY_GLOSSARY)}
 Return strict JSON only: {"content": "string"}
 Example output:
 {"content": "Merci de nous avoir signalé ce problème. Nous avons remboursé le double prélèvement."}`
@@ -299,6 +309,7 @@ export async function translateIncomingMessage(
   const { system, user: userMessage } = buildInboxTranslationPrompt({
     text: message.content,
     targetLocale: locale,
+    glossary: await glossaryFor(locale),
   })
 
   let result: { content: string } | null
@@ -347,7 +358,11 @@ export async function translateOutgoingContent(
 ): Promise<string> {
   // The whole tag: a variant ("zh-tw", "pt-br") says which script to write.
   const locale = targetLocale.trim().toLowerCase()
-  const { system, user: userMessage } = buildInboxTranslationPrompt({ text, targetLocale: locale })
+  const { system, user: userMessage } = buildInboxTranslationPrompt({
+    text,
+    targetLocale: locale,
+    glossary: await glossaryFor(locale),
+  })
 
   let result: { content: string } | null
   try {
