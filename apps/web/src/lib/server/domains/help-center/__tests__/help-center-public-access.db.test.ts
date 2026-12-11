@@ -1,7 +1,7 @@
 /**
  * Public help center reads against a real database: what the landing cards
- * count, how a signed-out visitor's vote is kept, and that a related articles
- * read reaches only an article the visitor can open.
+ * count, how a signed-out visitor's vote is kept, and that a vote and a related
+ * articles read reach only an article the visitor can open.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId } from '@quackback/ids'
@@ -200,6 +200,29 @@ describe.skipIf(!fixture.available)('public help center against the database', (
       expect(b).not.toBe(elsewhere)
       expect((await counts(id)).rows.sort()).toEqual([false, false, true])
       expect(await counts(other)).toEqual({ helpful: 1, notHelpful: 0, rows: [true] })
+    })
+
+    it('refuses a vote on an article the visitor cannot open', async () => {
+      const open = await category('Open')
+      for (const [kind, id] of await closedArticles(open)) {
+        await expect(
+          recordArticleFeedback(id, true, null, { visibleTo: ANONYMOUS_ACTOR }),
+          kind
+        ).rejects.toMatchObject({ code: 'ARTICLE_NOT_FOUND' })
+        expect(await counts(id), kind).toEqual({ helpful: 0, notHelpful: 0, rows: [] })
+      }
+    })
+
+    it('takes a vote on an article the visitor can open', async () => {
+      const open = await article(await category('Open'))
+      const gated = await article(await category('Gated', { segmentIds: [SEGMENT] }))
+      await testDb.insert(principal).values({ id: member.principalId!, createdAt: new Date() })
+
+      await recordArticleFeedback(open, true, null, { visibleTo: ANONYMOUS_ACTOR })
+      await recordArticleFeedback(gated, true, member.principalId, { visibleTo: member })
+
+      expect((await counts(open)).helpful).toBe(1)
+      expect((await counts(gated)).helpful).toBe(1)
     })
   })
 

@@ -2,7 +2,7 @@
  * A private portal keeps its help center from whoever it turns away, on every
  * read and not just the page: the public help center functions (portal and
  * widget) and feedback on an article answer "not found", as the page's
- * sign-in wall does.
+ * sign-in wall does. Whoever it lets in votes as the reader they are.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -40,7 +40,7 @@ vi.mock('../widget-auth', () => ({ getOptionalWidgetAuth: vi.fn().mockResolvedVa
 const reads = vi.hoisted(() => ({
   listPublicCategoriesForLocale: vi.fn(async () => [] as unknown[]),
   listPublicCategoriesWithFallback: vi.fn(async () => [] as unknown[]),
-  recordArticleFeedback: vi.fn(async () => 'feedback_1'),
+  recordArticleFeedback: vi.fn(async (..._args: unknown[]) => 'feedback_1'),
 }))
 vi.mock('@/lib/server/domains/help-center/help-center-locale.query', () => ({
   listPublicCategoriesForLocale: reads.listPublicCategoriesForLocale,
@@ -75,6 +75,8 @@ const recordFeedback = () =>
     data: { articleId: 'kb_article_01h455vb4pex5vsknk084sn02q', helpful: true },
   })
 
+const ANONYMOUS_READER = expect.objectContaining({ principalType: 'anonymous' })
+
 beforeEach(() => {
   gate.granted = true
   for (const fn of Object.values(reads)) fn.mockClear()
@@ -99,5 +101,12 @@ describe('public help center reads on a private portal', () => {
     gate.granted = false
     await expect(recordFeedback()).rejects.toMatchObject({ code: 'HELP_CENTER_NOT_FOUND' })
     expect(reads.recordArticleFeedback).not.toHaveBeenCalled()
+  })
+
+  it('records article feedback as a vote from the reader', async () => {
+    await recordFeedback()
+    expect(reads.recordArticleFeedback.mock.calls[0]?.[3]).toMatchObject({
+      visibleTo: ANONYMOUS_READER,
+    })
   })
 })
