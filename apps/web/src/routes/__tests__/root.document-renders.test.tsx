@@ -218,34 +218,32 @@ describe('branding removal', () => {
     expect(removed).not.toMatch(/quackback|logo\.png|feedback platform/i)
   })
 
+  const acme = { settings: { featureFlags: {}, brandingData: { name: 'Acme', logoUrl: '/a.png' } } }
   it.each([
-    ['shows the logo on an error page', {}, true],
-    ['drops it once bought', { brandingRemoved: true }, false],
+    ["customers see the workspace's logo on an error page", '/broken', acme, 'Acme'],
+    ["the team sees Quackback's", '/admin/broken', acme, 'Quackback'],
     [
-      "shows the workspace's own logo once bought",
-      {
-        brandingRemoved: true,
-        settings: { featureFlags: {}, brandingData: { name: 'Acme', logoUrl: '/acme.png' } },
-      },
+      "the team sees the workspace's once branding removal is bought",
+      '/admin/broken',
+      { ...acme, brandingRemoved: true },
       'Acme',
     ],
-    ['drops it when the workspace could not be read', { cloudEnabled: undefined }, false],
-  ])('%s', async (_name, extra, shown) => {
+    ['no logo when the workspace could not be read', '/broken', { cloudEnabled: undefined }, null],
+  ])('%s', async (_name, path, extra, logo) => {
     bootstrap('dark')
     Object.assign(doc.bootstrap as object, extra)
     const broken = createRoute({
       getParentRoute: () => RootRoute,
-      path: '/broken',
+      path,
       component: () => <NotFoundPage />,
     })
     const router = createRouter({
       routeTree: RootRoute.addChildren([broken]),
-      history: createMemoryHistory({ initialEntries: ['/broken'] }),
+      history: createMemoryHistory({ initialEntries: [path] }),
       context: { queryClient: {} as never },
     })
     render(<RouterProvider router={router} />, { container: document as never })
     await screen.findByText('Page not found')
-    const shownLogo = document.querySelector('img')?.getAttribute('alt')
-    expect(shownLogo).toBe(shown === true ? 'Quackback' : shown || undefined)
+    expect(document.querySelector('img')?.getAttribute('alt') ?? null).toBe(logo)
   })
 })

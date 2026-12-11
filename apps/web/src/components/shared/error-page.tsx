@@ -1,9 +1,9 @@
 import { lazy, Suspense, useContext, useState } from 'react'
 import { IntlContext, useIntl, type MessageDescriptor } from 'react-intl'
 import {
-  BrandingRemovedContext,
+  ErrorPageBrandContext,
   type WorkspaceBrand,
-} from '@/components/shared/branding-removed-context'
+} from '@/components/shared/error-page-brand-context'
 import { DocumentLocaleContext } from '@/components/shared/document-locale-context'
 import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
 import { CheckIcon, ClipboardDocumentIcon } from '@heroicons/react/24/outline'
@@ -85,7 +85,7 @@ function ShellMark({ name, logoUrl, headerLogoUrl }: WorkspaceBrand) {
 }
 
 export function FriendlyShell({ children, fullPage = true }: FriendlyShellProps) {
-  const brand = useContext(BrandingRemovedContext) || { name: 'Quackback', logoUrl: '/logo.png' }
+  const brand = useContext(ErrorPageBrandContext) || { name: 'Quackback', logoUrl: '/logo.png' }
   return (
     <div
       className={cn(

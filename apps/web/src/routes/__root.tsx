@@ -30,14 +30,14 @@ import { OttHandler } from '@/components/shared/ott-handler'
 import { VisitorBeacon } from '@/components/shared/visitor-beacon'
 import { ProductAnalytics } from '@/components/shared/product-analytics'
 import { documentLocale, htmlLangDir } from '@/lib/shared/document-locale'
-import { BrandingRemovedContext } from '@/components/shared/branding-removed-context'
+import { ErrorPageBrandContext } from '@/components/shared/error-page-brand-context'
 import { DocumentLocaleContext } from '@/components/shared/document-locale-context'
 import { normalizeLocale, DEFAULT_LOCALE, type SupportedLocale } from '@/lib/shared/i18n'
 import { hcPathLocale } from '@/lib/shared/help-center-url'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 import { rssAlternateLink } from '@/lib/shared/rss-alternate'
 import { isStatusFeedReadable } from '@/lib/shared/status-settings'
-import { pageIconHref } from '@/lib/shared/workspace-icon'
+import { isQuackbackPage, pageIconHref } from '@/lib/shared/workspace-icon'
 
 // The toast renderer is its own chunk: the root module ships with every
 // document (the embedded widget included), and a toast fired before it mounts
@@ -250,12 +250,13 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   const sectionHome = Route.useRouteContext({
     select: (context) => context.sectionHome ?? null,
   })
-  // Unknown (the bootstrap failed) counts as removed: see BrandingRemovedContext.
-  const brandingRemoved = Route.useRouteContext({
+  const isTeamPage = useRouterState({ select: (s) => isQuackbackPage(s.location.pathname) })
+  const errorPageBrand = Route.useRouteContext({
     select: (context) =>
-      context.brandingRemoved
-        ? (context.settings?.brandingData ?? true)
-        : context.cloudEnabled === undefined,
+      (!isTeamPage || context.brandingRemoved ? context.settings?.brandingData : undefined) ??
+      // With no brand to show, an unreadable workspace (the bootstrap failed)
+      // counts as having bought branding removal.
+      (context.brandingRemoved === true || context.cloudEnabled === undefined),
   })
   useSeedRootContext()
   // Portal routes can force a specific theme (light/dark) via branding config.
@@ -355,9 +356,9 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
               sees, not the DOM order. */}
           <DirectionProvider direction={dir}>
             <DocumentLocaleContext.Provider value={locale}>
-              <BrandingRemovedContext.Provider value={brandingRemoved}>
+              <ErrorPageBrandContext.Provider value={errorPageBrand}>
                 {children}
-              </BrandingRemovedContext.Provider>
+              </ErrorPageBrandContext.Provider>
             </DocumentLocaleContext.Provider>
           </DirectionProvider>
           <Suspense fallback={null}>

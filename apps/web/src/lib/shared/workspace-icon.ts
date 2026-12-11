@@ -20,7 +20,8 @@ export const BLANK_ICON = 'data:,'
 // Pages for the workspace's team rather than its customers.
 const QUACKBACK_PAGES = ['/admin', '/onboarding', '/apps', '/device', '/oauth', '/complete-signup']
 
-function isQuackbackPage(pathname: string): boolean {
+/** Whether a page is one of Quackback's own, for the workspace's team. */
+export function isQuackbackPage(pathname: string): boolean {
   return QUACKBACK_PAGES.some((prefix) => pathname === prefix || pathname.startsWith(prefix + '/'))
 }
 

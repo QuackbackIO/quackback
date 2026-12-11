@@ -10,7 +10,6 @@ const search = vi.hoisted(() => ({
   errorCallbackURL: undefined as string | undefined,
 }))
 const root = vi.hoisted(() => ({
-  brandingRemoved: undefined as true | undefined,
   settings: { name: 'Acme', brandingData: { name: 'Acme', logoUrl: '/acme.png' } },
 }))
 vi.mock('@tanstack/react-router', () => ({
@@ -45,20 +44,8 @@ it('keeps the invitation page to the workspace, the inviter and the one action',
   expect(screen.queryByText('24 integrations')).toBeNull()
 })
 
-it.each([
-  [undefined, true],
-  [true as const, false],
-])('shows the Quackback mark unless branding removal is bought (%s)', async (removed, shown) => {
-  root.brandingRemoved = removed
-  const Page = (Route as unknown as { options: { component: ComponentType } }).options.component
-  render(<Page />)
-  await screen.findByText('Sam invited you to join Acme.')
-  expect(screen.queryByText('Quackback') !== null).toBe(shown)
-})
-
-it("puts the workspace's logo in Quackback's place on a page that does not show it", () => {
+it("shows the workspace's logo on a page that does not name it", () => {
   search.token = undefined
-  root.brandingRemoved = true
   const Page = (Route as unknown as { options: { component: ComponentType } }).options.component
   render(<Page />)
   expect(screen.getByText('Invalid link')).toBeInTheDocument()

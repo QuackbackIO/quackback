@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { HeadContent } from '@tanstack/react-router'
-import { BrandingRemovedContext } from '@/components/shared/branding-removed-context'
+import { ErrorPageBrandContext } from '@/components/shared/error-page-brand-context'
 import { resolveDocumentTheme, SYSTEM_THEME_SCRIPT } from '@/lib/shared/theme'
 
 /** The document rendered when the root document itself fails, with no route context. */
@@ -19,7 +19,7 @@ export function MinimalDocument({ children }: Readonly<{ children: ReactNode }>)
         <HeadContent />
       </head>
       <body className="min-h-screen bg-background font-sans antialiased">
-        <BrandingRemovedContext.Provider value>{children}</BrandingRemovedContext.Provider>
+        <ErrorPageBrandContext.Provider value>{children}</ErrorPageBrandContext.Provider>
       </body>
     </html>
   )

@@ -1,6 +1,6 @@
 import { nameInitial } from '@/lib/shared/utils/initial'
 import { useWorkspaceName } from '@/lib/client/hooks/use-root-context'
-import { QuackbackPageMark } from '@/components/auth/quackback-page-mark'
+import { WorkspacePageMark } from '@/components/auth/quackback-page-mark'
 import { createFileRoute } from '@tanstack/react-router'
 import { useState, useEffect } from 'react'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
@@ -248,7 +248,7 @@ function PageShell({
         }}
       />
       <div className="relative w-full max-w-md py-12">
-        <QuackbackPageMark workspaceShown={workspaceShown} />
+        {!workspaceShown && <WorkspacePageMark />}
         {children}
       </div>
     </div>
