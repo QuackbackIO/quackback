@@ -191,6 +191,31 @@ describe('isRefusedFromCustomer', () => {
     const renamed = sniffFile(new TextEncoder().encode('console.log(1)'), 'payload.js')
     expect(isRefusedFromCustomer(renamed, 'payload.js')).toBe(true)
   })
+  it('refuses a #! script only when its name has no extension or a blocked one', () => {
+    const script = (name: string) =>
+      isRefusedFromCustomer(
+        sniffFile(new TextEncoder().encode('#!/usr/bin/env x\nrun()'), name),
+        name
+      )
+    for (const name of ['run', 'deploy.', 'install.sh', 'tool.command', 'Makefile']) {
+      expect(script(name), name).toBe(true)
+    }
+    for (const name of [
+      'run.py',
+      'build.rb',
+      'index.ts',
+      'README.md',
+      'notes.txt',
+      'deploy.yaml',
+    ]) {
+      expect(script(name), name).toBe(false)
+    }
+  })
+  it('refuses a native executable whatever its extension', () => {
+    for (const name of ['run.py', 'notes.txt', 'tool']) {
+      expect(isRefusedFromCustomer(sniffFile(bytes('MZ'), name), name), name).toBe(true)
+    }
+  })
   it('allows ordinary documents', () => {
     const pdf = sniffFile(bytes('%PDF-1.7'), 'a.pdf')
     expect(isRefusedFromCustomer(pdf, 'a.pdf')).toBe(false)
