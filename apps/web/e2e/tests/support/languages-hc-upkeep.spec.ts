@@ -108,7 +108,7 @@ test.describe('automatic translation upkeep', { tag: '@isolated' }, () => {
           const page = await asPerson('admin')
           const bar = await openArticleEditor(page, article.id)
           await expect(bar.getByRole('tab')).toHaveText([
-            'EnglishMain',
+            'EnglishDefault',
             'EspañolPublished',
             'العربيةNot translated',
           ])
@@ -157,7 +157,7 @@ test.describe('automatic translation upkeep', { tag: '@isolated' }, () => {
 
           const { bar: bar2, tab: es } = await openLanguage(page, article.id, /Español/)
           await expect(bar2.getByRole('tab')).toHaveText([
-            'EnglishMain',
+            'EnglishDefault',
             'EspañolNeeds update',
             'العربيةDraft',
           ])

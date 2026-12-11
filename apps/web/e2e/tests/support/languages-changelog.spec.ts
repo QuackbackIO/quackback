@@ -448,7 +448,7 @@ test.describe('the changelog in more than one language', () => {
           })
           expect(notOffered.status()).toBe(400)
           expect((await notOffered.json()).error.message).toContain(
-            "Add it to the changelog's languages first"
+            'Add it to the supported languages first'
           )
 
           // MCP: write and publish French, then read it in French.

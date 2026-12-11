@@ -25,6 +25,7 @@ import {
   hcLanguages,
   storedHelpCenterLanguages,
 } from '../../support/languages'
+import { supportDb } from '../../support/db'
 import { setPersonLanguage } from '../../support/languages-people'
 
 test.describe.configure({ timeout: 90_000 })
@@ -42,6 +43,18 @@ async function restRead(api: APIRequestContext) {
 async function restPatch(api: APIRequestContext, body: Record<string, unknown>) {
   const { revision } = await restRead(api)
   return api.patch(AREA, { data: body, headers: { 'if-match': `"${revision}"` } })
+}
+
+/** The first of `languages` that no published article reads in. */
+async function languageWithNoArticles(languages: string[]): Promise<string> {
+  const rows = await supportDb()`
+    SELECT locale FROM kb_articles WHERE published_at IS NOT NULL AND deleted_at IS NULL
+    UNION
+    SELECT locale FROM kb_article_translations WHERE status = 'published'`
+  const used = new Set(rows.map((row) => row.locale))
+  const unused = languages.find((language) => !used.has(language))
+  expect(unused, 'a language no article is published in').toBeDefined()
+  return unused!
 }
 
 test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () => {
@@ -175,6 +188,7 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
           scopes: SETTINGS,
         })
         const api = await apiFor(playwright, baseURL, key)
+        const language = await languageWithNoArticles(['et', 'hr', 'fi', 'sk'])
         try {
           const refused = async (body: Record<string, unknown>, code: string) => {
             const res = await restPatch(api, body)
@@ -194,11 +208,11 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
 
           const added = await expectJson(
             await restPatch(api, {
-              extraLanguages: ['fr', 'es'],
+              extraLanguages: ['fr', language],
               pageLabels: [
                 {
-                  language: 'es',
-                  homepageTitle: 'Centro de ayuda de Acme Corp',
+                  language,
+                  homepageTitle: 'Acme Corp help center',
                   homepageDescription: '',
                   searchPlaceholder: '',
                 },
@@ -207,9 +221,9 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
             200
           )
           expect(added.data.receipt.undoable).toBe(true)
-          // Nothing is published in Spanish: its pages open in the main language.
-          await asVisitor(browser, 'es-ES', async (page) => {
-            await page.goto('/hc/es')
+          // Nothing is published in it: its pages open in the default language.
+          await asVisitor(browser, language, async (page) => {
+            await page.goto(`/hc/${language}`)
             await expect(page).toHaveURL(/\/hc$/)
           })
           await expectJson(
