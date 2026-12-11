@@ -84,6 +84,10 @@ const KIND: Record<string, MessageDescriptor> = defineMessages({
   'app-hook': { id: 'admin.settings.integrations.sync.kind.appHook', defaultMessage: 'App event' },
   notify: { id: 'admin.settings.integrations.sync.kind.notify', defaultMessage: 'Notification' },
   link: { id: 'admin.settings.integrations.sync.kind.link', defaultMessage: 'Link existing item' },
+  assignee: {
+    id: 'admin.settings.integrations.sync.kind.assignee',
+    defaultMessage: 'Update assignee',
+  },
   other: { id: 'admin.settings.integrations.sync.kind.other', defaultMessage: 'Sync activity' },
 })
 
