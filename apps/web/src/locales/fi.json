@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Luonnoksia sinun julkaistavaksesi.",
   "admin.settings.language.automatic.needsModel": "Vaatii tekoälymallin.",
   "admin.settings.language.automatic.noModel": "Aseta AI_CHAT_MODEL, jos haluat ottaa automaattiset käännökset käyttöön. Voit silti kirjoittaa jokaisen kielen itse.",
+  "admin.settings.language.automatic.oneLanguage": "Lisää kieli, jos haluat ottaa nämä käyttöön.",
   "admin.settings.language.automatic.posts": "Palautejulkaisut",
   "admin.settings.language.automatic.postsDescription": "Käännetään, kun joku lukee ne.",
   "admin.settings.language.automatic.title": "Automaattiset käännökset",

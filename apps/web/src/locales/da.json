@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Kladder, som du kan udgive.",
   "admin.settings.language.automatic.needsModel": "Kræver en AI-model.",
   "admin.settings.language.automatic.noModel": "Angiv AI_CHAT_MODEL for at slå automatiske oversættelser til. Du kan stadig selv skrive hvert sprog.",
+  "admin.settings.language.automatic.oneLanguage": "Tilføj et sprog for at slå dem til.",
   "admin.settings.language.automatic.posts": "Feedbackopslag",
   "admin.settings.language.automatic.postsDescription": "Oversættes, når nogen læser dem.",
   "admin.settings.language.automatic.title": "Automatiske oversættelser",

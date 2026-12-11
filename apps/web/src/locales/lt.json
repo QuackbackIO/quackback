@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Juodraščiai, kuriuos paskelbsite jūs.",
   "admin.settings.language.automatic.needsModel": "Reikia DI modelio.",
   "admin.settings.language.automatic.noModel": "Nustatykite AI_CHAT_MODEL, kad įjungtumėte automatinius vertimus. Vis tiek galite patys rašyti kiekviena kalba.",
+  "admin.settings.language.automatic.oneLanguage": "Pridėkite kalbą, kad juos įjungtumėte.",
   "admin.settings.language.automatic.posts": "Atsiliepimų įrašai",
   "admin.settings.language.automatic.postsDescription": "Verčiama, kai kas nors juos skaito.",
   "admin.settings.language.automatic.title": "Automatiniai vertimai",

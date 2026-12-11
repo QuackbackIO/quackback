@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Utkast som du publiserer.",
   "admin.settings.language.automatic.needsModel": "Krever en KI-modell.",
   "admin.settings.language.automatic.noModel": "Angi AI_CHAT_MODEL for å slå på automatiske oversettelser. Du kan fortsatt skrive hvert språk selv.",
+  "admin.settings.language.automatic.oneLanguage": "Legg til et språk for å slå dem på.",
   "admin.settings.language.automatic.posts": "Tilbakemeldingsinnlegg",
   "admin.settings.language.automatic.postsDescription": "Oversettes når noen leser dem.",
   "admin.settings.language.automatic.title": "Automatiske oversettelser",

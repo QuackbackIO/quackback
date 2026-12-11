@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Osnutki, ki jih objavite sami.",
   "admin.settings.language.automatic.needsModel": "Potreben je model AI.",
   "admin.settings.language.automatic.noModel": "Za vklop samodejnih prevodov nastavite AI_CHAT_MODEL. Besedila v vsakem jeziku lahko še vedno pišete sami.",
+  "admin.settings.language.automatic.oneLanguage": "Za vklop dodajte jezik.",
   "admin.settings.language.automatic.posts": "Prispevki s povratnimi informacijami",
   "admin.settings.language.automatic.postsDescription": "Prevedejo se, ko jih nekdo bere.",
   "admin.settings.language.automatic.title": "Samodejni prevodi",

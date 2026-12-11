@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Koncepty, ktoré publikujete vy.",
   "admin.settings.language.automatic.needsModel": "Vyžaduje model AI.",
   "admin.settings.language.automatic.noModel": "Ak chcete zapnúť automatické preklady, nastavte AI_CHAT_MODEL. Každý jazyk môžete naďalej písať aj sami.",
+  "admin.settings.language.automatic.oneLanguage": "Ak ich chcete zapnúť, pridajte jazyk.",
   "admin.settings.language.automatic.posts": "Príspevky spätnej väzby",
   "admin.settings.language.automatic.postsDescription": "Preložia sa, keď ich niekto číta.",
   "admin.settings.language.automatic.title": "Automatické preklady",

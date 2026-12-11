@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Yayınlamanız için taslak oluşturulur.",
   "admin.settings.language.automatic.needsModel": "Bir yapay zeka modeli gerekir.",
   "admin.settings.language.automatic.noModel": "Otomatik çevirileri açmak için AI_CHAT_MODEL değerini ayarlayın. Her dili kendiniz de yazmaya devam edebilirsiniz.",
+  "admin.settings.language.automatic.oneLanguage": "Bunları açmak için bir dil ekleyin.",
   "admin.settings.language.automatic.posts": "Geri bildirim gönderileri",
   "admin.settings.language.automatic.postsDescription": "Biri okuduğunda çevrilir.",
   "admin.settings.language.automatic.title": "Otomatik çeviriler",

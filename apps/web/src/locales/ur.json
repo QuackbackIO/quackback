@@ -11256,6 +11256,7 @@
   "admin.settings.language.automatic.drafts": "مسودے، جنہیں آپ شائع کرتے ہیں۔",
   "admin.settings.language.automatic.needsModel": "AI ماڈل درکار ہے۔",
   "admin.settings.language.automatic.noModel": "خودکار ترجمے آن کرنے کے لیے AI_CHAT_MODEL سیٹ کریں۔ آپ اب بھی ہر زبان خود لکھ سکتے ہیں۔",
+  "admin.settings.language.automatic.oneLanguage": "انہیں آن کرنے کے لیے کوئی زبان شامل کریں۔",
   "admin.settings.language.automatic.posts": "فیڈبیک پوسٹیں",
   "admin.settings.language.automatic.postsDescription": "جب کوئی پڑھے تو ترجمہ ہوتا ہے۔",
   "admin.settings.language.automatic.title": "خودکار ترجمے",
