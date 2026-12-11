@@ -165,28 +165,6 @@ describe('useInboxTranslation — suggestion banner', () => {
     await waitFor(() => expect(result.current.showSuggestionBanner).toBe(false))
   })
 
-  it('falls back to the browser-resolved locale when no teammate preference is set', async () => {
-    hoisted.getMyLanguagePreferenceFn.mockResolvedValue({ language: null })
-    const { result } = renderHook(
-      () =>
-        useInboxTranslation({
-          enabledFlag: true,
-          conversationId,
-          translationState: {
-            enabled: false,
-            detectedCustomerLanguage: 'en',
-            suggestionDismissed: false,
-          },
-          messages: [],
-          onChanged: vi.fn(),
-        }),
-      { wrapper }
-    )
-
-    await waitFor(() => expect(hoisted.getMyLanguagePreferenceFn).toHaveBeenCalled())
-    expect(result.current.showSuggestionBanner).toBe(false)
-  })
-
   it('does not suggest once translation is already enabled', () => {
     const { result } = renderHook(
       () =>

@@ -47,6 +47,7 @@ import {
   type Transaction,
 } from '@/lib/server/db'
 import { enqueueJob } from '@/lib/server/jobs/job-queue'
+import { getMainLanguage } from '@/lib/server/domains/settings/settings.service'
 import { logger } from '@/lib/server/logger'
 import type { Actor, Role } from '@/lib/server/policy/types'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -76,7 +77,8 @@ function stale(now: Date) {
 
 /**
  * The language a teammate writes in, for the default reply they are the
- * author of: their preferred language when the app has it, else English.
+ * author of: their preferred language when the app has it, else the
+ * workspace's default.
  * The send translates from it, the same way it treats a reply they type.
  */
 export async function linkerLocale(principalId: PrincipalId): Promise<SupportedLocale> {
@@ -85,7 +87,8 @@ export async function linkerLocale(principalId: PrincipalId): Promise<SupportedL
     .from(principal)
     .innerJoin(user, eq(user.id, principal.userId))
     .where(eq(principal.id, principalId))
-  return (row?.preferredLanguage && normalizeLocale(row.preferredLanguage)) || DEFAULT_LOCALE
+  const preferred = row?.preferredLanguage ? normalizeLocale(row.preferredLanguage) : null
+  return preferred ?? normalizeLocale(await getMainLanguage()) ?? DEFAULT_LOCALE
 }
 
 function payloadOf(target: LinkTarget): Record<string, string> {

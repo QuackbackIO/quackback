@@ -29,6 +29,19 @@ describe('customerLanguageOf: the send-time order', () => {
     ).toMatchObject({ locale: 'it', source: 'conversation', translate: true })
   })
 
+  it.each([
+    ['no', 'nb'],
+    ['tl', 'fil'],
+    ['iw', 'he'],
+  ])('knows a language by its other code: %s is %s', (conversationDetected, supported) => {
+    const facts = { ...none, conversationDetected }
+    expect(customerLanguageOf({ ...facts, extraLanguages: [supported] }).translate).toBe(true)
+    expect(
+      customerLanguageOf({ ...facts, mainLanguage: supported, extraLanguages: ['no', 'tl', 'iw'] })
+        .translate
+    ).toBe(false)
+  })
+
   it("skips a detection that found no language ('und')", () => {
     expect(
       customerLanguageOf({ ...none, conversationDetected: 'und', visitorLocale: 'es' })

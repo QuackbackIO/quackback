@@ -32,12 +32,14 @@ import {
   user,
   type Conversation,
 } from '@/lib/server/db'
-import { translationModelFor } from '@/lib/server/domains/ai/translate-call'
-import { getLanguageConfig } from '@/lib/server/domains/settings/settings.service'
+import {
+  conversationsTranslateWith,
+  isOtherSupportedLanguage,
+} from '@/lib/server/translation/customer-language'
 import { DEFAULT_LANGUAGE_CONFIG } from '@/lib/server/domains/settings/settings.types'
 import { getTranslatedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import { normalizeLocale } from '@/lib/shared/i18n'
-import { detectedLanguageVariant, sameLanguage } from '@/lib/shared/content-language'
+import { detectedLanguageVariant } from '@/lib/shared/content-language'
 import { UNDETERMINED_LANGUAGE } from '@/lib/shared/conversation/translation'
 import { logger } from '@/lib/server/logger'
 
@@ -81,8 +83,7 @@ export interface CustomerLanguage {
  */
 export async function workflowMessagesTranslate(): Promise<boolean> {
   try {
-    if (!translationModelFor('workflowTranslation')) return false
-    return (await getLanguageConfig()).translateConversations
+    return await conversationsTranslateWith('workflowTranslation')
   } catch (err) {
     log.warn({ err }, 'workflow translation settings unreadable; sending the originals')
     return false
@@ -126,9 +127,10 @@ export function customerLanguageOf(facts: CustomerLanguageFacts): CustomerLangua
         locale,
         source,
         mainLanguage: facts.mainLanguage,
-        translate:
-          !sameLanguage(locale, facts.mainLanguage) &&
-          facts.extraLanguages.some((extra) => sameLanguage(locale, extra)),
+        translate: isOtherSupportedLanguage(locale, {
+          defaultLanguage: facts.mainLanguage,
+          extra: facts.extraLanguages,
+        }),
       }
     }
   }

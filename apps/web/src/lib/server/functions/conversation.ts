@@ -1959,9 +1959,8 @@ export const translateConversationMessagesFn = createServerFn({ method: 'GET' })
       inArray: inArrayOp,
     } = await import('@/lib/server/db')
 
-    const { readPreferredLanguage } = await import('./teammate-preferences')
-    const { getMainLanguage } = await import('@/lib/server/domains/settings/settings.service')
-    const targetLocale = (await readPreferredLanguage(ctx.user.id)) ?? (await getMainLanguage())
+    const { readTeammateLanguage } = await import('./teammate-preferences')
+    const targetLocale = await readTeammateLanguage(ctx.user.id)
     // Translated automatically, for a teammate who reads the customer's language.
     if (!conversation.translationEnabled && sameLanguage(targetLocale, context.customerLocale)) {
       return { translations: {}, overAllowance: false }
