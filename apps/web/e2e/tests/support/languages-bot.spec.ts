@@ -19,6 +19,8 @@ import { test, expect } from '../../support/fixtures'
 import { fakeAi } from '../../support/fake-ai-client'
 import { supportDb } from '../../support/db'
 import {
+  ISOLATED,
+  ISOLATED_SKIP,
   conversationRow,
   conversationWithMessage,
   doc,
@@ -174,6 +176,10 @@ const VARIANT_VISITORS = [
 
 test.describe('LANG-BOT workflow messages in the customer language', () => {
   test.describe.configure({ timeout: 180_000 })
+
+  test.beforeEach(() => {
+    test.skip(!ISOLATED, ISOLATED_SKIP)
+  })
 
   test(
     'LANG-BOT-1 a French visitor gets the message and buttons in French, a tap follows its branch, and the inbox shows the original',
