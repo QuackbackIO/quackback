@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { MAX_REFERENCES_LENGTH } from '../message-id'
 import {
   getEmailProvider,
   sendChangelogPublishedEmail,
@@ -111,6 +112,22 @@ describe('resend sending', () => {
     expect(payload.headers).not.toHaveProperty('Message-ID')
     expect(result).toEqual({ sent: true, messageId: null })
     expect(resendKeys.at(-1)).toBe('re_test')
+  })
+
+  it('keeps a long thread within the header the provider accepts', async () => {
+    process.env.EMAIL_RESEND_API_KEY = 're_test'
+    const ids = Array.from({ length: 40 }, (_, i) => `m${i}.${'x'.repeat(40)}@example.test`)
+    await sendRawEmail({
+      from: sendingAs('a@acme.test'),
+      to: 'c@example.test',
+      subject: 's',
+      html: '<p>x</p>',
+      references: ids,
+    })
+    const sent: string = resendSend.mock.calls[0][0].headers.References
+    expect(sent.length).toBeLessThanOrEqual(MAX_REFERENCES_LENGTH)
+    expect(sent.startsWith(`<${ids[0]}> `)).toBe(true)
+    expect(sent.endsWith(` <${ids[39]}>`)).toBe(true)
   })
 
   it('omits optional parts that were not given', async () => {
