@@ -4,10 +4,9 @@
  * language is a row in changelog_entry_translations with its own draft or
  * published state.
  *
- * The languages an entry offers are the main language and the changelog's
- * languages (LanguageConfig.changelogLanguages), less the entry's own. An
- * entry keeps its own language when the main language changes, so an older
- * entry can offer the new main language.
+ * The languages an entry offers are the supported languages, less its own. An
+ * entry keeps its own language when the default language changes, so an older
+ * entry can offer the new default language.
  */
 import {
   db,
@@ -25,8 +24,10 @@ import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { rehostExternalImages } from '@/lib/server/content/rehost-images'
 import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
-import { getLanguageConfig } from '@/lib/server/domains/settings/settings.service'
-import type { LanguageConfig } from '@/lib/server/domains/settings/settings.types'
+import {
+  getSupportedLanguages,
+  type SupportedLanguages,
+} from '@/lib/server/domains/settings/supported-languages'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'changelog-translations' })
@@ -47,15 +48,9 @@ export interface ChangelogLanguageOverview {
 // Which languages an entry offers
 // ============================================================================
 
-/**
- * The languages an entry written in `own` can have versions in: the main
- * language and the changelog's languages, less its own.
- */
-export function changelogLanguagesFor(
-  config: Pick<LanguageConfig, 'mainLanguage' | 'changelogLanguages'>,
-  own: string
-): string[] {
-  return [...new Set([config.mainLanguage, ...config.changelogLanguages])].filter((l) => l !== own)
+/** The languages an entry written in `own` can have versions in. */
+export function changelogLanguagesFor(languages: SupportedLanguages, own: string): string[] {
+  return [languages.defaultLanguage, ...languages.extra].filter((l) => l !== own)
 }
 
 /**
@@ -63,11 +58,8 @@ export function changelogLanguagesFor(
  * reader of that language with no version gets the notice that the entry is
  * not translated yet.
  */
-export function changelogOffersLanguage(
-  config: Pick<LanguageConfig, 'mainLanguage' | 'changelogLanguages'>,
-  locale: string
-): boolean {
-  return locale === config.mainLanguage || config.changelogLanguages.includes(locale)
+export function changelogOffersLanguage(languages: SupportedLanguages, locale: string): boolean {
+  return locale === languages.defaultLanguage || languages.extra.includes(locale)
 }
 
 /** The entry's own language and text, or null when there is no such entry. */
@@ -100,7 +92,7 @@ export async function getChangelogSource(id: ChangelogId): Promise<{
 }
 
 async function requireOfferedLanguage(id: ChangelogId, locale: string) {
-  const [source, config] = await Promise.all([getChangelogSource(id), getLanguageConfig()])
+  const [source, languages] = await Promise.all([getChangelogSource(id), getSupportedLanguages()])
   if (!source) {
     throw new NotFoundError('CHANGELOG_NOT_FOUND', `Changelog entry with ID ${id} not found`)
   }
@@ -110,10 +102,10 @@ async function requireOfferedLanguage(id: ChangelogId, locale: string) {
       'This entry is already written in this language. Edit it directly instead of adding a version.'
     )
   }
-  if (!changelogLanguagesFor(config, source.locale).includes(locale)) {
+  if (!changelogLanguagesFor(languages, source.locale).includes(locale)) {
     throw new ValidationError(
       'CHANGELOG_LANGUAGE_NOT_OFFERED',
-      `The changelog does not offer ${locale}. Add it to the changelog's languages first.`
+      `The changelog does not offer ${locale}. Add it to the supported languages first.`
     )
   }
   return source
@@ -157,9 +149,9 @@ export async function getChangelogLanguageOverview(id: ChangelogId): Promise<{
   locale: string
   languages: ChangelogLanguageOverview[]
 }> {
-  const [source, config, rows] = await Promise.all([
+  const [source, languages, rows] = await Promise.all([
     getChangelogSource(id),
-    getLanguageConfig(),
+    getSupportedLanguages(),
     listChangelogTranslations(id),
   ])
   if (!source) {
@@ -168,7 +160,7 @@ export async function getChangelogLanguageOverview(id: ChangelogId): Promise<{
   const byLocale = new Map(rows.map((row) => [row.locale, row]))
   return {
     locale: source.locale,
-    languages: changelogLanguagesFor(config, source.locale).map((locale) => {
+    languages: changelogLanguagesFor(languages, source.locale).map((locale) => {
       const row = byLocale.get(locale)
       return { locale, state: stateOf(row, source.revision), title: row?.title ?? null }
     }),

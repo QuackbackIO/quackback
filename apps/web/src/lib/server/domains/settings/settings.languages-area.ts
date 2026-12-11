@@ -9,13 +9,10 @@ import type { Transaction } from '@/lib/server/db'
 import { ValidationError } from '@/lib/shared/errors'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import { languagesPatchSchema, languagePageLabelsSchema } from '@/lib/shared/languages-settings'
-import { parseJsonConfig, requireSettings, type SettingsRecord } from './settings.helpers'
-import { DEFAULT_HELP_CENTER_CONFIG, type HelpCenterLocaleChromeStrings } from './settings.types'
-import {
-  parseLanguageConfig,
-  updateHelpCenterConfig,
-  updateLanguageConfig,
-} from './settings.service'
+import { requireSettings, type SettingsRecord } from './settings.helpers'
+import { parseHelpCenterConfig, parseLanguageConfig } from './settings.languages'
+import type { HelpCenterLocaleChromeStrings } from './settings.types'
+import { updateHelpCenterConfig, updateLanguageConfig } from './settings.service'
 import { getTierLimits } from './tier-limits.service'
 import { resolveCloudConfig } from './cloud/cloud.service'
 import { buildRefusal, isEntitled } from './cloud/entitlements'
@@ -25,7 +22,7 @@ type LanguagesPatch = z.infer<typeof languagesPatchSchema>
 type PageLabels = z.infer<typeof languagePageLabelsSchema>
 
 export function languagesAreaValues(row: SettingsRecord): Record<string, unknown> {
-  const helpCenter = parseJsonConfig(row.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
+  const helpCenter = parseHelpCenterConfig(row)
   const language = parseLanguageConfig(row.languageConfig, helpCenter.locales?.default)
   const locales = helpCenter.locales
   return {
@@ -43,7 +40,6 @@ export function languagesAreaValues(row: SettingsRecord): Record<string, unknown
     autoTranslate: helpCenter.autoTranslate?.enabled ?? false,
     glossary: [...(helpCenter.autoTranslate?.protectedTerms ?? [])],
     translatePosts: language.translatePosts,
-    changelogLanguages: [...language.changelogLanguages],
   }
 }
 
@@ -76,18 +72,11 @@ export async function writeLanguagesArea(tx: Transaction, input: LanguagesPatch)
         `Making ${patch.mainLanguage} the main language makes ${before.mainLanguage} an extra language. Change the main language on its own, then change the extra languages`
       )
   }
-  if (
-    patch.mainLanguage !== undefined ||
-    patch.translatePosts !== undefined ||
-    patch.changelogLanguages !== undefined
-  ) {
+  if (patch.mainLanguage !== undefined || patch.translatePosts !== undefined) {
     await updateLanguageConfig(
       {
         ...(patch.mainLanguage !== undefined ? { mainLanguage: patch.mainLanguage } : {}),
         ...(patch.translatePosts !== undefined ? { translatePosts: patch.translatePosts } : {}),
-        ...(patch.changelogLanguages !== undefined
-          ? { changelogLanguages: patch.changelogLanguages }
-          : {}),
       },
       options
     )
@@ -105,7 +94,7 @@ export async function writeLanguagesArea(tx: Transaction, input: LanguagesPatch)
     mainLanguage: string
     extraLanguages: string[]
   }
-  const helpCenter = parseJsonConfig(row.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
+  const helpCenter = parseHelpCenterConfig(row)
   const extra = patch.extraLanguages ?? current.extraLanguages
   if (new Set(extra).size !== extra.length)
     throw new ValidationError('HC_LOCALE_DUPLICATE', 'Each extra language can be listed once')

@@ -43,6 +43,7 @@ vi.mock('../help-center-embedding.service', () => ({
 
 const { updateLanguageConfig, getHelpCenterConfig } =
   await import('@/lib/server/domains/settings/settings.service')
+const { openHelpCenterLocales } = await import('@/lib/shared/help-center-url')
 const { previewHelpCenterMainLanguage, helpCenterConfigForMainLanguage } =
   await import('../help-center-main-language.service')
 const { hybridSearchForLocale } = await import('../help-center-search.service')
@@ -631,12 +632,29 @@ describe.skipIf(!fixture.available)('changing the main language', () => {
 })
 
 describe('helpCenterConfigForMainLanguage', () => {
-  it('gives an old main language with no homepage title the default one, which an extra language needs', () => {
+  it('keeps the homepage words for a new main language that has none, as its readers saw them', () => {
     const next = helpCenterConfigForMainLanguage(
-      { ...DEFAULT_HELP_CENTER_CONFIG, homepageTitle: '', ...locales('en', ['de']) },
+      {
+        ...DEFAULT_HELP_CENTER_CONFIG,
+        homepageTitle: 'Acme help',
+        homepageDescription: 'Ask us',
+        ...locales('en', ['de']),
+      },
       'de'
     )
-    expect(next.locales.chrome.en.homepageTitle).toBe(DEFAULT_HELP_CENTER_CONFIG.homepageTitle)
+    expect(next).toMatchObject({ homepageTitle: 'Acme help', homepageDescription: 'Ask us' })
+    expect(next.locales.chrome.en).toMatchObject({ homepageTitle: 'Acme help' })
+  })
+
+  it('opens the old main language to visitors in a swap, whether or not the new one was', () => {
+    const start = (open: string[]) => {
+      const config = { ...DEFAULT_HELP_CENTER_CONFIG, ...locales('en', ['de', 'fr']) }
+      return { ...config, locales: { ...config.locales, open } }
+    }
+    const open = (config: ReturnType<typeof start>) =>
+      openHelpCenterLocales(helpCenterConfigForMainLanguage(config, 'de').locales)
+    expect(open(start(['de']))).toEqual(['en'])
+    expect(open(start(['fr']))).toEqual(['en', 'fr'])
   })
 
   it.each(['de', 'fr', 'it'])(

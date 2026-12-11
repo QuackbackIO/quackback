@@ -58,7 +58,6 @@ import { logger } from '@/lib/server/logger'
 import { generateArticleEmbedding } from './help-center-embedding.service'
 import type { KbArticleId } from '@quackback/ids'
 import type { HelpCenterConfig } from '@/lib/server/domains/settings/settings.types'
-import { DEFAULT_HELP_CENTER_CONFIG } from '@/lib/server/domains/settings/settings.types'
 
 type Executor = Database | Transaction
 
@@ -409,18 +408,22 @@ export function helpCenterConfigForMainLanguage(
   const from = locales.default
   if (from === to) return config
   const extra = locales.additional.includes(to)
+  const swapped = (languages: string[]) => languages.map((l) => (l === to ? from : l))
   const { [to]: incoming, ...chrome } = locales.chrome
   if (!extra && !incoming?.homepageTitle.trim()) {
     return { ...config, locales: { ...locales, default: to } }
   }
   return {
     ...config,
-    homepageTitle: incoming?.homepageTitle || DEFAULT_HELP_CENTER_CONFIG.homepageTitle,
-    homepageDescription:
-      incoming?.homepageDescription || DEFAULT_HELP_CENTER_CONFIG.homepageDescription,
+    homepageTitle: incoming?.homepageTitle || config.homepageTitle,
+    homepageDescription: incoming?.homepageDescription || config.homepageDescription,
     locales: {
       default: to,
-      additional: extra ? locales.additional.map((l) => (l === to ? from : l)) : locales.additional,
+      additional: extra ? swapped(locales.additional) : locales.additional,
+      // The old main language's pages stay open.
+      ...(locales.open
+        ? { open: extra ? [...locales.open.filter((l) => l !== to), from] : locales.open }
+        : {}),
       chrome: {
         ...chrome,
         ...(incoming?.searchPlaceholder
@@ -432,9 +435,8 @@ export function helpCenterConfigForMainLanguage(
               },
             }
           : {}),
-        // An extra language needs a homepage title.
         [from]: {
-          homepageTitle: config.homepageTitle || DEFAULT_HELP_CENTER_CONFIG.homepageTitle,
+          homepageTitle: config.homepageTitle,
           homepageDescription: config.homepageDescription,
           searchPlaceholder: chrome[from]?.searchPlaceholder ?? '',
         },

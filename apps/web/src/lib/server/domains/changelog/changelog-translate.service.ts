@@ -25,7 +25,7 @@ import {
   restoreTranslationText,
 } from '@/lib/server/translation/translation-text'
 import { checkTranslation } from '@/lib/server/translation/translation-checks'
-import { getLanguageConfig } from '@/lib/server/domains/settings/settings.service'
+import { getSupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import { logger } from '@/lib/server/logger'
 import {
   changelogLanguagesFor,
@@ -102,18 +102,18 @@ export async function translateChangelogEntry(
       'AI translation is not available: it needs an AI model and the AI translation plan feature'
     )
   }
-  const [source, config, existing] = await Promise.all([
+  const [source, languages, existing] = await Promise.all([
     getChangelogSource(id),
-    getLanguageConfig(),
+    getSupportedLanguages(),
     getChangelogTranslation(id, locale),
   ])
   if (!source) {
     throw new NotFoundError('CHANGELOG_NOT_FOUND', `Changelog entry with ID ${id} not found`)
   }
-  if (!changelogLanguagesFor(config, source.locale).includes(locale)) {
+  if (!changelogLanguagesFor(languages, source.locale).includes(locale)) {
     throw new ValidationError(
       'CHANGELOG_LANGUAGE_NOT_OFFERED',
-      `This entry does not offer ${locale}. Add it to the changelog's languages first.`
+      `This entry does not offer ${locale}. Add it to the supported languages first.`
     )
   }
   if (existing) return { kind: 'exists' }

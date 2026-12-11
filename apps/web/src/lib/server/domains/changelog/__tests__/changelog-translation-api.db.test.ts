@@ -12,9 +12,9 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
 }))
-vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
-  getLanguageConfig: async () => ({ mainLanguage: 'en', changelogLanguages: ['de', 'fr'] }),
+vi.mock('@/lib/server/domains/settings/supported-languages', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/supported-languages')>()),
+  getSupportedLanguages: async () => ({ defaultLanguage: 'en', extra: ['de', 'fr'] }),
 }))
 
 import { changelogEntries, changelogEntryTranslations, eq } from '@/lib/server/db'

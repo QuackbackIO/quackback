@@ -36,6 +36,7 @@ import {
   parseWidgetConfig,
   type SettingsRecord,
 } from './settings.helpers'
+import { parseHelpCenterConfig } from './settings.languages'
 import { resolveStatusSettings } from './settings.status'
 import { assistantDeploymentState } from '@/lib/shared/assistant/deployment'
 import {
@@ -118,7 +119,7 @@ export function readPlanLimitsSources(): Promise<PlanLimitsSources | null> {
 async function loadPlanLimitsSources(): Promise<PlanLimitsSources | null> {
   const row = await findSettingsCached()
   if (!row) return null
-  const helpCenter = parseJsonConfig(row.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
+  const helpCenter = parseHelpCenterConfig(row)
   const portal = parsePortalConfig(row.portalConfig)
   const widget = parseWidgetConfig(row.widgetConfig)
   const flags = resolveFeatureFlags(row.featureFlags)
