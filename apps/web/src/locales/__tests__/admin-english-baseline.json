@@ -5,7 +5,7 @@
   "components/admin/automation/workflow-builder/inspector/csat-editor.tsx": 1,
   "components/admin/automation/workflow-builder/inspector/reply-buttons-editor.tsx": 1,
   "components/admin/automation/workflow-builder/use-workflow-builder.ts": 1,
-  "components/admin/automation/workflow-graph.ts": 56,
+  "components/admin/automation/workflow-graph.ts": 55,
   "components/admin/automation/workflow-templates.ts": 30,
   "components/admin/automation/workflows-manager.tsx": 1,
   "components/admin/conversation/conversation-view-dialog.tsx": 8,
