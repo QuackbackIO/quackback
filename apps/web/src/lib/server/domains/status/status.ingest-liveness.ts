@@ -20,13 +20,26 @@
  *   created by the registry database's own migrations. Until that table
  *   exists, ingest reads as not alive: heartbeat misses are held and logged,
  *   never confirmed.
+ * - **Pooled with a fleet id**: one row per (fleet, role) in
+ *   `cp_status_fleet_ingest_liveness`, so one fleet's web tier never vouches
+ *   for another's. Until that table exists ingest reads as not alive, the
+ *   error is logged every minute and readiness reports it
+ *   (`status.fleet-state.ts`); the shared table is never read. A workspace's
+ *   checks also trust it only from when this process's fleet directory first
+ *   held the workspace (`boundByArrival`): a workspace that just moved here
+ *   from another fleet is not judged on pings this fleet could not have
+ *   received.
  */
 import type postgres from 'postgres'
 import { db, gte, sql, statusIngestLiveness } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import { getProcessRole } from '@/lib/server/process-role'
+import { fleetId } from '@/lib/server/workspaces/fleet-id'
 import { isPooledTenancy } from '@/lib/server/workspaces/mode'
+import { directoryFirstSeenAt } from '@/lib/server/workspaces/directory'
 import { getControlSql } from '@/lib/server/workspaces/registry'
+import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
+import { clearFleetStateRefusal, isMissingTable, refuseFleetState } from './status.fleet-state'
 
 const log = logger.child({ component: 'status-ingest-liveness' })
 
@@ -80,14 +93,15 @@ export const databaseIngestLiveness: IngestLivenessStore = {
 
 let warnedMissing = false
 
-function isMissingTable(err: unknown): boolean {
-  return (err as { code?: string } | null)?.code === '42P01'
-}
-
-/** Ingest liveness in the registry database: a pooled deployment. */
+/**
+ * Ingest liveness in the registry database: a pooled deployment. With a fleet
+ * id (by default `QUACKBACK_FLEET_ID`) it is that fleet's alone.
+ */
 export function createRegistryIngestLiveness(
-  sqlClient: () => postgres.Sql = getControlSql
+  sqlClient: () => postgres.Sql = getControlSql,
+  fleet: string | null = fleetId()
 ): IngestLivenessStore {
+  if (fleet !== null) return fleetIngestLiveness(sqlClient, fleet)
   const missing = (err: unknown): boolean => {
     if (!isMissingTable(err)) return false
     if (!warnedMissing) {
@@ -132,9 +146,88 @@ export function createRegistryIngestLiveness(
   }
 }
 
-/** The ingest liveness store for this deployment. */
+/** Ingest liveness for one fleet: `cp_status_fleet_ingest_liveness`, never the shared table. */
+function fleetIngestLiveness(sqlClient: () => postgres.Sql, fleet: string): IngestLivenessStore {
+  const missing = (err: unknown): boolean => {
+    if (!isMissingTable(err)) return false
+    refuseFleetState('ingestLiveness', fleet)
+    return true
+  }
+  return {
+    async stamp(role, now) {
+      const gapStart = new Date(now.getTime() - INGEST_GAP_MS)
+      try {
+        await sqlClient()`
+          INSERT INTO cp_status_fleet_ingest_liveness (fleet_id, role, alive_at, alive_since)
+          VALUES (${fleet}, ${role}, ${now}, ${now})
+          ON CONFLICT (fleet_id, role) DO UPDATE SET
+            alive_since = CASE
+              WHEN cp_status_fleet_ingest_liveness.alive_since IS NULL
+                OR cp_status_fleet_ingest_liveness.alive_at < ${gapStart}
+              THEN excluded.alive_since ELSE cp_status_fleet_ingest_liveness.alive_since END,
+            alive_at = GREATEST(cp_status_fleet_ingest_liveness.alive_at, excluded.alive_at)`
+        clearFleetStateRefusal('ingestLiveness')
+      } catch (err) {
+        if (!missing(err)) throw err
+      }
+    },
+
+    async aliveSince(now) {
+      try {
+        const [row] = await sqlClient()<{ since: Date | null }[]>`
+          SELECT min(coalesce(alive_since, alive_at)) AS since
+          FROM cp_status_fleet_ingest_liveness
+          WHERE fleet_id = ${fleet}
+            AND alive_at >= ${new Date(now.getTime() - INGEST_GAP_MS)}`
+        clearFleetStateRefusal('ingestLiveness')
+        return toDate(row?.since)
+      } catch (err) {
+        if (missing(err)) return null
+        throw err
+      }
+    },
+  }
+}
+
+/**
+ * `store` as one workspace's heartbeat checks may trust it: alive no earlier
+ * than `arrivedAt()`, when this process's fleet directory first held the
+ * workspace, and not alive while it does not hold it. A workspace that just
+ * moved here from another fleet then gets a whole period and grace before a
+ * miss is confirmed, as after an ingest outage: pings lost on the old fleet
+ * or during the cutover never confirm a Down here. A restart starts the
+ * count again, which only delays a confirmation.
+ */
+export function boundByArrival(
+  store: IngestLivenessStore,
+  arrivedAt: () => Date | null
+): IngestLivenessStore {
+  return {
+    stamp: (role, now) => store.stamp(role, now),
+    async aliveSince(now) {
+      const since = await store.aliveSince(now)
+      if (!since) return null
+      const arrived = arrivedAt()
+      if (!arrived) return null
+      return arrived.getTime() > since.getTime() ? arrived : since
+    },
+  }
+}
+
+/** When this process's fleet directory first held the current workspace. */
+function currentWorkspaceArrival(): Date | null {
+  const key = getCurrentWorkspace()?.workspaceKey
+  return key ? directoryFirstSeenAt(key) : null
+}
+
+/**
+ * The ingest liveness store for this deployment. With a fleet id it is that
+ * fleet's, bounded by when the current workspace arrived in the directory.
+ */
 export function ingestLiveness(): IngestLivenessStore {
-  return isPooledTenancy() ? createRegistryIngestLiveness() : databaseIngestLiveness
+  if (!isPooledTenancy()) return databaseIngestLiveness
+  const store = createRegistryIngestLiveness()
+  return fleetId() === null ? store : boundByArrival(store, currentWorkspaceArrival)
 }
 
 let stampTimer: ReturnType<typeof setInterval> | null = null

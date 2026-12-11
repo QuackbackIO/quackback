@@ -32,7 +32,8 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
   ),
 }))
 
-vi.mock('@/lib/server/events/emit', () => ({ emit: vi.fn() }))
+const emitted = vi.hoisted(() => ({ emit: vi.fn() }))
+vi.mock('@/lib/server/events/emit', () => emitted)
 
 import {
   eq,
@@ -42,7 +43,9 @@ import {
   statusMonitorSourceState,
   statusMonitorState,
 } from '@/lib/server/db'
+import { clearFleetStateRefusal, fleetStateRefusals } from '../../status.fleet-state'
 import { singleDatabaseSourceRegistry } from '../../status.monitor-sources'
+import { createRegistrySourceRegistry } from '../prober-registry'
 import { createInProcessBackend, type ProberBackend, type ProberVerdict } from '../prober-backend'
 import { singleDatabaseDiscovery } from '../prober-discovery'
 import { createDatabaseLeaseStore } from '../prober-lease'
@@ -219,5 +222,68 @@ describe.skipIf(!available)('prober circuit breaker (real Postgres)', () => {
     const open = (await db!.select().from(statusMonitorDowntimes)).filter((d) => !d.endedAt)
     expect(open).toHaveLength(1)
     expect(open[0].postAt!.getTime() - Date.now()).toBeGreaterThan(4 * 60_000)
+  })
+})
+
+describe.skipIf(!available)('a fleet whose breaker table is missing (real Postgres)', () => {
+  let monitor: StatusComponentId
+
+  beforeEach(async () => {
+    for (const table of [...TABLES].reverse())
+      await admin!.unsafe(`delete from ${schema}."${table}"`)
+    await db!.insert(statusMonitorSources).values({ id: SOURCE, kind: 'probe' })
+    const [row] = await db!
+      .insert(statusComponents)
+      .values({
+        name: 'Acme API',
+        checkType: 'http',
+        checkConfig: { url: 'https://example.com/health' },
+        intervalSeconds: 60,
+      })
+      .returning({ id: statusComponents.id })
+    monitor = row.id
+    emitted.emit.mockClear()
+  })
+
+  it('confirms no Down and raises nothing, and never reads the shared breaker', async () => {
+    // The registry has its sources but not cp_monitor_fleet_breakers; the
+    // shared breaker on the source row is closed.
+    const registrySql = ((strings: TemplateStringsArray) =>
+      strings.join('?').includes('cp_monitor_fleet_breakers')
+        ? Promise.reject(Object.assign(new Error('relation does not exist'), { code: '42P01' }))
+        : Promise.resolve([
+            { id: SOURCE, kind: 'probe', label: null, region: null, enabled: true, shard_count: 1 },
+          ])) as unknown as postgres.Sql
+    const a = createInProcessBackend({
+      sourceId: SOURCE,
+      owner: 'owner-a',
+      leaseStore: createDatabaseLeaseStore({ stampWorkspaceKey: WS }),
+      discovery: singleDatabaseDiscovery,
+      scoped: (_key, fn) => fn(),
+      registry: createRegistrySourceRegistry(registrySql, 'fleet-a'),
+    })
+    try {
+      const { grants } = await a.lease.claim()
+      const result = await a.recordSourceVerdict(WS, {
+        componentId: monitor,
+        sourceId: SOURCE,
+        verdict: 'down',
+        epoch: grants[0].epoch,
+        configRevision: 0,
+        observedAt: new Date(),
+        firstFailedAt: new Date(Date.now() - 60_000),
+        rootCause: 'timeout',
+        sample: null,
+        leaseLive: true,
+      })
+      expect(result).toEqual({ written: false, reason: 'breaker_open' })
+      expect(await db!.select().from(statusMonitorSourceState)).toEqual([])
+      expect(await db!.select().from(statusMonitorDowntimes)).toEqual([])
+      expect(emitted.emit).not.toHaveBeenCalled()
+      expect(fleetStateRefusals()).toContain('breakers')
+      await expect(a.breaker.open(60_000)).rejects.toMatchObject({ code: '42P01' })
+    } finally {
+      clearFleetStateRefusal('breakers')
+    }
   })
 })

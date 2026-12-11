@@ -25,6 +25,7 @@ import {
   __setDirectorySqlForTests,
   directoryActive,
   directoryControlDown,
+  directoryFirstSeenAt,
   directoryHost,
   directoryStatus,
   directoryWorkspace,
@@ -187,6 +188,34 @@ describe('a pull', () => {
     expect(directoryHost('ws1.example.com')).toBeUndefined()
     expect(directoryHost('ws9.example.com')).toMatchObject({ kind: 'ok' })
     expect(directoryActive()?.workspaces.map((w) => w.workspaceKey)).toEqual(['ws9'])
+  })
+
+  it('remembers when each workspace first arrived, and starts again after it leaves', async () => {
+    vi.useFakeTimers({ now: 1_000_000 })
+    expect(directoryFirstSeenAt('ws1')).toBeNull()
+    await refreshDirectory()
+    expect(directoryFirstSeenAt('ws1')).toEqual(new Date(1_000_000))
+    pullResult = { workspaces: [registryRow('ws1'), registryRow('ws9')], hostnames: [] }
+    vi.setSystemTime(1_030_000)
+    await refreshDirectory()
+    // Still held: its first sighting stands. A newcomer is dated by this pull.
+    expect(directoryFirstSeenAt('ws1')).toEqual(new Date(1_000_000))
+    expect(directoryFirstSeenAt('ws9')).toEqual(new Date(1_030_000))
+    // A failed pull changes nothing.
+    pullResult = pgError('ECONNREFUSED')
+    vi.setSystemTime(1_040_000)
+    await refreshDirectory()
+    expect(directoryFirstSeenAt('ws9')).toEqual(new Date(1_030_000))
+    // Gone, then back: dated by its return.
+    pullResult = { workspaces: [registryRow('ws1')], hostnames: [] }
+    vi.setSystemTime(1_060_000)
+    await refreshDirectory()
+    expect(directoryFirstSeenAt('ws9')).toBeNull()
+    pullResult = { workspaces: [registryRow('ws1'), registryRow('ws9')], hostnames: [] }
+    vi.setSystemTime(1_090_000)
+    await refreshDirectory()
+    expect(directoryFirstSeenAt('ws9')).toEqual(new Date(1_090_000))
+    expect(directoryFirstSeenAt('ws1')).toEqual(new Date(1_000_000))
   })
 
   it('keeps the last good directory when a pull fails, and says the control database is down', async () => {

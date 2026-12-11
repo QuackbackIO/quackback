@@ -62,6 +62,13 @@ export function shutdownSteps(): Array<{ name: string; run: () => Promise<void> 
         ),
     },
     {
+      name: 'fleet-state-check',
+      run: () =>
+        import('./domains/status/status.fleet-state-check').then(({ stopFleetStateChecks }) =>
+          stopFleetStateChecks()
+        ),
+    },
+    {
       name: 'job-wake-publisher',
       run: () => import('./jobs/wake').then(({ stopJobWakePublisher }) => stopJobWakePublisher()),
     },
@@ -427,6 +434,15 @@ export function logStartupBanner(): void {
   import('./jobs/wake')
     .then(({ startJobWakePublisher }) => startJobWakePublisher())
     .catch((err) => log.error({ err }, 'failed to start job-wake publisher'))
+
+  // With a fleet id, uptime state is kept per fleet in tables the registry
+  // migration creates; every pooled process looks for them each minute so
+  // readiness reports a missing one (a no-op without a fleet id).
+  if (config.isPooledTenancy) {
+    import('./domains/status/status.fleet-state-check')
+      .then(({ startFleetStateChecks }) => startFleetStateChecks())
+      .catch((err) => log.error({ err }, 'failed to start the per-fleet uptime table check'))
+  }
 
   // Processes that serve user traffic accept heartbeat pings, and stamp that
   // they do, so a miss during our own outage is held rather than confirmed.

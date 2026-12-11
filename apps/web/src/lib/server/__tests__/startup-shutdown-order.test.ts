@@ -28,6 +28,11 @@ vi.mock('../domains/status/status.ingest-liveness', () => ({
     order.push('ingest-liveness')
   },
 }))
+vi.mock('../domains/status/status.fleet-state-check', () => ({
+  stopFleetStateChecks: () => {
+    order.push('fleet-state-check')
+  },
+}))
 vi.mock('../jobs/wake', () => ({
   stopJobWakePublisher: () => {
     order.push('job-wake-publisher')
@@ -68,7 +73,7 @@ describe('shutdown order', () => {
     expect(order).toContain('pubsub')
   })
 
-  it('stops the prober and its coverage watch first, then ingest stamps, the wake publisher, the job worker, the fleet directory, pub/sub and the lease', async () => {
+  it('stops the prober and its coverage watch first, then ingest stamps, the per-fleet table check, the wake publisher, the job worker, the fleet directory, pub/sub and the lease', async () => {
     // A single-database process: startup armed the floor check and took a lease.
     armFirstFloorCheck(Promise.resolve())
     const { shutdownSteps } = await import('../startup')
@@ -77,6 +82,7 @@ describe('shutdown order', () => {
       'prober',
       'prober-coverage-watch',
       'ingest-liveness',
+      'fleet-state-check',
       'job-wake-publisher',
       'job-worker',
       'fleet-directory',
@@ -88,6 +94,7 @@ describe('shutdown order', () => {
       'prober',
       'prober-coverage-watch',
       'ingest-liveness',
+      'fleet-state-check',
       'job-wake-publisher',
       'job-worker',
       'fleet-directory',

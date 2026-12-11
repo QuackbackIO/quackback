@@ -9,9 +9,11 @@
  * that the registry's epochs tell the flush scheduler whether counts parked
  * by a lapsed lease may be kept.
  */
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import type { StatusComponentId } from '@quackback/ids'
+import { clearFleetStateRefusal, fleetStateRefusals } from '../../status.fleet-state'
+import { proberBreakerClosed } from '../prober-backend'
 import { FlushScheduler } from '../prober-flush'
 import type { FlushBatch } from '../prober-rollups'
 import {
@@ -67,6 +69,14 @@ CREATE TABLE "cp_monitor_fleet_prober_shards" (
   PRIMARY KEY ("source_id", "fleet_id", "shard")
 );
 
+CREATE TABLE "cp_monitor_fleet_breakers" (
+  "source_id" text NOT NULL REFERENCES "cp_monitor_sources"("id") ON DELETE CASCADE,
+  "fleet_id" text NOT NULL,
+  "breaker_open_until" timestamptz,
+  "updated_at" timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY ("source_id", "fleet_id")
+);
+
 CREATE TABLE "cp_monitor_epochs" (
   "source_id" text PRIMARY KEY,
   "epoch" bigint NOT NULL DEFAULT 0
@@ -119,6 +129,7 @@ const TABLES = [
   'cp_workspace_monitoring',
   'cp_monitor_epochs',
   'cp_monitor_fleet_prober_shards',
+  'cp_monitor_fleet_breakers',
   'cp_monitor_prober_shards',
   'cp_monitor_sources',
   'cp_workspace_registry',
@@ -334,6 +345,87 @@ describe.skipIf(!available)('shard leases across fleets (real Postgres)', () => 
     } finally {
       await one!.unsafe('ALTER TABLE fleet_shards_aside RENAME TO cp_monitor_fleet_prober_shards')
     }
+  })
+})
+
+describe.skipIf(!available)('circuit breakers across fleets (real Postgres)', () => {
+  beforeEach(async () => {
+    if ((await missingProberRegistryTables(one!)).length > 0) await one!.unsafe(DDL)
+    for (const table of TABLES) await one!.unsafe(`delete from ${table}`)
+    await one!`insert into cp_monitor_sources (id, kind) values (${SOURCE}, 'probe')`
+  })
+  afterEach(() => clearFleetStateRefusal('breakers'))
+
+  const own = async (registry: ReturnType<typeof createRegistrySourceRegistry>) =>
+    (await registry.listSources()).find((s) => s.id === SOURCE)!
+
+  it('holds only the opening fleet\u2019s Downs', async () => {
+    const a = createRegistrySourceRegistry(one!, 'fleet-a')
+    const b = createRegistrySourceRegistry(two!, 'fleet-b')
+    const until = await a.openBreaker(SOURCE, 600_000)
+    expect(until).not.toBeNull()
+    expect(proberBreakerClosed(await own(a))).toBe(false)
+    expect((await own(a)).breakerOpenUntil!.getTime()).toBe(until!.getTime())
+    // Fleet B's breaker is closed, and so is the shared one.
+    expect(await own(b)).toMatchObject({ id: SOURCE, breakerOpenUntil: null })
+    expect(proberBreakerClosed(await own(b))).toBe(true)
+    // By default the registry is this process's fleet's (QUACKBACK_FLEET_ID).
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    try {
+      expect((await own(createRegistrySourceRegistry(two!))).breakerOpenUntil!.getTime()).toBe(
+        until!.getTime()
+      )
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    const [shared] = await one!<{ until: Date | null }[]>`
+      select breaker_open_until as until from cp_monitor_sources`
+    expect(shared!.until).toBeNull()
+    // The longest hold wins within a fleet, and an unknown source opens nothing.
+    const short = await a.openBreaker(SOURCE, 1_000)
+    expect(short!.getTime()).toBe(until!.getTime())
+    expect(await b.openBreaker('loc-missing', 1_000)).toBeNull()
+  })
+
+  it('leaves a process without a fleet id on the shared breaker, deaf to every fleet\u2019s', async () => {
+    const shared = createRegistrySourceRegistry(one!, null)
+    const a = createRegistrySourceRegistry(two!, 'fleet-a')
+    await a.openBreaker(SOURCE, 600_000)
+    expect((await own(shared)).breakerOpenUntil).toBeNull()
+    const until = await shared.openBreaker(SOURCE, 600_000)
+    expect((await own(shared)).breakerOpenUntil!.getTime()).toBe(until!.getTime())
+    // And the shared breaker holds no fleet's Downs.
+    expect((await own(createRegistrySourceRegistry(two!, 'fleet-b'))).breakerOpenUntil).toBeNull()
+  })
+
+  it('refuses visibly while the fleet table is missing, never reading the shared breaker', async () => {
+    await one!`update cp_monitor_sources set breaker_open_until = null`
+    await one!.unsafe('ALTER TABLE cp_monitor_fleet_breakers RENAME TO fleet_breakers_aside')
+    try {
+      const a = createRegistrySourceRegistry(one!, 'fleet-a')
+      // The sources still list, so pages and monitor saves keep working; the
+      // breaker reads as open, so probe Downs are held, not confirmed.
+      const source = await own(a)
+      expect(source).toMatchObject({ id: SOURCE, kind: 'probe', shardCount: 1 })
+      expect(proberBreakerClosed(source)).toBe(false)
+      expect(fleetStateRefusals()).toEqual(['breakers'])
+      await expect(a.openBreaker(SOURCE, 1_000)).rejects.toMatchObject({ code: '42P01' })
+      const [shared] = await one!<{ until: Date | null }[]>`
+        select breaker_open_until as until from cp_monitor_sources`
+      expect(shared!.until).toBeNull()
+      // The prober with a fleet id will not start without it.
+      expect(await missingProberRegistryTables(one!, 'fleet-a')).toEqual([
+        'cp_monitor_fleet_breakers',
+      ])
+      expect(await missingProberRegistryTables(one!, null)).toEqual([])
+      // A process without a fleet id is untouched.
+      expect(proberBreakerClosed(await own(createRegistrySourceRegistry(one!, null)))).toBe(true)
+    } finally {
+      await one!.unsafe('ALTER TABLE fleet_breakers_aside RENAME TO cp_monitor_fleet_breakers')
+    }
+    expect(proberBreakerClosed(await own(createRegistrySourceRegistry(one!, 'fleet-a')))).toBe(true)
+    expect(fleetStateRefusals()).toEqual([])
   })
 })
 
