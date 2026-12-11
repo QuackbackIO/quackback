@@ -1,10 +1,9 @@
 /**
  * The languages settings area through MCP and the REST API end to end (area
  * LANG-API): reading it, a dry run, applying with a receipt and undoing it,
- * and what a visitor then sees; the help center fields asking for the help
- * center permission; refusals (a missing homepage title, the main language
- * listed as an extra one, a swap sent with an extra languages list); a new
- * main language that is an extra one swapping in, with no undo; and the
+ * and what a visitor then sees; every field asking for the settings
+ * permission; refusals (the default language listed as an extra one, a swap
+ * sent with an extra languages list); a new default language that is an extra one swapping in, with no undo; and the
  * visitor's language on an MCP conversation read.
  *
  * Languages plan, phase 2 (P2.3, and the API rows of section 9). Existing
@@ -32,9 +31,6 @@ test.describe.configure({ timeout: 90_000 })
 
 const AREA = '/api/v1/settings/languages'
 const SETTINGS = ['read:settings', 'write:settings']
-
-/** The refusal for a help center field without the help center permission. */
-const HELP_CENTER_REFUSAL = /\(code: SETTINGS_PERMISSION_REQUIRED\)$/
 
 const permissionError = (perm: string) =>
   `Error: This operation requires the '${perm}' permission. Ask a workspace owner or an admin to grant it.`
@@ -70,7 +66,7 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
           const read = await mcpCall(mcp.api, 'get_settings', { area: 'languages' })
           expect(read.isError, read.text).toBe(false)
           expect(read.json.settings).toMatchObject({
-            mainLanguage: 'en',
+            defaultLanguage: 'en',
             extraLanguages: ['fr'],
             pageLabels: [expect.objectContaining({ language: 'fr', homepageTitle: 'Help fr' })],
           })
@@ -136,7 +132,7 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
   )
 
   test(
-    'LANG-API-2 over MCP the help center fields need the help center permission, and the area needs settings.manage',
+    'LANG-API-2 over MCP every field needs settings.manage alone',
     { tag: '@nightly' },
     async ({ playwright, baseURL, marker }) => {
       await withSettings(hcLanguages({ main: 'en', extra: ['fr'] }), async () => {
@@ -145,33 +141,15 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
         const st = await oauthApi(playwright, baseURL, settingsOnly.email, ALL_SCOPES)
         const hc = await oauthApi(playwright, baseURL, helpOnly.email, ALL_SCOPES)
         try {
-          const { revision } = (await mcpCall(st, 'get_settings', { area: 'languages' })).json
-          for (const patch of [
-            { extraLanguages: [] },
-            { glossary: ['Acme Corp'] },
-            { autoTranslate: true },
-          ]) {
-            // A preview says what applying would say.
-            expectToolError(
-              await mcpCall(st, 'update_settings', { area: 'languages', patch, dry_run: true }),
-              HELP_CENTER_REFUSAL
-            )
-            expectToolError(
-              await mcpCall(st, 'update_settings', {
-                area: 'languages',
-                patch,
-                expected_revision: revision,
-              }),
-              HELP_CENTER_REFUSAL
-            )
-          }
-          // The main language is no help center field: settings.manage is enough.
-          const main = await mcpCall(st, 'update_settings', {
+          const changed = await mcpCall(st, 'update_settings', {
             area: 'languages',
-            patch: { mainLanguage: 'de' },
+            patch: {
+              defaultLanguage: 'de',
+              glossary: [{ term: 'Acme Corp', translations: {} }],
+            },
             dry_run: true,
           })
-          expect(main.isError, main.text).toBe(false)
+          expect(changed.isError, changed.text).toBe(false)
 
           expectToolError(
             await mcpCall(hc, 'get_settings', { area: 'languages' }),
@@ -187,9 +165,9 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
   )
 
   test(
-    'LANG-API-3 REST refuses a language with no homepage title, the main language as an extra one, and a swap with an extra list; an added language opens with its title and undoes',
+    'LANG-API-3 REST refuses the default language as an extra one, and a swap with an extra list; an added language undoes',
     { tag: '@nightly' },
-    async ({ playwright, baseURL, browser, people }) => {
+    async ({ playwright, baseURL, people }) => {
       await withSettings(hcLanguages({ main: 'en', extra: ['fr'] }), async () => {
         const { key } = createKey({
           creatorEmail: people.people.admin.email,
@@ -205,26 +183,22 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
             expect(text).toContain(code)
           }
           await refused(
-            { extraLanguages: ['fr', 'es'] },
-            'Adding es needs its page labels, with a homepage title'
-          )
-          await refused(
             { extraLanguages: ['fr', 'en'] },
-            'The main language is always on; it cannot also be an extra language'
+            'The default language is always on; it cannot also be an extra language'
           )
           await refused(
-            { mainLanguage: 'fr', extraLanguages: ['en'] },
-            'Change the main language on its own, then change the extra languages'
+            { defaultLanguage: 'fr', extraLanguages: ['en'] },
+            'Change the default language on its own, then change the extra languages'
           )
           expect((await storedHelpCenterLanguages()).extra).toEqual(['fr'])
 
           const added = await expectJson(
             await restPatch(api, {
-              extraLanguages: ['fr', 'es'],
+              extraLanguages: ['fr', 'et'],
               pageLabels: [
                 {
-                  language: 'es',
-                  homepageTitle: 'Centro de ayuda de Acme Corp',
+                  language: 'et',
+                  homepageTitle: 'Acme Corp help center',
                   homepageDescription: '',
                   searchPlaceholder: '',
                 },
@@ -233,13 +207,6 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
             200
           )
           expect(added.data.receipt.undoable).toBe(true)
-          await asVisitor(browser, 'es-ES', async (page) => {
-            await page.goto('/hc/es')
-            await expectDocIn(page, 'es')
-            await expect(
-              page.getByRole('heading', { name: 'Centro de ayuda de Acme Corp' })
-            ).toBeVisible({ timeout: 20_000 })
-          })
           await expectJson(
             await api.post(`/api/v1/settings/receipts/${added.data.receipt.id}/undo`),
             200
@@ -265,7 +232,7 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
         const api = await apiFor(playwright, baseURL, key)
         const start = await contentLanguageCounts()
         try {
-          const swapped = await expectJson(await restPatch(api, { mainLanguage: 'nl' }), 200)
+          const swapped = await expectJson(await restPatch(api, { defaultLanguage: 'nl' }), 200)
           expect(swapped.data.receipt.undoable).toBe(false)
           expect(await storedHelpCenterLanguages()).toMatchObject({ main: 'nl', extra: ['en'] })
           const undo = await api.post(`/api/v1/settings/receipts/${swapped.data.receipt.id}/undo`)
@@ -274,7 +241,7 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
           expect(text).toContain('This change cannot be undone.')
           expect((await storedHelpCenterLanguages()).main).toBe('nl')
         } finally {
-          await expectJson(await restPatch(api, { mainLanguage: 'en' }), 200)
+          await expectJson(await restPatch(api, { defaultLanguage: 'en' }), 200)
           await api.dispose()
         }
         expect(await storedHelpCenterLanguages()).toMatchObject({ main: 'en', extra: ['nl'] })

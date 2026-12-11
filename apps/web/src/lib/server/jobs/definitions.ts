@@ -812,22 +812,21 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
-    // Daily: queues again the help center translations still behind their
-    // article (a failed AI call, a paused allowance), spacing out the retries
-    // of failed ones. Inert unless automatic translation is on and an AI model
-    // is set up.
+    // Daily, for articles and changelog entries: queues again the help center
+    // translations still behind their article (a failed AI call, a paused
+    // allowance), spacing out the retries of failed ones, and the changelog
+    // drafts that failed lately. Inert unless automatic translation is on and
+    // an AI model is set up.
     name: 'help-center-translate-catch-up',
     cron: '40 3 * * *',
     maxAttempts: 1,
     cronEnabled: () =>
       import('@/lib/server/domains/help-center/help-center-translation-upkeep').then((m) =>
-        m.automaticTranslationOn()
+        m.isCatchUpOn()
       ),
     handler: () =>
       import('@/lib/server/domains/help-center/help-center-translation-upkeep').then(
-        (m) => async () => {
-          await m.runTranslationCatchUp()
-        }
+        (m) => m.runDailyCatchUp
       ),
   },
   {

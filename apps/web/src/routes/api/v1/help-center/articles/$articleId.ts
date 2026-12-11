@@ -98,7 +98,9 @@ export const Route = createFileRoute('/api/v1/help-center/articles/$articleId')(
           const article = await getArticleById(articleId)
           const requested = new URL(request.url).searchParams.get('locale')
           const [translations, text] = await Promise.all([
-            listArticleTranslationSummaries(articleId, article.textRevision),
+            listArticleTranslationSummaries(articleId, article.textRevision, {
+              includeDrafts: access.manages,
+            }),
             requested
               ? readArticleInLanguage(article, parseTranslationLocale(requested), {
                   includeDrafts: access.manages,
@@ -108,10 +110,7 @@ export const Route = createFileRoute('/api/v1/help-center/articles/$articleId')(
           return successResponse({
             ...formatArticle(article),
             ...(text ?? {}),
-            // A draft translation is team material, like a draft article.
-            translations: access.manages
-              ? translations
-              : translations.filter((t) => t.status === 'published'),
+            translations,
           })
         } catch (error) {
           return handleDomainError(error)

@@ -5,12 +5,17 @@
 import {
   db,
   and,
+  count,
+  eq,
   inArray,
+  isNull,
   helpCenterArticleTranslations,
   helpCenterArticles,
   sql,
 } from '@/lib/server/db'
 import type { SQL } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
+import type { ArticleLanguageFilter } from '@/lib/shared/schemas/help-center'
 
 /** One language of an article in the list. */
 export type ArticleLanguageState = 'published' | 'draft' | 'needs_update' | 'missing'
@@ -20,8 +25,32 @@ export interface ArticleLanguageSummary {
   state: ArticleLanguageState
 }
 
-/** The list filter: articles with a language behind, or a language missing. */
-export type ArticleLanguageFilter = 'needs_update' | 'missing'
+/**
+ * A translation waits for a person: it is a draft, its article has changed
+ * since it was made, or an AI update of it has not been published. The
+ * translation is the table aliased `kt`, written raw, so the article's
+ * columns can be remapped (see `articleLanguageFilterCondition`).
+ */
+export function translationToReview(): SQL {
+  const a = helpCenterArticles
+  return sql`(kt.locale <> ${a.locale} AND (
+    kt.status = 'draft'
+    OR kt.source_revision < ${a.textRevision}
+    OR kt.pending_title IS NOT NULL
+  ))`
+}
+
+/** How many translations wait for a review, by language. */
+export async function countTranslationsToReview(): Promise<Map<string, number>> {
+  const kt = alias(helpCenterArticleTranslations, 'kt')
+  const rows = await db
+    .select({ locale: kt.locale, waiting: count() })
+    .from(kt)
+    .innerJoin(helpCenterArticles, eq(helpCenterArticles.id, kt.articleId))
+    .where(and(isNull(helpCenterArticles.deletedAt), translationToReview()))
+    .groupBy(kt.locale)
+  return new Map(rows.map(({ locale, waiting }) => [locale, waiting]))
+}
 
 /**
  * For each article, the state of each help center language other than its
@@ -78,7 +107,7 @@ export async function listArticleLanguageSummaries(
  * column object onto the article alias, so the inner table's columns are
  * written raw and only the article's are column objects.
  */
-export function articleLanguageFilterCondition(
+function articleLanguageFilterCondition(
   filter: ArticleLanguageFilter,
   locales: readonly string[]
 ): SQL {
@@ -88,13 +117,12 @@ export function articleLanguageFilterCondition(
     locales.map((l) => sql`${l}`),
     sql`, `
   )
-  if (filter === 'needs_update') {
+  if (filter === 'to_review') {
     return sql`EXISTS (
       SELECT 1 FROM kb_article_translations kt
       WHERE kt.article_id = ${a.id}
-        AND kt.locale <> ${a.locale}
         AND kt.locale IN (${list})
-        AND (kt.source_revision < ${a.textRevision} OR kt.pending_title IS NOT NULL)
+        AND ${translationToReview()}
     )`
   }
   return sql`EXISTS (
@@ -105,4 +133,15 @@ export function articleLanguageFilterCondition(
         WHERE kt.article_id = ${a.id} AND kt.locale = l.locale
       )
   )`
+}
+
+/** The "Languages" filter over the help center's languages, or the one named. */
+export async function articleLanguageFilter(
+  filter: ArticleLanguageFilter,
+  language?: string
+): Promise<SQL> {
+  if (language) return articleLanguageFilterCondition(filter, [language])
+  const { getHelpCenterConfig } = await import('@/lib/server/domains/settings/settings.service')
+  const { locales } = await getHelpCenterConfig()
+  return articleLanguageFilterCondition(filter, [locales.default, ...locales.additional])
 }

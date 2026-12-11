@@ -71,6 +71,7 @@ export const SETTINGS_PAGE_ACCESS = {
   ),
   // Workspace
   '/admin/settings/general': one(PERMISSIONS.SETTINGS_MANAGE),
+  '/admin/settings/languages': one(PERMISSIONS.SETTINGS_MANAGE),
   '/admin/settings/domains': any(DOMAINS_PAGE_PERMISSIONS),
   '/admin/settings/domains/$domain': any(DOMAINS_PAGE_PERMISSIONS),
   // The Emails tab opens to anyone who can change one email switch; its

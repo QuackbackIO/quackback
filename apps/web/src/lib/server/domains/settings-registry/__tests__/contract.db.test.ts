@@ -75,7 +75,9 @@ const PATCHES: Record<SettingsArea, (current: Record<string, unknown>) => Record
     messenger: (current) => ({ welcomeMessage: `${current.welcomeMessage}Hello there` }),
     modules: (current) => ({ helpCenter: !current.helpCenter }),
     changelog: (current) => ({ emailsDisabled: !current.emailsDisabled }),
-    languages: (current) => ({ glossary: [...(current.glossary as string[]), 'Acme'] }),
+    languages: (current) => ({
+      glossary: [...(current.glossary as unknown[]), { term: 'Acme', translations: {} }],
+    }),
   }
 
 /** The path a case reads back to see its change landed. */

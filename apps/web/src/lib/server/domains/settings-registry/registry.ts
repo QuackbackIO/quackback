@@ -119,7 +119,8 @@ function define(
         tx,
         actor,
         proposal,
-        proposal.changes.map((change) => change.id)
+        proposal.changes.map((change) => change.id),
+        patch
       )
       const [after] = await tx.select().from(settings).limit(1)
       return {

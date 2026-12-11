@@ -15,7 +15,11 @@ import {
   listPublicCategoriesFn,
   listPopularPublicArticlesFn,
 } from '@/lib/server/functions/help-center'
-import { HC_LOCALE_COOKIE, resolveHcLandingLocale } from '@/lib/shared/help-center-url'
+import {
+  HC_LOCALE_COOKIE,
+  openHelpCenterLocales,
+  resolveHcLandingLocale,
+} from '@/lib/shared/help-center-url'
 import type { HelpCenterConfig } from '@/lib/shared/types/settings'
 import { landingCopy } from '@/components/help-center/help-center-landing-copy'
 import { useHelpCenterLandingCopy } from '@/components/help-center/use-help-center-landing-copy'
@@ -47,7 +51,7 @@ function landingLocaleRedirectTarget(
   helpCenterConfig?: HelpCenterConfig,
   chosenLocale?: string
 ): string | null {
-  const additional = helpCenterConfig?.locales?.additional ?? []
+  const additional = openHelpCenterLocales(helpCenterConfig?.locales)
   if (additional.length === 0) return null
   const req = landingRequestContext()
   if (!req) return null

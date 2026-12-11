@@ -73,6 +73,19 @@ describe('GET /api/widget/kb-search viewer threading', () => {
     expect(mockHybridSearchForLocale).toHaveBeenCalledWith('hello', 'en', 10, ANONYMOUS_ACTOR)
   })
 
+  it('searches a language closed to visitors in the default one', async () => {
+    mockGetHelpCenterConfig.mockResolvedValue({
+      locales: { additional: ['fr', 'de'], open: ['de'], default: 'en' },
+    })
+    const search = async (locale: string) => {
+      const request = makeRequest()
+      await handleKbSearch({ request: new Request(`${request.url}&locale=${locale}`, request) })
+      return mockHybridSearchForLocale.mock.lastCall?.[1]
+    }
+    expect(await search('fr')).toBe('en')
+    expect(await search('de')).toBe('de')
+  })
+
   it('an identified user session resolves segments and threads them into search', async () => {
     mockGetWidgetSession.mockResolvedValue({
       principal: { id: PRINCIPAL, role: 'user', type: 'user' },
