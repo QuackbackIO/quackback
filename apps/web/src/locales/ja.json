@@ -11256,6 +11256,7 @@
   "admin.settings.language.automatic.drafts": "下書きを作成します。公開は手動です。",
   "admin.settings.language.automatic.needsModel": "AIモデルが必要です。",
   "admin.settings.language.automatic.noModel": "自動翻訳を有効にするには、AI_CHAT_MODELを設定してください。各言語を自分で書くこともできます。",
+  "admin.settings.language.automatic.oneLanguage": "有効にするには、言語を追加してください。",
   "admin.settings.language.automatic.posts": "フィードバックの投稿",
   "admin.settings.language.automatic.postsDescription": "誰かが読むときに翻訳します。",
   "admin.settings.language.automatic.title": "自動翻訳",

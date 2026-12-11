@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Utkast som du publicerar.",
   "admin.settings.language.automatic.needsModel": "Kräver en AI-modell.",
   "admin.settings.language.automatic.noModel": "Ange AI_CHAT_MODEL för att slå på automatiska översättningar. Du kan fortfarande skriva varje språk själv.",
+  "admin.settings.language.automatic.oneLanguage": "Lägg till ett språk för att slå på dem.",
   "admin.settings.language.automatic.posts": "Feedbackinlägg",
   "admin.settings.language.automatic.postsDescription": "Översätts när någon läser dem.",
   "admin.settings.language.automatic.title": "Automatiska översättningar",

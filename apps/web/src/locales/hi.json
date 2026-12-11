@@ -11256,6 +11256,7 @@
   "admin.settings.language.automatic.drafts": "ड्राफ़्ट, जिन्हें आप प्रकाशित करते हैं।",
   "admin.settings.language.automatic.needsModel": "AI मॉडल ज़रूरी है।",
   "admin.settings.language.automatic.noModel": "अपने-आप होने वाले अनुवाद चालू करने के लिए AI_CHAT_MODEL सेट करें। आप अब भी हर भाषा खुद लिख सकते हैं।",
+  "admin.settings.language.automatic.oneLanguage": "इन्हें चालू करने के लिए कोई भाषा जोड़ें।",
   "admin.settings.language.automatic.posts": "फ़ीडबैक पोस्ट",
   "admin.settings.language.automatic.postsDescription": "जब कोई इन्हें पढ़ता है, तब अनुवाद होता है।",
   "admin.settings.language.automatic.title": "अपने-आप अनुवाद",
