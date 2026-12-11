@@ -10,6 +10,7 @@
  */
 import {
   db,
+  isNotNull,
   eq,
   and,
   isNull,
@@ -305,6 +306,16 @@ export async function upsertChangelogTranslation(
   return row
 }
 
+export interface ChangelogAiDraft {
+  locale: string
+  title: string
+  content: string
+  contentJson: TiptapContent
+  sourceRevision: number
+  sourceText: ChangelogSourceText
+  checkResult: TranslationCheckResult
+}
+
 /**
  * Write an AI draft for a language with no version yet. Insert only: a
  * version a person saved while the AI call ran is kept. Returns whether the
@@ -312,20 +323,42 @@ export async function upsertChangelogTranslation(
  */
 export async function insertChangelogTranslationDraft(
   id: ChangelogId,
-  input: {
-    locale: string
-    title: string
-    content: string
-    contentJson: TiptapContent
-    sourceRevision: number
-    sourceText: ChangelogSourceText
-    checkResult: TranslationCheckResult
-  }
+  input: ChangelogAiDraft
 ): Promise<boolean> {
   const rows = await db
     .insert(changelogEntryTranslations)
     .values({ changelogEntryId: id, ...input, status: 'draft' })
     .onConflictDoNothing()
+    .returning({ id: changelogEntryTranslations.id })
+  return rows.length > 0
+}
+
+/** An AI draft no person has changed (their save clears its checks), behind the entry's text. */
+export function isOutdatedAiDraft(version: ChangelogTranslation, revision: number): boolean {
+  return (
+    version.status === 'draft' && version.checkResult !== null && version.sourceRevision < revision
+  )
+}
+
+/**
+ * Put a newer AI draft in place of `draft`. One a person saved, published or
+ * marked current while the AI call ran is kept. Returns whether it was written.
+ */
+export async function replaceAiDraft(
+  draft: ChangelogTranslation,
+  input: ChangelogAiDraft
+): Promise<boolean> {
+  const rows = await db
+    .update(changelogEntryTranslations)
+    .set({ ...input, updatedAt: new Date() })
+    .where(
+      and(
+        eq(changelogEntryTranslations.id, draft.id),
+        eq(changelogEntryTranslations.status, 'draft'),
+        isNotNull(changelogEntryTranslations.checkResult),
+        eq(changelogEntryTranslations.sourceRevision, draft.sourceRevision)
+      )
+    )
     .returning({ id: changelogEntryTranslations.id })
   return rows.length > 0
 }
