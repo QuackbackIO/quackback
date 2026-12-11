@@ -131,11 +131,48 @@ describe('the supported languages', () => {
     expect(names[2]).toHaveTextContent('FrançaisFrench')
   })
 
-  it('shows only the list until there is a language to translate into', async () => {
-    await renderCards(view({ languages: [] }))
+  it('greys out the automatic translations until there is a language to translate into', async () => {
+    const off = { articles: IDLE, changelog: IDLE, posts: IDLE, conversations: IDLE }
+    await renderCards(view({ languages: [], automatic: off }))
     expect(screen.getByText('Supported languages')).toBeInTheDocument()
-    expect(screen.queryByText('Automatic translations')).toBeNull()
+    expect(screen.getByText('Add a language to turn these on.')).toBeInTheDocument()
+    for (const name of [
+      'Help center articles',
+      'Changelog entries',
+      'Feedback posts',
+      'Conversations',
+    ]) {
+      expect(within(rowOf(name)).getByRole('switch')).toBeDisabled()
+      expect(rowOf(name)).toHaveAttribute('data-disabled', 'true')
+    }
     expect(screen.queryByText('Glossary')).toBeNull()
+  })
+
+  it('asks for a language before an AI model or an upgrade', async () => {
+    const none = { on: false, blocked: 'no_model' } as const
+    const plan = { on: false, blocked: 'plan' } as const
+    const automatic = { articles: plan, changelog: none, posts: none, conversations: none }
+    await renderCards(view({ languages: [], automatic }))
+    expect(screen.getByText('Add a language to turn these on.')).toBeInTheDocument()
+    expect(screen.queryByText('Needs an AI model.')).toBeNull()
+    fireEvent.click(within(rowOf('Help center articles')).getByRole('switch'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('lets a switch left on be turned off with one language', async () => {
+    await renderCards(view({ languages: [] }))
+    const posts = within(rowOf('Feedback posts')).getByRole('switch')
+    expect(posts).toBeEnabled()
+    fireEvent.click(posts)
+    await waitFor(() =>
+      expect(server.update).toHaveBeenCalledWith({ data: { translatePosts: false } })
+    )
+  })
+
+  it('turns them back to normal once a language is added', async () => {
+    await renderCards(view())
+    expect(screen.queryByText('Add a language to turn these on.')).toBeNull()
+    expect(within(rowOf('Conversations')).getByRole('switch')).toBeEnabled()
   })
 
   it('adds a language found by its name, and then shows it', async () => {
