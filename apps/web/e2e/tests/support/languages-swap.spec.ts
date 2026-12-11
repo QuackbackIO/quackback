@@ -87,7 +87,9 @@ test.describe('a main language that is an extra language swaps in', () => {
       const before = await contentLanguageCounts()
       const api = await personApi(playwright, 'admin')
       const setMain = async (mainLanguage: string) => {
-        const res = await callServerFn(api, 'updateLanguageSettingsFn', { mainLanguage })
+        const res = await callServerFn(api, 'updateLanguageSettingsFn', {
+          defaultLanguage: mainLanguage,
+        })
         expect(res.ok, res.error.slice(0, 400)).toBe(true)
       }
       const search = async (locale: string) => {
@@ -253,7 +255,9 @@ test.describe('a main language that is an extra language swaps in', () => {
       const before = await contentLanguageCounts()
       const api = await personApi(playwright, 'admin')
       const setMain = async (mainLanguage: string) => {
-        const res = await callServerFn(api, 'updateLanguageSettingsFn', { mainLanguage })
+        const res = await callServerFn(api, 'updateLanguageSettingsFn', {
+          defaultLanguage: mainLanguage,
+        })
         expect(res.ok, res.error.slice(0, 400)).toBe(true)
       }
       await withSettings(hcLanguages({ main: 'en', extra: ['de', 'fr'] }), () =>

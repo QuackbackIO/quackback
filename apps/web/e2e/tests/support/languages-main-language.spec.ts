@@ -260,26 +260,15 @@ test.describe('the main language on Settings > General', () => {
         try {
           for (const [name, data, method] of [
             ['getLanguageSettingsFn', undefined, 'GET'],
-            ['updateLanguageSettingsFn', { mainLanguage: 'de' }, 'POST'],
+            ['updateLanguageSettingsFn', { defaultLanguage: 'de' }, 'POST'],
+            ['addLanguageFn', { language: 'es' }, 'POST'],
+            ['removeLanguageFn', { language: 'fr' }, 'POST'],
+            ['updateGlossaryFn', { glossary: [] }, 'POST'],
             ['previewMainLanguageChangeFn', { mainLanguage: 'fr' }, 'GET'],
           ] as const) {
             const res = await callServerFn(hc, name, data, { method })
             expect(res.ok, `${name} as a help center teammate`).toBe(false)
             expect(res.error).toContain("Requires permission 'settings.manage'")
-          }
-          for (const [name, data] of [
-            [
-              'enableHelpCenterLocaleFn',
-              {
-                locale: 'es',
-                chrome: { homepageTitle: 'Ayuda', homepageDescription: '', searchPlaceholder: '' },
-              },
-            ],
-            ['disableHelpCenterLocaleFn', { locale: 'fr' }],
-          ] as const) {
-            const res = await callServerFn(st, name, data)
-            expect(res.ok, `${name} as a settings-only teammate`).toBe(false)
-            expect(res.error).toContain("Requires permission 'help_center.manage'")
           }
           expect(await rowText()).toEqual(start)
 
@@ -299,18 +288,19 @@ test.describe('the main language on Settings > General', () => {
           const scopes = ['read:settings', 'write:settings']
           const hcKey = createKey({ creatorEmail: helpOnly.email, scopes }).key
           const stKey = createKey({ creatorEmail: settingsOnly.email, scopes }).key
-          const hcMain = await patch(hcKey, { mainLanguage: 'de' })
+          const hcMain = await patch(hcKey, { defaultLanguage: 'de' })
           expect(hcMain.status, hcMain.body).toBe(403)
-          const stExtra = await patch(stKey, { extraLanguages: ['fr', 'es'] })
-          expect(stExtra.status, stExtra.body).toBe(403)
           // A key without the write scope cannot change anything either.
           const readOnly = createKey({
             creatorEmail: settingsOnly.email,
             scopes: ['read:settings'],
           }).key
-          const ro = await patch(readOnly, { mainLanguage: 'de' })
+          const ro = await patch(readOnly, { defaultLanguage: 'de' })
           expect(ro.status, ro.body).toBe(403)
           expect(await rowText()).toEqual(start)
+          // The settings permission alone is enough for every field.
+          const stExtra = await patch(stKey, { extraLanguages: ['fr', 'es'] })
+          expect(stExtra.status, stExtra.body).toBe(200)
         } finally {
           await hc.dispose()
           await st.dispose()
@@ -328,9 +318,9 @@ test.describe('the main language on Settings > General', () => {
         await withSettings(hcLanguages({ main: 'en' }), async () => {
           const start = await storedHelpCenterLanguages()
           for (const data of [
-            { mainLanguage: 'xx' },
-            { mainLanguage: 'pt-PT' },
-            { mainLanguage: 'EN' },
+            { defaultLanguage: 'xx' },
+            { defaultLanguage: 'pt-PT' },
+            { defaultLanguage: 'EN' },
             {},
           ]) {
             const res = await callServerFn(api, 'updateLanguageSettingsFn', data)
