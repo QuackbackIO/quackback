@@ -204,6 +204,9 @@ export type EntitlementKey = keyof typeof ENTITLEMENTS
 
 export const ENTITLEMENT_KEYS = Object.keys(ENTITLEMENTS) as EntitlementKey[]
 
+/** Bought on their own, never granted by a plan, so a plan ending does not end them. */
+export const ADD_ON_ENTITLEMENTS = ['hideBranding'] as const satisfies readonly EntitlementKey[]
+
 export function isEntitlementKey(value: string): value is EntitlementKey {
   return Object.prototype.hasOwnProperty.call(ENTITLEMENTS, value)
 }
