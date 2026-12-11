@@ -62,7 +62,7 @@ export interface RouterContext {
   cloudEnabled?: boolean
   sectionDomainsCloud?: boolean
   githubStarPrompt?: boolean
-  postTranslation?: boolean
+  postTranslationLanguages?: string[]
   productAnalytics?: BootstrapData['productAnalytics']
 }
 

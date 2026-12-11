@@ -26,6 +26,10 @@ vi.mock('../auth-helpers', () => ({
   requireAuth: () => mockRequireAuth(),
 }))
 
+vi.mock('@/lib/server/domains/settings/settings.service', () => ({
+  getMainLanguage: async () => 'de',
+}))
+
 const mockFindFirst = vi.fn()
 const mockSet = vi.fn()
 const mockReturning = vi.fn()
@@ -120,20 +124,26 @@ describe('getMyLanguagePreferenceFn', () => {
     expect(result).toEqual({ language: 'fr' })
   })
 
-  it('returns null when no preference is set', async () => {
+  it('returns the language of their interface when they set none', async () => {
+    mockFindFirst.mockResolvedValue({ preferredLanguage: null, detectedLocale: 'fr' })
+
+    expect(await getMyLanguagePreferenceFn()).toEqual({ language: 'fr' })
+  })
+
+  it("returns the workspace's default language when none is known", async () => {
     mockFindFirst.mockResolvedValue({ preferredLanguage: null })
 
     const result = await getMyLanguagePreferenceFn()
 
-    expect(result).toEqual({ language: null })
+    expect(result).toEqual({ language: 'de' })
   })
 
-  it('returns null when the row lookup comes back empty', async () => {
+  it("returns the workspace's default language when the row lookup comes back empty", async () => {
     mockFindFirst.mockResolvedValue(undefined)
 
     const result = await getMyLanguagePreferenceFn()
 
-    expect(result).toEqual({ language: null })
+    expect(result).toEqual({ language: 'de' })
   })
 
   it('throws when the caller is not authenticated', async () => {

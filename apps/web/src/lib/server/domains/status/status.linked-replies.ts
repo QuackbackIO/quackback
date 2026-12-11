@@ -47,6 +47,8 @@ import {
   type Transaction,
 } from '@/lib/server/db'
 import { enqueueJob } from '@/lib/server/jobs/job-queue'
+import { getMainLanguage } from '@/lib/server/domains/settings/settings.service'
+import { teammateLanguageOf } from '@/lib/server/domains/settings/teammate-language'
 import { logger } from '@/lib/server/logger'
 import type { Actor, Role } from '@/lib/server/policy/types'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -76,16 +78,20 @@ function stale(now: Date) {
 
 /**
  * The language a teammate writes in, for the default reply they are the
- * author of: their preferred language when the app has it, else English.
+ * author of, or the workspace's default when the app does not have it.
  * The send translates from it, the same way it treats a reply they type.
  */
 export async function linkerLocale(principalId: PrincipalId): Promise<SupportedLocale> {
   const [row] = await db
-    .select({ preferredLanguage: user.preferredLanguage })
+    .select({ preferredLanguage: user.preferredLanguage, detectedLocale: user.detectedLocale })
     .from(principal)
     .innerJoin(user, eq(user.id, principal.userId))
     .where(eq(principal.id, principalId))
-  return (row?.preferredLanguage && normalizeLocale(row.preferredLanguage)) || DEFAULT_LOCALE
+  return (
+    normalizeLocale(await teammateLanguageOf(row)) ??
+    normalizeLocale(await getMainLanguage()) ??
+    DEFAULT_LOCALE
+  )
 }
 
 function payloadOf(target: LinkTarget): Record<string, string> {
@@ -368,16 +374,20 @@ export async function sendLinkedReplies(target: LinkTarget): Promise<LinkedRepli
         content,
         contentJson,
         teammateUserId: author.userId,
-        context: translation.translationContextOf(conversation),
+        context: await translation.translationContextOf(conversation),
       })
       content = resolved.content
       contentJson = resolved.contentJson
       translatedFrom = resolved.translatedFrom
     } catch (err) {
-      log.warn({ err, link_id: link.id }, 'linked reply translation failed; not sent')
-      await settle(link.id, { state: 'failed', error: 'translation_failed' })
-      result.failed += 1
-      continue
+      // Only a conversation a teammate turned translation on for waits for it.
+      if (conversation.translationEnabled) {
+        log.warn({ err, link_id: link.id }, 'linked reply translation failed; not sent')
+        await settle(link.id, { state: 'failed', error: 'translation_failed' })
+        result.failed += 1
+        continue
+      }
+      log.warn({ err, link_id: link.id }, 'linked reply translation failed; sending the original')
     }
 
     try {

@@ -1015,50 +1015,54 @@ export const DEFAULT_HELP_CENTER_LOCALE_CHROME: HelpCenterLocaleChromeStrings = 
 }
 
 /**
- * Help center locales (domains/languages §2). The default locale is
- * unprefixed (`/hc/...`) and keeps using the top-level `homepageTitle`/
- * `homepageDescription` above -- it needs no chrome entry of its own.
- * Additional locales are URL-prefixed (`/hc/{locale}/...`) and require a
- * `chrome` entry with a non-empty `homepageTitle` before they can be
- * enabled: a locale with no title strings has
- * nothing to show on its own homepage.
+ * The help center's languages, which are the workspace's supported languages
+ * (see settings.languages.ts). The default language's pages are at `/hc/...`
+ * and use the top-level `homepageTitle`/`homepageDescription` above; the
+ * other languages' are at `/hc/{locale}/...`.
  */
 export interface HelpCenterLocalesConfig {
-  /** The workspace's main language (LanguageConfig.mainLanguage). */
+  /** The default language (LanguageConfig.mainLanguage). */
   default: string
-  /** Enabled additional locale codes, each a SupportedLocale. */
+  /** The other supported languages, in the order they were added. */
   additional: string[]
-  /** Chrome strings for additional locales, keyed by locale code. */
+  /**
+   * The additional languages whose pages visitors can open (read through
+   * `openHelpCenterLocales`). Absent, all of them: no language was added since
+   * a new one started to wait for its first published article.
+   */
+  open?: string[]
+  /**
+   * Homepage words of the additional languages. One with none shows the
+   * default language's.
+   */
   chrome: Record<string, HelpCenterLocaleChromeStrings>
 }
 
 /**
- * The workspace's languages. `mainLanguage` is the language the team writes
- * in: help center articles and collections are in it. It is only a default
- * for pages and emails: a person who has not chosen a language and whose
- * browser's language the product does not have gets it. The help center's
- * `locales.default` is kept equal to it.
+ * The workspace's language settings. `mainLanguage` is its default language:
+ * the one the team writes in, so help center articles and collections are in
+ * it. For pages and emails it is only a default: a person who has not chosen
+ * a language and whose browser's language the product does not have gets it.
+ * The help center's `locales.default` is kept equal to it.
+ *
+ * The rest switch automatic translations on; articles have theirs in the
+ * help center config (`autoTranslate.enabled`).
  */
 export interface LanguageConfig {
   mainLanguage: string
-  /**
-   * Feedback posts are translated for a reader whose page language differs
-   * from the post's, in their browser, by AI. Off until a teammate turns it on.
-   */
+  /** Feedback posts, for a reader whose page language differs from the post's. */
   translatePosts: boolean
-  /**
-   * The languages changelog entries can have versions in, besides the main
-   * language. Separate from the help center's extra languages. An entry
-   * keeps the language it was written in when the main language changes, so
-   * an entry offers the main language and these, less its own.
-   */
-  changelogLanguages: string[]
+  /** Changelog entries, as drafts in each supported language. */
+  translateChangelog: boolean
+  /** Conversations with customers who write in another supported language. */
+  translateConversations: boolean
 }
 
 export const DEFAULT_LANGUAGE_CONFIG: LanguageConfig = {
   mainLanguage: 'en',
   translatePosts: false,
-  changelogLanguages: [],
+  translateChangelog: false,
+  translateConversations: false,
 }
 
 export const DEFAULT_HELP_CENTER_LOCALES_CONFIG: HelpCenterLocalesConfig = {

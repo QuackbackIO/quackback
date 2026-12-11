@@ -45,7 +45,6 @@ export interface ArticleTranslationPaneProps {
   aiAvailable: boolean
   source: ArticleSourceText
   shared: { categoryName?: string; authorName?: string | null; audience: string }
-  header: React.ReactNode
   onClose: () => void
   /** Told whether this language has edits that are not saved yet. */
   onDirtyChange?: (dirty: boolean) => void
@@ -127,7 +126,6 @@ function TranslationForm({
   entry,
   aiAvailable,
   shared,
-  header,
   onClose,
   onDirtyChange,
   status,
@@ -231,7 +229,6 @@ function TranslationForm({
         }}
         className="flex h-full min-h-0 flex-1 flex-col"
       >
-        {header}
         <div className="flex min-h-0 flex-1">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {status ? (
