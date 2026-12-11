@@ -9,18 +9,20 @@
  * affected services, linked conversations and the title, each saved as it
  * changes. A manually reported incident has no monitor side.
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMediaQuery } from '@/lib/client/hooks/use-media-query'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useIntl } from 'react-intl'
 import {
   ArrowTopRightOnSquareIcon,
+  ChevronLeftIcon,
   Cog6ToothIcon,
   EllipsisHorizontalIcon,
   EnvelopeIcon,
   ExclamationTriangleIcon,
   LockClosedIcon,
+  PencilIcon,
   TrashIcon,
 } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/button'
@@ -35,13 +37,14 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/co
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { EmptyState } from '@/components/shared/empty-state'
-import { PageHeader } from '@/components/shared/page-header'
+import { cn } from '@/lib/shared/utils'
 import { Written } from '@/components/shared/written'
 import { useDeleteStatusIncident } from '@/lib/client/mutations/status'
 import {
   statusDowntimeQueries,
   statusIncidentQueries,
   type StatusIncidentAdminDetail,
+  type StatusIncidentReport,
   type StatusReportDowntime,
 } from '@/lib/client/queries/status'
 import { statusLinkKeys, statusLinkQueries } from '@/lib/client/queries/status-links'
@@ -54,9 +57,13 @@ import {
 import { useStatusAccess } from '../status-access'
 import { StatusTile } from '../status-cards'
 import {
+  DetailsSaveState,
   IncidentComposer,
   IncidentDetailsFields,
+  IncidentTitleInput,
   useIncidentEditor,
+  type IncidentEditor,
+  type RefetchIncident,
 } from '../status-incident-editor'
 import { durationLabel, failedLine } from '../monitors/monitor-labels'
 import { toastError } from '@/lib/client/error-notice'
@@ -116,7 +123,126 @@ export function IncidentReport({ incidentId }: { incidentId: string }) {
       refetch={incident.refetch}
       downtimes={report.data?.downtimes ?? []}
       authorNames={report.data?.authorNames ?? {}}
+      suggestedUpdates={report.data?.suggestedUpdates}
     />
+  )
+}
+
+/** A header button as a bare icon with a full-size target on a phone. */
+const PHONE_ICON =
+  'max-sm:size-11 max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:shadow-none max-sm:[&_svg]:size-5'
+
+/**
+ * The page's header: the way back, the title (renamed in place when there is
+ * room), where it stands on one line, and the actions. On a phone the actions
+ * sit beside the way back, so the title has the whole width.
+ */
+function IncidentHeader({
+  editor,
+  renamable,
+  crumb,
+  meta,
+  actions,
+}: {
+  editor: IncidentEditor
+  renamable: boolean
+  crumb: { label: string; view: 'maintenance' | 'open' }
+  meta: ReactNode
+  actions: ReactNode
+}) {
+  const intl = useIntl()
+  const [renaming, setRenaming] = useState(false)
+  const { incident, currentStatus } = editor
+  const pencil = useRef<HTMLButtonElement>(null)
+  const refocus = useRef(false)
+  useEffect(() => {
+    if (renaming || !refocus.current) return
+    refocus.current = false
+    pencil.current?.focus()
+  }, [renaming])
+  // The pencil's edit shows at once; one that was not saved does not.
+  const title = (editor.saveState !== 'failed' && editor.details.title.trim()) || incident.title
+  return (
+    <header
+      data-page-header=""
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 sm:gap-y-1.5"
+    >
+      <nav
+        aria-label={intl.formatMessage({
+          id: 'admin.shell.pageHeader.breadcrumb',
+          defaultMessage: 'Breadcrumb',
+        })}
+        className="flex min-w-0 items-center gap-1.5 text-[13px] max-sm:min-h-11 sm:col-span-2 sm:flex-wrap"
+      >
+        <Link
+          to="/admin/status"
+          search={{ view: crumb.view }}
+          className="inline-flex items-center gap-1.5 text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-11 max-sm:text-sm"
+        >
+          <ChevronLeftIcon className="size-3.5 sm:hidden rtl:-scale-x-100" aria-hidden="true" />
+          {crumb.label}
+        </Link>
+        <span aria-hidden="true" className="text-muted-foreground/60 max-sm:hidden">
+          /
+        </span>
+        <span aria-current="page" dir="auto" className="text-foreground max-sm:sr-only">
+          {title}
+        </span>
+      </nav>
+      <div className="min-w-0 max-sm:order-last max-sm:col-span-2">
+        <div className="flex min-h-8 items-center gap-1.5">
+          {renaming && renamable ? (
+            <IncidentTitleInput
+              editor={editor}
+              autoFocus
+              onDone={(by) => {
+                // Focus would fall to the page when the field goes.
+                refocus.current = by === 'key'
+                setRenaming(false)
+              }}
+              className="h-8 max-w-xl"
+            />
+          ) : (
+            <>
+              <h1
+                dir="auto"
+                className="min-w-0 break-words text-xl font-semibold tracking-tight text-foreground"
+              >
+                {title}
+              </h1>
+              {renamable && (
+                <Button
+                  ref={pencil}
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="shrink-0 text-muted-foreground"
+                  aria-label={intl.formatMessage({
+                    id: 'admin.status.incidentEditor.editTitle',
+                    defaultMessage: 'Edit title',
+                  })}
+                  onClick={() => setRenaming(true)}
+                >
+                  <PencilIcon className="size-3.5" aria-hidden="true" />
+                </Button>
+              )}
+            </>
+          )}
+          {renamable && <DetailsSaveState editor={editor} />}
+        </div>
+        <p className="text-[13px] text-muted-foreground">
+          <span
+            aria-hidden="true"
+            className="me-1.5 inline-block size-2 rounded-full"
+            style={{ backgroundColor: LIFECYCLE_COLORS[currentStatus] }}
+          />
+          <span className="font-medium text-foreground">{lifecycleLabel(intl, currentStatus)}</span>
+          {' · '}
+          {meta}
+        </p>
+      </div>
+      <div className="flex items-center gap-2 max-sm:-me-3 max-sm:gap-0">{actions}</div>
+    </header>
   )
 }
 
@@ -125,9 +251,11 @@ function ReportBody({
   refetch,
   downtimes,
   authorNames,
+  suggestedUpdates,
 }: {
   incident: StatusIncidentAdminDetail
-  refetch: () => unknown
+  refetch: RefetchIncident
+  suggestedUpdates: StatusIncidentReport['suggestedUpdates'] | undefined
   downtimes: StatusReportDowntime[]
   authorNames: Record<string, string>
 }) {
@@ -144,6 +272,7 @@ function ReportBody({
   const editor = useIncidentEditor({
     incident,
     refetch,
+    suggestedUpdates,
     // Resolving starts the replies to linked conversations.
     onPosted: () =>
       void queryClient.invalidateQueries({ queryKey: statusLinkKeys.incident(incident.id) }),
@@ -156,17 +285,29 @@ function ReportBody({
   const endMs = incident.resolvedAt ? Date.parse(incident.resolvedAt) : now
   const postedMs = Date.parse(first?.postedAt ?? incident.createdAt)
   const datedFrom = postedMs - startMs >= 60_000
+  // A running window says when it ends by itself, in place of how long it has run.
+  const completesAt =
+    maintenance && !incident.resolvedAt && incident.autoComplete && incident.scheduledEndAt
+      ? Date.parse(incident.scheduledEndAt)
+      : null
   const notStarted = maintenance && lifecycle === 'scheduled'
 
   const meta = dotLine([
-    lifecycleLabel(intl, lifecycle),
     maintenance ? null : impactLabel(intl, incident.impact),
     notStarted
       ? intl.formatMessage({
           id: 'admin.status.incidentEditor.notStartedYet',
           defaultMessage: 'Not started yet',
         })
-      : durationLabel(intl, endMs - startMs),
+      : completesAt !== null
+        ? intl.formatMessage(
+            {
+              id: 'admin.status.incidentEditor.completesAt',
+              defaultMessage: 'completes automatically {time}',
+            },
+            { time: when(completesAt) }
+          )
+        : durationLabel(intl, endMs - startMs),
     notStarted || !incident.resolvedAt
       ? null
       : intl.formatMessage(
@@ -180,7 +321,7 @@ function ReportBody({
                 : when(endMs),
           }
         ),
-    notStarted
+    notStarted || completesAt !== null
       ? null
       : datedFrom
         ? intl.formatMessage(
@@ -241,71 +382,93 @@ function ReportBody({
   ].filter((t) => !!t)
 
   const details = (
-    <IncidentDetailsFields
-      editor={editor}
-      beforeTitle={<LinkedConversations targetId={incident.id} compact />}
-    />
+    <IncidentDetailsFields editor={editor}>
+      <LinkedConversations targetId={incident.id} compact />
+    </IncidentDetailsFields>
   )
 
   return (
-    <div className="max-w-5xl w-full flex flex-col gap-5 px-6 pt-4 pb-10">
-      <PageHeader
-        title={incident.title}
-        writtenTitle
-        crumbs={
+    // The update's actions hold the bottom of a phone's screen: room for them
+    // under the page, and the status menu's floating button makes way.
+    <div
+      data-hides-filter-button=""
+      className="flex w-full max-w-5xl flex-col gap-5 px-6 pt-4 pb-10 max-sm:gap-4 max-sm:px-4 max-sm:pt-1 max-sm:pb-28"
+    >
+      <IncidentHeader
+        editor={editor}
+        renamable={wide}
+        crumb={
           maintenance
-            ? [
-                {
-                  label: intl.formatMessage({
-                    id: 'admin.status.nav.maintenance',
-                    defaultMessage: 'Maintenance',
-                  }),
-                  to: '/admin/status',
-                  search: { view: 'maintenance' },
-                },
-              ]
-            : [
-                {
-                  label: intl.formatMessage({
-                    id: 'admin.status.nav.incidents',
-                    defaultMessage: 'Incidents',
-                  }),
-                  to: '/admin/status',
-                  search: { view: 'open' },
-                },
-              ]
+            ? {
+                label: intl.formatMessage({
+                  id: 'admin.status.nav.maintenance',
+                  defaultMessage: 'Maintenance',
+                }),
+                view: 'maintenance',
+              }
+            : {
+                label: intl.formatMessage({
+                  id: 'admin.status.nav.incidents',
+                  defaultMessage: 'Incidents',
+                }),
+                view: 'open',
+              }
         }
-        description={meta}
+        meta={meta}
         actions={
           <>
             {!wide && (
               <Sheet open={detailsOpen} onOpenChange={setDetailsOpen}>
                 <SheetTrigger asChild>
-                  <Button type="button" variant="outline" size="sm">
-                    <Cog6ToothIcon className="me-1.5 size-4" aria-hidden="true" />
-                    {intl.formatMessage({
-                      id: 'admin.status.incidentEditor.details',
-                      defaultMessage: 'Details',
-                    })}
+                  <Button type="button" variant="outline" size="sm" className={PHONE_ICON}>
+                    <Cog6ToothIcon className="size-4" aria-hidden="true" />
+                    <span className="max-sm:sr-only">
+                      {intl.formatMessage({
+                        id: 'admin.status.incidentEditor.details',
+                        defaultMessage: 'Details',
+                      })}
+                    </span>
                   </Button>
                 </SheetTrigger>
-                <SheetContent side="bottom" className="h-[75vh]">
-                  <SheetHeader>
+                <SheetContent side="bottom" className="max-h-[85dvh] gap-0 rounded-t-xl">
+                  <SheetHeader className="pe-14">
                     <SheetTitle>
                       {intl.formatMessage({
-                        id: 'admin.status.incidentEditor.incidentDetails',
-                        defaultMessage: 'Incident details',
+                        id: 'admin.status.incidentEditor.details',
+                        defaultMessage: 'Details',
                       })}
                     </SheetTitle>
                   </SheetHeader>
-                  <div className="space-y-5 overflow-y-auto px-4 pb-6">{details}</div>
+                  <div className="space-y-5 px-4 pb-8">
+                    <div className="space-y-1.5">
+                      <div className="flex min-h-4 items-center justify-between gap-2">
+                        <span
+                          aria-hidden="true"
+                          className="text-xs font-semibold text-muted-foreground"
+                        >
+                          {intl.formatMessage({
+                            id: 'admin.status.incidentEditor.title',
+                            defaultMessage: 'Title',
+                          })}
+                        </span>
+                        <DetailsSaveState editor={editor} />
+                      </div>
+                      <IncidentTitleInput editor={editor} className="max-sm:h-11" />
+                    </div>
+                    {details}
+                  </div>
                 </SheetContent>
               </Sheet>
             )}
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" size="sm" className={PHONE_ICON} asChild>
               <a href={`/status/${incident.id}`} target="_blank" rel="noreferrer">
-                <ArrowTopRightOnSquareIcon className="me-1.5 size-4" aria-hidden="true" />
-                {intl.formatMessage({ id: 'admin.shell.modalHeader.view', defaultMessage: 'View' })}
+                <ArrowTopRightOnSquareIcon className="size-4" aria-hidden="true" />
+                <span className="max-sm:sr-only">
+                  {intl.formatMessage({
+                    id: 'admin.shell.modalHeader.view',
+                    defaultMessage: 'View',
+                  })}
+                </span>
               </a>
             </Button>
             {/* A maintenance window's occurrence is the window's to remove. */}
@@ -448,7 +611,7 @@ function IncidentMenu({ incident }: { incident: StatusIncidentAdminDetail }) {
           <Button
             variant="outline"
             size="icon"
-            className="size-8"
+            className={cn('size-8', PHONE_ICON)}
             aria-label={intl.formatMessage({
               id: 'admin.shell.homeActions.actions',
               defaultMessage: 'Actions',
@@ -507,10 +670,12 @@ function When({ at }: { at: string }) {
   const formatDate = useLocalDateFormatter()
   const ms = Date.parse(at)
   return (
-    <span className="whitespace-nowrap text-xs leading-5 tabular-nums text-muted-foreground">
+    <span className="whitespace-nowrap text-xs leading-5 tabular-nums text-muted-foreground max-sm:absolute max-sm:end-0 max-sm:top-0">
       {formatDate(new Date(ms), TIME)}
       {!sameDay(ms) && (
-        <span className="block text-[11px] leading-4">{formatDate(new Date(ms), DAY)}</span>
+        <span className="max-sm:ms-1.5 sm:block sm:text-[11px] sm:leading-4">
+          {formatDate(new Date(ms), DAY)}
+        </span>
       )}
     </span>
   )
@@ -575,6 +740,10 @@ function emailLine(
   }
 }
 
+/** Time, dot, words; on a phone the time moves to the end of the first line. */
+const TIMELINE_ROW =
+  'relative grid grid-cols-[0.5rem_minmax(0,1fr)] gap-x-2 sm:grid-cols-[4.5rem_0.5rem_minmax(0,1fr)] sm:gap-x-3'
+
 /** Updates in the stages' own colours; internal events as quiet lines between them. */
 function Timeline({
   entries,
@@ -592,21 +761,19 @@ function Timeline({
           <li
             key={i}
             data-timeline="internal"
-            className="grid grid-cols-[4.5rem_0.5rem_minmax(0,1fr)] gap-x-3 text-muted-foreground"
+            className={cn(TIMELINE_ROW, 'text-muted-foreground')}
           >
             <When at={e.at} />
             <span
               aria-hidden="true"
               className="mt-2 size-1.5 justify-self-center rounded-full bg-muted-foreground/40"
             />
-            <span className="text-xs leading-5">{activityLabel(intl, formatDate, e.entry)}</span>
+            <span className="text-xs leading-5 max-sm:pe-28">
+              {activityLabel(intl, formatDate, e.entry)}
+            </span>
           </li>
         ) : (
-          <li
-            key={i}
-            data-timeline="public"
-            className="grid grid-cols-[4.5rem_0.5rem_minmax(0,1fr)] gap-x-3"
-          >
+          <li key={i} data-timeline="public" className={TIMELINE_ROW}>
             <When at={e.at} />
             <span
               aria-hidden="true"
@@ -614,7 +781,7 @@ function Timeline({
               style={{ backgroundColor: LIFECYCLE_COLORS[e.status as StatusIncidentLifecycle] }}
             />
             <div className="min-w-0">
-              <p className="text-xs leading-5">
+              <p className="text-xs leading-5 max-sm:pe-28">
                 <span
                   className="font-semibold"
                   style={{ color: LIFECYCLE_COLORS[e.status as StatusIncidentLifecycle] }}
@@ -622,7 +789,7 @@ function Timeline({
                   {lifecycleLabel(intl, e.status as StatusIncidentLifecycle)}
                 </span>
                 {(e.auto || e.authorName) && (
-                  <span className="text-muted-foreground">
+                  <span className="text-muted-foreground max-sm:hidden">
                     {' · '}
                     {e.auto ? (
                       intl.formatMessage({
