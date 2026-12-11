@@ -84,6 +84,8 @@ import {
 // can import conversationToDTO from that same module without a circular
 // import; re-exported here so callers have one place to import the P2-D.1
 // translation API surface from.
+import { automaticTranslationLanguages, isTranslated } from './automatic-translation'
+import { getMainLanguage } from '@/lib/server/domains/settings/settings.service'
 import { conversationToDTO, translationStateFrom } from './conversation.query'
 import { publishConversationUpdate } from '@/lib/server/realtime/conversation-channels'
 import { isTestCustomer } from '@/lib/server/test-data'
@@ -265,10 +267,22 @@ export async function maybeDetectCustomerLanguage(
       .set({ detectedCustomerLanguage: language })
       .where(eq(conversations.id, conversation.id))
       .returning()
-    return updated ?? conversation
+    if (!updated) return conversation
+    if (language !== UNDETERMINED_LANGUAGE) await publishDetectedLanguage(updated)
+    return updated
   } catch (err) {
     log.error({ err, conversation_id: conversation.id }, 'customer language detection failed')
     return conversation
+  }
+}
+
+/** An open thread translates, or offers to, as soon as the language is known. */
+async function publishDetectedLanguage(conversation: Conversation): Promise<void> {
+  try {
+    const dto = await conversationToDTO(conversation, 'agent')
+    await publishConversationUpdate(conversation.id, dto)
+  } catch (err) {
+    log.warn({ err, conversation_id: conversation.id }, 'detected language not published')
   }
 }
 
@@ -444,7 +458,8 @@ export async function resolveOutgoingReplyTranslation(
     .from(user)
     .where(eq(user.id, input.teammateUserId))
     .limit(1)
-  const teammateLocale = primaryLanguageSubtag(teammateRow?.preferredLanguage) ?? 'en'
+  const teammateLocale =
+    primaryLanguageSubtag(teammateRow?.preferredLanguage) ?? (await getMainLanguage())
 
   if (sameLanguage(teammateLocale, context.customerLocale)) return passthrough()
 
@@ -495,6 +510,7 @@ async function replyLanguageOf(conversationId: ConversationId, detected: string)
 }
 
 export interface InboxTranslationContext {
+  /** A teammate turned translation on, or it is automatic for the customer's language. */
   enabled: boolean
   /** The customer's detected language, or null when nothing has been
    *  detected yet (nothing to translate against) — also null when detection
@@ -513,6 +529,7 @@ export async function getInboxTranslationContext(
     .select({
       translationEnabled: conversations.translationEnabled,
       detectedCustomerLanguage: conversations.detectedCustomerLanguage,
+      translationDismissedAt: conversations.translationDismissedAt,
     })
     .from(conversations)
     .where(eq(conversations.id, conversationId))
@@ -521,18 +538,20 @@ export async function getInboxTranslationContext(
 }
 
 /** A conversation row's translation state. */
-export function translationContextOf(
-  row: Pick<Conversation, 'translationEnabled' | 'detectedCustomerLanguage'>
-): InboxTranslationContext {
+export async function translationContextOf(
+  row: Pick<
+    Conversation,
+    'translationEnabled' | 'detectedCustomerLanguage' | 'translationDismissedAt'
+  >
+): Promise<InboxTranslationContext> {
   const customerLocale =
     row.detectedCustomerLanguage === UNDETERMINED_LANGUAGE ? null : row.detectedCustomerLanguage
-  return { enabled: row.translationEnabled, customerLocale }
+  return { enabled: isTranslated(row, await automaticTranslationLanguages()), customerLocale }
 }
 
 /** Manual per-conversation activation toggle (ACTIVATION). Turning
- *  translation ON clears any earlier dismissal, so a later manual turn-off
- *  can surface the suggestion banner again if the detected language still
- *  differs from the viewing teammate's. */
+ *  translation off also dismisses the offer, so neither automatic
+ *  translation nor the banner brings it back; turning it on clears that. */
 export async function setInboxTranslationEnabled(
   conversationId: ConversationId,
   enabled: boolean,
@@ -540,12 +559,12 @@ export async function setInboxTranslationEnabled(
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
-  const existing = await assertConversationVisible(conversationId, actor)
+  await assertConversationVisible(conversationId, actor)
   const [updated] = await db
     .update(conversations)
     .set({
       translationEnabled: enabled,
-      translationDismissedAt: enabled ? null : existing.translationDismissedAt,
+      translationDismissedAt: enabled ? null : new Date(),
       updatedAt: new Date(),
     })
     .where(eq(conversations.id, conversationId))

@@ -368,16 +368,20 @@ export async function sendLinkedReplies(target: LinkTarget): Promise<LinkedRepli
         content,
         contentJson,
         teammateUserId: author.userId,
-        context: translation.translationContextOf(conversation),
+        context: await translation.translationContextOf(conversation),
       })
       content = resolved.content
       contentJson = resolved.contentJson
       translatedFrom = resolved.translatedFrom
     } catch (err) {
-      log.warn({ err, link_id: link.id }, 'linked reply translation failed; not sent')
-      await settle(link.id, { state: 'failed', error: 'translation_failed' })
-      result.failed += 1
-      continue
+      // Only a conversation a teammate turned translation on for waits for it.
+      if (conversation.translationEnabled) {
+        log.warn({ err, link_id: link.id }, 'linked reply translation failed; not sent')
+        await settle(link.id, { state: 'failed', error: 'translation_failed' })
+        result.failed += 1
+        continue
+      }
+      log.warn({ err, link_id: link.id }, 'linked reply translation failed; sending the original')
     }
 
     try {
