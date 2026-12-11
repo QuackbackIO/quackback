@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Това работно пространство е временно спряно",
   "workspaceUnavailable.paused.body": "Екипът му временно го е спрял. Всичко, което вече сте споделили, е запазено.",
   "workspaceUnavailable.paused.owner": "Вие ли управлявате това работно пространство? Влезте в Quackback, за да видите защо е спряно.",
+  "workspaceUnavailable.maintenance.title": "Това работно пространство ще се върне след няколко минути",
+  "workspaceUnavailable.maintenance.body": "В момента се извършва поддръжка. Всичко, което вече сте споделили, е запазено.",
   "workspaceUnavailable.unknown.title": "Тук няма работно пространство",
   "workspaceUnavailable.unknown.body": "На {host} няма нищо настроено. Проверете адреса или попитайте този, който ви е изпратил връзката.",
   "workspaceUnavailable.unknown.owner": "Настройвате работно пространство? Влезте в Quackback.",

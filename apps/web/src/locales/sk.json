@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Tento pracovný priestor je pozastavený",
   "workspaceUnavailable.paused.body": "Jeho tím ho zatiaľ pozastavil. Všetko, čo ste už zdieľali, zostáva zachované.",
   "workspaceUnavailable.paused.owner": "Spravujete tento pracovný priestor? Prihláste sa do Quackbacku a zistite, prečo je pozastavený.",
+  "workspaceUnavailable.maintenance.title": "Tento pracovný priestor bude o pár minút späť",
+  "workspaceUnavailable.maintenance.body": "Práve prebieha údržba. Všetko, čo ste už zdieľali, zostáva zachované.",
   "workspaceUnavailable.unknown.title": "Nie je tu žiadny pracovný priestor",
   "workspaceUnavailable.unknown.body": "Na adrese {host} nie je nič nastavené. Skontrolujte adresu alebo sa opýtajte toho, kto vám poslal odkaz.",
   "workspaceUnavailable.unknown.owner": "Nastavujete pracovný priestor? Prihláste sa do Quackbacku.",

@@ -22,6 +22,7 @@
  * | `redirect` — obsolete friendly platform hostname | 308 for GET/HEAD, 409 otherwise; an integration webhook is served by the destination when this process serves it | none; a webhook opens the destination's |
  * | `suspended` because deleted — in its restore window | 404, "isn't available" page | none |
  * | `suspended` as a takedown — fraud, spam, prohibited content, a legal request | 404, "isn't available" page | none |
+ * | `suspended` for maintenance | 503 + `Retry-After: 60`, "back in a few minutes" page | none |
  * | `suspended` for any other reason — paused | 503 + `Retry-After`, "paused" page; the reason is never shown | none |
  * | `deleting` — teardown in flight | 410, "isn't available" page | none |
  * | `invalid` — a record exists but fails the contract | 503, alert | none |
@@ -67,6 +68,13 @@ const GONE_REASONS: ReadonlySet<string> = new Set([
   'prohibited_content',
   'legal',
 ])
+
+/**
+ * The suspension reason for a short planned outage: the workspace's operator is
+ * working on it and it comes back by itself. Nobody paused it, so the visitor is
+ * told to come back in a few minutes, with a retry hint to match.
+ */
+const MAINTENANCE_REASON = 'maintenance'
 
 /** Cache-Control on every refusal: a routing decision must never be cached. */
 const NO_STORE = { 'cache-control': 'no-store' } as const
@@ -226,7 +234,8 @@ export async function resolveWorkspaceAndContinue<T>({
       // The reason goes to the log, never to the visitor: they are the
       // workspace's customers, and a billing or moderation reason is not theirs
       // to read. A deleted workspace is gone as far as they can tell, and so is
-      // one taken down; any other suspension is a pause the team can lift.
+      // one taken down; maintenance ends by itself; any other suspension is a
+      // pause the team can lift.
       if (acquisition.reason === 'deleted') {
         return unavailableResponse(request, 'deleted', { status: 404, host: acquisition.hostname })
       }
@@ -235,6 +244,13 @@ export async function resolveWorkspaceAndContinue<T>({
       // It reads as an address with nothing at it.
       if (GONE_REASONS.has(acquisition.reason)) {
         return unavailableResponse(request, 'unknown', { status: 404, host: acquisition.hostname })
+      }
+      if (acquisition.reason === MAINTENANCE_REASON) {
+        return unavailableResponse(request, 'maintenance', {
+          status: 503,
+          host: acquisition.hostname,
+          headers: { 'retry-after': '60' },
+        })
       }
       return unavailableResponse(request, 'paused', {
         status: 503,
