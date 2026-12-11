@@ -1,7 +1,7 @@
 /**
  * Workflow messages in the customer's language (area LANG-BOT): a workflow
- * with "Translate messages into the customer's language" on sends its
- * messages and buttons in the visitor's language, keeps each button's branch,
+ * sends its messages and buttons in the visitor's language while Conversations
+ * are translated and the language is supported, keeps each button's branch,
  * shows teammates the original, falls back to the original when the AI
  * fails, puts a person's chosen language before the Messenger's, and keeps
  * the Messenger's variant (zh-tw, pt-br) when detection names only the
@@ -19,6 +19,7 @@ import { test, expect } from '../../support/fixtures'
 import { fakeAi } from '../../support/fake-ai-client'
 import { supportDb } from '../../support/db'
 import {
+  ISOLATED,
   conversationRow,
   conversationWithMessage,
   doc,
@@ -29,17 +30,17 @@ import {
   withWorkflows,
   type WorkflowSpec,
 } from '../../support/automation'
+import { withSettings } from '../../support/isolated-settings'
 import { catalogue, snap } from '../../support/languages'
 import { mintCustomer, openWidget, signSsoToken, widgetSecret } from '../../support/widget-portal'
 import { setPersonLanguage } from '../../support/languages-people'
 
 /** Ask with two buttons, then one message per button. */
-function welcome(marker: string, opts: { autoTranslate: boolean }): WorkflowSpec {
+function welcome(marker: string): WorkflowSpec {
   return {
     name: `Welcome ${marker}`,
     class: 'customer_facing',
     triggerType: 'message.created',
-    triggerSettings: opts.autoTranslate ? { autoTranslate: true } : {},
     live: true,
     graph: markerChain(
       marker,
@@ -63,6 +64,24 @@ function welcome(marker: string, opts: { autoTranslate: boolean }): WorkflowSpec
       ]
     ),
   }
+}
+
+/** Runs with the welcome workflow live, and Conversations translated or not. */
+function withWelcome<T>(
+  marker: string,
+  run: (workflowIds: string[]) => Promise<T>,
+  { translate = true } = {}
+): Promise<T> {
+  return withSettings(
+    {
+      language_config: { mainLanguage: 'en', translateConversations: translate },
+      help_center_config: {
+        'locales.default': 'en',
+        'locales.additional': ['fr', 'de', 'zh-tw', 'pt-br'],
+      },
+    },
+    () => withWorkflows([welcome(marker)], run)
+  )
 }
 
 /** Script the French (or German) answers for both blocks the billing path sends. */
@@ -144,14 +163,15 @@ const VARIANT_VISITORS = [
 ] as const
 
 test.describe('LANG-BOT workflow messages in the customer language', () => {
+  test.skip(!ISOLATED, 'changes the language settings; runs in support-isolated')
   test.describe.configure({ timeout: 180_000 })
 
   test(
     'LANG-BOT-1 a French visitor gets the message and buttons in French, a tap follows its branch, and the inbox shows the original',
-    { tag: '@core' },
+    { tag: ['@isolated', '@core'] },
     async ({ page, asPerson, marker }) => {
       await scriptTranslations(marker, 'fr')
-      await withWorkflows([welcome(marker, { autoTranslate: true })], async ([workflowId]) => {
+      await withWelcome(marker, async ([workflowId]) => {
         // The host page asks for French; the visitor writes too little to detect.
         const widget = await openWidget(page, { locale: 'fr' })
         const conversationId = await startInWidget(widget, 'fr', `Salut ${marker}`)
@@ -221,30 +241,34 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
 
   test(
     'LANG-BOT-2 with the switch off a French visitor gets the main language and nothing is translated',
-    { tag: '@core' },
+    { tag: ['@isolated', '@core'] },
     async ({ page, marker }) => {
       await scriptTranslations(marker, 'fr')
-      await withWorkflows([welcome(marker, { autoTranslate: false })], async ([workflowId]) => {
-        const widget = await openWidget(page, { locale: 'fr' })
-        const conversationId = await startInWidget(widget, 'fr', `Salut ${marker}`)
-        await expect(widget.getByText(`How can we help ask-${marker}?`).first()).toBeVisible({
-          timeout: 30_000,
-        })
-        await expect(widget.getByRole('button', { name: 'Billing', exact: true })).toBeVisible()
-        await waitForRun(conversationId, workflowId, 'waiting')
-        expect(await fakeAi.requests({ contains: `ask-${marker}` })).toEqual([])
-        expect(await blockTranslationRows(workflowId)).toEqual([])
-      })
+      await withWelcome(
+        marker,
+        async ([workflowId]) => {
+          const widget = await openWidget(page, { locale: 'fr' })
+          const conversationId = await startInWidget(widget, 'fr', `Salut ${marker}`)
+          await expect(widget.getByText(`How can we help ask-${marker}?`).first()).toBeVisible({
+            timeout: 30_000,
+          })
+          await expect(widget.getByRole('button', { name: 'Billing', exact: true })).toBeVisible()
+          await waitForRun(conversationId, workflowId, 'waiting')
+          expect(await fakeAi.requests({ contains: `ask-${marker}` })).toEqual([])
+          expect(await blockTranslationRows(workflowId)).toEqual([])
+        },
+        { translate: false }
+      )
     }
   )
 
   test(
     'LANG-BOT-3 when the AI fails the original is sent and the run continues',
-    { tag: '@core' },
+    { tag: ['@isolated', '@core'] },
     async ({ page, marker }) => {
       await fakeAi.script({ marker: `ask-${marker}`, status: 500, error: 'provider down' })
       await fakeAi.script({ marker: `bill-${marker}`, status: 500, error: 'provider down' })
-      await withWorkflows([welcome(marker, { autoTranslate: true })], async ([workflowId]) => {
+      await withWelcome(marker, async ([workflowId]) => {
         const widget = await openWidget(page, { locale: 'fr' })
         const conversationId = await startInWidget(widget, 'fr', `Salut ${marker}`)
         await expect(widget.getByText(`How can we help ask-${marker}?`).first()).toBeVisible({
@@ -269,7 +293,7 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
 
   test(
     "LANG-BOT-4 a person's chosen language wins over the Messenger's",
-    { tag: '@core' },
+    { tag: ['@isolated', '@core'] },
     async ({ page, request, marker, customerEmail }) => {
       // The question goes out in French; the person then chooses German, and
       // the run's next message, resolved when it resumes, is in German.
@@ -289,7 +313,7 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
         { id: customer.email, email: customer.email },
         await widgetSecret(request)
       )
-      await withWorkflows([welcome(marker, { autoTranslate: true })], async ([workflowId]) => {
+      await withWelcome(marker, async ([workflowId]) => {
         // The host page asks for French, so the Messenger speaks French.
         const widget = await openWidget(page, { ssoToken, locale: 'fr' })
         const conversationId = await startInWidget(widget, 'fr', `Salut ${marker}`)
@@ -313,7 +337,7 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
   for (const v of VARIANT_VISITORS) {
     test(
       `LANG-BOT-5 a ${v.locale} Messenger visitor whose writing is detected as ${v.detected} keeps getting ${v.locale}`,
-      { tag: '@core' },
+      { tag: ['@isolated', '@core'] },
       async ({ page, marker }) => {
         // Detection reads the visitor's writing and names only the language.
         await fakeAi.script({ marker: `says-${marker}`, json: { language: v.detected } })
@@ -325,7 +349,7 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
           marker: `bill-${marker}`,
           json: { body: `${v.bill} bill-${marker}`, labels: [] },
         })
-        await withWorkflows([welcome(marker, { autoTranslate: true })], async ([workflowId]) => {
+        await withWelcome(marker, async ([workflowId]) => {
           const widget = await openWidget(page, { locale: v.locale })
           // Enough writing for detection to run before the first message.
           const conversationId = await startInWidget(widget, v.locale, `${v.says} says-${marker}`)
