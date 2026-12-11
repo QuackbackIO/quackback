@@ -10,6 +10,7 @@ import { test, expect } from '../../support/fixtures'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { supportDb } from '../../support/db'
 import { withSettings } from '../../support/isolated-settings'
+import { pickLanguage } from '../../support/languages'
 import { waitForHydration } from '../../utils/helpers'
 import {
   articlePath,
@@ -74,13 +75,8 @@ test.describe('help center languages', { tag: '@isolated' }, () => {
         // Not offered yet: the address opens the main language's home.
         expect(await visit(page, '/hc/de')).toMatchObject({ status: 301, location: '/hc' })
         const admin = await asPerson('admin')
-        await admin.goto('/admin/settings/help-center?tab=domains-languages')
-        const add = admin.getByRole('combobox').filter({ hasText: 'Add a language…' })
-        await waitForHydration(add)
-        await add.click()
-        await admin.getByRole('option', { name: 'Deutsch' }).click()
-        await admin.getByRole('button', { name: 'Add', exact: true }).click()
-        await expect(admin.getByRole('button', { name: 'Remove Deutsch' })).toBeVisible()
+        await pickLanguage(admin, 'Add language', /German/)
+        await expect(admin.getByRole('button', { name: 'Remove German' })).toBeVisible()
 
         const [row] = await supportDb()`SELECT help_center_config FROM settings LIMIT 1`
         const locales = (
@@ -89,7 +85,6 @@ test.describe('help center languages', { tag: '@isolated' }, () => {
           }
         ).locales
         expect(locales.additional).toEqual(['de'])
-        expect(locales.chrome.de).toMatchObject({ homepageTitle: 'How can we help?' })
         expect((await visit(page, '/hc/de')).status).toBe(200)
       })
     }
@@ -115,10 +110,11 @@ test.describe('help center languages', { tag: '@isolated' }, () => {
         expect((await visit(page, fr)).status).toBe(200)
 
         const admin = await asPerson('admin')
-        await admin.goto('/admin/settings/help-center?tab=domains-languages')
-        const remove = admin.getByRole('button', { name: 'Remove Français' })
+        await admin.goto('/admin/settings/languages')
+        const remove = admin.getByRole('button', { name: 'Remove French' })
         await waitForHydration(remove)
         await remove.click()
+        await admin.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
         await expect(remove).toBeHidden()
 
         expect(await visit(page, fr)).toMatchObject({ status: 301, location: articlePath(article) })

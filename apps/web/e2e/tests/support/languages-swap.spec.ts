@@ -27,6 +27,8 @@ import {
   translateArticle,
   translateCollection,
   words,
+  LANGUAGES_PAGE,
+  languageRow,
 } from '../../support/languages'
 
 const HOME = {
@@ -86,8 +88,8 @@ test.describe('a main language that is an extra language swaps in', () => {
 
       const before = await contentLanguageCounts()
       const api = await personApi(playwright, 'admin')
-      const setMain = async (mainLanguage: string) => {
-        const res = await callServerFn(api, 'updateLanguageSettingsFn', { mainLanguage })
+      const setMain = async (defaultLanguage: string) => {
+        const res = await callServerFn(api, 'updateLanguageSettingsFn', { defaultLanguage })
         expect(res.ok, res.error.slice(0, 400)).toBe(true)
       }
       const search = async (locale: string) => {
@@ -245,36 +247,27 @@ test.describe('a main language that is an extra language swaps in', () => {
   )
 
   test(
-    'LANG-SW-2 the plan caps help center languages: adding one past the cap is refused on the Languages card; a swap at the cap still works and keeps the order',
+    'LANG-SW-2 the plan caps help center languages: adding one past the cap is refused; a swap at the cap still works and keeps the order',
     { tag: ['@nightly', '@isolated'] },
     async ({ asPerson, playwright }) => {
       // Each move goes article by article over the whole help center.
       test.setTimeout(240_000)
       const before = await contentLanguageCounts()
       const api = await personApi(playwright, 'admin')
-      const setMain = async (mainLanguage: string) => {
-        const res = await callServerFn(api, 'updateLanguageSettingsFn', { mainLanguage })
+      const setMain = async (defaultLanguage: string) => {
+        const res = await callServerFn(api, 'updateLanguageSettingsFn', { defaultLanguage })
         expect(res.ok, res.error.slice(0, 400)).toBe(true)
       }
       await withSettings(hcLanguages({ main: 'en', extra: ['de', 'fr'] }), () =>
         withTierLimits({ maxHelpCenterLocales: 3 }, async () => {
           const admin = await asPerson('admin')
-          await admin.goto('/admin/settings/help-center?tab=domains-languages')
-          await expect(admin.getByTestId('hc-main-language')).toContainText('English', {
-            timeout: 20_000,
-          })
-          // A click before the page hydrates opens nothing: open until the list shows.
-          const listbox = admin.getByRole('listbox')
-          await expect(async () => {
-            if (!(await listbox.isVisible()))
-              await admin.getByRole('combobox').filter({ hasText: 'Add a language' }).click()
-            await expect(listbox).toBeVisible({ timeout: 2_000 })
-          }).toPass({ timeout: 20_000 })
-          await listbox.getByRole('option', { name: /Español|Spanish/ }).click({ timeout: 10_000 })
-          await admin.getByRole('button', { name: 'Add', exact: true }).click()
-          await expect(
-            admin.getByText(/reached your plan's help center languages limit \(3\)/)
-          ).toBeVisible({ timeout: 15_000 })
+          await admin.goto(LANGUAGES_PAGE)
+          await expect(languageRow(admin, 'English')).toContainText('Default', { timeout: 20_000 })
+          await expect(admin.getByText('3 of 3 languages')).toBeVisible()
+          await expect(admin.getByRole('button', { name: 'Add language' })).toHaveCount(0)
+          const refused = await callServerFn(api, 'addLanguageFn', { language: 'es' })
+          expect(refused.ok).toBe(false)
+          expect(refused.error).toMatch(/languages limit \(3\)/)
           await snap(admin, 'sw-plan-cap-refused')
           expect((await storedHelpCenterLanguages()).extra).toEqual(['de', 'fr'])
 
@@ -284,7 +277,7 @@ test.describe('a main language that is an extra language swaps in', () => {
             await setMain('de')
             expect((await storedHelpCenterLanguages()).extra).toEqual(['en', 'fr'])
             await admin.reload()
-            await expect(admin.getByTestId('hc-main-language')).toContainText('German', {
+            await expect(languageRow(admin, 'Deutsch')).toContainText('Default', {
               timeout: 20_000,
             })
             await snap(admin, 'sw-plan-cap-german-main')
