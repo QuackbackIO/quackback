@@ -406,7 +406,7 @@ interface AgentMessageBubbleProps {
   highlighted?: boolean
   /** When true, render external link preview cards below non-note messages. */
   linkPreviews?: boolean
-  /** Inbox translation: a fetched translation of a plain-text customer
+  /** Inbox translation: a fetched translation of a customer's
    *  message while translation is on for the conversation, or the original of
    *  a message that was sent translated (a teammate's reply, or a workflow
    *  message in the customer's language). The bubble shows the message as
@@ -635,6 +635,9 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   const richBody = visibleRichBody(message.contentJson)
   // An attachment-only message shows its attachments with no empty bubble.
   const hasBody = hasBubbleBody(message.content, richBody) || !!message.block
+  // Shown instead of the message's own body: its translation, or its original.
+  const shownInstead =
+    translation?.[translation.showingOriginal ? 'originalContent' : 'translatedContent'] ?? null
   // "Show original" under a message shown translated (or "Show translation"
   // while its original shows), whatever form the message body takes.
   const translationToggle = translation && (
@@ -745,10 +748,9 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                   ) : jumbo ? (
                     // A lone-emoji message renders large (Slack/iMessage style).
                     <div className={JUMBO_EMOJI_CLASS}>{message.content}</div>
-                  ) : translation?.showingOriginal ? (
-                    // The original of a message sent translated, as plain text.
+                  ) : shownInstead !== null ? (
                     <>
-                      <MessageMarkdown text={translation.originalContent} />
+                      <MessageMarkdown text={shownInstead} />
                       {translationToggle}
                     </>
                   ) : richBody ? (
@@ -779,9 +781,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                   ) : (
                     message.content && (
                       <>
-                        <MessageMarkdown
-                          text={translation ? translation.translatedContent : message.content}
-                        />
+                        <MessageMarkdown text={message.content} />
                         {translationToggle}
                       </>
                     )

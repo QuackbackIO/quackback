@@ -15,15 +15,31 @@ import {
   type PreparedTranslationText,
 } from '@/lib/server/translation/translation-text'
 import { addedTargets, checkTranslation } from '@/lib/server/translation/translation-checks'
+import {
+  EMPTY_GLOSSARY,
+  glossaryHashPart,
+  glossaryPromptLines,
+  type TranslationGlossary,
+} from '@/lib/server/translation/glossary'
 import { sameLanguage } from '@/lib/shared/content-language'
 
 /** The longest translated title kept. Post titles are 200 characters; a translation may run longer. */
 export const MAX_TRANSLATED_TITLE = 400
 
-/** Stable for a post's words; changes when its title or body changes. */
-export function postSourceHash(post: { title: string; content: string }): string {
+/** Stable for a post's words; changes when its title, its body or the glossary changes. */
+export function postSourceHash(
+  post: { title: string; content: string },
+  glossary: TranslationGlossary = EMPTY_GLOSSARY
+): string {
   return createHash('sha256')
-    .update(JSON.stringify({ v: 1, title: post.title, content: post.content }))
+    .update(
+      JSON.stringify({
+        v: 1,
+        title: post.title,
+        content: post.content,
+        glossary: glossaryHashPart(glossary),
+      })
+    )
     .digest('hex')
 }
 
@@ -48,12 +64,13 @@ function cleanTitle(title: string): string | null {
 export function buildTitlesPrompt(input: {
   titles: Array<{ id: string; title: string }>
   targetLocale: string
+  glossary?: TranslationGlossary
 }): { system: string; user: string } {
   const system = `You translate the titles of feedback posts on a product's public feedback board.
 Translate each title into the locale "${input.targetLocale}". Keep product names, code and
 version numbers as written, and keep the tone of the original. When a title is already
 written in that language, set "sameLanguage" to true and return the title unchanged.
-Answer every id you were given, once.
+Answer every id you were given, once.${glossaryPromptLines(input.glossary ?? EMPTY_GLOSSARY)}
 
 Return strict JSON only:
 {"titles": [{"id": "string", "sameLanguage": false, "title": "string"}]}
@@ -94,7 +111,12 @@ export function preparePostBody(body: TiptapContent): PreparedPostBody {
   return { source: body, prepared: prepareTranslationText(body) }
 }
 
-export function buildBodyPrompt(input: { title: string; markdown: string; targetLocale: string }): {
+export function buildBodyPrompt(input: {
+  title: string
+  markdown: string
+  targetLocale: string
+  glossary?: TranslationGlossary
+}): {
   system: string
   user: string
 } {
@@ -104,7 +126,7 @@ preserve all formatting. Keep every token written like ⟦C0⟧, ⟦I0⟧, ⟦U0
 as it is, once, in the matching place. Keep product names, code and version numbers as written.
 Name the language the post is written in as a short BCP-47 tag ("de", "pt-BR"), or "und" if
 you cannot tell. When the post is already written in the target language, set
-"sameLanguage" to true and return the title and body unchanged.
+"sameLanguage" to true and return the title and body unchanged.${glossaryPromptLines(input.glossary ?? EMPTY_GLOSSARY)}
 
 Return strict JSON only:
 {"sourceLanguage": "string", "sameLanguage": false, "title": "string", "body": "string"}

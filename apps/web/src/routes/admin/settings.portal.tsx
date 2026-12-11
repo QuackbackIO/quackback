@@ -230,9 +230,10 @@ function DesignSummary() {
             <SettingsListRow
               title={intl.formatMessage({
                 id: 'admin.settings.portal.page.helpCenterDomainAnd',
-                defaultMessage: 'Help Center domain and languages',
+                defaultMessage: 'Help Center domain',
               })}
               to="/admin/settings/help-center"
+              search={{ tab: 'domain' }}
               trailing={
                 <span className="text-[13px] text-muted-foreground">
                   <FormattedMessage

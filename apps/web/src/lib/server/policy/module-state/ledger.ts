@@ -195,13 +195,13 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       "The per-token inbound alert rate budget. Each key is the request's workspaceKey() joined to the token's hash, so a hit is only ever for the same token in the same workspace, and it holds only a count and a time.",
   },
   {
-    file: 'apps/web/src/lib/server/domains/posts/post-translation.service.ts',
+    file: 'apps/web/src/lib/server/translation/in-flight.ts',
     name: 'inFlight',
     category: 'workspace-scoped-key',
     keyedBy: 'workspaceScopedKey',
     reason:
-      'One model call per post and reader language at a time: a second request for the same ' +
-      'translation waits for the first. Each key is workspaceScopedKey() of the post ids and ' +
+      'One model call per translation or language detection at a time: a second request for the ' +
+      'same one waits for the first. Each key is workspaceScopedKey() of the item and its ' +
       "language, so a hit only ever joins the same workspace's own call, and the entry is removed " +
       'when the call settles.',
   },
