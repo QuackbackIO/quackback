@@ -160,7 +160,7 @@ test.describe('help center settings in the teammate language', () => {
   }
 
   test(
-    'LANG-ADMIN-HC-SETTINGS-2-de a language past the plan cap is refused in German, with the cap',
+    'LANG-ADMIN-HC-SETTINGS-2-de at the plan cap the languages page says so in German, in place of Add language',
     { tag: ['@core', '@isolated'] },
     async ({ browser, newTeammate }) => {
       test.setTimeout(90_000)
@@ -175,25 +175,17 @@ test.describe('help center settings in the teammate language', () => {
       await withTierLimits({ maxHelpCenterLocales: cap }, async () => {
         const { context, page } = await adminPage(browser, newTeammate, { chosen: 'de' })
         try {
-          await openAdminIn(page, '/admin/settings/help-center?tab=domains-languages', 'de')
-          await page
-            .getByRole('combobox')
-            .filter({ hasText: words['admin.settings.channels.helpCenterDomains.addLanguage']! })
-            .click()
-          await page.getByRole('option').first().click()
-          await page
-            .getByRole('button', {
-              name: words['admin.settings.channels.helpCenterDomains.add'],
-              exact: true,
+          await openAdminIn(page, '/admin/settings/languages', 'de')
+          // No room for another: the count stands where Add language would.
+          await expect(
+            page.getByRole('heading', {
+              name: words['admin.settings.language.supported.title'],
             })
-            .click()
-          const refusal = words['admin.shell.errorNotice.code.helpCenterLanguageLimit']!.replace(
-            '{max}',
-            String(cap)
-          )
-          await expect(page.getByText(refusal)).toBeVisible({ timeout: 15_000 })
-          await page.getByText(refusal).scrollIntoViewIfNeeded()
-          await expect(page.getByText(/help center languages limit/i)).toHaveCount(0)
+          ).toBeVisible({ timeout: 20_000 })
+          await expect(page.getByText(new RegExp(`\\b${cap}\\b.*\\b${cap}\\b`))).toBeVisible()
+          await expect(
+            page.getByRole('button', { name: words['admin.settings.language.add'] })
+          ).toHaveCount(0)
           await snap(page, 'hc-settings-de-language-cap')
         } finally {
           await context.close()

@@ -5,6 +5,7 @@
  */
 import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { Link } from '@tanstack/react-router'
+import { useCanOpenSettingsPage } from '@/lib/client/hooks/use-permission'
 import { cn } from '@/lib/shared/utils'
 import { changelogLanguageName as languageName } from '@/components/shared/changelog-language'
 
@@ -48,16 +49,14 @@ export function ChangelogLanguageBar({
   entries,
   active,
   onSelect,
-  canManage,
 }: {
   ownLocale: string
   entries: ChangelogLanguageEntry[]
   active: string
   onSelect: (locale: string) => void
-  /** Offers adding a language; off for someone who can only read. */
-  canManage: boolean
 }) {
   const intl = useIntl()
+  const canOpenLanguages = useCanOpenSettingsPage('/admin/settings/languages')
   const tab = (selected: boolean) =>
     cn(
       'flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-sm transition-colors',
@@ -103,9 +102,9 @@ export function ChangelogLanguageBar({
           </span>
         </button>
       ))}
-      {canManage && (
+      {canOpenLanguages && (
         <Link
-          to="/admin/settings/general"
+          to="/admin/settings/languages"
           className="ms-1 shrink-0 text-xs text-muted-foreground hover:text-foreground"
         >
           <FormattedMessage

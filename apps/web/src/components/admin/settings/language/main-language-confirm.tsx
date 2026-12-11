@@ -1,5 +1,5 @@
 /**
- * The confirmation before the main language changes, with what the change
+ * The confirmation before the default language changes, with what the change
  * does to the help center, counted by the server: the articles and
  * collections that swap to their versions in the new language, the ones
  * relabelled, and the ones that stay in their own language. The change waits
@@ -154,7 +154,7 @@ export default function MainLanguageConfirm({
       title={intl.formatMessage(
         {
           id: 'admin.settings.language.confirm.title',
-          defaultMessage: 'Switch your main language to {language}?',
+          defaultMessage: 'Make {language} your default language?',
         },
         { language }
       )}
@@ -198,29 +198,13 @@ export default function MainLanguageConfirm({
               />
             </p>
           )}
-          <ul className="list-disc space-y-1 ps-5">
-            <li>
-              <FormattedMessage
-                id="admin.settings.language.confirm.visitors"
-                defaultMessage="Visitors whose language you have not added see your {language} articles."
-                values={{ language }}
-              />
-            </li>
-            <li>
-              <FormattedMessage
-                id="admin.settings.language.confirm.search"
-                defaultMessage="Help center search understands {language} words."
-                values={{ language }}
-              />
-            </li>
-          </ul>
         </div>
       }
       cancelLabel={intl.formatMessage({ id: 'common.cancel', defaultMessage: 'Cancel' })}
-      confirmLabel={intl.formatMessage(
-        { id: 'admin.settings.language.confirm.action', defaultMessage: 'Switch to {language}' },
-        { language }
-      )}
+      confirmLabel={intl.formatMessage({
+        id: 'admin.settings.language.changeDefault',
+        defaultMessage: 'Change default',
+      })}
       confirmDisabled={!counts}
       onConfirm={() => onConfirm(to)}
     />
