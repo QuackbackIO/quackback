@@ -15,7 +15,9 @@ import {
   type TiptapContent,
 } from '@/lib/server/db'
 import { NotFoundError } from '@/lib/shared/errors'
+import { getSupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import {
+  changelogOffersLanguage,
   deleteChangelogTranslation,
   getChangelogSource,
   getChangelogTranslation,
@@ -207,8 +209,8 @@ export interface ChangelogInLanguage {
 }
 
 /**
- * Entries in one language: each one's published version in `locale`, else its
- * own text. Without `locale`, each in its own language. One query for the
+ * Entries in one language: each one's published version in `locale` while
+ * readers are offered that language, else its own text. Without `locale`, each in its own language. One query for the
  * whole page.
  */
 export async function changelogEntriesInLanguage<
@@ -223,7 +225,11 @@ export async function changelogEntriesInLanguage<
   const result = new Map<ChangelogId, ChangelogInLanguage>()
   const wanted = locale ? entries.filter((e) => e.locale !== locale).map((e) => e.id) : []
   const versions = new Map<ChangelogId, ChangelogTranslation>()
-  if (locale && wanted.length > 0) {
+  if (
+    locale &&
+    wanted.length > 0 &&
+    changelogOffersLanguage(await getSupportedLanguages(), locale)
+  ) {
     const rows = await db.query.changelogEntryTranslations.findMany({
       where: (t, { and, eq: eqOp, inArray: inArrayOp }) =>
         and(

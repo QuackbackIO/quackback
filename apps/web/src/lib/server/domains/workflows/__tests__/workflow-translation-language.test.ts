@@ -7,6 +7,7 @@ const none: CustomerLanguageFacts = {
   visitorLocale: null,
   personDetected: null,
   mainLanguage: 'en',
+  extraLanguages: ['de', 'es', 'fr', 'it', 'nl', 'fil', 'pt-br', 'zh-cn'],
 }
 
 describe('customerLanguageOf: the send-time order', () => {
@@ -26,6 +27,19 @@ describe('customerLanguageOf: the send-time order', () => {
     expect(
       customerLanguageOf({ ...none, conversationDetected: 'IT', visitorLocale: 'es' })
     ).toMatchObject({ locale: 'it', source: 'conversation', translate: true })
+  })
+
+  it.each([
+    ['no', 'nb'],
+    ['tl', 'fil'],
+    ['iw', 'he'],
+  ])('knows a language by its other code: %s is %s', (conversationDetected, supported) => {
+    const facts = { ...none, conversationDetected }
+    expect(customerLanguageOf({ ...facts, extraLanguages: [supported] }).translate).toBe(true)
+    expect(
+      customerLanguageOf({ ...facts, mainLanguage: supported, extraLanguages: ['no', 'tl', 'iw'] })
+        .translate
+    ).toBe(false)
   })
 
   it("skips a detection that found no language ('und')", () => {
@@ -125,5 +139,12 @@ describe('customerLanguageOf: the send-time order', () => {
       source: 'conversation',
       translate: false,
     })
+  })
+
+  it('translates only into a supported language, matched by its main subtag', () => {
+    const reads = (visitorLocale: string, extraLanguages: string[]) =>
+      customerLanguageOf({ ...none, visitorLocale, extraLanguages })
+    expect(reads('sv', ['de'])).toMatchObject({ locale: 'sv', translate: false })
+    expect(reads('pt-pt', ['pt-br'])).toMatchObject({ locale: 'pt-pt', translate: true })
   })
 })

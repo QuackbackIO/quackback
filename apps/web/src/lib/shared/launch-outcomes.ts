@@ -31,7 +31,7 @@ const OUTCOMES: Record<string, string> = {
   'first-win.support': 'A customer starts a conversation',
   'first-win.private': 'Your team starts posting',
   'first-win.helpCenter': 'Your first reader is helped',
-  'first-win.status': 'Your first subscriber hears from you',
+  'first-win.status': 'Your status page gets its first subscriber',
 }
 
 /** The step's outcome line, or null for a step without one. */

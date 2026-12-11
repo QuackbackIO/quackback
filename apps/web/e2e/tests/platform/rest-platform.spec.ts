@@ -11,7 +11,7 @@
  */
 import { test, expect } from '../../support/fixtures'
 import { apiFor, expectJson } from '../../support/api-client'
-import { adminApi, missingScope } from '../../product/api-rest-content'
+import { adminApi } from '../../product/api-rest-content'
 
 test.describe.configure({ timeout: 60_000 })
 
@@ -70,20 +70,18 @@ test(
 )
 
 test(
-  'API-R-182 a file upload needs write:chat; a chat key stores it',
+  'API-R-182 a file upload needs write:chat or write:feedback; a chat key and a feedback key store it',
   { tag: '@nightly' },
   async ({ playwright, baseURL, people }) => {
+    // Feedback, changelog, article and chat scopes, but neither write:chat nor write:feedback.
     const { api: content } = await adminApi(playwright, baseURL, people, {
-      scopes: [
-        'read:feedback',
-        'write:feedback',
-        'write:changelog',
-        'read:article',
-        'write:article',
-      ],
+      scopes: ['read:feedback', 'write:changelog', 'read:article', 'write:article', 'read:chat'],
     })
     const { api: chat } = await adminApi(playwright, baseURL, people, {
       scopes: ['read:chat', 'write:chat'],
+    })
+    const { api: feedback } = await adminApi(playwright, baseURL, people, {
+      scopes: ['write:feedback'],
     })
     const upload = (api: typeof chat) =>
       api.post('/api/v1/files?name=hero.png', {
@@ -93,18 +91,21 @@ test(
     const refused = await expectJson(await upload(content), 403)
     expect(refused.error).toMatchObject({
       code: 'FORBIDDEN',
-      message: missingScope('write:chat', 'conversation.reply'),
+      message:
+        "Requires the 'conversation.reply' or 'ticket.create' or 'post.create' or 'post.edit' or 'comment.moderate' or 'comment.edit' permission, and the API key scope that carries it",
     })
-    const stored = await expectJson(await upload(chat), 201)
-    expect(Object.keys(stored.data).sort()).toEqual(
-      ['contentType', 'family', 'fileId', 'name', 'size', 'url'].sort()
-    )
-    expect(stored.data).toMatchObject({
-      name: 'hero.png',
-      contentType: 'image/png',
-      size: PNG.length,
-    })
-    for (const api of [content, chat]) await api.dispose()
+    for (const api of [chat, feedback]) {
+      const stored = await expectJson(await upload(api), 201)
+      expect(Object.keys(stored.data).sort()).toEqual(
+        ['contentType', 'expiresAt', 'family', 'fileId', 'name', 'size', 'url'].sort()
+      )
+      expect(stored.data).toMatchObject({
+        name: 'hero.png',
+        contentType: 'image/png',
+        size: PNG.length,
+      })
+    }
+    for (const api of [content, chat, feedback]) await api.dispose()
   }
 )
 

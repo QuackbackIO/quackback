@@ -560,26 +560,35 @@ test(
 )
 
 test(
-  'STA-S-29 the editor\'s "emailed ~N" count follows the pool',
+  'STA-S-29 the editor\'s "emailed N" count is the number the publish emailed, and stays put',
   { tag: '@nightly' },
   async ({ playwright, marker }) => {
     const svc = await createService(admin, `${marker} Count`)
-    await subscriber(playwright, marker, 'c1', 'components', [svc.id])
-    await subscriber(playwright, marker, 'c2', 'components', [svc.id])
+    const c1 = await subscriber(playwright, marker, 'c1', 'components', [svc.id])
+    const c2 = await subscriber(playwright, marker, 'c2', 'components', [svc.id])
     const inc = await publish(`${marker} counted`, [[svc.id, 'degraded_performance']])
-    const read = async () =>
-      (
-        await must<{ notifiedSubscriberCount: number | null }>(
-          admin,
-          'getStatusIncidentAdminFn',
-          { id: inc.id },
-          { method: 'GET' }
-        )
-      ).notifiedSubscriberCount
+    for (const u of [c1, c2]) await waitForMail({ to: u.email, subject: `${marker} counted` })
+    const read = async () => {
+      const row = await must<{
+        notifiedRecipientCount: number | null
+        notifiedSubscriberCount: number | null
+      }>(admin, 'getStatusIncidentAdminFn', { id: inc.id }, { method: 'GET' })
+      return { exact: row.notifiedRecipientCount, estimate: row.notifiedSubscriberCount }
+    }
+    // The send recorded its number, so the editor shows it and no "~N" estimate.
     const first = await read()
-    expect(first).toBeGreaterThanOrEqual(2)
+    expect(first.exact).toBeGreaterThanOrEqual(2)
+    expect(first.estimate).toBeNull()
+    // Someone who subscribes afterwards was not emailed: the number stands.
     await subscriber(playwright, marker, 'c3', 'components', [svc.id])
-    expect(await read()).toBeGreaterThanOrEqual((first ?? 0) + 1)
+    expect(await read()).toEqual(first)
+
+    // A row published before the number was recorded keeps the estimate.
+    await supportDb()`UPDATE status_incidents SET notified_recipient_count = NULL
+    WHERE id = ${(await incidentRow(inc.id)).id}`
+    const legacy = await read()
+    expect(legacy.exact).toBeNull()
+    expect(legacy.estimate).toBeGreaterThanOrEqual(2)
   }
 )
 
