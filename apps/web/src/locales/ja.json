@@ -11257,8 +11257,6 @@
   "email.onboarding.stalled.heading": "最初の顧客まであと一歩",
   "email.onboarding.stalled.waitingOn": "ローンチプランの残りはあと1ステップです：{step}。",
   "email.onboarding.stalled.reason": "最近{workspace}を設定したため、このメールをお送りしています。",
-  "admin.automation.builder.trigger.translateMessages": "メッセージを顧客の言語に翻訳",
-  "admin.automation.builder.trigger.translateMessagesHint": "AIがメッセージとボタンを翻訳します。チームメンバーは引き続き原文を読めます。",
   "admin.settings.workspace.membersTab.justYou": "今のところメンバーはあなただけです。チームメンバーを追加して、顧客への返信やフィードバックの振り分けを分担しましょう。",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "どちらの管理権限でも、すべてのAIナレッジを表示できます。1つのアシスタントだけが使う項目も含まれます。項目を変更するには、その項目を使うすべてのアシスタントの管理権限が必要です。",
   "admin.integrationProviders.trello.resyncStillPrevious": "ステータス同期はまだ以前のボードを追跡しています。このボードを追跡するには、オフにしてから再度オンにしてください。",

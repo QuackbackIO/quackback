@@ -5048,8 +5048,6 @@
   "admin.automation.builder.trigger.workflowClass": "Darbo eigos klasė",
   "admin.automation.builder.trigger.minutesOfSilence": "min. tylos",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "min. iki termino",
-  "admin.automation.builder.trigger.translateMessages": "Versti žinutes į kliento kalbą",
-  "admin.automation.builder.trigger.translateMessagesHint": "DI verčia žinutes ir mygtukus. Komandos nariai vis tiek gali skaityti originalą.",
   "admin.automation.builder.branch.paths": "Keliai",
   "admin.automation.builder.branch.moveUp": "Perkelti kelią aukštyn",
   "admin.automation.builder.branch.moveDown": "Perkelti kelią žemyn",

@@ -1,7 +1,7 @@
 /**
  * Workflow messages sent in the customer's language.
  *
- * A workflow with translation on sends each block's words (the body, reply
+ * While conversations are translated automatically, a workflow sends each block's words (the body, reply
  * button and select option labels, the rating comment prompt, and the
  * fallback text of a `{token|fallback}`) in the customer's language. The
  * block is translated as authored, before its `{token}`s are filled in, so one

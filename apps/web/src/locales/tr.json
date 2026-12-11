@@ -5048,8 +5048,6 @@
   "admin.automation.builder.trigger.workflowClass": "İş akışı sınıfı",
   "admin.automation.builder.trigger.minutesOfSilence": "dakika sessizlik",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "dakika önce (son tarihten)",
-  "admin.automation.builder.trigger.translateMessages": "Mesajları müşterinin diline çevir",
-  "admin.automation.builder.trigger.translateMessagesHint": "Yapay zeka mesajları ve düğmeleri çevirir. Ekip arkadaşları orijinal metni okumaya devam edebilir.",
   "admin.automation.builder.branch.paths": "Yollar",
   "admin.automation.builder.branch.moveUp": "Yolu yukarı taşı",
   "admin.automation.builder.branch.moveDown": "Yolu aşağı taşı",

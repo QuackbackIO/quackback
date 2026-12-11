@@ -5048,8 +5048,6 @@
   "admin.automation.builder.trigger.workflowClass": "Aina ya mtiririko wa kazi",
   "admin.automation.builder.trigger.minutesOfSilence": "dakika za ukimya",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "dakika kabla ya tarehe ya mwisho",
-  "admin.automation.builder.trigger.translateMessages": "Tafsiri jumbe katika lugha ya mteja",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI inatafsiri jumbe na vitufe. Wanatimu bado wanaweza kusoma maandishi asili.",
   "admin.automation.builder.branch.paths": "Njia",
   "admin.automation.builder.branch.moveUp": "Sogeza njia juu",
   "admin.automation.builder.branch.moveDown": "Sogeza njia chini",

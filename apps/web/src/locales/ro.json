@@ -5048,8 +5048,6 @@
   "admin.automation.builder.trigger.workflowClass": "Clasa fluxului de lucru",
   "admin.automation.builder.trigger.minutesOfSilence": "minute de liniște",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "minute înainte de termen",
-  "admin.automation.builder.trigger.translateMessages": "Traduceți mesajele în limba clientului",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI-ul traduce mesajele și butoanele. Colegii pot citi în continuare originalul.",
   "admin.automation.builder.branch.paths": "Căi",
   "admin.automation.builder.branch.moveUp": "Mutați calea în sus",
   "admin.automation.builder.branch.moveDown": "Mutați calea în jos",

@@ -5048,8 +5048,6 @@
   "admin.automation.builder.trigger.workflowClass": "Työnkulun luokka",
   "admin.automation.builder.trigger.minutesOfSilence": "minuuttia ilman vastausta",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "minuuttia ennen määräaikaa",
-  "admin.automation.builder.trigger.translateMessages": "Käännä viestit asiakkaan kielelle",
-  "admin.automation.builder.trigger.translateMessagesHint": "Tekoäly kääntää viestit ja painikkeet. Tiimiläiset voivat silti lukea alkuperäisen.",
   "admin.automation.builder.branch.paths": "Polut",
   "admin.automation.builder.branch.moveUp": "Siirrä polkua ylös",
   "admin.automation.builder.branch.moveDown": "Siirrä polkua alas",

@@ -11298,8 +11298,6 @@
   "admin.settings.widget.settingsPage.launcherGreeting": "Saludo del lanzador",
   "admin.settings.widget.settingsPage.eGNeedA": "p. ej. ¿Te echamos una mano?",
   "admin.status.admin.headerTitle": "Estado",
-  "admin.automation.builder.trigger.translateMessages": "Traducir los mensajes al idioma del cliente",
-  "admin.automation.builder.trigger.translateMessagesHint": "La IA traduce los mensajes y los botones. Tus compañeros pueden seguir leyendo el original.",
   "admin.settings.workspace.membersTab.justYou": "Por ahora solo estás tú. Añade a un compañero para repartir las respuestas a los clientes y la clasificación del feedback.",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Cualquiera de los dos permisos de gestión permite ver todo el conocimiento de la IA, incluso los elementos que usa un solo asistente. Para cambiar un elemento se necesita el permiso de gestión de cada asistente que lo usa.",
   "admin.integrationProviders.trello.resyncStillPrevious": "La sincronización de estados sigue al tablero anterior. Desactívala y vuelve a activarla para que siga a este.",

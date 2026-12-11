@@ -5048,8 +5048,6 @@
   "admin.automation.builder.trigger.workflowClass": "Ish jarayoni turi",
   "admin.automation.builder.trigger.minutesOfSilence": "daqiqa sukut oʻtgach",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "daqiqa oldin (muddat tugashidan)",
-  "admin.automation.builder.trigger.translateMessages": "Xabarlarni mijoz tiliga tarjima qilish",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI xabarlar va tugmalarni tarjima qiladi. Hamkasblar asl matnni baribir oʻqiy oladi.",
   "admin.automation.builder.branch.paths": "Yoʻllar",
   "admin.automation.builder.branch.moveUp": "Yoʻlni yuqoriga surish",
   "admin.automation.builder.branch.moveDown": "Yoʻlni pastga surish",

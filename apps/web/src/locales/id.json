@@ -5048,8 +5048,6 @@
   "admin.automation.builder.trigger.workflowClass": "Kelas alur kerja",
   "admin.automation.builder.trigger.minutesOfSilence": "menit tanpa aktivitas",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "menit sebelum tenggat",
-  "admin.automation.builder.trigger.translateMessages": "Terjemahkan pesan ke bahasa pelanggan",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI menerjemahkan pesan dan tombol. Rekan tim tetap dapat membaca teks asli.",
   "admin.automation.builder.branch.paths": "Jalur",
   "admin.automation.builder.branch.moveUp": "Pindahkan jalur ke atas",
   "admin.automation.builder.branch.moveDown": "Pindahkan jalur ke bawah",

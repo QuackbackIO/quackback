@@ -5048,8 +5048,6 @@
   "admin.automation.builder.trigger.workflowClass": "Ажлын урсгалын ангилал",
   "admin.automation.builder.trigger.minutesOfSilence": "минут чимээгүй байвал",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "минутын өмнө анхааруулах",
-  "admin.automation.builder.trigger.translateMessages": "Зурвасуудыг үйлчлүүлэгчийн хэл рүү орчуулах",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI зурвас болон товчнуудыг орчуулна. Багийн гишүүд эх хувийг унших боломжтой хэвээр байна.",
   "admin.automation.builder.branch.paths": "Замууд",
   "admin.automation.builder.branch.moveUp": "Замыг дээш зөөх",
   "admin.automation.builder.branch.moveDown": "Замыг доош зөөх",

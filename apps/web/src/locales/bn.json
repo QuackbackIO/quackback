@@ -11257,8 +11257,6 @@
   "email.onboarding.stalled.heading": "আপনার প্রথম গ্রাহক থেকে মাত্র এক ধাপ দূরে",
   "email.onboarding.stalled.waitingOn": "আপনার চালুর পরিকল্পনা একটি ধাপের অপেক্ষায় আছে: {step}।",
   "email.onboarding.stalled.reason": "আপনি এই বার্তাটি পাচ্ছেন, কারণ আপনি সম্প্রতি {workspace} সেট আপ করেছেন।",
-  "admin.automation.builder.trigger.translateMessages": "বার্তাগুলো গ্রাহকের ভাষায় অনুবাদ করুন",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI বার্তা ও বোতাম অনুবাদ করে। সহকর্মীরা তবুও মূল লেখা পড়তে পারেন।",
   "admin.settings.workspace.membersTab.justYou": "এখন পর্যন্ত শুধু আপনি আছেন। গ্রাহকদের উত্তর দেওয়া ও ফিডব্যাক বাছাইয়ের কাজ ভাগ করতে একজন সহকর্মী যোগ করুন।",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "যেকোনো একটি ম্যানেজ অনুমতি থাকলেই সব AI জ্ঞান দেখা যায়, এমনকি যে আইটেম শুধু একটি সহকারী ব্যবহার করে সেটিও। কোনো আইটেম বদলাতে সেটি ব্যবহার করা প্রতিটি সহকারীর ম্যানেজ অনুমতি লাগে।",
   "admin.integrationProviders.trello.resyncStillPrevious": "স্ট্যাটাস সিঙ্ক এখনও আগের বোর্ড অনুসরণ করছে। এই বোর্ড অনুসরণ করতে এটি বন্ধ করে আবার চালু করুন।",

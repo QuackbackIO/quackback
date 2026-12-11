@@ -11257,8 +11257,6 @@
   "email.onboarding.stalled.heading": "Satu langkah lagi ke pelanggan pertama anda",
   "email.onboarding.stalled.waitingOn": "Pelan pelancaran anda menunggu satu langkah: {step}.",
   "email.onboarding.stalled.reason": "Anda menerima e-mel ini kerana anda menyediakan {workspace} baru-baru ini.",
-  "admin.automation.builder.trigger.translateMessages": "Terjemah mesej ke dalam bahasa pelanggan",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI menterjemah mesej dan butang. Rakan sepasukan masih boleh membaca teks asal.",
   "admin.settings.workspace.membersTab.justYou": "Setakat ini hanya anda. Tambah rakan sepasukan untuk berkongsi tugas membalas pelanggan dan menilai maklum balas.",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Mana-mana kebenaran urus boleh melihat semua pengetahuan AI, termasuk item yang digunakan oleh satu pembantu sahaja. Menukar sesuatu item memerlukan kebenaran urus bagi setiap pembantu yang menggunakannya.",
   "admin.integrationProviders.trello.resyncStillPrevious": "Penyegerakan status masih mengikut papan sebelumnya. Matikan dan hidupkan semula untuk mengikut papan ini.",
