@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Πρόχειρα για να τα δημοσιεύσετε εσείς.",
   "admin.settings.language.automatic.needsModel": "Απαιτείται μοντέλο AI.",
   "admin.settings.language.automatic.noModel": "Ορίστε το AI_CHAT_MODEL για να ενεργοποιήσετε τις αυτόματες μεταφράσεις. Μπορείτε πάντα να γράφετε κάθε γλώσσα μόνοι σας.",
+  "admin.settings.language.automatic.oneLanguage": "Προσθέστε μια γλώσσα για να τις ενεργοποιήσετε.",
   "admin.settings.language.automatic.posts": "Αναρτήσεις feedback",
   "admin.settings.language.automatic.postsDescription": "Μεταφράζονται όταν κάποιος τις διαβάζει.",
   "admin.settings.language.automatic.title": "Αυτόματες μεταφράσεις",

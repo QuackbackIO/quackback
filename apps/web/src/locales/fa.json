@@ -11256,6 +11256,7 @@
   "admin.settings.language.automatic.drafts": "پیش‌نویس‌هایی که شما منتشر می‌کنید.",
   "admin.settings.language.automatic.needsModel": "به یک مدل هوش مصنوعی نیاز دارد.",
   "admin.settings.language.automatic.noModel": "برای روشن کردن ترجمه‌های خودکار، AI_CHAT_MODEL را تنظیم کنید. همچنان می‌توانید هر زبان را خودتان بنویسید.",
+  "admin.settings.language.automatic.oneLanguage": "برای روشن کردن این‌ها، یک زبان اضافه کنید.",
   "admin.settings.language.automatic.posts": "پست‌های بازخورد",
   "admin.settings.language.automatic.postsDescription": "وقتی کسی آن‌ها را بخواند، ترجمه می‌شوند.",
   "admin.settings.language.automatic.title": "ترجمه‌های خودکار",

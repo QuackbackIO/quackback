@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Ciorne pe care le publicați dvs.",
   "admin.settings.language.automatic.needsModel": "Necesită un model AI.",
   "admin.settings.language.automatic.noModel": "Setați AI_CHAT_MODEL pentru a activa traducerile automate. Puteți în continuare să scrieți chiar dvs. textele în fiecare limbă.",
+  "admin.settings.language.automatic.oneLanguage": "Adăugați o limbă pentru a le activa.",
   "admin.settings.language.automatic.posts": "Postări de feedback",
   "admin.settings.language.automatic.postsDescription": "Se traduc când le citește cineva.",
   "admin.settings.language.automatic.title": "Traduceri automate",

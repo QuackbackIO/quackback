@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Нацрти које ви објављујете.",
   "admin.settings.language.automatic.needsModel": "Потребан је AI модел.",
   "admin.settings.language.automatic.noModel": "Подесите AI_CHAT_MODEL да бисте укључили аутоматске преводе. Текст на сваком језику и даље можете да пишете сами.",
+  "admin.settings.language.automatic.oneLanguage": "Додајте језик да бисте их укључили.",
   "admin.settings.language.automatic.posts": "Предлози",
   "admin.settings.language.automatic.postsDescription": "Преводе се када их неко чита.",
   "admin.settings.language.automatic.title": "Аутоматски преводи",
