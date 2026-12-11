@@ -198,6 +198,15 @@ export default function MainLanguageConfirm({
               />
             </p>
           )}
+          {counts && Object.values(counts).every((count) => count === 0) && (
+            <p>
+              <FormattedMessage
+                id="admin.settings.language.confirm.newContent"
+                defaultMessage="New content is written in {language}."
+                values={{ language }}
+              />
+            </p>
+          )}
         </div>
       }
       cancelLabel={intl.formatMessage({ id: 'common.cancel', defaultMessage: 'Cancel' })}
