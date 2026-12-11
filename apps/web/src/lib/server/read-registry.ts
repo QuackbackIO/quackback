@@ -15,7 +15,6 @@ import { emailChannelConfigQuery } from '@/lib/client/queries/channel-accounts'
 import { portalQueries } from '@/lib/client/queries/portal'
 import { settingsQueries } from '@/lib/client/queries/settings'
 import { githubChannelStatusQuery } from '@/integrations/github/ui/github-channel-status-query'
-import { postTranslationStatusQuery } from '@/lib/client/queries/post-translation-status'
 
 /** A query factory, whatever its data type (the server only fetches it and ships the result). */
 type BatchedRead = () => Pick<FetchQueryOptions, 'queryKey'>
@@ -60,7 +59,6 @@ export const BATCHED_READS: readonly BatchedRead[] = [
   channelSettingsQueries.emailStatus,
   emailChannelConfigQuery,
   githubChannelStatusQuery,
-  postTranslationStatusQuery,
   // The public roadmap page's shell.
   portalQueries.roadmaps,
   portalQueries.statuses,

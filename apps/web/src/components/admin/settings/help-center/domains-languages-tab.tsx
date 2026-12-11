@@ -1,35 +1,20 @@
-import { errorText } from '@/lib/client/error-text'
 import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
 import { useState } from 'react'
-import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
-import { Link } from '@tanstack/react-router'
+import { useIntl, type IntlShape } from 'react-intl'
 import { TrashIcon } from '@heroicons/react/24/solid'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
-import { InlineSpinner } from '@/components/admin/settings/inline-spinner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
   useUpdateHelpCenterSeo,
-  useEnableHelpCenterLocale,
-  useDisableHelpCenterLocale,
   useUpdateHelpCenterLocaleChrome,
 } from '@/lib/client/mutations/settings'
-import { SUPPORTED_LOCALES, type SupportedLocale } from '@/lib/shared/i18n'
+import type { SupportedLocale } from '@/lib/shared/i18n'
 import type { HelpCenterConfig } from '@/lib/shared/types/settings'
 import { SectionDomainSettingsCard } from '@/components/admin/settings/section-domain-card'
 import { LOCALE_NATIVE_NAMES } from '@/lib/shared/locale-names'
-import { useLanguageNames } from '@/components/admin/settings/language/use-language-name'
-import { AreaMessages } from '@/components/shared/area-messages'
-import { AutoTranslateCard } from './auto-translate-card'
 
 const LOCALE_LABELS: Record<string, string> = LOCALE_NATIVE_NAMES
 
@@ -89,8 +74,6 @@ export function DomainsLanguagesTab({ config }: DomainsLanguagesTabProps) {
     <div className="space-y-6">
       <SectionDomainSettingsCard section="help" />
       <IndexingCard indexable={config.seo.indexable} />
-      <LocalesCard locales={config.locales} />
-      <AutoTranslateCard autoTranslate={config.autoTranslate} locales={config.locales} />
     </div>
   )
 }
@@ -143,134 +126,7 @@ function IndexingCard({ indexable }: { indexable: boolean }) {
 // Locales
 // ============================================================================
 
-function LocalesCard({ locales }: { locales: HelpCenterConfig['locales'] }) {
-  const intl = useIntl()
-  const enableLocale = useEnableHelpCenterLocale()
-  const disableLocale = useDisableHelpCenterLocale()
-  const candidates = SUPPORTED_LOCALES.filter(
-    (l) => l !== locales.default && !locales.additional.includes(l)
-  )
-  const [pendingLocale, setPendingLocale] = useState<SupportedLocale | ''>('')
-
-  return (
-    <SettingsCard
-      title={intl.formatMessage({
-        id: 'admin.settings.channels.helpCenterDomains.languagesTitle',
-        defaultMessage: 'Languages',
-      })}
-      description={intl.formatMessage({
-        id: 'admin.settings.channels.helpCenterDomains.languagesDescription',
-        defaultMessage: 'Add a language to translate your articles and collections into it.',
-      })}
-    >
-      <div className="space-y-4">
-        <ul className="divide-y divide-border/50">
-          <AreaMessages area="languageSettings">
-            <MainLanguageRow locale={locales.default} />
-          </AreaMessages>
-          {locales.additional.map((locale) => (
-            <LocaleRow
-              key={locale}
-              locale={locale}
-              chrome={locales.chrome[locale]}
-              onDisable={() => disableLocale.mutate(locale as SupportedLocale)}
-              disabling={disableLocale.isPending}
-            />
-          ))}
-        </ul>
-
-        {candidates.length > 0 && (
-          <div className="flex items-center gap-2">
-            <Select
-              value={pendingLocale}
-              onValueChange={(v) => setPendingLocale(v as SupportedLocale)}
-            >
-              <SelectTrigger className="w-48">
-                <SelectValue
-                  placeholder={intl.formatMessage({
-                    id: 'admin.settings.channels.helpCenterDomains.addLanguage',
-                    defaultMessage: 'Add a language…',
-                  })}
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {candidates.map((l) => (
-                  <SelectItem key={l} value={l}>
-                    {LOCALE_LABELS[l] ?? l}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!pendingLocale || enableLocale.isPending}
-              onClick={() => {
-                if (!pendingLocale) return
-                enableLocale.mutate(
-                  {
-                    locale: pendingLocale,
-                    chrome: {
-                      homepageTitle: 'How can we help?',
-                      homepageDescription: '',
-                      searchPlaceholder: '',
-                    },
-                  },
-                  { onSuccess: () => setPendingLocale('') }
-                )
-              }}
-            >
-              <InlineSpinner visible={enableLocale.isPending} />
-              <FormattedMessage
-                id="admin.settings.channels.helpCenterDomains.add"
-                defaultMessage="Add"
-              />
-            </Button>
-          </div>
-        )}
-        {enableLocale.isError && (
-          <p className="text-xs text-destructive">
-            {errorText(
-              enableLocale.error,
-              intl.formatMessage({
-                id: 'admin.settings.channels.helpCenterDomains.enableFailed',
-                defaultMessage: 'Could not add that language',
-              })
-            )}
-          </p>
-        )}
-      </div>
-    </SettingsCard>
-  )
-}
-
-/** The main language, which is set on Settings > General, not here. */
-function MainLanguageRow({ locale }: { locale: string }) {
-  const { name } = useLanguageNames()
-  return (
-    <li className="flex items-center justify-between gap-4 py-3" data-testid="hc-main-language">
-      <span className="text-sm font-medium">{name(locale)}</span>
-      <span className="text-[13px] text-muted-foreground">
-        <FormattedMessage
-          id="admin.settings.language.helpCenter.main"
-          defaultMessage="Main language"
-        />
-        {' · '}
-        <Link
-          to="/admin/settings/general"
-          className="text-foreground underline-offset-4 hover:underline"
-        >
-          <FormattedMessage
-            id="admin.settings.language.helpCenter.change"
-            defaultMessage="Change in General"
-          />
-        </Link>
-      </span>
-    </li>
-  )
-}
-
-function LocaleRow({
+export function LocaleRow({
   locale,
   chrome,
   onDisable,

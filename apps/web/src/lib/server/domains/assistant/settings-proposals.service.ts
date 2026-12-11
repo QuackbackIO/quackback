@@ -47,7 +47,6 @@ import { updateWidgetConfig } from '@/lib/server/domains/settings/settings.widge
 import { updateOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
 import { updateChangelogSettings } from '@/lib/server/domains/settings/settings.changelog'
 import { writeLanguagesArea } from '@/lib/server/domains/settings/settings.languages-area'
-import { LANGUAGES_HELP_CENTER_FIELDS } from '@/lib/shared/languages-settings'
 import {
   deepMerge,
   parseJsonOrNull,
@@ -95,9 +94,6 @@ export async function prepareSettingsChanges(
   }
   if (changes.size === 0)
     throw new ValidationError('SETTINGS_ALREADY_MATCH', 'These settings already match.')
-  // A preview asks for what applying asks for.
-  if ([...changes.values()].some((c) => isHelpCenterLanguagesChange(c)))
-    await requireAreaPermission(actor, 'languages', executor, PERMISSIONS.HELP_CENTER_MANAGE)
   return settingsProposalSchema.parse({
     kind: 'settings',
     version: 1,
@@ -106,7 +102,7 @@ export async function prepareSettingsChanges(
 }
 
 const MESSENGER_SWITCH = 'messenger.enabled'
-const MAIN_LANGUAGE = 'languages.mainLanguage'
+const DEFAULT_LANGUAGE = 'languages.defaultLanguage'
 
 /**
  * Messenger is live when Support is on, the widget is on and its Messages tab
@@ -146,7 +142,8 @@ async function writeArea(
   tx: Transaction,
   area: SettingsArea,
   patch: Record<string, unknown>,
-  effects: ReadonlySet<MessengerEffect>
+  effects: ReadonlySet<MessengerEffect>,
+  unchanged: Record<string, unknown>
 ) {
   const options = { executor: tx }
   switch (area) {
@@ -209,13 +206,9 @@ async function writeArea(
       await updateChangelogSettings(settingsPatchSchemas.changelog.parse(patch), options)
       break
     case 'languages':
-      await writeLanguagesArea(tx, settingsPatchSchemas.languages.parse(patch))
+      await writeLanguagesArea(tx, settingsPatchSchemas.languages.parse({ ...unchanged, ...patch }))
       break
   }
-}
-/** A languages change to a field the help center page owns. */
-function isHelpCenterLanguagesChange(change: Pick<SettingsChange, 'area' | 'path'>): boolean {
-  return change.area === 'languages' && LANGUAGES_HELP_CENTER_FIELDS.has(change.path[0]!)
 }
 /** The permissions a caller needs to make, or undo, one change. */
 async function requireChangePermissions(
@@ -231,14 +224,14 @@ async function requireChangePermissions(
       ? PERMISSIONS.SETTINGS_MANAGE
       : AREAS[change.area].permission
   )
-  if (isHelpCenterLanguagesChange(change))
-    await requireAreaPermission(actor, change.area, tx, PERMISSIONS.HELP_CENTER_MANAGE)
 }
 export async function applySettingsChangesInTransaction(
   tx: Transaction,
   actor: Actor,
   input: SettingsProposal,
-  selectedChangeIds: string[]
+  selectedChangeIds: string[],
+  /** Fields sent with the value they hold: a translation kept off as a language is added. */
+  unchanged: Record<string, unknown> = {}
 ): Promise<SettingsApplyReceipt> {
   const proposal = settingsProposalSchema.parse(input)
   const selected = selectSettingsChanges(proposal, selectedChangeIds)
@@ -277,15 +270,15 @@ export async function applySettingsChangesInTransaction(
       })
     else settingsPatchSchemas[area].parse(patch)
   }
-  for (const [area, patch] of patches) await writeArea(tx, area, patch, effects)
+  for (const [area, patch] of patches) await writeArea(tx, area, patch, effects, unchanged)
   const after = await requireSettings(tx)
   return {
     kind: 'settings',
     version: 1,
     changes: selected,
-    // A new main language moves help center content, which restoring the
+    // A new default language moves help center content, which restoring the
     // settings columns cannot move back: that change is made again instead.
-    storageEffects: selected.some((change) => change.id === MAIN_LANGUAGE)
+    storageEffects: selected.some((change) => change.id === DEFAULT_LANGUAGE)
       ? []
       : settingsStorageEffects(before, after),
     appliedAt: new Date().toISOString(),

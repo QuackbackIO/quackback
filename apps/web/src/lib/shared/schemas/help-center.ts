@@ -208,24 +208,6 @@ export const updateHelpCenterSeoSchema = z.object({
 })
 
 // ============================================================================
-// Auto-translate Schema (domains/languages §H3)
-// ============================================================================
-
-const glossaryEntrySchema = z.object({
-  term: z.string().trim().min(1).max(100),
-  translation: z.string().trim().min(1).max(100),
-})
-
-export const updateHelpCenterAutoTranslateSchema = z.object({
-  enabled: z.boolean().optional(),
-  protectedTerms: z.array(z.string().min(1).max(100)).max(100).optional(),
-  /** Per language; a language sent replaces its list, others stay. */
-  fixedTranslations: z
-    .partialRecord(z.enum(SUPPORTED_LOCALES), z.array(glossaryEntrySchema).max(100))
-    .optional(),
-})
-
-// ============================================================================
 // Domain Schemas (domains/languages §1)
 // ============================================================================
 
@@ -244,16 +226,6 @@ export const helpCenterLocaleChromeSchema = z.object({
   homepageTitle: z.string().max(200),
   homepageDescription: z.string().max(500),
   searchPlaceholder: z.string().max(200),
-})
-
-/** Enabling requires the full chrome bundle -- a non-empty title is enforced server-side. */
-export const enableHelpCenterLocaleSchema = z.object({
-  locale: supportedLocaleSchema,
-  chrome: helpCenterLocaleChromeSchema,
-})
-
-export const disableHelpCenterLocaleSchema = z.object({
-  locale: supportedLocaleSchema,
 })
 
 export const updateHelpCenterLocaleChromeSchema = z.object({

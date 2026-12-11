@@ -1,6 +1,7 @@
 /**
  * The supported languages: the one list everything that translates uses, and
- * the glossary every translation follows.
+ * the glossary every translation follows. Changing them is in
+ * supported-languages.write.ts.
  */
 import { sameLanguage } from '@/lib/shared/content-language'
 import type { SupportedLocale } from '@/lib/shared/i18n'

@@ -138,7 +138,7 @@ export const ENTITLEMENTS = {
   /**
    * AI translation: automatic translation of help center articles into the
    * workspace's other languages, and feedback posts translated for readers.
-   * Refused when auto-translate or post translation is switched on.
+   * Refused when the articles, changelog or posts switch is turned on.
    * Background jobs already queued skip silently once the plan excludes it,
    * and post translation stops making new translations, so a plan change
    * takes effect without failing anything.
@@ -148,7 +148,7 @@ export const ENTITLEMENTS = {
     plural: false,
     tierFeature: null,
     chokepoint:
-      'lib/server/functions/help-center-settings.ts (updateHelpCenterAutoTranslateFn), lib/server/domains/posts/post-translation.limits.ts (newTranslationsAllowed); turning post translation on is refused in assertPostTranslationCanTurnOn (domains/settings/post-translation-setting)',
+      'lib/server/domains/settings/automatic-translations.ts (assertTranslationCanTurnOn, when a switch is turned on), lib/server/domains/posts/post-translation.limits.ts (newTranslationsAllowed)',
   },
   workflows: {
     friendly: 'Workflows',

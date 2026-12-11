@@ -1,36 +1,79 @@
-/**
- * Server functions for the workspace's languages: the main language the team
- * writes in, used when a person has not chosen a language and their browser's
- * is not available, and whether feedback posts are translated for readers.
- */
+/** Server functions for the Languages settings page. */
 
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { requireAuth } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
+import { glossarySchema } from '@/lib/shared/language-settings-view'
+
+const languageSchema = z.enum(SUPPORTED_LOCALES)
 
 export const updateLanguageSettingsSchema = z
   .object({
-    mainLanguage: z.enum(SUPPORTED_LOCALES).optional(),
+    defaultLanguage: languageSchema.optional(),
+    translateArticles: z.boolean().optional(),
+    translateChangelog: z.boolean().optional(),
     translatePosts: z.boolean().optional(),
+    translateConversations: z.boolean().optional(),
   })
-  .refine((data) => data.mainLanguage !== undefined || data.translatePosts !== undefined, {
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
     message: 'Nothing to change',
   })
 
 export const getLanguageSettingsFn = createServerFn({ method: 'GET' }).handler(async () => {
   await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
-  const { getLanguageConfig } = await import('@/lib/server/domains/settings/settings.service')
-  return getLanguageConfig('fresh')
+  const { getLanguageSettingsView } =
+    await import('@/lib/server/domains/settings/language-settings-view')
+  return getLanguageSettingsView()
 })
+
+export const addLanguageFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ language: languageSchema }))
+  .handler(async ({ data }) => {
+    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const [{ addSupportedLanguage }, { getLanguageSettingsView }] = await Promise.all([
+      import('@/lib/server/domains/settings/supported-languages.write'),
+      import('@/lib/server/domains/settings/language-settings-view'),
+    ])
+    await addSupportedLanguage(data.language)
+    return getLanguageSettingsView()
+  })
+
+export const removeLanguageFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ language: languageSchema }))
+  .handler(async ({ data }) => {
+    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const [{ removeSupportedLanguage }, { getLanguageSettingsView }] = await Promise.all([
+      import('@/lib/server/domains/settings/supported-languages.write'),
+      import('@/lib/server/domains/settings/language-settings-view'),
+    ])
+    await removeSupportedLanguage(data.language)
+    return getLanguageSettingsView()
+  })
 
 export const updateLanguageSettingsFn = createServerFn({ method: 'POST' })
   .validator(updateLanguageSettingsSchema)
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
-    const { updateLanguageConfig } = await import('@/lib/server/domains/settings/settings.service')
-    return updateLanguageConfig(data)
+    const [{ updateLanguages }, { getLanguageSettingsView }] = await Promise.all([
+      import('@/lib/server/domains/settings/supported-languages.write'),
+      import('@/lib/server/domains/settings/language-settings-view'),
+    ])
+    await updateLanguages(data)
+    return getLanguageSettingsView()
+  })
+
+export const updateGlossaryFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ glossary: glossarySchema }))
+  .handler(async ({ data }) => {
+    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const [{ updateLanguages }, { getLanguageSettingsView }] = await Promise.all([
+      import('@/lib/server/domains/settings/supported-languages.write'),
+      import('@/lib/server/domains/settings/language-settings-view'),
+    ])
+    await updateLanguages({ glossary: data.glossary })
+    return getLanguageSettingsView()
   })
 
 /**
@@ -57,23 +100,3 @@ export const previewMainLanguageChangeFn = createServerFn({ method: 'GET' })
       toIsExtraLanguage: locales.additional.includes(data.mainLanguage),
     })
   })
-
-/**
- * Whether feedback post translation can be turned on (an AI model is set for
- * it), and, while it is on, how many posts it translated this month, for the
- * Language card.
- */
-export const getPostTranslationStatusFn = createServerFn({ method: 'GET' }).handler(
-  async (): Promise<{ aiAvailable: boolean; translatedThisMonth: number }> => {
-    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
-    const [{ translationModelFor }, { getLanguageConfig }] = await Promise.all([
-      import('@/lib/server/domains/ai/translate-call'),
-      import('@/lib/server/domains/settings/settings.service'),
-    ])
-    const aiAvailable = translationModelFor('postTranslation') !== null
-    if (!(await getLanguageConfig()).translatePosts) return { aiAvailable, translatedThisMonth: 0 }
-    const { countPostsTranslatedThisMonth } =
-      await import('@/lib/server/domains/posts/post-translation.limits')
-    return { aiAvailable, translatedThisMonth: await countPostsTranslatedThisMonth() }
-  }
-)

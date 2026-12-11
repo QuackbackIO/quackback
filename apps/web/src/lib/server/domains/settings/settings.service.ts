@@ -55,6 +55,7 @@ import {
   DEFAULT_AUTH_CONFIG,
   DEFAULT_DEVELOPER_CONFIG,
   DEFAULT_FEATURE_FLAGS,
+  DEFAULT_HELP_CENTER_LOCALE_CHROME,
   DEFAULT_HELP_CENTER_LOCALES_CONFIG,
   DEFAULT_LANGUAGE_CONFIG,
   resolveFeatureFlags,
@@ -87,8 +88,6 @@ import { helpCenterColumns, parseHelpCenterConfig, parseLanguageConfig } from '.
 import { withCurrentStorageReadTokens } from '@/lib/server/content/storage-read-urls'
 
 import { logSettingsReadError } from './settings-log'
-import { getTierLimits } from './tier-limits.service'
-import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import { EntitlementRequiredError } from '@/lib/server/errors/entitlement-error'
 
 const log = logger.child({ component: 'settings' })
@@ -948,9 +947,15 @@ export async function updateLanguageConfig(
     const { next, swappedArticleIds } = await writeLockedSettings(options, async (tx, org) => {
       const helpCenter = parseHelpCenterConfig(org)
       const existing = parseLanguageConfig(org.languageConfig, helpCenter.locales.default)
-      if (input.translatePosts === true && !existing.translatePosts) {
-        const { assertPostTranslationCanTurnOn } = await import('./post-translation-setting')
-        assertPostTranslationCanTurnOn(org.cloud ?? null)
+      const turnsOn = (key: 'translatePosts' | 'translateChangelog' | 'translateConversations') =>
+        input[key] === true && !existing[key]
+      const { assertTranslationCanTurnOn } = await import('./automatic-translations')
+      if (turnsOn('translateChangelog')) assertTranslationCanTurnOn('changelog', org.cloud ?? null)
+      if (turnsOn('translateConversations')) {
+        assertTranslationCanTurnOn('conversations', org.cloud ?? null)
+      }
+      if (turnsOn('translatePosts')) {
+        assertTranslationCanTurnOn('posts', org.cloud ?? null)
         // Posts already written get their language named in the background.
         const { enqueuePostLanguageBackfill } =
           await import('@/lib/server/domains/posts/post-language.queue')
@@ -963,19 +968,26 @@ export async function updateLanguageConfig(
         translateConversations: input.translateConversations ?? existing.translateConversations,
       }
       const { locales } = helpCenter
-      const current = { ...helpCenter, locales: { ...locales, default: existing.mainLanguage } }
       const moved = await moveHelpCenterMainLanguage(tx, {
         from: existing.mainLanguage,
         to: next.mainLanguage,
         toIsExtraLanguage: locales.additional.includes(next.mainLanguage),
       })
+      const movedConfig = helpCenterConfigForMainLanguage(
+        { ...helpCenter, locales: { ...locales, default: existing.mainLanguage } },
+        next.mainLanguage
+      )
+      // The move can give an extra language its first published article.
+      if (movedConfig.locales.open) {
+        const { openLanguagesNow } =
+          await import('@/lib/server/domains/help-center/help-center-open-languages')
+        movedConfig.locales.open = await openLanguagesNow(tx, movedConfig.locales)
+      }
       await tx
         .update(settings)
         .set({
           languageConfig: JSON.stringify(next),
-          helpCenterConfig: JSON.stringify(
-            helpCenterConfigForMainLanguage(current, next.mainLanguage)
-          ),
+          helpCenterConfig: JSON.stringify(movedConfig),
         })
         .where(eq(settings.id, org.id))
       return { next, swappedArticleIds: moved.swappedArticleIds }
@@ -994,10 +1006,15 @@ export async function updateLanguageConfig(
 }
 
 /**
- * A help-center update. `seo` and `autoTranslate` may be partial: they are
- * merged over the stored section, so a caller never sends back a copy it read.
+ * A help-center update. `locales`, `seo` and `autoTranslate` may be partial:
+ * they are merged over the stored section, so a caller never sends back a copy
+ * it read. The glossary's fixed translations replace the stored ones whole.
  */
-export type HelpCenterConfigUpdate = Omit<Partial<HelpCenterConfig>, 'seo' | 'autoTranslate'> & {
+export type HelpCenterConfigUpdate = Omit<
+  Partial<HelpCenterConfig>,
+  'seo' | 'autoTranslate' | 'locales'
+> & {
+  locales?: Partial<HelpCenterConfig['locales']>
   seo?: Partial<HelpCenterConfig['seo']>
   autoTranslate?: Partial<HelpCenterConfig['autoTranslate']>
 }
@@ -1010,6 +1027,8 @@ export async function updateHelpCenterConfig(
   try {
     const updated = await writeLockedSettings(options, async (tx, org) => {
       const next = deepMerge(parseHelpCenterConfig(org), input as Partial<HelpCenterConfig>)
+      const fixedTranslations = input.autoTranslate?.fixedTranslations
+      if (fixedTranslations) next.autoTranslate = { ...next.autoTranslate, fixedTranslations }
       await tx.update(settings).set(helpCenterColumns(org, next)).where(eq(settings.id, org.id))
       return next
     })
@@ -1018,78 +1037,6 @@ export async function updateHelpCenterConfig(
     log.error({ err: error }, 'update help center config failed')
     wrapDbError('update help center config', error)
   }
-}
-
-/**
- * Enable an additional help-center locale (domains/languages §2). Requires a
- * non-empty homepage title: a locale with no
- * chrome strings has nothing to show on its own homepage. Idempotent --
- * re-enabling an already-enabled locale just replaces its chrome.
- */
-export async function enableHelpCenterLocale(input: {
-  locale: string
-  chrome: HelpCenterLocaleChromeStrings
-}): Promise<HelpCenterLocalesConfig> {
-  if (!input.chrome.homepageTitle.trim()) {
-    throw new ValidationError(
-      'HC_LOCALE_TITLE_REQUIRED',
-      'Enabling a locale requires a homepage title'
-    )
-  }
-  const limit = (await getTierLimits()).maxHelpCenterLocales
-  // The lock is held to the end of the transaction, so two concurrent enables
-  // read the same language count only one at a time and cannot both take the
-  // last slot. The read and the write both run on the transaction.
-  const locales = await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext('quackback:help_center_locale_slot'))`
-    )
-    const org = await requireSettings(tx)
-    const existing = parseHelpCenterConfig(org)
-    if (input.locale === existing.locales.default) {
-      throw new ValidationError('HC_LOCALE_IS_DEFAULT', 'The default locale is always enabled')
-    }
-    const alreadyEnabled = existing.locales.additional.includes(input.locale)
-    if (!alreadyEnabled && limit !== null) {
-      // The default language counts toward the plan's language cap.
-      const enabled = 1 + existing.locales.additional.length
-      if (enabled >= limit) {
-        throw new TierLimitError({
-          limit: 'maxHelpCenterLocales',
-          code: 'HC_LOCALE_LIMIT',
-          current: enabled,
-          max: limit,
-          message: `You've reached your plan's help center languages limit (${limit}). Upgrade to add more.`,
-        })
-      }
-    }
-    const additional = alreadyEnabled
-      ? existing.locales.additional
-      : [...existing.locales.additional, input.locale]
-    const next = deepMerge(existing, {
-      locales: {
-        ...existing.locales,
-        additional,
-        chrome: { ...existing.locales.chrome, [input.locale]: input.chrome },
-      },
-    } as Partial<HelpCenterConfig>)
-    await tx.update(settings).set(helpCenterColumns(org, next)).where(eq(settings.id, org.id))
-    return next.locales
-  })
-  await invalidateSettingsCache()
-  return locales
-}
-
-/** Disabling a locale keeps its translation rows (re-enabling picks them back up). */
-export async function disableHelpCenterLocale(locale: string): Promise<HelpCenterLocalesConfig> {
-  const current = await getHelpCenterConfig('fresh')
-  const updated = await updateHelpCenterConfig({
-    locales: {
-      ...current.locales,
-      additional: current.locales.additional.filter((l) => l !== locale),
-    },
-  })
-  return updated.locales
 }
 
 export async function updateHelpCenterLocaleChrome(input: {
@@ -1104,19 +1051,9 @@ export async function updateHelpCenterLocaleChrome(input: {
   const { assertHelpCenterLocaleEditable } =
     await import('@/lib/server/domains/plan-limits/plan-limits.locales')
   await assertHelpCenterLocaleEditable(input.locale)
-  const existingChrome = current.locales.chrome[input.locale] ?? {
-    homepageTitle: '',
-    homepageDescription: '',
-    searchPlaceholder: '',
-  }
+  const stored = current.locales.chrome[input.locale] ?? DEFAULT_HELP_CENTER_LOCALE_CHROME
   const updated = await updateHelpCenterConfig({
-    locales: {
-      ...current.locales,
-      chrome: {
-        ...current.locales.chrome,
-        [input.locale]: { ...existingChrome, ...input.chrome },
-      },
-    },
+    locales: { chrome: { [input.locale]: { ...stored, ...input.chrome } } },
   })
   return updated.locales
 }

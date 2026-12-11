@@ -9,19 +9,13 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import {
   getHelpCenterConfig,
   updateHelpCenterConfig,
-  enableHelpCenterLocale,
-  disableHelpCenterLocale,
   updateHelpCenterLocaleChrome,
 } from '@/lib/server/domains/settings/settings.service'
 import {
   updateHelpCenterConfigSchema,
   updateHelpCenterSeoSchema,
-  enableHelpCenterLocaleSchema,
-  disableHelpCenterLocaleSchema,
   updateHelpCenterLocaleChromeSchema,
-  updateHelpCenterAutoTranslateSchema,
 } from '@/lib/shared/schemas/help-center'
-import { requireEntitlement } from '@/lib/server/domains/settings/cloud/entitlements'
 
 // ============================================================================
 // Help Center Config Server Functions
@@ -52,35 +46,9 @@ export const updateHelpCenterSeoFn = createServerFn({ method: 'POST' })
 // Help Center Locale Server Functions (domains/languages §2)
 // ============================================================================
 
-export const enableHelpCenterLocaleFn = createServerFn({ method: 'POST' })
-  .validator(enableHelpCenterLocaleSchema)
-  .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
-    return enableHelpCenterLocale(data)
-  })
-
-export const disableHelpCenterLocaleFn = createServerFn({ method: 'POST' })
-  .validator(disableHelpCenterLocaleSchema)
-  .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
-    return disableHelpCenterLocale(data.locale)
-  })
-
 export const updateHelpCenterLocaleChromeFn = createServerFn({ method: 'POST' })
   .validator(updateHelpCenterLocaleChromeSchema)
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
     return updateHelpCenterLocaleChrome(data)
-  })
-
-// ============================================================================
-// Auto-translate Server Function (domains/languages §H3)
-// ============================================================================
-
-export const updateHelpCenterAutoTranslateFn = createServerFn({ method: 'POST' })
-  .validator(updateHelpCenterAutoTranslateSchema)
-  .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
-    if (data.enabled) await requireEntitlement('aiArticleTranslation')
-    return updateHelpCenterConfig({ autoTranslate: data })
   })

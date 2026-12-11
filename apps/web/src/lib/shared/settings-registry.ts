@@ -77,11 +77,9 @@ export const SETTINGS_AREA_META: Record<SettingsArea, SettingsAreaMeta> = {
     id: 'languages',
     title: 'Languages',
     description:
-      "The main language, used when a person has not chosen one and their browser's is not available; the help center's extra languages, the words each shows on its pages, automatic translation and its glossary; and translatePosts, which translates feedback post titles and bodies for readers whose page language differs, in their browser, and needs an AI model and the AI translation plan feature to turn on. A new main language that is an extra language swaps in: its translations become the main articles. Changing extra languages, page labels, automatic translation or the glossary also needs the help center permission.",
-    // The main language is on General; the help center fields also need
-    // the help center permission (settings-proposals.service).
+      "The languages the workspace offers its customers. defaultLanguage is the one the team writes in; extraLanguages are the others, in the order they were added, and everything that is translated is translated into them. translateArticles, translateChangelog, translatePosts and translateConversations turn each automatic translation on; each needs an AI model, and all but conversations need the AI translation plan feature. Adding the first extra language turns on the ones that can run. glossary lists terms: one with no translations is never translated, and one with translations is always translated that way. pageLabels are the words an extra language shows on its help center pages; an empty title or description shows the default language's. A new default language that is an extra language swaps in: its translations become the main articles.",
     permission: PERMISSIONS.SETTINGS_MANAGE,
-    href: '/admin/settings/general',
+    href: '/admin/settings/languages',
   },
 }
 

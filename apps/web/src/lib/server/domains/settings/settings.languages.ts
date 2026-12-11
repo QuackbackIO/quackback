@@ -4,6 +4,7 @@
  * the other supported languages in the help center config's `locales`.
  */
 import { normalizeLocale, type SupportedLocale } from '@/lib/shared/i18n'
+import type { AutomaticTranslationKind } from '@/lib/shared/language-settings-view'
 import { parseJsonConfig, parseJsonOrNull, type SettingsRecord } from './settings.helpers'
 import {
   DEFAULT_HELP_CENTER_CONFIG,
@@ -94,4 +95,18 @@ export function helpCenterColumns(
   if (storedChangelogLanguages(row.languageConfig).length === 0) return { helpCenterConfig }
   const language = parseLanguageConfig(row.languageConfig, next.locales.default)
   return { helpCenterConfig, languageConfig: JSON.stringify(language) }
+}
+
+/** Which automatic translations are on. */
+export function automaticTranslationsOf(
+  row: LanguageColumns
+): Record<AutomaticTranslationKind, boolean> {
+  const helpCenter = parseHelpCenterConfig(row)
+  const language = parseLanguageConfig(row.languageConfig, helpCenter.locales.default)
+  return {
+    articles: helpCenter.autoTranslate.enabled,
+    changelog: language.translateChangelog,
+    posts: language.translatePosts,
+    conversations: language.translateConversations,
+  }
 }
