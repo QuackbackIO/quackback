@@ -59,6 +59,7 @@ const PAGES: Record<string, Expected> = {
   'settings_.workflows.$workflowId.tsx': ['adminAutomation', 'adminWorkflowBuilder'],
 
   'settings.general.tsx': ['adminWorkspaceSettings'],
+  'settings.languages.tsx': ['languageSettings'],
   'settings.members.tsx': ['adminWorkspaceSettings', 'adminTeamDialogs'],
   'settings.members_.roles.$roleId.tsx': ['adminWorkspaceSettings'],
   'settings.members_.roles.new.tsx': ['adminWorkspaceSettings'],
