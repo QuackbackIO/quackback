@@ -1,4 +1,5 @@
 import { nameInitial } from '@/lib/shared/utils/initial'
+import { QuackbackPageMark } from '@/components/auth/quackback-page-mark'
 import { createFileRoute } from '@tanstack/react-router'
 import { useState, useEffect } from 'react'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
@@ -239,10 +240,7 @@ function PageShell({ children }: { children: React.ReactNode }) {
         }}
       />
       <div className="relative w-full max-w-md py-12">
-        <div className="mb-8 flex items-center justify-center gap-2">
-          <img src="/logo.png" alt="" className="h-6 w-6 rounded" />
-          <span className="text-sm font-medium text-muted-foreground">Quackback</span>
-        </div>
+        <QuackbackPageMark />
         {children}
       </div>
     </div>

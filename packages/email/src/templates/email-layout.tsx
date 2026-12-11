@@ -13,15 +13,23 @@ function isSvgUrl(url: string): boolean {
 }
 
 type HeaderMark =
-  { kind: 'wordmark'; src: string } | { kind: 'logo'; src: string } | { kind: 'name'; name: string }
+  | { kind: 'wordmark'; src: string }
+  | { kind: 'logo'; src: string }
+  | { kind: 'name'; name: string }
+  | { kind: 'none' }
 
 /**
  * What the email header shows: the portal wordmark, else the square logo,
  * else (when a brand is set, or the logo uploaded is one no client shows or
  * too pale to read on the white card) the workspace name as text, else the
- * default logo.
+ * default logo. The default is Quackback's, so a workspace that bought branding
+ * removal gets its name, or no header, in its place.
  */
-function headerMarkOf(logoUrl: string | undefined, brand: EmailBranding): HeaderMark {
+function headerMarkOf(
+  logoUrl: string | undefined,
+  brand: EmailBranding,
+  brandingRemoved: boolean
+): HeaderMark {
   const { wordmarkUrl, palette, workspaceName } = brand
   const pale = brand.paleLogoUrls ?? []
   const shows = (url: string) => !isSvgUrl(url) && !pale.includes(url)
@@ -29,8 +37,9 @@ function headerMarkOf(logoUrl: string | undefined, brand: EmailBranding): Header
   const square = logoUrl ?? brand.logoUrl ?? null
   if (square && shows(square)) return { kind: 'logo', src: square }
   const uploadedButHidden = !!square || !!wordmarkUrl
-  if (workspaceName && (palette || uploadedButHidden)) return { kind: 'name', name: workspaceName }
-  return { kind: 'logo', src: DEFAULT_LOGO_URL }
+  if (workspaceName && (palette || uploadedButHidden || brandingRemoved))
+    return { kind: 'name', name: workspaceName }
+  return brandingRemoved ? { kind: 'none' } : { kind: 'logo', src: DEFAULT_LOGO_URL }
 }
 
 const M = defineEmailMessages({
@@ -101,8 +110,8 @@ export function EmailLayout({
   const fromContext = useEmailShowPoweredBy()
   const showPoweredBy = showPoweredByOverride ?? fromContext
   const brand = useEmailBranding()
-  const logoAlt = logoAltProp ?? brand.workspaceName ?? 'Quackback'
-  const mark = headerMarkOf(logoUrl, brand)
+  const logoAlt = logoAltProp ?? brand.workspaceName ?? (fromContext ? 'Quackback' : '')
+  const mark = headerMarkOf(logoUrl, brand, !fromContext)
   return (
     <Html lang={lang ?? 'en'} dir={dir ?? 'ltr'}>
       <EmailHead />
@@ -124,7 +133,7 @@ export function EmailLayout({
                 />
               ) : mark.kind === 'name' ? (
                 <Text style={branding.workspaceName}>{mark.name}</Text>
-              ) : (
+              ) : mark.kind === 'none' ? null : (
                 <Img
                   src={mark.src}
                   alt={logoAlt}

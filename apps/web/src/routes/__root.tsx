@@ -30,6 +30,7 @@ import { OttHandler } from '@/components/shared/ott-handler'
 import { VisitorBeacon } from '@/components/shared/visitor-beacon'
 import { ProductAnalytics } from '@/components/shared/product-analytics'
 import { documentLocale, htmlLangDir } from '@/lib/shared/document-locale'
+import { BrandingRemovedContext } from '@/components/shared/branding-removed-context'
 import { DocumentLocaleContext } from '@/components/shared/document-locale-context'
 import { normalizeLocale, DEFAULT_LOCALE, type SupportedLocale } from '@/lib/shared/i18n'
 import { hcPathLocale } from '@/lib/shared/help-center-url'
@@ -60,6 +61,7 @@ export interface RouterContext {
   updateBannerDismissedVersion?: BootstrapData['updateBannerDismissedVersion']
   billingEnabled?: boolean
   cloudEnabled?: boolean
+  brandingRemoved?: boolean
   sectionDomainsCloud?: boolean
   githubStarPrompt?: boolean
   postTranslationLanguages?: string[]
@@ -100,6 +102,15 @@ type RootContext = Awaited<ReturnType<typeof loadRootContext>>
  */
 const rootContext = createRouteContextMemo<RootContext>()
 
+/** The title and description of a page that sets none of its own. */
+function documentMeta(context: RootContext | undefined) {
+  if (context?.brandingRemoved) return [{ title: context.settings?.name ?? '' }]
+  return [
+    { title: 'Quackback' },
+    { name: 'description', content: 'Open-source customer feedback platform' },
+  ]
+}
+
 export const Route = createRootRouteWithContext<RouterContext>()({
   beforeLoad: async ({ location }) => {
     const context = await rootContext.get(loadRootContext)
@@ -121,19 +132,13 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   },
   head: ({ matches }) => ({
     meta: [
+      ...documentMeta(matches[0]?.context as RootContext | undefined),
       {
         charSet: 'utf-8',
       },
       {
         name: 'viewport',
         content: 'width=device-width, initial-scale=1, viewport-fit=cover',
-      },
-      {
-        title: 'Quackback',
-      },
-      {
-        name: 'description',
-        content: 'Open-source customer feedback platform',
       },
       {
         property: 'og:type',
@@ -153,7 +158,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
         rel: 'icon',
         href: pageIconHref(
           matches[matches.length - 1]?.pathname ?? '/',
-          (matches[0]?.context as RootContext | undefined)?.settings
+          (matches[0]?.context as RootContext | undefined)?.settings,
+          (matches[0]?.context as RootContext | undefined)?.brandingRemoved
         ),
       },
       rssAlternateLink(
@@ -243,6 +249,10 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   // browser router reads it off the document (section-home-rewrite.ts).
   const sectionHome = Route.useRouteContext({
     select: (context) => context.sectionHome ?? null,
+  })
+  // Unknown (the bootstrap failed) counts as removed: see BrandingRemovedContext.
+  const brandingRemoved = Route.useRouteContext({
+    select: (context) => context.brandingRemoved === true || context.cloudEnabled === undefined,
   })
   useSeedRootContext()
   // Portal routes can force a specific theme (light/dark) via branding config.
@@ -342,7 +352,9 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
               sees, not the DOM order. */}
           <DirectionProvider direction={dir}>
             <DocumentLocaleContext.Provider value={locale}>
-              {children}
+              <BrandingRemovedContext.Provider value={brandingRemoved}>
+                {children}
+              </BrandingRemovedContext.Provider>
             </DocumentLocaleContext.Provider>
           </DirectionProvider>
           <Suspense fallback={null}>

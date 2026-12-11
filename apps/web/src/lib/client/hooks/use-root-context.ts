@@ -71,6 +71,11 @@ export function usePostTranslationOn(): boolean {
   })
 }
 
+/** The workspace bought branding removal, so pages carry no Quackback name or logo. */
+export function useBrandingRemoved(): boolean {
+  return useRouteContext({ from: '__root__', select: (context) => !!context.brandingRemoved })
+}
+
 export function useCloudEnabled(): boolean {
   return useRouteContext({ from: '__root__', select: (context) => !!context.cloudEnabled })
 }

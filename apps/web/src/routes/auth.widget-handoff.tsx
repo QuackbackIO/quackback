@@ -39,6 +39,7 @@
  *     session is redirected to returnTo; otherwise handoff lands on portal
  *     sign-in unsigned so a dashboard login is not replaced.
  */
+import { QuackbackPageMark } from '@/components/auth/quackback-page-mark'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
 import { setResponseHeader } from '@tanstack/react-start/server'
@@ -399,10 +400,7 @@ function PageShell({ children }: { children: React.ReactNode }) {
         }}
       />
       <div className="relative w-full max-w-md py-12">
-        <div className="mb-8 flex items-center justify-center gap-2">
-          <img src="/logo.png" alt="" className="h-6 w-6 rounded" />
-          <span className="text-sm font-medium text-muted-foreground">Quackback</span>
-        </div>
+        <QuackbackPageMark />
         {children}
       </div>
     </div>

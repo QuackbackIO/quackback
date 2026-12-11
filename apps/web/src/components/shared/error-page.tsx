@@ -1,5 +1,6 @@
 import { lazy, Suspense, useContext, useState } from 'react'
 import { IntlContext, useIntl, type MessageDescriptor } from 'react-intl'
+import { BrandingRemovedContext } from '@/components/shared/branding-removed-context'
 import { DocumentLocaleContext } from '@/components/shared/document-locale-context'
 import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
 import { CheckIcon, ClipboardDocumentIcon } from '@heroicons/react/24/outline'
@@ -72,6 +73,7 @@ function PageLanguage({ children }: { children: (copy: Copy) => React.ReactNode 
 }
 
 export function FriendlyShell({ children, fullPage = true }: FriendlyShellProps) {
+  const brandingRemoved = useContext(BrandingRemovedContext)
   return (
     <div
       className={cn(
@@ -80,7 +82,9 @@ export function FriendlyShell({ children, fullPage = true }: FriendlyShellProps)
       )}
     >
       <div className="w-full max-w-md text-center">
-        <img src="/logo.png" alt="Quackback" className="mx-auto mb-6 h-16 w-16" />
+        {!brandingRemoved && (
+          <img src="/logo.png" alt="Quackback" className="mx-auto mb-6 h-16 w-16" />
+        )}
         {children}
       </div>
     </div>

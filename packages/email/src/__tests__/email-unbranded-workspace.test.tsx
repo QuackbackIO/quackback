@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { createElement, type ReactElement } from 'react'
 import { render } from '@react-email/components'
 import { EmailBrandingProvider, type EmailBranding } from '../branding'
+import { EmailPoweredByProvider } from '../powered-by'
 import { DEFAULT_LOGO_URL } from '../templates/shared-styles'
 import { TEMPLATE_SAMPLES } from './template-fixtures'
 import { PasswordResetEmail } from '../templates/password-reset'
@@ -94,5 +95,21 @@ describe('an unbranded workspace on a real send', () => {
     })
     expect(html).toContain(DEFAULT_LOGO_URL)
     expect(html).toContain('alt="Acme Inc"')
+  })
+
+  it('shows the workspace name, never the default logo, once branding removal is bought', async () => {
+    const element = PasswordResetEmail({ resetLink: 'https://acme.example.com/r' })
+    const bought = (branding: EmailBranding) =>
+      render(
+        createElement(EmailPoweredByProvider, {
+          value: false,
+          children: createElement(EmailBrandingProvider, { value: branding, children: element }),
+        })
+      )
+    const named = await bought({ ...UNBRANDED, logoUrl: null })
+    expect(named).toMatch(/<p[^>]*font-weight:700[^>]*>Acme Inc<\/p>/)
+    expect(named).not.toContain('quackback.io')
+    expect(await bought({ wordmarkUrl: null })).not.toContain('quackback.io')
+    expect(await bought(UNBRANDED)).toContain(LOGO_PNG)
   })
 })

@@ -50,6 +50,7 @@ vi.mock('@/components/ui/sonner', () => ({ Toaster: () => null }))
 
 const { Route: RootRoute } = await import('../__root')
 const { MinimalDocument } = await import('@/components/shared/minimal-document')
+const { NotFoundPage } = await import('@/components/shared/error-page')
 const { expireRouteContext } = await import('@/lib/client/route-context-memo')
 
 afterEach(() => {
@@ -198,5 +199,44 @@ describe('crash fallback document', () => {
     )
     expect(html).toContain('<p>fallback</p>')
     expect(html).not.toContain('data-visual-theme')
+  })
+})
+
+describe('branding removal', () => {
+  const headOf = (context: Record<string, unknown>) =>
+    JSON.stringify(
+      (RootRoute.options.head as never as (args: unknown) => { meta: unknown })({
+        matches: [{ routeId: '__root__', pathname: '/', context }],
+      })
+    )
+
+  it("keeps Quackback's name and icon out of a page's head", () => {
+    const settings = { name: 'Acme', featureFlags: {} }
+    expect(headOf({ settings })).toContain('Quackback')
+    const removed = headOf({ settings, brandingRemoved: true })
+    expect(removed).toContain('Acme')
+    expect(removed).not.toMatch(/quackback|logo\.png|feedback platform/i)
+  })
+
+  it.each([
+    ['shows the logo on an error page', {}, true],
+    ['drops it once bought', { brandingRemoved: true }, false],
+    ['drops it when the workspace could not be read', { cloudEnabled: undefined }, false],
+  ])('%s', async (_name, extra, shown) => {
+    bootstrap('dark')
+    Object.assign(doc.bootstrap as object, extra)
+    const broken = createRoute({
+      getParentRoute: () => RootRoute,
+      path: '/broken',
+      component: () => <NotFoundPage />,
+    })
+    const router = createRouter({
+      routeTree: RootRoute.addChildren([broken]),
+      history: createMemoryHistory({ initialEntries: ['/broken'] }),
+      context: { queryClient: {} as never },
+    })
+    render(<RouterProvider router={router} />, { container: document as never })
+    await screen.findByText('Page not found')
+    expect(document.querySelector('img[alt="Quackback"]') !== null).toBe(shown)
   })
 })

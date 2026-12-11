@@ -9,7 +9,9 @@ const search = vi.hoisted(() => ({
   callbackURL: '/accept-invitation/invite_01h455vb4pex5vsknk084sn02q',
   errorCallbackURL: undefined as string | undefined,
 }))
+const root = vi.hoisted(() => ({ brandingRemoved: undefined as true | undefined }))
 vi.mock('@tanstack/react-router', () => ({
+  useRouteContext: ({ select }: { select: (context: typeof root) => unknown }) => select(root),
   createFileRoute: () => (options: { component: ComponentType }) => ({
     options,
     useSearch: () => search,
@@ -37,4 +39,15 @@ it('keeps the invitation page to the workspace, the inviter and the one action',
   expect(screen.getByRole('button', { name: 'Accept invitation' })).toBeInTheDocument()
   expect(screen.queryByText('AI-powered insights')).toBeNull()
   expect(screen.queryByText('24 integrations')).toBeNull()
+})
+
+it.each([
+  [undefined, true],
+  [true as const, false],
+])('shows the Quackback mark unless branding removal is bought (%s)', async (removed, shown) => {
+  root.brandingRemoved = removed
+  const Page = (Route as unknown as { options: { component: ComponentType } }).options.component
+  render(<Page />)
+  await screen.findByText('Sam invited you to join Acme.')
+  expect(screen.queryByText('Quackback') !== null).toBe(shown)
 })

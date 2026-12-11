@@ -14,6 +14,7 @@
  *   4. Accepted → redirect to / (portal gate now sees the accepted invite).
  *   5. Any other status → return it so the component renders a message.
  */
+import { QuackbackPageMark } from '@/components/auth/quackback-page-mark'
 import { createFileRoute, isRedirect, redirect } from '@tanstack/react-router'
 import {
   acceptPortalInviteFn,
@@ -160,10 +161,7 @@ function PageShell({ children }: { children: React.ReactNode }) {
         }}
       />
       <div className="relative w-full max-w-md py-12">
-        <div className="mb-8 flex items-center justify-center gap-2">
-          <img src="/logo.png" alt="" className="h-6 w-6 rounded" />
-          <span className="text-sm font-medium text-muted-foreground">Quackback</span>
-        </div>
+        <QuackbackPageMark />
         {children}
       </div>
     </div>
