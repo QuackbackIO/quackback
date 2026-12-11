@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   exhausted: false,
   resumeAt: new Date(Date.now() + 86_400_000),
   duringCall: null as (() => Promise<unknown>) | null,
+  queueDown: false,
 }))
 const mockTranslate = vi.hoisted(() => vi.fn())
 
@@ -34,6 +35,16 @@ vi.mock('@/lib/server/domains/ai/translate-call', async (importOriginal) => {
       if (state.exhausted) throw new original.AiAllowanceExhaustedError(state.resumeAt)
       await state.duringCall?.()
       return mockTranslate(input)
+    },
+  }
+})
+vi.mock('@/lib/server/jobs/job-queue', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/server/jobs/job-queue')>()
+  return {
+    ...original,
+    enqueueJobs: async (...args: Parameters<typeof original.enqueueJobs>) => {
+      if (state.queueDown) throw new Error('queue down')
+      return original.enqueueJobs(...args)
     },
   }
 })
@@ -53,6 +64,7 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.locales', () => ({
 vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
   getLanguageConfig: async () => ({ mainLanguage: 'en', translateChangelog: state.on }),
+  getHelpCenterConfig: async () => ({ autoTranslate: { enabled: false } }),
 }))
 vi.mock('@/lib/server/domains/settings/supported-languages', () => ({
   getSupportedLanguages: async () => ({ defaultLanguage: 'en', extra: state.extra }),
@@ -66,6 +78,10 @@ vi.mock('../changelog-embedding.service', () => ({ embedChangelogEntryOnPublish:
 
 import { and, changelogEntries, changelogEntryTranslations, eq } from '@/lib/server/db'
 import { runHelpCenterTranslate } from '@/lib/server/domains/help-center/help-center-translate-queue'
+import {
+  isCatchUpOn,
+  runDailyCatchUp,
+} from '@/lib/server/domains/help-center/help-center-translation-upkeep'
 import { runHelpCenterTranslateResume } from '@/lib/server/domains/help-center/help-center-translate-resume'
 import { HELP_CENTER_TRANSLATE_QUEUE } from '@/lib/server/domains/help-center/help-center-translate-jobs'
 import { runHookJob } from '@/lib/server/events/hook-job'
@@ -75,7 +91,7 @@ import {
   upsertChangelogTranslation,
 } from '../changelog-translations.service'
 import { translateChangelogEntry } from '../changelog-translate.service'
-import { queueChangelogDrafts, retryFailedChangelogDrafts } from '../changelog-upkeep'
+import { queueChangelogDrafts } from '../changelog-upkeep'
 import { notifyChangelogPublished, updateChangelog } from '../changelog.service'
 
 const fixture = await createDbTestFixture({
@@ -136,6 +152,8 @@ const add = (values: Partial<typeof changelogEntryTranslations.$inferInsert>) =>
     .insert(changelogEntryTranslations)
     .values({ changelogEntryId: ENTRY, locale: 'de', ...person, ...values })
 
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000)
+
 const aiDraft = { status: 'draft' as const, checkResult: { ok: true, issues: [] } as never }
 
 describe.skipIf(!fixture.available)('automatic changelog drafts', () => {
@@ -148,6 +166,7 @@ describe.skipIf(!fixture.available)('automatic changelog drafts', () => {
       planHasIt: true,
       exhausted: false,
       duringCall: null,
+      queueDown: false,
     })
     mockTranslate.mockReset().mockResolvedValue({ title: 'Dunkelmodus', content: 'Er ist da.' })
     await testDb.insert(changelogEntries).values({
@@ -318,15 +337,36 @@ describe.skipIf(!fixture.available)('automatic changelog drafts', () => {
     })
 
     it('runs again in the daily catch-up', async () => {
-      await retryFailedChangelogDrafts()
+      expect(await isCatchUpOn()).toBe(true)
+      await runDailyCatchUp()
+      expect(await queuedLocales()).toEqual(['de'])
+    })
+
+    it('runs again in the catch-up for an old entry edited in the last 3 days', async () => {
+      await set({ publishedAt: daysAgo(30), updatedAt: daysAgo(2) })
+      await runDailyCatchUp()
+      expect(await queuedLocales()).toEqual(['de'])
+    })
+
+    it('is left alone 3 days after the entry was published or edited', async () => {
+      await set({ publishedAt: daysAgo(4), updatedAt: daysAgo(4) })
+      await runDailyCatchUp()
+      expect(await queued()).toEqual([])
+    })
+
+    it('is still there to run again when queueing it fails', async () => {
+      state.queueDown = true
+      await queueChangelogDrafts(ENTRY)
+      state.queueDown = false
+      await runDailyCatchUp()
       expect(await queuedLocales()).toEqual(['de'])
     })
 
     it('waits for the catch-up after the switch is on again', async () => {
       state.on = false
-      await retryFailedChangelogDrafts()
+      await runDailyCatchUp()
       state.on = true
-      await retryFailedChangelogDrafts()
+      await runDailyCatchUp()
       expect(await queuedLocales()).toEqual(['de'])
     })
 

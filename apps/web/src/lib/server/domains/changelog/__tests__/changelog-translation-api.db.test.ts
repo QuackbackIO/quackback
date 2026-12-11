@@ -80,6 +80,29 @@ describe.skipIf(!fixture.available)('changelog languages for the API', () => {
     })
   })
 
+  it('reads an entry in a language that was removed as its own text', async () => {
+    await testDb.insert(changelogEntryTranslations).values({
+      changelogEntryId: A,
+      locale: 'es',
+      title: 'Modo oscuro',
+      content: 'Ya.',
+      status: 'published',
+      sourceRevision: 1,
+    })
+    const entry = {
+      id: A,
+      title: 'Dark mode',
+      content: 'Dark mode is here.',
+      contentJson: null,
+      locale: 'en',
+    }
+    expect((await changelogEntriesInLanguage([entry], 'es')).get(A)).toMatchObject({
+      title: 'Dark mode',
+      language: 'en',
+      fellBack: true,
+    })
+  })
+
   it('reads a page in one language: published versions only, flagged where it fell back', async () => {
     await writeChangelogTranslation(A, 'de', {
       title: 'Dunkelmodus',

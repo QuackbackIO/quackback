@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { NotFoundError } from '@/lib/shared/errors'
 import { languageOf } from '@/lib/shared/languages'
 import {
+  hasText,
   HELP_CENTER_TEXT_LIMITS,
   MESSENGER_TEXT_LIMITS,
   type SettingsTexts,
@@ -26,6 +27,7 @@ import {
 } from '@/lib/server/domains/plan-limits/plan-limits.locales'
 import { glossaryFor, glossaryPromptLines } from '@/lib/server/translation/glossary'
 import { logger } from '@/lib/server/logger'
+import { getWidgetConfig } from './settings.widget'
 import { getSupportedLanguages } from './supported-languages'
 
 const log = logger.child({ component: 'settings-text-drafts' })
@@ -58,14 +60,23 @@ async function canDraft(area: SettingsTextArea): Promise<boolean> {
   return area === 'messenger' || (await isFeatureLive('aiArticleTranslation'))
 }
 
+/** The languages the messenger has texts in, which visitors see whether or not they are supported. */
+async function storedMessengerLanguages(): Promise<string[]> {
+  const { translations = {} } = await getWidgetConfig()
+  return Object.keys(translations).filter((language) => hasText({ ...translations[language] }))
+}
+
 /** The languages these texts are written in. */
 export async function getTextLanguages(area: SettingsTextArea): Promise<TextLanguages> {
-  const [{ defaultLanguage, extra }, canTranslate] = await Promise.all([
+  const [{ defaultLanguage, extra }, stored, canTranslate] = await Promise.all([
     getSupportedLanguages(),
+    area === 'messenger' ? storedMessengerLanguages() : [],
     canDraft(area),
   ])
   const held = area === 'help_center' ? await heldHelpCenterLocales(extra) : []
-  return { defaultLanguage, extra, held, canTranslate }
+  const languages = new Set([...extra, ...stored])
+  languages.delete(defaultLanguage)
+  return { defaultLanguage, extra: [...languages], held, canTranslate }
 }
 
 /** `{{first_name}}` and the like, filled in when the text is shown. */

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   assertHelpCenterLocaleEditable: vi.fn(),
   getSupportedLanguages: vi.fn(),
   glossaryFor: vi.fn(),
+  getWidgetConfig: vi.fn(),
 }))
 
 vi.mock('@/lib/server/domains/ai/translate-call', () => ({
@@ -25,6 +26,7 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.locales', () => ({
 vi.mock('../supported-languages', () => ({
   getSupportedLanguages: mocks.getSupportedLanguages,
 }))
+vi.mock('../settings.widget', () => ({ getWidgetConfig: mocks.getWidgetConfig }))
 vi.mock('@/lib/server/translation/glossary', () => ({
   glossaryFor: mocks.glossaryFor,
   glossaryPromptLines: (g: { protectedTerms: string[] }) =>
@@ -43,6 +45,7 @@ beforeEach(() => {
   mocks.translationModelFor.mockReturnValue('model')
   mocks.isFeatureLive.mockResolvedValue(true)
   mocks.heldHelpCenterLocales.mockResolvedValue([])
+  mocks.getWidgetConfig.mockResolvedValue({})
   mocks.assertHelpCenterLocaleEditable.mockResolvedValue(undefined)
   mocks.getSupportedLanguages.mockResolvedValue({ defaultLanguage: 'en', extra: ['de', 'fr'] })
   mocks.glossaryFor.mockResolvedValue({ protectedTerms: [], fixedTranslations: [] })
@@ -147,6 +150,19 @@ describe('the languages of settings texts', () => {
       canTranslate: true,
     })
     expect((await getTextLanguages('messenger')).held).toEqual([])
+  })
+
+  it('lists for the messenger any other language with stored texts', async () => {
+    mocks.getWidgetConfig.mockResolvedValue({
+      translations: {
+        en: { welcomeMessage: 'Hi' },
+        de: { welcomeMessage: 'Hallo' },
+        es: { welcomeMessage: 'Hola' },
+        nl: { welcomeMessage: ' ' },
+      },
+    })
+    expect((await getTextLanguages('messenger')).extra).toEqual(['de', 'fr', 'es'])
+    expect((await getTextLanguages('help_center')).extra).toEqual(['de', 'fr'])
   })
 
   it('offers no drafts without a model, or without the plan for help center texts', async () => {

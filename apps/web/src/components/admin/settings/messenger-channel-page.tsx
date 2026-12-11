@@ -124,7 +124,7 @@ export function MessengerChannelPage() {
       welcomeMessage: next.welcomeMessage?.trim() ?? '',
       offlineMessage: next.offlineMessage?.trim() ?? '',
     }
-    // The whole map is saved: languages that are not listed keep their texts.
+    // The whole map is saved: the other languages keep their texts.
     const { [language]: entry, ...others } = translations
     if (language === defaultLanguage) {
       setTranslations(others)
