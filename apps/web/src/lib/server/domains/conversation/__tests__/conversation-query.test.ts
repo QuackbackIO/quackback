@@ -351,7 +351,8 @@ describe('toConversationDTO', () => {
 
   it('passes the translation state through when the caller supplies it (agent-facing)', () => {
     const state = translationStateFrom(
-      makeConversation({ translationEnabled: true, detectedCustomerLanguage: 'fr' })
+      makeConversation({ translationEnabled: true, detectedCustomerLanguage: 'fr' }),
+      null
     )
     const dto = toConversationDTO(
       makeConversation(),
@@ -378,7 +379,8 @@ describe('translationStateFrom', () => {
         translationEnabled: true,
         detectedCustomerLanguage: 'fr',
         translationDismissedAt: null,
-      })
+      }),
+      null
     )
     expect(dto).toEqual({
       enabled: true,
@@ -388,14 +390,14 @@ describe('translationStateFrom', () => {
   })
 
   it('reports suggestionDismissed once a dismissal timestamp is set', () => {
-    const dto = translationStateFrom(makeConversation({ translationDismissedAt: new Date() }))
+    const dto = translationStateFrom(makeConversation({ translationDismissedAt: new Date() }), null)
     expect(dto.suggestionDismissed).toBe(true)
   })
 
   it('null-coalesces an undefined translationEnabled / detectedCustomerLanguage', () => {
     // makeConversation casts a partial object, so a row shape from before
     // this migration (missing the new columns) must still degrade cleanly.
-    const dto = translationStateFrom({} as Conversation)
+    const dto = translationStateFrom({} as Conversation, null)
     expect(dto).toEqual({
       enabled: false,
       detectedCustomerLanguage: null,

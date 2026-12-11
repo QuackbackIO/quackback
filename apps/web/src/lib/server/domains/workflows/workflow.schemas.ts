@@ -632,22 +632,8 @@ export const triggerSettingsSchema = z
      *  absent list never restricts; every non-empty one must match. Enforced
      *  by status-dispatcher.ts's statusFilterAllows. */
     status: statusTriggerFilterSchema.optional(),
-    /** `triggerSettings.autoTranslate`: send this workflow's messages in each
-     *  customer's language (workflow-translation.ts). A run copies it when it
-     *  starts. Absent = off. */
-    autoTranslate: z.boolean().optional(),
   })
   .catchall(z.unknown())
-
-/** Whether a workflow sends its messages in each customer's language. */
-export function workflowTranslatesMessages(workflow: { triggerSettings: unknown }): boolean {
-  const settings = workflow.triggerSettings
-  return (
-    typeof settings === 'object' &&
-    settings !== null &&
-    (settings as Record<string, unknown>).autoTranslate === true
-  )
-}
 
 /**
  * Validate a raw `inactivityMinutes`/`breachLeadMinutes` value against its

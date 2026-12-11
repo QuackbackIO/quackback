@@ -20,6 +20,12 @@ const mockConfig = vi.hoisted(() => ({
   openaiApiKey: 'test-key' as string | undefined,
   openaiBaseUrl: 'http://localhost:9999/v1' as string | undefined,
 }))
+const kept = vi.hoisted(() => new Map<string, unknown>())
+vi.mock('@/lib/server/cache', () => ({
+  cacheGet: async (key: string) => kept.get(key) ?? null,
+  cacheSet: async (key: string, value: unknown) => void kept.set(key, value),
+}))
+
 vi.mock('@/lib/server/config', () => ({ config: mockConfig }))
 
 const budget = vi.hoisted(() => ({
@@ -227,6 +233,7 @@ function makeConversation(over: Partial<Conversation> = {}): Conversation {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  kept.clear()
   budget.exhausted = false
   usageWrite.onWrite = null
   logged.warn.length = 0
@@ -311,6 +318,17 @@ describe('maybeDetectCustomerLanguage', () => {
     expect(result).toBe(conv)
   })
 
+  it('asks the model once while a detection is running', async () => {
+    messageRows = [{ content: 'bonjour' }]
+    mockGetChatModel.mockReturnValue('gpt-test')
+    mockChat.mockResolvedValue({ language: 'fr' })
+    await Promise.all([
+      maybeDetectCustomerLanguage(makeConversation()),
+      maybeDetectCustomerLanguage(makeConversation()),
+    ])
+    expect(mockChat).toHaveBeenCalledTimes(1)
+  })
+
   it('detects and persists the language on success', async () => {
     messageRows = [{ content: 'bonjour, je voudrais un remboursement' }]
     mockGetChatModel.mockReturnValue('gpt-test')
@@ -323,6 +341,8 @@ describe('maybeDetectCustomerLanguage', () => {
 
     expect(setPayloads[0]).toMatchObject({ detectedCustomerLanguage: 'fr' })
     expect(result.detectedCustomerLanguage).toBe('fr')
+    // A thread opened before the answer came learns it without a reload.
+    expect(publishConversationUpdate).toHaveBeenCalledTimes(1)
   })
 
   it('persists the undetermined sentinel on a completed-but-inconclusive detection, and never re-calls', async () => {
@@ -374,8 +394,9 @@ describe('maybeDetectCustomerLanguage', () => {
 })
 
 describe('translateIncomingMessage', () => {
-  const message: Pick<ConversationMessage, 'id' | 'content'> = {
+  const message: Pick<ConversationMessage, 'id' | 'content' | 'editedAt'> = {
     id: messageId,
+    editedAt: null,
     content: 'Bonjour, mon colis est en retard.',
   }
 
@@ -387,6 +408,71 @@ describe('translateIncomingMessage', () => {
     expect(result).toEqual({ content: 'Hello, my package is late.', cached: true })
     expect(mockChat).not.toHaveBeenCalled()
     expect(insertedTranslations).toHaveLength(0)
+  })
+
+  it('translates a message again once it was edited', async () => {
+    cachedTranslationRow = { content: 'Old text.', locale: 'en', updatedAt: new Date(1000) }
+    mockGetChatModel.mockReturnValue('gpt-test')
+    mockChat.mockResolvedValue({ content: 'New text.' })
+
+    const edited = { ...message, editedAt: new Date(2000) }
+    expect(await translateIncomingMessage(edited, 'en')).toMatchObject({ content: 'New text.' })
+
+    cachedTranslationRow.updatedAt = new Date(3000)
+    expect(await translateIncomingMessage(edited, 'en')).toMatchObject({ cached: true })
+  })
+
+  it('counts an edit made while the model answers as newer than the translation', async () => {
+    mockGetChatModel.mockReturnValue('gpt-test')
+    mockChat.mockResolvedValue({ content: 'Hello.' })
+    const readAt = new Date(1000)
+    await translateIncomingMessage(message, 'en', readAt)
+    expect(insertedTranslations[0]).toMatchObject({ updatedAt: readAt })
+  })
+
+  it('asks the model once for two readers at the same time', async () => {
+    mockGetChatModel.mockReturnValue('gpt-test')
+    mockChat.mockResolvedValue({ content: 'Hello.' })
+    await Promise.all([
+      translateIncomingMessage(message, 'en'),
+      translateIncomingMessage(message, 'en'),
+    ])
+    expect(mockChat).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a message that failed alone for a while, until it is edited', async () => {
+    mockGetChatModel.mockReturnValue('gpt-test')
+    mockChat.mockRejectedValue(new Error('no answer'))
+    const ask = (over = {}, language = 'en') =>
+      expect(translateIncomingMessage({ ...message, ...over }, language)).rejects.toBeInstanceOf(
+        TranslationUnavailableError
+      )
+    await ask()
+    await ask()
+    expect(mockChat).toHaveBeenCalledTimes(1)
+    await ask({}, 'de')
+    await ask({ editedAt: new Date(2000) })
+    expect(mockChat).toHaveBeenCalledTimes(3)
+  })
+
+  it('tries again as soon as a model is set up', async () => {
+    mockGetChatModel.mockReturnValue(null)
+    await expect(translateIncomingMessage(message, 'en')).rejects.toThrow()
+    mockGetChatModel.mockReturnValue('gpt-test')
+    mockChat.mockResolvedValue({ content: 'Hello.' })
+    expect(await translateIncomingMessage(message, 'en')).toMatchObject({ content: 'Hello.' })
+  })
+
+  it.each([
+    ['zh-tw', 'zh-tw'],
+    ['pt-BR', 'pt-br'],
+    ['en-GB', 'en'],
+  ])('translates into the whole language %s', async (language, locale) => {
+    mockGetChatModel.mockReturnValue('gpt-test')
+    mockChat.mockResolvedValue({ content: 'x' })
+    await translateIncomingMessage(message, language)
+    expect(JSON.stringify(mockChat.mock.calls[0])).toContain(`the locale \\"${locale}\\"`)
+    expect(insertedTranslations[0]).toMatchObject({ locale })
   })
 
   it('translates and writes the cache row on a miss (fresh translation)', async () => {
@@ -549,6 +635,13 @@ describe('resolveOutgoingReplyTranslation', () => {
     })
   })
 
+  it('writes from the language of the interface of a teammate who set none', async () => {
+    conversationRow = { translationEnabled: true, detectedCustomerLanguage: 'fr' }
+    teammateRow = { preferredLanguage: null, detectedLocale: 'fr' }
+    expect((await resolveOutgoingReplyTranslation(baseInput())).translatedFrom).toBeUndefined()
+    expect(mockChat).not.toHaveBeenCalled()
+  })
+
   it('defaults the teammate locale to "en" when no preference is set', async () => {
     conversationRow = { translationEnabled: true, detectedCustomerLanguage: 'fr' }
     teammateRow = { preferredLanguage: null }
@@ -638,11 +731,11 @@ describe('setInboxTranslationEnabled (activation toggle persistence)', () => {
     expect(publishConversationUpdate).toHaveBeenCalledTimes(1)
   })
 
-  it('persists enabled=false without touching an existing dismissal', async () => {
-    const dismissedAt = new Date('2026-01-01T00:00:00.000Z')
-    conversationRow = makeConversation({
-      translationDismissedAt: dismissedAt,
-    }) as unknown as Record<string, unknown>
+  it('persists enabled=false as a dismissal, so automatic translation stays off', async () => {
+    conversationRow = makeConversation({ translationEnabled: true }) as unknown as Record<
+      string,
+      unknown
+    >
     updateReturns = [
       makeConversation({ translationEnabled: false }) as unknown as Record<string, unknown>,
     ]
@@ -651,7 +744,7 @@ describe('setInboxTranslationEnabled (activation toggle persistence)', () => {
 
     expect(setPayloads[0]).toMatchObject({
       translationEnabled: false,
-      translationDismissedAt: dismissedAt,
+      translationDismissedAt: expect.any(Date),
     })
   })
 
