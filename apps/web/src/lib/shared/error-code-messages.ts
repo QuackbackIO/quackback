@@ -301,6 +301,10 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.integrationNotFound',
     defaultMessage: 'Integration not found',
   },
+  DESTINATION_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.destinationNotFound',
+    defaultMessage: 'Repository not found',
+  },
   INTEGRATION_NOT_ACTIVE: {
     id: 'admin.shell.errorNotice.code.integrationNotActive',
     defaultMessage: 'Integration must be active',

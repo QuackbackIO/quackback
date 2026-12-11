@@ -54,6 +54,21 @@ const EXPECTED: Record<string, Expectation> = {
   'lib/server/functions/integration-destinations.ts#fetchIntegrationDestinationsFn': {
     exempt: READ_ONLY,
   },
+  'lib/server/functions/integration-destinations.ts#addIntegrationDestinationFn': {
+    events: ['integration.destination.added'],
+  },
+  'lib/server/functions/integration-destinations.ts#removeIntegrationDestinationFn': {
+    events: ['integration.destination.removed'],
+  },
+  'lib/server/functions/integration-destinations.ts#setIntegrationDestinationEnabledFn': {
+    events: ['integration.updated'],
+  },
+  'lib/server/functions/integration-destinations.ts#setIntegrationDestinationConfigFn': {
+    events: ['integration.updated'],
+  },
+  'lib/server/functions/integration-destinations.ts#reconnectIntegrationDestinationFn': {
+    exempt: 'Registers the repository webhook again and clears its error; no setting changes.',
+  },
   'lib/server/functions/integration-sync.ts#recoverIntegrationSyncFn': {
     exempt: 'Retries or skips one failed sync item; no setting changes.',
   },
@@ -149,6 +164,9 @@ const EXPECTED: Record<string, Expectation> = {
   'integrations/stripe/server/functions.ts#saveStripeKeyFn': { connects: true },
   'integrations/zapier/server/functions.ts#saveZapierWebhookFn': { connects: true },
   'integrations/github/server/functions.ts#setGitHubInboxEnabledFn': {
+    events: ['integration.updated'],
+  },
+  'integrations/github/server/functions.ts#setGitHubRepositoryInboxFn': {
     events: ['integration.updated'],
   },
   'integrations/github/server/functions.ts#retryGitHubAgentMessageFn': {
