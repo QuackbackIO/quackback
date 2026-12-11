@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Rasimu za wewe kuchapisha.",
   "admin.settings.language.automatic.needsModel": "Inahitaji modeli ya AI.",
   "admin.settings.language.automatic.noModel": "Weka AI_CHAT_MODEL ili kuwasha tafsiri za kiotomatiki. Bado unaweza kuandika kila lugha mwenyewe.",
+  "admin.settings.language.automatic.oneLanguage": "Ongeza lugha ili kuziwasha.",
   "admin.settings.language.automatic.posts": "Machapisho ya mrejesho",
   "admin.settings.language.automatic.postsDescription": "Hutafsiriwa mtu anapoyasoma.",
   "admin.settings.language.automatic.title": "Tafsiri za kiotomatiki",

@@ -2618,6 +2618,7 @@
   "admin.settings.language.automatic.drafts": "Rascunhos para você publicar.",
   "admin.settings.language.automatic.needsModel": "Precisa de um modelo de IA.",
   "admin.settings.language.automatic.noModel": "Defina AI_CHAT_MODEL para ativar as traduções automáticas. Você ainda pode escrever cada idioma por conta própria.",
+  "admin.settings.language.automatic.oneLanguage": "Adicione um idioma para ativá-las.",
   "admin.settings.language.automatic.posts": "Posts de feedback",
   "admin.settings.language.automatic.postsDescription": "Traduzidos quando alguém os lê.",
   "admin.settings.language.automatic.title": "Traduções automáticas",

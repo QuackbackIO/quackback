@@ -11256,6 +11256,7 @@
   "admin.settings.language.automatic.drafts": "আপনার প্রকাশের জন্য খসড়া।",
   "admin.settings.language.automatic.needsModel": "একটি AI মডেল প্রয়োজন।",
   "admin.settings.language.automatic.noModel": "স্বয়ংক্রিয় অনুবাদ চালু করতে AI_CHAT_MODEL সেট করুন। প্রতিটি ভাষা আপনি নিজেও লিখতে পারবেন।",
+  "admin.settings.language.automatic.oneLanguage": "এগুলো চালু করতে একটি ভাষা যোগ করুন।",
   "admin.settings.language.automatic.posts": "ফিডব্যাক পোস্ট",
   "admin.settings.language.automatic.postsDescription": "কেউ পড়লে অনুবাদ হয়।",
   "admin.settings.language.automatic.title": "স্বয়ংক্রিয় অনুবাদ",

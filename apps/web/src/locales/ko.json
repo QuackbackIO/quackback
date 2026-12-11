@@ -11256,6 +11256,7 @@
   "admin.settings.language.automatic.drafts": "직접 게시할 수 있는 초안을 만들어요.",
   "admin.settings.language.automatic.needsModel": "AI 모델이 필요해요.",
   "admin.settings.language.automatic.noModel": "자동 번역을 켜려면 AI_CHAT_MODEL을 설정해 주세요. 각 언어를 직접 작성할 수도 있어요.",
+  "admin.settings.language.automatic.oneLanguage": "켜려면 언어를 추가해 주세요.",
   "admin.settings.language.automatic.posts": "피드백 게시물",
   "admin.settings.language.automatic.postsDescription": "누군가 읽을 때 번역해요.",
   "admin.settings.language.automatic.title": "자동 번역",
