@@ -17,11 +17,18 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 
 const languages = vi.hoisted(() => ({
   mainLanguage: 'en',
-  changelogLanguages: ['de', 'fr'] as string[],
+  extra: ['de', 'fr'] as string[],
+}))
+vi.mock('@/lib/server/domains/settings/supported-languages', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/supported-languages')>()),
+  getSupportedLanguages: async () => ({
+    defaultLanguage: languages.mainLanguage,
+    extra: languages.extra,
+  }),
 }))
 vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
-  getLanguageConfig: async () => ({ ...languages }),
+  getLanguageConfig: async () => ({ mainLanguage: languages.mainLanguage }),
   isFeatureEnabled: async () => true,
 }))
 vi.mock('@/lib/server/domains/settings/settings.changelog', () => ({
@@ -107,7 +114,7 @@ describe.skipIf(!fixture.available)('the changelog email in each language', () =
   beforeEach(async () => {
     await fixture.begin()
     languages.mainLanguage = 'en'
-    languages.changelogLanguages = ['de', 'fr']
+    languages.extra = ['de', 'fr']
     await testDb.insert(segments).values({ id: SEGMENT, name: `cl-${run}`, slug: `cl-${run}` })
     await testDb.insert(principal).values({ id: AUTHOR, createdAt: new Date() })
     for (const [name, facts] of Object.entries(PEOPLE) as [Person, (typeof PEOPLE)[Person]][]) {
@@ -215,7 +222,7 @@ describe.skipIf(!fixture.available)('the changelog email in each language', () =
     expect(await changelogEmailText(ENTRY, 'fr')).toMatchObject({ title: 'Mode sombre' })
 
     // A language the changelog no longer offers gets the entry's own text.
-    languages.changelogLanguages = ['fr']
+    languages.extra = ['fr']
     expect(await changelogEmailText(ENTRY, 'de')).toMatchObject({
       title: 'Dark mode',
       contentLang: 'en',

@@ -29,7 +29,7 @@ export const PersonLanguageSchema = z
   .object({
     language: z.string().nullable().meta({
       description:
-        "The person's language, as a product language code: the one they chose (or that was set for them with PATCH /users/{principalId}), else the one last detected, else the one their sign-in provider gave, each skipped when the product does not have it. null when none is known. Emails use it when source is chosen or detected, and the workspace's main language otherwise.",
+        "The person's language, as a product language code: the one they chose (or that was set for them with PATCH /users/{principalId}), else the one last detected, else the one their sign-in provider gave, each skipped when the product does not have it. null when none is known. Emails use it when source is chosen or detected, and the workspace's default language otherwise.",
       example: 'de',
     }),
     source: z.enum(['chosen', 'detected', 'identity_provider']).nullable().meta({
