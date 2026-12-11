@@ -358,8 +358,51 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
         await expect(
           resolveAttachments([legacy], { canAttachAnyFile: false }),
           url
-        ).resolves.toEqual([legacy])
+        ).resolves.toEqual([
+          url.includes('.png')
+            ? { ...legacy, name: 'a.pdf.png', contentType: 'image/png' }
+            : legacy,
+        ])
       }
+    })
+
+    it('gives a legacy attachment a name that ends in the stored extension', async () => {
+      const id = '3f2b8c1e-1a2b-4c3d-9e8f-0123456789ab'
+      const media = {
+        url: `/api/storage/widget-media/2026/10/${id}-shot.png`,
+        name: 'Invoice.hta',
+        contentType: 'application/hta',
+        size: 10,
+      }
+      for (const canAttachAnyFile of [false, true]) {
+        const [att] = await resolveAttachments([media], { canAttachAnyFile })
+        expect(att!.name).toBe('Invoice.hta.png')
+        expect(att!.contentType).toBe('image/png')
+      }
+      const [spaced] = await resolveAttachments([{ ...media, name: 'Invoice. hta' }], {
+        canAttachAnyFile: false,
+      })
+      expect(spaced!.name).toBe('Invoice.hta.png')
+      const [bare] = await resolveAttachments(
+        [{ ...media, url: `/api/storage/widget-media/2026/10/${id}-shot`, name: 'Invoice.hta' }],
+        { canAttachAnyFile: false }
+      )
+      expect(bare!.name).toBe('shot')
+    })
+
+    it('refuses a customer a legacy attachment stored under a blocked extension', async () => {
+      const stored = {
+        url: '/api/storage/widget-images/2026/10/3f2b8c1e-1a2b-4c3d-9e8f-0123456789ab-invoice.hta',
+        name: 'invoice.hta',
+        contentType: 'image/png',
+        size: 10,
+      }
+      await expect(resolveAttachments([stored], { canAttachAnyFile: false })).rejects.toThrow(
+        'Invalid attachment'
+      )
+      // A team member forwarding one already stored is not refused.
+      const [att] = await resolveAttachments([stored], { canAttachAnyFile: true })
+      expect(att!.name).toBe('invoice.hta')
     })
 
     it('drops bidirectional and invisible characters from a legacy attachment name', async () => {
@@ -370,7 +413,7 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
         size: 10,
       }
       const [att] = await resolveAttachments([spoofed], { canAttachAnyFile: false })
-      expect(att!.name).toBe('Invoicexcod.docm')
+      expect(att!.name).toBe('Invoicexcod.docm.png')
     })
 
     it('refuses a malformed file id without querying for it', async () => {

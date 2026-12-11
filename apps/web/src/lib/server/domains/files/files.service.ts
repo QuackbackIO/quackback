@@ -32,6 +32,10 @@ import {
   maxBytesForFamily,
   formatBytes,
   PIPELINE_FILES_PREFIX,
+  isBlockedExtension,
+  savedNameFor,
+  storedFileName,
+  typeForExtension,
   type FileFamily,
 } from '@/lib/shared/files/file-types'
 import { stripInvisible } from '@/lib/shared/files/file-name'
@@ -186,7 +190,10 @@ export interface AttachmentSender {
   canAttachAnyFile: boolean
 }
 
-function legacyAttachment(a: ConversationAttachment): ConversationAttachment {
+function legacyAttachment(
+  a: ConversationAttachment,
+  sender: AttachmentSender
+): ConversationAttachment {
   if (!isTrustedAttachmentUrl(a?.url)) {
     throw new ValidationError('VALIDATION_ERROR', 'Invalid attachment')
   }
@@ -197,8 +204,18 @@ function legacyAttachment(a: ConversationAttachment): ConversationAttachment {
       'Invalid attachment: attach this file by its fileId'
     )
   }
-  const name = stripInvisible(String(a.name ?? '')).slice(0, 255)
-  const contentType = String(a.contentType ?? '').slice(0, 128)
+  // The name is the sender's to choose, the type is not: it ends in the
+  // extension of the stored object the URL names, so a stored image cannot be
+  // handed on under another type's name. A customer cannot attach an object
+  // stored under a blocked extension at all.
+  const stored = storedFileName(a.url)
+  const asked = stripInvisible(String(a.name ?? '')).slice(0, 255)
+  const name = savedNameFor(stored, asked) ?? stored
+  if (!sender.canAttachAnyFile && isBlockedExtension(name)) {
+    throw new ValidationError('VALIDATION_ERROR', 'Invalid attachment')
+  }
+  // The type is the stored extension's when that is a known one, else as claimed.
+  const contentType = typeForExtension(stored)?.mime ?? String(a.contentType ?? '').slice(0, 128)
   const size = Number(a.size)
   const cap = maxBytesForFamily(familyFor(name, contentType))
   if (!Number.isFinite(size) || size < 0 || size > cap) {
@@ -263,7 +280,7 @@ export async function resolveAttachments(
   const byId = new Map(rows.map((r) => [r.id as string, r]))
 
   return raw.map((a) => {
-    if (typeof a?.fileId !== 'string') return legacyAttachment(a)
+    if (typeof a?.fileId !== 'string') return legacyAttachment(a, sender)
     const row = byId.get(a.fileId)
     if (!row) throw new ValidationError('VALIDATION_ERROR', 'Invalid attachment')
     if (!sender.canAttachAnyFile && row.uploadedById !== (sender.principalId ?? null)) {
