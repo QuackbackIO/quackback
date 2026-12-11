@@ -12,8 +12,17 @@ import type { EventData } from '../types'
 import { mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 
 // --- db: the pair lookup (pairConversationId) resolves the converged
-// Messages deep link, and the note-added target reads the stored note; every
-// select here returns one row carrying both. ---
+// Messages deep link; every select here returns the pair row. ---
+// The principal read (which recipients are customers) answers from
+// `principalRows`: the requester is a customer, everyone else a teammate.
+const principalRows = vi.hoisted(() => ({
+  rows: [{ id: 'principal_requester', type: 'user', role: 'user' }] as Array<{
+    id: string
+    type: string
+    role: string
+  }>,
+}))
+// The note-added target reads the stored note from the same row.
 let storedNote: { content: string; contentJson: unknown } = {
   content: 'Repro confirmed on staging.',
   contentJson: null,
@@ -21,13 +30,17 @@ let storedNote: { content: string; contentJson: unknown } = {
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
-    select: () => {
+    select: (columns?: Record<string, unknown>) => {
       const chain: Record<string, unknown> = {}
       for (const m of ['from', 'innerJoin', 'leftJoin', 'where', 'limit', 'orderBy']) {
         chain[m] = () => chain
       }
+      const rows =
+        columns && 'role' in columns
+          ? principalRows.rows
+          : [{ conversationId: 'conversation_1', ...storedNote }]
       chain.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
-        Promise.resolve([{ conversationId: 'conversation_1', ...storedNote }]).then(res, rej)
+        Promise.resolve(rows).then(res, rej)
       return chain
     },
   },
@@ -208,6 +221,8 @@ describe('getTicketRepliedTargets', () => {
         authorName: 'Sarah',
         preview: 'Thanks for the repro — fix is queued.',
         requesterPrincipalId: 'principal_requester',
+        // The customers among the recipients open the portal thread.
+        portalPrincipalIds: ['principal_requester'],
       },
     })
   })
