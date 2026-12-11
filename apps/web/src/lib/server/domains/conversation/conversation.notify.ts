@@ -767,7 +767,7 @@ export async function notifyAgentReply(opts: {
       log.warn({ err, conversation_id: opts.conversationId }, 'participant reply fan-out failed')
     }
   } catch (err) {
-    log.warn({ err }, 'notify agent reply failed')
+    log.warn({ err, conversation_id: opts.conversationId }, 'notify agent reply failed')
   }
 }
 
