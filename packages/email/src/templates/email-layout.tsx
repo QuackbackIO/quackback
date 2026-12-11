@@ -20,25 +20,21 @@ type HeaderMark =
 
 /**
  * What the email header shows: the portal wordmark, else the square logo,
- * else (when a brand is set, or the logo uploaded is one no client shows or
- * too pale to read on the white card) the workspace name as text, else the
- * default logo. The default is Quackback's, so a workspace that bought branding
- * removal gets its name, or no header, in its place.
+ * else the workspace name as text. Quackback's logo heads only an email that
+ * knows no workspace, unless the workspace bought branding removal.
  */
 function headerMarkOf(
   logoUrl: string | undefined,
   brand: EmailBranding,
   brandingRemoved: boolean
 ): HeaderMark {
-  const { wordmarkUrl, palette, workspaceName } = brand
+  const { wordmarkUrl, workspaceName } = brand
   const pale = brand.paleLogoUrls ?? []
   const shows = (url: string) => !isSvgUrl(url) && !pale.includes(url)
   if (wordmarkUrl && shows(wordmarkUrl)) return { kind: 'wordmark', src: wordmarkUrl }
   const square = logoUrl ?? brand.logoUrl ?? null
   if (square && shows(square)) return { kind: 'logo', src: square }
-  const uploadedButHidden = !!square || !!wordmarkUrl
-  if (workspaceName && (palette || uploadedButHidden || brandingRemoved))
-    return { kind: 'name', name: workspaceName }
+  if (workspaceName) return { kind: 'name', name: workspaceName }
   return brandingRemoved ? { kind: 'none' } : { kind: 'logo', src: DEFAULT_LOGO_URL }
 }
 
