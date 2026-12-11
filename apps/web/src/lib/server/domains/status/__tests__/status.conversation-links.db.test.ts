@@ -94,6 +94,11 @@ vi.mock(
     }
   }
 )
+const workspace = vi.hoisted(() => ({ mainLanguage: 'en' }))
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getMainLanguage: async () => workspace.mainLanguage,
+}))
 
 import { getConversationIncidentLink, searchLinkableIncidents } from '../status.conversation-links'
 import {
@@ -197,6 +202,7 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
     send.failAfterInsert = false
     send.failBefore = null
     translate.fail = false
+    workspace.mainLanguage = 'en'
     agent = await teammate()
     customer = createId('principal')
     await testDb
@@ -456,6 +462,10 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
         target: { incidentId: incident },
         linkedBy: agent,
       })
+      await testDb
+        .update(conversations)
+        .set({ translationEnabled: true })
+        .where(eq(conversations.id, convo))
       await resolve(incident)
       translate.fail = true
       expect(await sendLinkedReplies({ incidentId: incident })).toMatchObject({ failed: 1 })
@@ -474,6 +484,20 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
       })
       expect(await sendLinkedReplies({ incidentId: incident })).toMatchObject({ sent: 1 })
       expect(send.calls[0].author).toBe(other)
+    })
+
+    it('sends the original when only automatic translation failed', async () => {
+      const incident = await postedIncident()
+      const convo = await conversation()
+      await linkConversationToIncident({
+        conversationId: convo,
+        target: { incidentId: incident },
+        linkedBy: agent,
+      })
+      await resolve(incident)
+      translate.fail = true
+      expect(await sendLinkedReplies({ incidentId: incident })).toMatchObject({ sent: 1 })
+      expect(send.calls).toHaveLength(1)
     })
 
     it('fails every conversation when the teammate it is sent as can no longer reply', async () => {
@@ -734,6 +758,25 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
       const page = await listIncidentLinks({ incidentId: incident }, async (ids) => new Set(ids))
       expect(page?.target.reply.body).toBe((await monitorWordsIn('de')).linkedReply())
       expect(page?.target.reply.body).not.toBe(ENGLISH_MONITOR_WORDS.linkedReply())
+    })
+
+    it.each([
+      ['the language of their interface', { detectedLocale: 'de' }, 'de'],
+      ['the default language when theirs is not known', {}, 'fr'],
+    ] as const)('writes it for a teammate who chose none in %s', async (_name, known, language) => {
+      workspace.mainLanguage = 'fr'
+      await testDb
+        .update(user)
+        .set({ preferredLanguage: null, ...known })
+        .where(eq(user.id, (await principalUser(agent))!))
+      const incident = await postedIncident()
+      await linkConversationToIncident({
+        conversationId: await conversation(),
+        target: { incidentId: incident },
+        linkedBy: agent,
+      })
+      const page = await listIncidentLinks({ incidentId: incident }, async (ids) => new Set(ids))
+      expect(page?.target.reply.body).toBe((await monitorWordsIn(language)).linkedReply())
     })
   })
 })

@@ -9,6 +9,7 @@ import { helpCenterQueries } from '@/lib/client/queries/help-center'
 import type { HelpCenterStatusFilter } from './use-help-center-filters'
 import type { KbCategoryId } from '@quackback/ids'
 import { LanguageDot } from './article-language-bar'
+import type { ArticleLanguageFilter } from '@/lib/shared/schemas/help-center'
 
 interface HelpCenterFiltersProps {
   status: HelpCenterStatusFilter
@@ -21,8 +22,8 @@ interface HelpCenterFiltersProps {
   showPerformance?: boolean
   onShowPerformanceChange?: (showPerformance: boolean | undefined) => void
   /** Shown when the help center has more than one language. */
-  languages?: 'needs_update' | 'missing'
-  onLanguagesChange?: (languages: 'needs_update' | 'missing' | undefined) => void
+  languages?: ArticleLanguageFilter
+  onLanguagesChange?: (languages: ArticleLanguageFilter | undefined) => void
 }
 
 const ARTICLE_STATUSES: Array<{
@@ -119,10 +120,10 @@ export function HelpCenterFiltersPanel({
           <FilterList
             items={[
               {
-                id: 'needs_update',
+                id: 'to_review',
                 name: intl.formatMessage({
-                  id: 'admin.helpCenter.filters.needsUpdate',
-                  defaultMessage: 'Needs update',
+                  id: 'admin.helpCenter.filters.toReview',
+                  defaultMessage: 'To review',
                 }),
                 color: '#f59e0b',
               },
@@ -137,7 +138,7 @@ export function HelpCenterFiltersPanel({
             ]}
             selectedIds={languages ? [languages] : []}
             onSelect={(id) =>
-              onLanguagesChange(languages === id ? undefined : (id as 'needs_update' | 'missing'))
+              onLanguagesChange(languages === id ? undefined : (id as ArticleLanguageFilter))
             }
             renderItem={(item) => (
               <span className="flex min-w-0 flex-1 items-center gap-2">
