@@ -106,6 +106,11 @@ describe('download mode on the proxy path', () => {
     expect(await ask(txt, 'Invoice.vbs::$DATA')).toBe('Invoice.vbs__$DATA.txt')
     expect(await ask(txt, 'Invoice.txt:a.hta')).toBe('Invoice.txt_a.hta.txt')
     expect(await ask(txt, '.lnk')).toBe('.lnk.txt')
+    // Whitespace inside an extension is dropped by some browsers on save.
+    expect(await ask(txt, 'Invoice. hta')).toBe('Invoice.hta.txt')
+    expect(await ask(txt, 'Invoice.h ta')).toBe('Invoice.hta.txt')
+    const spaced = 'files/2026/10/3f2b8c1e-1a2b-4c3d-9e8f-0123456789ab-invoice._hta'
+    expect(await ask(spaced, 'Invoice. hta')).toBe('Invoice.hta._hta')
     // The same extension in any case is the file's own.
     expect(await ask(txt, 'Meeting Notes.TXT')).toBe('Meeting Notes.TXT')
     expect(await ask(KEY, 'Q3 report')).toBe('Q3 report.pdf')

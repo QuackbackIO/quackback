@@ -6,6 +6,8 @@ import {
   formatBytes,
   isBlockedExtension,
   nameForMediaType,
+  savedNameFor,
+  storedFileName,
   isPreviewable,
   maxBytesForFamily,
   canDrawImageInline,
@@ -91,6 +93,12 @@ describe('isBlockedExtension', () => {
       'a.txt:b.hta',
       '.lnk',
       'A.HTA',
+      'Invoice. hta',
+      'Invoice.h ta',
+      'Invoice.hta\u00a0',
+      'Invoice.\u00a0hta',
+      'Invoice.h\u2009ta',
+      'Invoice.\tl n k',
     ]) {
       expect(isBlockedExtension(name), name).toBe(true)
     }
@@ -98,6 +106,9 @@ describe('isBlockedExtension', () => {
       'a.hta.txt',
       'Screenshot 10:30:00.png',
       'setup.exe: crash log.txt',
+      'Meeting notes v2.final draft',
+      'run the .exe then send the log.txt',
+      'Q3 report (final).pdf',
       'notes.',
       'hta',
       '.gitignore',
@@ -122,6 +133,39 @@ describe('isBlockedExtension', () => {
     ]) {
       expect(isBlockedExtension(name)).toBe(false)
     }
+  })
+})
+
+describe('savedNameFor', () => {
+  it('keeps a name that is saved with the stored extension', () => {
+    expect(savedNameFor('notes.txt', 'Meeting Notes.TXT')).toBe('Meeting Notes.TXT')
+    expect(savedNameFor('q3_report.pdf', 'Q3 report (final).pdf')).toBe('Q3 report (final).pdf')
+  })
+  it('gives any other name the stored extension', () => {
+    expect(savedNameFor('notes.txt', 'Invoice.hta')).toBe('Invoice.hta.txt')
+    expect(savedNameFor('shot.png', 'Invoice')).toBe('Invoice.png')
+  })
+  it('reads the extension without the whitespace a browser drops from it', () => {
+    expect(savedNameFor('notes.txt', 'Invoice. hta')).toBe('Invoice.hta.txt')
+    expect(savedNameFor('invoice._hta', 'Invoice. hta')).toBe('Invoice.hta._hta')
+    expect(savedNameFor('invoice.h_ta', 'Invoice.h\u00a0ta')).toBe('Invoice.hta.h_ta')
+    expect(savedNameFor('notes.txt', 'Invoice.t x t')).toBe('Invoice.txt')
+  })
+  it('has no name to give when the stored name has no extension and the name asked for has one', () => {
+    expect(savedNameFor('readme', 'Invoice.hta')).toBeNull()
+    expect(savedNameFor('readme', 'Read me')).toBe('Read me')
+    expect(savedNameFor('notes.txt', ' . ')).toBeNull()
+  })
+})
+
+describe('storedFileName', () => {
+  it('reads the name a storage key or link ends in, without its id', () => {
+    const id = '3f2b8c1e-1a2b-4c3d-9e8f-0123456789ab'
+    expect(storedFileName(`files/2026/10/${id}-notes.txt`)).toBe('notes.txt')
+    expect(storedFileName(`/api/storage/widget-media/2026/10/${id}-shot.png?read=x#y`)).toBe(
+      'shot.png'
+    )
+    expect(storedFileName(`https://cdn.example.com/b/chat-images/a%20b.png`)).toBe('a b.png')
   })
 })
 

@@ -262,19 +262,79 @@ export function fileExtension(name: string): string {
   return dot > 0 ? base.slice(dot + 1).toLowerCase() : ''
 }
 
+/** Spaces of every kind: ASCII whitespace and the Unicode separators (no-break, thin, ideographic). */
+const BLANK = /[\s\p{Z}]/gu
+
 /** Windows drops trailing dots and spaces from a name it saves. */
 export function withoutTrailingDots(name: string): string {
-  return name.replace(/[. ]+$/, '')
+  return name.replace(/[.\s\p{Z}]+$/u, '')
 }
 
 /**
- * The extension a name is saved with, unlike `fileExtension` counting a name
- * that is only an extension (`.lnk`).
+ * A name as it is saved: without trailing dots and spaces, and without any
+ * whitespace inside its extension, which some browsers drop when they save
+ * (`Invoice. hta` and `Invoice.h ta` are both saved as `Invoice.hta`). Spaces
+ * anywhere before the last dot are ordinary.
  */
-export function savedExtension(name: string): string {
+export function savedName(name: string): string {
   const saved = withoutTrailingDots(name)
   const dot = saved.lastIndexOf('.')
+  return dot >= 0 ? saved.slice(0, dot + 1) + saved.slice(dot + 1).replace(BLANK, '') : saved
+}
+
+/**
+ * The extension a name is saved with (see `savedName`), unlike
+ * `fileExtension` counting a name that is only an extension (`.lnk`).
+ */
+export function savedExtension(name: string): string {
+  const saved = savedName(name)
+  const dot = saved.lastIndexOf('.')
   return dot >= 0 ? saved.slice(dot + 1).toLowerCase() : ''
+}
+
+const STORAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/i
+
+/** The last path segment of a storage key or of a link to one, decoded. */
+function lastSegment(keyOrUrl: string): string {
+  const path = keyOrUrl.split(/[?#]/, 1)[0]!
+  const segment = path.slice(path.lastIndexOf('/') + 1)
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return segment
+  }
+}
+
+/** Whether a key or link ends in a name `generateStorageKey` wrote: `<uuid>-<name>`. */
+export function namesStoredObject(keyOrUrl: string): boolean {
+  return STORAGE_ID.test(lastSegment(keyOrUrl))
+}
+
+/** The name a storage key, or a link to one, ends in, without its id. */
+export function storedFileName(keyOrUrl: string): string {
+  return lastSegment(keyOrUrl).replace(STORAGE_ID, '')
+}
+
+/** An extension as `generateStorageKey` writes it into a key. */
+const asInKey = (extension: string) => extension.replace(/[^a-z0-9-]/g, '_')
+
+/**
+ * The name a stored object is saved under when a caller asks for `requested`.
+ *
+ * A caller may choose the name (the one the file was sent with; the key holds
+ * a lower-cased ASCII form of it) but not the type: the name is used as saved
+ * (`savedName`, colons as underscores) when that ends in the extension the
+ * stored name has, and gains the stored extension otherwise. Null when there
+ * is no name to give: nothing was asked for, or the stored name has no
+ * extension and the name asked for has one. The caller then uses the stored
+ * name.
+ */
+export function savedNameFor(storedName: string, requested: string): string | null {
+  const name = savedName(requested.replace(/:/g, '_'))
+  if (!name) return null
+  const stored = savedExtension(storedName)
+  if (asInKey(savedExtension(name)) === stored) return name
+  return stored ? `${name}.${stored}` : null
 }
 
 /** An NTFS stream suffix: `a.vbs::$DATA` and `a.vbs:x:$DATA` both name the file `a.vbs`. */
@@ -282,8 +342,9 @@ const STREAM_SUFFIX = /:[^:]*:\$[a-z_]+$/i
 
 /**
  * Whether a name is a blocked type once saved: read without the trailing dots
- * and spaces Windows drops, and with and without a stream suffix. A colon
- * anywhere else is an ordinary character (`Screenshot 10:30:00.png`).
+ * and spaces Windows drops, without whitespace inside the extension, and with
+ * and without a stream suffix. A colon anywhere else is an ordinary character
+ * (`Screenshot 10:30:00.png`).
  */
 export function isBlockedExtension(name: string): boolean {
   const saved = withoutTrailingDots(name)
@@ -318,7 +379,7 @@ const MEDIA_EXTENSIONS: Record<string, readonly string[]> = {
 export function nameForMediaType(name: string, contentType: string): string {
   const extensions = MEDIA_EXTENSIONS[contentType.split(';')[0]!.trim().toLowerCase()]
   if (!extensions) return name
-  const saved = withoutTrailingDots(name)
+  const saved = savedName(name)
   return extensions.includes(savedExtension(saved)) ? saved : `${saved}.${extensions[0]}`
 }
 
