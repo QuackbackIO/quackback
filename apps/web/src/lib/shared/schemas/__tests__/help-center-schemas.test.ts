@@ -1,13 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import {
-  updateHelpCenterConfigSchema,
-  updateHelpCenterSeoSchema,
   createCategorySchema,
   updateCategorySchema,
   createArticleSchema,
   updateArticleSchema,
-  helpCenterHeaderLinkUrl,
 } from '../help-center'
+import {
+  helpCenterHeaderLinkUrl,
+  updateHelpCenterConfigSchema,
+  updateHelpCenterSeoSchema,
+} from '../help-center-settings'
 
 describe('blank names on update', () => {
   it('refuses a whitespace-only article title', () => {

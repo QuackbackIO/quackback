@@ -248,7 +248,8 @@ test.describe('the default language on Settings > Languages', () => {
             ['updateLanguageSettingsFn', { defaultLanguage: 'de' }, 'POST'],
             ['addLanguageFn', { language: 'es' }, 'POST'],
             ['removeLanguageFn', { language: 'fr' }, 'POST'],
-            ['updateGlossaryFn', { glossary: [] }, 'POST'],
+            ['saveGlossaryTermFn', { term: { term: 'Board' } }, 'POST'],
+            ['removeGlossaryTermFn', { term: 'Board' }, 'POST'],
             ['previewMainLanguageChangeFn', { mainLanguage: 'fr' }, 'GET'],
           ] as const) {
             const res = await callServerFn(hc, name, data, { method })

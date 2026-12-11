@@ -7,11 +7,12 @@ import { useState, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
+import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { LanguageTabs, LanguageTag } from '@/components/admin/language-tabs'
-import { InlineSpinner } from '@/components/admin/settings/inline-spinner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { useDebouncedSave } from '@/lib/client/hooks/use-debounced-save'
 import { isRtlLocale } from '@/lib/shared/i18n'
@@ -142,15 +143,14 @@ export function LanguageTexts({
   }
 
   return (
-    <div className="space-y-4">
+    <Tabs value={active} onValueChange={select} className="gap-4">
       <LanguageTabs
         label={intl.formatMessage({
           id: 'admin.settings.language.texts.tabs',
           defaultMessage: 'Languages',
         })}
         className="flex-wrap"
-        active={active}
-        onSelect={select}
+        wrap
         tabs={[defaultLanguage, ...extra].map((locale) => ({
           locale,
           mark:
@@ -177,80 +177,87 @@ export function LanguageTexts({
         ) : null}
       </LanguageTabs>
 
-      {isEmpty ? (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-field border border-border/50 px-4 py-3">
-          <p className="text-[13px] text-muted-foreground">
-            <FormattedMessage
-              id="admin.settings.language.texts.missing"
-              defaultMessage="No {language} version yet. Readers see {main}."
-              values={{ language: name(active), main: name(defaultLanguage) }}
-            />
-          </p>
-          {readOnly ? null : (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={drafting !== null}
-                onClick={() => setOpened((prev) => new Set(prev).add(active))}
-              >
-                <FormattedMessage
-                  id="admin.settings.language.texts.write"
-                  defaultMessage="Write it"
-                />
-              </Button>
-              {canTranslate && hasText(defaults) ? (
+      <TabsContent value={active} tabIndex={-1} className="space-y-4">
+        {isEmpty ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-field border border-border/50 px-4 py-3">
+            <p className="text-[13px] text-muted-foreground">
+              <FormattedMessage
+                id="admin.settings.language.texts.missing"
+                defaultMessage="No {language} version yet. Readers see {main}."
+                values={{ language: name(active), main: name(defaultLanguage) }}
+              />
+            </p>
+            {readOnly ? null : (
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
                   disabled={drafting !== null}
-                  onClick={() => void translate()}
+                  onClick={() => setOpened((prev) => new Set(prev).add(active))}
                 >
-                  <InlineSpinner visible={drafting === active} />
                   <FormattedMessage
-                    id="admin.settings.language.texts.translate"
-                    defaultMessage="Translate with AI"
+                    id="admin.settings.language.texts.write"
+                    defaultMessage="Write it"
                   />
                 </Button>
-              ) : null}
-            </div>
-          )}
-        </div>
-      ) : (
-        fieldsOf(active).map((field) => {
-          const { id } = field
-          const control = {
-            id,
-            lang: active,
-            dir: isRtlLocale(active) ? 'rtl' : 'ltr',
-            value: values[field.key] ?? '',
-            maxLength: field.maxLength,
-            placeholder: (isDefault ? '' : defaults[field.key]) || field.placeholder,
-            disabled: readOnly,
-            onChange: (event: { target: { value: string } }) =>
-              change(field.key, event.target.value),
-            onBlur: flush,
-          }
-          return (
-            <div key={`${active}-${field.key}`} className="space-y-1.5">
-              <Label htmlFor={id}>{field.label}</Label>
-              {field.multiline ? <Textarea rows={2} {...control} /> : <Input {...control} />}
-              {field.hint ? <p className="text-xs text-muted-foreground">{field.hint}</p> : null}
-            </div>
-          )
-        })
-      )}
+                {canTranslate && hasText(defaults) ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={drafting !== null}
+                    onClick={() => void translate()}
+                  >
+                    {drafting === active ? (
+                      <ArrowPathIcon className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                    ) : null}
+                    <FormattedMessage
+                      id="admin.settings.language.texts.translate"
+                      defaultMessage="Translate with AI"
+                    />
+                  </Button>
+                ) : null}
+              </div>
+            )}
+          </div>
+        ) : (
+          fieldsOf(active).map((field) => {
+            const { id } = field
+            const control = {
+              id,
+              lang: active,
+              dir: isRtlLocale(active) ? 'rtl' : 'ltr',
+              value: values[field.key] ?? '',
+              maxLength: field.maxLength,
+              placeholder: (isDefault ? '' : defaults[field.key]) || field.placeholder,
+              disabled: readOnly,
+              onChange: (event: { target: { value: string } }) =>
+                change(field.key, event.target.value),
+              onBlur: flush,
+            }
+            return (
+              <div key={`${active}-${field.key}`} className="space-y-1.5">
+                <Label htmlFor={id}>{field.label}</Label>
+                {field.multiline ? <Textarea rows={2} {...control} /> : <Input {...control} />}
+                {field.hint ? <p className="text-xs text-muted-foreground">{field.hint}</p> : null}
+              </div>
+            )
+          })
+        )}
 
-      {isDraft ? (
-        <div className="flex items-center justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={discardDraft}>
-            <FormattedMessage id="admin.settings.language.texts.discard" defaultMessage="Discard" />
-          </Button>
-          <Button size="sm" onClick={saveDraft}>
-            <FormattedMessage id="admin.settings.language.texts.save" defaultMessage="Save" />
-          </Button>
-        </div>
-      ) : null}
-    </div>
+        {isDraft ? (
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={discardDraft}>
+              <FormattedMessage
+                id="admin.settings.language.texts.discard"
+                defaultMessage="Discard"
+              />
+            </Button>
+            <Button size="sm" onClick={saveDraft}>
+              <FormattedMessage id="admin.settings.language.texts.save" defaultMessage="Save" />
+            </Button>
+          </div>
+        ) : null}
+      </TabsContent>
+    </Tabs>
   )
 }

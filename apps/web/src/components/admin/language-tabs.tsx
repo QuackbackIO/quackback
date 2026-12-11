@@ -3,6 +3,7 @@
  * version of something is being edited.
  */
 import type { ReactNode } from 'react'
+import { Tabs as TabsPrimitive } from '@base-ui/react/tabs'
 import { cn } from '@/lib/shared/utils'
 import { LOCALE_NATIVE_NAMES } from '@/lib/shared/languages'
 
@@ -19,48 +20,43 @@ function ownName(locale: string): string {
   return (LOCALE_NATIVE_NAMES as Readonly<Record<string, string>>)[locale] ?? locale
 }
 
+/** Goes in a `Tabs` whose value is the language, which names the panel it shows. */
 export function LanguageTabs({
   label,
   tabs,
-  active,
-  onSelect,
   className,
+  wrap = false,
   children,
 }: {
   /** What the tabs switch between, for a screen reader. */
   label: string
   tabs: readonly LanguageTab[]
-  active: string
-  onSelect: (locale: string) => void
   className?: string
+  /** Wrap onto more lines rather than scroll. */
+  wrap?: boolean
   /** Follows the tabs: the way to add a language. */
   children?: ReactNode
 }) {
   return (
     <div className={cn('flex items-center gap-1', className)}>
-      <div role="tablist" aria-label={label} className="contents">
+      <TabsPrimitive.List
+        aria-label={label}
+        className={cn('flex min-w-0 items-center gap-1', wrap ? 'flex-wrap' : 'overflow-x-auto')}
+      >
         {tabs.map(({ locale, mark, title }) => (
-          <button
+          <TabsPrimitive.Tab
             key={locale}
-            type="button"
-            role="tab"
-            aria-selected={active === locale}
+            value={locale}
             title={title}
-            onClick={() => onSelect(locale)}
-            className={cn(
-              'flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-sm transition-colors',
-              active === locale
-                ? 'bg-muted text-foreground'
-                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-            )}
+            className="flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-sm text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:-outline-offset-2 data-active:bg-muted data-active:text-foreground"
           >
             <span lang={locale} dir="auto">
               {ownName(locale)}
             </span>
             {mark}
-          </button>
+          </TabsPrimitive.Tab>
         ))}
-      </div>
+      </TabsPrimitive.List>
       {children}
     </div>
   )

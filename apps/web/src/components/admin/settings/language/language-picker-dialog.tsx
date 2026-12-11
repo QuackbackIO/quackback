@@ -59,7 +59,7 @@ export function LanguagePickerDialog({
           filter={matches}
           className="rounded-none border-0 bg-transparent shadow-none"
         >
-          <CommandInput autoFocus placeholder={search} />
+          <CommandInput placeholder={search} />
           <CommandList className="max-h-72">
             <CommandEmpty>
               <FormattedMessage

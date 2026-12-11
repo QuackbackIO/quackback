@@ -10,6 +10,8 @@ const updateWidgetConfig = vi.fn()
 // The languages are read from the cache each test fills.
 vi.mock('@/lib/server/functions/settings-texts', () => ({
   getMessengerTextLanguagesFn: () => new Promise(() => {}),
+}))
+vi.mock('@/lib/server/functions/settings-texts-drafts', () => ({
   draftMessengerTextsFn: vi.fn(),
 }))
 

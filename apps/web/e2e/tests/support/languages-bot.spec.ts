@@ -19,7 +19,6 @@ import { test, expect } from '../../support/fixtures'
 import { fakeAi } from '../../support/fake-ai-client'
 import { supportDb } from '../../support/db'
 import {
-  ISOLATED,
   conversationRow,
   conversationWithMessage,
   doc,
@@ -89,13 +88,10 @@ function withWelcome<T>(
   )
 }
 
-/** The messages the workflow sent. */
-async function workflowMessages(conversationId: string, marker: string) {
+/** The messages the workflow sent: Quackback AI may also be on and answer. */
+async function workflowMessages(conversationId: string) {
   const messages = await messagesOf(conversationId)
-  return messages.filter(
-    (m) =>
-      m.sender_type === 'agent' && /(?:ask|bill)-/.test(m.content) && m.content.includes(marker)
-  )
+  return messages.filter((m) => m.sender_type === 'agent' && m.metadata?.block)
 }
 
 /** Script the French (or German) answers for both blocks the billing path sends. */
@@ -177,7 +173,6 @@ const VARIANT_VISITORS = [
 ] as const
 
 test.describe('LANG-BOT workflow messages in the customer language', () => {
-  test.skip(!ISOLATED, 'changes the language settings; runs in support-isolated')
   test.describe.configure({ timeout: 180_000 })
 
   test(
@@ -297,7 +292,7 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
         await waitForRun(conversationId, workflowId, 'done')
         await snap(page, 'lang-bot-3-original-on-failure')
 
-        const sent = await workflowMessages(conversationId, marker)
+        const sent = await workflowMessages(conversationId)
         expect(sent).toHaveLength(2)
         for (const m of sent) expect(m.metadata?.translatedFrom).toBeUndefined()
         // A failed call is not kept: the next send tries again.
@@ -387,7 +382,7 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
             v.locale,
             v.locale,
           ])
-          const sent = await workflowMessages(conversationId, marker)
+          const sent = await workflowMessages(conversationId)
           expect(sent.map((m) => m.metadata?.translatedFrom?.targetLocale)).toEqual([
             v.locale,
             v.locale,

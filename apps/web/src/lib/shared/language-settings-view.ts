@@ -33,9 +33,12 @@ export const glossaryTermSchema = z
   .strict()
 export type GlossaryTerm = z.infer<typeof glossaryTermSchema>
 
+/** The most terms a glossary holds. */
+export const MAX_GLOSSARY_TERMS = 100
+
 export const glossarySchema = z
   .array(glossaryTermSchema)
-  .max(100)
+  .max(MAX_GLOSSARY_TERMS)
   .refine((terms) => new Set(terms.map((t) => t.term.toLowerCase())).size === terms.length, {
     message: 'Each term can be listed once',
   })

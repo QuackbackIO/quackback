@@ -1,54 +1,16 @@
 /**
- * Server Functions for Help Center Settings
+ * The help center settings read. It is in every page's bundle, as routes
+ * load it; the changes are in `help-center-settings-changes.ts`.
  */
-
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { requireAuth } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import {
-  getHelpCenterConfig,
-  updateHelpCenterConfig,
-  updateHelpCenterLocaleChrome,
-} from '@/lib/server/domains/settings/settings.service'
-import {
-  updateHelpCenterConfigSchema,
-  updateHelpCenterSeoSchema,
-  updateHelpCenterLocaleChromeSchema,
-} from '@/lib/shared/schemas/help-center'
-
-// ============================================================================
-// Help Center Config Server Functions
-// ============================================================================
+import { getHelpCenterConfig } from '@/lib/server/domains/settings/settings.service'
 
 export const getHelpCenterConfigFn = createServerFn({ method: 'GET' })
   .validator(z.object({}))
   .handler(async () => {
     await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
     return getHelpCenterConfig()
-  })
-
-export const updateHelpCenterConfigFn = createServerFn({ method: 'POST' })
-  .validator(updateHelpCenterConfigSchema)
-  .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
-    return updateHelpCenterConfig(data)
-  })
-
-export const updateHelpCenterSeoFn = createServerFn({ method: 'POST' })
-  .validator(updateHelpCenterSeoSchema)
-  .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
-    return updateHelpCenterConfig({ seo: data })
-  })
-
-// ============================================================================
-// Help Center Locale Server Functions (domains/languages §2)
-// ============================================================================
-
-export const updateHelpCenterLocaleChromeFn = createServerFn({ method: 'POST' })
-  .validator(updateHelpCenterLocaleChromeSchema)
-  .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.HELP_CENTER_MANAGE })
-    return updateHelpCenterLocaleChrome(data)
   })

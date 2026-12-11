@@ -1,6 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
 import {
-  getCopilotLanguagesFn,
   getHelpCenterTextLanguagesFn,
   getMessengerTextLanguagesFn,
 } from '@/lib/server/functions/settings-texts'
@@ -18,11 +17,5 @@ export const settingsTextsQueries = {
       queryKey: ['settings', 'textLanguages', 'messenger'],
       queryFn: () => getMessengerTextLanguagesFn(),
       staleTime: 30_000,
-    }),
-  copilot: () =>
-    queryOptions({
-      queryKey: ['settings', 'textLanguages', 'copilot'],
-      queryFn: () => getCopilotLanguagesFn(),
-      staleTime: 5 * 60 * 1000,
     }),
 }

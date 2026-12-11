@@ -12,7 +12,7 @@ import { renderInEnglish } from '@/test/english-intl'
 import type { SupportedLocale } from '@/lib/shared/i18n'
 
 const server = vi.hoisted(() => ({ preview: vi.fn() }))
-vi.mock('@/lib/server/functions/language-settings', () => ({
+vi.mock('@/lib/server/functions/language-settings-changes', () => ({
   previewMainLanguageChangeFn: server.preview,
 }))
 

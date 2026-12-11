@@ -7,7 +7,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu'
-import { settingsTextsQueries } from '@/lib/client/queries/settings-texts'
+import { getCopilotLanguagesFn } from '@/lib/server/functions/copilot-languages'
 import {
   translateLanguagesBySupport,
   type TranslateLanguage,
@@ -19,7 +19,11 @@ import {
  */
 export function TranslateToMenu({ onPick }: { onPick: (language: string) => void }) {
   const intl = useOptionalIntl()
-  const { data } = useQuery(settingsTextsQueries.copilot())
+  const { data } = useQuery({
+    queryKey: ['settings', 'textLanguages', 'copilot'],
+    queryFn: () => getCopilotLanguagesFn(),
+    staleTime: 5 * 60 * 1000,
+  })
   const { supported, rest } = translateLanguagesBySupport(data ?? [])
   const item = (language: TranslateLanguage) => (
     <DropdownMenuItem key={language.value} onClick={() => onPick(language.value)}>

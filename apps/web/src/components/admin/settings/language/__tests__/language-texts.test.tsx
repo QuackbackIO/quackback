@@ -52,6 +52,18 @@ afterEach(() => {
 })
 
 describe('settings texts by language', () => {
+  it('moves between the tabs with the arrow keys, and names the panel by its language', async () => {
+    show()
+    expect(screen.getByRole('tabpanel', { name: /English/ })).toContainElement(title())
+    const list = screen.getByRole('tablist')
+    act(() => tab('English').focus())
+    fireEvent.keyDown(list.ownerDocument.activeElement!, { key: 'ArrowRight' })
+    await waitFor(() => expect(tab('Deutsch')).toHaveFocus())
+    expect(tab('English')).toHaveAttribute('tabindex', '-1')
+    fireEvent.click(tab('العربية'))
+    expect(screen.getByRole('tabpanel', { name: 'العربية' })).toContainElement(title())
+  })
+
   it('opens on the default language, with a tab for each language', () => {
     show()
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([

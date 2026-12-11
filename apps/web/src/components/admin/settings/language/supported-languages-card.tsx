@@ -17,7 +17,7 @@ import {
   addLanguageFn,
   removeLanguageFn,
   updateLanguageSettingsFn,
-} from '@/lib/server/functions/language-settings'
+} from '@/lib/server/functions/language-settings-changes'
 import type { SupportedLocale } from '@/lib/shared/i18n'
 import { LOCALE_NATIVE_NAMES } from '@/lib/shared/languages'
 import type {
@@ -66,7 +66,7 @@ export function SupportedLanguagesCard({ view }: { view: LanguageSettingsView })
         full ? (
           <LimitReached used={listed.length} limit={view.limit!} />
         ) : (
-          <Button size="sm" disabled={add.isPending} onClick={() => setOpen({ dialog: 'add' })}>
+          <Button size="sm" onClick={() => setOpen({ dialog: 'add' })}>
             <FormattedMessage id="admin.settings.language.add" defaultMessage="Add language" />
           </Button>
         )

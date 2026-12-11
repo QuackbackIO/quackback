@@ -8,7 +8,7 @@
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
-import { previewMainLanguageChangeFn } from '@/lib/server/functions/language-settings'
+import { previewMainLanguageChangeFn } from '@/lib/server/functions/language-settings-changes'
 import type { SupportedLocale } from '@/lib/shared/i18n'
 import { useLanguageNames } from './use-language-name'
 

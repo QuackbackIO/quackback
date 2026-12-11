@@ -19,6 +19,7 @@ import {
   HelpCenterMetadataSidebar,
   HelpCenterMetadataSidebarContent,
 } from './help-center-metadata-sidebar'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { ArticleLanguageBar, languageName } from './article-language-bar'
 import { ArticleTranslationPane } from './article-translation-pane'
 import { articleLanguagesKey } from './article-language-actions'
@@ -260,12 +261,11 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
             locale: l.locale,
             state: languageDotState(l),
           }))}
-          active={active}
-          onSelect={selectLanguage}
         />
       ) : null}
     </>
   )
+  const panel = (locale: string) => cn('flex min-h-0 flex-col', active !== locale && 'hidden')
   const audience =
     segmentIds.length === 0
       ? intl.formatMessage(M.everyone)
@@ -275,16 +275,15 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
           .join(', ') || intl.formatMessage(M.somePeople)
 
   return (
-    <div className="flex h-full flex-col">
-      <div className={cn('flex min-h-0 flex-1 flex-col', active !== ownLocale && 'hidden')}>
+    <Tabs value={active} onValueChange={selectLanguage} className="h-full gap-0">
+      {header}
+      <TabsContent value={ownLocale} keepMounted tabIndex={-1} className={panel(ownLocale)}>
         <Form {...form}>
           <form
             onSubmit={handleSubmit}
             onKeyDown={handleOwnKeyDown}
             className="flex h-full flex-col"
           >
-            {header}
-
             <div className="flex min-h-0 flex-1">
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <HelpCenterFormFields
@@ -332,7 +331,7 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
             </ModalFooter>
           </form>
         </Form>
-      </div>
+      </TabsContent>
       {languages
         ? visited
             .filter((l) => l !== ownLocale)
@@ -340,9 +339,12 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
               const entry = languages.languages.find((l) => l.locale === locale)
               if (!entry) return null
               return (
-                <div
+                <TabsContent
                   key={locale}
-                  className={cn('flex min-h-0 flex-1 flex-col', active !== locale && 'hidden')}
+                  value={locale}
+                  keepMounted
+                  tabIndex={-1}
+                  className={panel(locale)}
                 >
                   <ArticleTranslationPane
                     articleId={articleId}
@@ -360,11 +362,10 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
                       authorName: article.author?.name,
                       audience,
                     }}
-                    header={header}
                     onClose={onClose}
                     onDirtyChange={(dirty) => setTranslationDirty(locale, dirty)}
                   />
-                </div>
+                </TabsContent>
               )
             })
         : null}
@@ -373,7 +374,7 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
         open={feedbackOpen}
         onOpenChange={setFeedbackOpen}
       />
-    </div>
+    </Tabs>
   )
 }
 

@@ -13,7 +13,8 @@ const server = vi.hoisted(() => ({
   add: vi.fn(),
   remove: vi.fn(),
   update: vi.fn(),
-  glossary: vi.fn(),
+  saveTerm: vi.fn(),
+  removeTerm: vi.fn(),
   preview: vi.fn(),
 }))
 const viewer = vi.hoisted(() => ({
@@ -23,10 +24,13 @@ const viewer = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/server/functions/language-settings', () => ({
   getLanguageSettingsFn: server.get,
+}))
+vi.mock('@/lib/server/functions/language-settings-changes', () => ({
   addLanguageFn: server.add,
   removeLanguageFn: server.remove,
   updateLanguageSettingsFn: server.update,
-  updateGlossaryFn: server.glossary,
+  saveGlossaryTermFn: server.saveTerm,
+  removeGlossaryTermFn: server.removeTerm,
   previewMainLanguageChangeFn: server.preview,
 }))
 vi.mock('@tanstack/react-router', () => ({
@@ -381,7 +385,7 @@ describe('the glossary', () => {
   })
 
   it('adds a term with the translations filled in', async () => {
-    server.glossary.mockResolvedValue(view({ glossary }))
+    server.saveTerm.mockResolvedValue(view({ glossary }))
     await renderCards(view())
     fireEvent.click(screen.getByRole('button', { name: 'Add term' }))
     fireEvent.change(await screen.findByLabelText('Term'), { target: { value: ' Board ' } })
@@ -389,23 +393,24 @@ describe('the glossary', () => {
     fireEvent.change(screen.getByLabelText(/^German/), { target: { value: '  ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     await waitFor(() =>
-      expect(server.glossary).toHaveBeenCalledWith({
-        data: { glossary: [{ term: 'Board', translations: { fr: 'Tableau' } }] },
+      expect(server.saveTerm).toHaveBeenCalledWith({
+        data: { term: { term: 'Board', translations: { fr: 'Tableau' } } },
       })
     )
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
   it('edits a term in place, and keeps its translation in a removed language', async () => {
-    server.glossary.mockResolvedValue(view({ glossary }))
+    server.saveTerm.mockResolvedValue(view({ glossary }))
     await renderCards(view({ glossary }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit Board' }))
     fireEvent.change(await screen.findByLabelText(/^German/), { target: { value: 'Tafel' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
-      expect(server.glossary).toHaveBeenCalledWith({
+      expect(server.saveTerm).toHaveBeenCalledWith({
         data: {
-          glossary: [glossary[0], { term: 'Board', translations: { de: 'Tafel', ja: 'ボード' } }],
+          term: { term: 'Board', translations: { de: 'Tafel', ja: 'ボード' } },
+          replaces: 'Board',
         },
       })
     )
@@ -420,23 +425,39 @@ describe('the glossary', () => {
   })
 
   it('keeps the dialog open when the save fails', async () => {
-    server.glossary.mockRejectedValue(new Error('offline'))
+    server.saveTerm.mockRejectedValue(new Error('offline'))
     await renderCards(view())
     fireEvent.click(screen.getByRole('button', { name: 'Add term' }))
     fireEvent.change(await screen.findByLabelText('Term'), { target: { value: 'Board' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-    await waitFor(() => expect(server.glossary).toHaveBeenCalled())
+    await waitFor(() => expect(server.saveTerm).toHaveBeenCalled())
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled())
     expect(screen.getByLabelText('Term')).toHaveValue('Board')
   })
 
   it('removes a term', async () => {
-    server.glossary.mockResolvedValue(view({ glossary: [glossary[1]!] }))
+    server.removeTerm.mockResolvedValue(view({ glossary: [glossary[1]!] }))
     await renderCards(view({ glossary }))
     fireEvent.click(screen.getByRole('button', { name: 'Remove Acme' }))
-    await waitFor(() =>
-      expect(server.glossary).toHaveBeenCalledWith({ data: { glossary: [glossary[1]] } })
-    )
+    await waitFor(() => expect(server.removeTerm).toHaveBeenCalledWith({ data: { term: 'Acme' } }))
     await waitFor(() => expect(screen.queryByText('Acme')).toBeNull())
   })
+})
+
+describe('closing a dialog', () => {
+  it.each(['Add language', 'Change default', 'Add term', 'Edit Acme'])(
+    'gives the focus back to "%s"',
+    async (name) => {
+      await renderCards(view({ glossary: [{ term: 'Acme', translations: {} }] }))
+      const opener = screen.getByRole('button', { name })
+      opener.focus()
+      fireEvent.click(opener)
+      const dialog = await screen.findByRole('dialog')
+      await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement))
+      expect(document.activeElement?.tagName).toBe('INPUT')
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await waitFor(() => expect(opener).toHaveFocus())
+    }
+  )
 })

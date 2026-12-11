@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({ updateConfig: vi.fn(), updateChrome: vi.fn() }
 
 vi.mock('@/lib/server/functions/settings-texts', () => ({
   getHelpCenterTextLanguagesFn: () => new Promise(() => {}),
+}))
+vi.mock('@/lib/server/functions/settings-texts-drafts', () => ({
   draftHelpCenterTextsFn: vi.fn(),
 }))
 vi.mock('@tanstack/react-router', () => ({

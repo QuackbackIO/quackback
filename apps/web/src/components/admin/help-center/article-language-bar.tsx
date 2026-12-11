@@ -2,6 +2,7 @@ import { FormattedMessage, useIntl, type MessageDescriptor, type IntlShape } fro
 import { Link } from '@tanstack/react-router'
 import type { TranslationCheckProblem } from '@/lib/server/db'
 import { useCanOpenSettingsPage } from '@/lib/client/hooks/use-permission'
+import { LanguageTabs, LanguageTag } from '@/components/admin/language-tabs'
 import { cn } from '@/lib/shared/utils'
 import { LOCALE_NATIVE_NAMES } from '@/lib/shared/languages'
 
@@ -110,68 +111,49 @@ export function ArticleLanguageBar({
   ownLocale,
   isMain,
   entries,
-  active,
-  onSelect,
 }: {
   ownLocale: string
   isMain: boolean
   entries: LanguageBarEntry[]
-  active: string
-  onSelect: (locale: string) => void
 }) {
   const intl = useIntl()
   const canOpenLanguages = useCanOpenSettingsPage('/admin/settings/languages')
-  const tab = (locale: string, selected: boolean) =>
-    cn(
-      'flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-sm transition-colors',
-      selected
-        ? 'bg-muted text-foreground'
-        : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-    )
   return (
-    <div
-      role="tablist"
-      aria-label={intl.formatMessage({
+    <LanguageTabs
+      label={intl.formatMessage({
         id: 'admin.helpCenter.articleLanguageBar.articleLanguages',
         defaultMessage: 'Article languages',
       })}
-      className="flex items-center gap-1 overflow-x-auto border-b border-border/50 px-4 py-2 sm:px-6"
+      className="border-b border-border/50 px-4 py-2 sm:px-6"
+      tabs={[
+        {
+          locale: ownLocale,
+          mark: (
+            <LanguageTag>
+              {isMain
+                ? intl.formatMessage({
+                    id: 'admin.helpCenter.articleLanguageBar.main',
+                    defaultMessage: 'Default',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.helpCenter.articleLanguageBar.original',
+                    defaultMessage: 'Original',
+                  })}
+            </LanguageTag>
+          ),
+        },
+        ...entries.map(({ locale, state }) => ({
+          locale,
+          title: intl.formatMessage(DOT_LABEL[state]),
+          mark: (
+            <>
+              <LanguageDot state={state} />
+              <span className="sr-only">{intl.formatMessage(DOT_LABEL[state])}</span>
+            </>
+          ),
+        })),
+      ]}
     >
-      <button
-        type="button"
-        role="tab"
-        aria-selected={active === ownLocale}
-        onClick={() => onSelect(ownLocale)}
-        className={tab(ownLocale, active === ownLocale)}
-      >
-        {languageName(ownLocale)}
-        <span className="text-xs text-muted-foreground">
-          {isMain
-            ? intl.formatMessage({
-                id: 'admin.helpCenter.articleLanguageBar.main',
-                defaultMessage: 'Default',
-              })
-            : intl.formatMessage({
-                id: 'admin.helpCenter.articleLanguageBar.original',
-                defaultMessage: 'Original',
-              })}
-        </span>
-      </button>
-      {entries.map((entry) => (
-        <button
-          key={entry.locale}
-          type="button"
-          role="tab"
-          aria-selected={active === entry.locale}
-          onClick={() => onSelect(entry.locale)}
-          className={tab(entry.locale, active === entry.locale)}
-          title={intl.formatMessage(DOT_LABEL[entry.state])}
-        >
-          {languageName(entry.locale)}
-          <LanguageDot state={entry.state} />
-          <span className="sr-only">{intl.formatMessage(DOT_LABEL[entry.state])}</span>
-        </button>
-      ))}
       {canOpenLanguages && (
         <Link
           to="/admin/settings/languages"
@@ -183,6 +165,6 @@ export function ArticleLanguageBar({
           />
         </Link>
       )}
-    </div>
+    </LanguageTabs>
   )
 }

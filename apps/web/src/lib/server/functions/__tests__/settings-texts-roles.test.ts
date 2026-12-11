@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const source = readFileSync(join(import.meta.dirname, '..', 'settings-texts.ts'), 'utf-8')
+const source = ['settings-texts.ts', 'settings-texts-drafts.ts', 'copilot-languages.ts']
+  .map((file) => readFileSync(join(import.meta.dirname, '..', file), 'utf-8'))
+  .join('\n')
 
 const permissions = Object.fromEntries(
   [

@@ -29,7 +29,7 @@ import {
   updateHelpCenterConfigFn,
   updateHelpCenterSeoFn,
   updateHelpCenterLocaleChromeFn,
-} from '@/lib/server/functions/help-center-settings'
+} from '@/lib/server/functions/help-center-settings-changes'
 import {
   getLogoUploadUrlFn,
   getWidgetHeroUploadUrlFn,

@@ -59,9 +59,6 @@ vi.mock('@/lib/server/functions/changelog-translations', () => ({
     aiAvailable: false,
   }),
 }))
-vi.mock('@/lib/client/hooks/use-permission', () => ({
-  usePermission: () => canManage.current,
-}))
 vi.mock('../use-workspace-announces', () => ({ useWorkspaceLauncherUpdates: () => null }))
 vi.mock('../changelog-form-fields', () => ({ ChangelogFormFields: () => null }))
 vi.mock('../changelog-email-audience', () => ({ ChangelogEmailAudience: () => null }))
@@ -74,14 +71,10 @@ vi.mock('../changelog-metadata-sidebar', () => ({
     return null
   },
 }))
-vi.mock('../changelog-language-bar', () => ({
-  ChangelogLanguageBar: (props: { onSelect: (l: string) => void }) => {
-    return (
-      <button type="button" onClick={() => props.onSelect('de')}>
-        Deutsch
-      </button>
-    )
-  },
+vi.mock('@tanstack/react-router', () => ({ Link: () => null }))
+vi.mock('@/lib/client/hooks/use-permission', () => ({
+  usePermission: () => canManage.current,
+  useCanOpenSettingsPage: () => true,
 }))
 vi.mock('../changelog-version-editor', () => ({
   changelogVersionKeys: { languages: (id: string) => ['changelog', 'languages', id] },
@@ -118,7 +111,7 @@ function renderModal() {
 }
 
 async function openGerman() {
-  fireEvent.click(await screen.findByRole('button', { name: 'Deutsch' }))
+  fireEvent.click(await screen.findByRole('tab', { name: /Deutsch/ }))
   await screen.findByText('German version')
 }
 
@@ -136,6 +129,12 @@ describe('ChangelogModalContent with languages', () => {
     await openGerman()
     fireEvent.click(screen.getByRole('button', { name: 'Update and publish' }))
     await waitFor(() => expect(calls).toEqual(['save-version', 'save-entry']))
+  })
+
+  it('names the open language as the tab of what is shown', async () => {
+    renderModal()
+    await openGerman()
+    expect(screen.getByRole('tabpanel', { name: /Deutsch/ })).toHaveTextContent('German version')
   })
 
   it("does not save the entry when the language's edits fail to save", async () => {
