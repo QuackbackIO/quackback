@@ -10,7 +10,7 @@ import type { PlanNoticeFeature } from '@/components/admin/settings/plan-feature
 import { HomepageCard } from '@/components/admin/settings/help-center/homepage-card'
 import { HeaderLinksCard } from '@/components/admin/settings/help-center/header-links-card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { DomainsLanguagesTab } from '@/components/admin/settings/help-center/domains-languages-tab'
+import { DomainTab } from '@/components/admin/settings/help-center/domain-tab'
 import { settingsQueries } from '@/lib/client/queries/settings'
 import { settingsTextsQueries } from '@/lib/client/queries/settings-texts'
 import { isProductEnabled, type HelpCenterConfig } from '@/lib/shared/types/settings'
@@ -105,7 +105,7 @@ function HelpCenterSettingsPage() {
         </TabsContent>
 
         <TabsContent value="domain">
-          <DomainsLanguagesTab config={config} />
+          <DomainTab config={config} />
         </TabsContent>
       </Tabs>
     </SettingsPage>
