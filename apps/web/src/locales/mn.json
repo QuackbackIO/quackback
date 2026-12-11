@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Таны нийтлэх ноорог бэлтгэнэ.",
   "admin.settings.language.automatic.needsModel": "AI модель шаардлагатай.",
   "admin.settings.language.automatic.noModel": "Автомат орчуулгыг асаахын тулд AI_CHAT_MODEL утгыг тохируулна уу. Та хэл бүрийн текстийг өөрөө бичиж болно.",
+  "admin.settings.language.automatic.oneLanguage": "Эдгээрийг асаахын тулд хэл нэмнэ үү.",
   "admin.settings.language.automatic.posts": "Санал хүсэлтийн саналууд",
   "admin.settings.language.automatic.postsDescription": "Хэн нэгэн уншихад орчуулна.",
   "admin.settings.language.automatic.title": "Автомат орчуулга",

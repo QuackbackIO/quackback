@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Чернови, които вие публикувате.",
   "admin.settings.language.automatic.needsModel": "Нужен е AI модел.",
   "admin.settings.language.automatic.noModel": "Задайте AI_CHAT_MODEL, за да включите автоматичните преводи. Все пак можете да пишете на всеки език сами.",
+  "admin.settings.language.automatic.oneLanguage": "Добавете език, за да ги включите.",
   "admin.settings.language.automatic.posts": "Публикации с обратна връзка",
   "admin.settings.language.automatic.postsDescription": "Превеждат се, когато някой ги прочете.",
   "admin.settings.language.automatic.title": "Автоматични преводи",

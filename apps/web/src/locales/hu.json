@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Piszkozatok, amelyeket te teszel közzé.",
   "admin.settings.language.automatic.needsModel": "MI-modell szükséges.",
   "admin.settings.language.automatic.noModel": "Az automatikus fordítások bekapcsolásához állítsd be az AI_CHAT_MODEL változót. Az egyes nyelveket továbbra is megírhatod magad.",
+  "admin.settings.language.automatic.oneLanguage": "A bekapcsolásukhoz adj hozzá egy nyelvet.",
   "admin.settings.language.automatic.posts": "Visszajelzési bejegyzések",
   "admin.settings.language.automatic.postsDescription": "Akkor fordítjuk le, amikor valaki elolvassa.",
   "admin.settings.language.automatic.title": "Automatikus fordítások",

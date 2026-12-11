@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Bozze da pubblicare quando vuoi.",
   "admin.settings.language.automatic.needsModel": "Serve un modello di IA.",
   "admin.settings.language.automatic.noModel": "Imposta AI_CHAT_MODEL per attivare le traduzioni automatiche. Puoi comunque scrivere tu ogni lingua.",
+  "admin.settings.language.automatic.oneLanguage": "Aggiungi una lingua per attivarle.",
   "admin.settings.language.automatic.posts": "Post di feedback",
   "admin.settings.language.automatic.postsDescription": "Tradotti quando qualcuno li legge.",
   "admin.settings.language.automatic.title": "Traduzioni automatiche",

@@ -11256,6 +11256,7 @@
   "admin.settings.language.automatic.drafts": "Bản nháp để bạn xuất bản.",
   "admin.settings.language.automatic.needsModel": "Cần một mô hình AI.",
   "admin.settings.language.automatic.noModel": "Đặt AI_CHAT_MODEL để bật bản dịch tự động. Bạn vẫn có thể tự viết từng ngôn ngữ.",
+  "admin.settings.language.automatic.oneLanguage": "Thêm một ngôn ngữ để bật các mục này.",
   "admin.settings.language.automatic.posts": "Bài đăng góp ý",
   "admin.settings.language.automatic.postsDescription": "Được dịch khi có người đọc.",
   "admin.settings.language.automatic.title": "Bản dịch tự động",

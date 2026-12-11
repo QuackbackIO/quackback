@@ -11256,6 +11256,7 @@
   "admin.settings.language.automatic.drafts": "טיוטות שתוכלו לפרסם.",
   "admin.settings.language.automatic.needsModel": "נדרש מודל AI.",
   "admin.settings.language.automatic.noModel": "הגדירו את AI_CHAT_MODEL כדי להפעיל תרגומים אוטומטיים. עדיין אפשר לכתוב כל שפה בעצמכם.",
+  "admin.settings.language.automatic.oneLanguage": "הוסיפו שפה כדי להפעיל אותם.",
   "admin.settings.language.automatic.posts": "פוסטים של משוב",
   "admin.settings.language.automatic.postsDescription": "מתורגמים כשמישהו קורא אותם.",
   "admin.settings.language.automatic.title": "תרגומים אוטומטיים",
