@@ -85,12 +85,9 @@ function withWelcome<T>(
 }
 
 /** The messages the workflow sent: Quackback AI may also be on and answer. */
-async function workflowMessages(conversationId: string, marker: string) {
+async function workflowMessages(conversationId: string) {
   const messages = await messagesOf(conversationId)
-  return messages.filter(
-    (m) =>
-      m.sender_type === 'agent' && /(?:ask|bill)-/.test(m.content) && m.content.includes(marker)
-  )
+  return messages.filter((m) => m.sender_type === 'agent' && m.metadata?.block)
 }
 
 /** Script the French (or German) answers for both blocks the billing path sends. */
@@ -292,7 +289,7 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
         await waitForRun(conversationId, workflowId, 'done')
         await snap(page, 'lang-bot-3-original-on-failure')
 
-        const sent = await workflowMessages(conversationId, marker)
+        const sent = await workflowMessages(conversationId)
         expect(sent).toHaveLength(2)
         for (const m of sent) expect(m.metadata?.translatedFrom).toBeUndefined()
         // A failed call is not kept: the next send tries again.
@@ -382,7 +379,7 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
             v.locale,
             v.locale,
           ])
-          const sent = await workflowMessages(conversationId, marker)
+          const sent = await workflowMessages(conversationId)
           expect(sent.map((m) => m.metadata?.translatedFrom?.targetLocale)).toEqual([
             v.locale,
             v.locale,

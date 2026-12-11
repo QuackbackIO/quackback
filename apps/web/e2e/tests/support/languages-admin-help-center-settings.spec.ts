@@ -51,11 +51,14 @@ async function writtenTexts(): Promise<string[]> {
     headerLinks?: { label: string; url: string }[]
     locales?: { chrome?: Record<string, Record<string, string>> }
   }
+  const english = catalogue('en')
   const chrome = Object.values(config.locales?.chrome ?? {}).flatMap((c) => Object.values(c))
   return [
     ...rows.map((row) => row.text ?? ''),
-    config.homepageTitle ?? '',
-    config.homepageDescription ?? '',
+    // What a workspace that has saved no text of its own has.
+    config.homepageTitle ?? english['admin.settings.channels.helpCenterPage.titlePlaceholder']!,
+    config.homepageDescription ??
+      english['admin.settings.channels.helpCenterPage.descriptionPlaceholder']!,
     ...(config.headerLinks ?? []).flatMap((link) => [link.label, link.url]),
     ...chrome,
   ].filter(Boolean)
