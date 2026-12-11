@@ -42,6 +42,7 @@ import {
 import { scheduleDispatch, cancelScheduledDispatch } from '@/lib/server/events/scheduler'
 import { setEntryCategories, getCategoriesForEntries } from './changelog-category.service'
 import { embedChangelogEntryOnPublish } from './changelog-embedding.service'
+import { queueChangelogDrafts } from './changelog-upkeep'
 import { logger } from '@/lib/server/logger'
 import { nextTextRevision } from '@/lib/server/translation/text-revision'
 import { getMainLanguage } from '@/lib/server/domains/settings/settings.service'
@@ -373,6 +374,8 @@ export async function updateChangelog(
   if (contentChanged && input.publishState === undefined) {
     void embedChangelogEntryOnPublish(id)
   }
+  // Also covers publishing again, which `notifyChangelogPublished` skips.
+  if (contentChanged || input.publishState !== undefined) void queueChangelogDrafts(id)
 
   return getChangelogById(id)
 }
@@ -566,6 +569,7 @@ export async function notifyChangelogPublished(
   // one call here covers them all. Independent of `notify` — the entry is now
   // public knowledge whether or not subscribers were emailed.
   void embedChangelogEntryOnPublish(id)
+  void queueChangelogDrafts(id)
 
   if (!notify) return true
 

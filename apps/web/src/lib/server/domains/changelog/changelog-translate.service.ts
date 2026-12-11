@@ -1,7 +1,7 @@
 /**
  * "Translate with AI" for a changelog entry: an AI draft of one language the
  * entry has no version in yet. The draft waits for a person to review and
- * publish it; AI never publishes, and never replaces a version that exists.
+ * publish it; AI never publishes, and never replaces a person's version.
  *
  * The same text handling as the help center's AI translation: code, link and
  * image targets, placeholders and rich nodes are swapped for tokens before
@@ -38,6 +38,8 @@ import {
   getChangelogSource,
   getChangelogTranslation,
   insertChangelogTranslationDraft,
+  isOutdatedAiDraft,
+  replaceAiDraft,
 } from './changelog-translations.service'
 
 const log = logger.child({ component: 'changelog-translate' })
@@ -96,12 +98,14 @@ export type ChangelogTranslateOutcome =
 
 /**
  * Draft `locale` for an entry with AI. Refuses a language the entry does not
- * offer or already has a version in; a version a person saves while the call
- * runs is kept and the draft dropped.
+ * offer, and leaves one it has a version in; a version a person saves while
+ * the call runs is kept and the draft dropped. With `refreshAiDraft`, an AI
+ * draft nobody has changed is made again from the entry's newer text.
  */
 export async function translateChangelogEntry(
   id: ChangelogId,
-  locale: string
+  locale: string,
+  { refreshAiDraft = false } = {}
 ): Promise<ChangelogTranslateOutcome> {
   if (!(await changelogTranslationAiAvailable())) {
     throw new ValidationError(
@@ -123,7 +127,9 @@ export async function translateChangelogEntry(
       `This entry does not offer ${locale}. Add it to the supported languages first.`
     )
   }
-  if (existing) return { kind: 'exists' }
+  const replaces =
+    refreshAiDraft && existing && isOutdatedAiDraft(existing, source.revision) ? existing : null
+  if (existing && !replaces) return { kind: 'exists' }
 
   const sourceBody: TiptapContent = source.contentJson ?? markdownToTiptapJson(source.text.content)
   const prepared = prepareTranslationText(sourceBody)
@@ -166,7 +172,7 @@ export async function translateChangelogEntry(
     result: { title: answer.title, body: restored.contentJson },
     protectedTerms: glossary.protectedTerms,
   })
-  const written = await insertChangelogTranslationDraft(id, {
+  const made = {
     locale,
     title: answer.title.trim().slice(0, 200),
     content: projectContentJsonToMarkdown(
@@ -177,7 +183,10 @@ export async function translateChangelogEntry(
     sourceRevision: source.revision,
     sourceText: source.text,
     checkResult: check,
-  })
+  }
+  const written = replaces
+    ? await replaceAiDraft(replaces, made)
+    : await insertChangelogTranslationDraft(id, made)
   if (!written) {
     log.info({ changelog_id: id, locale }, 'changelog translation dropped: a version exists')
     return { kind: 'exists' }
