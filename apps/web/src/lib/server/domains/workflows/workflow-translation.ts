@@ -45,6 +45,13 @@ import {
   cutRunOnLinks,
   inexactLinkTargets,
 } from '@/lib/server/translation/translation-checks'
+import {
+  EMPTY_GLOSSARY,
+  glossaryFor,
+  glossaryHashPart,
+  glossaryPromptLines,
+  type TranslationGlossary,
+} from '@/lib/server/translation/glossary'
 import { MAX_BUTTON_LABEL, MAX_CSAT_COMMENT_PROMPT } from './workflow.schemas'
 import type { BlockSendSpec } from './action.executor'
 import { logger } from '@/lib/server/logger'
@@ -146,10 +153,21 @@ function translatableWords(block: TranslatableBlock) {
   }
 }
 
-/** Stable across sends; changes when the block's words or their language change. */
-export function blockSourceHash(block: TranslatableBlock, sourceLocale: string): string {
+/** Stable across sends; changes when the block's words, their language or the glossary change. */
+export function blockSourceHash(
+  block: TranslatableBlock,
+  sourceLocale: string,
+  glossary: TranslationGlossary = EMPTY_GLOSSARY
+): string {
   return createHash('sha256')
-    .update(JSON.stringify({ v: 1, sourceLocale, words: translatableWords(block) }))
+    .update(
+      JSON.stringify({
+        v: 1,
+        sourceLocale,
+        words: translatableWords(block),
+        glossary: glossaryHashPart(glossary),
+      })
+    )
     .digest('hex')
 }
 
@@ -157,13 +175,14 @@ export function buildBlockTranslationPrompt(input: {
   markdown: string
   labels: string[]
   targetLocale: string
+  glossary?: TranslationGlossary
 }): { system: string; user: string } {
   const system = `You translate the messages an automated customer-support workflow sends to customers.
 Translate into the locale "${input.targetLocale}". The input is JSON: "body" is Markdown, and
 "labels" are short button labels, choices and prompts. Keep a friendly, natural tone.
 Preserve all Markdown formatting. Keep every token written like ⟦V0⟧, ⟦C0⟧, ⟦I0⟧, ⟦U0⟧,
 ⟦P0⟧ or ⟦N0⟧ exactly as it is, once, in the matching place. Return one translated label
-for each label, in the same order, each as short as the original.
+for each label, in the same order, each as short as the original.${glossaryPromptLines(input.glossary ?? EMPTY_GLOSSARY)}
 
 Return strict JSON only:
 {"body": "string", "labels": ["string"]}
@@ -350,7 +369,8 @@ export async function translateBlockForSend(
   input: TranslateBlockInput
 ): Promise<TranslatableBlock | null> {
   const locale = input.targetLocale.trim().toLowerCase()
-  const sourceHash = blockSourceHash(input.block, input.sourceLocale)
+  const glossary = await glossaryFor(locale)
+  const sourceHash = blockSourceHash(input.block, input.sourceLocale, glossary)
   const key = { workflowId: input.workflowId, nodeId: input.nodeId, locale, sourceHash }
   try {
     const cached = await readCached(key)
@@ -367,6 +387,7 @@ export async function translateBlockForSend(
       markdown: source.markdown,
       labels: source.labels,
       targetLocale: locale,
+      glossary,
     })
     const answer = await callTranslationModel({
       feature: 'workflowTranslation',
