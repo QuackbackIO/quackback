@@ -12,9 +12,9 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
 }))
-vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
-  getLanguageConfig: async () => ({ mainLanguage: 'en', changelogLanguages: ['de', 'fr'] }),
+vi.mock('@/lib/server/domains/settings/supported-languages', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/supported-languages')>()),
+  getSupportedLanguages: async () => ({ defaultLanguage: 'en', extra: ['de', 'fr'] }),
 }))
 
 import { changelogEntries, changelogEntryTranslations, eq } from '@/lib/server/db'
@@ -77,6 +77,29 @@ describe.skipIf(!fixture.available)('changelog languages for the API', () => {
     await removeChangelogTranslation(A, 'de')
     await expect(removeChangelogTranslation(A, 'de')).rejects.toMatchObject({
       code: 'CHANGELOG_TRANSLATION_NOT_FOUND',
+    })
+  })
+
+  it('reads an entry in a language that was removed as its own text', async () => {
+    await testDb.insert(changelogEntryTranslations).values({
+      changelogEntryId: A,
+      locale: 'es',
+      title: 'Modo oscuro',
+      content: 'Ya.',
+      status: 'published',
+      sourceRevision: 1,
+    })
+    const entry = {
+      id: A,
+      title: 'Dark mode',
+      content: 'Dark mode is here.',
+      contentJson: null,
+      locale: 'en',
+    }
+    expect((await changelogEntriesInLanguage([entry], 'es')).get(A)).toMatchObject({
+      title: 'Dark mode',
+      language: 'en',
+      fellBack: true,
     })
   })
 
