@@ -1,4 +1,5 @@
 import { nameInitial } from '@/lib/shared/utils/initial'
+import { useWorkspaceName } from '@/lib/client/hooks/use-root-context'
 import { QuackbackPageMark } from '@/components/auth/quackback-page-mark'
 import { createFileRoute } from '@tanstack/react-router'
 import { useState, useEffect } from 'react'
@@ -78,13 +79,14 @@ function InvitationVerifyPage({
   invitationId: string
 }) {
   const [branding, setBranding] = useState<InviteBranding | null>(null)
+  const workspaceName = useWorkspaceName() ?? 'Quackback'
   const [isLoading, setIsLoading] = useState(false)
 
   useEffect(() => {
     getInviteBrandingFn({ data: invitationId })
       .then(setBranding)
-      .catch(() => setBranding({ workspaceName: 'Quackback', logoUrl: null, inviterName: null }))
-  }, [invitationId])
+      .catch(() => setBranding({ workspaceName, logoUrl: null, inviterName: null }))
+  }, [invitationId, workspaceName])
 
   function handleAccept() {
     setIsLoading(true)

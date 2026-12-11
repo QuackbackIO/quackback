@@ -35,12 +35,6 @@ export interface InviteBranding {
   inviterName: string | null
 }
 
-const DEFAULT_BRANDING: InviteBranding = {
-  workspaceName: 'Quackback',
-  logoUrl: null,
-  inviterName: null,
-}
-
 export const Route = createFileRoute('/complete-signup/$id')({
   validateSearch: (search: Record<string, unknown>) => ({
     error: (search.error as string) || undefined,
@@ -49,7 +43,11 @@ export const Route = createFileRoute('/complete-signup/$id')({
     const { id } = params
     const { session } = context
 
-    const branding = await getInviteBrandingFn({ data: id }).catch(() => DEFAULT_BRANDING)
+    const branding = await getInviteBrandingFn({ data: id }).catch((): InviteBranding => ({
+      workspaceName: context.settings?.name ?? 'Quackback',
+      logoUrl: null,
+      inviterName: null,
+    }))
 
     if (!session?.user) {
       return { state: 'not-authenticated' as const, branding }

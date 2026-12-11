@@ -71,6 +71,11 @@ export function usePostTranslationOn(): boolean {
   })
 }
 
+/** The workspace's name; undefined when the workspace could not be read. */
+export function useWorkspaceName(): string | undefined {
+  return useRouteContext({ from: '__root__', select: (context) => context.settings?.name })
+}
+
 /** The workspace bought branding removal, so pages carry no Quackback name or logo. */
 export function useBrandingRemoved(): boolean {
   return useRouteContext({ from: '__root__', select: (context) => !!context.brandingRemoved })
