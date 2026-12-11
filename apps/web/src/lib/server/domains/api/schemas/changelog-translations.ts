@@ -30,7 +30,7 @@ const localeParam = {
   in: 'path',
   required: true,
   schema: { type: 'string' },
-  description: `The language (${LANGUAGES}): one of the workspace's supported languages, not the entry's own.`,
+  description: `The language (${LANGUAGES}): the default language or one of the supported languages, not the entry's own.`,
 } as const
 
 const ChangelogTranslationSchema = ChangelogTranslationSummarySchema.extend({

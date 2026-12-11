@@ -148,7 +148,7 @@ export const ENTITLEMENTS = {
     plural: false,
     tierFeature: null,
     chokepoint:
-      'lib/server/domains/settings/automatic-translations.ts (assertTranslationCanTurnOn, when a switch is turned on), lib/server/domains/posts/post-translation.limits.ts (newTranslationsAllowed)',
+      'lib/server/domains/posts/post-translation.limits.ts (newTranslationsAllowed); turning a switch on is refused in assertTranslationCanTurnOn (domains/settings/automatic-translations)',
   },
   workflows: {
     friendly: 'Workflows',
