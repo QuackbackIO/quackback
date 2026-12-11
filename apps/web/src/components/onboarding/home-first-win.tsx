@@ -4,32 +4,50 @@ import type { ReactNode } from 'react'
 import { UserIcon } from '@heroicons/react/24/outline'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
+import type { LaunchModule } from '@/lib/shared/launch-tabs'
 import type { FirstWinSummary } from '@/lib/server/domains/onboarding/first-win-summary'
 
 /** The first win's heading: where focus goes when it arrives while someone is on Home. */
 export const HOME_WIN_HEADING_ID = 'home-first-win'
 
-/** What the first win means for the goal, said as the outcome. */
+/**
+ * What the first win means for the goal, said as the outcome. Each names what
+ * was acted on: nothing else on the card, or in its announcement, says which
+ * module it is about.
+ */
 const TITLE = {
   idea: { id: 'onboarding.win.title.idea', defaultMessage: 'Your first customer post is in' },
   vote: { id: 'onboarding.win.title.vote', defaultMessage: 'Your first customer vote is in' },
   teamIdea: { id: 'onboarding.win.title.teamIdea', defaultMessage: 'Your team’s first post is in' },
   conversation: {
     id: 'onboarding.win.title.conversation',
-    defaultMessage: 'Your first customer conversation',
+    defaultMessage: 'A customer started your first conversation',
   },
   helpful: {
     id: 'onboarding.win.title.helpful',
-    defaultMessage: 'A customer found your article helpful',
+    defaultMessage: 'Your first helpful vote on an article',
   },
-  subscriber: { id: 'onboarding.win.title.subscriber', defaultMessage: 'Your first subscriber' },
+  subscriber: {
+    id: 'onboarding.win.title.subscriber',
+    defaultMessage: 'Your status page has its first subscriber',
+  },
 } as const
 
+/** The title of a module's first win whose record is gone, so there is no one to name. */
+const MODULE_TITLE = {
+  // True of a customer's post, their vote, and a teammate's post alike.
+  feedback: {
+    id: 'onboarding.win.title.feedback',
+    defaultMessage: 'Your feedback board has its first post or vote',
+  },
+  support: TITLE.conversation,
+  helpCenter: TITLE.helpful,
+  status: TITLE.subscriber,
+} as const satisfies Record<LaunchModule, unknown>
+
 /** The first win's title, as its card says it. */
-export function winTitleMessage(summary: FirstWinSummary | null) {
-  return summary
-    ? TITLE[summary.kind]
-    : { id: 'onboarding.win.generic', defaultMessage: 'Your first customer is here' }
+export function winTitleMessage(summary: FirstWinSummary | null, module: LaunchModule) {
+  return summary ? TITLE[summary.kind] : MODULE_TITLE[module]
 }
 
 const VIEW = {
@@ -37,8 +55,8 @@ const VIEW = {
   vote: { id: 'onboarding.win.view.idea', defaultMessage: 'View post' },
   teamIdea: { id: 'onboarding.win.view.idea', defaultMessage: 'View post' },
   conversation: { id: 'onboarding.win.view.conversation', defaultMessage: 'View conversation' },
-  helpful: { id: 'onboarding.win.view.article', defaultMessage: 'See article' },
-  subscriber: { id: 'onboarding.win.view.subscribers', defaultMessage: 'See subscribers' },
+  helpful: { id: 'onboarding.win.view.article', defaultMessage: 'View article' },
+  subscriber: { id: 'onboarding.win.view.subscribers', defaultMessage: 'View subscribers' },
 } as const
 
 /**
@@ -103,7 +121,8 @@ function WinAvatar({ summary }: { summary: FirstWinSummary }) {
 
 function WhoLine({ summary }: { summary: FirstWinSummary }) {
   const intl = useIntl()
-  const who = useWho(summary)
+  // One node, so it can be a value in the line below.
+  const who = <>{useWho(summary)}</>
   const votes = summary.votes
     ? intl.formatMessage(
         {
@@ -113,9 +132,26 @@ function WhoLine({ summary }: { summary: FirstWinSummary }) {
         { count: summary.votes }
       )
     : null
+  // The card quotes a title under this line. A voter or reader did not write
+  // it, so say what they did.
+  const line =
+    summary.kind === 'vote'
+      ? intl.formatMessage(
+          { id: 'onboarding.win.line.vote', defaultMessage: '{who} voted for this post' },
+          { who }
+        )
+      : summary.kind === 'helpful'
+        ? intl.formatMessage(
+            {
+              id: 'onboarding.win.line.helpful',
+              defaultMessage: '{who} found this article helpful',
+            },
+            { who }
+          )
+        : who
   return (
     <p className="text-sm text-muted-foreground">
-      {who}
+      {line}
       {votes ? ` · ${votes}` : null}
     </p>
   )
@@ -134,7 +170,7 @@ export function HomeFirstWin({
 }: {
   summary: FirstWinSummary | null
   /** The module whose first customer this is. */
-  module?: string
+  module: LaunchModule
   pending: boolean
   onDismiss: () => void
 }) {
@@ -157,7 +193,7 @@ export function HomeFirstWin({
               tabIndex={-1}
               className="text-lg font-semibold text-pretty outline-none"
             >
-              <FormattedMessage {...winTitleMessage(summary)} />
+              <FormattedMessage {...winTitleMessage(summary, module)} />
             </h2>
             {summary ? <WhoLine summary={summary} /> : null}
           </div>

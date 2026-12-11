@@ -252,6 +252,147 @@ describe('resolveWorkspaceAndContinue', () => {
     }
   )
 
+  describe('an integration webhook on an obsolete host', () => {
+    const redirect = {
+      kind: 'redirect',
+      workspaceKey: 'inst_a',
+      hostname: 'old.example.com',
+      location: 'https://new.example.com',
+    }
+    const webhook = {
+      method: 'POST',
+      url: 'http://old.example.com/api/integrations/github/webhook',
+    }
+
+    const handle = { label: 'the destination' }
+
+    async function destinationIs(workspaceKey: string): Promise<void> {
+      const { createWorkspaceScope } = await import('../workspace-context')
+      const scope = createWorkspaceScope({
+        workspace: { workspaceKey },
+        db: handle,
+        sql: {},
+        origin: 'request',
+        secrets: { secretKey: 'd'.repeat(64), storage: null, storageProblem: 'not read here' },
+      } as never)
+      acquireScopeForHost.mockImplementation(async (host: string) =>
+        host === 'new.example.com' ? { kind: 'ok', scope } : redirect
+      )
+    }
+
+    it.each(['', '/'])('is served in the scope the host moved to (path end %j)', async (end) => {
+      await destinationIs('inst_a')
+      const { getScopedDatabase } = await import('../workspace-context')
+      const { resolveWorkspaceAndContinue } = await import('../request-scope')
+      const seen: unknown[] = []
+      const result = await resolveWorkspaceAndContinue({
+        request: new Request(webhook.url + end, {
+          method: 'POST',
+          headers: { host: 'old.example.com:8443' },
+        }),
+        next: async () => {
+          seen.push(getScopedDatabase())
+          return 'served'
+        },
+        log: silentLog as never,
+      })
+      expect(result).toBe('served')
+      expect(seen).toEqual([handle])
+    })
+
+    it('is refused when the destination is another workspace', async () => {
+      await destinationIs('inst_b')
+      const res = (await serve('old.example.com', webhook)) as Response
+      expect(res.status).toBe(409)
+      expect(noteWorkspaceActivity).not.toHaveBeenCalled()
+    })
+
+    it('is refused when nothing is at the destination', async () => {
+      acquireScopeForHost.mockImplementation(async (host: string) =>
+        host === 'new.example.com' ? { kind: 'unknown_host', hostname: host } : redirect
+      )
+      const res = (await serve('old.example.com', webhook)) as Response
+      expect(res.status).toBe(409)
+    })
+
+    it('is refused when the destination redirects again', async () => {
+      acquireScopeForHost.mockImplementation(async () => redirect)
+      const res = (await serve('old.example.com', webhook)) as Response
+      expect(res.status).toBe(409)
+      expect(acquireScopeForHost).toHaveBeenCalledTimes(2)
+    })
+
+    // With a fleet id the destination can be a workspace this process does not
+    // serve, or one it cannot look up. Without one the resolver gives neither
+    // answer, and the cases around this one are all there is.
+    it.each([
+      ['on another fleet', { kind: 'other_fleet', workspaceKey: 'inst_a' }],
+      ['not in the directory while the registry is unreachable', { kind: 'registry_unavailable' }],
+      [
+        'looked up by id while the registry is unreachable',
+        { kind: 'registry_unavailable', workspaceKey: 'inst_a' },
+      ],
+    ])('keeps the 409 when the destination is %s', async (_label, outcome) => {
+      acquireScopeForHost.mockImplementation(async (host: string) =>
+        host === 'new.example.com' ? { ...outcome, hostname: host } : redirect
+      )
+      const res = (await serve('old.example.com', webhook)) as Response
+      expect(res.status).toBe(409)
+      expect(res.headers.get('retry-after')).toBeNull()
+      expect(noteWorkspaceActivity).not.toHaveBeenCalled()
+    })
+
+    it('still answers 503 for a webhook sent straight to a host on another fleet', async () => {
+      acquireScopeForHost.mockResolvedValue({
+        kind: 'other_fleet',
+        workspaceKey: 'inst_a',
+        hostname: 'new.example.com',
+      })
+      const res = (await serve('new.example.com', {
+        method: 'POST',
+        url: 'http://new.example.com/api/integrations/github/webhook',
+      })) as Response
+      expect(res.status).toBe(503)
+      expect(res.headers.get('retry-after')).toBe('60')
+    })
+
+    it('is refused as the destination would refuse it', async () => {
+      acquireScopeForHost.mockImplementation(async (host: string) =>
+        host === 'new.example.com'
+          ? {
+              kind: 'suspended',
+              workspaceKey: 'inst_a',
+              hostname: 'new.example.com',
+              reason: 'nonpayment',
+            }
+          : redirect
+      )
+      const res = (await serve('old.example.com', webhook)) as Response
+      expect(res.status).toBe(503)
+    })
+
+    it.each([
+      '/api/integrations/github/webhook/extra',
+      '/api/integrations/webhook',
+      '/api/integrations/github/identify',
+      '/x/api/integrations/github/webhook',
+    ])('does not extend to %s', async (path) => {
+      acquireScopeForHost.mockImplementation(async () => redirect)
+      const res = (await serve('old.example.com', {
+        method: 'POST',
+        url: `http://old.example.com${path}`,
+      })) as Response
+      expect(res.status).toBe(409)
+      expect(acquireScopeForHost).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(['PUT', 'PATCH', 'DELETE'])('does not extend to %s', async (method) => {
+      acquireScopeForHost.mockImplementation(async () => redirect)
+      const res = (await serve('old.example.com', { ...webhook, method })) as Response
+      expect(res.status).toBe(409)
+    })
+  })
+
   it('503s a paused workspace and never names the reason to the visitor', async () => {
     // The visitor is the workspace's customer. A billing or moderation reason
     // is the control plane's business, not theirs to read.

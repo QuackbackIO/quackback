@@ -18,6 +18,7 @@ import { Resend } from 'resend'
 import { createLogger } from '@quackback/logger'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from './i18n'
 import { isSyntheticAnonEmail } from './anon'
+import { fitReferences } from './message-id'
 import { namedAddress } from './named-address'
 import {
   applyDisplayName,
@@ -454,7 +455,8 @@ function buildThreadingHeaders(options: ThreadingOptions): Record<string, string
   if (options.messageId) headers['Message-ID'] = angleId(options.messageId)
   if (options.inReplyTo) headers['In-Reply-To'] = angleId(options.inReplyTo)
   if (options.references && options.references.length > 0) {
-    headers['References'] = options.references.map(angleId).join(' ')
+    const references = fitReferences(options.references.map(angleId).join(' '))
+    if (references) headers['References'] = references
   }
   return headers
 }

@@ -19,7 +19,7 @@
  * | `unknown_host` — no record claims this hostname | 404, "no workspace here" page | none |
  * | `other_fleet` — the record is served by another fleet | 503 + `Retry-After: 60` | none |
  * | `registry_unavailable` — not in the fleet directory, and the control database is failing | 503 + `Retry-After: 60` | none |
- * | `redirect` — obsolete friendly platform hostname | 308 for GET/HEAD, 409 otherwise | none |
+ * | `redirect` — obsolete friendly platform hostname | 308 for GET/HEAD, 409 otherwise; an integration webhook is served by the destination when this process serves it | none; a webhook opens the destination's |
  * | `suspended` because deleted — in its restore window | 404, "isn't available" page | none |
  * | `suspended` as a takedown — fraud, spam, prohibited content, a legal request | 404, "isn't available" page | none |
  * | `suspended` for any other reason — paused | 503 + `Retry-After`, "paused" page; the reason is never shown | none |
@@ -104,6 +104,15 @@ const FLEET_PATHS = [
   ...PROBER_API_PATHS,
 ]
 
+/**
+ * A delivery from an external tracker.
+ *
+ * Its address is registered with the provider, so it outlives a change of
+ * hostname, and no provider re-sends a POST to a redirect's target. The handler
+ * authenticates it as it would on the current hostname.
+ */
+const INTEGRATION_WEBHOOK_PATH = /^\/api\/integrations\/[^/]+\/webhook$/
+
 export { requestWorkspaceHost } from './saas-edge-host'
 
 export async function resolveWorkspaceAndContinue<T>({
@@ -119,7 +128,30 @@ export async function resolveWorkspaceAndContinue<T>({
   if (FLEET_PATHS.includes(pathname)) return next()
 
   const host = requestWorkspaceHost(request)
-  const acquisition = await acquireScopeForHost(host, 'request')
+  let acquisition = await acquireScopeForHost(host, 'request')
+  if (
+    acquisition.kind === 'redirect' &&
+    request.method === 'POST' &&
+    INTEGRATION_WEBHOOK_PATH.test(pathname)
+  ) {
+    // One hop only: a destination that redirects in turn is refused below. So is
+    // one that is another workspace: a hostname can be released and claimed
+    // again, and some providers' signatures do not name the workspace.
+    const destination = await acquireScopeForHost(new URL(acquisition.location).host, 'request')
+    // Nor does the request become a destination this process cannot serve or
+    // cannot look up: one on another fleet, or any while the registry is
+    // unreachable. Their answer is "try again", which a provider would do
+    // against this obsolete address; the 409 below says the address changed.
+    const elsewhere =
+      destination.kind === 'other_fleet' || destination.kind === 'registry_unavailable'
+    const destinationKey =
+      destination.kind === 'ok'
+        ? destination.scope.workspace.workspaceKey
+        : !elsewhere && 'workspaceKey' in destination
+          ? destination.workspaceKey
+          : null
+    if (destinationKey === acquisition.workspaceKey) acquisition = destination
+  }
 
   switch (acquisition.kind) {
     case 'ok':
