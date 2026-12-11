@@ -27,6 +27,13 @@ describe('unavailableResponse', () => {
     expect(html).toContain('This workspace is paused')
   })
 
+  it('shows no Powered by line on a paused workspace, which may have paid to remove it', async () => {
+    const page = async (state: 'paused' | 'deleted') =>
+      (await unavailableResponse(browser(), state, { status: 503, host: 't1.example.com' })).text()
+    expect(await page('paused')).not.toContain('class="by"')
+    expect(await page('deleted')).toContain('class="by"')
+  })
+
   it('leaves the sign-in line out where there is no control plane, as on a self-hosted install', async () => {
     vi.stubEnv('QUACKBACK_CONTROL_PLANE_URL', '')
     const html = await (
