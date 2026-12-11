@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 852 surfaces
+### Server functions (`requireAuth`) — 857 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -668,6 +668,11 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/section-domains.ts`::setSectionDomainFn | settings.custom_domain |
 | `lib/server/functions/section-domains.ts`::verifySectionDomainFn | settings.custom_domain |
 | `lib/server/functions/segment-integration.ts`::saveSegmentConnectionFn | integration.manage |
+| `lib/server/functions/settings-texts.ts`::getHelpCenterTextLanguagesFn | help_center.manage |
+| `lib/server/functions/settings-texts.ts`::getMessengerTextLanguagesFn | settings.manage |
+| `lib/server/functions/settings-texts.ts`::getCopilotLanguagesFn | copilot.use |
+| `lib/server/functions/settings-texts.ts`::draftHelpCenterTextsFn | help_center.manage |
+| `lib/server/functions/settings-texts.ts`::draftMessengerTextsFn | settings.manage |
 | `lib/server/functions/settings.ts`::fetchPortalConfig | settings.manage |
 | `lib/server/functions/settings.ts`::fetchPortalPageConfigFn | DYNAMIC (settings.manage | settings.moderation | settings.branding) |
 | `lib/server/functions/settings.ts`::fetchAuthConfigFn | auth.manage |
@@ -1247,7 +1252,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-284 of 1273 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+284 of 1278 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
