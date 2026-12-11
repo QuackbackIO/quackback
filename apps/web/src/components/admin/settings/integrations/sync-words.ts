@@ -84,6 +84,51 @@ const KIND: Record<string, MessageDescriptor> = defineMessages({
   'app-hook': { id: 'admin.settings.integrations.sync.kind.appHook', defaultMessage: 'App event' },
   notify: { id: 'admin.settings.integrations.sync.kind.notify', defaultMessage: 'Notification' },
   link: { id: 'admin.settings.integrations.sync.kind.link', defaultMessage: 'Link existing item' },
+  assignee: {
+    id: 'admin.settings.integrations.sync.kind.assignee',
+    defaultMessage: 'Update assignee',
+  },
+  comment: {
+    id: 'admin.settings.integrations.sync.kind.comment',
+    defaultMessage: 'Post reply as comment',
+  },
+  'comment-update': {
+    id: 'admin.settings.integrations.sync.kind.commentUpdate',
+    defaultMessage: 'Update comment',
+  },
+  'comment-delete': {
+    id: 'admin.settings.integrations.sync.kind.commentDelete',
+    defaultMessage: 'Delete comment',
+  },
+  'comment-import': {
+    id: 'admin.settings.integrations.sync.kind.commentImport',
+    defaultMessage: 'Bring comment in',
+  },
+  'comment-import-update': {
+    id: 'admin.settings.integrations.sync.kind.commentImportUpdate',
+    defaultMessage: 'Update brought-in comment',
+  },
+  'comment-import-delete': {
+    id: 'admin.settings.integrations.sync.kind.commentImportDelete',
+    defaultMessage: 'Remove brought-in comment',
+  },
+  relink: { id: 'admin.settings.integrations.sync.kind.relink', defaultMessage: 'Link found item' },
+  'issue-status': {
+    id: 'admin.settings.integrations.sync.kind.issueStatus',
+    defaultMessage: 'Update issue status',
+  },
+  'issue-priority': {
+    id: 'admin.settings.integrations.sync.kind.issuePriority',
+    defaultMessage: 'Update issue priority',
+  },
+  'issue-assignees': {
+    id: 'admin.settings.integrations.sync.kind.issueAssignees',
+    defaultMessage: 'Update issue assignees',
+  },
+  'issue-title': {
+    id: 'admin.settings.integrations.sync.kind.issueTitle',
+    defaultMessage: 'Update issue title',
+  },
   other: { id: 'admin.settings.integrations.sync.kind.other', defaultMessage: 'Sync activity' },
 })
 

@@ -54,6 +54,30 @@ const EXPECTED: Record<string, Expectation> = {
   'lib/server/functions/integration-destinations.ts#fetchIntegrationDestinationsFn': {
     exempt: READ_ONLY,
   },
+  'lib/server/functions/integration-destinations.ts#addIntegrationDestinationFn': {
+    events: ['integration.destination.added'],
+  },
+  'lib/server/functions/integration-destinations.ts#removeIntegrationDestinationFn': {
+    events: ['integration.destination.removed'],
+  },
+  'lib/server/functions/integration-destinations.ts#setIntegrationDestinationEnabledFn': {
+    events: ['integration.updated'],
+  },
+  'lib/server/functions/integration-destinations.ts#setIntegrationDestinationConfigFn': {
+    events: ['integration.updated'],
+  },
+  'lib/server/functions/integration-destinations.ts#setIntegrationDestinationTicketIssuesFn': {
+    events: ['integration.updated'],
+  },
+  'lib/server/functions/integration-destinations.ts#reconnectIntegrationDestinationFn': {
+    exempt: 'Registers the repository webhook again and clears its error; no setting changes.',
+  },
+  'lib/server/functions/integration-user-mappings.ts#upsertIntegrationUserMappingFn': {
+    events: ['integration.user_mapping.added'],
+  },
+  'lib/server/functions/integration-user-mappings.ts#deleteIntegrationUserMappingFn': {
+    events: ['integration.user_mapping.removed'],
+  },
   'lib/server/functions/integration-sync.ts#recoverIntegrationSyncFn': {
     exempt: 'Retries or skips one failed sync item; no setting changes.',
   },
@@ -150,6 +174,14 @@ const EXPECTED: Record<string, Expectation> = {
   'integrations/zapier/server/functions.ts#saveZapierWebhookFn': { connects: true },
   'integrations/github/server/functions.ts#setGitHubInboxEnabledFn': {
     events: ['integration.updated'],
+  },
+  'integrations/github/server/functions.ts#setGitHubRepositoryInboxFn': {
+    events: ['integration.updated'],
+  },
+  'integrations/github/server/functions.ts#findGitHubUserFn': { exempt: READ_ONLY },
+  'integrations/github/server/functions.ts#suggestGitHubPeopleFn': {
+    exempt:
+      'Reads accounts from GitHub to suggest matches; nothing is stored until one is accepted.',
   },
   'integrations/github/server/functions.ts#retryGitHubAgentMessageFn': {
     exempt: 'Resends one failed message; no setting changes.',

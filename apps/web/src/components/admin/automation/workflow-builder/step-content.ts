@@ -106,7 +106,9 @@ export const ACTION_TONE: Record<ActionType, Tone> = {
   reopen: 'blue',
   add_note: 'green',
   set_ticket_status: 'green',
+  set_ticket_due_date: 'green',
   convert_to_ticket: 'blue',
+  add_ticket_watcher: 'green',
   send_webhook: 'green',
   notify_team: 'green',
   post_to_chat: 'green',
@@ -207,6 +209,11 @@ export const CARD_MESSAGES = {
     id: 'admin.automation.builder.card.chooseStatus',
     defaultMessage: 'Choose a status…',
   },
+  dueIn: { id: 'admin.automation.builder.card.dueIn', defaultMessage: 'In {duration}' },
+  clearDue: {
+    id: 'admin.automation.builder.card.clearDue',
+    defaultMessage: 'Clear the due date',
+  },
   setUrl: { id: 'admin.automation.builder.card.setUrl', defaultMessage: 'Set a URL…' },
   chooseTeammates: {
     id: 'admin.automation.builder.card.chooseTeammates',
@@ -280,6 +287,19 @@ function actionChips(intl: IntlShape, action: GraphAction, labels: EntityLabels)
       return [
         { label: named(action.statusId, labels.ticketStatuses, t(CARD_MESSAGES.chooseStatus)) },
       ]
+    case 'set_ticket_due_date':
+      return [
+        {
+          label:
+            'seconds' in action
+              ? t(CARD_MESSAGES.dueIn, { duration: durationPhrase(intl, action.seconds) })
+              : action.dueAtIso
+                ? snoozeUntilLabel(action.dueAtIso, labels)
+                : t(CARD_MESSAGES.clearDue),
+        },
+      ]
+    case 'add_ticket_watcher':
+      return [{ label: named(action.principalId, labels.members, 'Choose a teammate…') }]
     case 'send_webhook':
       return [{ label: action.url ? truncate(action.url, 40) : t(CARD_MESSAGES.setUrl) }]
     case 'notify_team':
