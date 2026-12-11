@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Šī darbvieta ir apturēta",
   "workspaceUnavailable.paused.body": "Tās komanda to pagaidām ir apturējusi. Viss jau kopīgotais tiek saglabāts.",
   "workspaceUnavailable.paused.owner": "Vai jūs pārvaldāt šo darbvietu? Pierakstieties pakalpojumā Quackback, lai uzzinātu, kāpēc tā ir apturēta.",
+  "workspaceUnavailable.maintenance.title": "Šī darbvieta atgriezīsies pēc dažām minūtēm",
+  "workspaceUnavailable.maintenance.body": "Pašlaik notiek apkope. Viss jau kopīgotais tiek saglabāts.",
   "workspaceUnavailable.unknown.title": "Šeit nav darbvietas",
   "workspaceUnavailable.unknown.body": "Adresē {host} nekas nav iestatīts. Pārbaudiet adresi vai pajautājiet tam, kas jums nosūtīja saiti.",
   "workspaceUnavailable.unknown.owner": "Iestatāt darbvietu? Pierakstieties pakalpojumā Quackback.",

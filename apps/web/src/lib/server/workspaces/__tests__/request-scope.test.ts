@@ -461,6 +461,28 @@ describe('resolveWorkspaceAndContinue', () => {
     expect(res.headers.get('retry-after')).toBe('3600')
   })
 
+  it('503s a workspace down for maintenance with a one-minute retry, not as paused', async () => {
+    acquireScopeForHost.mockResolvedValue({
+      kind: 'suspended',
+      workspaceKey: 'inst_a',
+      hostname: 't1.localhost',
+      reason: 'maintenance',
+    })
+    const res = (await serve('t1.localhost')) as Response
+    expect(res.status).toBe(503)
+    expect(res.headers.get('retry-after')).toBe('60')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(await res.text()).toBe('This workspace will be back in a few minutes')
+
+    const json = (await serve('t1.localhost', {
+      headers: { accept: 'application/json' },
+    })) as Response
+    expect(json.status).toBe(503)
+    expect(await json.json()).toEqual({
+      error: { code: 'workspace_unavailable', state: 'maintenance' },
+    })
+  })
+
   it('serves a browser the branded page, with the host escaped and no reason', async () => {
     acquireScopeForHost.mockResolvedValue({
       kind: 'suspended',

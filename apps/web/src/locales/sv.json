@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Arbetsytan är pausad",
   "workspaceUnavailable.paused.body": "Teamet har pausat den tills vidare. Allt du redan har delat finns kvar.",
   "workspaceUnavailable.paused.owner": "Är det du som driver den här arbetsytan? Logga in på Quackback för att se varför den är pausad.",
+  "workspaceUnavailable.maintenance.title": "Arbetsytan är tillbaka om några minuter",
+  "workspaceUnavailable.maintenance.body": "Underhåll pågår. Allt du redan har delat finns kvar.",
   "workspaceUnavailable.unknown.title": "Det finns ingen arbetsyta här",
   "workspaceUnavailable.unknown.body": "Inget är konfigurerat på {host}. Kontrollera adressen eller fråga den som skickade länken till dig.",
   "workspaceUnavailable.unknown.owner": "Håller du på att skapa en arbetsyta? Logga in på Quackback.",
