@@ -2618,6 +2618,7 @@
   "admin.settings.language.automatic.drafts": "Concepten die jij publiceert.",
   "admin.settings.language.automatic.needsModel": "Vereist een AI-model.",
   "admin.settings.language.automatic.noModel": "Stel AI_CHAT_MODEL in om automatische vertalingen aan te zetten. Je kunt elke taal nog steeds zelf schrijven.",
+  "admin.settings.language.automatic.oneLanguage": "Voeg een taal toe om deze aan te zetten.",
   "admin.settings.language.automatic.posts": "Feedbackposts",
   "admin.settings.language.automatic.postsDescription": "Worden vertaald als iemand ze leest.",
   "admin.settings.language.automatic.title": "Automatische vertalingen",

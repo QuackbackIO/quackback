@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Mustandid, mille sina avaldad.",
   "admin.settings.language.automatic.needsModel": "Vajab AI-mudelit.",
   "admin.settings.language.automatic.noModel": "Automaatsete tõlgete sisselülitamiseks määra AI_CHAT_MODEL. Võid iga keele endiselt ise kirjutada.",
+  "admin.settings.language.automatic.oneLanguage": "Nende sisselülitamiseks lisa keel.",
   "admin.settings.language.automatic.posts": "Tagasisidepostitused",
   "admin.settings.language.automatic.postsDescription": "Tõlgitakse, kui keegi neid loeb.",
   "admin.settings.language.automatic.title": "Automaatsed tõlked",

@@ -2618,6 +2618,7 @@
   "admin.settings.language.automatic.drafts": "Entwürfe, die du veröffentlichst.",
   "admin.settings.language.automatic.needsModel": "Braucht ein KI-Modell.",
   "admin.settings.language.automatic.noModel": "Setze AI_CHAT_MODEL, um automatische Übersetzungen einzuschalten. Du kannst jede Sprache weiterhin selbst schreiben.",
+  "admin.settings.language.automatic.oneLanguage": "Füge eine Sprache hinzu, um automatische Übersetzungen einzuschalten.",
   "admin.settings.language.automatic.posts": "Feedback-Beiträge",
   "admin.settings.language.automatic.postsDescription": "Übersetzt, sobald sie jemand liest.",
   "admin.settings.language.automatic.title": "Automatische Übersetzungen",

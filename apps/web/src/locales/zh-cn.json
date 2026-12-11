@@ -2618,6 +2618,7 @@
   "admin.settings.language.automatic.drafts": "生成草稿，由你发布。",
   "admin.settings.language.automatic.needsModel": "需要 AI 模型。",
   "admin.settings.language.automatic.noModel": "请设置 AI_CHAT_MODEL 以开启自动翻译。你仍可自行撰写每种语言的内容。",
+  "admin.settings.language.automatic.oneLanguage": "添加语言即可开启。",
   "admin.settings.language.automatic.posts": "反馈帖子",
   "admin.settings.language.automatic.postsDescription": "有人阅读时翻译。",
   "admin.settings.language.automatic.title": "自动翻译",

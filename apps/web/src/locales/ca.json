@@ -11252,6 +11252,7 @@
   "admin.settings.language.automatic.drafts": "Esborranys perquè els publiquis.",
   "admin.settings.language.automatic.needsModel": "Cal un model d’IA.",
   "admin.settings.language.automatic.noModel": "Configura AI_CHAT_MODEL per activar les traduccions automàtiques. Igualment, pots escriure tu cada idioma.",
+  "admin.settings.language.automatic.oneLanguage": "Afegeix un idioma per activar-les.",
   "admin.settings.language.automatic.posts": "Publicacions d’opinions",
   "admin.settings.language.automatic.postsDescription": "Es tradueixen quan algú les llegeix.",
   "admin.settings.language.automatic.title": "Traduccions automàtiques",

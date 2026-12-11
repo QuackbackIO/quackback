@@ -11256,6 +11256,7 @@
   "admin.settings.language.automatic.drafts": "Mga draft na ikaw ang magpa-publish.",
   "admin.settings.language.automatic.needsModel": "Kailangan ng AI model.",
   "admin.settings.language.automatic.noModel": "I-set ang AI_CHAT_MODEL para i-on ang mga awtomatikong pagsasalin. Puwede mo pa ring isulat mismo ang bawat wika.",
+  "admin.settings.language.automatic.oneLanguage": "Magdagdag ng wika para i-on ang mga ito.",
   "admin.settings.language.automatic.posts": "Mga feedback post",
   "admin.settings.language.automatic.postsDescription": "Isinasalin kapag may nagbasa.",
   "admin.settings.language.automatic.title": "Mga awtomatikong pagsasalin",
