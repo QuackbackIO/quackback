@@ -58,6 +58,7 @@ import {
   type ParsedInboundEmail,
 } from './conversation.email-inbound'
 import type { ConversationAuthorInput } from './conversation.types'
+import { fitEmailBody } from './conversation.email-body'
 import { activeTestOwnerOf, isTestCustomer } from '@/lib/server/test-data'
 import { emitConversationCreated, emitMessageCreated } from './conversation.webhooks'
 import { singleLineSubject } from '@quackback/email/subject'
@@ -197,7 +198,11 @@ export async function createEmailConversation(input: {
    *  view badges the row with. */
   quarantine?: { cause: ConversationSpamFiledBy; note: string } | null
 }): Promise<ConversationId> {
-  const { parsed, channelAccountId, principalId, unverified, content, contentJson } = input
+  const { parsed, channelAccountId, principalId, unverified, contentJson } = input
+  // A first email had no length limit at all, so a body past what the message
+  // table can index failed its insert on every delivery. Same fit as a reply.
+  const fitted = await fitEmailBody(input.content, input.attachments, principalId)
+  const content = fitted.content
   const quarantine = input.quarantine ?? null
   // Direct insert bypasses sendVisitorMessage, so mirror its guards here: an
   // untrusted sender's inline images may only reference our own storage (a
@@ -208,7 +213,7 @@ export async function createEmailConversation(input: {
     ? sanitizeTiptapContent(contentJson, { restrictImagesToTrustedOrigins: true })
     : null
   // The attachments were stored by the inbound pipeline as this sender's files.
-  const attachments = await resolveAttachments(input.attachments, {
+  const attachments = await resolveAttachments(fitted.attachments, {
     principalId,
     canAttachAnyFile: false,
   })
@@ -267,7 +272,11 @@ export async function createEmailConversation(input: {
         // The same derivation the cold-inbound path deduplicated on a moment
         // ago, so the row a redelivery has to match is filed under the key that
         // redelivery will look up.
-        metadata: { source: 'email', emailMessageId: inboundDedupeKey(parsed) ?? undefined },
+        metadata: {
+          source: 'email',
+          emailMessageId: inboundDedupeKey(parsed) ?? undefined,
+          ...fitted.metadata,
+        },
       })
       .returning()
     await linkFilesToMessage(tx, attachments, inserted!.id)

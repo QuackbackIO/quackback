@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI navrhuje zaznamenat to jako příspěvek",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Zaznamenat jako zpětnou vazbu",
   "admin.inbox.messageBubble.receivedByEmail": "Přijato e-mailem",
+  "admin.inbox.messageBubble.emailCutAttached": "Příliš dlouhé na zobrazení celé. Celý e-mail je v příloze.",
+  "admin.inbox.messageBubble.emailCutDropped": "Příliš dlouhé na zobrazení celé. Zbytek nebyl uložen.",
   "admin.inbox.messageBubble.viaTicketThread": "· přes vlákno tiketu",
   "admin.inbox.messageBubble.flagged": "Označeno",
   "admin.inbox.pendingActionCard.checkingStatus": "Ověřování stavu…",

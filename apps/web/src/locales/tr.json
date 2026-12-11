@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "Yapay zeka bunu bir gönderi olarak takip etmeyi öneriyor",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Geri bildirim olarak takip et",
   "admin.inbox.messageBubble.receivedByEmail": "E-postayla alındı",
+  "admin.inbox.messageBubble.emailCutAttached": "Tamamı gösterilemeyecek kadar uzun. E-postanın tamamı ekte.",
+  "admin.inbox.messageBubble.emailCutDropped": "Tamamı gösterilemeyecek kadar uzun. Geri kalanı saklanmadı.",
   "admin.inbox.messageBubble.viaTicketThread": "· talep ileti dizisi üzerinden",
   "admin.inbox.messageBubble.flagged": "İşaretlendi",
   "admin.inbox.pendingActionCard.checkingStatus": "Durum kontrol ediliyor…",

@@ -3566,6 +3566,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "L'IA suggère de suivre ceci comme publication",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Suivre comme feedback",
   "admin.inbox.messageBubble.receivedByEmail": "Reçu par e-mail",
+  "admin.inbox.messageBubble.emailCutAttached": "Trop long pour être affiché en entier. L'e-mail complet est en pièce jointe.",
+  "admin.inbox.messageBubble.emailCutDropped": "Trop long pour être affiché en entier. Le reste n'a pas été conservé.",
   "admin.inbox.messageBubble.viaTicketThread": "· via le fil du ticket",
   "admin.inbox.messageBubble.flagged": "Signalé",
   "admin.inbox.pendingActionCard.checkingStatus": "Vérification du statut…",

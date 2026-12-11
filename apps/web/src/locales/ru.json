@@ -3566,6 +3566,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "ИИ предлагает учесть это как публикацию",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Учесть как отзыв",
   "admin.inbox.messageBubble.receivedByEmail": "Получено по почте",
+  "admin.inbox.messageBubble.emailCutAttached": "Слишком длинное, чтобы показать целиком. Письмо целиком во вложении.",
+  "admin.inbox.messageBubble.emailCutDropped": "Слишком длинное, чтобы показать целиком. Остальное не сохранено.",
   "admin.inbox.messageBubble.viaTicketThread": "· из ветки тикета",
   "admin.inbox.messageBubble.flagged": "Отмечено",
   "admin.inbox.pendingActionCard.checkingStatus": "Проверка статуса…",

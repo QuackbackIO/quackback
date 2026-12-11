@@ -3566,6 +3566,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI stelt voor dit als bericht vast te leggen",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Vastleggen als feedback",
   "admin.inbox.messageBubble.receivedByEmail": "Ontvangen per e-mail",
+  "admin.inbox.messageBubble.emailCutAttached": "Te lang om volledig te tonen. De hele e-mail is bijgevoegd.",
+  "admin.inbox.messageBubble.emailCutDropped": "Te lang om volledig te tonen. De rest is niet bewaard.",
   "admin.inbox.messageBubble.viaTicketThread": "· via ticketthread",
   "admin.inbox.messageBubble.flagged": "Gemarkeerd",
   "admin.inbox.pendingActionCard.checkingStatus": "Status controleren…",

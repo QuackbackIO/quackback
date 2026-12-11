@@ -3566,6 +3566,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "Die KI schlägt vor, dies als Beitrag zu erfassen",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Als Feedback erfassen",
   "admin.inbox.messageBubble.receivedByEmail": "Per E-Mail erhalten",
+  "admin.inbox.messageBubble.emailCutAttached": "Zu lang, um vollständig angezeigt zu werden. Die ganze E-Mail ist angehängt.",
+  "admin.inbox.messageBubble.emailCutDropped": "Zu lang, um vollständig angezeigt zu werden. Der Rest wurde nicht gespeichert.",
   "admin.inbox.messageBubble.viaTicketThread": "· über den Ticketverlauf",
   "admin.inbox.messageBubble.flagged": "Markiert",
   "admin.inbox.pendingActionCard.checkingStatus": "Status wird geprüft …",

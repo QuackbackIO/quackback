@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI menyarankan untuk melacak ini sebagai postingan",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Lacak sebagai masukan",
   "admin.inbox.messageBubble.receivedByEmail": "Diterima melalui email",
+  "admin.inbox.messageBubble.emailCutAttached": "Terlalu panjang untuk ditampilkan seluruhnya. Email lengkapnya terlampir.",
+  "admin.inbox.messageBubble.emailCutDropped": "Terlalu panjang untuk ditampilkan seluruhnya. Sisanya tidak disimpan.",
   "admin.inbox.messageBubble.viaTicketThread": "· melalui utas tiket",
   "admin.inbox.messageBubble.flagged": "Ditandai",
   "admin.inbox.pendingActionCard.checkingStatus": "Memeriksa status…",

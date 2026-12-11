@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "Az MI azt javasolja, hogy vedd fel bejegyzésként",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Felvétel visszajelzésként",
   "admin.inbox.messageBubble.receivedByEmail": "E-mailben érkezett",
+  "admin.inbox.messageBubble.emailCutAttached": "Túl hosszú a teljes megjelenítéshez. A teljes e-mail csatolva van.",
+  "admin.inbox.messageBubble.emailCutDropped": "Túl hosszú a teljes megjelenítéshez. A többi nem lett megőrizve.",
   "admin.inbox.messageBubble.viaTicketThread": "· a jegy szálán keresztül",
   "admin.inbox.messageBubble.flagged": "Megjelölve",
   "admin.inbox.pendingActionCard.checkingStatus": "Állapot ellenőrzése…",

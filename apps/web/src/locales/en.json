@@ -3606,6 +3606,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI suggests tracking this as a post",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Track as feedback",
   "admin.inbox.messageBubble.receivedByEmail": "Received by email",
+  "admin.inbox.messageBubble.emailCutAttached": "Too long to show in full. The whole email is attached.",
+  "admin.inbox.messageBubble.emailCutDropped": "Too long to show in full. The rest was not kept.",
   "admin.inbox.messageBubble.viaTicketThread": "· via ticket thread",
   "admin.inbox.messageBubble.flagged": "Flagged",
   "admin.inbox.pendingActionCard.checkingStatus": "Checking status…",

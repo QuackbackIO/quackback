@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI가 이 내용을 게시물로 추적하도록 제안해요",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "피드백으로 추적",
   "admin.inbox.messageBubble.receivedByEmail": "이메일로 받음",
+  "admin.inbox.messageBubble.emailCutAttached": "너무 길어 전체를 표시할 수 없습니다. 이메일 전문이 첨부되어 있습니다.",
+  "admin.inbox.messageBubble.emailCutDropped": "너무 길어 전체를 표시할 수 없습니다. 나머지는 보관되지 않았습니다.",
   "admin.inbox.messageBubble.viaTicketThread": "· 티켓 스레드를 통해",
   "admin.inbox.messageBubble.flagged": "플래그 지정됨",
   "admin.inbox.pendingActionCard.checkingStatus": "상태 확인 중…",

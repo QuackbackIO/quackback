@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI کی تجویز ہے کہ اسے پوسٹ کے طور پر ٹریک کیا جائے",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "فیڈبیک کے طور پر ٹریک کریں",
   "admin.inbox.messageBubble.receivedByEmail": "ای میل سے موصول ہوا",
+  "admin.inbox.messageBubble.emailCutAttached": "مکمل دکھانے کے لیے بہت طویل ہے۔ پوری ای میل منسلک ہے۔",
+  "admin.inbox.messageBubble.emailCutDropped": "مکمل دکھانے کے لیے بہت طویل ہے۔ باقی حصہ محفوظ نہیں کیا گیا۔",
   "admin.inbox.messageBubble.viaTicketThread": "· ٹکٹ تھریڈ کے ذریعے",
   "admin.inbox.messageBubble.flagged": "نشان زد",
   "admin.inbox.pendingActionCard.checkingStatus": "اسٹیٹس چیک ہو رہا ہے…",

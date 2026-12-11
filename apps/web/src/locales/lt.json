@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "DI siūlo sekti tai kaip įrašą",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Sekti kaip atsiliepimą",
   "admin.inbox.messageBubble.receivedByEmail": "Gauta el. paštu",
+  "admin.inbox.messageBubble.emailCutAttached": "Per ilgas, kad būtų rodomas visas. Visas el. laiškas pridėtas.",
+  "admin.inbox.messageBubble.emailCutDropped": "Per ilgas, kad būtų rodomas visas. Likusi dalis neišsaugota.",
   "admin.inbox.messageBubble.viaTicketThread": "· per užklausos giją",
   "admin.inbox.messageBubble.flagged": "Pažymėta",
   "admin.inbox.pendingActionCard.checkingStatus": "Tikrinama būsena…",

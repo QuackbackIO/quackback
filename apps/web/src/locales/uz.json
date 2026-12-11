@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI buni taklif sifatida qayd etishni tavsiya qiladi",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Fikr-mulohaza sifatida qayd etish",
   "admin.inbox.messageBubble.receivedByEmail": "Elektron pochta orqali qabul qilingan",
+  "admin.inbox.messageBubble.emailCutAttached": "To‘liq ko‘rsatish uchun juda uzun. Butun xat ilova qilingan.",
+  "admin.inbox.messageBubble.emailCutDropped": "To‘liq ko‘rsatish uchun juda uzun. Qolgani saqlanmadi.",
   "admin.inbox.messageBubble.viaTicketThread": "· murojaat yozishmasi orqali",
   "admin.inbox.messageBubble.flagged": "Belgilangan",
   "admin.inbox.pendingActionCard.checkingStatus": "Holat tekshirilmoqda…",

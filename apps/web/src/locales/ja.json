@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AIがこれを投稿として記録することを提案しています",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "フィードバックとして記録",
   "admin.inbox.messageBubble.receivedByEmail": "メールで受信",
+  "admin.inbox.messageBubble.emailCutAttached": "長すぎるため全文を表示できません。メール全文を添付しています。",
+  "admin.inbox.messageBubble.emailCutDropped": "長すぎるため全文を表示できません。残りは保存されませんでした。",
   "admin.inbox.messageBubble.viaTicketThread": "· チケットのスレッド経由",
   "admin.inbox.messageBubble.flagged": "フラグ付き",
   "admin.inbox.pendingActionCard.checkingStatus": "ステータスを確認中…",

@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "MI iesaka saglabāt šo kā ierakstu",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Saglabāt kā atsauksmes",
   "admin.inbox.messageBubble.receivedByEmail": "Saņemts pa e-pastu",
+  "admin.inbox.messageBubble.emailCutAttached": "Pārāk garš, lai parādītu pilnībā. Viss e-pasts ir pievienots.",
+  "admin.inbox.messageBubble.emailCutDropped": "Pārāk garš, lai parādītu pilnībā. Pārējais netika saglabāts.",
   "admin.inbox.messageBubble.viaTicketThread": "· caur pieteikuma pavedienu",
   "admin.inbox.messageBubble.flagged": "Atzīmēts",
   "admin.inbox.pendingActionCard.checkingStatus": "Pārbauda statusu…",

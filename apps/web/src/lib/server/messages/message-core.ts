@@ -90,16 +90,25 @@ export function resolveMessageContent(
   return tiptapJsonToText(safeContentJson)
 }
 
-/** Trim + length-check message text; empty is allowed only with an attachment. */
-export function validateContent(raw: string, hasAttachments = false): string {
+/**
+ * Trim + length-check message text; empty is allowed only with an attachment.
+ * `maxLength` is the composer's limit unless the caller names another: mail
+ * that arrived by email passes the email one, having already fitted the body
+ * to it (conversation.email-body.ts).
+ */
+export function validateContent(
+  raw: string,
+  hasAttachments = false,
+  maxLength: number = MAX_CONVERSATION_MESSAGE_LENGTH
+): string {
   const content = raw?.trim() ?? ''
   if (!content && !hasAttachments) {
     throw new ValidationError('VALIDATION_ERROR', 'Message cannot be empty')
   }
-  if (content.length > MAX_CONVERSATION_MESSAGE_LENGTH) {
+  if (content.length > maxLength) {
     throw new ValidationError(
       'VALIDATION_ERROR',
-      `Message must be ${MAX_CONVERSATION_MESSAGE_LENGTH.toLocaleString()} characters or less`
+      `Message must be ${maxLength.toLocaleString()} characters or less`
     )
   }
   return content
@@ -170,6 +179,7 @@ export function toMessageDTO(
     isInternal: message.isInternal,
     contentJson,
     viaEmail: message.metadata?.source === 'email',
+    ...(message.metadata?.emailBodyCut ? { emailBodyCut: message.metadata.emailBodyCut } : {}),
     systemEvent: message.metadata?.systemEvent ?? null,
     block: message.metadata?.block ?? null,
     blockReply: message.metadata?.blockReply ?? null,

@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI föreslår att det här spåras som ett inlägg",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Spåra som feedback",
   "admin.inbox.messageBubble.receivedByEmail": "Mottaget via e-post",
+  "admin.inbox.messageBubble.emailCutAttached": "För långt för att visas i sin helhet. Hela mejlet är bifogat.",
+  "admin.inbox.messageBubble.emailCutDropped": "För långt för att visas i sin helhet. Resten sparades inte.",
   "admin.inbox.messageBubble.viaTicketThread": "· via ärendetråden",
   "admin.inbox.messageBubble.flagged": "Flaggat",
   "admin.inbox.pendingActionCard.checkingStatus": "Kontrollerar status…",

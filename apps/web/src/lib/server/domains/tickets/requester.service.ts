@@ -26,7 +26,10 @@ import {
 import type { ConversationId, TicketId, TicketTypeId, PrincipalId } from '@quackback/ids'
 import type { Actor, PrincipalType } from '@/lib/server/policy/types'
 import type { TiptapContent, ConversationAttachment } from '@/lib/shared/db-types'
-import type { ConversationMessageDTO } from '@/lib/shared/conversation/types'
+import {
+  MAX_EMAIL_MESSAGE_LENGTH,
+  type ConversationMessageDTO,
+} from '@/lib/shared/conversation/types'
 import { NotFoundError, ForbiddenError } from '@/lib/shared/errors'
 import { isBlocked } from '@/lib/server/domains/principals/blocking'
 import { loadTicketOr404, createTicketCore, autoReopenOnRequesterReply } from './ticket.service'
@@ -387,7 +390,8 @@ async function appendRequesterReply(
   ticketId: TicketId,
   requesterPrincipalId: PrincipalId,
   input: SendTicketMessageInput,
-  actor: Actor
+  actor: Actor,
+  maxContentLength?: number
 ): Promise<{ message: ConversationMessageDTO }> {
   // CONVERGENCE PHASE 1a: on a linked pair the insert redirects to the
   // conversation (the full conversation write pipeline runs there); the
@@ -396,6 +400,7 @@ async function appendRequesterReply(
     senderType: 'visitor',
     isInternal: false,
     actor,
+    maxContentLength,
   })
   const { safeSubscribeToTicket } = await import('./ticket-subscription.service')
   await safeSubscribeToTicket(requesterPrincipalId, ticketId, 'requester')
@@ -432,7 +437,23 @@ export async function appendInboundTicketReply(
     principalType: requesterPrincipalType,
     segmentIds: new Set(),
   }
-  return appendRequesterReply(ticketId, requesterPrincipalId, { ticketId, ...input }, actor)
+  // An email is not held to the composer's limit: the body is fitted to the
+  // email one (over it, the whole text rides along as an attached file).
+  const { fitEmailBody } = await import('@/lib/server/domains/conversation/conversation.email-body')
+  const fitted = await fitEmailBody(input.content, input.attachments, requesterPrincipalId)
+  return appendRequesterReply(
+    ticketId,
+    requesterPrincipalId,
+    {
+      ticketId,
+      ...input,
+      content: fitted.content,
+      ...(fitted.attachments.length > 0 ? { attachments: fitted.attachments } : {}),
+      metadata: { ...input.metadata, ...fitted.metadata },
+    },
+    actor,
+    MAX_EMAIL_MESSAGE_LENGTH
+  )
 }
 
 // ---------------------------------------------------------------------------

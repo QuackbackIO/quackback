@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "Iminumungkahi ng AI na i-track ito bilang post",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "I-track bilang feedback",
   "admin.inbox.messageBubble.receivedByEmail": "Natanggap sa email",
+  "admin.inbox.messageBubble.emailCutAttached": "Masyadong mahaba para ipakita nang buo. Naka-attach ang buong email.",
+  "admin.inbox.messageBubble.emailCutDropped": "Masyadong mahaba para ipakita nang buo. Hindi naitago ang natitira.",
   "admin.inbox.messageBubble.viaTicketThread": "· sa thread ng ticket",
   "admin.inbox.messageBubble.flagged": "Naka-flag",
   "admin.inbox.pendingActionCard.checkingStatus": "Tinitingnan ang status…",

@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI inapendekeza kufuatilia hili kama chapisho",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Fuatilia kama mrejesho",
   "admin.inbox.messageBubble.receivedByEmail": "Imepokelewa kwa barua pepe",
+  "admin.inbox.messageBubble.emailCutAttached": "Ni ndefu mno kuonyeshwa yote. Barua pepe nzima imeambatishwa.",
+  "admin.inbox.messageBubble.emailCutDropped": "Ni ndefu mno kuonyeshwa yote. Sehemu iliyobaki haikuhifadhiwa.",
   "admin.inbox.messageBubble.viaTicketThread": "· kupitia mazungumzo ya tiketi",
   "admin.inbox.messageBubble.flagged": "Imewekwa alama",
   "admin.inbox.pendingActionCard.checkingStatus": "Inakagua hali…",

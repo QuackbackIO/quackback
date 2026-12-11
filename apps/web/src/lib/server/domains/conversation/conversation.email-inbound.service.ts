@@ -22,7 +22,7 @@ import { normalizePrincipalType } from '@/lib/server/functions/auth-helpers'
 import { isBlocked } from '@/lib/server/domains/principals/blocking'
 import { getReceivedEmail } from '@quackback/email'
 import { realEmail } from '@/lib/shared/anonymous-email'
-import { NotFoundError } from '@/lib/shared/errors'
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
 import {
   parseInboundEmail,
@@ -64,7 +64,7 @@ import {
   assertColdInboundRate,
   ConversationRateLimitError,
 } from './conversation.ratelimit'
-import { sendVisitorMessage } from './conversation.service'
+import { sendEmailVisitorMessage } from './conversation.email-body'
 import {
   addressesPlatformInbox,
   ensurePlatformInboundRoute,
@@ -95,6 +95,9 @@ export type IngestInboundResult =
   // address never creates a ticket/conversation and never reaches cold inbound.
   | { status: 'no_ticket' }
   | { status: 'empty' }
+  /** The write refused this message for a reason no retry changes. Acked so
+   *  the delivery stops, logged, and recorded in the email log. */
+  | { status: 'unstorable'; reason: string }
   | { status: 'from_mismatch' }
   | { status: 'rate_limited' }
   | { status: 'suppressed' }
@@ -402,6 +405,47 @@ function allRecipients(parsed: ParsedInboundEmail): string[] {
  * webhook and the IMAP poller.
  */
 export async function ingestParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInboundResult> {
+  try {
+    return await routeParsedEmail(parsed)
+  } catch (err) {
+    // Every front door reads a throw as "try again": the webhooks answer 500
+    // and the mailbox poller leaves the message unseen. That is right for an
+    // outage and wrong for a refusal the write will repeat on every delivery
+    // (a thread this sender may no longer write to, an attachment the write
+    // rejects, a body with nothing in it), which would be redelivered until the
+    // provider gives up, re-uploading its attachments each time, and would hold
+    // a slot in every mailbox poll for good. A refusal is the write's own typed
+    // error; anything else is still thrown, and still retried.
+    if (!isPermanentRefusal(err)) throw err
+    // The code and never the message, which can quote what the sender wrote.
+    log.error({ reason: err.code }, 'inbound email could not be stored; not retried')
+    void import('@/lib/server/email/email-log.sink').then(({ recordInboundEmailLog }) =>
+      recordInboundEmailLog({
+        emailType: 'rejected',
+        address: parsed.from ?? '',
+        subject: parsed.subject,
+        status: 'rejected',
+        error: `unstorable: ${err.code}`,
+        messageId: parsed.messageId,
+      })
+    )
+    return { status: 'unstorable', reason: err.code }
+  }
+}
+
+/** A refusal the message write will repeat however often it is asked. */
+function isPermanentRefusal(
+  err: unknown
+): err is ValidationError | ForbiddenError | NotFoundError | ConflictError {
+  return (
+    err instanceof ValidationError ||
+    err instanceof ForbiddenError ||
+    err instanceof NotFoundError ||
+    err instanceof ConflictError
+  )
+}
+
+async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInboundResult> {
   // Loop / auto-mail suppression before any routing. A loop, a ticket-bound
   // auto-reply, or any auto mail carrying threading context is never appended
   // — never let an autoresponder or one of our own mails looping back fan out
@@ -602,7 +646,7 @@ export async function ingestParsedEmail(parsed: ParsedInboundEmail): Promise<Ing
     plainText || converted?.text || (media.attachments.length > 0 ? '' : '(no plain-text body)')
   const contentJson = converted?.contentJson ?? null
 
-  await sendVisitorMessage(
+  await sendEmailVisitorMessage(
     {
       conversationId,
       content,
@@ -1071,6 +1115,8 @@ export async function ingestInboundEmail(event: unknown): Promise<IngestInboundR
   }
 
   const result = await ingestParsedEmail(parsed)
+  // Already in the email log, with its reason.
+  if (result.status === 'unstorable') return result
   void import('@/lib/server/email/email-log.sink').then(({ recordInboundEmailLog }) =>
     recordInboundEmailLog({
       emailType:

@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "هوش مصنوعی پیشنهاد می‌کند این را به‌عنوان پست ثبت کنید",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "ثبت به‌عنوان بازخورد",
   "admin.inbox.messageBubble.receivedByEmail": "دریافت‌شده از ایمیل",
+  "admin.inbox.messageBubble.emailCutAttached": "برای نمایش کامل بیش از حد طولانی است. کل ایمیل پیوست شده است.",
+  "admin.inbox.messageBubble.emailCutDropped": "برای نمایش کامل بیش از حد طولانی است. بقیهٔ آن نگه داشته نشد.",
   "admin.inbox.messageBubble.viaTicketThread": "· از طریق رشته تیکت",
   "admin.inbox.messageBubble.flagged": "نشان‌گذاری‌شده",
   "admin.inbox.pendingActionCard.checkingStatus": "در حال بررسی وضعیت…",

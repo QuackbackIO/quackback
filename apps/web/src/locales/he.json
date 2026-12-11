@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "ה-AI מציע לתעד זאת כפוסט",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "תיעוד כמשוב",
   "admin.inbox.messageBubble.receivedByEmail": "התקבלה באימייל",
+  "admin.inbox.messageBubble.emailCutAttached": "ארוך מדי להצגה במלואו. האימייל המלא מצורף.",
+  "admin.inbox.messageBubble.emailCutDropped": "ארוך מדי להצגה במלואו. השאר לא נשמר.",
   "admin.inbox.messageBubble.viaTicketThread": "· דרך שרשור הפנייה",
   "admin.inbox.messageBubble.flagged": "מסומנת",
   "admin.inbox.pendingActionCard.checkingStatus": "בודק סטטוס…",

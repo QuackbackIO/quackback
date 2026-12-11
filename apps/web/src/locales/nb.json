@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "KI foreslår å spore dette som et innlegg",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Spor som tilbakemelding",
   "admin.inbox.messageBubble.receivedByEmail": "Mottatt via e-post",
+  "admin.inbox.messageBubble.emailCutAttached": "For lang til å vises i sin helhet. Hele e-posten er vedlagt.",
+  "admin.inbox.messageBubble.emailCutDropped": "For lang til å vises i sin helhet. Resten ble ikke tatt vare på.",
   "admin.inbox.messageBubble.viaTicketThread": "· via sakstråden",
   "admin.inbox.messageBubble.flagged": "Flagget",
   "admin.inbox.pendingActionCard.checkingStatus": "Sjekker status…",
