@@ -10480,7 +10480,6 @@
   "admin.status.monitors.form.grace": "Lengvatinis laikotarpis",
   "admin.status.monitors.form.minutes": "min.",
   "admin.status.monitors.form.checkedFrom": "Iš vietovės {location}",
-  "admin.status.monitors.form.checkedFromServer": "Iš šio serverio",
   "admin.status.monitors.form.locations": "Tikrinama iš",
   "admin.status.monitors.form.locationsLimit": "Jūsų plane kiekvieną monitorių galima tikrinti iš daugiausia tiek vietovių: {count}.",
   "admin.status.monitors.form.downWhen": "Neveikia, kai",

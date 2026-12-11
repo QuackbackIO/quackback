@@ -10480,7 +10480,6 @@
   "admin.status.monitors.form.grace": "Muda wa ziada",
   "admin.status.monitors.form.minutes": "dakika",
   "admin.status.monitors.form.checkedFrom": "Kutoka {location}",
-  "admin.status.monitors.form.checkedFromServer": "Kutoka seva hii",
   "admin.status.monitors.form.locations": "Hukaguliwa kutoka",
   "admin.status.monitors.form.locationsLimit": "Mpango wako hukagua kila kifuatiliaji kutoka maeneo yasiyozidi {count}.",
   "admin.status.monitors.form.downWhen": "Hakipatikani wakati",

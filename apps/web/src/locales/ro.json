@@ -10480,7 +10480,6 @@
   "admin.status.monitors.form.grace": "Perioadă de grație",
   "admin.status.monitors.form.minutes": "minute",
   "admin.status.monitors.form.checkedFrom": "Din {location}",
-  "admin.status.monitors.form.checkedFromServer": "De pe acest server",
   "admin.status.monitors.form.locations": "Verificat din",
   "admin.status.monitors.form.locationsLimit": "Abonamentul dvs. verifică fiecare monitor din cel mult {count, plural, one {# locație} few {# locații} other {# de locații}}.",
   "admin.status.monitors.form.downWhen": "Căzut când",

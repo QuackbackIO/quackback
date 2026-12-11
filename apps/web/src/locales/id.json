@@ -10480,7 +10480,6 @@
   "admin.status.monitors.form.grace": "Masa tenggang",
   "admin.status.monitors.form.minutes": "menit",
   "admin.status.monitors.form.checkedFrom": "Dari {location}",
-  "admin.status.monitors.form.checkedFromServer": "Dari server ini",
   "admin.status.monitors.form.locations": "Diperiksa dari",
   "admin.status.monitors.form.locationsLimit": "Paket Anda memeriksa setiap monitor dari maksimal {count} lokasi.",
   "admin.status.monitors.form.downWhen": "Down jika",

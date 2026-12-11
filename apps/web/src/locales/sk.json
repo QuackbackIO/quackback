@@ -10480,7 +10480,6 @@
   "admin.status.monitors.form.grace": "Lehota odkladu",
   "admin.status.monitors.form.minutes": "minút",
   "admin.status.monitors.form.checkedFrom": "Z lokality {location}",
-  "admin.status.monitors.form.checkedFromServer": "Z tohto servera",
   "admin.status.monitors.form.locations": "Kontrolované z",
   "admin.status.monitors.form.locationsLimit": "Váš plán kontroluje každý monitor až z {count} lokalít.",
   "admin.status.monitors.form.downWhen": "Nedostupné, keď",

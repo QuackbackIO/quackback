@@ -10541,7 +10541,6 @@
   "admin.status.monitors.form.grace": "Grace period",
   "admin.status.monitors.form.minutes": "minutes",
   "admin.status.monitors.form.checkedFrom": "From {location}",
-  "admin.status.monitors.form.checkedFromServer": "From this server",
   "admin.status.monitors.form.locations": "Checked from",
   "admin.status.monitors.form.locationsLimit": "Your plan checks each monitor from up to {count} locations.",
   "admin.status.monitors.form.downWhen": "Down when",

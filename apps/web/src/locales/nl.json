@@ -10501,7 +10501,6 @@
   "admin.status.monitors.form.grace": "Respijtperiode",
   "admin.status.monitors.form.minutes": "minuten",
   "admin.status.monitors.form.checkedFrom": "Vanuit {location}",
-  "admin.status.monitors.form.checkedFromServer": "Vanaf deze server",
   "admin.status.monitors.form.locations": "Gecontroleerd vanuit",
   "admin.status.monitors.form.locationsLimit": "Je abonnement controleert elke monitor vanuit maximaal {count} locaties.",
   "admin.status.monitors.form.downWhen": "Offline als",

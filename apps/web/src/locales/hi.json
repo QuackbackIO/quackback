@@ -10451,7 +10451,6 @@
   "admin.status.monitors.form.grace": "छूट की अवधि",
   "admin.status.monitors.form.minutes": "मिनट",
   "admin.status.monitors.form.checkedFrom": "{location} से",
-  "admin.status.monitors.form.checkedFromServer": "इस सर्वर से",
   "admin.status.monitors.form.locations": "यहां से जांचा जाता है",
   "admin.status.monitors.form.locationsLimit": "आपका प्लान हर मॉनिटर को ज़्यादा से ज़्यादा {count} लोकेशन से जांचता है।",
   "admin.status.monitors.form.downWhen": "डाउन तब, जब",

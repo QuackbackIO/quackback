@@ -10501,7 +10501,6 @@
   "admin.status.monitors.form.grace": "寬限期",
   "admin.status.monitors.form.minutes": "分鐘",
   "admin.status.monitors.form.checkedFrom": "從 {location}",
-  "admin.status.monitors.form.checkedFromServer": "從此伺服器",
   "admin.status.monitors.form.locations": "檢查位置",
   "admin.status.monitors.form.locationsLimit": "你的方案每個監控最多從 {count} 個位置檢查。",
   "admin.status.monitors.form.downWhen": "當",

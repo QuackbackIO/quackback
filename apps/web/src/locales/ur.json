@@ -10451,7 +10451,6 @@
   "admin.status.monitors.form.grace": "رعایتی مدت",
   "admin.status.monitors.form.minutes": "منٹ",
   "admin.status.monitors.form.checkedFrom": "{location} سے",
-  "admin.status.monitors.form.checkedFromServer": "اس سرور سے",
   "admin.status.monitors.form.locations": "چیک کے مقامات",
   "admin.status.monitors.form.locationsLimit": "آپ کا پلان ہر مانیٹر کو زیادہ سے زیادہ {count} مقامات سے چیک کرتا ہے۔",
   "admin.status.monitors.form.downWhen": "ڈاؤن، جب",
