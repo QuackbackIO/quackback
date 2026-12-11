@@ -35,7 +35,7 @@
 import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2'
 import type { SendEmailCommandOutput, SESv2ClientConfig } from '@aws-sdk/client-sesv2'
 import { createLogger } from '@quackback/logger'
-import { sesWireMessageId } from './message-id'
+import { fitReferences, sesWireMessageId } from './message-id'
 import { createSendRateLimiter, SendRateQueueFullError } from './send-rate'
 import type { SendRateLimiter } from './send-rate'
 import type { EmailAttachment } from './attachment'
@@ -290,11 +290,17 @@ function completeThreadingIds(
 ): Record<string, string> {
   const completed: Record<string, string> = {}
   for (const [name, value] of Object.entries(headers)) {
-    completed[name] = THREADING_ID_HEADERS.has(name.toLowerCase())
-      ? value.replace(/<([^<>]+)>/g, (whole, token: string) =>
-          ASSIGNED_MESSAGE_ID.test(token) ? `<${sesWireMessageId(token, region)}>` : whole
-        )
-      : value
+    const key = name.toLowerCase()
+    if (!THREADING_ID_HEADERS.has(key)) {
+      completed[name] = value
+      continue
+    }
+    const ids = value.replace(/<([^<>]+)>/g, (whole, token: string) =>
+      ASSIGNED_MESSAGE_ID.test(token) ? `<${sesWireMessageId(token, region)}>` : whole
+    )
+    // After completing, which is what lengthens the ids.
+    const fitted = key === 'references' ? fitReferences(ids) : ids
+    if (fitted) completed[name] = fitted
   }
   return completed
 }

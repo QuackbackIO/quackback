@@ -100,12 +100,11 @@ export const PLAN_LIMITS_MESSAGES = defineEmailMessages({
   },
   helpCenterLanguages: {
     id: 'email.planLimits.helpCenterLanguages',
-    defaultMessage: 'Help center languages',
+    defaultMessage: 'Languages',
   },
   helpCenterLanguagesEffect: {
     id: 'email.planLimits.helpCenterLanguagesEffect',
-    defaultMessage:
-      '{count, plural, one {# help center language is locked} other {# help center languages are locked}}',
+    defaultMessage: '{count, plural, one {# language is locked} other {# languages are locked}}',
   },
   statusMonitors: { id: 'email.planLimits.statusMonitors', defaultMessage: 'Checked monitors' },
   statusMonitorsEffect: {

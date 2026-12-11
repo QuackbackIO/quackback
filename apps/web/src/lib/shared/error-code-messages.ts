@@ -240,8 +240,7 @@ export const ERROR_CODE_MESSAGES = {
   },
   HC_LOCALE_LIMIT: {
     id: 'admin.shell.errorNotice.code.helpCenterLanguageLimit',
-    defaultMessage:
-      "You've reached your plan's help center languages limit ({max}). Upgrade to add more.",
+    defaultMessage: "You've reached your plan's language limit ({max}). Upgrade to add more.",
   },
   WEBHOOK_LIMIT_REACHED: {
     id: 'admin.shell.errorNotice.code.webhookLimitReached',

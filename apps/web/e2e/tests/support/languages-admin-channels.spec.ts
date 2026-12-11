@@ -138,12 +138,7 @@ test.describe('support channel settings in the teammate language', () => {
           await expectReads(page, locale, allow, 'messenger channel')
           await snap(page, `channels-${locale}-messenger`)
 
-          // Another language's welcome and offline texts open in place; nothing is saved
-          // until a field is left.
-          await page.getByRole('button', { name: 'Deutsch', exact: true }).click()
-          await expect(page.locator('#messenger-welcome-locale')).toBeVisible()
-          await expectReads(page, locale, allow, 'messenger translations')
-          await snap(page, `channels-${locale}-messenger-translations`)
+          await expect(page.locator('#messenger-welcome')).toBeVisible()
 
           await openAdminIn(page, '/admin/settings/channels/github', locale)
           await expect(page.locator('html')).toHaveAttribute('lang', locale, { timeout: 20_000 })

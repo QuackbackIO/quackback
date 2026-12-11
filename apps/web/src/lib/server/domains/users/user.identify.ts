@@ -102,6 +102,15 @@ export async function writeUserUpdates(
   })
 }
 
+/** A teammate's language is theirs: no host app sets it. */
+async function isTeammate(userId: UserId): Promise<boolean> {
+  const holder = await db.query.principal.findFirst({
+    where: eq(principal.userId, userId),
+    columns: { role: true },
+  })
+  return isTeamMember(holder?.role)
+}
+
 /**
  * Identify (create or update) a portal user by email.
  *
@@ -138,7 +147,11 @@ export async function identifyPortalUser(
     detectedLocale: string | null
   }) {
     const userUpdates: Record<string, unknown> = {}
-    if (detectedLocale && detectedLocale !== record.detectedLocale) {
+    if (
+      detectedLocale &&
+      detectedLocale !== record.detectedLocale &&
+      !(await isTeammate(record.id))
+    ) {
       userUpdates.detectedLocale = detectedLocale
       userUpdates.detectedLocaleAt = new Date()
     }

@@ -20,7 +20,8 @@ import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import { ENTITLEMENTS, ENTITLEMENT_KEYS, type EntitlementKey } from '../cloud.types'
+import { ENTITLEMENT_KEYS, type EntitlementKey } from '../cloud.types'
+import { ENTITLEMENT_CHOKEPOINTS } from '../entitlement-chokepoints'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 /** apps/web/src — chokepoint strings are written relative to it. */
@@ -29,7 +30,7 @@ const SRC = path.resolve(HERE, '../../../../../..')
 const NOT_WIRED = 'not wired:'
 
 function filesNamedBy(key: EntitlementKey): string[] {
-  return [...ENTITLEMENTS[key].chokepoint.matchAll(/lib\/server\/[\w./-]+\.ts/g)].map((m) => m[0])
+  return [...ENTITLEMENT_CHOKEPOINTS[key].matchAll(/lib\/server\/[\w./-]+\.ts/g)].map((m) => m[0])
 }
 
 function source(relative: string): string {
@@ -41,8 +42,8 @@ function holdsGate(relative: string, key: EntitlementKey): boolean {
   return text.includes(`requireEntitlement('${key}')`) || text.includes(`isFeatureLive('${key}')`)
 }
 
-const wired = ENTITLEMENT_KEYS.filter((key) => !ENTITLEMENTS[key].chokepoint.startsWith(NOT_WIRED))
-const unwired = ENTITLEMENT_KEYS.filter((key) => ENTITLEMENTS[key].chokepoint.startsWith(NOT_WIRED))
+const wired = ENTITLEMENT_KEYS.filter((key) => !ENTITLEMENT_CHOKEPOINTS[key].startsWith(NOT_WIRED))
+const unwired = ENTITLEMENT_KEYS.filter((key) => ENTITLEMENT_CHOKEPOINTS[key].startsWith(NOT_WIRED))
 
 describe('a wired chokepoint names a file that holds its gate', () => {
   it.each(wired)('%s', (key) => {

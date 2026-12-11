@@ -9,7 +9,7 @@
  * new fields, never as silent shape changes.
  */
 
-import { LANGUAGE_LIST } from '../languages'
+import { LANGUAGE_LIST, languageOf } from '../languages'
 
 /** One prior turn in a copilot thread, as sent on the request body: a teammate
  *  question or one of Copilot's own past answers. Shared by the route's request
@@ -159,6 +159,11 @@ export const TRANSFORM_KINDS = [
 
 export type TransformKind = (typeof TRANSFORM_KINDS)[number]
 
+export interface TranslateLanguage {
+  value: string
+  label: string
+}
+
 /**
  * The languages the answer card's Modify menu offers for `translate` (the
  * product's own supported languages). `value` is the English name sent to the
@@ -166,11 +171,24 @@ export type TransformKind = (typeof TRANSFORM_KINDS)[number]
  * prompt unambiguous; `label` is the native name the menu displays, so a
  * teammate recognizes the target at a glance regardless of their UI locale.
  */
-export const TRANSLATE_LANGUAGES: ReadonlyArray<{ value: string; label: string }> = [
-  ...LANGUAGE_LIST,
-]
+export const TRANSLATE_LANGUAGES: readonly TranslateLanguage[] = [...LANGUAGE_LIST]
   .sort((a, b) => (a.code === 'en' ? -1 : b.code === 'en' ? 1 : a.english.localeCompare(b.english)))
   .map((language) => ({ value: language.english, label: language.own }))
+
+/**
+ * {@link TRANSLATE_LANGUAGES} in two parts, for the menu: the languages the
+ * workspace supports, in its own order, then the rest.
+ */
+export function translateLanguagesBySupport(supported: readonly string[]): {
+  supported: TranslateLanguage[]
+  rest: TranslateLanguage[]
+} {
+  const values = supported.flatMap((code) => languageOf(code)?.english ?? [])
+  return {
+    supported: values.flatMap((value) => TRANSLATE_LANGUAGES.find((l) => l.value === value) ?? []),
+    rest: TRANSLATE_LANGUAGES.filter((language) => !values.includes(language.value)),
+  }
+}
 
 /** The completed rewrite (RUN_FINISHED.result). */
 export interface TransformFinalPayload {

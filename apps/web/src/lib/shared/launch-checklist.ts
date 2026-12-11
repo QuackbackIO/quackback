@@ -197,11 +197,11 @@ export const FIRST_WIN_NOUN: Record<OnboardingOutcome, string> = {
 
 /** The first win names what it is for the primary goal. */
 const FIRST_WIN_WORDING: Record<OnboardingOutcome, { variant: string; title: string }> = {
-  product_feedback: { variant: 'feedback', title: 'A customer creates a post' },
+  product_feedback: { variant: 'feedback', title: 'A customer posts or votes' },
   internal: { variant: 'private', title: 'A teammate creates a post' },
   customer_support: { variant: 'support', title: 'A customer starts a conversation' },
-  help_center: { variant: 'helpCenter', title: 'A customer finds it helpful' },
-  status_page: { variant: 'status', title: 'A customer subscribes' },
+  help_center: { variant: 'helpCenter', title: 'A customer finds an article helpful' },
+  status_page: { variant: 'status', title: 'A customer subscribes to your status page' },
 }
 
 const ALLOW_ALL: LaunchPermissions = {
