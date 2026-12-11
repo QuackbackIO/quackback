@@ -10539,7 +10539,6 @@
   "admin.status.monitors.form.grace": "Льготный период",
   "admin.status.monitors.form.minutes": "мин",
   "admin.status.monitors.form.checkedFrom": "Из локации {location}",
-  "admin.status.monitors.form.checkedFromServer": "С этого сервера",
   "admin.status.monitors.form.locations": "Проверяется из",
   "admin.status.monitors.form.locationsLimit": "Число локаций на монитор в вашем тарифе: {count}.",
   "admin.status.monitors.form.downWhen": "Не работает, когда не отвечают",

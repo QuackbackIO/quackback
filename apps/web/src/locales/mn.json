@@ -10519,7 +10519,6 @@
   "admin.status.monitors.form.grace": "Нэмэлт хүлээх хугацаа",
   "admin.status.monitors.form.minutes": "минут",
   "admin.status.monitors.form.checkedFrom": "{location} байршлаас",
-  "admin.status.monitors.form.checkedFromServer": "Энэ серверээс",
   "admin.status.monitors.form.locations": "Шалгах байршил",
   "admin.status.monitors.form.locationsLimit": "Таны багц монитор бүрийг {count} хүртэлх байршлаас шалгана.",
   "admin.status.monitors.form.downWhen": "Ажиллахгүй гэж үзэх нөхцөл",

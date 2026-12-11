@@ -10519,7 +10519,6 @@
   "admin.status.monitors.form.grace": "Nogaidīšanas laiks",
   "admin.status.monitors.form.minutes": "minūtes",
   "admin.status.monitors.form.checkedFrom": "No atrašanās vietas {location}",
-  "admin.status.monitors.form.checkedFromServer": "No šī servera",
   "admin.status.monitors.form.locations": "Pārbauda no",
   "admin.status.monitors.form.locationsLimit": "Jūsu plānā katru monitoru pārbauda no ne vairāk kā {count} atrašanās vietām.",
   "admin.status.monitors.form.downWhen": "Nedarbojas, ja",

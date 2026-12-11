@@ -10539,7 +10539,6 @@
   "admin.status.monitors.form.grace": "Okres tolerancji",
   "admin.status.monitors.form.minutes": "min",
   "admin.status.monitors.form.checkedFrom": "Z lokalizacji {location}",
-  "admin.status.monitors.form.checkedFromServer": "Z tego serwera",
   "admin.status.monitors.form.locations": "Sprawdzane z",
   "admin.status.monitors.form.locationsLimit": "Liczba lokalizacji na monitor w Twoim planie: {count}.",
   "admin.status.monitors.form.downWhen": "Nie działa, gdy zawodzi",

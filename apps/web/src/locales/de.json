@@ -10539,7 +10539,6 @@
   "admin.status.monitors.form.grace": "Toleranzzeit",
   "admin.status.monitors.form.minutes": "Minuten",
   "admin.status.monitors.form.checkedFrom": "Von {location}",
-  "admin.status.monitors.form.checkedFromServer": "Von diesem Server",
   "admin.status.monitors.form.locations": "Geprüft von",
   "admin.status.monitors.form.locationsLimit": "Ihr Tarif prüft jeden Monitor von höchstens {count} Standorten.",
   "admin.status.monitors.form.downWhen": "Ausgefallen, wenn",

@@ -10490,7 +10490,6 @@
   "admin.status.monitors.form.grace": "Tempoh tangguh",
   "admin.status.monitors.form.minutes": "minit",
   "admin.status.monitors.form.checkedFrom": "Dari {location}",
-  "admin.status.monitors.form.checkedFromServer": "Dari pelayan ini",
   "admin.status.monitors.form.locations": "Disemak dari",
   "admin.status.monitors.form.locationsLimit": "Pelan anda menyemak setiap pemantau dari sehingga {count} lokasi.",
   "admin.status.monitors.form.downWhen": "Tergendala apabila",

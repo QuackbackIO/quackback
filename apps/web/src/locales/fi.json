@@ -10519,7 +10519,6 @@
   "admin.status.monitors.form.grace": "Armonaika",
   "admin.status.monitors.form.minutes": "minuuttia",
   "admin.status.monitors.form.checkedFrom": "Sijainnista {location}",
-  "admin.status.monitors.form.checkedFromServer": "Tältä palvelimelta",
   "admin.status.monitors.form.locations": "Tarkistussijainnit",
   "admin.status.monitors.form.locationsLimit": "Pakettisi tarkistaa jokaisen valvonnan enintään {count} sijainnista.",
   "admin.status.monitors.form.downWhen": "Alhaalla, kun",

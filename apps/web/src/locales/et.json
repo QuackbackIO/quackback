@@ -10519,7 +10519,6 @@
   "admin.status.monitors.form.grace": "Ooteaeg",
   "admin.status.monitors.form.minutes": "minutit",
   "admin.status.monitors.form.checkedFrom": "Asukohast {location}",
-  "admin.status.monitors.form.checkedFromServer": "Sellest serverist",
   "admin.status.monitors.form.locations": "Kontrollitakse asukohtadest",
   "admin.status.monitors.form.locationsLimit": "Sinu pakett kontrollib iga monitori kuni {count} asukohast.",
   "admin.status.monitors.form.downWhen": "Maas, kui",

@@ -10490,7 +10490,6 @@
   "admin.status.monitors.form.grace": "תקופת חסד",
   "admin.status.monitors.form.minutes": "דקות",
   "admin.status.monitors.form.checkedFrom": "מ-{location}",
-  "admin.status.monitors.form.checkedFromServer": "מהשרת הזה",
   "admin.status.monitors.form.locations": "מיקומי הבדיקה",
   "admin.status.monitors.form.locationsLimit": "התוכנית שלכם בודקת כל מוניטור מעד {count} מיקומים.",
   "admin.status.monitors.form.downWhen": "מושבת כאשר",

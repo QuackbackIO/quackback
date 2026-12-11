@@ -10519,7 +10519,6 @@
   "admin.status.monitors.form.grace": "Период толеранције",
   "admin.status.monitors.form.minutes": "минута",
   "admin.status.monitors.form.checkedFrom": "Са локације {location}",
-  "admin.status.monitors.form.checkedFromServer": "Са овог сервера",
   "admin.status.monitors.form.locations": "Провера са локација",
   "admin.status.monitors.form.locationsLimit": "Ваш пакет проверава сваки монитор са највише {count} локација.",
   "admin.status.monitors.form.downWhen": "Не ради када",

@@ -10490,7 +10490,6 @@
   "admin.status.monitors.form.grace": "অতিরিক্ত সময়",
   "admin.status.monitors.form.minutes": "মিনিট",
   "admin.status.monitors.form.checkedFrom": "{location} থেকে",
-  "admin.status.monitors.form.checkedFromServer": "এই সার্ভার থেকে",
   "admin.status.monitors.form.locations": "যেখান থেকে পরীক্ষা করা হয়",
   "admin.status.monitors.form.locationsLimit": "আপনার প্ল্যানে প্রতিটি মনিটর সর্বোচ্চ {count}টি লোকেশন থেকে পরীক্ষা করা হয়।",
   "admin.status.monitors.form.downWhen": "ডাউন ধরা হবে যখন",

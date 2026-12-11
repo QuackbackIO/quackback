@@ -10519,7 +10519,6 @@
   "admin.status.monitors.form.grace": "Obdobje odloga",
   "admin.status.monitors.form.minutes": "minut",
   "admin.status.monitors.form.checkedFrom": "Z lokacije {location}",
-  "admin.status.monitors.form.checkedFromServer": "S tega strežnika",
   "admin.status.monitors.form.locations": "Preverjanje z lokacij",
   "admin.status.monitors.form.locationsLimit": "Največje število lokacij, s katerih vaš paket preverja posamezen nadzor: {count}.",
   "admin.status.monitors.form.downWhen": "Ne deluje, ko",

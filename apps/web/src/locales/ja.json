@@ -10490,7 +10490,6 @@
   "admin.status.monitors.form.grace": "猶予期間",
   "admin.status.monitors.form.minutes": "分",
   "admin.status.monitors.form.checkedFrom": "{location}から",
-  "admin.status.monitors.form.checkedFromServer": "このサーバーから",
   "admin.status.monitors.form.locations": "チェック元",
   "admin.status.monitors.form.locationsLimit": "ご利用のプランでは、各モニターを最大{count}か所からチェックします。",
   "admin.status.monitors.form.downWhen": "停止と判定する条件",

@@ -10519,7 +10519,6 @@
   "admin.status.monitors.form.grace": "Slingringsmonn",
   "admin.status.monitors.form.minutes": "minutter",
   "admin.status.monitors.form.checkedFrom": "Fra {location}",
-  "admin.status.monitors.form.checkedFromServer": "Fra denne serveren",
   "admin.status.monitors.form.locations": "Sjekkes fra",
   "admin.status.monitors.form.locationsLimit": "Planen din sjekker hver overvåker fra opptil {count} steder.",
   "admin.status.monitors.form.downWhen": "Nede når",

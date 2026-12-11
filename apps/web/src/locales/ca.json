@@ -10519,7 +10519,6 @@
   "admin.status.monitors.form.grace": "Període de gràcia",
   "admin.status.monitors.form.minutes": "minuts",
   "admin.status.monitors.form.checkedFrom": "Des de {location}",
-  "admin.status.monitors.form.checkedFromServer": "Des d’aquest servidor",
   "admin.status.monitors.form.locations": "Es comprova des de",
   "admin.status.monitors.form.locationsLimit": "El teu pla comprova cada monitor des d’un màxim de {count} ubicacions.",
   "admin.status.monitors.form.downWhen": "Caigut quan",

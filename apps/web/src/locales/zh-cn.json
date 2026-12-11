@@ -10539,7 +10539,6 @@
   "admin.status.monitors.form.grace": "宽限期",
   "admin.status.monitors.form.minutes": "分钟",
   "admin.status.monitors.form.checkedFrom": "从 {location}",
-  "admin.status.monitors.form.checkedFromServer": "从此服务器",
   "admin.status.monitors.form.locations": "检查位置",
   "admin.status.monitors.form.locationsLimit": "你的套餐每个监控最多从 {count} 个位置检查。",
   "admin.status.monitors.form.downWhen": "当",

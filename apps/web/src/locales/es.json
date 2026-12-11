@@ -10539,7 +10539,6 @@
   "admin.status.monitors.form.grace": "Periodo de gracia",
   "admin.status.monitors.form.minutes": "minutos",
   "admin.status.monitors.form.checkedFrom": "Desde {location}",
-  "admin.status.monitors.form.checkedFromServer": "Desde este servidor",
   "admin.status.monitors.form.locations": "Comprobado desde",
   "admin.status.monitors.form.locationsLimit": "Tu plan comprueba cada monitor desde un máximo de {count} ubicaciones.",
   "admin.status.monitors.form.downWhen": "Caído cuando fallan",
