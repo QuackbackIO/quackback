@@ -64,7 +64,7 @@ import {
 import { z } from 'zod'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
 import { logger } from '@/lib/server/logger'
-import { formatHcIdSlug, parseHcIdSlug } from '@/lib/shared/help-center-url'
+import { formatHcIdSlug, parseHcIdSlug, openHelpCenterLocales } from '@/lib/shared/help-center-url'
 
 const log = logger.child({ component: 'help-center' })
 
@@ -79,10 +79,17 @@ async function portalLetsCallerIn(): Promise<boolean> {
 /** For a write or a single read: "not found" when the portal turns the
  *  caller away, as the page's sign-in wall has it. */
 
-/** The help center's main language: where a request without a language reads. */
-async function helpCenterMainLanguage(): Promise<string> {
-  const { getHelpCenterConfig } = await import('@/lib/server/domains/settings/settings.service')
-  return (await getHelpCenterConfig()).locales?.default ?? 'en'
+/**
+ * The language a visitor reads in: the one asked for when its pages are open
+ * or stand in for it, else the help center's main language.
+ */
+async function helpCenterReaderLocale(requested?: string): Promise<string> {
+  const [{ resolveSearchLocale }, { getHelpCenterConfig }] = await Promise.all([
+    import('@/lib/server/domains/help-center/help-center-search.service'),
+    import('@/lib/server/domains/settings/settings.service'),
+  ])
+  const { locales } = await getHelpCenterConfig()
+  return resolveSearchLocale(requested, openHelpCenterLocales(locales), locales.default)
 }
 
 /**
@@ -93,7 +100,7 @@ async function helpCenterMainLanguage(): Promise<string> {
 async function canonicalHelpLocale(contentLocale: string): Promise<string> {
   const { getHelpCenterConfig } = await import('@/lib/server/domains/settings/settings.service')
   const { locales } = await getHelpCenterConfig()
-  return contentLocale === locales.default || locales.additional.includes(contentLocale)
+  return contentLocale === locales.default || openHelpCenterLocales(locales).includes(contentLocale)
     ? contentLocale
     : locales.default
 }
@@ -193,8 +200,8 @@ export const listPublicCategoriesFn = createServerFn({ method: 'GET' })
     if (!reader) return []
     const { listPublicCategoriesWithFallback } =
       await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const mainLocale = await helpCenterMainLanguage()
-    const categories = await listPublicCategoriesWithFallback(data.locale ?? mainLocale, reader)
+    const locale = await helpCenterReaderLocale(data.locale)
+    const categories = await listPublicCategoriesWithFallback(locale, reader)
     return categories.map(serializeCategory)
   })
 
@@ -214,12 +221,8 @@ export const getPublicCategoryBySlugFn = createServerFn({ method: 'GET' })
     // help-center traffic.
     const { getPublicCategoryBySlugForLocale } =
       await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const mainLocale = await helpCenterMainLanguage()
-    const category = await getPublicCategoryBySlugForLocale(
-      data.slug,
-      data.locale ?? mainLocale,
-      await publicViewer()
-    )
+    const locale = await helpCenterReaderLocale(data.locale)
+    const category = await getPublicCategoryBySlugForLocale(data.slug, locale, await publicViewer())
     return serializeCategory(category)
   })
 
@@ -332,10 +335,10 @@ export const listPublicArticlesForCategoryFn = createServerFn({ method: 'GET' })
     if (!reader) return []
     const { listPublicArticlesForCategoryWithFallback } =
       await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const mainLocale = await helpCenterMainLanguage()
+    const locale = await helpCenterReaderLocale(data.locale)
     const articles = await listPublicArticlesForCategoryWithFallback(
       data.categoryId,
-      data.locale ?? mainLocale,
+      locale,
       reader
     )
     return articles.map((a) => ({
@@ -361,8 +364,7 @@ export const getPublicCategoryPageFn = createServerFn({ method: 'GET' })
       listPublicCategoriesWithFallback,
       listPublicArticlesForCategoriesWithFallback,
     } = await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const mainLocale = await helpCenterMainLanguage()
-    const locale = data.locale ?? mainLocale
+    const locale = await helpCenterReaderLocale(data.locale)
     const viewer = await publicViewer()
 
     const category = await getPublicCategoryBySlugForLocale(data.slug, locale, viewer)
@@ -418,10 +420,9 @@ export const getPublicArticlePageFn = createServerFn({ method: 'GET' })
       listPublicArticlesForCategoryWithFallback,
       localizeRelatedArticles,
     } = await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const mainLocale = await helpCenterMainLanguage()
     const { getRelatedArticles, RELATED_ARTICLES_LIMIT } =
       await import('@/lib/server/domains/help-center/help-center-related.service')
-    const locale = data.locale ?? mainLocale
+    const locale = await helpCenterReaderLocale(data.locale)
     const viewer = await publicViewer()
 
     const article = await getPublicArticleByUrlIdForLocale(parsed.urlId, locale, viewer)
@@ -473,8 +474,7 @@ export const getPublicCollectionPageFn = createServerFn({ method: 'GET' })
       listPublicCategoriesWithFallback,
       listPublicArticlesForCategoriesWithFallback,
     } = await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const mainLocale = await helpCenterMainLanguage()
-    const locale = data.locale ?? mainLocale
+    const locale = await helpCenterReaderLocale(data.locale)
     const viewer = await publicViewer()
 
     const category = await getPublicCategoryByUrlIdForLocale(parsed.urlId, locale, viewer)
@@ -532,12 +532,8 @@ export const getPublicArticleBySlugFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const { getPublicArticleBySlugForLocale } =
       await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const mainLocale = await helpCenterMainLanguage()
-    const article = await getPublicArticleBySlugForLocale(
-      data.slug,
-      data.locale ?? mainLocale,
-      await publicViewer()
-    )
+    const locale = await helpCenterReaderLocale(data.locale)
+    const article = await getPublicArticleBySlugForLocale(data.slug, locale, await publicViewer())
     const { helpfulCount: _h, notHelpfulCount: _n, ...publicArticle } = serializeArticle(article)
     return publicArticle
   })
@@ -686,17 +682,9 @@ export const searchPublicArticlesFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const reader = await resolveHelpPublicReader()
     if (!reader) return []
-    const [{ hybridSearchForLocale, resolveSearchLocale }, { getHelpCenterConfig }] =
-      await Promise.all([
-        import('@/lib/server/domains/help-center/help-center-search.service'),
-        import('@/lib/server/domains/settings/settings.service'),
-      ])
-    const config = await getHelpCenterConfig()
-    const locale = resolveSearchLocale(
-      data.locale,
-      config.locales.additional,
-      config.locales.default
-    )
+    const { hybridSearchForLocale } =
+      await import('@/lib/server/domains/help-center/help-center-search.service')
+    const locale = await helpCenterReaderLocale(data.locale)
     return hybridSearchForLocale(data.query, locale, data.limit ?? 10, reader)
   })
 
@@ -712,11 +700,10 @@ export const resolvePublicArticleRefFn = createServerFn({ method: 'GET' })
     const { canonicalArticleTypeId } = await import('@/lib/shared/widget/article-ref')
     const { getPublicArticleByIdForLocale, getPublicArticleBySlugForLocale } =
       await import('@/lib/server/domains/help-center/help-center-locale.query')
-    const mainLocale = await helpCenterMainLanguage()
     const { NotFoundError } = await import('@/lib/shared/errors')
     const viewer = await resolveHelpPublicReader()
     if (!viewer) return null
-    const locale = data.locale ?? mainLocale
+    const locale = await helpCenterReaderLocale(data.locale)
     try {
       const kbId = canonicalArticleTypeId(data.ref)
       // An article with no version in the language reads in its own.

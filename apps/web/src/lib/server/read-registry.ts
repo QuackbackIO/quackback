@@ -14,8 +14,8 @@ import { channelSettingsQueries } from '@/lib/client/queries/channel-settings'
 import { emailChannelConfigQuery } from '@/lib/client/queries/channel-accounts'
 import { portalQueries } from '@/lib/client/queries/portal'
 import { settingsQueries } from '@/lib/client/queries/settings'
+import { settingsTextsQueries } from '@/lib/client/queries/settings-texts'
 import { githubChannelStatusQuery } from '@/integrations/github/ui/github-channel-status-query'
-import { postTranslationStatusQuery } from '@/lib/client/queries/post-translation-status'
 
 /** A query factory, whatever its data type (the server only fetches it and ships the result). */
 type BatchedRead = () => Pick<FetchQueryOptions, 'queryKey'>
@@ -28,6 +28,7 @@ export const BATCHED_READS: readonly BatchedRead[] = [
   settingsQueries.developerConfig,
   settingsQueries.exportRuns,
   settingsQueries.headerLogo,
+  settingsQueries.helpCenterConfig,
   settingsQueries.identityProviders,
   settingsQueries.importRuns,
   settingsQueries.logo,
@@ -40,6 +41,8 @@ export const BATCHED_READS: readonly BatchedRead[] = [
   settingsQueries.verifiedDomains,
   settingsQueries.widgetConfig,
   settingsQueries.widgetSecret,
+  settingsTextsQueries.helpCenter,
+  settingsTextsQueries.messenger,
   adminQueries.apiKeys,
   adminQueries.authProviderStatus,
   // Also the key adminQueries.boards reads, with the same function.
@@ -60,7 +63,6 @@ export const BATCHED_READS: readonly BatchedRead[] = [
   channelSettingsQueries.emailStatus,
   emailChannelConfigQuery,
   githubChannelStatusQuery,
-  postTranslationStatusQuery,
   // The public roadmap page's shell.
   portalQueries.roadmaps,
   portalQueries.statuses,

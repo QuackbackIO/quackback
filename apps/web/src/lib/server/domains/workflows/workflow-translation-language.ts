@@ -17,7 +17,8 @@
  * 6. the main language, which means no translation.
  *
  * Messages are written in the main language, so a target that is the main
- * language (any variant of it) needs no translation.
+ * language (any variant of it) needs no translation. Only the workspace's
+ * supported languages are translated into.
  */
 import type { ConversationId } from '@quackback/ids'
 import {
@@ -31,8 +32,14 @@ import {
   user,
   type Conversation,
 } from '@/lib/server/db'
+import {
+  conversationsTranslateWith,
+  isOtherSupportedLanguage,
+} from '@/lib/server/translation/customer-language'
+import { DEFAULT_LANGUAGE_CONFIG } from '@/lib/server/domains/settings/settings.types'
+import { getTranslatedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import { normalizeLocale } from '@/lib/shared/i18n'
-import { detectedLanguageVariant, sameLanguage } from '@/lib/shared/content-language'
+import { detectedLanguageVariant } from '@/lib/shared/content-language'
 import { UNDETERMINED_LANGUAGE } from '@/lib/shared/conversation/translation'
 import { logger } from '@/lib/server/logger'
 
@@ -55,6 +62,8 @@ export interface CustomerLanguageFacts {
   /** The language detected at the person's latest sign-in or identify. */
   personDetected: string | null
   mainLanguage: string
+  /** The workspace's other supported languages. */
+  extraLanguages: readonly string[]
 }
 
 export interface CustomerLanguage {
@@ -63,8 +72,22 @@ export interface CustomerLanguage {
   source: CustomerLanguageSource
   /** The language messages are written in. */
   mainLanguage: string
-  /** False when the customer's language is the main language. */
+  /** False when the customer's language is the main language, or not supported. */
   translate: boolean
+}
+
+/**
+ * Whether workflow messages are translated now: the Conversations switch is
+ * on and workflow translation has a model. A run copies the answer when it
+ * starts. False when the settings cannot be read, so a run always starts.
+ */
+export async function workflowMessagesTranslate(): Promise<boolean> {
+  try {
+    return await conversationsTranslateWith('workflowTranslation')
+  } catch (err) {
+    log.warn({ err }, 'workflow translation settings unreadable; sending the originals')
+    return false
+  }
 }
 
 /** A primary language subtag (ISO 639): two or three letters, such as "it" or "fil". */
@@ -104,7 +127,10 @@ export function customerLanguageOf(facts: CustomerLanguageFacts): CustomerLangua
         locale,
         source,
         mainLanguage: facts.mainLanguage,
-        translate: !sameLanguage(locale, facts.mainLanguage),
+        translate: isOtherSupportedLanguage(locale, {
+          defaultLanguage: facts.mainLanguage,
+          extra: facts.extraLanguages,
+        }),
       }
     }
   }
@@ -163,9 +189,10 @@ export async function resolveCustomerLanguage(
   conversationId: ConversationId,
   opts: { detectionDeadlineMs?: number } = {}
 ): Promise<CustomerLanguage> {
-  const { getMainLanguage } = await import('@/lib/server/domains/settings/settings.service')
-  const mainLanguage = await getMainLanguage()
+  let mainLanguage = DEFAULT_LANGUAGE_CONFIG.mainLanguage
   try {
+    const { defaultLanguage, extra: extraLanguages } = await getTranslatedLanguages()
+    mainLanguage = defaultLanguage
     const [row] = await db
       .select({
         conversation: conversations,
@@ -185,6 +212,7 @@ export async function resolveCustomerLanguage(
       visitorLocale: row.conversation.visitorLocale,
       personDetected: row.personDetected ?? null,
       mainLanguage,
+      extraLanguages,
     }
     const known = customerLanguageOf(facts)
     if (known.source === 'chosen' || known.source === 'conversation') return known
@@ -214,5 +242,6 @@ function emptyFacts(mainLanguage: string): CustomerLanguageFacts {
     visitorLocale: null,
     personDetected: null,
     mainLanguage,
+    extraLanguages: [],
   }
 }

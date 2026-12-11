@@ -98,6 +98,6 @@ export const PLAN_FEATURE_LINKS: Partial<Record<PlanFeatureKey, { label: string;
     aiAssistant: { label: 'AI assistant', href: '/admin/settings/ai/setup' },
     aiArticleTranslation: {
       label: 'AI translation',
-      href: '/admin/settings/help-center',
+      href: '/admin/settings/languages',
     },
   }

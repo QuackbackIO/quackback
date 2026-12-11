@@ -31,6 +31,7 @@ test(
     admin.on('pageerror', (e) => pageErrors.push(e.message))
     for (const [path, heading] of [
       ['/admin/settings/general', /general/i],
+      ['/admin/settings/languages', /languages/i],
       ['/admin/settings/portal', /portal/i],
       ['/admin/settings/domains', /domains/i],
       ['/admin/settings/email', /email/i],

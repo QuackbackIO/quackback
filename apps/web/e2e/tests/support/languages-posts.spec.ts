@@ -5,7 +5,7 @@
  * choice remembered; nothing is asked with the setting off; past the AI
  * allowance the original shows with Translate while kept translations still
  * show; the server-rendered page never carries a translation; and an
- * admin turns it on from the Language card.
+ * admin turns it on on Settings > Languages.
  *
  * Translation is a workspace-wide setting, so the specs that turn it on run
  * in support-isolated. The workspace's main language is English.
@@ -28,7 +28,10 @@ import {
   translationCalls,
 } from '../../support/post-translations'
 
-const TRANSLATE_POSTS = { language_config: { translatePosts: true } }
+const TRANSLATE_POSTS = {
+  language_config: { mainLanguage: 'en', translatePosts: true },
+  help_center_config: { 'locales.default': 'en', 'locales.additional': ['fr', 'de'] },
+}
 const fr = catalogue('fr')
 
 /**
@@ -137,7 +140,7 @@ test.describe('feedback posts in the reader language', () => {
   )
 
   test(
-    'LANG-POST-7 an admin turns post translation on from the Language card, and a French reader then gets French titles',
+    'LANG-POST-7 an admin turns post translation on on Settings > Languages, and a French reader then gets French titles',
     { tag: ['@isolated'] },
     async ({ browser, asPerson, playwright, baseURL, marker }) => {
       const board = await seedGermanBoard(playwright, baseURL, marker)
@@ -146,10 +149,15 @@ test.describe('feedback posts in the reader language', () => {
         await scriptFrench(board, marker)
         const slug = await boardSlug(board.id)
         // withSettings puts the setting back however the test ends.
-        await withSettings({ language_config: { translatePosts: false } }, async () => {
+        // The switch shows once there is a language to translate into.
+        const off = {
+          language_config: { translatePosts: false },
+          help_center_config: { 'locales.additional': ['fr'] },
+        }
+        await withSettings(off, async () => {
           const admin = await asPerson('admin')
-          await admin.goto('/admin/settings/general')
-          const toggle = admin.getByRole('switch', { name: 'Translate feedback posts' })
+          await admin.goto('/admin/settings/languages')
+          const toggle = admin.getByRole('switch', { name: 'Feedback posts' })
           await expect(toggle).toBeEnabled({ timeout: 20_000 })
           await expect(toggle).not.toBeChecked()
           // The page is server rendered: a click before hydration does nothing.
@@ -157,9 +165,6 @@ test.describe('feedback posts in the reader language', () => {
             await toggle.click()
             await expect(toggle).toBeChecked({ timeout: 2_000 })
           }).toPass({ timeout: 20_000 })
-          await expect(admin.getByTestId('post-translation-usage')).toBeVisible({
-            timeout: 20_000,
-          })
           await expect
             .poll(
               async () =>
