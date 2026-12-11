@@ -66,6 +66,7 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'docs',
   'documents',
   'downtimes',
+  'due',
   'email',
   'feedback',
   'file',

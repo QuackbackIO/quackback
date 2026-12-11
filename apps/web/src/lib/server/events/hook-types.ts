@@ -183,7 +183,7 @@ export interface ModerationDecisionEmailConfig {
  * the same way the changelog/status branches do.
  */
 export interface TicketEmailConfig {
-  /** Which of the seven copy-map kinds to render. */
+  /** Which of the nine copy-map kinds to render. */
   kind: TicketEmailKind
   /** Why it is sent, set where the audience is known (the target builder).
    *  Absent on a job queued before purposes existed. */
