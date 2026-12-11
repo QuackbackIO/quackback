@@ -45,9 +45,16 @@ export const CHANGELOG_LANGUAGE_STATE: Record<LanguageDotState, MessageDescripto
 }
 
 export function ChangelogLanguageBar({
+  id,
+  active,
+  onSelect,
   ownLocale,
   entries,
 }: {
+  /** The tabs' `id`. */
+  id: string
+  active: string
+  onSelect: (locale: string) => void
   ownLocale: string
   entries: ChangelogLanguageEntry[]
 }) {
@@ -55,6 +62,9 @@ export function ChangelogLanguageBar({
   const canOpenLanguages = useCanOpenSettingsPage('/admin/settings/languages')
   return (
     <LanguageTabs
+      id={id}
+      active={active}
+      onSelect={onSelect}
       label={intl.formatMessage({
         id: 'admin.changelog.languages.barLabel',
         defaultMessage: 'Entry languages',

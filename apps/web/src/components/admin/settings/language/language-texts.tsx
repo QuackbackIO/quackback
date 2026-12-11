@@ -3,26 +3,25 @@
  * tab per language over the same fields. Edits save as the person types; an
  * AI draft waits in the fields until it is saved.
  */
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
-import { LanguageTabs, LanguageTag } from '@/components/admin/language-tabs'
+import { languagePanel, LanguageTabs, LanguageTag } from '@/components/admin/language-tabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { useDebouncedSave } from '@/lib/client/hooks/use-debounced-save'
 import { isRtlLocale } from '@/lib/shared/i18n'
+import { settingsLanguageName } from '@/lib/shared/languages'
 import {
   hasText,
   type SettingsTexts,
   type TextDraft,
   type TextLanguages,
 } from '@/lib/shared/settings-texts'
-import { useLanguageNames } from './use-language-name'
 
 const SAVE_DELAY_MS = 800
 
@@ -58,8 +57,9 @@ export function LanguageTexts({
   canAddLanguage: boolean
 }) {
   const intl = useIntl()
-  const { name } = useLanguageNames()
+  const name = (language: string) => settingsLanguageName(intl, language)
   const { defaultLanguage, extra, held, canTranslate } = languages
+  const tabsId = useId()
   const [selected, setSelected] = useState(defaultLanguage)
   // What was typed or drafted here, by language, over the saved texts.
   const [edits, setEdits] = useState<Record<string, SettingsTexts>>({})
@@ -143,8 +143,11 @@ export function LanguageTexts({
   }
 
   return (
-    <Tabs value={active} onValueChange={select} className="gap-4">
+    <div className="space-y-4">
       <LanguageTabs
+        id={tabsId}
+        active={active}
+        onSelect={select}
         label={intl.formatMessage({
           id: 'admin.settings.language.texts.tabs',
           defaultMessage: 'Languages',
@@ -177,7 +180,7 @@ export function LanguageTexts({
         ) : null}
       </LanguageTabs>
 
-      <TabsContent value={active} tabIndex={-1} className="space-y-4">
+      <div {...languagePanel(tabsId, active)} className="space-y-4">
         {isEmpty ? (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-field border border-border/50 px-4 py-3">
             <p className="text-[13px] text-muted-foreground">
@@ -257,7 +260,7 @@ export function LanguageTexts({
             </Button>
           </div>
         ) : null}
-      </TabsContent>
-    </Tabs>
+      </div>
+    </div>
   )
 }
