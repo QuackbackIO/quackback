@@ -646,15 +646,15 @@ describe('helpCenterConfigForMainLanguage', () => {
     expect(next.locales.chrome.en).toMatchObject({ homepageTitle: 'Acme help' })
   })
 
-  it('opens the old main language to visitors in a swap, whether or not the new one was', () => {
+  it('leaves the old main language closed in a swap, to open when something is published in it', () => {
     const start = (open: string[]) => {
       const config = { ...DEFAULT_HELP_CENTER_CONFIG, ...locales('en', ['de', 'fr']) }
       return { ...config, locales: { ...config.locales, open } }
     }
     const open = (config: ReturnType<typeof start>) =>
       openHelpCenterLocales(helpCenterConfigForMainLanguage(config, 'de').locales)
-    expect(open(start(['de']))).toEqual(['en'])
-    expect(open(start(['fr']))).toEqual(['en', 'fr'])
+    expect(open(start(['de']))).toEqual([])
+    expect(open(start(['fr']))).toEqual(['fr'])
   })
 
   it.each(['de', 'fr', 'it'])(

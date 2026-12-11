@@ -977,7 +977,8 @@ export async function updateLanguageConfig(
         { ...helpCenter, locales: { ...locales, default: existing.mainLanguage } },
         next.mainLanguage
       )
-      // The move can give an extra language its first published article.
+      // Opens the old main language, and any other the move gave its first
+      // published article.
       if (movedConfig.locales.open) {
         const { openLanguagesNow } =
           await import('@/lib/server/domains/help-center/help-center-open-languages')

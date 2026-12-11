@@ -420,10 +420,8 @@ export function helpCenterConfigForMainLanguage(
     locales: {
       default: to,
       additional: extra ? swapped(locales.additional) : locales.additional,
-      // The old main language's pages stay open.
-      ...(locales.open
-        ? { open: extra ? [...locales.open.filter((l) => l !== to), from] : locales.open }
-        : {}),
+      // The old main language's pages open when something is published in it.
+      ...(locales.open ? { open: locales.open.filter((l) => l !== to) } : {}),
       chrome: {
         ...chrome,
         ...(incoming?.searchPlaceholder

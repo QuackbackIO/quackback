@@ -47,6 +47,7 @@ import { updateWidgetConfig } from '@/lib/server/domains/settings/settings.widge
 import { updateOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
 import { updateChangelogSettings } from '@/lib/server/domains/settings/settings.changelog'
 import { writeLanguagesArea } from '@/lib/server/domains/settings/settings.languages-area'
+import { switchesForFirstLanguage } from '@/lib/server/domains/settings/supported-languages.write'
 import {
   deepMerge,
   parseJsonOrNull,
@@ -68,10 +69,12 @@ export async function prepareSettingsChanges(
   const row = await requireSettings(executor)
   const changes = new Map<string, SettingsChange>()
   for (const input of inputs) {
-    const { area, patch } = settingsChangeInputSchema.parse(input)
+    const { area, patch: asked } = settingsChangeInputSchema.parse(input)
     await requireAreaPermission(actor, area, executor)
     if (area === 'portal') assertWorkspaceNameWritable(row)
     const before = areaValues(row, area)
+    const patch =
+      area === 'languages' ? { ...switchesForFirstLanguage(row, asked), ...asked } : asked
     for (const entry of leaves(patch)) {
       const previous = at(before, entry.path) ?? null
       const id = `${area}.${entry.path.join('.')}`

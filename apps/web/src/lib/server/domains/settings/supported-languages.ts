@@ -33,10 +33,13 @@ export async function getTranslatedLanguages(): Promise<SupportedLanguages> {
   return { ...languages, extra: languages.extra.filter((language) => !held.includes(language)) }
 }
 
-export async function getGlossary(
-  freshness: SettingsFreshness = 'cached'
-): Promise<GlossaryTerm[]> {
-  return glossaryTerms((await getHelpCenterConfig(freshness)).autoTranslate)
+async function getGlossary(): Promise<GlossaryTerm[]> {
+  return glossaryTerms((await getHelpCenterConfig()).autoTranslate)
+}
+
+/** Whether two languages are written the same way: not so for zh-cn and zh-tw. */
+function sameScript(a: string, b: string): boolean {
+  return new Intl.Locale(a).maximize().script === new Intl.Locale(b).maximize().script
 }
 
 /** What a translation into one language must follow. */
@@ -49,7 +52,8 @@ export interface TranslationGlossary {
 
 /**
  * The glossary for a translation into `locale`. A fixed translation in another
- * variant of the same language applies when there is none in `locale` itself.
+ * variant of the same language, in the same script, applies when there is none
+ * in `locale` itself.
  */
 export async function getTranslationGlossary(locale: string): Promise<TranslationGlossary> {
   const glossary: TranslationGlossary = { protectedTerms: [], fixedTranslations: [] }
@@ -57,7 +61,7 @@ export async function getTranslationGlossary(locale: string): Promise<Translatio
     const languages = Object.keys(translations) as SupportedLocale[]
     const match =
       languages.find((language) => language === locale) ??
-      languages.find((language) => sameLanguage(language, locale))
+      languages.find((language) => sameLanguage(language, locale) && sameScript(language, locale))
     if (languages.length === 0) glossary.protectedTerms.push(term)
     else if (match) glossary.fixedTranslations.push({ term, translation: translations[match]! })
   }

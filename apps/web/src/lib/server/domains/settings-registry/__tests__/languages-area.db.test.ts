@@ -159,6 +159,43 @@ describe('the languages settings area', () => {
     })
   })
 
+  it('shows the translations the first language turns on before and after applying it', async () => {
+    const SWITCHES = [
+      'translateArticles',
+      'translateChangelog',
+      'translateConversations',
+      'translatePosts',
+    ]
+    const patch = { extraLanguages: ['de'], translatePosts: false }
+    const changed = (changes: Array<{ path: string[] }>) =>
+      changes.map(({ path }) => path[0]).sort()
+
+    const all = await changeSettingsArea(caller, 'languages', {
+      patch: { extraLanguages: ['de'] },
+      dryRun: true,
+    })
+    expect(all.status === 'dry_run' && changed(all.preview.changes)).toEqual([
+      'extraLanguages',
+      ...SWITCHES,
+    ])
+
+    const result = await change(patch)
+    if (result.status !== 'applied') throw new Error('not applied')
+    expect(changed(result.receipt.changes)).toEqual(['extraLanguages', ...SWITCHES.slice(0, 3)])
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      translateArticles: true,
+      translatePosts: false,
+    })
+  })
+
+  it('keeps the page words a change leaves out', async () => {
+    await change({ extraLanguages: ['de'], pageLabels: [DE_LABELS] })
+    await change({ pageLabels: [{ language: 'de', homepageTitle: 'Hilfe' }] })
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      pageLabels: [{ ...DE_LABELS, homepageTitle: 'Hilfe' }],
+    })
+  })
+
   it('can undo adding the first language, which also turned the translations on', async () => {
     const result = await change({ extraLanguages: ['fr'], translatePosts: false })
     expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({

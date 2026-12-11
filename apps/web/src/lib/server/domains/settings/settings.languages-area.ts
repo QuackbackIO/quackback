@@ -4,7 +4,7 @@
  */
 import type { Transaction } from '@/lib/server/db'
 import { glossaryTerms } from '@/lib/shared/glossary'
-import { languagesPatchSchema, type LanguagesPatch } from '@/lib/shared/languages-settings'
+import type { LanguagesPatch } from '@/lib/shared/languages-settings'
 import type { SettingsRecord } from './settings.helpers'
 import {
   automaticTranslationsOf,
@@ -36,5 +36,5 @@ export function languagesAreaValues(row: SettingsRecord): Record<string, unknown
 
 /** Write a languages patch inside the registry's transaction. */
 export function writeLanguagesArea(tx: Transaction, input: LanguagesPatch): Promise<void> {
-  return writeLanguages(tx, languagesPatchSchema.parse(input))
+  return writeLanguages(tx, input)
 }

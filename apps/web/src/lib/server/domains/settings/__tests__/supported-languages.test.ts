@@ -69,6 +69,18 @@ describe('getTranslationGlossary', () => {
     ])
   })
 
+  it('keeps a translation to its own script', async () => {
+    row.helpCenterConfig = JSON.stringify({
+      autoTranslate: {
+        enabled: false,
+        protectedTerms: [],
+        fixedTranslations: { 'zh-cn': [{ term: 'File', translation: '文件' }] },
+      },
+    })
+    expect((await getTranslationGlossary('zh-tw')).fixedTranslations).toEqual([])
+    expect((await getTranslationGlossary('zh')).fixedTranslations).toHaveLength(1)
+  })
+
   it('leaves a term with translations in other languages only to the model', async () => {
     expect(await getTranslationGlossary('fr')).toEqual({
       protectedTerms: ['Acme'],

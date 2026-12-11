@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { glossarySchema } from '../language-settings-view'
 import { glossaryTerms, storedGlossary } from '../glossary'
 
 describe('the glossary', () => {
@@ -26,6 +27,20 @@ describe('the glossary', () => {
         fixedTranslations: { de: [{ term: 'Board', translation: 'Forum' }] },
       })
     ).toEqual([{ term: 'board', translations: { de: 'Forum' } }])
+  })
+
+  it('leaves out blank words and the spaces around the others, so it can be saved again', () => {
+    const read = glossaryTerms({
+      protectedTerms: ['  ', ' Acme ', 'Acme'],
+      fixedTranslations: {
+        de: [
+          { term: ' ', translation: 'Leer' },
+          { term: 'Board', translation: ' ' },
+        ],
+      },
+    })
+    expect(read).toEqual([{ term: 'Acme', translations: {} }])
+    expect(glossarySchema.safeParse(read).success).toBe(true)
   })
 
   it('leaves out a language the product does not have', () => {

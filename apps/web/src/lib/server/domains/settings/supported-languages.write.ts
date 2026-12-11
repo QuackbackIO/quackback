@@ -5,7 +5,7 @@ import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import type { SupportedLocale } from '@/lib/shared/i18n'
 import { storedGlossary } from '@/lib/shared/glossary'
 import { openHelpCenterLocales } from '@/lib/shared/help-center-url'
-import type { LanguagePageLabels, LanguagesPatch } from '@/lib/shared/languages-settings'
+import type { LanguagePageLabelsPatch, LanguagesPatch } from '@/lib/shared/languages-settings'
 import {
   AUTOMATIC_TRANSLATION_KINDS,
   type AutomaticTranslationKind,
@@ -118,9 +118,12 @@ function assertNoHiddenSwap(before: SupportedLanguages, patch: LanguagesPatch): 
 
 /**
  * The first language added turns on every automatic translation that can run,
- * unless one is on already.
+ * unless one is on already. A patch that names one of them decides it.
  */
-function switchesForFirstLanguage(row: SettingsRecord, patch: LanguagesPatch): LanguagesPatch {
+export function switchesForFirstLanguage(
+  row: SettingsRecord,
+  patch: LanguagesPatch
+): LanguagesPatch {
   const isFirst = supportedLanguagesOf(row).extra.length === 0 && !!patch.extraLanguages?.length
   if (!isFirst || Object.values(automaticTranslationsOf(row)).includes(true)) return {}
   const available = AUTOMATIC_TRANSLATION_KINDS.filter(
@@ -129,8 +132,15 @@ function switchesForFirstLanguage(row: SettingsRecord, patch: LanguagesPatch): L
   return Object.fromEntries(available.map((kind) => [SWITCHES[kind], true]))
 }
 
-const chromeOf = ({ language: _, ...words }: LanguagePageLabels): HelpCenterLocaleChromeStrings =>
-  words
+/** A language's words after a change: the ones it leaves out stay. */
+const changedWords = (
+  stored: HelpCenterLocaleChromeStrings | undefined,
+  change: LanguagePageLabelsPatch
+): HelpCenterLocaleChromeStrings => ({
+  homepageTitle: change.homepageTitle ?? stored?.homepageTitle ?? '',
+  homepageDescription: change.homepageDescription ?? stored?.homepageDescription ?? '',
+  searchPlaceholder: change.searchPlaceholder ?? stored?.searchPlaceholder ?? '',
+})
 
 /** The help center's languages after a change, checked against the plan. */
 async function nextLocales(
@@ -175,7 +185,12 @@ async function nextLocales(
     ...(open ? { open: await openLanguagesNow(tx, { additional: extra, open }) } : {}),
     chrome: {
       ...locales.chrome,
-      ...Object.fromEntries(pageLabels.map((labels) => [labels.language, chromeOf(labels)])),
+      ...Object.fromEntries(
+        pageLabels.map((labels) => [
+          labels.language,
+          changedWords(locales.chrome[labels.language], labels),
+        ])
+      ),
     },
   }
 }
@@ -187,7 +202,7 @@ async function nextLocales(
 function assertHeldLanguagesKept(
   row: SettingsRecord,
   locales: HelpCenterLocalesConfig,
-  next: { extra: string[]; pageLabels: LanguagePageLabels[]; cap: number | null }
+  next: { extra: string[]; pageLabels: LanguagePageLabelsPatch[]; cap: number | null }
 ): void {
   const held = heldHelpCenterLocalesIn({
     planLimitsState: row.planLimitsState,
@@ -200,7 +215,7 @@ function assertHeldLanguagesKept(
     (labels) =>
       held.includes(labels.language) &&
       JSON.stringify(wordsOf(locales.chrome[labels.language])) !==
-        JSON.stringify(wordsOf(chromeOf(labels)))
+        JSON.stringify(wordsOf(changedWords(locales.chrome[labels.language], labels)))
   )
   if (edited)
     throw new ValidationError(

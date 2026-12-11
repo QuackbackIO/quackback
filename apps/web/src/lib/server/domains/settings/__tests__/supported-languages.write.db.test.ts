@@ -106,6 +106,19 @@ const languages = async () => (await getHelpCenterConfig('fresh')).locales.addit
 const open = async () => openHelpCenterLocales((await getHelpCenterConfig('fresh')).locales)
 
 describe('help center pages open to visitors', () => {
+  it('a default language round trip opens no language nothing was published in', async () => {
+    await article()
+    await store({
+      helpCenter: {
+        locales: { default: 'en', additional: ['fr', 'de'], open: ['fr'], chrome: {} },
+      },
+    })
+    await updateLanguages({ defaultLanguage: 'de' })
+    expect(await open()).toEqual(['fr', 'en'])
+    await updateLanguages({ defaultLanguage: 'en' })
+    expect(await open()).toEqual(['fr'])
+  })
+
   it('are unchanged for a settings row from before there was one list', async () => {
     await store({
       helpCenter: { locales: { default: 'en', additional: ['de', 'fr'] } },
@@ -174,7 +187,8 @@ describe('help center pages open to visitors', () => {
     expect(await open()).toEqual(['de'])
   })
 
-  it('a swapped default language keeps its pages open', async () => {
+  it('a swapped default language keeps its pages open when it has a published article', async () => {
+    await article()
     await store({ helpCenter: { locales: { default: 'en', additional: ['de'] } } })
     await addSupportedLanguage('fr')
     await updateLanguages({ defaultLanguage: 'de' })

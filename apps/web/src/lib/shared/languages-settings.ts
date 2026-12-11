@@ -14,20 +14,23 @@ const language = z.enum(SUPPORTED_LOCALES)
  * The words an extra language shows on its help center pages. An empty title
  * or description shows the default language's.
  */
-export const languagePageLabelsSchema = z
+const pageLabelsSchema = z
   .object({
     language,
-    homepageTitle: z.string().trim().max(200).default(''),
-    homepageDescription: z.string().max(500).default(''),
-    searchPlaceholder: z.string().max(200).default(''),
+    homepageTitle: z.string().trim().max(200),
+    homepageDescription: z.string().max(500),
+    searchPlaceholder: z.string().max(200),
   })
   .strict()
-export type LanguagePageLabels = z.infer<typeof languagePageLabelsSchema>
+
+/** A change to them. The words left out stay as they are. */
+const pageLabelsPatchSchema = pageLabelsSchema.partial().required({ language: true })
+export type LanguagePageLabelsPatch = z.infer<typeof pageLabelsPatchSchema>
 
 export const languagesValueSchema = z.object({
   defaultLanguage: language,
   extraLanguages: z.array(language),
-  pageLabels: z.array(languagePageLabelsSchema),
+  pageLabels: z.array(pageLabelsSchema),
   translateArticles: z.boolean(),
   translateChangelog: z.boolean(),
   translatePosts: z.boolean(),
@@ -39,14 +42,13 @@ export const languagesValueSchema = z.object({
 
 /**
  * A change to the languages area. Arrays replace: `extraLanguages` is the full
- * list and `glossary` every term; `pageLabels` holds the languages whose words
- * change.
+ * list and `glossary` every term; `pageLabels` holds only the words that change.
  */
 export const languagesPatchSchema = z
   .object({
     defaultLanguage: language.optional(),
     extraLanguages: z.array(language).max(SUPPORTED_LOCALES.length).optional(),
-    pageLabels: z.array(languagePageLabelsSchema).max(SUPPORTED_LOCALES.length).optional(),
+    pageLabels: z.array(pageLabelsPatchSchema).max(SUPPORTED_LOCALES.length).optional(),
     translateArticles: z.boolean().optional(),
     translateChangelog: z.boolean().optional(),
     translatePosts: z.boolean().optional(),

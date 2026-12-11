@@ -9,7 +9,10 @@ interface StoredGlossary {
   fixedTranslations?: Record<string, { term: string; translation: string }[]>
 }
 
-/** One entry per term. A term with a fixed translation is not also protected. */
+/**
+ * One entry per term, without blank words, so what is read can be saved again.
+ * A term with a fixed translation is not also protected.
+ */
 export function glossaryTerms(stored: StoredGlossary): GlossaryTerm[] {
   const terms = new Map<string, GlossaryTerm>()
   const entryFor = (term: string) => {
@@ -18,11 +21,12 @@ export function glossaryTerms(stored: StoredGlossary): GlossaryTerm[] {
     terms.set(key, entry)
     return entry
   }
-  for (const term of stored.protectedTerms) entryFor(term)
+  for (const term of stored.protectedTerms) if (term.trim()) entryFor(term.trim())
   for (const [language, entries] of Object.entries(stored.fixedTranslations ?? {})) {
     if (!(SUPPORTED_LOCALES as readonly string[]).includes(language)) continue
     for (const { term, translation } of entries) {
-      entryFor(term).translations[language as SupportedLocale] = translation
+      if (!term.trim() || !translation.trim()) continue
+      entryFor(term.trim()).translations[language as SupportedLocale] = translation.trim()
     }
   }
   return [...terms.values()]
