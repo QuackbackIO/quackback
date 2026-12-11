@@ -212,6 +212,8 @@ export function useUpdateWidgetConfig() {
   const queryClient = useQueryClient()
 
   return useMutation({
+    // One save at a time, so the last one made is the one kept.
+    scope: { id: 'widget-config' },
     meta: AUTOSAVE,
     mutationFn: (data: Parameters<typeof updateWidgetConfigFn>[0]['data']) =>
       updateWidgetConfigFn({ data }),
