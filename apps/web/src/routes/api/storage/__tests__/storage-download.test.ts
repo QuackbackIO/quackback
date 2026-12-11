@@ -62,20 +62,22 @@ describe('download mode on the proxy path', () => {
     const name = encodeURIComponent('Q3 Réport "final"\r\nSet-Cookie: x=1.pdf')
     const res = await get(`/api/storage/${KEY}?read=ok&proxy=1&download=1&filename=${name}`)
     expect(res.headers.get('content-disposition')).toBe(
-      `attachment; filename="Q3 R_port finalSet-Cookie: x=1.pdf"; ` +
-        `filename*=UTF-8''Q3%20R%C3%A9port%20finalSet-Cookie%3A%20x%3D1.pdf`
+      `attachment; filename="Q3 R_port finalSet-Cookie_ x=1.pdf"; ` +
+        `filename*=UTF-8''Q3%20R%C3%A9port%20finalSet-Cookie_%20x%3D1.pdf`
     )
   })
 
   it('drops path separators, bidirectional and invisible characters, and caps the length', async () => {
     const spoof = encodeURIComponent('..\\docs/Invoice‮xcod​.docm')
-    const res = await get(`/api/storage/${KEY}?read=ok&proxy=1&download=1&filename=${spoof}`)
+    const docm = 'contracts/2026/10/3f2b8c1e-1a2b-4c3d-9e8f-0123456789ab-invoice.docm'
+    const res = await get(`/api/storage/${docm}?read=ok&proxy=1&download=1&filename=${spoof}`)
     expect(res.headers.get('content-disposition')).toBe(
       `attachment; filename="..docsInvoicexcod.docm"; filename*=UTF-8''..docsInvoicexcod.docm`
     )
 
     const long = encodeURIComponent('n'.repeat(400) + '.xlsx')
-    const capped = await get(`/api/storage/${KEY}?read=ok&proxy=1&download=1&filename=${long}`)
+    const xlsx = 'contracts/2026/10/3f2b8c1e-1a2b-4c3d-9e8f-0123456789ab-sheet.xlsx'
+    const capped = await get(`/api/storage/${xlsx}?read=ok&proxy=1&download=1&filename=${long}`)
     const ascii = /filename="([^"]*)"/.exec(capped.headers.get('content-disposition')!)![1]!
     expect(ascii).toHaveLength(255)
     expect(ascii.endsWith('.xlsx')).toBe(true)
@@ -88,6 +90,29 @@ describe('download mode on the proxy path', () => {
     expect(res.headers.get('content-disposition')).toBe(
       `attachment; filename="report.pdf"; filename*=UTF-8''report.pdf`
     )
+  })
+
+  it('keeps the stored extension whatever name is asked for', async () => {
+    const ask = async (key: string, filename: string) => {
+      const res = await get(
+        `/api/storage/${key}?read=ok&proxy=1&download=1&filename=${encodeURIComponent(filename)}`
+      )
+      return /filename="([^"]*)"/.exec(res.headers.get('content-disposition')!)![1]
+    }
+    const txt = 'files/2026/10/3f2b8c1e-1a2b-4c3d-9e8f-0123456789ab-notes.txt'
+    expect(await ask(txt, 'Invoice.hta')).toBe('Invoice.hta.txt')
+    expect(await ask(txt, 'Invoice.hta.')).toBe('Invoice.hta.txt')
+    expect(await ask(txt, 'Invoice.txt. ')).toBe('Invoice.txt')
+    expect(await ask(txt, 'Invoice.vbs::$DATA')).toBe('Invoice.vbs__$DATA.txt')
+    expect(await ask(txt, 'Invoice.txt:a.hta')).toBe('Invoice.txt_a.hta.txt')
+    expect(await ask(txt, '.lnk')).toBe('.lnk.txt')
+    // The same extension in any case is the file's own.
+    expect(await ask(txt, 'Meeting Notes.TXT')).toBe('Meeting Notes.TXT')
+    expect(await ask(KEY, 'Q3 report')).toBe('Q3 report.pdf')
+    // A stored name with no extension gains none.
+    const bare = 'files/2026/10/3f2b8c1e-1a2b-4c3d-9e8f-0123456789ab-readme'
+    expect(await ask(bare, 'Invoice.hta')).toBe('readme')
+    expect(await ask(bare, 'Read me')).toBe('Read me')
   })
 
   it('keeps the attachment on a cached response', async () => {
@@ -118,6 +143,16 @@ describe('download mode on the redirect path', () => {
       KEY,
       172_800,
       'Q3 Réport.pdf',
+      'application/pdf'
+    )
+  })
+
+  it('presigns under the stored extension whatever name is asked for', async () => {
+    await get(`/api/storage/${KEY}?read=ok&download=1&filename=Invoice.hta`)
+    expect(generatePresignedGetUrl).toHaveBeenCalledWith(
+      KEY,
+      172_800,
+      'Invoice.hta.pdf',
       'application/pdf'
     )
   })

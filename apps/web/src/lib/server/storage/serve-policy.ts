@@ -9,6 +9,7 @@
  * <video>) are unaffected: browsers ignore Content-Disposition on embeds.
  */
 import { stripInvisible } from '@/lib/shared/files/file-name'
+import { savedExtension, withoutTrailingDots } from '@/lib/shared/files/file-types'
 
 const INLINE_TYPES = new Set([
   'image/jpeg',
@@ -107,6 +108,30 @@ export function cleanDownloadName(raw: string | null | undefined): string | null
   const dot = name.lastIndexOf('.')
   const ext = dot > 0 && name.length - dot <= 16 ? Array.from(name.slice(dot)) : []
   return chars.slice(0, MAX_DOWNLOAD_NAME_CHARS - ext.length).join('') + ext.join('')
+}
+
+/** An extension as `generateStorageKey` writes it into a key. */
+const asInKey = (extension: string) => extension.replace(/[^a-z0-9-]/g, '_')
+
+/**
+ * The name a download link saves a stored file under.
+ *
+ * A link may ask for a name (the one the file was sent with; the key holds a
+ * lower-cased ASCII form of it), but not for a type: the read token covers the
+ * key alone, so whoever holds a link can write any `filename` on it. The name
+ * asked for is used when it is saved with the extension the key has. Any
+ * other name gains the key's extension, or gives way to the key's own name
+ * when the key has none. Colons, and the trailing dots and spaces Windows
+ * drops, are settled first, so what is compared is what gets saved.
+ */
+export function downloadNameFor(key: string, requested: string | null | undefined): string {
+  const own = downloadFileName(key)
+  const cleaned = cleanDownloadName(requested)
+  const name = cleaned ? withoutTrailingDots(cleaned.replace(/:/g, '_')) : ''
+  if (!name) return own
+  const stored = savedExtension(own)
+  if (asInKey(savedExtension(name)) === stored) return name
+  return stored ? `${name}.${stored}` : own
 }
 
 /** RFC 5987 percent-encoding: everything but its attr-chars. */
