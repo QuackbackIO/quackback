@@ -81,6 +81,7 @@ export const SORT_LABELS: Record<ConversationSort, Descriptor> = {
   waiting: { id: 'admin.inbox.labels.sort.waiting', defaultMessage: 'Waiting longest' },
   priority: { id: 'admin.inbox.labels.sort.priority', defaultMessage: 'Priority' },
   sla: { id: 'admin.inbox.labels.sort.sla', defaultMessage: 'SLA breach soonest' },
+  due: { id: 'admin.inbox.labels.sort.due', defaultMessage: 'Due date' },
 }
 
 export const SLA_TARGET_LABELS: Record<SlaTargetKind, Descriptor> = {

@@ -1916,6 +1916,7 @@ export interface SendTicketEventEmailParams {
   closedGeneric?: boolean
   /** SLA kinds: which clock and when it is/was due. */
   clockLabel?: string
+  /** SLA and due-date kinds: when it is/was due, e.g. "Jul 17, 02:00 UTC". */
   dueLabel?: string
   preferencesUrl?: string
   logoUrl?: string
@@ -2065,6 +2066,30 @@ const TICKET_MESSAGES = defineEmailMessages({
     defaultMessage: 'The conversation with {title} has passed its {clock} target.',
   },
   breachFact: { id: 'email.ticket.breachFact', defaultMessage: '{Clock} was due {due}' },
+  dueSoonSubject: {
+    id: 'email.ticket.dueSoonSubject',
+    defaultMessage: 'Ticket {ticket} is due {due}',
+  },
+  dueSoonHeading: { id: 'email.ticket.dueSoonHeading', defaultMessage: 'A ticket is due soon' },
+  dueSoonIntro: {
+    id: 'email.ticket.dueSoonIntro',
+    defaultMessage: '{ticket} "{title}" is due within the next 24 hours.',
+  },
+  dueSoonFact: { id: 'email.ticket.dueSoonFact', defaultMessage: 'Due {due}' },
+  overdueSubject: {
+    id: 'email.ticket.overdueSubject',
+    defaultMessage: 'Ticket {ticket} is overdue',
+  },
+  overdueHeading: { id: 'email.ticket.overdueHeading', defaultMessage: 'A ticket is overdue' },
+  overdueIntro: {
+    id: 'email.ticket.overdueIntro',
+    defaultMessage: '{ticket} "{title}" is past its due date and still open.',
+  },
+  overdueFact: { id: 'email.ticket.overdueFact', defaultMessage: 'Was due {due}' },
+  dueReason: {
+    id: 'email.ticket.dueReason',
+    defaultMessage: "You're receiving this because you're responsible for this ticket.",
+  },
   watcherReason: {
     id: 'email.ticket.watcherReason',
     defaultMessage: "You're receiving this because you're watching ticket {ticket}.",
@@ -2101,7 +2126,7 @@ const TICKET_MESSAGES = defineEmailMessages({
 
 /**
  * Per-kind copy, derived from structured facts — the sendConversationMessageEmail
- * `direction` pattern generalized to the seven ticket kinds. The app passes
+ * `direction` pattern generalized to the nine ticket kinds. The app passes
  * facts (labels, names, times), never prose; `clockLabel` and `dueLabel`
  * arrive already in the reader's language.
  */
@@ -2220,6 +2245,26 @@ function ticketEventCopy(p: SendTicketEventEmailParams): TicketEmailCopy {
         reason: t(M.slaReason),
       }
     }
+    case 'due_soon': {
+      const due = p.dueLabel ?? t(M.dueSoon)
+      return {
+        subject: t(M.dueSoonSubject, { ...words, due }),
+        heading: t(M.dueSoonHeading),
+        intro: t(M.dueSoonIntro, words),
+        factLine: t(M.dueSoonFact, { due }),
+        ctaLabel: t(M.openInbox),
+        reason: t(M.dueReason),
+      }
+    }
+    case 'overdue':
+      return {
+        subject: t(M.overdueSubject, words),
+        heading: t(M.overdueHeading),
+        intro: t(M.overdueIntro, words),
+        factLine: t(M.overdueFact, { due: p.dueLabel ?? t(M.dueEarlier) }),
+        ctaLabel: t(M.openInbox),
+        reason: t(M.dueReason),
+      }
   }
 }
 
@@ -2249,7 +2294,7 @@ function capitalize(s: string): string {
   return s.length === 0 ? s : s[0].toUpperCase() + s.slice(1)
 }
 
-/** Send one of the seven ticket lifecycle emails (single template + copy map). */
+/** Send one of the nine ticket lifecycle emails (single template + copy map). */
 export async function sendTicketEventEmail(
   params: SendTicketEventEmailParams
 ): Promise<EmailResult> {
