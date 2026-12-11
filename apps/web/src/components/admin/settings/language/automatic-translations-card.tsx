@@ -101,7 +101,7 @@ export function AutomaticTranslationsCard({ view }: { view: LanguageSettingsView
   )
 }
 
-/** A blocked switch reads off, since it translates nothing until it is unblocked. */
+/** A blocked switch can be turned off, and not on. */
 function AutomaticRow({
   kind,
   state,
@@ -119,7 +119,7 @@ function AutomaticRow({
   const save = useSaveLanguages((on: boolean) =>
     updateLanguageSettingsFn({ data: { [FIELDS[kind]]: on } })
   )
-  const on = (save.isPending ? save.variables : state.on) && !state.blocked
+  const on = save.isPending ? save.variables : state.on
   const id = `translate-${kind}`
   return (
     <SettingRow
@@ -134,7 +134,7 @@ function AutomaticRow({
         ) : (
           <>
             {intl.formatMessage(DESCRIPTIONS[kind])}
-            {on && translatedThisMonth > 0 && (
+            {on && !state.blocked && translatedThisMonth > 0 && (
               <>
                 {' '}
                 <FormattedMessage
@@ -151,9 +151,9 @@ function AutomaticRow({
         <Switch
           id={id}
           checked={on}
-          disabled={state.blocked === 'no_model' || save.isPending}
+          disabled={(state.blocked === 'no_model' && !on) || save.isPending}
           onCheckedChange={(next) => {
-            if (state.blocked === 'plan') onNeedsUpgrade()
+            if (next && state.blocked === 'plan') onNeedsUpgrade()
             else save.mutate(next)
           }}
         />

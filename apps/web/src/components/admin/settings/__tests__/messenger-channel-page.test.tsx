@@ -141,8 +141,8 @@ describe('MessengerChannelPage texts by language', () => {
 
   beforeEach(() => updateWidgetConfig.mockResolvedValue({}))
 
-  it('offers the supported languages only, and says where to add one', () => {
-    renderPage({ welcomeMessage: 'Hi' }, { translations: { fr: { welcomeMessage: 'Salut' } } })
+  it('offers the languages it is given, and says where to add one', () => {
+    renderPage({ welcomeMessage: 'Hi' }, { extra: [] })
     expect(tabs()).toEqual(['EnglishDefault'])
     expect(screen.getByRole('link', { name: 'Add a language' })).toBeTruthy()
     cleanup()
@@ -158,7 +158,7 @@ describe('MessengerChannelPage texts by language', () => {
     })
   })
 
-  it("saves another language's texts and keeps those of languages not listed", () => {
+  it("saves another language's texts and keeps those of the other languages", () => {
     renderPage(
       { welcomeMessage: 'Hi' },
       {

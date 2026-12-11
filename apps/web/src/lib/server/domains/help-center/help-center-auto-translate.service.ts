@@ -159,7 +159,7 @@ export type ArticleTranslationOutcome =
 export interface TranslateArticleOptions {
   guard?: ParkedTranslationGuard
   /**
-   * 'auto' (the queue) makes nothing while "Translate automatically" is off,
+   * 'auto' (the queue) makes nothing while the articles switch is off,
    * leaves any update already waiting for the current
    * version, and makes none for a version whose update a person discarded.
    * 'request' (a person's "Update with AI") replaces one that failed its

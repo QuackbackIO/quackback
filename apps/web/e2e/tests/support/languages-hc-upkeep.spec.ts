@@ -1,6 +1,6 @@
 /**
  * Automatic translation upkeep in the article editor (area LANG-HCU): with
- * "Translate automatically" on, saving the English article brings an AI
+ * the articles switch on, saving the English article brings an AI
  * update waiting beside a live Spanish translation and an AI draft for a
  * missing Arabic one, while readers keep the live text until a person
  * publishes; a discarded update does not come back with the daily catch-up;
