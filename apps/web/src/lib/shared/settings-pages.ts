@@ -67,6 +67,7 @@ export const SETTINGS_PAGES = {
   '/admin/settings/status': { label: 'Status', labelId: 'admin.shell.settingsNav.status' },
   // Workspace
   '/admin/settings/general': { label: 'General', labelId: 'admin.shell.settingsNav.general' },
+  '/admin/settings/languages': { label: 'Languages', labelId: 'admin.shell.settingsNav.languages' },
   '/admin/settings/domains': { label: 'Domains', labelId: 'admin.shell.settingsNav.domains' },
   '/admin/settings/email': { label: 'Email', labelId: 'admin.shell.settingsNav.email' },
   '/admin/settings/notifications': {

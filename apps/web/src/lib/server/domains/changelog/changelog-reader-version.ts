@@ -11,7 +11,7 @@ import { db, and, eq, inArray, changelogEntryTranslations } from '@/lib/server/d
 import type { TiptapContent } from '@/lib/server/db'
 import type { ChangelogId } from '@quackback/ids'
 import { chooseContentVersion } from '@/lib/shared/content-language'
-import { getLanguageConfig } from '@/lib/server/domains/settings/settings.service'
+import { getSupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import { changelogOffersLanguage } from './changelog-translations.service'
 
 type ChangelogTranslationRow = typeof changelogEntryTranslations.$inferSelect
@@ -27,8 +27,8 @@ export async function changelogReaderFor(
   locale: string | null | undefined
 ): Promise<ChangelogReader | null> {
   if (!locale) return null
-  const config = await getLanguageConfig()
-  return { locale, offered: changelogOffersLanguage(config, locale) }
+  const languages = await getSupportedLanguages()
+  return { locale, offered: changelogOffersLanguage(languages, locale) }
 }
 
 /**

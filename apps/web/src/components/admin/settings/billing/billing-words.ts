@@ -60,7 +60,7 @@ export function capLabel(intl: IntlShape, key: CapLabelKey): string {
     case 'maxHelpCenterLocales':
       return intl.formatMessage({
         id: 'admin.settings.workspace.billing.cap.helpCenterLanguages',
-        defaultMessage: 'Help center languages',
+        defaultMessage: 'Languages',
       })
     case 'maxStatusSubscribers':
       return intl.formatMessage({
@@ -622,7 +622,7 @@ export function keepCapLine(intl: IntlShape, key: PlanCapKey, cap: number | null
         {
           id: 'admin.settings.workspace.billing.keep.helpCenterLanguages',
           defaultMessage:
-            '{limited, select, yes {Up to {cap} help center languages} other {Unlimited help center languages}}',
+            '{limited, select, yes {Up to {cap} languages} other {Unlimited languages}}',
         },
         values
       )
@@ -863,7 +863,7 @@ export function removeActionText(intl: IntlShape, key: PlanCapKey, count: number
     {
       id: 'admin.settings.workspace.billing.removeAction',
       defaultMessage:
-        '{key, select, maxBoards {Remove {count, plural, one {# board} other {# boards}}} maxPosts {Remove {count, plural, one {# post} other {# posts}}} maxTeamSeats {Remove {count, plural, one {# seat} other {# seats}}} maxStatusComponents {Remove {count, plural, one {# status component} other {# status components}}} maxCustomRoles {Remove {count, plural, one {# custom role} other {# custom roles}}} maxSendingDomains {Remove {count, plural, one {# sending domain} other {# sending domains}}} maxInboundEmailAddresses {Remove {count, plural, one {# inbound email address} other {# inbound email addresses}}} maxHelpCenterLocales {Remove {count, plural, one {# help center language} other {# help center languages}}} other {Remove {count, plural, one {# status subscriber} other {# status subscribers}}}}',
+        '{key, select, maxBoards {Remove {count, plural, one {# board} other {# boards}}} maxPosts {Remove {count, plural, one {# post} other {# posts}}} maxTeamSeats {Remove {count, plural, one {# seat} other {# seats}}} maxStatusComponents {Remove {count, plural, one {# status component} other {# status components}}} maxCustomRoles {Remove {count, plural, one {# custom role} other {# custom roles}}} maxSendingDomains {Remove {count, plural, one {# sending domain} other {# sending domains}}} maxInboundEmailAddresses {Remove {count, plural, one {# inbound email address} other {# inbound email addresses}}} maxHelpCenterLocales {Remove {count, plural, one {# language} other {# languages}}} other {Remove {count, plural, one {# status subscriber} other {# status subscribers}}}}',
     },
     { key, count }
   )

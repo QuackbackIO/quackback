@@ -101,6 +101,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Chat',
     '{name} (Team)',
     '(optional)',
+    'optional',
     'Optional',
     'Optional: {items}',
     'Admin',
@@ -496,6 +497,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL', 'Ping URL'],
   'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL', 'Ping URL'],
   nl: [
+    // Settings > Languages: a glossary word.
+    'Term',
     // Settings > Ticket types: a type's ticket count.
     '{count, plural, one {# ticket} other {# tickets}}',
     // Settings > Moderation: posts holding links.
