@@ -322,6 +322,40 @@ describe('resolveWorkspaceAndContinue', () => {
       expect(acquireScopeForHost).toHaveBeenCalledTimes(2)
     })
 
+    // With a fleet id the destination can be a workspace this process does not
+    // serve, or one it cannot look up. Without one the resolver gives neither
+    // answer, and the cases around this one are all there is.
+    it.each([
+      ['on another fleet', { kind: 'other_fleet', workspaceKey: 'inst_a' }],
+      ['not in the directory while the registry is unreachable', { kind: 'registry_unavailable' }],
+      [
+        'looked up by id while the registry is unreachable',
+        { kind: 'registry_unavailable', workspaceKey: 'inst_a' },
+      ],
+    ])('keeps the 409 when the destination is %s', async (_label, outcome) => {
+      acquireScopeForHost.mockImplementation(async (host: string) =>
+        host === 'new.example.com' ? { ...outcome, hostname: host } : redirect
+      )
+      const res = (await serve('old.example.com', webhook)) as Response
+      expect(res.status).toBe(409)
+      expect(res.headers.get('retry-after')).toBeNull()
+      expect(noteWorkspaceActivity).not.toHaveBeenCalled()
+    })
+
+    it('still answers 503 for a webhook sent straight to a host on another fleet', async () => {
+      acquireScopeForHost.mockResolvedValue({
+        kind: 'other_fleet',
+        workspaceKey: 'inst_a',
+        hostname: 'new.example.com',
+      })
+      const res = (await serve('new.example.com', {
+        method: 'POST',
+        url: 'http://new.example.com/api/integrations/github/webhook',
+      })) as Response
+      expect(res.status).toBe(503)
+      expect(res.headers.get('retry-after')).toBe('60')
+    })
+
     it('is refused as the destination would refuse it', async () => {
       acquireScopeForHost.mockImplementation(async (host: string) =>
         host === 'new.example.com'
