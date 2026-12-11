@@ -1736,7 +1736,7 @@
   "onboarding.win.view.conversation": "Харилцан яриаг харах",
   "onboarding.win.view.article": "Нийтлэлийг харах",
   "onboarding.win.view.subscribers": "Захиалагчдыг харах",
-  "onboarding.win.who.nameDomain": "{name}, {domain} домэйноос",
+  "onboarding.win.who.nameDomain": "{name} ({domain})",
   "onboarding.win.who.domain": "{domain} домэйноос нэг хүн",
   "onboarding.win.who.teammate": "Нэг багийн гишүүн",
   "onboarding.win.who.customer": "Нэг үйлчлүүлэгч",

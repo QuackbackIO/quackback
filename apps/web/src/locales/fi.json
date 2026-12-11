@@ -1736,7 +1736,7 @@
   "onboarding.win.view.conversation": "Näytä keskustelu",
   "onboarding.win.view.article": "Näytä artikkeli",
   "onboarding.win.view.subscribers": "Näytä tilaajat",
-  "onboarding.win.who.nameDomain": "{name}, {domain}",
+  "onboarding.win.who.nameDomain": "{name} ({domain})",
   "onboarding.win.who.domain": "Joku verkkotunnuksesta {domain}",
   "onboarding.win.who.teammate": "Tiimiläinen",
   "onboarding.win.who.customer": "Asiakas",

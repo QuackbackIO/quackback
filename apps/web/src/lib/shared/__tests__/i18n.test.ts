@@ -464,6 +464,7 @@ describe('launch plan strings', () => {
     ]) {
       expect(seeded[key]).toBe(all[key])
     }
+    expect(all['onboarding.win.title.feedback']).toBeDefined()
     expect(launch['onboarding.win.title.feedback']).toBe(all['onboarding.win.title.feedback'])
     expect(Object.keys(launch).length).toBeGreaterThan(60)
     // The board task's New board dialog rides along.

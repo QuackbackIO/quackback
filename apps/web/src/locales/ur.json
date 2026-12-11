@@ -1737,7 +1737,7 @@
   "onboarding.win.view.article": "مضمون دیکھیں",
   "onboarding.win.view.subscribers": "سبسکرائبرز دیکھیں",
   "onboarding.win.who.nameDomain": "{domain} سے {name}",
-  "onboarding.win.who.domain": "{domain} سے کوئی",
+  "onboarding.win.who.domain": "{domain} سے ایک شخص",
   "onboarding.win.who.teammate": "ایک ساتھی",
   "onboarding.win.who.customer": "ایک کسٹمر",
   "onboarding.win.votes": "{count, plural, one {# ووٹ} other {# ووٹ}}",

@@ -1736,7 +1736,7 @@
   "onboarding.win.view.conversation": "Ver conversa",
   "onboarding.win.view.article": "Ver artigo",
   "onboarding.win.view.subscribers": "Ver subscritores",
-  "onboarding.win.who.nameDomain": "{name}, de {domain}",
+  "onboarding.win.who.nameDomain": "{name} de {domain}",
   "onboarding.win.who.domain": "Alguém de {domain}",
   "onboarding.win.who.teammate": "Um colega",
   "onboarding.win.who.customer": "Um cliente",

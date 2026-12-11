@@ -1736,7 +1736,7 @@
   "onboarding.win.view.conversation": "Mostra la conversa",
   "onboarding.win.view.article": "Mostra l’article",
   "onboarding.win.view.subscribers": "Mostra els subscriptors",
-  "onboarding.win.who.nameDomain": "{name}, del domini {domain}",
+  "onboarding.win.who.nameDomain": "{name} del domini {domain}",
   "onboarding.win.who.domain": "Algú del domini {domain}",
   "onboarding.win.who.teammate": "Un membre de l’equip",
   "onboarding.win.who.customer": "Un client",

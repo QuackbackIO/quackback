@@ -1737,7 +1737,7 @@
   "onboarding.win.view.article": "लेख देखें",
   "onboarding.win.view.subscribers": "सब्सक्राइबर देखें",
   "onboarding.win.who.nameDomain": "{domain} से {name}",
-  "onboarding.win.who.domain": "{domain} से कोई",
+  "onboarding.win.who.domain": "{domain} से एक व्यक्ति",
   "onboarding.win.who.teammate": "एक टीम सदस्य",
   "onboarding.win.who.customer": "एक ग्राहक",
   "onboarding.win.votes": "{count, plural, one {# वोट} other {# वोट}}",
