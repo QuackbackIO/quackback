@@ -331,7 +331,10 @@ export function translateIncomingMessage(
 
 type IncomingMessage = Pick<ConversationMessage, 'id' | 'content' | 'editedAt'>
 
-/** How long a message whose translation failed is left alone. */
+/** How long a message is left alone after the model call failed: it may be a short outage. */
+const CALL_FAILED_TTL_SECONDS = 60
+
+/** How long a message the model answered with nothing is left alone. */
 const FAILED_TTL_SECONDS = 10 * 60
 
 async function translateIncoming(
@@ -367,7 +370,7 @@ async function translateIncoming(
     // hand-parse code had a separate JSON.parse catch branch — both collapse
     // to the same BLOCK-the-send outcome here.
     log.error({ err, message_id: message.id }, 'inbox translation: unparseable AI response')
-    await cacheSet(failedKey, true, FAILED_TTL_SECONDS)
+    await cacheSet(failedKey, true, CALL_FAILED_TTL_SECONDS)
     throw new TranslationUnavailableError()
   }
   // No model is set up: the next one that is may answer at once.

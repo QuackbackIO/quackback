@@ -149,7 +149,7 @@ test.describe('feedback posts in the reader language', () => {
         await scriptFrench(board, marker)
         const slug = await boardSlug(board.id)
         // withSettings puts the setting back however the test ends.
-        // The switch shows once there is a language to translate into.
+        // The switch works once there is a language to translate into.
         const off = {
           language_config: { translatePosts: false },
           help_center_config: { 'locales.additional': ['fr'] },

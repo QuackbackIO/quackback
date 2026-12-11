@@ -21,9 +21,13 @@ const mockConfig = vi.hoisted(() => ({
   openaiBaseUrl: 'http://localhost:9999/v1' as string | undefined,
 }))
 const kept = vi.hoisted(() => new Map<string, unknown>())
+const keptFor = vi.hoisted(() => [] as number[])
 vi.mock('@/lib/server/cache', () => ({
   cacheGet: async (key: string) => kept.get(key) ?? null,
-  cacheSet: async (key: string, value: unknown) => void kept.set(key, value),
+  cacheSet: async (key: string, value: unknown, ttlSeconds: number) => {
+    kept.set(key, value)
+    keptFor.push(ttlSeconds)
+  },
 }))
 
 vi.mock('@/lib/server/config', () => ({ config: mockConfig }))
@@ -234,6 +238,7 @@ function makeConversation(over: Partial<Conversation> = {}): Conversation {
 beforeEach(() => {
   vi.clearAllMocks()
   kept.clear()
+  keptFor.length = 0
   budget.exhausted = false
   usageWrite.onWrite = null
   logged.warn.length = 0
@@ -453,6 +458,15 @@ describe('translateIncomingMessage', () => {
     await ask({}, 'de')
     await ask({ editedAt: new Date(2000) })
     expect(mockChat).toHaveBeenCalledTimes(3)
+  })
+
+  it('is tried again a minute after the model could not be reached, and later after an empty answer', async () => {
+    mockGetChatModel.mockReturnValue('gpt-test')
+    mockChat.mockRejectedValueOnce(new Error('timeout'))
+    await expect(translateIncomingMessage(message, 'en')).rejects.toThrow()
+    mockChat.mockResolvedValueOnce({ content: '' })
+    await expect(translateIncomingMessage(message, 'de')).rejects.toThrow()
+    expect(keptFor).toEqual([60, 600])
   })
 
   it('tries again as soon as a model is set up', async () => {

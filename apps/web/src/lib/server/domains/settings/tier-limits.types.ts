@@ -112,7 +112,7 @@ export interface TierLimits {
   /**
    * The shortest check interval a monitor may run at, in seconds. Unlike the
    * other limits, null does not mean "any interval": it means the plan sets no
-   * floor of its own, and the 30 second floor every install has still applies
+   * floor of its own, and the 60 second floor every install has still applies
    * (`monitorIntervalFloor`).
    */
   minStatusMonitorIntervalSeconds: TierLimit<number>

@@ -1,19 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { createIntl, type MessageDescriptor } from 'react-intl'
+import type { MessageDescriptor } from 'react-intl'
 import { EMAIL_PURPOSES, type EmailPurposeId } from '@quackback/email/purposes'
 import { DEFAULT_FEATURE_FLAGS } from '@/lib/shared/types/settings'
 import { englishIntl } from '@/test/english-intl'
 import { senderSurfacesFor } from '../sender-tab'
 import {
   EMAIL_ROWS,
-  SECURITY_EMAILS,
-  SENT_TO_NAMES,
+  SECURITY_ROWS,
+  alwaysSentRows,
   buildEmailGroups,
+  rowAudience,
   rowMode,
   rowNeedsConfirm,
-  rowSentTo,
-  securityEmailName,
-  securityMatches,
   turnOffCopy,
   type EmailGroupView,
   type EmailRowDef,
@@ -23,13 +21,9 @@ import {
 const intl = englishIntl
 const say = (descriptor: MessageDescriptor) => intl.formatMessage(descriptor)
 const groupNames = (groups: readonly EmailGroupView[]) => groups.map((g) => say(g.name))
-const build = (input: Omit<Parameters<typeof buildEmailGroups>[0], 'intl'>) =>
-  buildEmailGroups({ intl, ...input })
+const build = buildEmailGroups
 const turnOff = (r: EmailRowDef, stopping?: readonly EmailPurposeId[]) =>
   turnOffCopy(intl, r, stopping)
-const securityNames = (query: string) =>
-  securityMatches(intl, query).map((e) => securityEmailName(intl, e))
-
 const ALL_ON = {
   feedback: true,
   supportInbox: true,
@@ -64,11 +58,34 @@ describe('Emails tab rows', () => {
   })
 
   it('lists every sign-in and security email, all always sent', () => {
-    expect(SECURITY_EMAILS.map((e) => e.id)).toEqual(
+    expect(SECURITY_ROWS.map((r) => r.key)).toEqual(
       EMAIL_PURPOSES.filter((p) => p.module === 'security').map((p) => p.id)
     )
-    expect(SECURITY_EMAILS).toHaveLength(8)
-    for (const e of SECURITY_EMAILS) expect(securityEmailName(intl, e)).not.toContain('.')
+    for (const r of SECURITY_ROWS) {
+      expect(rowMode(r), r.key).toBe('always')
+      expect(say(rowAudience(r))).toBe('Account holders')
+    }
+  })
+
+  it('lists what nobody can turn off apart from the groups, for the modules that are on', () => {
+    const names = (flags: typeof ALL_ON) => alwaysSentRows(flags).map((r) => say(r.name))
+    expect(names(ALL_ON)).toEqual([
+      'Reply from your team',
+      'Subscription confirmation',
+      ...SECURITY_ROWS.map((r) => say(r.name)),
+    ])
+    expect(
+      names({ ...ALL_ON, supportInbox: false, supportTickets: false, statusPage: false })
+    ).toEqual(SECURITY_ROWS.map((r) => say(r.name)))
+    const grouped = build({ switches: switches(), flags: ALL_ON }).flatMap((g) => [
+      ...g.rows,
+      ...g.ticketRows,
+    ])
+    expect(grouped.map(rowMode)).not.toContain('always')
+    // Between them, every email once.
+    expect([...grouped, ...alwaysSentRows(ALL_ON)].map((r) => r.key).sort()).toEqual(
+      [...EMAIL_ROWS, ...SECURITY_ROWS].map((r) => r.key).sort()
+    )
   })
 
   it('puts switch rows first in each group', () => {
@@ -84,7 +101,7 @@ describe('Emails tab rows', () => {
   })
 
   it('names who gets each row in plain words', () => {
-    const sentTo = (key: string) => say(SENT_TO_NAMES[rowSentTo(row(key))])
+    const sentTo = (key: string) => say(rowAudience(row(key)))
     expect(sentTo('status-update')).toBe('Customers and team')
     expect(sentTo('new-message')).toBe('Your team')
     expect(sentTo('closing-message')).toBe('Customers')
@@ -145,78 +162,6 @@ describe('Emails tab rows', () => {
       flags: { ...ALL_ON, supportInbox: false },
     }).find((g) => g.key === 'support')!
     expect(ticketsOnly.ticketRows).toHaveLength(7)
-  })
-
-  it('filters rows by name and drops groups left empty', () => {
-    const groups = build({ switches: switches(), flags: ALL_ON, query: ' ticket R' })
-    expect(groups.map((g) => g.key)).toEqual(['support'])
-    expect(groups[0].rows).toEqual([])
-    expect(groups[0].ticketRows.map((r) => say(r.name))).toEqual([
-      'Ticket received',
-      'Ticket resolved',
-      'Ticket reply',
-    ])
-    expect(securityNames('ticket r')).toEqual([])
-    expect(securityNames('password')).toEqual(['Password reset'])
-    expect(securityNames('sign-in and')).toHaveLength(8)
-  })
-
-  it('searches the names in the language the viewer reads', () => {
-    const french = createIntl({
-      locale: 'fr',
-      messages: { 'admin.settings.workspace.email.rows.slaBreach': 'Dépassement du SLA' },
-      onError: () => {},
-    })
-    const groups = buildEmailGroups({
-      intl: french,
-      switches: switches(),
-      flags: ALL_ON,
-      query: 'dépassement',
-    })
-    expect(groups.flatMap((g) => g.rows.map((r) => r.key))).toEqual(['sla-breach'])
-  })
-
-  it('finds a module by its heading: every email of that module', () => {
-    const keysFor = (query: string, flags: typeof ALL_ON = ALL_ON) =>
-      build({ switches: switches(), flags, query }).map((g) => ({
-        key: g.key,
-        rows: g.rows.map((r) => r.key),
-        ticketRows: g.ticketRows.map((r) => r.key),
-      }))
-    const all = (group: string) => EMAIL_ROWS.filter((r) => r.group === group)
-
-    expect(keysFor('changelog')).toEqual([
-      { key: 'changelog', rows: ['changelog-entry'], ticketRows: [] },
-    ])
-    expect(keysFor(' Feedback')).toEqual([
-      {
-        key: 'feedback',
-        rows: all('feedback').map((r) => r.key),
-        ticketRows: [],
-      },
-    ])
-    expect(keysFor('roadmaps')[0]?.key).toBe('feedback')
-    // The Tickets sub-heading finds the ticket emails, not the rest of Support.
-    expect(keysFor('Tickets')).toEqual([
-      {
-        key: 'support',
-        rows: [],
-        ticketRows: all('support')
-          .filter((r) => r.tickets)
-          .map((r) => r.key),
-      },
-    ])
-    // The Support heading finds the ticket emails too: they sit under it.
-    const support = keysFor('support')
-    expect(support.map((g) => g.key)).toEqual(['support'])
-    expect([...support[0].rows, ...support[0].ticketRows].sort()).toEqual(
-      all('support')
-        .map((r) => r.key)
-        .sort()
-    )
-    // A module that is off stays hidden, even searched for by name.
-    expect(keysFor('changelog', { ...ALL_ON, changelog: false })).toEqual([])
-    expect(keysFor('tickets', { ...ALL_ON, supportTickets: false })).toEqual([])
   })
 
   it('gives a switch the viewer cannot change its reason', () => {
