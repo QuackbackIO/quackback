@@ -29,6 +29,10 @@ import {
 import { getHelpCenterConfig } from '@/lib/server/domains/settings/settings.service'
 import { isFeatureLive } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import { heldHelpCenterLocales } from '@/lib/server/domains/plan-limits/plan-limits.locales'
+import {
+  changelogDraftsOn,
+  retryFailedChangelogDrafts,
+} from '@/lib/server/domains/changelog/changelog-upkeep'
 import { logger } from '@/lib/server/logger'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { fromUuid } from '@quackback/ids'
@@ -96,8 +100,19 @@ export async function queueTranslationUpkeep(article: {
   }
 }
 
+/** Whether the daily catch-up has anything to look for. */
+export async function isCatchUpOn(): Promise<boolean> {
+  return (await automaticTranslationOn()) || (await changelogDraftsOn())
+}
+
+/** The daily catch-up, for articles and changelog entries. */
+export async function runDailyCatchUp(): Promise<void> {
+  await runTranslationCatchUp()
+  await retryFailedChangelogDrafts()
+}
+
 /**
- * The daily catch-up queues, newest article first:
+ * The articles' daily catch-up queues, newest article first:
  *
  * - each translation of a published article that is behind it and has no
  *   update waiting for, or discarded at, its current version

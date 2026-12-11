@@ -98,7 +98,7 @@ export async function runHelpCenterTranslate(job: ClaimedJob): Promise<void> {
       return
     }
     case 'translate-changelog':
-      return runChangelogDraft(data)
+      return runChangelogDraft(data, job.jobId)
     default:
       // Retrying cannot turn an unknown type into a known one.
       log.error({ type: (data as { type: string }).type }, 'unknown help-center-translate job type')

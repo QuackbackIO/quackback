@@ -46,6 +46,9 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
 }))
 vi.mock('@/lib/server/domains/plan-limits/plan-limits.locales', () => ({
   heldHelpCenterLocales: async () => state.held,
+  assertHelpCenterLocaleEditable: async (locale: string) => {
+    if (state.held.includes(locale)) throw new Error('HC_LOCALE_HELD')
+  },
 }))
 vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
@@ -65,7 +68,14 @@ import { and, changelogEntries, changelogEntryTranslations, eq } from '@/lib/ser
 import { runHelpCenterTranslate } from '@/lib/server/domains/help-center/help-center-translate-queue'
 import { runHelpCenterTranslateResume } from '@/lib/server/domains/help-center/help-center-translate-resume'
 import { HELP_CENTER_TRANSLATE_QUEUE } from '@/lib/server/domains/help-center/help-center-translate-jobs'
-import { queueChangelogDrafts } from '../changelog-upkeep'
+import { runHookJob } from '@/lib/server/events/hook-job'
+import {
+  markChangelogTranslationCurrent,
+  setChangelogTranslationStatus,
+  upsertChangelogTranslation,
+} from '../changelog-translations.service'
+import { translateChangelogEntry } from '../changelog-translate.service'
+import { queueChangelogDrafts, retryFailedChangelogDrafts } from '../changelog-upkeep'
 import { notifyChangelogPublished, updateChangelog } from '../changelog.service'
 
 const fixture = await createDbTestFixture({
@@ -169,6 +179,30 @@ describe.skipIf(!fixture.available)('automatic changelog drafts', () => {
       expect(await queuedLocales()).toEqual(['de', 'fr'])
     })
 
+    it('publishing again after a first announcement queues them at the scheduled time', async () => {
+      await set({ notifiedAt: new Date() })
+      await runHookJob(
+        job({
+          hookType: '__changelog_publish__',
+          event: null,
+          target: null,
+          config: { changelogId: ENTRY },
+        })
+      )
+      await vi.waitFor(async () => expect(await queuedLocales()).toEqual(['de', 'fr']))
+    })
+
+    it('a save that changes no text brings back no draft a person deleted', async () => {
+      await set({ notifiedAt: new Date() })
+      await updateChangelog(ENTRY, {
+        title: 'Dark mode',
+        content: 'It is here.',
+        publishState: { type: 'published' },
+      })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(await queued()).toEqual([])
+    })
+
     it('a language added since is queued by the next publish or edit', async () => {
       await queueChangelogDrafts(ENTRY)
       state.extra = ['de', 'fr', 'es']
@@ -260,6 +294,90 @@ describe.skipIf(!fixture.available)('automatic changelog drafts', () => {
           .where(eq(changelogEntryTranslations.changelogEntryId, ENTRY))
       await draft()
       expect(await version()).toMatchObject({ ...person, ...values })
+    })
+  })
+
+  describe('a job that made no draft', () => {
+    const finish = (status: 'failed' | 'succeeded', locale: string) =>
+      testDb.execute(sql`
+        UPDATE job_queue SET status = ${status}
+        WHERE queue = ${HELP_CENTER_TRANSLATE_QUEUE} AND payload->>'changelogId' = ${ENTRY}
+          AND payload->>'locale' = ${locale}
+      `)
+
+    beforeEach(async () => {
+      await queueChangelogDrafts(ENTRY)
+      await finish('failed', 'de')
+      await finish('succeeded', 'fr')
+    })
+
+    it('runs again at the next save, but not the ones that did', async () => {
+      await set({ notifiedAt: new Date() })
+      await updateChangelog(ENTRY, { title: 'Dark mode' })
+      await vi.waitFor(async () => expect(await queuedLocales()).toEqual(['de']))
+    })
+
+    it('runs again in the daily catch-up', async () => {
+      await retryFailedChangelogDrafts()
+      expect(await queuedLocales()).toEqual(['de'])
+    })
+
+    it('waits for the catch-up after the switch is on again', async () => {
+      state.on = false
+      await retryFailedChangelogDrafts()
+      state.on = true
+      await retryFailedChangelogDrafts()
+      expect(await queuedLocales()).toEqual(['de'])
+    })
+
+    it('runs again at the next publish after one skipped while unpublished', async () => {
+      const result = await testDb.execute(sql`
+        SELECT job_id, payload FROM job_queue
+        WHERE queue = ${HELP_CENTER_TRANSLATE_QUEUE} AND payload->>'changelogId' = ${ENTRY}
+          AND payload->>'locale' = 'fr'
+      `)
+      const [row] = Array.from(
+        result as unknown as Iterable<{ job_id: string; payload: Record<string, unknown> }>
+      )
+      await set({ publishedAt: null })
+      await runHelpCenterTranslate({ ...job(row!.payload), jobId: row!.job_id })
+      await set({ publishedAt: new Date(Date.now() - 1000) })
+      await queueChangelogDrafts(ENTRY)
+      expect(await queuedLocales()).toEqual(['de', 'fr'])
+    })
+  })
+
+  describe('a draft a person took over', () => {
+    it.each<[string, () => unknown]>([
+      [
+        'published, then unpublished',
+        async () => {
+          await setChangelogTranslationStatus(ENTRY, 'de', 'published')
+          await setChangelogTranslationStatus(ENTRY, 'de', 'draft')
+        },
+      ],
+      ['marked up to date', () => markChangelogTranslationCurrent(ENTRY, 'de')],
+      ['saved as it was', () => upsertChangelogTranslation(ENTRY, { locale: 'de', ...person })],
+    ])('%s is never replaced', async (_name, takeOver) => {
+      await add(aiDraft)
+      await takeOver()
+      await set({ textRevision: 2 })
+      await draft()
+      expect(mockTranslate).not.toHaveBeenCalled()
+      expect(await version()).toMatchObject(person)
+    })
+  })
+
+  describe('a language the plan holds', () => {
+    it.each<[string, () => Promise<unknown>]>([
+      ['translate', () => translateChangelogEntry(ENTRY, 'fr')],
+      ['save', () => upsertChangelogTranslation(ENTRY, { locale: 'fr', ...person })],
+      ['publish', () => setChangelogTranslationStatus(ENTRY, 'fr', 'published')],
+      ['mark up to date', () => markChangelogTranslationCurrent(ENTRY, 'fr')],
+    ])('refuses to %s', async (_name, act) => {
+      await add({ locale: 'fr' })
+      state.held = ['fr']
+      await expect(act()).rejects.toThrow('HC_LOCALE_HELD')
     })
   })
 

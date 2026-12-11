@@ -374,8 +374,13 @@ export async function updateChangelog(
   if (contentChanged && input.publishState === undefined) {
     void embedChangelogEntryOnPublish(id)
   }
-  // Also covers publishing again, which `notifyChangelogPublished` skips.
-  if (contentChanged || input.publishState !== undefined) void queueChangelogDrafts(id)
+  // New text, or going live (again: `notifyChangelogPublished` covers only the
+  // first time). Any other save only tries again the drafts that failed.
+  const wasLive = existing.publishedAt !== null && existing.publishedAt <= new Date()
+  const newText =
+    (updateData.title ?? existing.title) !== existing.title ||
+    (updateData.content ?? existing.content) !== existing.content
+  void queueChangelogDrafts(id, { onlyFailed: wasLive && !newText })
 
   return getChangelogById(id)
 }

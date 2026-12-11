@@ -29,6 +29,7 @@ import {
   getSupportedLanguages,
   type SupportedLanguages,
 } from '@/lib/server/domains/settings/supported-languages'
+import { assertHelpCenterLocaleEditable } from '@/lib/server/domains/plan-limits/plan-limits.locales'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'changelog-translations' })
@@ -93,6 +94,7 @@ export async function getChangelogSource(id: ChangelogId): Promise<{
 }
 
 async function requireOfferedLanguage(id: ChangelogId, locale: string) {
+  await assertHelpCenterLocaleEditable(locale)
   const [source, languages] = await Promise.all([getChangelogSource(id), getSupportedLanguages()])
   if (!source) {
     throw new NotFoundError('CHANGELOG_NOT_FOUND', `Changelog entry with ID ${id} not found`)
@@ -333,7 +335,10 @@ export async function insertChangelogTranslationDraft(
   return rows.length > 0
 }
 
-/** An AI draft no person has changed (their save clears its checks), behind the entry's text. */
+/**
+ * An AI draft no person has saved, published or marked up to date (each clears
+ * its checks), behind the entry's text.
+ */
 export function isOutdatedAiDraft(version: ChangelogTranslation, revision: number): boolean {
   return (
     version.status === 'draft' && version.checkResult !== null && version.sourceRevision < revision
@@ -363,14 +368,16 @@ export async function replaceAiDraft(
   return rows.length > 0
 }
 
+/** Publish or unpublish a version. It is a person's from then on, so its AI checks go. */
 export async function setChangelogTranslationStatus(
   id: ChangelogId,
   locale: string,
   status: ChangelogTranslationStatus
 ): Promise<ChangelogTranslation> {
+  await assertHelpCenterLocaleEditable(locale)
   const [row] = await db
     .update(changelogEntryTranslations)
-    .set({ status, updatedAt: new Date() })
+    .set({ status, checkResult: null, updatedAt: new Date() })
     .where(
       and(
         eq(changelogEntryTranslations.changelogEntryId, id),
@@ -402,19 +409,26 @@ export async function deleteChangelogTranslation(id: ChangelogId, locale: string
 
 /**
  * Record that a version matches its entry's current text, after a person
- * checked it ("Mark as up to date").
+ * checked it ("Mark as up to date"). It is theirs from then on, so its AI
+ * checks go.
  */
 export async function markChangelogTranslationCurrent(
   id: ChangelogId,
   locale: string
 ): Promise<ChangelogTranslation> {
+  await assertHelpCenterLocaleEditable(locale)
   const source = await getChangelogSource(id)
   if (!source) {
     throw new NotFoundError('CHANGELOG_NOT_FOUND', `Changelog entry with ID ${id} not found`)
   }
   const [row] = await db
     .update(changelogEntryTranslations)
-    .set({ sourceRevision: source.revision, sourceText: source.text, updatedAt: new Date() })
+    .set({
+      sourceRevision: source.revision,
+      sourceText: source.text,
+      checkResult: null,
+      updatedAt: new Date(),
+    })
     .where(
       and(
         eq(changelogEntryTranslations.changelogEntryId, id),

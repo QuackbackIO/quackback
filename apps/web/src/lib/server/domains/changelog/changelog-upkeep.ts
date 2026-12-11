@@ -7,13 +7,14 @@
  * Turning the switch on, or adding a language, drafts nothing by itself: an
  * entry gets its drafts the next time it is published or edited.
  */
-import { db, and, eq, isNull, lte, changelogEntries } from '@/lib/server/db'
+import { db, and, eq, isNull, lte, sql, changelogEntries } from '@/lib/server/db'
 import type { ChangelogId } from '@quackback/ids'
 import { enqueueJob, enqueueJobs } from '@/lib/server/jobs/job-queue'
 import { heldHelpCenterLocales } from '@/lib/server/domains/plan-limits/plan-limits.locales'
 import { HELP_CENTER_TRANSLATE_QUEUE } from '@/lib/server/domains/help-center/help-center-translate-jobs'
 import { getLanguageConfig } from '@/lib/server/domains/settings/settings.service'
 import { getSupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
+import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { logger } from '@/lib/server/logger'
 import {
   changelogTranslationAiAvailable,
@@ -29,15 +30,17 @@ export interface ChangelogDraftJob {
   type: 'translate-changelog'
   changelogId: string
   locale: string
-  /** Set on a row parked because the AI allowance was used up. */
-  paused?: true
+}
+
+/** Whether entries get drafts now: the switch is on and AI translation can run. */
+export async function changelogDraftsOn(): Promise<boolean> {
+  return (await getLanguageConfig()).translateChangelog && (await changelogTranslationAiAvailable())
 }
 
 /** The languages to draft the entry in now, and the text revision they are drafted from. */
 async function wantedDrafts(id: ChangelogId): Promise<{ locales: string[]; revision: number }> {
   const none = { locales: [], revision: 0 }
-  if (!(await getLanguageConfig()).translateChangelog) return none
-  if (!(await changelogTranslationAiAvailable())) return none
+  if (!(await changelogDraftsOn())) return none
   const [entry] = await db
     .select({ locale: changelogEntries.locale, revision: changelogEntries.textRevision })
     .from(changelogEntries)
@@ -57,14 +60,20 @@ async function wantedDrafts(id: ChangelogId): Promise<{ locales: string[]; revis
 
 /**
  * Queue an entry's drafts, once per language and text revision. Errors are
- * logged, never thrown: a translation outage never blocks a save.
+ * logged, never thrown: a translation outage never blocks a save. One that
+ * failed runs again; `onlyFailed` queues no others.
  */
-export async function queueChangelogDrafts(id: ChangelogId): Promise<void> {
+export async function queueChangelogDrafts(
+  id: ChangelogId,
+  { onlyFailed = false } = {}
+): Promise<void> {
   try {
     const { locales, revision } = await wantedDrafts(id)
     if (locales.length === 0) return
+    const failed = await dropFailedDrafts(id)
+    const queued = onlyFailed ? locales.filter((locale) => failed.includes(locale)) : locales
     await enqueueJobs(
-      locales.map((locale) => ({
+      queued.map((locale) => ({
         queue: HELP_CENTER_TRANSLATE_QUEUE,
         payload: { type: 'translate-changelog', changelogId: id, locale },
         dedupeKey: `changelog:${id}:${locale}:${revision}`,
@@ -76,10 +85,41 @@ export async function queueChangelogDrafts(id: ChangelogId): Promise<void> {
   }
 }
 
+/** Remove an entry's failed jobs, so they can be queued again. Returns their languages. */
+async function dropFailedDrafts(id: ChangelogId): Promise<string[]> {
+  const result = await db.execute(sql`
+    DELETE FROM job_queue
+    WHERE queue = ${HELP_CENTER_TRANSLATE_QUEUE} AND status = 'failed'
+      AND payload->>'type' = 'translate-changelog' AND payload->>'changelogId' = ${id}
+    RETURNING payload->>'locale' AS locale
+  `)
+  return getExecuteRows<{ locale: string }>(result).map((row) => row.locale)
+}
+
+/** The daily catch-up: queue again the drafts whose job failed. */
+export async function retryFailedChangelogDrafts(): Promise<void> {
+  if (!(await changelogDraftsOn())) return
+  const result = await db.execute(sql`
+    SELECT DISTINCT payload->>'changelogId' AS id FROM job_queue
+    WHERE queue = ${HELP_CENTER_TRANSLATE_QUEUE} AND status = 'failed'
+      AND payload->>'type' = 'translate-changelog'
+  `)
+  for (const { id } of getExecuteRows<{ id: ChangelogId }>(result)) {
+    await queueChangelogDrafts(id, { onlyFailed: true })
+  }
+}
+
 /** Draft one entry in one language, if it is still wanted. */
-export async function runChangelogDraft({ changelogId, locale }: ChangelogDraftJob): Promise<void> {
+export async function runChangelogDraft(
+  { changelogId, locale }: ChangelogDraftJob,
+  jobId: string
+): Promise<void> {
   const id = changelogId as ChangelogId
-  if (!(await wantedDrafts(id)).locales.includes(locale)) return
+  if (!(await wantedDrafts(id)).locales.includes(locale)) {
+    // Wanted again, for the same text, it may be queued again.
+    await db.execute(sql`UPDATE job_queue SET dedupe_key = NULL WHERE job_id = ${jobId}`)
+    return
+  }
   const outcome = await translateChangelogEntry(id, locale, { refreshAiDraft: true })
   if (outcome.kind !== 'paused') return
   await enqueueJob({

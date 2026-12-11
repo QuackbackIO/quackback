@@ -31,6 +31,7 @@ import { isRetryableError } from './hook-utils'
 // execute its target's top level under whichever workspace reached it first
 // (`jobs/JOBS.md` §9); `__tests__/handler-imports.test.ts` enforces it.
 import { db, webhooks, eq, sql } from '@/lib/server/db'
+import { queueChangelogDrafts } from '@/lib/server/domains/changelog/changelog-upkeep'
 import { notifyChangelogPublished } from '@/lib/server/domains/changelog/changelog.service'
 import {
   handleMaintenanceStart,
@@ -206,6 +207,8 @@ async function handleDelayedChangelogPublish(hookConfig: Record<string, unknown>
     : { type: 'service' as const, displayName: 'scheduler' }
 
   await notifyChangelogPublished(changelogId as ChangelogId, actor, notify)
+  // One announced before is not announced again, but is live again.
+  await queueChangelogDrafts(changelogId as ChangelogId)
 }
 
 /**

@@ -32,6 +32,7 @@ import {
   type TranslationGlossary,
 } from '@/lib/server/translation/glossary'
 import { getSupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
+import { assertHelpCenterLocaleEditable } from '@/lib/server/domains/plan-limits/plan-limits.locales'
 import { logger } from '@/lib/server/logger'
 import {
   changelogLanguagesFor,
@@ -113,6 +114,7 @@ export async function translateChangelogEntry(
       'AI translation is not available: it needs an AI model and the AI translation plan feature'
     )
   }
+  await assertHelpCenterLocaleEditable(locale)
   const [source, languages, existing] = await Promise.all([
     getChangelogSource(id),
     getSupportedLanguages(),
