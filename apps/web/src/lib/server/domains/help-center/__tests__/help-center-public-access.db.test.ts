@@ -1,6 +1,7 @@
 /**
  * Public help center reads against a real database: what the landing cards
- * count, and how a signed-out visitor's vote is kept.
+ * count, how a signed-out visitor's vote is kept, and that a related articles
+ * read reaches only an article the visitor can open.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId } from '@quackback/ids'
@@ -22,6 +23,7 @@ vi.mock('@/lib/server/db', async (original) => ({
 
 import { listPublicCategories } from '../help-center.category.service'
 import { recordArticleFeedback } from '../help-center.article-feedback.service'
+import { getRelatedArticles } from '../help-center-related.service'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -44,7 +46,12 @@ const member: Actor = {
 
 async function category(
   name: string,
-  opts: { parentId?: KbCategoryId; isPublic?: boolean; segmentIds?: string[] } = {}
+  opts: {
+    parentId?: KbCategoryId
+    isPublic?: boolean
+    segmentIds?: string[]
+    deleted?: boolean
+  } = {}
 ): Promise<KbCategoryId> {
   const id = createId('kb_category') as KbCategoryId
   await testDb.insert(helpCenterCategories).values({
@@ -54,13 +61,14 @@ async function category(
     isPublic: opts.isPublic ?? true,
     parentId: opts.parentId ?? null,
     segmentIds: opts.segmentIds ?? [],
+    deletedAt: opts.deleted ? new Date() : null,
   })
   return id
 }
 
 async function article(
   categoryId: KbCategoryId,
-  opts: { published?: boolean; segmentIds?: string[] } = {}
+  opts: { published?: boolean; publishedAt?: Date; segmentIds?: string[]; deleted?: boolean } = {}
 ): Promise<KbArticleId> {
   const id = createId('kb_article') as KbArticleId
   await testDb.insert(helpCenterArticles).values({
@@ -70,10 +78,30 @@ async function article(
     title: `Article ${id}`,
     content: 'Body',
     principalId: AUTHOR,
-    publishedAt: opts.published === false ? null : new Date(Date.now() - 60_000),
+    publishedAt:
+      opts.published === false ? null : (opts.publishedAt ?? new Date(Date.now() - 60_000)),
     segmentIds: opts.segmentIds ?? [],
+    deletedAt: opts.deleted ? new Date() : null,
   })
   return id
+}
+
+const TOMORROW = new Date(Date.now() + 24 * 60 * 60 * 1000)
+
+/**
+ * One article of each kind a signed-out visitor cannot open, each filed
+ * beside (or, for the category kinds, apart from) an open article in `open`.
+ */
+async function closedArticles(open: KbCategoryId): Promise<Array<[string, KbArticleId]>> {
+  return [
+    ['a draft', await article(open, { published: false })],
+    ['a scheduled article', await article(open, { publishedAt: TOMORROW })],
+    ['a deleted article', await article(open, { deleted: true })],
+    ['an article for a segment', await article(open, { segmentIds: [SEGMENT] })],
+    ['a private category', await article(await category('Private', { isPublic: false }))],
+    ['a deleted category', await article(await category('Deleted', { deleted: true }))],
+    ['a category for a segment', await article(await category('Gated', { segmentIds: [SEGMENT] }))],
+  ]
 }
 
 describe.skipIf(!fixture.available)('public help center against the database', () => {
@@ -172,6 +200,38 @@ describe.skipIf(!fixture.available)('public help center against the database', (
       expect(b).not.toBe(elsewhere)
       expect((await counts(id)).rows.sort()).toEqual([false, false, true])
       expect(await counts(other)).toEqual({ helpful: 1, notHelpful: 0, rows: [true] })
+    })
+  })
+
+  describe('related articles', () => {
+    it('recommends nothing for an article the visitor cannot open', async () => {
+      const open = await category('Open')
+      const neighbour = await article(open)
+      await article(open)
+      // The first four are filed in the open category itself, beside `neighbour`.
+      for (const [kind, id] of (await closedArticles(open)).slice(0, 4)) {
+        expect(await getRelatedArticles(id, 4, ANONYMOUS_ACTOR), kind).toEqual([])
+      }
+
+      const forOpen = await getRelatedArticles(neighbour, 4, ANONYMOUS_ACTOR)
+      expect(forOpen.length).toBeGreaterThan(0)
+    })
+
+    it('recommends nothing for an article in a category the visitor cannot open', async () => {
+      const open = await category('Open')
+      await article(open)
+      for (const [kind, id] of (await closedArticles(open)).slice(4)) {
+        expect(await getRelatedArticles(id, 4, ANONYMOUS_ACTOR), kind).toEqual([])
+      }
+    })
+
+    it('recommends for a segment article to a member of the segment', async () => {
+      const gatedCategory = await category('Gated', { segmentIds: [SEGMENT] })
+      const seed = await article(gatedCategory)
+      const sibling = await article(gatedCategory)
+
+      expect((await getRelatedArticles(seed, 4, member)).map((a) => a.id)).toEqual([sibling])
+      expect(await getRelatedArticles(seed, 4, ANONYMOUS_ACTOR)).toEqual([])
     })
   })
 })
