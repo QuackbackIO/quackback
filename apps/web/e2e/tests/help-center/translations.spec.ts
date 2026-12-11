@@ -10,7 +10,7 @@ import { test, expect } from '../../support/fixtures'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { supportDb } from '../../support/db'
 import { withSettings } from '../../support/isolated-settings'
-import { pickLanguage } from '../../support/languages'
+import { hcLanguages, pickLanguage } from '../../support/languages'
 import { waitForHydration } from '../../utils/helpers'
 import {
   articlePath,
@@ -78,7 +78,7 @@ test.describe('help center languages', { tag: '@isolated' }, () => {
         title: `Added ${marker}`,
         publish: true,
       })
-      await withSettings({ help_center_config: { 'locales.additional': [] } }, async () => {
+      await withSettings(hcLanguages({ main: 'en' }), async () => {
         // Not offered yet: the address opens the main language's home.
         expect(await visit(page, '/hc/de')).toMatchObject({ status: 301, location: '/hc' })
         const admin = await asPerson('admin')
