@@ -35,7 +35,7 @@ export function AdminFilterLayout({
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
 
   return (
-    <div className="flex h-full">
+    <div className="group/filter-layout flex h-full">
       {/* Filters - Desktop */}
       <aside
         data-side-pane=""
@@ -60,8 +60,8 @@ export function AdminFilterLayout({
         )}
       </aside>
 
-      {/* Mobile filter button */}
-      <div className="lg:hidden fixed bottom-4 start-4 z-50">
+      {/* Mobile filter button. A page with its own actions down there hides it on a phone. */}
+      <div className="max-sm:group-has-[[data-hides-filter-button]]/filter-layout:hidden lg:hidden fixed bottom-4 start-4 z-50">
         <Sheet open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
           <SheetTrigger asChild>
             <Button size="lg">
