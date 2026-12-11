@@ -5,21 +5,27 @@ import { PencilIcon, XMarkIcon } from '@heroicons/react/24/solid'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { Button } from '@/components/ui/button'
-import { updateGlossaryFn } from '@/lib/server/functions/language-settings-changes'
-import type { GlossaryTerm, LanguageSettingsView } from '@/lib/shared/language-settings-view'
+import {
+  removeGlossaryTermFn,
+  saveGlossaryTermFn,
+} from '@/lib/server/functions/language-settings-changes'
+import {
+  MAX_GLOSSARY_TERMS,
+  type GlossaryTerm,
+  type LanguageSettingsView,
+} from '@/lib/shared/language-settings-view'
 import { GlossaryTermDialog } from './glossary-term-dialog'
 import { useLanguageNames } from './use-language-name'
 import { useSaveLanguages } from './use-language-settings'
-
-const MAX_TERMS = 100
 
 export function GlossaryCard({ view }: { view: LanguageSettingsView }) {
   const intl = useIntl()
   // The term being edited, or 'new'.
   const [editing, setEditing] = useState<GlossaryTerm | 'new' | null>(null)
-  const save = useSaveLanguages((glossary: GlossaryTerm[]) =>
-    updateGlossaryFn({ data: { glossary } })
+  const save = useSaveLanguages((data: { term: GlossaryTerm; replaces?: string }) =>
+    saveGlossaryTermFn({ data })
   )
+  const remove = useSaveLanguages((term: string) => removeGlossaryTermFn({ data: { term } }))
   const { glossary } = view
   const languages = view.languages.map((l) => l.language)
 
@@ -37,7 +43,7 @@ export function GlossaryCard({ view }: { view: LanguageSettingsView }) {
         <Button
           variant="outline"
           size="sm"
-          disabled={save.isPending || glossary.length >= MAX_TERMS}
+          disabled={glossary.length >= MAX_GLOSSARY_TERMS}
           onClick={() => setEditing('new')}
         >
           <FormattedMessage id="admin.settings.language.glossary.add" defaultMessage="Add term" />
@@ -58,9 +64,9 @@ export function GlossaryCard({ view }: { view: LanguageSettingsView }) {
               key={term.term}
               term={term}
               languages={languages}
-              disabled={save.isPending}
+              disabled={remove.isPending}
               onEdit={() => setEditing(term)}
-              onRemove={() => save.mutate(glossary.filter((t) => t !== term))}
+              onRemove={() => remove.mutate(term.term)}
             />
           ))}
         </SettingRows>
@@ -72,11 +78,10 @@ export function GlossaryCard({ view }: { view: LanguageSettingsView }) {
           languages={languages}
           onClose={() => setEditing(null)}
           onSave={async (next) => {
-            await save.mutateAsync(
-              editing === 'new'
-                ? [...glossary, next]
-                : glossary.map((t) => (t === editing ? next : t))
-            )
+            await save.mutateAsync({
+              term: next,
+              replaces: editing === 'new' ? undefined : editing.term,
+            })
             setEditing(null)
           }}
         />

@@ -7,4 +7,8 @@ describe('the help center settings tab in the URL', () => {
     expect(searchSchema.parse({ tab: 'domains-languages' })).toEqual({ tab: 'domain' })
     expect(searchSchema.parse({})).toEqual({})
   })
+
+  it('opens General for a tab it does not know', () => {
+    expect(searchSchema.parse({ tab: 'nope' }).tab).toBeUndefined()
+  })
 })

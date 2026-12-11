@@ -83,7 +83,6 @@ export function GlossaryTermDialog({
               onChange={(e) => setText(e.target.value)}
               maxLength={MAX_LENGTH}
               aria-invalid={repeated || undefined}
-              autoFocus
             />
             {repeated && (
               <p role="alert" className="text-xs text-destructive">

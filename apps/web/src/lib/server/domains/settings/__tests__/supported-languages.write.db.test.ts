@@ -37,8 +37,13 @@ vi.mock('@/lib/server/cache', async (original) => ({
 
 const { getHelpCenterConfig, getLanguageConfig } = await import('../settings.service')
 const { getWidgetConfig } = await import('../settings.widget')
-const { addSupportedLanguage, removeSupportedLanguage, updateLanguages } =
-  await import('../supported-languages.write')
+const {
+  addSupportedLanguage,
+  removeGlossaryTerm,
+  removeSupportedLanguage,
+  saveGlossaryTerm,
+  updateLanguages,
+} = await import('../supported-languages.write')
 const { getLanguageSettingsView } = await import('../language-settings-view')
 const { invalidateTierLimitsCache } = await import('../tier-limits.service')
 const { publishArticle } =
@@ -290,6 +295,28 @@ it('the glossary replaces the stored one', async () => {
   await updateLanguages({ glossary: [{ term: 'Board', translations: { de: 'Tafel' } }] })
   await updateLanguages({ glossary: [{ term: 'Acme', translations: {} }] })
   expect((await getLanguageSettingsView()).glossary).toEqual([{ term: 'Acme', translations: {} }])
+})
+
+it('a saved term keeps the terms others changed meanwhile', async () => {
+  const terms = async () => (await getLanguageSettingsView()).glossary.map((t) => t.term)
+  await saveGlossaryTerm({ term: 'Acme', translations: {} })
+  await saveGlossaryTerm({ term: 'Board', translations: {} })
+  await saveGlossaryTerm({ term: 'Acme Corp', translations: {} }, 'Acme')
+  expect(await terms()).toEqual(['Acme Corp', 'Board'])
+  await removeGlossaryTerm('acme corp')
+  expect(await terms()).toEqual(['Board'])
+})
+
+it('a full glossary refuses a new term, and still takes a change', async () => {
+  const glossary = Array.from({ length: 100 }, (_, i) => ({ term: `t${i}`, translations: {} }))
+  await updateLanguages({ glossary })
+  await expect(saveGlossaryTerm({ term: 'one more', translations: {} })).rejects.toThrow(
+    /at most 100/
+  )
+  await saveGlossaryTerm({ term: 'T0', translations: { de: 'x' } }, 't0')
+  const saved = (await getLanguageSettingsView()).glossary
+  expect(saved).toHaveLength(100)
+  expect(saved).toContainEqual({ term: 'T0', translations: { de: 'x' } })
 })
 
 it('a new default language takes the messenger texts with it', async () => {

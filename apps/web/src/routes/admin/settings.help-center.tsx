@@ -28,7 +28,8 @@ export const searchSchema = z.object({
   tab: z
     .enum(['general', 'domain', 'domains-languages'])
     .transform((tab) => (tab === 'domains-languages' ? 'domain' : tab))
-    .optional(),
+    .optional()
+    .catch(undefined),
 })
 
 export const Route = createFileRoute('/admin/settings/help-center')({

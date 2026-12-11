@@ -3,12 +3,19 @@ import type { Transaction } from '@/lib/server/db'
 import { ValidationError } from '@/lib/shared/errors'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import type { SupportedLocale } from '@/lib/shared/i18n'
-import { storedGlossary } from '@/lib/shared/glossary'
+import {
+  glossaryTerms,
+  storedGlossary,
+  withGlossaryTerm,
+  withoutGlossaryTerm,
+} from '@/lib/shared/glossary'
 import { openHelpCenterLocales } from '@/lib/shared/help-center-url'
 import type { LanguagePageLabelsPatch, LanguagesPatch } from '@/lib/shared/languages-settings'
 import {
   AUTOMATIC_TRANSLATION_KINDS,
+  MAX_GLOSSARY_TERMS,
   type AutomaticTranslationKind,
+  type GlossaryTerm,
 } from '@/lib/shared/language-settings-view'
 import { openLanguagesNow } from '@/lib/server/domains/help-center/help-center-open-languages'
 import { heldHelpCenterLocalesIn } from '@/lib/server/domains/plan-limits/plan-limits.locales'
@@ -34,13 +41,13 @@ const SWITCHES = {
 
 /** Change the languages, the switches and the glossary together, in one transaction. */
 export async function updateLanguages(
-  change: LanguagesPatch | ((current: SupportedLanguages) => LanguagesPatch)
+  change: LanguagesPatch | ((current: SupportedLanguages, row: SettingsRecord) => LanguagesPatch)
 ): Promise<void> {
   let transaction: Transaction | undefined
   try {
     await writeLockedSettings({}, async (tx, row) => {
       transaction = tx as Transaction
-      const patch = typeof change === 'function' ? change(supportedLanguagesOf(row)) : change
+      const patch = typeof change === 'function' ? change(supportedLanguagesOf(row), row) : change
       await writeLanguages(transaction, patch)
     })
   } catch (error) {
@@ -54,6 +61,33 @@ export async function updateLanguages(
 export function addSupportedLanguage(language: SupportedLocale): Promise<void> {
   return updateLanguages(({ extra }) => ({
     extraLanguages: (extra.includes(language) ? extra : [...extra, language]) as SupportedLocale[],
+  }))
+}
+
+/**
+ * Change one glossary term, keeping what others changed meanwhile: in place of
+ * the term named `replaces` when it is renamed.
+ */
+export function saveGlossaryTerm(term: GlossaryTerm, replaces?: string): Promise<void> {
+  return changeGlossary((terms) => {
+    const glossary = withGlossaryTerm(terms, term, replaces)
+    if (glossary.length > Math.max(terms.length, MAX_GLOSSARY_TERMS)) {
+      throw new ValidationError(
+        'GLOSSARY_FULL',
+        `The glossary holds at most ${MAX_GLOSSARY_TERMS} terms`
+      )
+    }
+    return glossary
+  })
+}
+
+export function removeGlossaryTerm(term: string): Promise<void> {
+  return changeGlossary((terms) => withoutGlossaryTerm(terms, term))
+}
+
+function changeGlossary(change: (terms: GlossaryTerm[]) => GlossaryTerm[]): Promise<void> {
+  return updateLanguages((_, row) => ({
+    glossary: change(glossaryTerms(parseHelpCenterConfig(row).autoTranslate)),
   }))
 }
 

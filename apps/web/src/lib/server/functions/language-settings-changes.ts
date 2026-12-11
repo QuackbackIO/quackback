@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { requireAuth } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
-import { glossarySchema } from '@/lib/shared/language-settings-view'
+import { glossaryTermSchema } from '@/lib/shared/language-settings-view'
 
 const languageSchema = z.enum(SUPPORTED_LOCALES)
 
@@ -57,15 +57,27 @@ export const updateLanguageSettingsFn = createServerFn({ method: 'POST' })
     return getLanguageSettingsView()
   })
 
-export const updateGlossaryFn = createServerFn({ method: 'POST' })
-  .validator(z.object({ glossary: glossarySchema }))
+export const saveGlossaryTermFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ term: glossaryTermSchema, replaces: z.string().max(100).optional() }))
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
-    const [{ updateLanguages }, { getLanguageSettingsView }] = await Promise.all([
+    const [{ saveGlossaryTerm }, { getLanguageSettingsView }] = await Promise.all([
       import('@/lib/server/domains/settings/supported-languages.write'),
       import('@/lib/server/domains/settings/language-settings-view'),
     ])
-    await updateLanguages({ glossary: data.glossary })
+    await saveGlossaryTerm(data.term, data.replaces)
+    return getLanguageSettingsView()
+  })
+
+export const removeGlossaryTermFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ term: z.string().max(100) }))
+  .handler(async ({ data }) => {
+    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const [{ removeGlossaryTerm }, { getLanguageSettingsView }] = await Promise.all([
+      import('@/lib/server/domains/settings/supported-languages.write'),
+      import('@/lib/server/domains/settings/language-settings-view'),
+    ])
+    await removeGlossaryTerm(data.term)
     return getLanguageSettingsView()
   })
 

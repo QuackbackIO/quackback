@@ -32,6 +32,27 @@ export function glossaryTerms(stored: StoredGlossary): GlossaryTerm[] {
   return [...terms.values()]
 }
 
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/**
+ * The glossary with `term` in it: in place of the term named `replaces`, or of
+ * its own name, else at the end.
+ */
+export function withGlossaryTerm(
+  terms: readonly GlossaryTerm[],
+  term: GlossaryTerm,
+  replaces?: string
+): GlossaryTerm[] {
+  const places = [replaces ?? term.term, term.term]
+  const at = terms.findIndex((t) => places.some((name) => same(t.term, name)))
+  const rest = terms.filter((t) => !places.some((name) => same(t.term, name)))
+  return at < 0 ? [...rest, term] : rest.toSpliced(at, 0, term)
+}
+
+export function withoutGlossaryTerm(terms: readonly GlossaryTerm[], term: string): GlossaryTerm[] {
+  return terms.filter((t) => !same(t.term, term))
+}
+
 export function storedGlossary(terms: readonly GlossaryTerm[]): Required<StoredGlossary> {
   const protectedTerms: string[] = []
   const fixedTranslations: Required<StoredGlossary>['fixedTranslations'] = {}

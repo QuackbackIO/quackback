@@ -86,7 +86,15 @@ const KEYWORDS: Record<string, string[]> = {
   '/admin/settings/widget/install': ['install', 'snippet', 'website', 'embed'],
   '/admin/settings/portal': ['branding', 'logo', 'color', 'theme', 'header', 'customise', 'font'],
   '/admin/settings/general': ['modules', 'workspace', 'name'],
-  '/admin/settings/languages': ['language', 'translate', 'translation', 'glossary', 'locale'],
+  '/admin/settings/languages': [
+    'language',
+    'default language',
+    'main language',
+    'translate',
+    'translation',
+    'glossary',
+    'locale',
+  ],
   '/admin/settings/email': ['emails', 'turn off email', 'stop email', 'email switch'],
   '/admin/settings/ai/setup': ['agent', 'copilot', 'messenger'],
   // Training holds what the Knowledge and Guidance tabs did; Q&A were snippets.

@@ -66,7 +66,7 @@ export function SupportedLanguagesCard({ view }: { view: LanguageSettingsView })
         full ? (
           <LimitReached used={listed.length} limit={view.limit!} />
         ) : (
-          <Button size="sm" disabled={add.isPending} onClick={() => setOpen({ dialog: 'add' })}>
+          <Button size="sm" onClick={() => setOpen({ dialog: 'add' })}>
             <FormattedMessage id="admin.settings.language.add" defaultMessage="Add language" />
           </Button>
         )
