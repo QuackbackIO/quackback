@@ -10462,7 +10462,6 @@
   "admin.status.monitors.form.grace": "Thời gian ân hạn",
   "admin.status.monitors.form.minutes": "phút",
   "admin.status.monitors.form.checkedFrom": "Từ {location}",
-  "admin.status.monitors.form.checkedFromServer": "Từ máy chủ này",
   "admin.status.monitors.form.locations": "Kiểm tra từ",
   "admin.status.monitors.form.locationsLimit": "Gói của bạn kiểm tra mỗi mục giám sát từ tối đa {count} vị trí.",
   "admin.status.monitors.form.downWhen": "Ngừng hoạt động khi",

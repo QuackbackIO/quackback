@@ -10491,7 +10491,6 @@
   "admin.status.monitors.form.grace": "Гратисен период",
   "admin.status.monitors.form.minutes": "минути",
   "admin.status.monitors.form.checkedFrom": "От {location}",
-  "admin.status.monitors.form.checkedFromServer": "От този сървър",
   "admin.status.monitors.form.locations": "Проверява се от",
   "admin.status.monitors.form.locationsLimit": "Планът ви проверява всеки монитор от най-много {count} местоположения.",
   "admin.status.monitors.form.downWhen": "Не работи, когато",

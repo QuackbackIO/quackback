@@ -10462,7 +10462,6 @@
   "admin.status.monitors.form.grace": "Palugit",
   "admin.status.monitors.form.minutes": "minuto",
   "admin.status.monitors.form.checkedFrom": "Mula sa {location}",
-  "admin.status.monitors.form.checkedFromServer": "Mula sa server na ito",
   "admin.status.monitors.form.locations": "Sinusuri mula sa",
   "admin.status.monitors.form.locationsLimit": "Sa iyong plan, sinusuri ang bawat monitor mula sa hindi hihigit sa {count} lokasyon.",
   "admin.status.monitors.form.downWhen": "Down kapag",

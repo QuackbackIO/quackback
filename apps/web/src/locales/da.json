@@ -10491,7 +10491,6 @@
   "admin.status.monitors.form.grace": "Respittid",
   "admin.status.monitors.form.minutes": "minutter",
   "admin.status.monitors.form.checkedFrom": "Fra {location}",
-  "admin.status.monitors.form.checkedFromServer": "Fra denne server",
   "admin.status.monitors.form.locations": "Tjekkes fra",
   "admin.status.monitors.form.locationsLimit": "Din plan tjekker hver overvågning fra op til {count} lokationer.",
   "admin.status.monitors.form.downWhen": "Nede, når",

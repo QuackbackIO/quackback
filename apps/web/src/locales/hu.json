@@ -10491,7 +10491,6 @@
   "admin.status.monitors.form.grace": "Türelmi idő",
   "admin.status.monitors.form.minutes": "perc",
   "admin.status.monitors.form.checkedFrom": "Helyszín: {location}",
-  "admin.status.monitors.form.checkedFromServer": "Erről a szerverről",
   "admin.status.monitors.form.locations": "Ellenőrzés helyszínei",
   "admin.status.monitors.form.locationsLimit": "A csomagod minden figyelőt legfeljebb {count} helyszínről ellenőriz.",
   "admin.status.monitors.form.downWhen": "Leállt, ha",

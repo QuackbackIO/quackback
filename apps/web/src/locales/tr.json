@@ -10491,7 +10491,6 @@
   "admin.status.monitors.form.grace": "Ek süre",
   "admin.status.monitors.form.minutes": "dakika",
   "admin.status.monitors.form.checkedFrom": "Konum: {location}",
-  "admin.status.monitors.form.checkedFromServer": "Bu sunucudan",
   "admin.status.monitors.form.locations": "Kontrol konumları",
   "admin.status.monitors.form.locationsLimit": "Planınız her izlemeyi en fazla {count} konumdan kontrol eder.",
   "admin.status.monitors.form.downWhen": "Çalışmıyor sayılır, şu durumda:",

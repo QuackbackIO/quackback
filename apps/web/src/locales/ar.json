@@ -10512,7 +10512,6 @@
   "admin.status.monitors.form.grace": "فترة السماح",
   "admin.status.monitors.form.minutes": "دقيقة",
   "admin.status.monitors.form.checkedFrom": "من {location}",
-  "admin.status.monitors.form.checkedFromServer": "من هذا الخادم",
   "admin.status.monitors.form.locations": "يُفحص من",
   "admin.status.monitors.form.locationsLimit": "عدد المواقع لكل مراقِب في اشتراكك: {count}.",
   "admin.status.monitors.form.downWhen": "متوقف عندما يفشل",

@@ -10491,7 +10491,6 @@
   "admin.status.monitors.form.grace": "Razdoblje odgode",
   "admin.status.monitors.form.minutes": "minute",
   "admin.status.monitors.form.checkedFrom": "S lokacije {location}",
-  "admin.status.monitors.form.checkedFromServer": "S ovog poslužitelja",
   "admin.status.monitors.form.locations": "Provjerava se s lokacija",
   "admin.status.monitors.form.locationsLimit": "Vaš paket provjerava svaki monitor s najviše {count} lokacija.",
   "admin.status.monitors.form.downWhen": "Ne radi kad",

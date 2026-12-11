@@ -10491,7 +10491,6 @@
   "admin.status.monitors.form.grace": "Qoʻshimcha kutish vaqti",
   "admin.status.monitors.form.minutes": "daqiqa",
   "admin.status.monitors.form.checkedFrom": "{location} joylashuvidan",
-  "admin.status.monitors.form.checkedFromServer": "Bu serverdan",
   "admin.status.monitors.form.locations": "Tekshiruv joylashuvlari",
   "admin.status.monitors.form.locationsLimit": "Tarifingiz har bir kuzatuvni koʻpi bilan {count} ta joylashuvdan tekshiradi.",
   "admin.status.monitors.form.downWhen": "Ishlamayapti deb hisoblanadi, agar",

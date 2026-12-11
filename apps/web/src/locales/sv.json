@@ -10491,7 +10491,6 @@
   "admin.status.monitors.form.grace": "Respitperiod",
   "admin.status.monitors.form.minutes": "minuter",
   "admin.status.monitors.form.checkedFrom": "Från {location}",
-  "admin.status.monitors.form.checkedFromServer": "Från den här servern",
   "admin.status.monitors.form.locations": "Kontrolleras från",
   "admin.status.monitors.form.locationsLimit": "Ditt abonnemang kontrollerar varje bevakning från upp till {count} platser.",
   "admin.status.monitors.form.downWhen": "Nere när",

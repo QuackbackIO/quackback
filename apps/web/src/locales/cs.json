@@ -10491,7 +10491,6 @@
   "admin.status.monitors.form.grace": "Doba odkladu",
   "admin.status.monitors.form.minutes": "minut",
   "admin.status.monitors.form.checkedFrom": "Z lokality {location}",
-  "admin.status.monitors.form.checkedFromServer": "Z tohoto serveru",
   "admin.status.monitors.form.locations": "Kontrolováno z",
   "admin.status.monitors.form.locationsLimit": "Váš tarif kontroluje každý monitor až z {count} lokalit.",
   "admin.status.monitors.form.downWhen": "Nedostupné, když",

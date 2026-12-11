@@ -10512,7 +10512,6 @@
   "admin.status.monitors.form.grace": "Délai de grâce",
   "admin.status.monitors.form.minutes": "minutes",
   "admin.status.monitors.form.checkedFrom": "Depuis {location}",
-  "admin.status.monitors.form.checkedFromServer": "Depuis ce serveur",
   "admin.status.monitors.form.locations": "Vérifié depuis",
   "admin.status.monitors.form.locationsLimit": "Votre offre vérifie chaque moniteur depuis {count} emplacements au maximum.",
   "admin.status.monitors.form.downWhen": "En panne quand",

@@ -10491,7 +10491,6 @@
   "admin.status.monitors.form.grace": "Período de tolerância",
   "admin.status.monitors.form.minutes": "minutos",
   "admin.status.monitors.form.checkedFrom": "A partir de {location}",
-  "admin.status.monitors.form.checkedFromServer": "A partir deste servidor",
   "admin.status.monitors.form.locations": "Verificado a partir de",
   "admin.status.monitors.form.locationsLimit": "O seu plano verifica cada monitor a partir de até {count} localizações.",
   "admin.status.monitors.form.downWhen": "Em baixo quando",

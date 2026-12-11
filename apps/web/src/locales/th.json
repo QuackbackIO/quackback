@@ -10512,7 +10512,6 @@
   "admin.status.monitors.form.grace": "ระยะผ่อนผัน",
   "admin.status.monitors.form.minutes": "นาที",
   "admin.status.monitors.form.checkedFrom": "จาก {location}",
-  "admin.status.monitors.form.checkedFromServer": "จากเซิร์ฟเวอร์นี้",
   "admin.status.monitors.form.locations": "ตรวจสอบจาก",
   "admin.status.monitors.form.locationsLimit": "แพ็กเกจของคุณตรวจสอบแต่ละมอนิเตอร์ได้จากสูงสุด {count} ตำแหน่ง",
   "admin.status.monitors.form.downWhen": "ขัดข้องเมื่อ",

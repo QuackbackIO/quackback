@@ -10462,7 +10462,6 @@
   "admin.status.monitors.form.grace": "مهلت ارفاق",
   "admin.status.monitors.form.minutes": "دقیقه",
   "admin.status.monitors.form.checkedFrom": "از {location}",
-  "admin.status.monitors.form.checkedFromServer": "از این سرور",
   "admin.status.monitors.form.locations": "بررسی از",
   "admin.status.monitors.form.locationsLimit": "پلن شما هر مانیتور را از حداکثر {count} مکان بررسی می‌کند.",
   "admin.status.monitors.form.downWhen": "قطع، وقتی",

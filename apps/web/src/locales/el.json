@@ -10491,7 +10491,6 @@
   "admin.status.monitors.form.grace": "Περίοδος χάριτος",
   "admin.status.monitors.form.minutes": "λεπτά",
   "admin.status.monitors.form.checkedFrom": "Από {location}",
-  "admin.status.monitors.form.checkedFromServer": "Από αυτόν τον διακομιστή",
   "admin.status.monitors.form.locations": "Έλεγχος από",
   "admin.status.monitors.form.locationsLimit": "Το πρόγραμμά σας εκτελεί κάθε έλεγχο από έως {count} τοποθεσίες.",
   "admin.status.monitors.form.downWhen": "Εκτός λειτουργίας όταν",
