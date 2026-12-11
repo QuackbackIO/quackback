@@ -18,7 +18,7 @@
  * request only reads it, so a post not yet named goes to the model.
  *
  * New translations stop, while kept ones still show, when any of these says
- * no: the setting, an AI model on the post translation dial, the AI
+ * no: the setting, the reader's language not being a supported one, an AI model on the post translation dial, the AI
  * translation plan feature, the AI allowance, the per-workspace daily limit,
  * or the per-client rate limit.
  */
@@ -43,12 +43,11 @@ import {
   callTranslationModel,
   translationModelFor,
 } from '@/lib/server/domains/ai/translate-call'
-import { getLanguageConfig } from '@/lib/server/domains/settings/settings.service'
 import { markdownToTiptapJson } from '@/lib/server/markdown-tiptap'
 import { glossaryFor, type TranslationGlossary } from '@/lib/server/translation/glossary'
 import { workspaceScopedKey } from '@/lib/server/workspaces/workspace-keyed'
 import { logger } from '@/lib/server/logger'
-import { newTranslationsAllowed } from './post-translation.limits'
+import { newTranslationsAllowed, postsTranslatedFor } from './post-translation.limits'
 import {
   BodyAnswerSchema,
   TitlesAnswerSchema,
@@ -184,11 +183,6 @@ async function once<T>(key: string, work: () => Promise<T>): Promise<T> {
 
 const titleKey = (locale: string, postId: PostId) => `title:${locale}:${postId}`
 
-/** The setting, read once per request. */
-async function translationOn(): Promise<boolean> {
-  return (await getLanguageConfig()).translatePosts
-}
-
 /**
  * Titles for a list of posts in the reader's language. Posts the reader may
  * not see are left out; a post already in the reader's language comes back
@@ -198,7 +192,7 @@ export async function translatePostTitles(
   request: PostTranslationRequest
 ): Promise<PostTranslationResult[]> {
   const ids = [...new Set(request.postIds)].slice(0, MAX_POSTS_PER_REQUEST)
-  if (ids.length === 0 || !(await translationOn())) return []
+  if (ids.length === 0 || !(await postsTranslatedFor(request.locale))) return []
   const locale = request.locale
   const glossary = await glossaryFor(locale)
   const visible = await loadTranslatablePosts(ids, request.actor)
@@ -367,12 +361,12 @@ async function translateTitleChunk(
 
 /**
  * The title and body of one post in the reader's language, or null when the
- * reader may not see it (or the setting is off).
+ * reader may not see it (or posts are not translated into their language).
  */
 export async function translatePostBody(
   request: Omit<PostTranslationRequest, 'postIds'> & { postId: PostId }
 ): Promise<PostTranslationResult | null> {
-  if (!(await translationOn())) return null
+  if (!(await postsTranslatedFor(request.locale))) return null
   const locale = request.locale
   const [post] = await loadTranslatablePosts([request.postId], request.actor)
   if (!post) return null
