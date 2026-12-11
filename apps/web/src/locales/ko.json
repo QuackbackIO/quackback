@@ -11227,8 +11227,6 @@
   "email.onboarding.stalled.heading": "첫 고객까지 한 단계 남았어요",
   "email.onboarding.stalled.waitingOn": "시작 계획에 한 단계가 남아 있어요: {step}.",
   "email.onboarding.stalled.reason": "최근에 {workspace}를 설정해서 이 이메일을 받았어요.",
-  "admin.automation.builder.trigger.translateMessages": "메시지를 고객의 언어로 번역",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI가 메시지와 버튼을 번역해요. 팀원은 계속 원문을 볼 수 있어요.",
   "admin.settings.workspace.membersTab.justYou": "아직은 나 혼자예요. 팀원을 추가해 고객 답변과 피드백 분류를 함께 나눠 보세요.",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "두 관리 권한 중 하나만 있어도 모든 AI 지식을 볼 수 있어요. 어시스턴트 하나만 사용하는 항목도 포함돼요. 항목을 변경하려면 그 항목을 사용하는 모든 어시스턴트의 관리 권한이 필요해요.",
   "admin.integrationProviders.trello.resyncStillPrevious": "상태 동기화가 아직 이전 보드를 따르고 있어요. 이 보드를 따르려면 껐다가 다시 켜 주세요.",

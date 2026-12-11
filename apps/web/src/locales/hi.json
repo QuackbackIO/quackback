@@ -11227,8 +11227,6 @@
   "email.onboarding.stalled.heading": "आपके पहले ग्राहक से बस एक कदम दूर",
   "email.onboarding.stalled.waitingOn": "आपका लॉन्च प्लान एक कदम पर रुका है: {step}।",
   "email.onboarding.stalled.reason": "आपको यह ईमेल इसलिए मिला है क्योंकि आपने हाल ही में {workspace} सेट अप किया है।",
-  "admin.automation.builder.trigger.translateMessages": "संदेशों का ग्राहक की भाषा में अनुवाद करें",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI संदेशों और बटनों का अनुवाद करता है। टीम सदस्य फिर भी मूल पढ़ सकते हैं।",
   "admin.settings.workspace.membersTab.justYou": "अभी तक सिर्फ़ आप हैं। ग्राहकों को जवाब देने और फ़ीडबैक जांचने का काम बांटने के लिए कोई टीम सदस्य जोड़ें।",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "दोनों में से किसी भी मैनेज अनुमति से सारी AI जानकारी देखी जा सकती है, वे आइटम भी जिन्हें सिर्फ़ एक असिस्टेंट इस्तेमाल करता है। किसी आइटम को बदलने के लिए उसे इस्तेमाल करने वाले हर असिस्टेंट की मैनेज अनुमति चाहिए।",
   "admin.integrationProviders.trello.resyncStillPrevious": "स्टेटस सिंक अब भी पिछले बोर्ड को फ़ॉलो कर रहा है। इस बोर्ड को फ़ॉलो करने के लिए इसे बंद करके फिर से चालू करें।",

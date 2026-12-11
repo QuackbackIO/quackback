@@ -28,7 +28,10 @@ import {
   translationCalls,
 } from '../../support/post-translations'
 
-const TRANSLATE_POSTS = { language_config: { translatePosts: true } }
+const TRANSLATE_POSTS = {
+  language_config: { mainLanguage: 'en', translatePosts: true },
+  help_center_config: { 'locales.default': 'en', 'locales.additional': ['fr', 'de'] },
+}
 const fr = catalogue('fr')
 
 /**

@@ -5039,8 +5039,6 @@
   "admin.automation.builder.trigger.workflowClass": "Classe do fluxo de trabalho",
   "admin.automation.builder.trigger.minutesOfSilence": "minutos de silêncio",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "minutos antes do prazo",
-  "admin.automation.builder.trigger.translateMessages": "Traduzir as mensagens para o idioma do cliente",
-  "admin.automation.builder.trigger.translateMessagesHint": "A IA traduz as mensagens e os botões. Os colegas continuam a poder ler o original.",
   "admin.automation.builder.branch.paths": "Caminhos",
   "admin.automation.builder.branch.moveUp": "Mover caminho para cima",
   "admin.automation.builder.branch.moveDown": "Mover caminho para baixo",

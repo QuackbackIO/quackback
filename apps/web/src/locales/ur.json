@@ -11227,8 +11227,6 @@
   "email.onboarding.stalled.heading": "آپ کے پہلے کسٹمر تک بس ایک قدم",
   "email.onboarding.stalled.waitingOn": "آپ کا آغاز کا منصوبہ ایک قدم کا منتظر ہے: {step}۔",
   "email.onboarding.stalled.reason": "آپ کو یہ ای میل اس لیے موصول ہو رہی ہے کہ آپ نے حال ہی میں {workspace} سیٹ اپ کیا ہے۔",
-  "admin.automation.builder.trigger.translateMessages": "پیغامات کا کسٹمر کی زبان میں ترجمہ کریں",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI پیغامات اور بٹنوں کا ترجمہ کرتا ہے۔ ساتھی اب بھی اصل پڑھ سکتے ہیں۔",
   "admin.settings.workspace.membersTab.justYou": "ابھی تک صرف آپ ہیں۔ کسٹمرز کو جواب دینے اور فیڈبیک کی درجہ بندی میں ہاتھ بٹانے کے لیے کوئی ساتھی شامل کریں۔",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "انتظام کی کسی بھی اجازت سے AI کی تمام معلومات دیکھی جا سکتی ہیں، وہ آئٹمز بھی جنہیں صرف ایک معاون استعمال کرتا ہے۔ کسی آئٹم کو بدلنے کے لیے ان تمام معاونوں کے انتظام کی اجازت درکار ہے جو اسے استعمال کرتے ہیں۔",
   "admin.integrationProviders.trello.resyncStillPrevious": "اسٹیٹس کی ہم آہنگی اب بھی پچھلے بورڈ کو فالو کر رہی ہے۔ اس بورڈ کو فالو کرنے کے لیے اسے بند کر کے دوبارہ آن کریں۔",

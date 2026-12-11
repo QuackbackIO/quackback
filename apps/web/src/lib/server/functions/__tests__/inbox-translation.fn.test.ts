@@ -77,6 +77,7 @@ vi.mock('@/lib/server/functions/auth-helpers', () => ({
 }))
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   isFeatureEnabled: hoisted.isFeatureEnabled,
+  getMainLanguage: async () => 'en',
 }))
 vi.mock('@/lib/server/domains/conversation/conversation.service', () => ({
   sendAgentMessage: hoisted.sendAgentMessage,
@@ -319,6 +320,21 @@ describe('translateConversationMessagesFn', () => {
       translations: { conversation_msg_1: { content: 'Hello', sourceLocale: 'fr' } },
       overAllowance: false,
     })
+  })
+
+  it("leaves the customer's own language alone when it was not turned on by hand", async () => {
+    hoisted.assertConversationVisible.mockResolvedValue({
+      id: 'conversation_1',
+      translationEnabled: false,
+    })
+    hoisted.getInboxTranslationContext.mockResolvedValue({ enabled: true, customerLocale: 'en' })
+
+    const result = await translateConversationMessagesFn({
+      data: { conversationId: 'conversation_1', messageIds: ['conversation_msg_1'] },
+    })
+
+    expect(result).toEqual({ translations: {}, overAllowance: false })
+    expect(hoisted.translateIncomingMessage).not.toHaveBeenCalled()
   })
 
   it('still translates past the AI allowance and flags it for the notice', async () => {

@@ -11262,8 +11262,6 @@
   "admin.settings.widget.settingsPage.launcherGreeting": "ترحيب زر التشغيل",
   "admin.settings.widget.settingsPage.eGNeedA": "مثال: تحتاج إلى مساعدة؟",
   "admin.status.admin.headerTitle": "الحالة",
-  "admin.automation.builder.trigger.translateMessages": "ترجمة الرسائل إلى لغة العميل",
-  "admin.automation.builder.trigger.translateMessagesHint": "يترجم الذكاء الاصطناعي الرسائل والأزرار. ويظل بإمكان زملائك قراءة النص الأصلي.",
   "admin.settings.workspace.membersTab.justYou": "أنت وحدك حتى الآن. أضف زميلًا ليشاركك الرد على العملاء وفرز الملاحظات.",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "تتيح أيٌّ من صلاحيتي الإدارة عرض كل معرفة الذكاء الاصطناعي، حتى العناصر التي يستخدمها مساعد واحد فقط. يتطلب تغيير عنصر صلاحية الإدارة لكل مساعد يستخدمه.",
   "admin.integrationProviders.trello.resyncStillPrevious": "لا تزال مزامنة الحالة تتبع اللوحة السابقة. أوقفها ثم شغّلها لتتبع هذه اللوحة.",

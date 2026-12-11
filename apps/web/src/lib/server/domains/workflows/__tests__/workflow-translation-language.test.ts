@@ -7,6 +7,7 @@ const none: CustomerLanguageFacts = {
   visitorLocale: null,
   personDetected: null,
   mainLanguage: 'en',
+  extraLanguages: ['de', 'es', 'fr', 'it', 'nl', 'fil', 'pt-br', 'zh-cn'],
 }
 
 describe('customerLanguageOf: the send-time order', () => {
@@ -125,5 +126,12 @@ describe('customerLanguageOf: the send-time order', () => {
       source: 'conversation',
       translate: false,
     })
+  })
+
+  it('translates only into a supported language, matched by its main subtag', () => {
+    const reads = (visitorLocale: string, extraLanguages: string[]) =>
+      customerLanguageOf({ ...none, visitorLocale, extraLanguages })
+    expect(reads('sv', ['de'])).toMatchObject({ locale: 'sv', translate: false })
+    expect(reads('pt-pt', ['pt-br'])).toMatchObject({ locale: 'pt-pt', translate: true })
   })
 })

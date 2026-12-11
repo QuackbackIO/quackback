@@ -11227,8 +11227,6 @@
   "email.onboarding.stalled.heading": "Chỉ còn một bước đến khách hàng đầu tiên",
   "email.onboarding.stalled.waitingOn": "Kế hoạch ra mắt của bạn đang chờ một bước: {step}.",
   "email.onboarding.stalled.reason": "Bạn nhận được email này vì đã thiết lập {workspace} gần đây.",
-  "admin.automation.builder.trigger.translateMessages": "Dịch tin nhắn sang ngôn ngữ của khách hàng",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI dịch tin nhắn và nút. Thành viên nhóm vẫn đọc được bản gốc.",
   "admin.settings.workspace.membersTab.justYou": "Hiện chỉ có mình bạn. Hãy thêm thành viên nhóm để cùng trả lời khách hàng và phân loại góp ý.",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Chỉ cần một trong hai quyền quản lý là xem được toàn bộ kiến thức AI, kể cả mục chỉ một trợ lý dùng. Muốn thay đổi một mục, bạn cần quyền quản lý của mọi trợ lý đang dùng mục đó.",
   "admin.integrationProviders.trello.resyncStillPrevious": "Đồng bộ trạng thái vẫn theo dõi bảng trước. Hãy tắt rồi bật lại để theo dõi bảng này.",

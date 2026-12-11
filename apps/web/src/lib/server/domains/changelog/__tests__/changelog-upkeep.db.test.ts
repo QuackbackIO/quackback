@@ -1,0 +1,291 @@
+/**
+ * Automatic changelog drafts: publishing an entry, or editing a published
+ * one, queues an AI draft in each supported language. A person's version is
+ * never replaced and nothing is published.
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createId, type ChangelogId } from '@quackback/ids'
+import { sql } from 'drizzle-orm'
+import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
+
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+}))
+
+const state = vi.hoisted(() => ({
+  on: true,
+  extra: ['de', 'fr'] as string[],
+  held: [] as string[],
+  planHasIt: true,
+  exhausted: false,
+  resumeAt: new Date(Date.now() + 86_400_000),
+  duringCall: null as (() => Promise<unknown>) | null,
+}))
+const mockTranslate = vi.hoisted(() => vi.fn())
+
+vi.mock('@/lib/server/domains/ai/translate-call', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/server/domains/ai/translate-call')>()
+  return {
+    ...original,
+    translationModelFor: () => 'test-model',
+    callTranslationModel: async (input: unknown) => {
+      if (state.exhausted) throw new original.AiAllowanceExhaustedError(state.resumeAt)
+      await state.duringCall?.()
+      return mockTranslate(input)
+    },
+  }
+})
+vi.mock('@/lib/server/domains/ai/ai-budget', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/ai/ai-budget')>()),
+  getAiBudgetStatus: async () => ({ exhausted: state.exhausted }),
+}))
+vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
+  isFeatureLive: async () => state.planHasIt,
+}))
+vi.mock('@/lib/server/domains/plan-limits/plan-limits.locales', () => ({
+  heldHelpCenterLocales: async () => state.held,
+}))
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getLanguageConfig: async () => ({ mainLanguage: 'en', translateChangelog: state.on }),
+}))
+vi.mock('@/lib/server/domains/settings/supported-languages', () => ({
+  getSupportedLanguages: async () => ({ defaultLanguage: 'en', extra: state.extra }),
+  getTranslationGlossary: async () => ({ protectedTerms: [], fixedTranslations: [] }),
+}))
+vi.mock('@/lib/server/events/dispatch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/events/dispatch')>()),
+  dispatchChangelogPublished: vi.fn(),
+}))
+vi.mock('../changelog-embedding.service', () => ({ embedChangelogEntryOnPublish: vi.fn() }))
+
+import { and, changelogEntries, changelogEntryTranslations, eq } from '@/lib/server/db'
+import { runHelpCenterTranslate } from '@/lib/server/domains/help-center/help-center-translate-queue'
+import { runHelpCenterTranslateResume } from '@/lib/server/domains/help-center/help-center-translate-resume'
+import { HELP_CENTER_TRANSLATE_QUEUE } from '@/lib/server/domains/help-center/help-center-translate-jobs'
+import { queueChangelogDrafts } from '../changelog-upkeep'
+import { notifyChangelogPublished, updateChangelog } from '../changelog.service'
+
+const fixture = await createDbTestFixture({
+  probe: async (db) => {
+    await db.execute(sql`SELECT payload FROM job_queue LIMIT 0`)
+    await db.select().from(changelogEntryTranslations).limit(0)
+  },
+})
+
+const ENTRY = createId('changelog') as ChangelogId
+const person = { title: 'Dunkler Modus', content: 'Von Hand.', sourceRevision: 1 }
+
+function job(payload: Record<string, unknown>): ClaimedJob {
+  return {
+    id: '0',
+    jobId: 'job_test',
+    queue: HELP_CENTER_TRANSLATE_QUEUE,
+    dedupeKey: null,
+    payload,
+    workspaceKey: null,
+    attempts: 1,
+    maxAttempts: 3,
+    leaseToken: 'lease',
+    lockedUntil: new Date(Date.now() + 60_000),
+    runAt: new Date(),
+  }
+}
+
+async function queued() {
+  const result = await testDb.execute(sql`
+    SELECT payload, run_at FROM job_queue
+    WHERE queue = ${HELP_CENTER_TRANSLATE_QUEUE} AND status = 'pending'
+      AND payload->>'changelogId' = ${ENTRY}
+    ORDER BY payload->>'locale'
+  `)
+  return Array.from(
+    result as unknown as Iterable<{ payload: Record<string, unknown>; run_at: string }>
+  )
+}
+const queuedLocales = async () => (await queued()).map((row) => row.payload.locale)
+
+const draft = (locale = 'de') =>
+  runHelpCenterTranslate(job({ type: 'translate-changelog', changelogId: ENTRY, locale }))
+
+const version = (locale = 'de') =>
+  testDb.query.changelogEntryTranslations.findFirst({
+    where: and(
+      eq(changelogEntryTranslations.changelogEntryId, ENTRY),
+      eq(changelogEntryTranslations.locale, locale)
+    ),
+  })
+
+const set = (values: Partial<typeof changelogEntries.$inferInsert>) =>
+  testDb.update(changelogEntries).set(values).where(eq(changelogEntries.id, ENTRY))
+
+const add = (values: Partial<typeof changelogEntryTranslations.$inferInsert>) =>
+  testDb
+    .insert(changelogEntryTranslations)
+    .values({ changelogEntryId: ENTRY, locale: 'de', ...person, ...values })
+
+const aiDraft = { status: 'draft' as const, checkResult: { ok: true, issues: [] } as never }
+
+describe.skipIf(!fixture.available)('automatic changelog drafts', () => {
+  beforeEach(async () => {
+    await fixture.begin()
+    Object.assign(state, {
+      on: true,
+      extra: ['de', 'fr'],
+      held: [],
+      planHasIt: true,
+      exhausted: false,
+      duringCall: null,
+    })
+    mockTranslate.mockReset().mockResolvedValue({ title: 'Dunkelmodus', content: 'Er ist da.' })
+    await testDb.insert(changelogEntries).values({
+      id: ENTRY,
+      title: 'Dark mode',
+      content: 'It is here.',
+      locale: 'en',
+      publishedAt: new Date(Date.now() - 1000),
+    })
+  })
+  afterEach(fixture.rollback)
+  afterAll(fixture.close)
+
+  describe('what queues them', () => {
+    it('publishing queues one per other supported language', async () => {
+      await notifyChangelogPublished(ENTRY, { type: 'service', displayName: 'test' }, false)
+      await vi.waitFor(async () => expect(await queuedLocales()).toEqual(['de', 'fr']))
+    })
+
+    it('editing the text of a published entry queues them', async () => {
+      await set({ notifiedAt: new Date() })
+      await updateChangelog(ENTRY, { title: 'Darker mode' })
+      await vi.waitFor(async () => expect(await queuedLocales()).toEqual(['de', 'fr']))
+    })
+
+    it('queues nothing again for the same text', async () => {
+      await queueChangelogDrafts(ENTRY)
+      await queueChangelogDrafts(ENTRY)
+      expect(await queuedLocales()).toEqual(['de', 'fr'])
+    })
+
+    it('a language added since is queued by the next publish or edit', async () => {
+      await queueChangelogDrafts(ENTRY)
+      state.extra = ['de', 'fr', 'es']
+      await queueChangelogDrafts(ENTRY)
+      expect(await queuedLocales()).toEqual(['de', 'es', 'fr'])
+    })
+
+    it('skips a language the plan holds', async () => {
+      state.held = ['fr']
+      await queueChangelogDrafts(ENTRY)
+      expect(await queuedLocales()).toEqual(['de'])
+    })
+
+    it.each<[string, () => unknown]>([
+      ['the switch is off', () => (state.on = false)],
+      ['the plan lacks AI translation', () => (state.planHasIt = false)],
+      ['the entry is a draft', () => set({ publishedAt: null })],
+      ['the entry is scheduled', () => set({ publishedAt: new Date(Date.now() + 60_000) })],
+      ['the entry is deleted', () => set({ deletedAt: new Date() })],
+    ])('queues nothing while %s', async (_name, arrange) => {
+      await arrange()
+      await queueChangelogDrafts(ENTRY)
+      expect(await queued()).toEqual([])
+    })
+  })
+
+  describe('the job', () => {
+    it('writes a draft and publishes nothing', async () => {
+      await draft()
+      expect(await version()).toMatchObject({ title: 'Dunkelmodus', status: 'draft' })
+    })
+
+    it.each<[string, () => unknown]>([
+      ['the switch was turned off', () => (state.on = false)],
+      ['the plan now holds the language', () => (state.held = ['de'])],
+      ['the language was removed', () => (state.extra = ['fr'])],
+      ['the entry was unpublished', () => set({ publishedAt: null })],
+    ])('does nothing once %s', async (_name, arrange) => {
+      await arrange()
+      await draft()
+      expect(mockTranslate).not.toHaveBeenCalled()
+      expect(await version()).toBeUndefined()
+    })
+
+    it('fails, to be tried again, when the AI call fails', async () => {
+      mockTranslate.mockRejectedValue(new Error('down'))
+      await expect(draft()).rejects.toThrow('The AI translation failed')
+    })
+
+    it('remakes an AI draft nobody changed once the entry has new text', async () => {
+      await add(aiDraft)
+      await set({ textRevision: 2 })
+      await draft()
+      expect(await version()).toMatchObject({
+        title: 'Dunkelmodus',
+        status: 'draft',
+        sourceRevision: 2,
+      })
+    })
+
+    it.each([
+      ["a person's draft", { status: 'draft' as const }],
+      ["a person's published version", { status: 'published' as const }],
+      ['a published AI version', { ...aiDraft, status: 'published' as const }],
+    ])('never replaces %s', async (_name, values) => {
+      await add(values)
+      await set({ textRevision: 2 })
+      await draft()
+      expect(mockTranslate).not.toHaveBeenCalled()
+      expect(await version()).toMatchObject(person)
+    })
+
+    it('leaves an AI draft of the current text alone', async () => {
+      await add(aiDraft)
+      await draft()
+      expect(mockTranslate).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['saved', { title: 'Meins', checkResult: null }],
+      ['published', { status: 'published' as const }],
+    ])('keeps a draft a person %s while the AI call ran', async (_name, values) => {
+      await add(aiDraft)
+      await set({ textRevision: 2 })
+      state.duringCall = () =>
+        testDb
+          .update(changelogEntryTranslations)
+          .set(values)
+          .where(eq(changelogEntryTranslations.changelogEntryId, ENTRY))
+      await draft()
+      expect(await version()).toMatchObject({ ...person, ...values })
+    })
+  })
+
+  describe('at the AI allowance', () => {
+    beforeEach(() => {
+      state.exhausted = true
+    })
+
+    it('parks until the window ends, once per language', async () => {
+      await draft()
+      await draft()
+      const rows = await queued()
+      expect(rows).toHaveLength(1)
+      expect(rows[0]!.payload).toMatchObject({ locale: 'de', paused: true })
+      expect(new Date(rows[0]!.run_at).getTime()).toBe(state.resumeAt.getTime())
+    })
+
+    it('is released as the same job once allowance is back', async () => {
+      await draft('de')
+      await draft('fr')
+      state.exhausted = false
+      await runHelpCenterTranslateResume(job({}))
+      expect((await queued()).map((row) => row.payload)).toEqual([
+        { type: 'translate-changelog', changelogId: ENTRY, locale: 'de' },
+        { type: 'translate-changelog', changelogId: ENTRY, locale: 'fr' },
+      ])
+    })
+  })
+})

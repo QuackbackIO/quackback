@@ -5039,8 +5039,6 @@
   "admin.automation.builder.trigger.workflowClass": "Razred poteka dela",
   "admin.automation.builder.trigger.minutesOfSilence": "minut tišine",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "minut pred rokom",
-  "admin.automation.builder.trigger.translateMessages": "Prevajaj sporočila v jezik stranke",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI prevaja sporočila in gumbe. Člani ekipe lahko še vedno berejo izvirnik.",
   "admin.automation.builder.branch.paths": "Poti",
   "admin.automation.builder.branch.moveUp": "Premakni pot navzgor",
   "admin.automation.builder.branch.moveDown": "Premakni pot navzdol",

@@ -5039,8 +5039,6 @@
   "admin.automation.builder.trigger.workflowClass": "Type arbeidsflyt",
   "admin.automation.builder.trigger.minutesOfSilence": "minutter uten aktivitet",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "minutter før fristen",
-  "admin.automation.builder.trigger.translateMessages": "Oversett meldinger til kundens språk",
-  "admin.automation.builder.trigger.translateMessagesHint": "KI oversetter meldinger og knapper. Teammedlemmer kan fortsatt lese originalen.",
   "admin.automation.builder.branch.paths": "Grener",
   "admin.automation.builder.branch.moveUp": "Flytt grenen opp",
   "admin.automation.builder.branch.moveDown": "Flytt grenen ned",

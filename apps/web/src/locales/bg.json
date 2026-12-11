@@ -5039,8 +5039,6 @@
   "admin.automation.builder.trigger.workflowClass": "Клас на работния поток",
   "admin.automation.builder.trigger.minutesOfSilence": "минути без активност",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "минути преди крайния срок",
-  "admin.automation.builder.trigger.translateMessages": "Превеждане на съобщенията на езика на клиента",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI превежда съобщенията и бутоните. Колегите все още могат да четат оригинала.",
   "admin.automation.builder.branch.paths": "Пътища",
   "admin.automation.builder.branch.moveUp": "Преместване на пътя нагоре",
   "admin.automation.builder.branch.moveDown": "Преместване на пътя надолу",

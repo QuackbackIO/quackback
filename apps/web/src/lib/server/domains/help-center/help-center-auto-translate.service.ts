@@ -23,7 +23,6 @@ import { getAiBudgetStatus } from '@/lib/server/domains/ai/ai-budget'
 import { getChatModel } from '@/lib/server/domains/ai/models'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { getHelpCenterConfig } from '@/lib/server/domains/settings/settings.service'
-import type { GlossaryTranslation } from '@/lib/server/domains/settings/settings.types'
 import { isFeatureLive } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import type { TiptapContent, TranslationCheckResult } from '@/lib/server/db'
 import {
@@ -53,6 +52,12 @@ import {
   announceTranslationUpdated,
   announceTranslationUpdateReady,
 } from './help-center-translation-events'
+import {
+  EMPTY_GLOSSARY,
+  glossaryFor,
+  glossaryPromptLines,
+  type TranslationGlossary,
+} from '@/lib/server/translation/glossary'
 import { logger } from '@/lib/server/logger'
 import type { KbArticleId } from '@quackback/ids'
 import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
@@ -75,25 +80,14 @@ export function buildTranslationPrompt(input: {
   description: string | null
   content: string
   locale: string
-  protectedTerms: string[]
-  fixedTranslations?: readonly GlossaryTranslation[]
+  glossary?: TranslationGlossary
 }): { system: string; user: string } {
-  const glossaryLine =
-    input.protectedTerms.length > 0
-      ? `\n\nNever translate these terms; keep them exactly as written: ${input.protectedTerms.join(', ')}.`
-      : ''
-  const fixed = (input.fixedTranslations ?? []).filter((t) => t.term && t.translation)
-  const fixedLine =
-    fixed.length > 0
-      ? `\n\nAlways translate these terms exactly this way:\n${fixed.map((t) => `- ${t.term} -> ${t.translation}`).join('\n')}`
-      : ''
-
   const system = `You are a professional technical translator localizing help-center articles.
 Translate the given title, description, and Markdown content into the locale "${input.locale}".
 Preserve all Markdown formatting (headings, lists, links, code blocks) exactly -- translate
 only the human-readable text, never code, URLs, or Markdown syntax. Translate link text and
 image alt text. Keep every token written like ⟦C0⟧, ⟦I0⟧, ⟦U0⟧, ⟦P0⟧ or ⟦N0⟧ exactly as it
-is, once, in the matching place.${glossaryLine}${fixedLine}
+is, once, in the matching place.${glossaryPromptLines(input.glossary ?? EMPTY_GLOSSARY)}
 
 Return strict JSON only:
 {
@@ -269,8 +263,7 @@ export async function runArticleTranslation(
     log.info({ article_id: articleId, locale }, 'auto-translate skipped: language held by the plan')
     return { kind: 'skipped', reason: 'held' }
   }
-  const protectedTerms = helpCenterConfig.autoTranslate?.protectedTerms ?? []
-  const fixedTranslations = helpCenterConfig.autoTranslate?.fixedTranslations?.[locale] ?? []
+  const glossary = await glossaryFor(locale)
 
   const sourceBody: TiptapContent = source.contentJson ?? markdownToTiptapJson(source.text.content)
   const prepared = prepareTranslationText(sourceBody)
@@ -279,8 +272,7 @@ export async function runArticleTranslation(
     description: source.text.description,
     content: prepared.markdown,
     locale,
-    protectedTerms,
-    fixedTranslations,
+    glossary,
   })
 
   // A failed automatic run waits longer before the catch-up tries it again;
@@ -329,7 +321,7 @@ export async function runArticleTranslation(
   const checked = checkTranslation({
     source: { title: source.text.title, body: sourceBody },
     result: { title: parsed.title, body },
-    protectedTerms,
+    protectedTerms: glossary.protectedTerms,
   })
   // A link that still goes somewhere the source's links and addresses do not
   // (one that ran on into words with nothing to cut it at) fails the check,

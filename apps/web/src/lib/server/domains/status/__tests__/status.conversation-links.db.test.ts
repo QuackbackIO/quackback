@@ -456,6 +456,10 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
         target: { incidentId: incident },
         linkedBy: agent,
       })
+      await testDb
+        .update(conversations)
+        .set({ translationEnabled: true })
+        .where(eq(conversations.id, convo))
       await resolve(incident)
       translate.fail = true
       expect(await sendLinkedReplies({ incidentId: incident })).toMatchObject({ failed: 1 })
@@ -474,6 +478,20 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
       })
       expect(await sendLinkedReplies({ incidentId: incident })).toMatchObject({ sent: 1 })
       expect(send.calls[0].author).toBe(other)
+    })
+
+    it('sends the original when only automatic translation failed', async () => {
+      const incident = await postedIncident()
+      const convo = await conversation()
+      await linkConversationToIncident({
+        conversationId: convo,
+        target: { incidentId: incident },
+        linkedBy: agent,
+      })
+      await resolve(incident)
+      translate.fail = true
+      expect(await sendLinkedReplies({ incidentId: incident })).toMatchObject({ sent: 1 })
+      expect(send.calls).toHaveLength(1)
     })
 
     it('fails every conversation when the teammate it is sent as can no longer reply', async () => {

@@ -5039,8 +5039,6 @@
   "admin.automation.builder.trigger.workflowClass": "Třída workflow",
   "admin.automation.builder.trigger.minutesOfSilence": "minut bez odezvy",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "minut před termínem",
-  "admin.automation.builder.trigger.translateMessages": "Překládat zprávy do jazyka zákazníka",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI překládá zprávy a tlačítka. Členové týmu si stále mohou přečíst originál.",
   "admin.automation.builder.branch.paths": "Cesty",
   "admin.automation.builder.branch.moveUp": "Posunout cestu nahoru",
   "admin.automation.builder.branch.moveDown": "Posunout cestu dolů",

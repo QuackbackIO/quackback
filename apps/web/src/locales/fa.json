@@ -11227,8 +11227,6 @@
   "email.onboarding.stalled.heading": "یک گام تا اولین مشتری شما",
   "email.onboarding.stalled.waitingOn": "برنامه راه‌اندازی شما منتظر یک گام است: {step}.",
   "email.onboarding.stalled.reason": "این ایمیل را دریافت می‌کنید چون اخیراً فضای کاری {workspace} را راه‌اندازی کرده‌اید.",
-  "admin.automation.builder.trigger.translateMessages": "ترجمه پیام‌ها به زبان مشتری",
-  "admin.automation.builder.trigger.translateMessagesHint": "هوش مصنوعی پیام‌ها و دکمه‌ها را ترجمه می‌کند. هم‌تیمی‌ها همچنان می‌توانند متن اصلی را بخوانند.",
   "admin.settings.workspace.membersTab.justYou": "فعلاً فقط خودتان هستید. یک هم‌تیمی اضافه کنید تا پاسخ به مشتریان و دسته‌بندی بازخورد را با هم انجام دهید.",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "با هر یک از مجوزهای مدیریت می‌توان همه دانش هوش مصنوعی را دید، حتی مواردی که فقط یک دستیار از آن‌ها استفاده می‌کند. برای تغییر یک مورد، مجوز مدیریت همه دستیارهایی که از آن استفاده می‌کنند لازم است.",
   "admin.integrationProviders.trello.resyncStillPrevious": "همگام‌سازی وضعیت هنوز بُرد قبلی را دنبال می‌کند. برای دنبال کردن این بُرد، آن را خاموش و دوباره روشن کنید.",

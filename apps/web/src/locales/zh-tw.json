@@ -11262,8 +11262,6 @@
   "admin.settings.widget.settingsPage.launcherGreeting": "啟動按鈕問候語",
   "admin.settings.widget.settingsPage.eGNeedA": "例如：需要幫忙嗎？",
   "admin.status.admin.headerTitle": "狀態",
-  "admin.automation.builder.trigger.translateMessages": "將訊息翻譯成客戶的語言",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI 會翻譯訊息和按鈕。團隊成員仍可查看原文。",
   "admin.settings.workspace.membersTab.justYou": "目前只有你一人。新增團隊成員，一起回覆客戶、分類意見回饋。",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "任一管理權限都能檢視所有 AI 知識，包括只有一個助理使用的項目。變更項目需要具備每個使用該項目的助理的管理權限。",
   "admin.integrationProviders.trello.resyncStillPrevious": "狀態同步仍跟隨先前的看板。關閉後重新開啟，即可跟隨這個看板。",
