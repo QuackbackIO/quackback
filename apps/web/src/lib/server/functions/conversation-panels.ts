@@ -37,7 +37,7 @@ export interface AgentConversationPanels {
   history?: ConversationListPage
   company?: CompanyDTO | null
   assistantActivity?: ConversationAssistantActivity | null
-  languagePreference?: string | null
+  languagePreference?: string
   macros?: { macros: MacroDTO[] }
   runnableWorkflows?: RunnableWorkflowDTO[]
   teamMembers?: TeamMember[]
@@ -150,8 +150,8 @@ export async function loadAgentConversationPanels(
     },
     assistantActivity: () => loadConversationAssistantActivity(conversation.id),
     languagePreference: async () => {
-      const { readPreferredLanguage } = await import('./teammate-preferences')
-      return readPreferredLanguage(caller.userId)
+      const { readTeammateLanguage } = await import('./teammate-preferences')
+      return readTeammateLanguage(caller.userId)
     },
     macros: async () => {
       const { listMacros } = await import('@/lib/server/domains/macros/macro.service')

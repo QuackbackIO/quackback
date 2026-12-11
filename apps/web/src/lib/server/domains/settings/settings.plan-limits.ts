@@ -36,6 +36,7 @@ import {
   parseWidgetConfig,
   type SettingsRecord,
 } from './settings.helpers'
+import { automaticTranslationsOf, supportedLanguagesOf } from './settings.languages'
 import { resolveStatusSettings } from './settings.status'
 import { assistantDeploymentState } from '@/lib/shared/assistant/deployment'
 import {
@@ -68,7 +69,7 @@ export interface PlanLimitsSources {
    * Never the primary domain BASE_URL names.
    */
   liveCustomDomains: string[]
-  /** Article translation is on and has languages to translate into. */
+  /** AI translation is on: posts, or articles or the changelog with a language to go into. */
   autoTranslate: boolean
   /** The agent is switched on and replying (the turn's own deployment rule). */
   assistantResponds: boolean
@@ -118,7 +119,7 @@ export function readPlanLimitsSources(): Promise<PlanLimitsSources | null> {
 async function loadPlanLimitsSources(): Promise<PlanLimitsSources | null> {
   const row = await findSettingsCached()
   if (!row) return null
-  const helpCenter = parseJsonConfig(row.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
+  const automatic = automaticTranslationsOf(row)
   const portal = parsePortalConfig(row.portalConfig)
   const widget = parseWidgetConfig(row.widgetConfig)
   const flags = resolveFeatureFlags(row.featureFlags)
@@ -144,8 +145,8 @@ async function loadPlanLimitsSources(): Promise<PlanLimitsSources | null> {
       sectionOn
     ),
     autoTranslate:
-      helpCenter.autoTranslate?.enabled === true &&
-      (helpCenter.locales?.additional?.length ?? 0) > 0,
+      automatic.posts ||
+      ((automatic.articles || automatic.changelog) && supportedLanguagesOf(row).extra.length > 0),
     assistantResponds: assistantDeploymentState(messenger.assistant) === 'on',
     visitorChatLive:
       isWidgetMessengerEnabled(flags, widget) || isPortalChatStartEnabled(flags, portal),

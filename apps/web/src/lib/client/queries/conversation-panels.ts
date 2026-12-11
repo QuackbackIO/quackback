@@ -55,7 +55,7 @@ export const conversationPanelQueries = {
       queryFn: () => getPersonBlockStatusFn({ data: { principalId } }),
     }),
 
-  /** The signed-in teammate's translation language (null: follow their locale). */
+  /** The signed-in teammate's language: the one they set, else the workspace's default. */
   languagePreference: () =>
     queryOptions({
       ...entries.languagePreference(),
