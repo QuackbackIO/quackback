@@ -14,7 +14,7 @@ import { htmlLangDir } from '@/lib/shared/document-locale'
 import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
 import type { SupportedLocale } from '@/lib/shared/i18n'
 import { changelogBodyHtml } from './changelog-email-body'
-import { getLanguageConfig } from '@/lib/server/domains/settings/settings.service'
+import { getSupportedLanguages } from '@/lib/server/domains/settings/supported-languages'
 import {
   changelogOffersLanguage,
   getChangelogVersionForLocale,
@@ -43,10 +43,10 @@ export async function changelogEmailText(
 ): Promise<ChangelogEmailText | null> {
   // A language the changelog no longer offers gets the entry's own text, as
   // its readers do on the changelog page.
-  const config = await getLanguageConfig()
+  const languages = await getSupportedLanguages()
   const version = await getChangelogVersionForLocale(
     id,
-    changelogOffersLanguage(config, locale) ? locale : null
+    changelogOffersLanguage(languages, locale) ? locale : null
   )
   if (!version) return null
   const key = `${id}:${version.locale}:${version.updatedAt.toISOString()}`

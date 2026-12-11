@@ -39,7 +39,7 @@ test.describe('the article list and collections in each language', { tag: '@isol
   })
 
   test(
-    'LANG-HCL-1 the list shows AR, PT-BR and ZH-TW per article and filters Needs update and Missing a language',
+    'LANG-HCL-1 the list shows AR, PT-BR and ZH-TW per article and filters To review and Missing a language',
     { tag: '@nightly' },
     async ({ asPerson, marker }) => {
       const collection = await seedCollection({ name: `Languages list ${marker}` })
@@ -81,14 +81,15 @@ test.describe('the article list and collections in each language', { tag: '@isol
         ).toHaveCount(1)
         await snap(page, 'hcl-list-language-codes')
 
-        const needsUpdate = page.getByText('Needs update', { exact: true }).first()
-        await waitForHydration(needsUpdate)
-        await needsUpdate.click()
-        await expect(page).toHaveURL(/languages=needs_update/)
+        const toReview = page.getByText('To review', { exact: true }).first()
+        await waitForHydration(toReview)
+        await toReview.click()
+        await expect(page).toHaveURL(/languages=to_review/)
         await expect(page.getByText(behind.title, { exact: true })).toBeVisible()
-        await expect(page.getByText(complete.title, { exact: true })).toHaveCount(0)
+        // Its Chinese version is a draft.
+        await expect(page.getByText(complete.title, { exact: true })).toBeVisible()
         await expect(page.getByText(missing.title, { exact: true })).toHaveCount(0)
-        await snap(page, 'hcl-filter-needs-update')
+        await snap(page, 'hcl-filter-to-review')
 
         await page.getByText('Missing a language', { exact: true }).click()
         await expect(page).toHaveURL(/languages=missing/)

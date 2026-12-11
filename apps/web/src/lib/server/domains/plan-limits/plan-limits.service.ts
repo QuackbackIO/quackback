@@ -475,7 +475,7 @@ function enforcedOver(view: PlanLimits | null, key: PlanLimitIssueKey): boolean 
   )
 }
 
-/** Whether a cap's excess is frozen now (custom roles, help center languages, ...). */
+/** Whether a cap's excess is frozen now (custom roles, languages, ...). */
 export async function isCapEnforced(key: PlanLimitIssueKey): Promise<boolean> {
   return enforcedOver(await viewOrNull(), key)
 }

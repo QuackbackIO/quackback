@@ -74,7 +74,6 @@ function renderPane(e: ArticleLanguageEntry, aiAvailable = true) {
           contentJson: null,
         }}
         shared={{ categoryName: 'Getting started', authorName: null, audience: 'Everyone' }}
-        header={null}
         onClose={() => {}}
       />
     </QueryClientProvider>

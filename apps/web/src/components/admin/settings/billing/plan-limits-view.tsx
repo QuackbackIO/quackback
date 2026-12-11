@@ -113,7 +113,7 @@ const MANAGE: Partial<
       id: 'admin.settings.workspace.planLimitsView.manageLanguages',
       defaultMessage: 'Manage languages',
     },
-    anyOf: [PERMISSIONS.HELP_CENTER_MANAGE],
+    anyOf: [PERMISSIONS.SETTINGS_MANAGE],
   },
   maxStatusMonitors: {
     label: {

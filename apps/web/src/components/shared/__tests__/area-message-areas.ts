@@ -50,8 +50,9 @@ export const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | nul
     importers: /^routes\/csat\.tsx$/,
   },
   languageSettings: {
-    users: /^components\/admin\/settings\/(language\/|help-center\/domains-languages-tab\.tsx$)/,
-    importers: null,
+    users: /^components\/admin\/settings\/language\//,
+    importers:
+      /^(components\/admin\/settings\/(language\/|help-center\/homepage-card\.tsx$|messenger-channel-page\.tsx$)|routes\/admin\/settings\.(languages|help-center|channels_\.messenger)\.tsx$)/,
   },
   // The admin areas: each is seeded by the loaders of its routes (see
   // `seedAdminAreas`), so its strings may be used by the area's own modules
