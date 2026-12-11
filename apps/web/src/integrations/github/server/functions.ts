@@ -196,6 +196,30 @@ export const fetchGitHubReposFn = createServerFn({ method: 'GET' }).handler(
   }
 )
 
+/**
+ * Choose the repository GitHub sync serves. Moves the repository's webhook
+ * with the selection; see `setGitHubRepository`.
+ */
+export const setGitHubRepositoryFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ repository: z.string().trim().min(3).max(200) }))
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    const { requireAuth } = await import('@/lib/server/functions/auth-helpers')
+    const { setGitHubRepository } = await import('@/integrations/github/server/repository')
+
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    await setGitHubRepository(data.repository)
+    const { getActiveGitHubIntegration } =
+      await import('@/lib/server/domains/channel-accounts/github-connection')
+    const integration = await getActiveGitHubIntegration()
+    const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
+    await recordAdminChange(auth, {
+      event: 'integration.updated',
+      target: { type: 'integration', id: integration?.id ?? null },
+      metadata: { integrationType: 'github', changed: ['repository'], repository: data.repository },
+    })
+    return { ok: true }
+  })
+
 export const retryGitHubAgentMessageFn = createServerFn({ method: 'POST' })
   .validator(z.object({ messageId: z.string() }))
   .handler(async ({ data }): Promise<{ ok: true }> => {
