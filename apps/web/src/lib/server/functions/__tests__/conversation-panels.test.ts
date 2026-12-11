@@ -193,7 +193,7 @@ describe('loadAgentConversationPanels', () => {
       ticketLink: null,
       contact: null,
       company: null,
-      languagePreference: null,
+      languagePreference: 'en',
     })
     expect(mocks.getTicketForActor).not.toHaveBeenCalled()
     expect(mocks.getStageLabels).not.toHaveBeenCalled()

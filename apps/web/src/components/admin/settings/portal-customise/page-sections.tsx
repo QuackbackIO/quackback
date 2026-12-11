@@ -213,12 +213,13 @@ export function HelpCenterHomeSection({
       </div>
       <Link
         to="/admin/settings/help-center"
+        search={{ tab: 'domain' }}
         className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5 text-[13px] transition-colors hover:bg-muted/40"
       >
         <span>
           <FormattedMessage
             id="admin.settings.portal.pageSections.domainAndLanguages"
-            defaultMessage="Domain and languages"
+            defaultMessage="Domain"
           />
         </span>
         <span className="flex items-center gap-1 text-muted-foreground">
