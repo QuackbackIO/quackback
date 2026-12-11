@@ -5048,8 +5048,6 @@
   "admin.automation.builder.trigger.workflowClass": "Munkafolyamat típusa",
   "admin.automation.builder.trigger.minutesOfSilence": "perc csend után",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "perccel a határidő előtt",
-  "admin.automation.builder.trigger.translateMessages": "Üzenetek fordítása az ügyfél nyelvére",
-  "admin.automation.builder.trigger.translateMessagesHint": "Az MI lefordítja az üzeneteket és a gombokat. A csapattagok továbbra is olvashatják az eredetit.",
   "admin.automation.builder.branch.paths": "Ágak",
   "admin.automation.builder.branch.moveUp": "Ág mozgatása felfelé",
   "admin.automation.builder.branch.moveDown": "Ág mozgatása lefelé",

@@ -11338,8 +11338,6 @@
   "admin.settings.widget.settingsPage.launcherGreeting": "Launcher greeting",
   "admin.settings.widget.settingsPage.eGNeedA": "e.g. Need a hand?",
   "admin.status.admin.headerTitle": "Status",
-  "admin.automation.builder.trigger.translateMessages": "Translate messages into the customer's language",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI translates messages and buttons. Teammates can still read the original.",
   "admin.settings.workspace.membersTab.justYou": "It’s just you so far. Add a teammate to share replying to customers and triaging feedback.",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Either manage permission can view all AI knowledge, even items only one assistant uses. Changing an item needs the manage permission for every assistant that uses it.",
   "admin.integrationProviders.trello.resyncStillPrevious": "Status sync still follows the previous board. Turn it off and on to follow this one.",

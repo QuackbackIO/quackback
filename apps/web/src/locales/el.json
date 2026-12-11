@@ -5048,8 +5048,6 @@
   "admin.automation.builder.trigger.workflowClass": "Κατηγορία ροής εργασιών",
   "admin.automation.builder.trigger.minutesOfSilence": "λεπτά σιωπής",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "λεπτά πριν από την προθεσμία",
-  "admin.automation.builder.trigger.translateMessages": "Μετάφραση μηνυμάτων στη γλώσσα του πελάτη",
-  "admin.automation.builder.trigger.translateMessagesHint": "Το AI μεταφράζει μηνύματα και κουμπιά. Οι συνάδελφοι μπορούν ακόμη να διαβάζουν το πρωτότυπο.",
   "admin.automation.builder.branch.paths": "Διαδρομές",
   "admin.automation.builder.branch.moveUp": "Μετακίνηση διαδρομής προς τα πάνω",
   "admin.automation.builder.branch.moveDown": "Μετακίνηση διαδρομής προς τα κάτω",

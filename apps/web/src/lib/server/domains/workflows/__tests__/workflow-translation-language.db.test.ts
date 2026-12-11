@@ -48,6 +48,12 @@ vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal)
   ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
   getMainLanguage: async () => main.language,
 }))
+vi.mock('@/lib/server/domains/settings/supported-languages', () => ({
+  getSupportedLanguages: async () => ({
+    defaultLanguage: main.language,
+    extra: ['en', 'fr', 'de', 'es', 'nl', 'it', 'pt-br', 'zh-cn'],
+  }),
+}))
 // Detection is the AI call; each test says what it answers and how fast.
 const detect = vi.hoisted(() => ({
   answer: 'fr' as string | null,

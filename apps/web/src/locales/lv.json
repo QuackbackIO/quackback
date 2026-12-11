@@ -5048,8 +5048,6 @@
   "admin.automation.builder.trigger.workflowClass": "Darbplūsmas klase",
   "admin.automation.builder.trigger.minutesOfSilence": "minūtes klusuma",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "minūtes pirms termiņa",
-  "admin.automation.builder.trigger.translateMessages": "Tulkot ziņas klienta valodā",
-  "admin.automation.builder.trigger.translateMessagesHint": "MI tulko ziņas un pogas. Komandas biedri joprojām var lasīt oriģinālu.",
   "admin.automation.builder.branch.paths": "Ceļi",
   "admin.automation.builder.branch.moveUp": "Pārvietot ceļu uz augšu",
   "admin.automation.builder.branch.moveDown": "Pārvietot ceļu uz leju",

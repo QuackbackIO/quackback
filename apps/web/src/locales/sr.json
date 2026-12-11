@@ -5048,8 +5048,6 @@
   "admin.automation.builder.trigger.workflowClass": "Класа радног тока",
   "admin.automation.builder.trigger.minutesOfSilence": "минута тишине",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "минута пре рока",
-  "admin.automation.builder.trigger.translateMessages": "Преведи поруке на језик клијента",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI преводи поруке и дугмад. Колеге и даље могу да читају оригинал.",
   "admin.automation.builder.branch.paths": "Путање",
   "admin.automation.builder.branch.moveUp": "Помери путању нагоре",
   "admin.automation.builder.branch.moveDown": "Помери путању надоле",

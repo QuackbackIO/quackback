@@ -5048,8 +5048,6 @@
   "admin.automation.builder.trigger.workflowClass": "Töövoo klass",
   "admin.automation.builder.trigger.minutesOfSilence": "minutit vaikust",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "minutit enne tähtaega",
-  "admin.automation.builder.trigger.translateMessages": "Tõlgi sõnumid kliendi keelde",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI tõlgib sõnumid ja nupud. Meeskonnaliikmed saavad endiselt originaali lugeda.",
   "admin.automation.builder.branch.paths": "Harud",
   "admin.automation.builder.branch.moveUp": "Liiguta haru üles",
   "admin.automation.builder.branch.moveDown": "Liiguta haru alla",

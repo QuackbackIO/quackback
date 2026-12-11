@@ -5048,8 +5048,6 @@
   "admin.automation.builder.trigger.workflowClass": "Typ av arbetsflöde",
   "admin.automation.builder.trigger.minutesOfSilence": "minuter utan aktivitet",
   "admin.automation.builder.trigger.minutesBeforeDeadline": "minuter före tidsgränsen",
-  "admin.automation.builder.trigger.translateMessages": "Översätt meddelanden till kundens språk",
-  "admin.automation.builder.trigger.translateMessagesHint": "AI översätter meddelanden och knappar. Teammedlemmar kan fortfarande läsa originalet.",
   "admin.automation.builder.branch.paths": "Vägar",
   "admin.automation.builder.branch.moveUp": "Flytta vägen uppåt",
   "admin.automation.builder.branch.moveDown": "Flytta vägen nedåt",
