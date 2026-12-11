@@ -23,6 +23,8 @@ const viewer = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/server/functions/language-settings', () => ({
   getLanguageSettingsFn: server.get,
+}))
+vi.mock('@/lib/server/functions/language-settings-changes', () => ({
   addLanguageFn: server.add,
   removeLanguageFn: server.remove,
   updateLanguageSettingsFn: server.update,

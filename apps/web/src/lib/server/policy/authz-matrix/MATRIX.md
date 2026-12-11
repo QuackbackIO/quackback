@@ -521,12 +521,12 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/integrations.ts`::addNotificationChannelFn | integration.manage |
 | `lib/server/functions/integrations.ts`::updateNotificationChannelFn | integration.manage |
 | `lib/server/functions/integrations.ts`::removeNotificationChannelFn | integration.manage |
+| `lib/server/functions/language-settings-changes.ts`::addLanguageFn | settings.manage |
+| `lib/server/functions/language-settings-changes.ts`::removeLanguageFn | settings.manage |
+| `lib/server/functions/language-settings-changes.ts`::updateLanguageSettingsFn | settings.manage |
+| `lib/server/functions/language-settings-changes.ts`::updateGlossaryFn | settings.manage |
+| `lib/server/functions/language-settings-changes.ts`::previewMainLanguageChangeFn | settings.manage |
 | `lib/server/functions/language-settings.ts`::getLanguageSettingsFn | settings.manage |
-| `lib/server/functions/language-settings.ts`::addLanguageFn | settings.manage |
-| `lib/server/functions/language-settings.ts`::removeLanguageFn | settings.manage |
-| `lib/server/functions/language-settings.ts`::updateLanguageSettingsFn | settings.manage |
-| `lib/server/functions/language-settings.ts`::updateGlossaryFn | settings.manage |
-| `lib/server/functions/language-settings.ts`::previewMainLanguageChangeFn | settings.manage |
 | `lib/server/functions/link-preview.ts`::unfurlLinkFn | END_USER (any authenticated) |
 | `lib/server/functions/macros.ts`::listMacrosFn | conversation.reply |
 | `lib/server/functions/macros.ts`::createMacroFn | conversation.manage |
@@ -668,11 +668,11 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/section-domains.ts`::setSectionDomainFn | settings.custom_domain |
 | `lib/server/functions/section-domains.ts`::verifySectionDomainFn | settings.custom_domain |
 | `lib/server/functions/segment-integration.ts`::saveSegmentConnectionFn | integration.manage |
+| `lib/server/functions/settings-texts-drafts.ts`::draftHelpCenterTextsFn | help_center.manage |
+| `lib/server/functions/settings-texts-drafts.ts`::draftMessengerTextsFn | settings.manage |
 | `lib/server/functions/settings-texts.ts`::getHelpCenterTextLanguagesFn | help_center.manage |
 | `lib/server/functions/settings-texts.ts`::getMessengerTextLanguagesFn | settings.manage |
 | `lib/server/functions/settings-texts.ts`::getCopilotLanguagesFn | copilot.use |
-| `lib/server/functions/settings-texts.ts`::draftHelpCenterTextsFn | help_center.manage |
-| `lib/server/functions/settings-texts.ts`::draftMessengerTextsFn | settings.manage |
 | `lib/server/functions/settings.ts`::fetchPortalConfig | settings.manage |
 | `lib/server/functions/settings.ts`::fetchPortalPageConfigFn | DYNAMIC (settings.manage | settings.moderation | settings.branding) |
 | `lib/server/functions/settings.ts`::fetchAuthConfigFn | auth.manage |

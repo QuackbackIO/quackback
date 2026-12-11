@@ -5,7 +5,7 @@ import { UpgradeModal } from '@/components/admin/upgrade'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { Switch } from '@/components/ui/switch'
-import { updateLanguageSettingsFn } from '@/lib/server/functions/language-settings'
+import { updateLanguageSettingsFn } from '@/lib/server/functions/language-settings-changes'
 import {
   AUTOMATIC_TRANSLATION_KINDS,
   type AutomaticTranslationKind,

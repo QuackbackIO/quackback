@@ -68,9 +68,16 @@ test.describe('help center languages', { tag: '@isolated' }, () => {
   })
 
   test(
-    'HC-A-48 adding a language stores it with default texts and opens /hc/<locale>',
+    'HC-A-48 adding a language stores it, and its first published article opens /hc/<locale>',
     { tag: '@core' },
-    async ({ asPerson, page }) => {
+    async ({ asPerson, marker, page, playwright }) => {
+      const hc = await hcApi(playwright)
+      const category = await hcCategory(hc, `Added ${marker}`)
+      const article = await hcArticle(hc, {
+        categoryId: category.id,
+        title: `Added ${marker}`,
+        publish: true,
+      })
       await withSettings({ help_center_config: { 'locales.additional': [] } }, async () => {
         // Not offered yet: the address opens the main language's home.
         expect(await visit(page, '/hc/de')).toMatchObject({ status: 301, location: '/hc' })
@@ -85,6 +92,12 @@ test.describe('help center languages', { tag: '@isolated' }, () => {
           }
         ).locales
         expect(locales.additional).toEqual(['de'])
+
+        const published = await hc.put(
+          `/api/v1/help-center/articles/${article.id}/translations/de`,
+          { data: { title: `Neu ${marker}`, content: 'Text.', status: 'published' } }
+        )
+        expect(published.ok(), await published.text()).toBe(true)
         expect((await visit(page, '/hc/de')).status).toBe(200)
       })
     }
@@ -115,9 +128,13 @@ test.describe('help center languages', { tag: '@isolated' }, () => {
         await waitForHydration(remove)
         await remove.click()
         await admin.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+        // The dialog hides the rest of the page while the removal is saved.
+        await expect(admin.getByRole('alertdialog')).toBeHidden()
         await expect(remove).toBeHidden()
 
-        expect(await visit(page, fr)).toMatchObject({ status: 301, location: articlePath(article) })
+        await expect
+          .poll(() => visit(page, fr))
+          .toMatchObject({ status: 301, location: articlePath(article) })
         expect(await visit(page, '/hc/fr')).toMatchObject({ status: 301, location: '/hc' })
         expect((await translationRow(article, 'fr'))?.title).toBe(`Langue ${marker}`)
       })

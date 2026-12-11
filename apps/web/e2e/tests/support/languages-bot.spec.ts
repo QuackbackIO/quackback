@@ -19,7 +19,6 @@ import { test, expect } from '../../support/fixtures'
 import { fakeAi } from '../../support/fake-ai-client'
 import { supportDb } from '../../support/db'
 import {
-  ISOLATED,
   conversationRow,
   conversationWithMessage,
   doc,
@@ -169,7 +168,6 @@ const VARIANT_VISITORS = [
 ] as const
 
 test.describe('LANG-BOT workflow messages in the customer language', () => {
-  test.skip(!ISOLATED, 'changes the language settings; runs in support-isolated')
   test.describe.configure({ timeout: 180_000 })
 
   test(

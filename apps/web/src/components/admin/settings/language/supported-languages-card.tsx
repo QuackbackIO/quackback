@@ -17,7 +17,7 @@ import {
   addLanguageFn,
   removeLanguageFn,
   updateLanguageSettingsFn,
-} from '@/lib/server/functions/language-settings'
+} from '@/lib/server/functions/language-settings-changes'
 import type { SupportedLocale } from '@/lib/shared/i18n'
 import { LOCALE_NATIVE_NAMES } from '@/lib/shared/languages'
 import type {

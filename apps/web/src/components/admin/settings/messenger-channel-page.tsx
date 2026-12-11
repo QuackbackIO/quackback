@@ -17,7 +17,7 @@ import type { SupportedLocale } from '@/lib/shared/i18n'
 import { hasText, MESSENGER_TEXT_LIMITS, type SettingsTexts } from '@/lib/shared/settings-texts'
 import type { WidgetTranslations } from '@/lib/shared/widget/translations'
 import { settingsTextsQueries } from '@/lib/client/queries/settings-texts'
-import { draftMessengerTextsFn } from '@/lib/server/functions/settings-texts'
+import { draftMessengerTextsFn } from '@/lib/server/functions/settings-texts-drafts'
 import {
   LanguageTexts,
   type LanguageTextField,

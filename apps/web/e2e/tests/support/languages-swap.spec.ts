@@ -267,7 +267,7 @@ test.describe('a main language that is an extra language swaps in', () => {
           await expect(admin.getByRole('button', { name: 'Add language' })).toHaveCount(0)
           const refused = await callServerFn(api, 'addLanguageFn', { language: 'es' })
           expect(refused.ok).toBe(false)
-          expect(refused.error).toMatch(/languages limit \(3\)/)
+          expect(refused.error).toMatch(/language limit \(3\)/)
           await snap(admin, 'sw-plan-cap-refused')
           expect((await storedHelpCenterLanguages()).extra).toEqual(['de', 'fr'])
 

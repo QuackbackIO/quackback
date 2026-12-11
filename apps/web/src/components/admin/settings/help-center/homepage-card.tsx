@@ -18,7 +18,7 @@ import {
   useUpdateHelpCenterLocaleChrome,
 } from '@/lib/client/mutations/settings'
 import { settingsTextsQueries } from '@/lib/client/queries/settings-texts'
-import { draftHelpCenterTextsFn } from '@/lib/server/functions/settings-texts'
+import { draftHelpCenterTextsFn } from '@/lib/server/functions/settings-texts-drafts'
 import type { SupportedLocale } from '@/lib/shared/i18n'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { HELP_CENTER_TEXT_LIMITS, type SettingsTexts } from '@/lib/shared/settings-texts'
