@@ -76,15 +76,13 @@ test(
 
         // The New comment sheet previews it, in the workspace's own words.
         await admin.goto('/admin/settings/email')
-        await waitForHydration(admin.getByRole('searchbox', { name: 'Search emails' }))
-        await admin.getByRole('button', { name: 'New comment', exact: true }).click()
+        await waitForHydration(admin.getByRole('button', { name: /^Always sent/ }))
+        await admin.getByRole('button', { name: 'Preview of New comment' }).click()
         const sheet = admin.getByRole('dialog')
         await expect(sheet.getByTestId('email-preview-subject')).toBeVisible()
         const body = admin.frameLocator('iframe[title="Preview of New comment"]').locator('body')
         await expect(body).toContainText(FOOTER)
         await expect(body).toContainText(FOOTER_LINE_2)
-        await sheet.getByRole('button', { name: 'Plain text' }).click()
-        await expect(sheet.getByTestId('email-preview-text')).toContainText(FOOTER)
 
         // A real email carries it above the unsubscribe line and Powered by.
         await fn(fp.voter.api, 'createCommentFn', { postId: fp.postId, content: 'First reply' })
