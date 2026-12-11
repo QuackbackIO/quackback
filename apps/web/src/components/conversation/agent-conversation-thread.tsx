@@ -51,7 +51,6 @@ import {
   ChevronLeftIcon,
   ChevronDownIcon,
   EllipsisHorizontalIcon,
-  LanguageIcon,
   XMarkIcon,
   CheckIcon,
   BookmarkIcon as BookmarkSolidIcon,
@@ -68,6 +67,7 @@ import {
   UserPlusIcon,
   InformationCircleIcon,
 } from '@heroicons/react/24/outline'
+import { LanguageIcon } from '@heroicons/react/16/solid'
 import { toast } from 'sonner'
 import type {
   ConversationId,

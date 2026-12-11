@@ -1,6 +1,6 @@
 /**
- * Real-DB proof that a run keeps the "translate messages" switch it started
- * with: the workflow's live switch is copied into the run's cursor, carried
+ * Real-DB proof that a run keeps the Conversations switch it started with:
+ * whether workflow messages are translated is copied into the run's cursor, carried
  * through a park, and read on resume, so turning it off mid-run does not
  * change the language halfway. The executor is spied: what it is handed
  * (the translation target) is the engine's whole job here.
@@ -16,17 +16,22 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
 }))
-const { applyAction, scheduleWorkflowResume, resolveCustomerLanguage } = vi.hoisted(() => ({
-  applyAction: vi.fn().mockResolvedValue({ label: 'ok' }),
-  scheduleWorkflowResume: vi.fn().mockResolvedValue(undefined),
-  resolveCustomerLanguage: vi.fn(),
-}))
+const { applyAction, scheduleWorkflowResume, resolveCustomerLanguage, workflowMessagesTranslate } =
+  vi.hoisted(() => ({
+    applyAction: vi.fn().mockResolvedValue({ label: 'ok' }),
+    scheduleWorkflowResume: vi.fn().mockResolvedValue(undefined),
+    resolveCustomerLanguage: vi.fn(),
+    workflowMessagesTranslate: vi.fn(),
+  }))
 vi.mock('../action.executor', () => ({ applyAction }))
 vi.mock('../workflow-wait-queue', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../workflow-wait-queue')>()),
   scheduleWorkflowResume,
 }))
-vi.mock('../workflow-translation-language', () => ({ resolveCustomerLanguage }))
+vi.mock('../workflow-translation-language', () => ({
+  resolveCustomerLanguage,
+  workflowMessagesTranslate,
+}))
 vi.mock('@/lib/server/domains/settings/settings.office-hours', () => ({
   getOfficeHoursSchedule: vi.fn(async () => ({ enabled: false, timezone: 'UTC', intervals: [] })),
 }))
@@ -38,7 +43,7 @@ vi.mock('@/lib/server/domains/settings/settings.workflows', () => ({
   })),
 }))
 
-import { createWorkflow, setWorkflowStatus, updateWorkflow } from '../workflow.service'
+import { createWorkflow, setWorkflowStatus } from '../workflow.service'
 import { runWorkflow, resumeWorkflowRun } from '../workflow.engine'
 
 const fixture = await createDbTestFixture({
@@ -104,6 +109,8 @@ beforeEach(async () => {
   expect(fixture.available).toBe(true)
   await fixture.begin()
   applyAction.mockClear()
+  workflowMessagesTranslate.mockReset()
+  workflowMessagesTranslate.mockResolvedValue(true)
   resolveCustomerLanguage.mockReset()
   resolveCustomerLanguage.mockResolvedValue({
     locale: 'fr',
@@ -122,7 +129,6 @@ describe('a translating run', () => {
       name: 'Welcome',
       class: 'customer_facing',
       triggerType: 'conversation.created',
-      triggerSettings: { autoTranslate: true },
       graph,
     })
     await setWorkflowStatus(wf.id, 'live')
@@ -131,7 +137,7 @@ describe('a translating run', () => {
     expect(waiting?.state).toBe('waiting')
     expect(waiting?.cursor).toMatchObject({ waitKind: 'timer', autoTranslate: true })
 
-    await updateWorkflow(wf.id, { triggerSettings: {} })
+    workflowMessagesTranslate.mockResolvedValue(false)
     const done = await resumeWorkflowRun(waiting!.id)
     expect(done?.state).toBe('done')
 
@@ -140,19 +146,21 @@ describe('a translating run', () => {
     expect(resolveCustomerLanguage).toHaveBeenCalledTimes(2)
   })
 
-  it('never translates a run that started with the switch off', async () => {
+  it('never translates a run that started with the switch off, whatever the workflow stored', async () => {
+    workflowMessagesTranslate.mockResolvedValue(false)
     const conversationId = await seedConversation()
     const wf = await createWorkflow({
       name: 'Welcome',
       class: 'customer_facing',
       triggerType: 'conversation.created',
+      triggerSettings: { autoTranslate: true },
       graph,
     })
     await setWorkflowStatus(wf.id, 'live')
     const waiting = await runWorkflow(wf, ctx(), { conversationId })
     expect(waiting?.cursor).not.toHaveProperty('autoTranslate')
 
-    await updateWorkflow(wf.id, { triggerSettings: { autoTranslate: true } })
+    workflowMessagesTranslate.mockResolvedValue(true)
     await resumeWorkflowRun(waiting!.id)
     expect(targets()).toEqual([null, null])
     expect(resolveCustomerLanguage).not.toHaveBeenCalled()
@@ -170,7 +178,6 @@ describe('a translating run', () => {
       name: 'Welcome',
       class: 'customer_facing',
       triggerType: 'conversation.created',
-      triggerSettings: { autoTranslate: true },
       graph,
     })
     await runWorkflow(wf, ctx(), { conversationId })

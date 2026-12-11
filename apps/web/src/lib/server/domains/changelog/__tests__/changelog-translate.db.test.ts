@@ -26,9 +26,9 @@ vi.mock('@/lib/server/domains/ai/translate-call', async (importOriginal) => ({
 vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
   isFeatureLive: async () => ai.planHasIt,
 }))
-vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
-  getLanguageConfig: async () => ({ mainLanguage: 'en', changelogLanguages: ['de', 'fr'] }),
+vi.mock('@/lib/server/domains/settings/supported-languages', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/supported-languages')>()),
+  getSupportedLanguages: async () => ({ defaultLanguage: 'en', extra: ['de', 'fr'] }),
 }))
 
 import { changelogEntries, changelogEntryTranslations, eq } from '@/lib/server/db'

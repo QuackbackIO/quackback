@@ -80,6 +80,30 @@ describe.skipIf(!fixture.available)('plan limits section hostnames (real DB)', (
     expect(sources?.sectionHostnames).toEqual(['help.acme.com', 'status.acme.com'])
   })
 
+  it('counts AI translation as used while a switch the plan pays for is on', async () => {
+    const used = async (
+      language: Record<string, boolean>,
+      articles = false,
+      additional = ['de']
+    ) => {
+      await seed({
+        languageConfig: JSON.stringify({ mainLanguage: 'en', ...language }),
+        helpCenterConfig: JSON.stringify({
+          locales: { default: 'en', additional },
+          autoTranslate: { enabled: articles },
+        }),
+      })
+      return (await readPlanLimitsSources())?.autoTranslate
+    }
+    expect(await used({})).toBe(false)
+    expect(await used({ translateConversations: true })).toBe(false)
+    expect(await used({}, true)).toBe(true)
+    expect(await used({ translateChangelog: true })).toBe(true)
+    expect(await used({ translatePosts: true })).toBe(true)
+    // Nothing for articles and the changelog to be translated into.
+    expect(await used({ translateChangelog: true }, true, [])).toBe(false)
+  })
+
   it('leaves out a verified section whose section is off', async () => {
     await seed({
       featureFlags: JSON.stringify({ feedback: true, helpCenter: false }),

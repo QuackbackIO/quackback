@@ -1,3 +1,4 @@
+import { openHelpCenterLocales } from '@/lib/shared/help-center-url'
 import { createFileRoute } from '@tanstack/react-router'
 import {
   isFeatureEnabled,
@@ -51,7 +52,7 @@ export async function handleKbSearch({ request }: { request: Request }): Promise
     const config = await getHelpCenterConfig()
     const locale = resolveSearchLocale(
       requestedLocale,
-      config.locales.additional,
+      openHelpCenterLocales(config.locales),
       config.locales.default
     )
     // Identified widget users see segment-gated categories they belong to;
