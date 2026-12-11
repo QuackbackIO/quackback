@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { createElement, type ReactElement } from 'react'
 import { render } from '@react-email/components'
 import { EmailBrandingProvider, type EmailBranding } from '../branding'
+import { EmailPoweredByProvider } from '../powered-by'
 import { DEFAULT_LOGO_URL } from '../templates/shared-styles'
 import { TEMPLATE_SAMPLES } from './template-fixtures'
 import { PasswordResetEmail } from '../templates/password-reset'
@@ -87,12 +88,38 @@ describe('an unbranded workspace on a real send', () => {
     expect(html).toMatch(/<p[^>]*font-weight:700[^>]*>Acme Inc<\/p>/)
   })
 
-  it('keeps the default logo for a workspace with no logo and no brand', async () => {
+  it('shows the workspace name for a workspace with no logo and no brand', async () => {
     const html = await asSent(PasswordResetEmail({ resetLink: 'https://acme.example.com/r' }), {
       ...UNBRANDED,
       logoUrl: null,
     })
-    expect(html).toContain(DEFAULT_LOGO_URL)
-    expect(html).toContain('alt="Acme Inc"')
+    expect(html).not.toContain(DEFAULT_LOGO_URL)
+    expect(html).toMatch(/<p[^>]*font-weight:700[^>]*>Acme Inc<\/p>/)
+  })
+
+  it.each(TEMPLATE_SAMPLES.map((s) => [s.name, s] as const))(
+    "%s shows the workspace's logo, and Powered by last of all",
+    async (_, sample) => {
+      const html = await asSent(sample.element())
+      expect(html).toContain(LOGO_PNG)
+      expect(html).not.toContain(DEFAULT_LOGO_URL)
+      expect(html.replace(/<[^>]*>/g, ' ').trim()).toMatch(/Powered by Quackback$/)
+    }
+  )
+
+  it('shows the workspace name, never the default logo, once branding removal is bought', async () => {
+    const element = PasswordResetEmail({ resetLink: 'https://acme.example.com/r' })
+    const bought = (branding: EmailBranding) =>
+      render(
+        createElement(EmailPoweredByProvider, {
+          value: false,
+          children: createElement(EmailBrandingProvider, { value: branding, children: element }),
+        })
+      )
+    const named = await bought({ ...UNBRANDED, logoUrl: null })
+    expect(named).toMatch(/<p[^>]*font-weight:700[^>]*>Acme Inc<\/p>/)
+    expect(named).not.toContain('quackback.io')
+    expect(await bought({ wordmarkUrl: null })).not.toContain('quackback.io')
+    expect(await bought(UNBRANDED)).toContain(LOGO_PNG)
   })
 })
