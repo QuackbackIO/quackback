@@ -9,7 +9,6 @@ import { isValidTypeId } from '@quackback/ids'
 import { Int4Schema, PageLimitSchema, PositionSchema } from './taxonomy'
 import { tiptapContentSchema } from './posts'
 import { SUPPORTED_LOCALES } from '../i18n'
-import { isSafeCallbackUrl } from '../routing'
 
 // ============================================================================
 // Category Schemas
@@ -86,6 +85,10 @@ export const deleteArticleSchema = z.object({
   id: z.string().min(1),
 })
 
+/** The article list's "Languages" filter: a language to review, or one missing. */
+export const ARTICLE_LANGUAGE_FILTERS = ['to_review', 'missing'] as const
+export type ArticleLanguageFilter = (typeof ARTICLE_LANGUAGE_FILTERS)[number]
+
 export const listArticlesSchema = z.object({
   categoryId: z.string().optional(),
   status: z.enum(['draft', 'published', 'all']).optional(),
@@ -94,8 +97,9 @@ export const listArticlesSchema = z.object({
   limit: PageLimitSchema,
   showDeleted: z.boolean().optional(),
   sort: z.enum(['newest', 'oldest']).optional(),
-  /** Articles with a language behind its article, or with a language missing. */
-  languages: z.enum(['needs_update', 'missing']).optional(),
+  languages: z.enum(ARTICLE_LANGUAGE_FILTERS).optional(),
+  /** The one language `languages` is about; every language without it. */
+  language: z.string().optional(),
 })
 
 export const listPublicArticlesSchema = z.object({
@@ -173,93 +177,10 @@ export const restoreArticleSchema = z.object({
 })
 
 // ============================================================================
-// Help Center Config Schemas
-// ============================================================================
-
-/**
- * A header link URL: an absolute http(s) URL or a root-relative path. A
- * protocol-relative URL (`//host`, `/\host`) starts with / but leaves the
- * site, so it is refused.
- */
-export const helpCenterHeaderLinkUrl = z
-  .string()
-  .min(1)
-  .max(500)
-  .refine((v) => isSafeCallbackUrl(v) || /^https?:\/\//i.test(v), {
-    message: 'URL must be an absolute http(s) URL or start with /',
-  })
-
-export const helpCenterHeaderLinkSchema = z.object({
-  label: z.string().trim().min(1, 'Label is required').max(60),
-  url: helpCenterHeaderLinkUrl,
-})
-
-export const updateHelpCenterConfigSchema = z.object({
-  homepageTitle: z.string().min(1).max(200).optional(),
-  homepageDescription: z.string().max(500).optional(),
-  /** Wholesale replacement — the header renders at most 3 links. */
-  headerLinks: z.array(helpCenterHeaderLinkSchema).max(3).optional(),
-})
-
-export const updateHelpCenterSeoSchema = z.object({
-  metaDescription: z.string().max(500).optional(),
-  structuredDataEnabled: z.boolean().optional(),
-  indexable: z.boolean().optional(),
-})
-
-// ============================================================================
-// Auto-translate Schema (domains/languages §H3)
-// ============================================================================
-
-const glossaryEntrySchema = z.object({
-  term: z.string().trim().min(1).max(100),
-  translation: z.string().trim().min(1).max(100),
-})
-
-export const updateHelpCenterAutoTranslateSchema = z.object({
-  enabled: z.boolean().optional(),
-  protectedTerms: z.array(z.string().min(1).max(100)).max(100).optional(),
-  /** Per language; a language sent replaces its list, others stay. */
-  fixedTranslations: z
-    .partialRecord(z.enum(SUPPORTED_LOCALES), z.array(glossaryEntrySchema).max(100))
-    .optional(),
-})
-
-// ============================================================================
-// Domain Schemas (domains/languages §1)
-// ============================================================================
-
-/** Setting the domain to null clears it (and any verification). */
-export const updateHelpCenterDomainSchema = z.object({
-  domain: z.string().max(253).nullable(),
-})
-
-// ============================================================================
 // Locale Schemas (domains/languages §2)
 // ============================================================================
 
 const supportedLocaleSchema = z.enum(SUPPORTED_LOCALES)
-
-export const helpCenterLocaleChromeSchema = z.object({
-  homepageTitle: z.string().max(200),
-  homepageDescription: z.string().max(500),
-  searchPlaceholder: z.string().max(200),
-})
-
-/** Enabling requires the full chrome bundle -- a non-empty title is enforced server-side. */
-export const enableHelpCenterLocaleSchema = z.object({
-  locale: supportedLocaleSchema,
-  chrome: helpCenterLocaleChromeSchema,
-})
-
-export const disableHelpCenterLocaleSchema = z.object({
-  locale: supportedLocaleSchema,
-})
-
-export const updateHelpCenterLocaleChromeSchema = z.object({
-  locale: supportedLocaleSchema,
-  chrome: helpCenterLocaleChromeSchema.partial(),
-})
 
 // ============================================================================
 // Translation Schemas (domains/languages §2)

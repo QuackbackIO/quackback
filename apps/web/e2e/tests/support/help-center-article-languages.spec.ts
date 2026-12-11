@@ -102,7 +102,7 @@ test.describe('every language in the article editor', () => {
           const bar = page.getByRole('tablist', { name: 'Article languages' })
           await expect(bar).toBeVisible({ timeout: 20_000 })
           await expect(bar.getByRole('tab')).toHaveText([
-            'EnglishMain',
+            'EnglishDefault',
             'FrançaisNeeds update',
             'DeutschNeeds update',
             'EspañolNot translated',
