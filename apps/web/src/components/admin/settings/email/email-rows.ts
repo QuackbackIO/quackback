@@ -365,7 +365,6 @@ export interface SwitchState {
 
 export interface EmailRowView extends EmailRowDef {
   mode: EmailPurposeMode
-  sentTo: SentTo
   /** Every purpose of the row is on. A combined row with one copy off reads
    *  as off, so one click turns the missing copy back on. */
   on: boolean
@@ -429,7 +428,6 @@ function rowView(row: EmailRowDef, switches: ReadonlyMap<string, SwitchState>): 
   return {
     ...row,
     mode,
-    sentTo: rowSentTo(row),
     on: mode === 'switch' ? stillOn.length === row.purposes.length : true,
     onlyTo: mixed ? rowSentTo({ ...row, purposes: stillOn }) : null,
     onPurposes: stillOn,

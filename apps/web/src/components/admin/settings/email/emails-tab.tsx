@@ -198,7 +198,7 @@ function AlwaysSentSection({
         <button
           type="button"
           aria-expanded={open}
-          aria-controls="email-always-list"
+          aria-controls={open ? 'email-always-list' : undefined}
           onClick={() => setOpen((v) => !v)}
           className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-start hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
         >

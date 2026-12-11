@@ -33,7 +33,7 @@ export function EmailSheet({
   const step = (by: number) => onOpen(rows[(index + by + rows.length) % rows.length].key)
   return (
     <Sheet open={!!row} onOpenChange={(open) => !open && onOpen(null)}>
-      <SheetContent side="right" className="w-full gap-0 overflow-hidden sm:max-w-2xl">
+      <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-2xl">
         {row && (
           <>
             <SheetHeader className="flex-row items-center gap-1 border-b border-border/60 px-5 py-2 pe-12">
