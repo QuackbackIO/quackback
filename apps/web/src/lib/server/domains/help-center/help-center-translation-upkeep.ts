@@ -1,5 +1,5 @@
 /**
- * Automatic translation upkeep: when "Translate automatically" is on, a
+ * Automatic translation upkeep: while the articles switch is on, a
  * published article whose text changes (or that is published) queues an AI
  * translation for each other language of the help center. The job makes a
  * draft for a missing language and an update waiting for review for one that

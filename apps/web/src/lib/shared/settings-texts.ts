@@ -22,7 +22,7 @@ export const MESSENGER_TEXT_LIMITS = {
 /** The languages a group of texts is written in, and what can be done in them. */
 export interface TextLanguages {
   defaultLanguage: string
-  /** The other supported languages, in the order they were added. */
+  /** The other languages: the supported ones, in the order they were added, then any other with texts. */
   extra: string[]
   /** Extra languages past the plan's limit, whose texts are read-only. */
   held: string[]

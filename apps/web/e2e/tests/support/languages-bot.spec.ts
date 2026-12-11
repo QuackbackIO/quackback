@@ -29,7 +29,7 @@ import {
   withWorkflows,
   type WorkflowSpec,
 } from '../../support/automation'
-import { withSettings } from '../../support/isolated-settings'
+import { WIDGET_BASELINE, withSettings } from '../../support/isolated-settings'
 import { catalogue, snap } from '../../support/languages'
 import { mintCustomer, openWidget, signSsoToken, widgetSecret } from '../../support/widget-portal'
 import { setPersonLanguage } from '../../support/languages-people'
@@ -65,7 +65,11 @@ function welcome(marker: string): WorkflowSpec {
   }
 }
 
-/** Runs with the welcome workflow live, and Conversations translated or not. */
+/**
+ * Runs with the welcome workflow live, and Conversations translated or not.
+ * Quackback AI does not answer: the fake AI would answer it with a block's
+ * translation, which is not a message of the workflow.
+ */
 function withWelcome<T>(
   marker: string,
   run: (workflowIds: string[]) => Promise<T>,
@@ -78,6 +82,7 @@ function withWelcome<T>(
         'locales.default': 'en',
         'locales.additional': ['fr', 'de', 'zh-tw', 'pt-br'],
       },
+      widget_config: WIDGET_BASELINE,
     },
     () => withWorkflows([welcome(marker)], run)
   )

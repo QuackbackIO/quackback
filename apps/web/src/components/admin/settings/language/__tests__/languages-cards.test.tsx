@@ -310,8 +310,8 @@ describe('the automatic translations', () => {
     expect(rowOf('Feedback posts')).toHaveTextContent('12 posts translated this month')
   })
 
-  it('says once that no AI model is set, with every switch off', async () => {
-    const blocked = { on: true, blocked: 'no_model' as const }
+  it('says once that no AI model is set, with no switch that can be turned on', async () => {
+    const blocked = { on: false, blocked: 'no_model' as const }
     await renderCards(
       view({
         automatic: {
@@ -329,6 +329,23 @@ describe('the automatic translations', () => {
       expect(toggle).toHaveAttribute('data-disabled')
     }
   })
+
+  it.each(['no_model', 'plan'] as const)(
+    'shows a switch stored on as on while blocked by %s, and turns it off',
+    async (blocked) => {
+      server.update.mockResolvedValue(view())
+      await renderCards(
+        view({ automatic: { ...view().automatic, articles: { on: true, blocked } } })
+      )
+      const toggle = screen.getByRole('switch', { name: 'Help center articles' })
+      expect(toggle).toBeChecked()
+      fireEvent.click(toggle)
+      await waitFor(() =>
+        expect(server.update).toHaveBeenCalledWith({ data: { translateArticles: false } })
+      )
+      expect(screen.queryByRole('dialog')).toBeNull()
+    }
+  )
 
   it('names only the rows with no AI model when others have one', async () => {
     await renderCards(

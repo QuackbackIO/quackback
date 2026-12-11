@@ -73,7 +73,7 @@ afterAll(() => fixture.close())
 const DE_LABELS = {
   language: 'de',
   homepageTitle: 'Wie können wir helfen?',
-  homepageDescription: '',
+  homepageDescription: 'Antworten für alle',
   searchPlaceholder: 'Suchen',
 }
 

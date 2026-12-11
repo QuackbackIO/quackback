@@ -7,7 +7,19 @@
  * Turning the switch on, or adding a language, drafts nothing by itself: an
  * entry gets its drafts the next time it is published or edited.
  */
-import { db, and, eq, isNull, lte, sql, changelogEntries } from '@/lib/server/db'
+import {
+  db,
+  and,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  or,
+  sql,
+  changelogEntries,
+  type Transaction,
+} from '@/lib/server/db'
 import type { ChangelogId } from '@quackback/ids'
 import { enqueueJob, enqueueJobs } from '@/lib/server/jobs/job-queue'
 import { heldHelpCenterLocales } from '@/lib/server/domains/plan-limits/plan-limits.locales'
@@ -25,6 +37,9 @@ import { changelogLanguagesFor } from './changelog-translations.service'
 const log = logger.child({ component: 'changelog-upkeep' })
 
 const DRAFT_ATTEMPTS = 3
+
+/** How long after an entry is published or edited the catch-up retries its drafts. */
+const CATCH_UP_MS = 3 * 24 * 60 * 60 * 1000
 
 export interface ChangelogDraftJob {
   type: 'translate-changelog'
@@ -70,24 +85,27 @@ export async function queueChangelogDrafts(
   try {
     const { locales, revision } = await wantedDrafts(id)
     if (locales.length === 0) return
-    const failed = await dropFailedDrafts(id)
-    const queued = onlyFailed ? locales.filter((locale) => failed.includes(locale)) : locales
-    await enqueueJobs(
-      queued.map((locale) => ({
-        queue: HELP_CENTER_TRANSLATE_QUEUE,
-        payload: { type: 'translate-changelog', changelogId: id, locale },
-        dedupeKey: `changelog:${id}:${locale}:${revision}`,
-        maxAttempts: DRAFT_ATTEMPTS,
-      }))
-    )
+    await db.transaction(async (tx) => {
+      const failed = await dropFailedDrafts(tx, id)
+      const queued = onlyFailed ? locales.filter((locale) => failed.includes(locale)) : locales
+      await enqueueJobs(
+        queued.map((locale) => ({
+          queue: HELP_CENTER_TRANSLATE_QUEUE,
+          payload: { type: 'translate-changelog', changelogId: id, locale },
+          dedupeKey: `changelog:${id}:${locale}:${revision}`,
+          maxAttempts: DRAFT_ATTEMPTS,
+        })),
+        { executor: tx }
+      )
+    })
   } catch (err) {
     log.error({ err, changelog_id: id }, 'failed to queue changelog drafts')
   }
 }
 
 /** Remove an entry's failed jobs, so they can be queued again. Returns their languages. */
-async function dropFailedDrafts(id: ChangelogId): Promise<string[]> {
-  const result = await db.execute(sql`
+async function dropFailedDrafts(tx: Transaction, id: ChangelogId): Promise<string[]> {
+  const result = await tx.execute(sql`
     DELETE FROM job_queue
     WHERE queue = ${HELP_CENTER_TRANSLATE_QUEUE} AND status = 'failed'
       AND payload->>'type' = 'translate-changelog' AND payload->>'changelogId' = ${id}
@@ -96,7 +114,10 @@ async function dropFailedDrafts(id: ChangelogId): Promise<string[]> {
   return getExecuteRows<{ locale: string }>(result).map((row) => row.locale)
 }
 
-/** The daily catch-up: queue again the drafts whose job failed. */
+/**
+ * The daily catch-up: queue again the drafts whose job failed, for entries
+ * published or edited lately, so one that always fails is not tried for ever.
+ */
 export async function retryFailedChangelogDrafts(): Promise<void> {
   if (!(await changelogDraftsOn())) return
   const result = await db.execute(sql`
@@ -104,7 +125,19 @@ export async function retryFailedChangelogDrafts(): Promise<void> {
     WHERE queue = ${HELP_CENTER_TRANSLATE_QUEUE} AND status = 'failed'
       AND payload->>'type' = 'translate-changelog'
   `)
-  for (const { id } of getExecuteRows<{ id: ChangelogId }>(result)) {
+  const ids = getExecuteRows<{ id: ChangelogId }>(result).map((row) => row.id)
+  if (ids.length === 0) return
+  const since = new Date(Date.now() - CATCH_UP_MS)
+  const recent = await db
+    .select({ id: changelogEntries.id })
+    .from(changelogEntries)
+    .where(
+      and(
+        inArray(changelogEntries.id, ids),
+        or(gte(changelogEntries.publishedAt, since), gte(changelogEntries.updatedAt, since))
+      )
+    )
+  for (const { id } of recent) {
     await queueChangelogDrafts(id, { onlyFailed: true })
   }
 }

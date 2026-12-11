@@ -94,6 +94,11 @@ vi.mock(
     }
   }
 )
+const workspace = vi.hoisted(() => ({ mainLanguage: 'en' }))
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getMainLanguage: async () => workspace.mainLanguage,
+}))
 
 import { getConversationIncidentLink, searchLinkableIncidents } from '../status.conversation-links'
 import {
@@ -197,6 +202,7 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
     send.failAfterInsert = false
     send.failBefore = null
     translate.fail = false
+    workspace.mainLanguage = 'en'
     agent = await teammate()
     customer = createId('principal')
     await testDb
@@ -752,6 +758,18 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
       const page = await listIncidentLinks({ incidentId: incident }, async (ids) => new Set(ids))
       expect(page?.target.reply.body).toBe((await monitorWordsIn('de')).linkedReply())
       expect(page?.target.reply.body).not.toBe(ENGLISH_MONITOR_WORDS.linkedReply())
+    })
+
+    it('writes it in the default language for a teammate who chose none', async () => {
+      workspace.mainLanguage = 'fr'
+      const incident = await postedIncident()
+      await linkConversationToIncident({
+        conversationId: await conversation(),
+        target: { incidentId: incident },
+        linkedBy: agent,
+      })
+      const page = await listIncidentLinks({ incidentId: incident }, async (ids) => new Set(ids))
+      expect(page?.target.reply.body).toBe((await monitorWordsIn('fr')).linkedReply())
     })
   })
 })
