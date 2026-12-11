@@ -5,6 +5,7 @@ import {
   fileExtension,
   formatBytes,
   isBlockedExtension,
+  nameForMediaType,
   isPreviewable,
   maxBytesForFamily,
   canDrawImageInline,
@@ -54,10 +55,91 @@ describe('isBlockedExtension', () => {
       expect(isBlockedExtension(name)).toBe(true)
     }
   })
+  it('blocks shortcuts, packages and script hosts', () => {
+    for (const name of [
+      'a.url',
+      'a.website',
+      'a.scf',
+      'a.appref-ms',
+      'a.desktop',
+      'a.library-ms',
+      'a.search-ms',
+      'a.settingcontent-ms',
+      'a.msix',
+      'a.appxbundle',
+      'a.appinstaller',
+      'a.application',
+      'a.chm',
+      'a.msc',
+      'a.wsc',
+      'a.sct',
+      'a.diagcab',
+      'a.jnlp',
+      'a.vhdx',
+    ]) {
+      expect(isBlockedExtension(name), name).toBe(true)
+    }
+  })
+  it('reads the name the way Windows saves it', () => {
+    for (const name of [
+      'a.hta.',
+      'a.hta ',
+      'a.hta. . ',
+      'a.vbs::$DATA',
+      'a.vbs::$data. ',
+      'a.exe:x:$DATA',
+      'a.txt:b.hta',
+      '.lnk',
+      'A.HTA',
+    ]) {
+      expect(isBlockedExtension(name), name).toBe(true)
+    }
+    for (const name of [
+      'a.hta.txt',
+      'Screenshot 10:30:00.png',
+      'setup.exe: crash log.txt',
+      'notes.',
+      'hta',
+      '.gitignore',
+    ]) {
+      expect(isBlockedExtension(name), name).toBe(false)
+    }
+  })
   it('allows documents, data and media', () => {
-    for (const name of ['a.pdf', 'b.docx', 'c.json', 'd.py', 'e.zip', 'f.png', 'README']) {
+    for (const name of [
+      'a.pdf',
+      'b.docx',
+      'c.json',
+      'd.py',
+      'e.zip',
+      'f.png',
+      'g.html',
+      'h.svg',
+      'i.xml',
+      'j.log',
+      'k.csv',
+      'README',
+    ]) {
       expect(isBlockedExtension(name)).toBe(false)
     }
+  })
+})
+
+describe('nameForMediaType', () => {
+  it('keeps a name that has an extension of its type', () => {
+    expect(nameForMediaType('photo.JPG', 'image/jpeg')).toBe('photo.JPG')
+    expect(nameForMediaType('photo.jpeg', 'image/jpeg')).toBe('photo.jpeg')
+    expect(nameForMediaType('clip.mov', 'video/quicktime')).toBe('clip.mov')
+  })
+  it('adds the extension of the type to any other name', () => {
+    expect(nameForMediaType('invoice.hta', 'image/png')).toBe('invoice.hta.png')
+    expect(nameForMediaType('invoice.png.', 'image/png')).toBe('invoice.png')
+    expect(nameForMediaType('.lnk', 'image/gif')).toBe('.lnk.gif')
+    expect(nameForMediaType('blob', 'image/webp')).toBe('blob.webp')
+    expect(nameForMediaType('a.png:b.hta', 'image/png')).toBe('a.png:b.hta.png')
+  })
+  it('leaves a type it does not know alone', () => {
+    expect(nameForMediaType('brand.woff2', 'font/woff2')).toBe('brand.woff2')
   })
 })
 

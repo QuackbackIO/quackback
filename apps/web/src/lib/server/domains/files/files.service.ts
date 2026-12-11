@@ -4,7 +4,7 @@
  *
  * Every entry point (the agent composer, the widget, the portal, inbound email
  * and the public API) stores bytes through `storeFile`, which decides the type
- * from the bytes, applies the sender's policy and size cap, writes the object
+ * from the bytes, applies the policy of its source and the size cap, writes the object
  * and a `files` row, and queues the preview job. A message then attaches files
  * by id through `resolveAttachments`, which takes type, size and URL from the
  * row rather than from the request.
@@ -23,7 +23,7 @@ import {
   type Transaction,
 } from '@/lib/server/db'
 import type { ConversationAttachment, FilePreviewMeta, FileRecord } from '@/lib/server/db'
-import { sniffFile, isRefusedFromUnverifiedSender } from '@/lib/server/content/file-sniff'
+import { sniffFile, isRefusedFromCustomer } from '@/lib/server/content/file-sniff'
 import { generateStorageKey, uploadObject, getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { isTrustedAttachmentUrl, namesPipelineFile } from '@/lib/server/storage/trusted-url'
 import { storedAssetKeyFromSrc, toUserContentUrl } from '@/lib/server/storage/asset-url'
@@ -50,6 +50,14 @@ export const FILES_PREFIX = PIPELINE_FILES_PREFIX
 
 export type FileSource = 'agent' | 'visitor' | 'portal' | 'email' | 'api'
 
+/**
+ * The sources a customer's file arrives by. Whoever the customer is, signed in
+ * or anonymous, these refuse executables, scripts, shortcuts and packages
+ * (`isRefusedFromCustomer`). The others are a team member's composer and an
+ * API key, which may store any type.
+ */
+const CUSTOMER_SOURCES: ReadonlySet<FileSource> = new Set(['visitor', 'portal', 'email'])
+
 export type FileRejection = 'empty' | 'too_large' | 'blocked'
 
 /** A file the pipeline will not store. `message` is safe to show the sender. */
@@ -70,11 +78,6 @@ export interface StoreFileInput {
   declaredType?: string | null
   source: FileSource
   uploadedById?: PrincipalId | null
-  /**
-   * Anonymous widget visitors and inbound email: their identity is not
-   * verified, so executables and scripts are refused.
-   */
-  unverifiedSender: boolean
 }
 
 /**
@@ -116,7 +119,7 @@ export async function storeFile(input: StoreFileInput): Promise<FileRecord> {
   if (size === 0) throw new FileRejectedError('empty', 'The file is empty')
 
   const sniffed = sniffFile(input.bytes, name)
-  if (input.unverifiedSender && isRefusedFromUnverifiedSender(sniffed, name)) {
+  if (CUSTOMER_SOURCES.has(input.source) && isRefusedFromCustomer(sniffed, name)) {
     throw new FileRejectedError('blocked', "This file type can't be sent")
   }
   const cap = maxBytesForFamily(sniffed.family)

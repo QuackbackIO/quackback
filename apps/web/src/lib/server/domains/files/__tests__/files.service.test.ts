@@ -116,7 +116,6 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
         name: 'invoice.png',
         declaredType: 'image/png',
         source: 'visitor',
-        unverifiedSender: true,
       })
       expect(row).toMatchObject({
         contentType: 'application/pdf',
@@ -137,37 +136,69 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
       ])
     })
 
-    it('refuses executables from unverified senders, by bytes and by name', async () => {
-      await expect(
-        storeFile({ bytes: exe(), name: 'invoice.pdf', source: 'email', unverifiedSender: true })
-      ).rejects.toMatchObject({ reason: 'blocked' })
-      await expect(
-        storeFile({
-          bytes: new TextEncoder().encode('alert(1)'),
-          name: 'helper.js',
-          source: 'visitor',
-          unverifiedSender: true,
-        })
-      ).rejects.toBeInstanceOf(FileRejectedError)
-      expect(uploaded).toHaveLength(0)
-      expect(await testDb.select().from(files)).toHaveLength(0)
+    const text = (body = 'hello') => new TextEncoder().encode(body)
+
+    it.each(['visitor', 'portal', 'email'] as const)(
+      'refuses a customer (%s) executables, scripts, shortcuts and packages',
+      async (source) => {
+        await expect(
+          storeFile({ bytes: exe(), name: 'invoice.pdf', source })
+        ).rejects.toMatchObject({ reason: 'blocked' })
+        for (const name of [
+          'helper.js',
+          'invoice.hta',
+          'run.ps1',
+          'report.lnk',
+          'site.url',
+          'share.scf',
+          'app.msix',
+          'tool.desktop',
+          'manual.chm',
+          'a.vbs::$DATA',
+          'invoice.hta. ',
+          '.lnk',
+        ]) {
+          await expect(storeFile({ bytes: text(), name, source }), name).rejects.toBeInstanceOf(
+            FileRejectedError
+          )
+        }
+        expect(uploaded).toHaveLength(0)
+        expect(await testDb.select().from(files)).toHaveLength(0)
+      }
+    )
+
+    it('takes what customers ordinarily send', async () => {
+      for (const name of [
+        'page.html',
+        'drawing.svg',
+        'server.log',
+        'export.csv',
+        'notes.txt',
+        'script.py',
+        'Screenshot 2026-12-11 10:30:00.txt',
+      ]) {
+        const row = await storeFile({ bytes: text('<svg></svg>'), name, source: 'portal' })
+        expect(row.name).toBe(name)
+      }
+      const row = await storeFile({ bytes: pdf(), name: 'invoice.pdf', source: 'visitor' })
+      expect(row.family).toBe('pdf')
     })
 
-    it('lets a verified sender send an executable', async () => {
-      const row = await storeFile({
-        bytes: exe(),
-        name: 'tool.exe',
-        source: 'agent',
-        unverifiedSender: false,
-      })
-      expect(row.family).toBe('other')
-    })
+    it.each(['agent', 'api'] as const)(
+      'lets a team member or an API key (%s) send an executable',
+      async (source) => {
+        const row = await storeFile({ bytes: exe(), name: 'tool.exe', source })
+        expect(row.family).toBe('other')
+        const script = await storeFile({ bytes: text(), name: 'deploy.ps1', source })
+        expect(script.name).toBe('deploy.ps1')
+      }
+    )
 
     it('caps size by the sniffed family', async () => {
       const big = new Uint8Array(25 * 1024 * 1024 + 1)
       big.set(new TextEncoder().encode('%PDF-1.7'))
       await expect(
-        storeFile({ bytes: big, name: 'big.pdf', source: 'agent', unverifiedSender: false })
+        storeFile({ bytes: big, name: 'big.pdf', source: 'agent' })
       ).rejects.toMatchObject({ reason: 'too_large' })
       // The same size is fine for video.
       const video = new Uint8Array(25 * 1024 * 1024 + 1)
@@ -176,7 +207,6 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
         bytes: video,
         name: 'rec.mp4',
         source: 'agent',
-        unverifiedSender: false,
       })
       expect(row.family).toBe('video')
     })
@@ -187,7 +217,6 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
           bytes: new Uint8Array(0),
           name: 'a.txt',
           source: 'agent',
-          unverifiedSender: false,
         })
       ).rejects.toMatchObject({ reason: 'empty' })
     })
@@ -201,7 +230,6 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
         name: 'a.pdf',
         source: 'visitor',
         uploadedById: owner,
-        unverifiedSender: true,
       })
       const [att] = await resolveAttachments(
         [
@@ -233,7 +261,6 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
         name: 'a.pdf',
         source: 'visitor',
         uploadedById: owner,
-        unverifiedSender: true,
       })
       const ref = [{ fileId: row.id, url: '', name: '', contentType: '', size: 0 }]
       await expect(
@@ -254,7 +281,6 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
         name: 'a.pdf',
         source: 'visitor',
         uploadedById: owner,
-        unverifiedSender: true,
       })
       await testDb.update(files).set({ deletedAt: new Date() }).where(eq(files.id, row.id))
       const ref = [{ fileId: row.id, url: '', name: '', contentType: '', size: 0 }]
@@ -307,7 +333,6 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
         name: 'a.pdf',
         source: 'visitor',
         uploadedById: owner,
-        unverifiedSender: true,
       })
       const urls = [
         `/api/storage/${row.storageKey}?read=x&exp=1`,
@@ -374,7 +399,6 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
         bytes: pdf(),
         name: 'a.pdf',
         source: 'agent',
-        unverifiedSender: false,
       })
       await recordFileOpen(row.id)
       await recordFileOpen(row.id)
@@ -408,7 +432,6 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
         bytes: pdf(),
         name: 'a.pdf',
         source: 'agent',
-        unverifiedSender: false,
       })
       const atts = await resolveAttachments(
         [{ fileId: row.id, url: '', name: '', contentType: '', size: 0 }],
@@ -444,7 +467,6 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
         bytes: pdf(),
         name: 'a.pdf',
         source: 'agent',
-        unverifiedSender: false,
       })
       const atts = await resolveAttachments(
         [{ fileId: row.id, url: '', name: '', contentType: '', size: 0 }],
@@ -470,7 +492,6 @@ describe.skipIf(!fixture.available)('files service (real DB, rolled back)', () =
         bytes: pdf(),
         name: 'a.pdf',
         source: 'agent',
-        unverifiedSender: false,
       })
       // The send reads the row before the preview exists...
       const atts = await resolveAttachments(

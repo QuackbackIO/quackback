@@ -25,7 +25,7 @@ export interface SniffedFile {
   /** Canonical MIME type to store and serve the file as. */
   contentType: string
   family: FileFamily
-  /** Native executable or script, refused from unverified senders whatever its name. */
+  /** Native executable or script, refused from customers whatever its name. */
   executable: boolean
   /** An Office file that carries a VBA project. */
   macro: boolean
@@ -276,11 +276,11 @@ export function sniffFile(input: Uint8Array, name: string): SniffedFile {
 }
 
 /**
- * Whether an unverified sender (an anonymous widget visitor, an inbound email)
- * may send this file. Executables and scripts are refused on their bytes and
- * on their name, so a renamed executable is refused and so is a script that
- * is only text.
+ * Whether a customer (a widget visitor, a portal user, an inbound email) is
+ * refused this file. Executables are refused on their bytes, so a renamed one
+ * is refused, and every blocked type on its name, so a script or a shortcut
+ * that is only text is refused too.
  */
-export function isRefusedFromUnverifiedSender(sniffed: SniffedFile, name: string): boolean {
+export function isRefusedFromCustomer(sniffed: SniffedFile, name: string): boolean {
   return sniffed.executable || isBlockedExtension(name)
 }

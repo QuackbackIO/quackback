@@ -173,9 +173,18 @@ const BY_EXTENSION: Record<string, TypeEntry> = {
 }
 
 /**
- * Executables and scripts. Unverified senders (anonymous widget visitors and
- * inbound email) cannot send these; the server refuses on this list and on
- * the executable signatures it sniffs, so renaming a file does not help.
+ * File types that run something when opened from a file manager: programs,
+ * installers and packages, scripts a default install runs on a double-click,
+ * shortcuts, and disk images that open as a folder of the same. Customers (a
+ * widget visitor, a portal user, an inbound email) cannot send these, signed
+ * in or not; the server refuses on this list and on the executable signatures
+ * it sniffs. Team members and API keys may send anything.
+ *
+ * Kept short on purpose. Not here, because customers send them and they are
+ * stored as inert bytes and served as sandboxed downloads: pages and markup
+ * (html, svg, xml, mht), documents (pdf, Office files, macros included, which
+ * carry a badge instead), archives, and source files a double-click opens in
+ * an editor (py, rb, php, sql).
  */
 const BLOCKED_EXTENSIONS = new Set([
   'exe',
@@ -217,6 +226,34 @@ const BLOCKED_EXTENSIONS = new Set([
   'elf',
   'appimage',
   'iso',
+  // Disk images that open like `iso`.
+  'img',
+  'vhd',
+  'vhdx',
+  // Shortcuts: each opens a program, a remote location or a settings page.
+  'url',
+  'website',
+  'scf',
+  'appref-ms',
+  'desktop',
+  'library-ms',
+  'search-ms',
+  'searchconnector-ms',
+  'settingcontent-ms',
+  // App packages and installers.
+  'msix',
+  'msixbundle',
+  'appx',
+  'appxbundle',
+  'appinstaller',
+  'application',
+  // Formats a Windows component runs as script.
+  'chm',
+  'msc',
+  'wsc',
+  'sct',
+  'diagcab',
+  'jnlp',
 ])
 
 export function fileExtension(name: string): string {
@@ -225,8 +262,64 @@ export function fileExtension(name: string): string {
   return dot > 0 ? base.slice(dot + 1).toLowerCase() : ''
 }
 
+/** Windows drops trailing dots and spaces from a name it saves. */
+export function withoutTrailingDots(name: string): string {
+  return name.replace(/[. ]+$/, '')
+}
+
+/**
+ * The extension a name is saved with, unlike `fileExtension` counting a name
+ * that is only an extension (`.lnk`).
+ */
+export function savedExtension(name: string): string {
+  const saved = withoutTrailingDots(name)
+  const dot = saved.lastIndexOf('.')
+  return dot >= 0 ? saved.slice(dot + 1).toLowerCase() : ''
+}
+
+/** An NTFS stream suffix: `a.vbs::$DATA` and `a.vbs:x:$DATA` both name the file `a.vbs`. */
+const STREAM_SUFFIX = /:[^:]*:\$[a-z_]+$/i
+
+/**
+ * Whether a name is a blocked type once saved: read without the trailing dots
+ * and spaces Windows drops, and with and without a stream suffix. A colon
+ * anywhere else is an ordinary character (`Screenshot 10:30:00.png`).
+ */
 export function isBlockedExtension(name: string): boolean {
-  return BLOCKED_EXTENSIONS.has(fileExtension(name))
+  const saved = withoutTrailingDots(name)
+  return (
+    BLOCKED_EXTENSIONS.has(savedExtension(saved)) ||
+    BLOCKED_EXTENSIONS.has(savedExtension(saved.replace(STREAM_SUFFIX, '')))
+  )
+}
+
+/** The extensions a stored image or video may end in, by its type; the first is the usual one. */
+const MEDIA_EXTENSIONS: Record<string, readonly string[]> = {
+  'image/jpeg': ['jpg', 'jpeg'],
+  'image/png': ['png'],
+  'image/gif': ['gif'],
+  'image/webp': ['webp'],
+  'image/avif': ['avif'],
+  'image/x-icon': ['ico'],
+  'image/svg+xml': ['svg'],
+  'video/mp4': ['mp4', 'm4v'],
+  'video/webm': ['webm'],
+  'video/quicktime': ['mov', 'qt'],
+  'video/x-m4v': ['m4v', 'mp4'],
+  'video/m4v': ['m4v', 'mp4'],
+}
+
+/**
+ * The name an image or video is stored under: the name sent, ending in an
+ * extension of the type its bytes are checked against. A storage key keeps
+ * its name's extension and a download is saved with it, so an upload checked
+ * as a PNG is never stored as `invoice.hta`. A type not listed is left alone.
+ */
+export function nameForMediaType(name: string, contentType: string): string {
+  const extensions = MEDIA_EXTENSIONS[contentType.split(';')[0]!.trim().toLowerCase()]
+  if (!extensions) return name
+  const saved = withoutTrailingDots(name)
+  return extensions.includes(savedExtension(saved)) ? saved : `${saved}.${extensions[0]}`
 }
 
 /** The registry's entry for a name's extension, if it has one. */

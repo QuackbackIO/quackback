@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { zipSync, strToU8 } from 'fflate'
-import { sniffFile, isRefusedFromUnverifiedSender } from '../file-sniff'
+import { sniffFile, isRefusedFromCustomer } from '../file-sniff'
 
 const bytes = (...parts: (number[] | string)[]): Uint8Array => {
   const out: number[] = []
@@ -184,15 +184,15 @@ describe('executables', () => {
   })
 })
 
-describe('isRefusedFromUnverifiedSender', () => {
+describe('isRefusedFromCustomer', () => {
   it('refuses on the bytes or the name', () => {
     const exe = sniffFile(bytes('MZ'), 'invoice.pdf')
-    expect(isRefusedFromUnverifiedSender(exe, 'invoice.pdf')).toBe(true)
+    expect(isRefusedFromCustomer(exe, 'invoice.pdf')).toBe(true)
     const renamed = sniffFile(new TextEncoder().encode('console.log(1)'), 'payload.js')
-    expect(isRefusedFromUnverifiedSender(renamed, 'payload.js')).toBe(true)
+    expect(isRefusedFromCustomer(renamed, 'payload.js')).toBe(true)
   })
   it('allows ordinary documents', () => {
     const pdf = sniffFile(bytes('%PDF-1.7'), 'a.pdf')
-    expect(isRefusedFromUnverifiedSender(pdf, 'a.pdf')).toBe(false)
+    expect(isRefusedFromCustomer(pdf, 'a.pdf')).toBe(false)
   })
 })

@@ -1022,7 +1022,6 @@ describe('ingestInboundEmail', () => {
         declaredType: 'application/pdf',
         source: 'email',
         uploadedById: 'principal_v',
-        unverifiedSender: true,
       })
       expect(input.attachments).toHaveLength(1)
       expect(input.attachments![0]).toMatchObject({

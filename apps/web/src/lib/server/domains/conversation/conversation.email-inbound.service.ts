@@ -322,7 +322,7 @@ async function rehostInboundMedia(
 
     // Every other part is a discrete attachment, stored through the file
     // pipeline: typed from its bytes, capped per type, and refused when it is
-    // an executable or script (an email sender is not a verified identity).
+    // an executable, script, shortcut or package (an email sender is a customer).
     if (attachments.length >= MAX_CONVERSATION_ATTACHMENTS) {
       log.warn({ name: part.filename }, 'inbound email attachment dropped: over count cap')
       continue
@@ -334,7 +334,6 @@ async function rehostInboundMedia(
         declaredType: declared || null,
         source: 'email',
         uploadedById: senderPrincipalId,
-        unverifiedSender: true,
       })
       uploads++
       attachments.push(attachmentFromFile(row))
