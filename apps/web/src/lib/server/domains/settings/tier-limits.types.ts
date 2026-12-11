@@ -92,7 +92,7 @@ export interface TierLimits {
    */
   maxInboundEmailAddresses: TierLimit<number>
   /**
-   * Help center languages, counting the default. Checked when a language is
+   * The languages a workspace offers, counting the default. Checked when a language is
    * enabled; re-enabling a language that is already on is never refused.
    * Null = unlimited.
    */

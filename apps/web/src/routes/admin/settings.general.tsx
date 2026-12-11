@@ -27,12 +27,8 @@ import { Switch } from '@/components/ui/switch'
 import { WorkspaceDataCard } from '@/components/admin/settings/workspace-data-card'
 import { WorkspaceDangerCard } from '@/components/admin/settings/workspace-danger-card'
 import { WorkspaceIdentityCard } from '@/components/admin/settings/workspace-identity-card'
-import { readBatch } from '@/lib/client/queries/read-batch'
 import { useManagedFieldPaths, useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 import { adminPageHead } from '@/lib/client/admin-head'
-import { AreaMessages } from '@/components/shared/area-messages'
-import { LanguageCard } from '@/components/admin/settings/language/language-card'
-import { postTranslationStatusQuery } from '@/lib/client/queries/post-translation-status'
 import { seedAdminAreas } from '@/lib/shared/i18n'
 import { PRODUCT_WORDS } from '@/components/admin/settings/product-words'
 
@@ -49,11 +45,9 @@ export const Route = createFileRoute('/admin/settings/general')({
   validateSearch: searchSchema,
   loader: async ({ context }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/general')
-    const ensure = readBatch(context.queryClient)
     const [cloudIdentity] = await Promise.all([
       getCloudIdentityFn(),
-      ensure(settingsQueries.logo()),
-      ensure(postTranslationStatusQuery()),
+      context.queryClient.ensureQueryData(settingsQueries.logo()),
     ])
     return {
       cloudIdentity,
@@ -153,10 +147,6 @@ function GeneralSettingsPage() {
         maxLength={cloudIdentity ? 80 : undefined}
         focusLogo={focus === 'logo'}
       />
-
-      <AreaMessages area="languageSettings">
-        <LanguageCard />
-      </AreaMessages>
 
       <SettingsCard
         title={intl.formatMessage({

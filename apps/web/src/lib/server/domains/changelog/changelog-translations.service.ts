@@ -4,13 +4,13 @@
  * language is a row in changelog_entry_translations with its own draft or
  * published state.
  *
- * The languages an entry offers are the main language and the changelog's
- * languages (LanguageConfig.changelogLanguages), less the entry's own. An
- * entry keeps its own language when the main language changes, so an older
- * entry can offer the new main language.
+ * The languages an entry offers are the supported languages, less its own. An
+ * entry keeps its own language when the default language changes, so an older
+ * entry can offer the new default language.
  */
 import {
   db,
+  isNotNull,
   eq,
   and,
   isNull,
@@ -25,8 +25,11 @@ import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { rehostExternalImages } from '@/lib/server/content/rehost-images'
 import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
-import { getLanguageConfig } from '@/lib/server/domains/settings/settings.service'
-import type { LanguageConfig } from '@/lib/server/domains/settings/settings.types'
+import {
+  getSupportedLanguages,
+  type SupportedLanguages,
+} from '@/lib/server/domains/settings/supported-languages'
+import { assertHelpCenterLocaleEditable } from '@/lib/server/domains/plan-limits/plan-limits.locales'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'changelog-translations' })
@@ -47,15 +50,9 @@ export interface ChangelogLanguageOverview {
 // Which languages an entry offers
 // ============================================================================
 
-/**
- * The languages an entry written in `own` can have versions in: the main
- * language and the changelog's languages, less its own.
- */
-export function changelogLanguagesFor(
-  config: Pick<LanguageConfig, 'mainLanguage' | 'changelogLanguages'>,
-  own: string
-): string[] {
-  return [...new Set([config.mainLanguage, ...config.changelogLanguages])].filter((l) => l !== own)
+/** The languages an entry written in `own` can have versions in. */
+export function changelogLanguagesFor(languages: SupportedLanguages, own: string): string[] {
+  return [languages.defaultLanguage, ...languages.extra].filter((l) => l !== own)
 }
 
 /**
@@ -63,11 +60,8 @@ export function changelogLanguagesFor(
  * reader of that language with no version gets the notice that the entry is
  * not translated yet.
  */
-export function changelogOffersLanguage(
-  config: Pick<LanguageConfig, 'mainLanguage' | 'changelogLanguages'>,
-  locale: string
-): boolean {
-  return locale === config.mainLanguage || config.changelogLanguages.includes(locale)
+export function changelogOffersLanguage(languages: SupportedLanguages, locale: string): boolean {
+  return locale === languages.defaultLanguage || languages.extra.includes(locale)
 }
 
 /** The entry's own language and text, or null when there is no such entry. */
@@ -100,7 +94,8 @@ export async function getChangelogSource(id: ChangelogId): Promise<{
 }
 
 async function requireOfferedLanguage(id: ChangelogId, locale: string) {
-  const [source, config] = await Promise.all([getChangelogSource(id), getLanguageConfig()])
+  await assertHelpCenterLocaleEditable(locale)
+  const [source, languages] = await Promise.all([getChangelogSource(id), getSupportedLanguages()])
   if (!source) {
     throw new NotFoundError('CHANGELOG_NOT_FOUND', `Changelog entry with ID ${id} not found`)
   }
@@ -110,10 +105,10 @@ async function requireOfferedLanguage(id: ChangelogId, locale: string) {
       'This entry is already written in this language. Edit it directly instead of adding a version.'
     )
   }
-  if (!changelogLanguagesFor(config, source.locale).includes(locale)) {
+  if (!changelogLanguagesFor(languages, source.locale).includes(locale)) {
     throw new ValidationError(
       'CHANGELOG_LANGUAGE_NOT_OFFERED',
-      `The changelog does not offer ${locale}. Add it to the changelog's languages first.`
+      `The changelog does not offer ${locale}. Add it to the supported languages first.`
     )
   }
   return source
@@ -157,9 +152,9 @@ export async function getChangelogLanguageOverview(id: ChangelogId): Promise<{
   locale: string
   languages: ChangelogLanguageOverview[]
 }> {
-  const [source, config, rows] = await Promise.all([
+  const [source, languages, rows] = await Promise.all([
     getChangelogSource(id),
-    getLanguageConfig(),
+    getSupportedLanguages(),
     listChangelogTranslations(id),
   ])
   if (!source) {
@@ -168,7 +163,7 @@ export async function getChangelogLanguageOverview(id: ChangelogId): Promise<{
   const byLocale = new Map(rows.map((row) => [row.locale, row]))
   return {
     locale: source.locale,
-    languages: changelogLanguagesFor(config, source.locale).map((locale) => {
+    languages: changelogLanguagesFor(languages, source.locale).map((locale) => {
       const row = byLocale.get(locale)
       return { locale, state: stateOf(row, source.revision), title: row?.title ?? null }
     }),
@@ -313,6 +308,16 @@ export async function upsertChangelogTranslation(
   return row
 }
 
+export interface ChangelogAiDraft {
+  locale: string
+  title: string
+  content: string
+  contentJson: TiptapContent
+  sourceRevision: number
+  sourceText: ChangelogSourceText
+  checkResult: TranslationCheckResult
+}
+
 /**
  * Write an AI draft for a language with no version yet. Insert only: a
  * version a person saved while the AI call ran is kept. Returns whether the
@@ -320,15 +325,7 @@ export async function upsertChangelogTranslation(
  */
 export async function insertChangelogTranslationDraft(
   id: ChangelogId,
-  input: {
-    locale: string
-    title: string
-    content: string
-    contentJson: TiptapContent
-    sourceRevision: number
-    sourceText: ChangelogSourceText
-    checkResult: TranslationCheckResult
-  }
+  input: ChangelogAiDraft
 ): Promise<boolean> {
   const rows = await db
     .insert(changelogEntryTranslations)
@@ -338,14 +335,49 @@ export async function insertChangelogTranslationDraft(
   return rows.length > 0
 }
 
+/**
+ * An AI draft no person has saved, published or marked up to date (each clears
+ * its checks), behind the entry's text.
+ */
+export function isOutdatedAiDraft(version: ChangelogTranslation, revision: number): boolean {
+  return (
+    version.status === 'draft' && version.checkResult !== null && version.sourceRevision < revision
+  )
+}
+
+/**
+ * Put a newer AI draft in place of `draft`. One a person saved, published or
+ * marked current while the AI call ran is kept. Returns whether it was written.
+ */
+export async function replaceAiDraft(
+  draft: ChangelogTranslation,
+  input: ChangelogAiDraft
+): Promise<boolean> {
+  const rows = await db
+    .update(changelogEntryTranslations)
+    .set({ ...input, updatedAt: new Date() })
+    .where(
+      and(
+        eq(changelogEntryTranslations.id, draft.id),
+        eq(changelogEntryTranslations.status, 'draft'),
+        isNotNull(changelogEntryTranslations.checkResult),
+        eq(changelogEntryTranslations.sourceRevision, draft.sourceRevision)
+      )
+    )
+    .returning({ id: changelogEntryTranslations.id })
+  return rows.length > 0
+}
+
+/** Publish or unpublish a version. It is a person's from then on, so its AI checks go. */
 export async function setChangelogTranslationStatus(
   id: ChangelogId,
   locale: string,
   status: ChangelogTranslationStatus
 ): Promise<ChangelogTranslation> {
+  await assertHelpCenterLocaleEditable(locale)
   const [row] = await db
     .update(changelogEntryTranslations)
-    .set({ status, updatedAt: new Date() })
+    .set({ status, checkResult: null, updatedAt: new Date() })
     .where(
       and(
         eq(changelogEntryTranslations.changelogEntryId, id),
@@ -377,19 +409,26 @@ export async function deleteChangelogTranslation(id: ChangelogId, locale: string
 
 /**
  * Record that a version matches its entry's current text, after a person
- * checked it ("Mark as up to date").
+ * checked it ("Mark as up to date"). It is theirs from then on, so its AI
+ * checks go.
  */
 export async function markChangelogTranslationCurrent(
   id: ChangelogId,
   locale: string
 ): Promise<ChangelogTranslation> {
+  await assertHelpCenterLocaleEditable(locale)
   const source = await getChangelogSource(id)
   if (!source) {
     throw new NotFoundError('CHANGELOG_NOT_FOUND', `Changelog entry with ID ${id} not found`)
   }
   const [row] = await db
     .update(changelogEntryTranslations)
-    .set({ sourceRevision: source.revision, sourceText: source.text, updatedAt: new Date() })
+    .set({
+      sourceRevision: source.revision,
+      sourceText: source.text,
+      checkResult: null,
+      updatedAt: new Date(),
+    })
     .where(
       and(
         eq(changelogEntryTranslations.changelogEntryId, id),
