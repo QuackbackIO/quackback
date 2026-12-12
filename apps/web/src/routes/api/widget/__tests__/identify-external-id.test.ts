@@ -64,6 +64,7 @@ vi.mock('@/lib/server/domains/users/user.identify', () => ({
       .update(user)
       .set(updates)
       .where(eq(user.id, userId as never))
+    return []
   },
 }))
 

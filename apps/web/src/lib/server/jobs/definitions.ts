@@ -149,6 +149,19 @@ export class RetryAfterError extends Error {
 }
 
 /**
+ * A retry that is the job working as designed: what it needs is busy and will
+ * be free shortly. The runner logs such an attempt at debug with no stack, and
+ * running out of attempts as one warn line, so `job.retrying` and `job.failed`
+ * stay the failures someone should look at.
+ */
+export class WaitingRetryError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'WaitingRetryError'
+  }
+}
+
+/**
  * A failure the handler knows a retry cannot fix — the reference's
  * `UnrecoverableError`. Fails the job terminally on the spot, whatever attempts
  * remain.

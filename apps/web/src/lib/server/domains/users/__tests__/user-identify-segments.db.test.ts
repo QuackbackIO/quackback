@@ -5,9 +5,10 @@
  * writer, real re-evaluation, real database.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
-import { createId, type PrincipalId, type SegmentId } from '@quackback/ids'
+import { createId, type PrincipalId, type SegmentId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  account,
   eq,
   principal,
   segments,
@@ -125,6 +126,46 @@ describe.skipIf(!fixture.available)('identify re-evaluates dynamic segments at o
 
     await updatePortalUser(person.principalId, { attributes: { plan: null } })
     expect(await sourceOf(person.principalId, pro)).toBeNull()
+  })
+
+  it('a first proof of the address that removes the sign-ins moves the person by sign-up source', async () => {
+    // Signed up with a password, address never verified.
+    const email = `unproven-${suffix()}@example.com`
+    const userId = createId('user') as UserId
+    const principalId = createId('principal') as PrincipalId
+    await testDb.insert(user).values({ id: userId, name: 'Uri', email, emailVerified: false })
+    await testDb.insert(principal).values({
+      id: principalId,
+      userId,
+      role: 'user',
+      type: 'user',
+      displayName: 'Uri',
+      createdAt: new Date(),
+    })
+    await testDb.insert(account).values({
+      accountId: userId,
+      providerId: 'credential',
+      userId,
+      password: 'stored-hash',
+      updatedAt: new Date(),
+    })
+    const bySource = (value: string) =>
+      dynamicSegment({
+        match: 'all',
+        conditions: [{ attribute: 'signup_source', operator: 'eq', value }],
+      })
+    const fromPassword = await bySource('credential')
+    const fromEmail = await bySource('email')
+    await testDb
+      .insert(userSegments)
+      .values({ principalId, segmentId: fromPassword, addedBy: 'dynamic' })
+
+    // The host app vouches for the address: the unproven password goes, and
+    // with it the account the sign-up source rule read.
+    await identifyPortalUser({ email, emailVerified: true })
+    expect(await testDb.select().from(account).where(eq(account.userId, userId))).toEqual([])
+    expect(await sourceOf(principalId, fromPassword)).toBeNull()
+    expect(await sourceOf(principalId, fromEmail)).toBe('dynamic')
   })
 
   it('a name change re-evaluates a segment that reads the name', async () => {
