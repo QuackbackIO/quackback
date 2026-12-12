@@ -9,6 +9,7 @@
  * writes, so the rows are committed (into the private test database) and
  * removed afterwards.
  */
+import { requireTestDatabaseUrl, testDatabaseUnusable } from '@/lib/server/__tests__/test-database'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import {
@@ -71,14 +72,14 @@ import { changeStatus } from '../post.status'
 let pool: postgres.Sql | null = null
 let available = false
 try {
-  const url = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL
-  if (!url) throw new Error('no test database')
+  const url = requireTestDatabaseUrl()
   pool = postgres(url, { max: 6, onnotice: () => {} })
   await pool`select 1`
   race.db = createDbFromSql(pool)
   available = true
-} catch {
-  // Unit-only runs without Postgres skip this proof.
+} catch (error) {
+  // A test database that cannot be used fails this file. It never skips.
+  throw testDatabaseUnusable(error)
 }
 
 const made = { posts: [] as string[], statuses: [] as string[], boards: [] as string[] }
@@ -115,16 +116,14 @@ async function seedPerson(role: 'admin' | 'user', tag: string) {
   const userId = createId('user') as UserId
   const principalId = createId('principal') as PrincipalId
   await db.insert(user).values({ id: userId, name: tag, email: `${tag}-${userId}@example.com` })
-  await db
-    .insert(principal)
-    .values({
-      id: principalId,
-      userId,
-      role,
-      type: 'user',
-      displayName: tag,
-      createdAt: new Date(),
-    })
+  await db.insert(principal).values({
+    id: principalId,
+    userId,
+    role,
+    type: 'user',
+    displayName: tag,
+    createdAt: new Date(),
+  })
   people.users.push(userId)
   people.principals.push(principalId)
   return { principalId, userId, name: tag, email: `${tag}-${userId}@example.com` }

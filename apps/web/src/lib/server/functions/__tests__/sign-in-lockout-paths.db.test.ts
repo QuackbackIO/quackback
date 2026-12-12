@@ -17,6 +17,7 @@
  * Runs against copies of the tables involved in a schema of this suite's own,
  * so the racing connections see only this suite's rows.
  */
+import { testDatabaseUnusable } from '@/lib/server/__tests__/test-database'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 
@@ -138,8 +139,9 @@ try {
   await db.select().from(settings).limit(0)
   await db.select().from(identityProvider).limit(0)
   available = true
-} catch {
-  // Local/unit-only runs without Postgres skip this integration proof.
+} catch (error) {
+  // A test database that cannot be used fails this file. It never skips.
+  throw testDatabaseUnusable(error)
 }
 
 afterAll(async () => {

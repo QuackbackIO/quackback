@@ -11,6 +11,7 @@
  * each has already passed every check made outside the lock. Whichever the
  * database lets through first, the answer has to be the same.
  */
+import { testDatabaseUnusable } from '@/lib/server/__tests__/test-database'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import { createId, type PrincipalId, type UserId } from '@quackback/ids'
@@ -83,8 +84,9 @@ try {
   })
   race.db = createDbFromSql(pool)
   available = true
-} catch {
-  // Local/unit-only runs without Postgres skip this integration proof.
+} catch (error) {
+  // A test database that cannot be used fails this file. It never skips.
+  throw testDatabaseUnusable(error)
 }
 
 afterAll(async () => {

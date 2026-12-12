@@ -9,6 +9,7 @@
  * that the registry's epochs tell the flush scheduler whether counts parked
  * by a lapsed lease may be kept.
  */
+import { testDatabaseUnusable } from '@/lib/server/__tests__/test-database'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import postgres from 'postgres'
 import type { StatusComponentId } from '@quackback/ids'
@@ -88,8 +89,9 @@ try {
   one = scoped(`${schema}_1`)
   two = scoped(`${schema}_2`)
   available = true
-} catch {
-  // Unit-only runs without Postgres skip this integration proof.
+} catch (error) {
+  // A test database that cannot be used fails this file. It never skips.
+  throw testDatabaseUnusable(error)
 }
 
 afterAll(async () => {
