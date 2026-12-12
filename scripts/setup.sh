@@ -97,6 +97,33 @@ bun run db:migrate
 echo -e "${GREEN}Database ready${NC}"
 echo ""
 
+# Test database. `bun run test` reads TEST_DATABASE_URL from .env and uses no
+# other database, so an .env from before that line existed gets it added.
+DEFAULT_TEST_DATABASE_URL="postgresql://postgres:password@localhost:5432/quackback_test"
+if ! grep -q '^TEST_DATABASE_URL=.' .env 2>/dev/null; then
+  if grep -q '^TEST_DATABASE_URL=' .env 2>/dev/null; then
+    if [[ "$OSTYPE" == "darwin"* ]]; then
+      sed -i '' "s|^TEST_DATABASE_URL=.*|TEST_DATABASE_URL=$DEFAULT_TEST_DATABASE_URL|" .env
+    else
+      sed -i "s|^TEST_DATABASE_URL=.*|TEST_DATABASE_URL=$DEFAULT_TEST_DATABASE_URL|" .env
+    fi
+  else
+    printf '\nTEST_DATABASE_URL=%s\n' "$DEFAULT_TEST_DATABASE_URL" >> .env
+  fi
+  echo -e "${GREEN}Added TEST_DATABASE_URL to .env${NC}"
+fi
+TEST_DATABASE_URL_VALUE="$(grep '^TEST_DATABASE_URL=' .env | tail -n 1 | cut -d= -f2-)"
+echo "Preparing the test database..."
+if [ "$TEST_DATABASE_URL_VALUE" = "$DEFAULT_TEST_DATABASE_URL" ]; then
+  if ! docker compose exec -T postgres psql -U postgres -tAc \
+    "SELECT 1 FROM pg_database WHERE datname = 'quackback_test'" | grep -q 1; then
+    docker compose exec -T postgres createdb -U postgres quackback_test
+  fi
+fi
+DATABASE_URL="$TEST_DATABASE_URL_VALUE" bun run db:migrate
+echo -e "${GREEN}Test database ready${NC}"
+echo ""
+
 # Done
 echo -e "${GREEN}Setup complete!${NC}"
 echo ""
@@ -109,4 +136,7 @@ echo -e "     ${YELLOW}http://localhost:3000${NC}"
 echo ""
 echo -e "  3. (Optional) Seed demo data:"
 echo -e "     ${YELLOW}bun run db:seed${NC}"
+echo ""
+echo -e "  4. Run the tests (they use TEST_DATABASE_URL from .env):"
+echo -e "     ${YELLOW}bun run test${NC}"
 echo ""

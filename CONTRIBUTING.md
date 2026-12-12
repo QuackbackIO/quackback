@@ -9,7 +9,8 @@ Thank you for your interest in contributing to Quackback! This guide will help y
 git clone https://github.com/quackbackio/quackback.git
 cd quackback
 
-# Run setup (installs dependencies, starts Docker, runs migrations, seeds demo data)
+# Run setup (installs dependencies, starts Docker, runs migrations, and
+# creates the test database that `bun run test` uses)
 bun run setup
 
 # Start development server
@@ -32,8 +33,8 @@ The bootstrap script:
 
 - Installs dependencies with a real `bun install`, not a symlink to the main checkout's `node_modules` (a symlink would silently resolve `packages/*` back to the main checkout, so edits to a package there never show up in the worktree)
 - Builds the widget bundle and generates `apps/web/src/routeTree.gen.ts`, both gitignored artifacts the app needs before it can run
-- Creates a `.env` for the worktree from the main checkout's `.env`, then assigns it a free port, its own Postgres database (`quackback_<worktree-directory-name>`), and its own Redis DB index, so it can run alongside other worktrees without touching their dev data
-- Runs migrations against that new database
+- Creates a `.env` for the worktree from the main checkout's `.env`, then assigns it a free port, its own Postgres database (`quackback_<worktree-directory-name>`), its own test database (the same name with `_test` added), and its own Redis DB index, so it can run alongside other worktrees without touching their dev data
+- Runs migrations against both new databases
 
 Every worktree shares the same Postgres/MinIO/Mailpit containers (started by `bun run setup`); only the database name differs per worktree. Re-run the script any time, for example after pulling new migrations. It reuses the existing `.env` values and is safe to run repeatedly.
 
@@ -128,12 +129,43 @@ const post = await db.query.posts.findFirst({
 bun run test
 
 # Run specific test file
-bun run test path/to/test.ts
+bun run test path/to/test.ts --run
 
 # Run E2E tests (Playwright starts the dev server with E2E_HARNESS=1; if you
 # start it yourself, set that flag so the test-only pages are served)
 bun run test:e2e
 ```
+
+#### The test database
+
+Tests that need Postgres run against exactly one database: the one `TEST_DATABASE_URL` names. `bun run setup` creates `quackback_test`, migrates it, and writes this line to `.env`. The test run reads that one line from `.env` (and nothing else in the file) when the variable is not already in your shell:
+
+```bash
+TEST_DATABASE_URL=postgresql://postgres:password@localhost:5432/quackback_test
+```
+
+The rules:
+
+- **Nothing else is ever used.** There is no default and no fallback. `DATABASE_URL` (your development database) never stands in, even when `TEST_DATABASE_URL` is missing or broken.
+- **The name must say it is a test database.** The database name has to contain the word `test` between `_` or `-` (`quackback_test`, `quackback_my_feature_test`). Anything else is refused before a connection is opened.
+- **Not set, in the shell or in `.env`:** tests that need no database still run. Every test that needs one fails with these instructions. Nothing skips.
+- **Set, but empty, malformed, unreachable, never migrated, or behind your checkout's migrations:** the run stops before the first test and says which database (password masked) and what to do.
+
+After pulling or adding migrations, migrate the test database:
+
+```bash
+DATABASE_URL="$TEST_DATABASE_URL" bun run db:migrate
+```
+
+To use another database for one run, export the variable first. Do it as its own statement: `export DATABASE_URL=... TEST_DATABASE_URL=$DATABASE_URL` on one line leaves `TEST_DATABASE_URL` empty, because the shell expands `$DATABASE_URL` before it assigns it.
+
+```bash
+export TEST_DATABASE_URL=postgresql://postgres:password@localhost:5433/quackback_test
+echo "$TEST_DATABASE_URL"
+bun run test path/to/test.ts --run
+```
+
+Tests that create scratch databases of their own (the migration and upgrade suites) create them on the same server as `TEST_DATABASE_URL`. Set `DRIFT_CHECK_DATABASE_URL` to put them on another server.
 
 ## Contributor License Agreement
 

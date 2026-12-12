@@ -124,8 +124,13 @@ set_env PORT "$port"
 set_env BASE_URL "http://localhost:${port}"
 set_env TRUSTED_ORIGINS "http://localhost:${port},http://acme.localhost:${port}"
 set_env DATABASE_URL "postgresql://postgres:password@localhost:5432/${db_name}"
+# The tests' own database. `bun run test` uses TEST_DATABASE_URL and nothing
+# else, and each worktree gets its own so branches with different migrations
+# do not share one.
+test_db_name="${db_name}_test"
+set_env TEST_DATABASE_URL "postgresql://postgres:password@localhost:5432/${test_db_name}"
 
-echo "Worktree config: PORT=$port  DATABASE_URL=.../${db_name}"
+echo "Worktree config: PORT=$port  DATABASE_URL=.../${db_name}  TEST_DATABASE_URL=.../${test_db_name}"
 echo ""
 
 # ---------------------------------------------------------------------------
@@ -149,6 +154,14 @@ fi
 
 echo "Running migrations..."
 DATABASE_URL="postgresql://postgres:password@localhost:5432/${db_name}" bun run --cwd packages/db db:migrate
+
+test_exists="$(docker exec quackback-db psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='${test_db_name}'")"
+if [ "$test_exists" != "1" ]; then
+  echo "Creating test database ${test_db_name}..."
+  docker exec quackback-db createdb -U postgres "$test_db_name"
+fi
+echo "Running migrations on the test database..."
+DATABASE_URL="postgresql://postgres:password@localhost:5432/${test_db_name}" bun run --cwd packages/db db:migrate
 echo ""
 
 # ---------------------------------------------------------------------------
@@ -194,4 +207,4 @@ echo ""
 echo "Next steps:"
 echo "  bun run dev              # dev server at http://localhost:${port}"
 echo "  bun run db:seed          # optional demo data"
-echo "  bun run test             # unit tests (uses the shared quackback_test DB)"
+echo "  bun run test             # tests (use this worktree's ${test_db_name} database)"
