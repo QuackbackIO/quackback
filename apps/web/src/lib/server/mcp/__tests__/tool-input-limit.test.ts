@@ -48,6 +48,8 @@ import {
 import { openWorkspaceMcp } from '@/lib/server/domains/assistant/mcp-workspace-tools'
 import { API_KEY_SCOPES } from '@/lib/shared/api-key-scopes'
 import { MAX_HOLIDAYS, MAX_INTERVALS } from '@/lib/shared/office-hours'
+import { MAX_GLOSSARY_TERMS } from '@/lib/shared/language-settings-view'
+import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 import type { McpAuthContext } from '../types'
 
 const MODERN = '2026-07-28'
@@ -111,7 +113,7 @@ async function expectTooManyElements(response: Response) {
   expect(response.status).toBe(413)
   const body = (await response.json()) as { error: { code: number; message: string } }
   expect(body.error.message).toBe(
-    'Request has too many items: at most 5,000 array elements and object keys in one request, and 2,000 in the arguments of one tool call. Send them over several requests.'
+    'Request has too many items: at most 20,000 array elements and object keys in one request, and 10,000 in the arguments of one tool call. Send them over several requests.'
   )
 }
 
@@ -175,6 +177,34 @@ describe.each(['modern', 'legacy'] as const)('one tool call on %s requests', (er
           date: `2027-01-${String((i % 28) + 1).padStart(2, '0')}`,
           name: `Holiday ${i}`,
           recurringAnnual: false,
+        })),
+      },
+      dry_run: true,
+    })
+
+    expect(result.content[0].text).not.toMatch(/maximum of|Input validation error/)
+  })
+
+  it('has room for a languages change that replaces the whole glossary', async () => {
+    const [defaultLanguage, ...extraLanguages] = SUPPORTED_LOCALES
+    const result = await callTool(era, 'update_settings', {
+      area: 'languages',
+      patch: {
+        defaultLanguage,
+        extraLanguages,
+        pageLabels: extraLanguages.map((language) => ({
+          language,
+          homepageTitle: 'Help',
+          homepageDescription: 'Answers',
+          searchPlaceholder: 'Search',
+        })),
+        translateArticles: true,
+        translateChangelog: true,
+        translatePosts: true,
+        translateConversations: true,
+        glossary: Array.from({ length: MAX_GLOSSARY_TERMS }, (_, i) => ({
+          term: `Term ${i}`,
+          translations: Object.fromEntries(SUPPORTED_LOCALES.map((l) => [l, `Term ${i} ${l}`])),
         })),
       },
       dry_run: true,

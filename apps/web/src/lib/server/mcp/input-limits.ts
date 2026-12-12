@@ -14,11 +14,14 @@
  * it, for every tool and before the tool's own schema runs, on each way in to
  * the server (see createMcpServer).
  *
- * Sized from the largest input a tool accepts: an office hours change with
- * every interval and closed date is about 600 elements, a bulk status change
- * about 200.
+ * Sized from the largest input a tool accepts: a languages change that
+ * replaces the whole glossary, with every term translated into every
+ * supported language, is about 5,400 elements. The glossary is replaced
+ * whole, so that change cannot be split. Next come an office hours change with
+ * every interval and closed date, about 600, and a bulk status change, about
+ * 200.
  */
-export const MCP_MAX_TOOL_INPUT_ELEMENTS = 2_000
+export const MCP_MAX_TOOL_INPUT_ELEMENTS = 10_000
 
 /**
  * The most elements one HTTP request body may hold, envelope and batch
@@ -26,7 +29,7 @@ export const MCP_MAX_TOOL_INPUT_ELEMENTS = 2_000
  * also covers what is not a tool argument. Room for one tool call at its own
  * limit, or a batch of smaller ones.
  */
-export const MCP_MAX_REQUEST_ELEMENTS = 5_000
+export const MCP_MAX_REQUEST_ELEMENTS = 20_000
 
 /**
  * Whether `value` holds more than `max` elements. It stops counting once it
