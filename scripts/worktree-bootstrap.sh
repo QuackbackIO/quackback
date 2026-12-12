@@ -153,6 +153,14 @@ if [ -n "$existing_test_database_url" ] &&
   test_database_url="$existing_test_database_url"
   test_db_name="${test_database_url%%\?*}"
   test_db_name="${test_db_name##*/}"
+  # Never migrate a database the test run would refuse: a hand-set line that
+  # names the dev database must not have this branch's migrations applied.
+  if ! [[ "$test_db_name" =~ ^([A-Za-z0-9]+[_-])*[Tt][Ee][Ss][Tt]([_-][A-Za-z0-9]+)*$ ]]; then
+    echo "TEST_DATABASE_URL in .env names '${test_db_name}', which is not a test database." >&2
+    echo "Give it a name with 'test' as a word, such as quackback_test_${slug}, or remove the line" >&2
+    echo "and run this again to get one." >&2
+    exit 1
+  fi
 else
   # No doubled or trailing "_": the test run refuses such a name.
   test_db_suffix="$(printf '%s' "${db_name#quackback_}" | sed -E 's/_+/_/g; s/^_+|_+$//g')"
