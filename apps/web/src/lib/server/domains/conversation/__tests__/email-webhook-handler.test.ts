@@ -122,6 +122,15 @@ describe('handleInboundEmailWebhook', () => {
     expect(res.status).toBe(500)
   })
 
+  it('acks a message the write refuses for good, so the provider stops redelivering it', async () => {
+    ingestInboundEmail.mockResolvedValue({ status: 'unstorable', reason: 'VALIDATION_ERROR' })
+
+    const res = await handleInboundEmailWebhook(req({ type: 'email.received' }))
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ status: 'unstorable' })
+  })
+
   // CUS-E-32: a transient fault answers 500 so the provider redelivers; the
   // redelivery ingests, and a later copy is a duplicate the core reports.
   it('answers 500 then the redelivery outcome, then duplicate', async () => {

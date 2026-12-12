@@ -10,7 +10,15 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type PrincipalId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { deviceCode, oauthResource, principal, session, settings, user } from '@/lib/server/db'
+import {
+  deviceCode,
+  oauthConsent,
+  oauthResource,
+  principal,
+  session,
+  settings,
+  user,
+} from '@/lib/server/db'
 import { prepareDeviceCodeRequest } from '@/lib/server/auth/device-request'
 import { ensureMcpOauthResource } from '@/lib/server/auth/ensure-mcp-oauth-resource'
 import { API_KEY_SCOPES } from '@/lib/server/domains/api-keys/api-key-scopes'
@@ -456,6 +464,67 @@ describe.skipIf(!fixture.available)(
         expect(token.status).toBe(200)
         const body = (await token.json()) as { scope?: string }
         expect(body.scope?.split(' ').sort()).toEqual(['openid', 'read:feedback'])
+      })
+
+      it('grants a request that names no scope the reads at most, whatever is sent later', async () => {
+        const { lookupDeviceCodeFn, decideDeviceCodeFn } =
+          await import('@/lib/server/functions/device-auth')
+        const auth = await authHandler()
+        const { client_id } = await registerClient(auth)
+        // No `scope` at all: the client is registered for every scope, and
+        // none of that is to be read into the request.
+        const code = (await (await auth.handler(post('/device/code', { client_id }))).json()) as {
+          device_code: string
+          user_code: string
+        }
+        const person = await signedInBearer()
+        request.headers = new Headers(person.headers)
+        request.userId = person.userId
+
+        const seen = await lookupDeviceCodeFn({ data: { userCode: code.user_code } })
+        expect(seen).toMatchObject({ state: 'ready', requestedScope: '' })
+
+        const decided = await decideDeviceCodeFn({
+          data: {
+            userCode: code.user_code,
+            accept: true,
+            // A hand-made approval reaching for writes and a refresh token.
+            selectedScopes: [...API_KEY_SCOPES],
+            offlineAccess: true,
+          },
+        })
+        expect(decided).toEqual({ ok: true, status: 'approved' })
+
+        await testDb
+          .update(deviceCode)
+          .set({ lastPolledAt: new Date(Date.now() - 60_000) })
+          .where(eq(deviceCode.deviceCode, code.device_code))
+        const token = await auth.handler(
+          post(
+            '/oauth2/token',
+            {
+              grant_type: GRANT,
+              device_code: code.device_code,
+              client_id,
+              // The exchange cannot ask for more than was approved.
+              scope: 'openid offline_access read:feedback write:feedback write:settings',
+            },
+            { 'content-type': 'application/x-www-form-urlencoded' }
+          )
+        )
+        expect(token.status).toBe(200)
+        const body = (await token.json()) as { scope?: string; refresh_token?: string }
+        expect(body.scope?.split(' ').sort()).toEqual([
+          'read:article',
+          'read:chat',
+          'read:feedback',
+          'read:settings',
+        ])
+        expect(body.refresh_token).toBeUndefined()
+
+        // An approval covers its own code. It leaves no consent behind for the
+        // browser flow to answer a later request from.
+        expect(await testDb.select().from(oauthConsent)).toEqual([])
       })
 
       it('asks a stale session to sign in again, and approves once it is fresh', async () => {

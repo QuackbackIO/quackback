@@ -1,7 +1,8 @@
 /**
  * The HTTP half of a file upload, shared by the agent, widget, portal and
- * public API routes. Each route authenticates its own caller and says who the
- * sender is; this reads the body under the size cap and stores it.
+ * public API routes. Each route authenticates its own caller and names its
+ * source, which decides the type policy (`storeFile`); this reads the body
+ * under the size cap and stores it.
  *
  * The body is the raw file (not multipart), named by `?name=`, so the server
  * reads it as a stream and stops at the cap instead of parsing a form that was
@@ -19,7 +20,6 @@ const log = logger.child({ component: 'file-upload' })
 export interface FileUploadSender {
   source: FileSource
   uploadedById: PrincipalId | null
-  unverifiedSender: boolean
 }
 
 const REJECTION_STATUS = { empty: 400, too_large: 413, blocked: 415 } as const
@@ -55,7 +55,6 @@ export async function handleFileUploadRequest(
       declaredType,
       source: sender.source,
       uploadedById: sender.uploadedById,
-      unverifiedSender: sender.unverifiedSender,
     })
     return Response.json(toUploadedFile(row), { status: 201 })
   } catch (err) {

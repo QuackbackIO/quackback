@@ -123,7 +123,7 @@ describe('useWidgetFileUpload — session guard', () => {
     expect(mockUpload).not.toHaveBeenCalled()
   })
 
-  it('blocks an anonymous visitor from sending a blocked extension before minting anything', async () => {
+  it('blocks a visitor from sending a blocked extension before minting anything', async () => {
     mintSucceedsWith('anon-should-not-exist')
     const { result } = renderHook(() => useWidgetFileUpload(), { wrapper })
 
