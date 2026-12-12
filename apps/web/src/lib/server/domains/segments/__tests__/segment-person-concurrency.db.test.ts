@@ -11,6 +11,7 @@
  * the test parks a writer on an uncommitted row with the same key, waits
  * until the others queue on their locks, then lets it go.
  */
+import { testDatabaseUnusable } from '@/lib/server/__tests__/test-database'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import { createId, toUuid, type PrincipalId, type SegmentId, type UserId } from '@quackback/ids'
@@ -123,8 +124,9 @@ try {
     connection: { search_path: schema, application_name: `${schema}_h` },
   })
   available = true
-} catch {
-  // Local/unit-only runs without Postgres skip this integration proof.
+} catch (error) {
+  // A test database that cannot be used fails this file. It never skips.
+  throw testDatabaseUnusable(error)
 }
 
 const db = pool ? createDbFromSql(pool) : null

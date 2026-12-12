@@ -1233,6 +1233,7 @@ export function VisitorConversationThread({
             isAssistant={m.isAssistant}
             content={m.content}
             contentJson={m.contentJson}
+            viaEmail={m.viaEmail}
             attachments={m.attachments}
             messageId={m.id}
             sentAt={m.createdAt}

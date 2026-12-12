@@ -13,6 +13,10 @@
  *   global `db`. Code under test calling `db.transaction(...)` gets a
  *   savepoint inside the fixture's transaction, so even a committed inner
  *   transaction vanishes at rollback.
+ * - The database is the one TEST_DATABASE_URL names (see test-database.ts)
+ *   and no other. When it is not set, cannot be reached or fails the suite's
+ *   probe, creating the fixture throws, so the file fails. It never skips
+ *   and never tries a second database.
  * - The module-level transaction slot is file-scoped (vitest isolates module
  *   registries per file); each file opens its own connection, and tests
  *   within a file must run sequentially (no `it.concurrent`).
@@ -26,17 +30,13 @@ import { sql, type Logger } from 'drizzle-orm'
 // oxlint-disable-next-line no-restricted-imports
 import { createDb, createDbFromSql, type Database } from '@quackback/db/client'
 import { isInsideDbTransaction, wrapDbTransaction } from '@/lib/server/workspaces/after-commit'
+import { chooseTestDatabase, testDatabaseFailure } from './test-database'
 
 /** For race tests that need a second, independent connection pool. */
 export { createDbFromSql }
 
 /** The transaction handle type the fixture parks each test inside. */
 export type TestTransaction = Parameters<Parameters<Database['transaction']>[0]>[0]
-
-const CANDIDATE_URLS = [
-  process.env.DATABASE_URL,
-  'postgresql://postgres:password@localhost:5432/quackback',
-].filter((u): u is string => !!u)
 
 /** Thrown into the transaction callback so postgres always rolls back; compared by identity. */
 const ROLLBACK = new Error('db-test-fixture: intentional rollback')
@@ -56,8 +56,7 @@ export const testDb: Database = new Proxy({} as Database, {
   get(_, prop) {
     if (!activeTx) {
       throw new Error(
-        'db-test-fixture: no active test transaction. Call fixture.begin() in beforeEach ' +
-          'and guard the suite with describe.skipIf(!fixture.available).'
+        'db-test-fixture: no active test transaction. Call fixture.begin() in beforeEach.'
       )
     }
     const value = (activeTx as unknown as Record<string | symbol, unknown>)[prop]
@@ -91,10 +90,10 @@ export const guardedTestDb: Database = new Proxy({} as Database, {
 
 export interface DbTestFixtureOptions {
   /**
-   * Schema-currency probe, run against each candidate DB before it is
-   * accepted. Select the columns your suite depends on (`limit(0)` is
-   * enough); a stale or missing schema then skips the suite instead of
-   * failing it mid-test.
+   * Schema-currency probe, run against the test database before any test.
+   * Select the columns your suite depends on (`limit(0)` is enough); a stale
+   * or missing schema then fails the file at once, with the command that
+   * migrates the database, instead of failing each test mid-way.
    */
   probe?: (db: Database) => Promise<void>
   /**
@@ -106,7 +105,11 @@ export interface DbTestFixtureOptions {
 }
 
 export interface DbTestFixture {
-  /** False when no candidate DB is reachable/current; use describe.skipIf. */
+  /**
+   * Always true. Creating the fixture throws when the test database cannot be
+   * used, so a suite never has to skip on it. Kept for the suites that still
+   * read it.
+   */
   available: boolean
   /** Open the per-test transaction. Call from beforeEach. */
   begin: () => Promise<void>
@@ -124,8 +127,9 @@ async function endClient(db: Database): Promise<void> {
 }
 
 /**
- * Create the file's fixture. Await at module top level so
- * `describe.skipIf(!fixture.available)` sees a definite boolean.
+ * Create the file's fixture. Await at module top level: it rejects, and so
+ * fails the file, when TEST_DATABASE_URL is not set, names something other
+ * than a test database, cannot be reached, or fails the probe.
  */
 export async function createDbTestFixture(
   options: DbTestFixtureOptions = {}
@@ -135,24 +139,23 @@ export async function createDbTestFixture(
   }
   created = true
 
-  for (const url of CANDIDATE_URLS) {
-    const candidate = createDb(url, { max: 1, prepare: false, logger: options.logger })
-    try {
-      await candidate.execute(sql`select 1`)
-      await options.probe?.(candidate)
-      activeDb = candidate
-      break
-    } catch {
-      await endClient(candidate).catch(() => {})
-    }
+  const choice = chooseTestDatabase()
+  if (!choice.ok) throw new Error(choice.message)
+
+  const candidate = createDb(choice.url, { max: 1, prepare: false, logger: options.logger })
+  try {
+    await candidate.execute(sql`select 1`)
+    await options.probe?.(candidate)
+  } catch (error) {
+    await endClient(candidate).catch(() => {})
+    throw testDatabaseFailure(choice, error)
   }
+  activeDb = candidate
 
   const begin = async (): Promise<void> => {
     const db = activeDb
     if (!db) {
-      throw new Error(
-        'db-test-fixture: no reachable test database — guard the suite with describe.skipIf(!fixture.available)'
-      )
+      throw new Error('db-test-fixture: the fixture was closed; begin() needs an open one')
     }
     if (activeTx || txSettled) {
       throw new Error('db-test-fixture: begin() called before the previous rollback()')
@@ -203,5 +206,5 @@ export async function createDbTestFixture(
     if (db) await endClient(db)
   }
 
-  return { available: activeDb !== null, begin, rollback, close }
+  return { available: true, begin, rollback, close }
 }

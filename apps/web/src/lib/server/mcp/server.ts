@@ -9,6 +9,7 @@ import { McpServer, type ReadResourceCallback } from '@modelcontextprotocol/serv
 import { hasApiScope } from '@/lib/server/domains/api-keys/api-key-scopes'
 import { isTeamMember } from '@/lib/shared/roles'
 import { RESOURCE_SCOPES } from './required-scope'
+import { MCP_MAX_TOOL_INPUT_ELEMENTS } from './input-limits'
 import { registerTools } from './tools'
 import { mcpMemberActor } from './tools/helpers'
 import type { McpAuthContext, McpScope } from './types'
@@ -53,6 +54,7 @@ export function createMcpServer(auth: McpAuthContext): McpServer {
       // so there is never a change to announce. Saying so keeps 2026 clients
       // from holding a `subscriptions/listen` stream open for nothing.
       capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
+      maxToolInputElements: MCP_MAX_TOOL_INPUT_ELEMENTS,
     }
   )
 

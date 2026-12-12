@@ -208,5 +208,6 @@ describe('admin theme stylesheet', () => {
     const field = rules.indexOf("input:not([type='checkbox']")
     expect(field).toBeGreaterThanOrEqual(0)
     expect(rules.indexOf('input[data-bare-field]')).toBeGreaterThan(field)
+    expect(bare![1]).toContain('textarea[data-bare-field]')
   })
 })

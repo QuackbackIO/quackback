@@ -152,7 +152,6 @@ vi.mock('@/lib/server/functions/user', () => ({
   runGetUserStats: hoisted.run.getUserStats,
 }))
 vi.mock('@/lib/server/functions/help-center', () => ({
-  assertHelpCenterOpenToRequest: vi.fn(async () => undefined),
   resolveHelpPublicReader: hoisted.run.resolveHelpPublicReader,
   resolveHelpPublicViewer: hoisted.run.resolveHelpPublicViewer,
   serializeCategory: hoisted.run.serializeCategory,
@@ -484,6 +483,19 @@ describe('widget BFF getOptionalWidgetAuth endpoints', () => {
     expect(hoisted.getOptionalWidgetAuth).toHaveBeenCalled()
     expect(hoisted.requireWidgetAuth).not.toHaveBeenCalled()
     expectWidgetAuthOnly()
+  })
+
+  it('widgetRecordArticleFeedbackFn casts the vote as the widget reader', async () => {
+    const reader = { principalId: 'principal_widget' }
+    hoisted.run.resolveHelpPublicViewer.mockResolvedValue(reader)
+    await widgetRecordArticleFeedbackFn({ data: { articleId: 'kbarticle_1', helpful: true } })
+    expect(hoisted.run.resolveHelpPublicViewer).toHaveBeenCalledWith(WIDGET_CTX)
+    expect(hoisted.run.recordArticleFeedback).toHaveBeenCalledWith(
+      'kbarticle_1',
+      true,
+      'principal_widget',
+      { visibleTo: reader }
+    )
   })
 
   it.each(optional)('$name still runs when the widget session is absent', async ({ call }) => {

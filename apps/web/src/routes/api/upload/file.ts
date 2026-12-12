@@ -27,7 +27,6 @@ export async function handleAgentFileUpload({ request }: { request: Request }): 
   return handleFileUploadRequest(request, {
     source: 'agent',
     uploadedById: member.id,
-    unverifiedSender: false,
   })
 }
 
