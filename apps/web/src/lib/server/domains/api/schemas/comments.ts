@@ -17,6 +17,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
+import { ForbiddenErrorSchema } from './errors'
 import { AttachmentSchema, AttachmentRefsSchema } from './files'
 
 const AttachmentsSchema = z
@@ -128,6 +129,16 @@ const CreateCommentSchema = z
     attachments: AttachmentRefsSchema.optional().meta({
       description: 'Files to attach, uploaded with POST /files. At most 10',
     }),
+    authorPrincipalId: TypeIdSchema.optional().meta({
+      description:
+        "Principal to post the comment as. Admin keys only; ignored otherwise. Defaults to the API key's own principal. Cannot be a service principal. A private comment, including a reply to a private comment, needs an author who is a team member.",
+      example: 'principal_01h455vb4pex5vsknk084sn02q',
+    }),
+    createdAt: z.string().datetime().optional().meta({
+      description:
+        'Creation time to record, for imports: an ISO 8601 UTC timestamp between the years 0100 and 9999. Admin keys only; ignored otherwise, though a malformed value is still rejected. Defaults to now.',
+      example: '2024-01-15T10:30:00.000Z',
+    }),
   })
   .meta({ description: 'Create comment request body' })
 
@@ -186,7 +197,7 @@ registerPath('/posts/{postId}/comments', {
     tags: ['Comments'],
     summary: 'Add a comment to a post',
     description:
-      'Create a new comment on a post. The comment is attributed to the authenticated API key holder.',
+      "Create a new comment on a post. Requires the comment.moderate permission. The comment is attributed to the API key's own principal, unless an admin key names another author with authorPrincipalId.",
     parameters: [
       {
         name: 'postId',
@@ -214,15 +225,20 @@ registerPath('/posts/{postId}/comments', {
         },
       },
       400: {
-        description: 'Validation error',
+        description: 'Validation error, or authorPrincipalId names a service principal',
         content: { 'application/json': { schema: ValidationErrorSchema } },
       },
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
       },
+      403: {
+        description:
+          'The key lacks the comment.moderate permission, the post does not accept the comment, or a private comment names an author who is not a team member',
+        content: { 'application/json': { schema: ForbiddenErrorSchema } },
+      },
       404: {
-        description: 'Post not found',
+        description: 'Post not found, or authorPrincipalId names no principal',
         content: { 'application/json': { schema: NotFoundErrorSchema } },
       },
     },
