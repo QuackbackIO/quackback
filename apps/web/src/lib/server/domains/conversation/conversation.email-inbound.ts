@@ -7,6 +7,13 @@
  * the visitor actually wrote.
  */
 import { realEmail } from '@/lib/shared/anonymous-email'
+import {
+  decodeCharset,
+  decodeCharsetStrict,
+  decodeHexEscapes,
+  decodeUndeclaredText,
+  normalizeCharsetLabel,
+} from './conversation.email-charset'
 
 /**
  * One decoded MIME attachment part (inline image or a discrete file). Produced
@@ -20,7 +27,8 @@ export interface ParsedEmailAttachment {
   /** Declared MIME type, lowercased and param-stripped (e.g. `image/png`); `''` when absent. */
   contentType: string
   /** Filename from Content-Disposition `filename` or Content-Type `name`, or
-   *  null. RFC 2047 encoded-words are decoded (see `decodeEncodedWords`). */
+   *  null. RFC 2231 extended and continued values (`filename*=`, `filename*0*=`)
+   *  and RFC 2047 encoded-words are decoded (see `decodeEncodedWords`). */
   filename: string | null
   /** Bare `Content-ID` (angle brackets stripped) for `cid:` matching, or null. */
   contentId: string | null
@@ -256,33 +264,39 @@ export function stripAngleBrackets(id: string): string {
   return id.trim().replace(/^<|>$/g, '')
 }
 
-/** Q-encoding is quoted-printable with `_` standing in for a space. Decoded to
- *  bytes first, because a multi-byte character arrives as several `=XX` pairs
- *  and must be decoded as a unit, not per escape. */
-function qEncodingToBytes(text: string): Buffer {
-  const out: number[] = []
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]
-    if (ch === '_') {
-      out.push(0x20)
-    } else if (ch === '=' && /^[0-9A-Fa-f]{2}$/.test(text.slice(i + 1, i + 3))) {
-      out.push(parseInt(text.slice(i + 1, i + 3), 16))
-      i += 2
-    } else {
-      out.push(ch.charCodeAt(0) & 0xff)
-    }
+/** One run of adjacent encoded-words that share a charset. */
+interface EncodedWordRun {
+  charset: string | null
+  words: { bytes: Buffer; raw: string }[]
+}
+
+/** Decode a run: joined when that is valid text, otherwise word by word, with
+ *  any word that still cannot be decoded left as it was written. */
+function decodeEncodedWordRun(run: EncodedWordRun): string {
+  const { charset, words } = run
+  if (words.length > 1) {
+    const joined = decodeCharsetStrict(Buffer.concat(words.map((word) => word.bytes)), charset)
+    if (joined !== null) return joined
   }
-  return Buffer.from(out)
+  return words.map((word) => decodeCharsetStrict(word.bytes, charset) ?? word.raw).join('')
 }
 
 /**
  * Decode RFC 2047 encoded-words (`=?utf-8?Q?caf=C3=A9?=`) in a header value.
  *
- * Any non-ASCII header — a subject in French or Japanese, a sender's display
- * name, an attachment filename — arrives in this form. Left encoded it reaches
+ * Any non-ASCII header (a subject in French or Japanese, a sender's display
+ * name, an attachment filename) arrives in this form. Left encoded it reaches
  * the agent inbox, AI transcripts and outbound webhooks as visible gibberish,
  * and `email-cold-inbound` truncates the subject to 200 chars, which can sever
  * an encoded-word and make it undecodable after the fact.
+ *
+ * Each word is decoded in the charset it names (any label the runtime's
+ * `TextDecoder` knows, in any case, with an optional RFC 2231 `*lang` suffix).
+ * Adjacent words in the same charset are joined as bytes before decoding,
+ * because senders split long text at byte positions and a multi-byte character
+ * cut in two is not decodable one word at a time. When a joined run is not
+ * valid text, its words are decoded one at a time instead, so one bad word
+ * does not keep its neighbours encoded.
  *
  * Plain ASCII passes through untouched, so this is safe to apply to any header.
  * An unknown charset or malformed payload keeps the original token rather than
@@ -290,23 +304,35 @@ function qEncodingToBytes(text: string): Buffer {
  */
 export function decodeEncodedWords(value: string | null): string | null {
   if (!value || !value.includes('=?')) return value
-  return (
-    value
-      // Whitespace *between* two encoded-words is folding artefact, not content.
-      .replace(/(\?=)\s+(=\?)/g, '$1$2')
-      .replace(
-        /=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g,
-        (whole, charset: string, enc: string, text: string) => {
-          try {
-            const bytes =
-              enc.toUpperCase() === 'B' ? Buffer.from(text, 'base64') : qEncodingToBytes(text)
-            return new TextDecoder(charset.trim().toLowerCase(), { fatal: true }).decode(bytes)
-          } catch {
-            return whole
-          }
-        }
-      )
-  )
+  let out = ''
+  let last = 0
+  let run: EncodedWordRun | null = null
+  const flush = (): void => {
+    if (run) out += decodeEncodedWordRun(run)
+    run = null
+  }
+  for (const match of value.matchAll(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g)) {
+    const [whole, charsetLabel, encoding, payload] = match
+    const gap = value.slice(last, match.index)
+    last = match.index + whole.length
+    const charset = normalizeCharsetLabel(charsetLabel)
+    // Q-encoding is quoted-printable with `_` standing in for a space.
+    const bytes =
+      encoding!.toUpperCase() === 'B'
+        ? Buffer.from(payload!, 'base64')
+        : decodeHexEscapes(payload!, '=', true)
+    // Whitespace *between* two encoded-words is folding artefact, not content.
+    const adjacent: boolean = run !== null && gap.trim() === ''
+    if (adjacent && run!.charset === charset) {
+      run!.words.push({ bytes, raw: whole })
+      continue
+    }
+    flush()
+    if (!adjacent) out += gap
+    run = { charset, words: [{ bytes, raw: whole }] }
+  }
+  flush()
+  return out + value.slice(last)
 }
 
 /** Extract every `<...>` Message-ID token from a header, bare (no angle
@@ -485,14 +511,57 @@ export function parseInboundEmail(data: unknown): ParsedInboundEmail {
 }
 
 // ============================================================================
-// Raw RFC822 parsing (IMAP poller). Minimal by design: enough to read the
-// headers plus-address/threading routing needs and the plain-text body, with
+// Raw RFC822 parsing (IMAP poller, edge handler). Minimal by design: enough to
+// read the headers plus-address/threading routing needs and the bodies, with
 // no mail-parsing dependency. Not a general MIME parser.
+//
+// The message is held as a byte-per-character string (each char code is one
+// octet of the wire message), so a part's bytes are still intact when its own
+// charset is known. Text is decoded per header block and per part, never for
+// the message as a whole: a message has no single character set.
 // ============================================================================
+
+/** True when a string holds anything outside 7-bit ASCII. */
+function hasNonAscii(value: string): boolean {
+  return /[\u0080-\uffff]/.test(value)
+}
+
+/** The wire message as a byte-per-character string. Bytes map one to one. A
+ *  string is taken as already-decoded text, so its non-ASCII characters are
+ *  put back into the UTF-8 octets a mail server would have delivered. */
+function toWireString(raw: string | Uint8Array): string {
+  if (typeof raw !== 'string') {
+    return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('latin1')
+  }
+  return hasNonAscii(raw) ? Buffer.from(raw, 'utf8').toString('latin1') : raw
+}
+
+/** Decode the octets of one header line, or of a value taken from one. Headers
+ *  are ASCII by rule; raw 8-bit text in one is UTF-8 (RFC 6532) or, from older
+ *  software, a legacy code page. Decided line by line, so one header written
+ *  in a legacy code page does not change how the others are read. */
+function decodeHeaderOctets(octets: string): string {
+  if (!hasNonAscii(octets)) return octets
+  return decodeUndeclaredText(Buffer.from(octets, 'latin1'))
+}
 
 interface RawHeader {
   name: string
+  /** The value as text. */
   value: string
+  /** The value as it arrived, one character per octet. Parameters are read
+   *  from this: a boundary has to match the body byte for byte, and an
+   *  RFC 2231 value names the charset its own bytes are in. */
+  octets: string
+}
+
+/** The undecoded value of a raw header, or null. */
+function readHeaderOctets(headers: RawHeader[], name: string): string | null {
+  const want = name.toLowerCase()
+  for (const header of headers) {
+    if (header.name.toLowerCase() === want) return header.octets || null
+  }
+  return null
 }
 
 /** Split a raw message into its header block and body at the first blank line. */
@@ -509,12 +578,16 @@ function parseRawHeaders(headerBlock: string): RawHeader[] {
   const headers: RawHeader[] = []
   for (const line of headerBlock.split('\n')) {
     if (/^[ \t]/.test(line) && headers.length > 0) {
-      headers[headers.length - 1].value += ' ' + line.trim()
+      const last = headers[headers.length - 1]
+      const octets = line.trim()
+      last.value += ' ' + decodeHeaderOctets(octets)
+      last.octets += ' ' + octets
       continue
     }
     const colon = line.indexOf(':')
     if (colon === -1) continue
-    headers.push({ name: line.slice(0, colon).trim(), value: line.slice(colon + 1).trim() })
+    const octets = line.slice(colon + 1).trim()
+    headers.push({ name: line.slice(0, colon).trim(), value: decodeHeaderOctets(octets), octets })
   }
   return headers
 }
@@ -522,41 +595,16 @@ function parseRawHeaders(headerBlock: string): RawHeader[] {
 /** Decode a quoted-printable body (soft line breaks + `=XX` octets) to raw bytes.
  *  `=XX` yields a raw byte, so multi-byte sequences are collected as-is. */
 function decodeQuotedPrintableBytes(input: string): Buffer {
-  const withoutSoftBreaks = input.replace(/=\r?\n/g, '')
-  const bytes: number[] = []
-  for (let i = 0; i < withoutSoftBreaks.length; i++) {
-    const ch = withoutSoftBreaks[i]
-    if (ch === '=' && /^[0-9A-Fa-f]{2}$/.test(withoutSoftBreaks.slice(i + 1, i + 3))) {
-      bytes.push(parseInt(withoutSoftBreaks.slice(i + 1, i + 3), 16))
-      i += 2
-    } else {
-      bytes.push(ch.charCodeAt(0))
-    }
-  }
-  return Buffer.from(bytes)
+  return decodeHexEscapes(input.replace(/=\r?\n/g, ''), '=')
 }
 
-/** Decode a quoted-printable body to UTF-8 text. */
-function decodeQuotedPrintable(input: string): string {
-  return decodeQuotedPrintableBytes(input).toString('utf8')
-}
-
-/** Decode a body segment to raw bytes given its own transfer encoding. Used for
- *  binary attachment parts, where a UTF-8 round-trip would corrupt the bytes. */
+/** Decode a body segment to raw bytes given its own transfer encoding. */
 function decodeBodyBytes(cte: string | null, body: string): Buffer {
   const enc = (cte ?? '').trim().toLowerCase()
-  if (enc === 'base64') {
-    try {
-      return Buffer.from(body.replace(/\s+/g, ''), 'base64')
-    } catch {
-      return Buffer.from(body, 'utf8')
-    }
-  }
+  if (enc === 'base64') return Buffer.from(body.replace(/\s+/g, ''), 'base64')
   if (enc === 'quoted-printable') return decodeQuotedPrintableBytes(body)
-  // 7bit / 8bit / binary / none: best effort. The minimal IMAP client reads the
-  // raw message as UTF-8 text, so a non-base64 binary part can already be lossy
-  // at the socket — real-world attachments are base64, which is ASCII-safe.
-  return Buffer.from(body, 'utf8')
+  // 7bit / 8bit / binary / none: the segment's characters are its octets.
+  return Buffer.from(body, 'latin1')
 }
 
 /** Read the boundary token from a multipart Content-Type value. */
@@ -565,18 +613,10 @@ function boundaryOf(contentType: string): string | null {
   return m ? m[1] : null
 }
 
-/** Decode a body segment given its own transfer encoding. */
-function decodeBody(cte: string | null, body: string): string {
-  const enc = (cte ?? '').trim().toLowerCase()
-  if (enc === 'base64') {
-    try {
-      return Buffer.from(body.replace(/\s+/g, ''), 'base64').toString('utf8')
-    } catch {
-      return body
-    }
-  }
-  if (enc === 'quoted-printable') return decodeQuotedPrintable(body)
-  return body
+/** Decode a text body: its transfer encoding to bytes, then those bytes in the
+ *  part's declared character set (see `decodeCharset` for the fallbacks). */
+function decodeTextBody(cte: string | null, charset: string | null, body: string): string {
+  return decodeCharset(decodeBodyBytes(cte, body), charset)
 }
 
 /** Extracted bodies + attachment parts from a walked MIME tree. `text`/`html`
@@ -587,13 +627,132 @@ interface ExtractedMime {
   attachments: ParsedEmailAttachment[]
 }
 
-/** Read a `param="value"` / `param=value` token from a header value, or null. */
-function readParam(header: string | null, name: string): string | null {
+/** A header carries a handful of parameters; more than this is not read. */
+const MAX_MIME_PARAMS = 64
+
+interface MimeParam {
+  /** Lowercased, including any RFC 2231 `*`, `*0` or `*0*` suffix. */
+  name: string
+  value: string
+}
+
+/**
+ * Split the `; name=value` parameters off a Content-Type or
+ * Content-Disposition value. One pass, no backtracking: a quoted value runs to
+ * its closing quote (with `\"` and `\\` unescaped), a bare one to the next `;`.
+ */
+function parseMimeParams(header: string): MimeParam[] {
+  const params: MimeParam[] = []
+  let i = header.indexOf(';')
+  while (i !== -1 && i < header.length && params.length < MAX_MIME_PARAMS) {
+    i++
+    const nameStart = i
+    while (i < header.length && header[i] !== '=' && header[i] !== ';') i++
+    if (i >= header.length) break
+    if (header[i] === ';') continue
+    const name = header.slice(nameStart, i).trim().toLowerCase()
+    i++
+    while (i < header.length && (header[i] === ' ' || header[i] === '\t')) i++
+    let value = ''
+    if (header[i] === '"') {
+      i++
+      let segmentStart = i
+      while (i < header.length && header[i] !== '"') {
+        const next = header[i + 1]
+        if (header[i] === '\\' && (next === '"' || next === '\\')) {
+          value += header.slice(segmentStart, i)
+          segmentStart = i + 1
+          i++
+        }
+        i++
+      }
+      value += header.slice(segmentStart, i)
+      while (i < header.length && header[i] !== ';') i++
+    } else {
+      const valueStart = i
+      while (i < header.length && header[i] !== ';') i++
+      value = header.slice(valueStart, i).trim()
+    }
+    if (name) params.push({ name, value })
+  }
+  return params
+}
+
+/** Decode an RFC 2231 extended value: `charset'language'percent-encoded`. */
+function decodeExtendedParam(value: string): string {
+  const first = value.indexOf("'")
+  const second = first === -1 ? -1 : value.indexOf("'", first + 1)
+  if (second === -1) return decodeCharset(decodeHexEscapes(value, '%'), null)
+  return decodeCharset(decodeHexEscapes(value.slice(second + 1), '%'), value.slice(0, first))
+}
+
+/** Join RFC 2231 continuation sections (`name*0`, `name*1*`, ...) in order. The
+ *  charset is declared once, on the first section; sections marked `*` are
+ *  percent-encoded and the bytes are joined before decoding, since a multi-byte
+ *  character may be split across two sections. */
+function decodeContinuedParam(sections: { encoded: boolean; value: string }[]): string {
+  if (!sections.some((section) => section.encoded)) {
+    return decodeHeaderOctets(sections.map((section) => section.value).join(''))
+  }
+  let charset: string | null = null
+  const chunks: Buffer[] = []
+  sections.forEach((section, index) => {
+    let value = section.value
+    if (index === 0 && section.encoded) {
+      const first = value.indexOf("'")
+      const second = first === -1 ? -1 : value.indexOf("'", first + 1)
+      if (second !== -1) {
+        charset = value.slice(0, first)
+        value = value.slice(second + 1)
+      }
+    }
+    chunks.push(section.encoded ? decodeHexEscapes(value, '%') : Buffer.from(value, 'latin1'))
+  })
+  return decodeCharset(Buffer.concat(chunks), charset)
+}
+
+/**
+ * Read a parameter from an undecoded header value (see `RawHeader.octets`), or
+ * null. Understands the three ways a value is written: plain (`name="value"` /
+ * `name=value`), RFC 2231 extended (`name*=utf-8''%E2%82%AC.pdf`) and RFC 2231
+ * continued (`name*0*=`, `name*1=`). The RFC 2231 forms win over the plain one,
+ * which a sender includes only as an ASCII fallback for old software.
+ *
+ * `encodedWords` also decodes RFC 2047 encoded-words, which many senders put
+ * in a plain value. An RFC 2231 value is never read that way: it already says
+ * what its bytes are.
+ */
+function readParam(header: string | null, name: string, encodedWords = false): string | null {
   if (!header) return null
-  const m = new RegExp(`(?:^|;)\\s*${name}\\s*=\\s*("[^"]*"|[^;]+)`, 'i').exec(header)
-  if (!m) return null
-  const value = m[1]!.replace(/^"|"$/g, '').trim()
-  return value || null
+  const want = name.toLowerCase()
+  let plain: string | null = null
+  let extended: string | null = null
+  const sections = new Map<number, { encoded: boolean; value: string }>()
+  for (const param of parseMimeParams(header)) {
+    if (param.name === want) {
+      plain ??= param.value
+    } else if (param.name === `${want}*`) {
+      extended ??= param.value
+    } else if (param.name.startsWith(`${want}*`)) {
+      const section = /^(\d{1,2})(\*?)$/.exec(param.name.slice(want.length + 1))
+      if (section && !sections.has(Number(section[1]))) {
+        sections.set(Number(section[1]), { encoded: section[2] === '*', value: param.value })
+      }
+    }
+  }
+  let value: string | null = null
+  if (plain !== null) {
+    value = decodeHeaderOctets(plain)
+    if (encodedWords) value = decodeEncodedWords(value)
+  }
+  if (extended !== null) {
+    value = decodeExtendedParam(extended)
+  } else if (sections.has(0)) {
+    const ordered: { encoded: boolean; value: string }[] = []
+    for (let index = 0; sections.has(index); index++) ordered.push(sections.get(index)!)
+    value = decodeContinuedParam(ordered)
+  }
+  return value?.trim() || null
 }
 
 /** The Content-Disposition kind, or null when the header is absent/unknown. */
@@ -635,9 +794,12 @@ function walkMime(
   if (depth > MAX_MIME_DEPTH) return
   const ctHeader = readHeader(headers, 'content-type')
   const contentType = ctHeader ?? (topLevel ? 'text/plain' : '')
+  const ctOctets = readHeaderOctets(headers, 'content-type')
 
   if (/^multipart\//i.test(contentType)) {
-    const boundary = boundaryOf(contentType)
+    // From the undecoded header: the body is still octets, and the boundary
+    // has to match it byte for byte.
+    const boundary = boundaryOf(ctOctets ?? '')
     if (!boundary) return
     const escaped = boundary.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     for (const segment of body.split(new RegExp(`--${escaped}`))) {
@@ -657,14 +819,17 @@ function walkMime(
   if (!ctHeader && !cd && !cidHeader && !cte && !topLevel) return
 
   const disposition = readDisposition(cd)
-  const filename = readParam(cd, 'filename') ?? readParam(contentType, 'name')
+  const filename =
+    readParam(readHeaderOctets(headers, 'content-disposition'), 'filename', true) ??
+    readParam(ctOctets, 'name', true)
   const isTextPlain = /^text\/plain/i.test(contentType)
   const isTextHtml = /^text\/html/i.test(contentType)
   const isBodyPart = (isTextPlain || isTextHtml) && disposition !== 'attachment' && !filename
 
   if (isBodyPart) {
-    if (isTextPlain && !out.text) out.text = decodeBody(cte, body)
-    else if (isTextHtml && !out.html) out.html = decodeBody(cte, body)
+    const charset = readParam(ctOctets, 'charset')
+    if (isTextPlain && !out.text) out.text = decodeTextBody(cte, charset, body)
+    else if (isTextHtml && !out.html) out.html = decodeTextBody(cte, charset, body)
     return
   }
 
@@ -677,7 +842,7 @@ function walkMime(
   out.attachments.push({
     bytes,
     contentType: mimeOnly(contentType),
-    filename: decodeEncodedWords(filename),
+    filename,
     contentId,
     disposition: disposition ?? (contentId ? 'inline' : 'attachment'),
   })
@@ -690,9 +855,15 @@ function extractMime(headers: RawHeader[], body: string): ExtractedMime {
   return out
 }
 
-/** Parse a raw RFC822 message into the same shape the webhook path produces. */
-export function parseRawEmail(raw: string): ParsedInboundEmail {
-  const { headerBlock, body } = splitHeadersAndBody(raw)
+/**
+ * Parse a raw RFC822 message into the same shape the webhook path produces.
+ *
+ * Pass the message as the bytes that arrived whenever they are available: a
+ * message decoded to a string first has already lost every 8-bit character
+ * that was not UTF-8. A string is accepted as already-decoded text.
+ */
+export function parseRawEmail(raw: string | Uint8Array): ParsedInboundEmail {
+  const { headerBlock, body } = splitHeadersAndBody(toWireString(raw))
   const headers = parseRawHeaders(headerBlock)
   const { text, html, attachments } = extractMime(headers, body)
   return {
