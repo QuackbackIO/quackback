@@ -51,10 +51,11 @@ describe('unavailableResponse', () => {
     expect(html).toContain('Dieser Workspace ist in wenigen Minuten zurück')
   })
 
-  it('shows no Powered by line on a paused workspace, which may have paid to remove it', async () => {
-    const page = async (state: 'paused' | 'deleted') =>
+  it('shows no Powered by line on a paused or maintenance page, as the workspace may have paid to remove it', async () => {
+    const page = async (state: 'paused' | 'maintenance' | 'deleted') =>
       (await unavailableResponse(browser(), state, { status: 503, host: 't1.example.com' })).text()
     expect(await page('paused')).not.toContain('class="by"')
+    expect(await page('maintenance')).not.toContain('class="by"')
     expect(await page('deleted')).toContain('class="by"')
   })
 
