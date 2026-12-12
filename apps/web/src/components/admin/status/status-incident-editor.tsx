@@ -597,7 +597,7 @@ export function IncidentComposer({ editor }: { editor: IncidentEditor }) {
 
   return (
     <div onKeyDown={handleKeyDown}>
-      <div className="flex flex-col max-sm:-mx-5 max-sm:border-b max-sm:border-border/60 sm:overflow-hidden sm:rounded-lg sm:border sm:border-border/60 sm:bg-card sm:has-[textarea:focus]:border-ring/50">
+      <div className="flex flex-col max-sm:-mx-5 max-sm:border-b max-sm:border-border/60 sm:overflow-hidden sm:rounded-lg sm:border sm:border-border/60 sm:bg-card sm:has-[textarea:focus]:border-border">
         <StatusLifecycleStepper
           kind={incident.kind}
           current={editor.currentStatus}
@@ -610,6 +610,8 @@ export function IncidentComposer({ editor }: { editor: IncidentEditor }) {
         />
         <Textarea
           dir="auto"
+          // The box around it shows focus.
+          data-bare-field
           aria-label={intl.formatMessage({
             id: 'admin.status.incidents.message',
             defaultMessage: 'Message',
