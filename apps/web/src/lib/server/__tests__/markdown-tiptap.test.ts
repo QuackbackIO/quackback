@@ -1319,6 +1319,25 @@ describe('markdownToEmailText', () => {
     ).toBe('Open the reset page (https://example.com/reset) now')
   })
 
+  test('adds the address once after a link that breaks across lines', () => {
+    const link = [{ type: 'link', attrs: { href: 'https://example.com/reset' } }]
+    expect(
+      tiptapJsonToEmailText({
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'the reset', marks: link },
+              { type: 'hardBreak', marks: link },
+              { type: 'text', text: 'page', marks: link },
+            ],
+          },
+        ],
+      })
+    ).toBe('the reset\npage (https://example.com/reset)')
+  })
+
   test('writes out only a web address for an image', () => {
     const image = (attrs: Record<string, string>) => ({ type: 'resizableImage', attrs })
     expect(

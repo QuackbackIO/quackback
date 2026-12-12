@@ -671,8 +671,8 @@ function imageAsText(node: TiptapContent): TiptapContent {
  * The same tree with what plain words would lose written out: a link's
  * address in brackets after the link, and an image's address in place of the
  * image. A link is every neighbouring run that shares the address (bold words
- * inside a link split it into runs), and gets its address once, after the last
- * of them. An address that the link's own words already say (a bare URL, an
+ * or a line break inside a link split it into runs), and gets its address once,
+ * after the last of them. An address that the link's own words already say (a bare URL, an
  * email address) is not repeated.
  */
 function withAddressesWritten(node: TiptapContent): TiptapContent {
@@ -686,7 +686,10 @@ function withAddressesWritten(node: TiptapContent): TiptapContent {
     const href = linkHrefOf(child)
     if (!href) return
     linkWords += child.text ?? ''
-    const next = children[index + 1]
+    // A line break inside the link does not end it.
+    let after = index + 1
+    while (children[after]?.type === 'hardBreak') after++
+    const next = children[after]
     if (next && linkHrefOf(next) === href) return
     if (comparableAddress(linkWords) !== comparableAddress(href)) {
       out.push({ type: 'text', text: ` (${href})` })

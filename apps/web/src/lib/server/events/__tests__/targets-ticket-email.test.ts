@@ -482,6 +482,29 @@ describe('getTicketRepliedEmailTargets', () => {
     )
   })
 
+  it.each([
+    ['content that is not a list', { type: 'doc', content: 'oops' }],
+    ['a null child', { type: 'doc', content: [null] }],
+    [
+      'marks that are not a list',
+      {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x', marks: 'bold' }] }],
+      },
+    ],
+  ])('still sends, from the event markdown, when the stored doc has %s', async (_name, doc) => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    storedReplyContent.mockResolvedValue({ content: 'A **bold** reply', contentJson: doc })
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({ content: 'A **bold** reply' }),
+      context
+    )
+    expect(targets).toHaveLength(1)
+    expect((targets[0].config as { messageBody: string }).messageBody).toBe('A bold reply')
+  })
+
   it('still reads the event markdown when the stored reply cannot be read', async () => {
     getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
     queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])

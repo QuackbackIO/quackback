@@ -2206,17 +2206,21 @@ async function ticketReplyEmailBody(
   messageId: ConversationMessageId,
   loadStored: () => Promise<{ content: string; contentJson: TiptapContent | null } | null>
 ): Promise<string> {
-  let stored: Awaited<ReturnType<typeof loadStored>> = null
+  // The read and the doc walk are both guarded: a lost connection or a stored
+  // doc of an unexpected shape must not cost every recipient their email.
   try {
-    stored = await loadStored()
+    const stored = await loadStored()
+    if (stored?.contentJson) {
+      const words = tiptapJsonToEmailText(stored.contentJson)
+      if (words) return mentionDirectivesToText(words)
+    } else if (stored?.content.trim()) {
+      return mentionDirectivesToText(stored.content)
+    }
   } catch (error) {
-    log.warn({ err: error, messageId }, 'ticket reply email: reply lookup failed, using the event')
-  }
-  if (stored?.contentJson) {
-    const words = tiptapJsonToEmailText(stored.contentJson)
-    if (words) return mentionDirectivesToText(words)
-  } else if (stored?.content.trim()) {
-    return mentionDirectivesToText(stored.content)
+    log.warn(
+      { err: error, messageId },
+      'ticket reply email: stored reply unreadable, using the event content'
+    )
   }
   return mentionDirectivesToText(markdownToEmailText(mentionDirectivesToText(eventMarkdown)))
 }
