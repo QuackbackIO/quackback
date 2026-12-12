@@ -220,8 +220,10 @@ interface RehostedInboundMedia {
  * value, in practice well under a hundred characters. `rewriteCidReferences`
  * builds a pattern from each id it is given, and the runtime refuses to build
  * one from a very long id, so the bound is applied before an id gets there.
+ * The search for `cid:<id>` also slows sharply on near misses once the needle
+ * passes about 250 characters, so the bound stays well below that.
  */
-const MAX_CONTENT_ID_LENGTH = 255
+const MAX_CONTENT_ID_LENGTH = 100
 
 /** Does the HTML reference this Content-ID via a `cid:<id>` URL? An id over
  *  `MAX_CONTENT_ID_LENGTH` is never a reference: its part is carried as an
