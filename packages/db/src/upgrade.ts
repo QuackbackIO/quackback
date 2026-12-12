@@ -100,7 +100,10 @@
  * The cost is one extra connection for the length of the run, which a pooler
  * in front of the database has to be able to give: two server connections for
  * the run that holds the mutex, however many others are waiting, and a third
- * while it builds an index.
+ * while it builds an index. An older build that is blocked on the mutex pins a
+ * server connection of its own for as long as it waits, so a pool has to have
+ * four for that case to end: with fewer, the look that would cancel the older
+ * build's wait cannot get a connection.
  *
  * ## Lock waits
  *
@@ -190,6 +193,9 @@ const MUTEX_KEEPALIVE_MS = 20_000
 const MUTEX_POLL_MIN_MS = 100
 const MUTEX_POLL_MAX_MS = 1_000
 
+/** `insufficient_privilege`: this role may not cancel that session. */
+const INSUFFICIENT_PRIVILEGE = '42501'
+
 /** How often a run that is building an index looks for an older build in its way. */
 const LOCK_WAIT_WATCH_MS = 500
 
@@ -269,7 +275,10 @@ export const CANCEL_BLOCKING_LOCK_WAITS_SQL = `
  * statement, so through a pooler it holds a server connection only that long.
  * It connects at the first look, and nothing looks until a build starts.
  *
- * Best effort: a look that fails is reported, once, and the builds go on.
+ * Best effort: a look that fails is reported, once, and the builds go on. A
+ * role that may not cancel the older build's session (`insufficient_privilege`)
+ * will not be allowed to a moment later either, so that failure also ends the
+ * looking; any other is tried again at the next interval.
  */
 export function lockWaitWatch(
   connectionString: string,
@@ -278,8 +287,10 @@ export function lockWaitWatch(
 ): { start: () => void; stop: () => Promise<void> } {
   const watcher = postgres(connectionString, { max: 1, onnotice: () => {} })
   let failed = false
+  let gaveUp = false
   const timer = mutexKeepalive(
     async () => {
+      if (gaveUp) return
       const rows = await watcher.unsafe<{ pid: number; cancelled: boolean }[]>(
         CANCEL_BLOCKING_LOCK_WAITS_SQL
       )
@@ -289,6 +300,7 @@ export function lockWaitWatch(
     },
     intervalMs,
     (error) => {
+      if ((error as { code?: unknown }).code === INSUFFICIENT_PRIVILEGE) gaveUp = true
       if (failed) return
       failed = true
       onEvent({ pids: [], error })

@@ -144,9 +144,9 @@ async function main() {
         return
       }
       console.log(
-        '⚠️  A container on an older version was waiting for the migration lock and holding ' +
-          `up an index build. Its wait was cancelled (database process ${pids.join(', ')}): ` +
-          'that container stops with an error. Start it again if it does not restart by itself.'
+        '⚠️  An older version was waiting for the migration lock and holding up an index ' +
+          `build. Its wait was cancelled (database process ${pids.join(', ')}), so it reports ` +
+          'a cancelled statement. Whatever was waiting there needs starting or trying again.'
       )
     },
     onPending: ({ tags }) => {

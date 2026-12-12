@@ -423,6 +423,9 @@ describe('upgradeDatabase when an older build queues on the migration lock', () 
       AND l.classid = ${MIGRATION_LOCK_NS} AND d.datname = '${DB}'`
 
   async function runWithOlderBuildQueued() {
+    // Whatever ran before, or nothing: an upgraded database with exactly two
+    // boot indexes to build.
+    await upgradeDatabase(dsn, { requireSessionMode: false })
     await sql.unsafe(`DROP INDEX IF EXISTS "${firstSpec!.name}"`)
     await sql.unsafe(`DROP INDEX IF EXISTS "${secondSpec!.name}"`)
 
@@ -545,6 +548,78 @@ describe('upgradeDatabase when an older build queues on the migration lock', () 
 })
 
 describe('lockWaitWatch', () => {
+  it('stops looking once it is refused permission to cancel, and says so once', async () => {
+    // An older build that connects as another role: this one may not cancel it.
+    const role = `qb_lock_watch_${randomUUID().replace(/-/g, '').slice(0, 10)}`
+    await admin.unsafe(`CREATE ROLE ${role} LOGIN PASSWORD 'watch'`)
+    const limited = new URL(dsn)
+    limited.username = role
+    limited.password = 'watch'
+
+    const holder = postgres(dsn, { max: 1, onnotice: () => {} })
+    const older = postgres(dsn, { max: 1, onnotice: () => {} })
+    const builder = postgres(dsn, { max: 1, onnotice: () => {} })
+    const LOCK = `pg_advisory_lock(${MIGRATION_LOCK_NS}, hashtext(current_database()))`
+    const waiting = async (what: string) => {
+      const deadline = Date.now() + 30_000
+      for (;;) {
+        const [row] = await admin.unsafe<{ n: number }[]>(
+          `SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+           WHERE a.datname = '${DB}' AND NOT l.granted AND l.locktype = '${what}'`
+        )
+        if (row?.n === 1) return
+        if (Date.now() > deadline) throw new Error(`nothing is waiting on ${what}`)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+    }
+    const looks = async () => {
+      const [row] = await admin.unsafe<{ at: string | null }[]>(
+        `SELECT query_start::text AS at FROM pg_stat_activity WHERE usename = '${role}'`
+      )
+      return row?.at ?? null
+    }
+    const events: LockWaitCancelledEvent[] = []
+    const watch = lockWaitWatch(limited.toString(), (event) => events.push(event), 10)
+    let build: Promise<unknown> | undefined
+    try {
+      await sql.unsafe('CREATE TABLE IF NOT EXISTS lock_watch_t (n int)')
+      await holder.unsafe(`SELECT ${LOCK}`)
+      const wait = older.unsafe(`SELECT ${LOCK}`)
+      wait.catch(() => {})
+      await waiting('advisory')
+      build = builder.unsafe('CREATE INDEX CONCURRENTLY lock_watch_idx ON lock_watch_t (n)')
+      build.catch(() => {})
+      await waiting('virtualxid')
+
+      watch.start()
+      const deadline = Date.now() + 30_000
+      while (events.length === 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      // Many intervals later it has sent nothing more.
+      const last = await looks()
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(await looks()).toBe(last)
+      expect(last).not.toBeNull()
+      expect(events).toHaveLength(1)
+      expect((events[0]!.error as { code?: string }).code).toBe('42501')
+      // The older build was not touched: it gets the lock when the holder goes.
+      await holder.unsafe(
+        `SELECT pg_advisory_unlock(${MIGRATION_LOCK_NS}, hashtext(current_database()))`
+      )
+      await wait
+      await build
+    } finally {
+      await watch.stop()
+      await holder.end({ timeout: 5 }).catch(() => {})
+      await older.end({ timeout: 5 }).catch(() => {})
+      await build?.catch(() => {})
+      await builder.end({ timeout: 5 }).catch(() => {})
+      await sql.unsafe('DROP TABLE IF EXISTS lock_watch_t').catch(() => {})
+      await admin.unsafe(`DROP ROLE IF EXISTS ${role}`).catch(() => {})
+    }
+  }, 120_000)
+
   it('reports a look that fails once, and stop still resolves', async () => {
     // Nothing listens on the discard port: every look fails to connect.
     const events: LockWaitCancelledEvent[] = []
