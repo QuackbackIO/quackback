@@ -129,19 +129,40 @@ set_env DATABASE_URL "postgresql://postgres:password@localhost:5432/${db_name}"
 # The tests' own database. `bun run test` uses TEST_DATABASE_URL and nothing
 # else, and each worktree gets its own so branches with different migrations
 # do not share one.
-# A value this worktree already has is kept, whatever server it names. The
-# main checkout's shared quackback_test, inherited by copying its .env, is not.
-existing_test_database_url="$(read_env TEST_DATABASE_URL)"
-if [[ "$existing_test_database_url" =~ /([A-Za-z0-9_-]+)$ ]] && [ "${BASH_REMATCH[1]}" != "quackback_test" ]; then
-  test_db_name="${BASH_REMATCH[1]}"
+# A value this worktree already has is kept, whatever server it names and
+# however the line is written. One it merely inherited by copying the main
+# checkout's .env is not: that is the main checkout's test database.
+TEST_DATABASE_URL_LINE='^[[:space:]]*(export[[:space:]]+)?TEST_DATABASE_URL[[:space:]]*='
+SHARED_TEST_DATABASE_URL="postgresql://postgres:password@localhost:5432/quackback_test"
+# The value of the last such line in a file, as the test run reads it: without
+# quotes and without a trailing comment.
+read_test_database_url() {
+  [ -f "$1" ] || return 0
+  sed -n -E "s/${TEST_DATABASE_URL_LINE}[[:space:]]*(.*)\$/\\2/p" "$1" | tail -n 1 |
+    sed -E -e 's/[[:space:]]+$//' \
+      -e 's/^"([^"]*)"([[:space:]]+#.*)?$/\1/' \
+      -e "s/^'([^']*)'([[:space:]]+#.*)?\$/\\1/" \
+      -e 's/[[:space:]]+#.*$//'
+}
+existing_test_database_url="$(read_test_database_url .env)"
+inherited_test_database_url="$(read_test_database_url "$MAIN_ROOT/.env")"
+if [ -n "$existing_test_database_url" ] &&
+  [ "$existing_test_database_url" != "$inherited_test_database_url" ] &&
+  [ "$existing_test_database_url" != "$SHARED_TEST_DATABASE_URL" ]; then
+  # Kept: the line in .env is left exactly as it is.
   test_database_url="$existing_test_database_url"
+  test_db_name="${test_database_url%%\?*}"
+  test_db_name="${test_db_name##*/}"
 else
   # No doubled or trailing "_": the test run refuses such a name.
   test_db_suffix="$(printf '%s' "${db_name#quackback_}" | sed -E 's/_+/_/g; s/^_+|_+$//g')"
   test_db_name="quackback_test${test_db_suffix:+_}${test_db_suffix}"
   test_database_url="postgresql://postgres:password@localhost:5432/${test_db_name}"
+  # Every form of the line is replaced, so one is left for the test run to read.
+  sed -E "/${TEST_DATABASE_URL_LINE}/d" .env >.env.next
+  printf 'TEST_DATABASE_URL=%s\n' "$test_database_url" >>.env.next
+  mv .env.next .env
 fi
-set_env TEST_DATABASE_URL "$test_database_url"
 
 echo "Worktree config: PORT=$port  DATABASE_URL=.../${db_name}  TEST_DATABASE_URL=.../${test_db_name}"
 echo ""
