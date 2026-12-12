@@ -79,6 +79,8 @@ set_env COMPOSE_PROJECT_NAME quackback
 
 slug="$(basename "$WORKTREE_ROOT" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/_/g; s/^_+|_+$//g')"
 slug="${slug:0:40}"
+# The cut can land on a separator; a name must not end in one.
+slug="${slug%_}"
 
 # Reuse the worktree's own PORT on a re-run, but not one it merely inherited
 # by copying the main checkout's .env — that would collide with the main dev
@@ -127,8 +129,19 @@ set_env DATABASE_URL "postgresql://postgres:password@localhost:5432/${db_name}"
 # The tests' own database. `bun run test` uses TEST_DATABASE_URL and nothing
 # else, and each worktree gets its own so branches with different migrations
 # do not share one.
-test_db_name="quackback_test_${db_name#quackback_}"
-set_env TEST_DATABASE_URL "postgresql://postgres:password@localhost:5432/${test_db_name}"
+# A value this worktree already has is kept, whatever server it names. The
+# main checkout's shared quackback_test, inherited by copying its .env, is not.
+existing_test_database_url="$(read_env TEST_DATABASE_URL)"
+if [[ "$existing_test_database_url" =~ /([A-Za-z0-9_-]+)$ ]] && [ "${BASH_REMATCH[1]}" != "quackback_test" ]; then
+  test_db_name="${BASH_REMATCH[1]}"
+  test_database_url="$existing_test_database_url"
+else
+  # No doubled or trailing "_": the test run refuses such a name.
+  test_db_suffix="$(printf '%s' "${db_name#quackback_}" | sed -E 's/_+/_/g; s/^_+|_+$//g')"
+  test_db_name="quackback_test${test_db_suffix:+_}${test_db_suffix}"
+  test_database_url="postgresql://postgres:password@localhost:5432/${test_db_name}"
+fi
+set_env TEST_DATABASE_URL "$test_database_url"
 
 echo "Worktree config: PORT=$port  DATABASE_URL=.../${db_name}  TEST_DATABASE_URL=.../${test_db_name}"
 echo ""
@@ -155,13 +168,17 @@ fi
 echo "Running migrations..."
 DATABASE_URL="postgresql://postgres:password@localhost:5432/${db_name}" bun run --cwd packages/db db:migrate
 
-test_exists="$(docker exec quackback-db psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='${test_db_name}'")"
-if [ "$test_exists" != "1" ]; then
-  echo "Creating test database ${test_db_name}..."
-  docker exec quackback-db createdb -U postgres "$test_db_name"
+# Only a database on the shared dev server is created here. One kept from
+# this worktree's .env that lives elsewhere is migrated where it is.
+if [ "$test_database_url" = "postgresql://postgres:password@localhost:5432/${test_db_name}" ]; then
+  test_exists="$(docker exec quackback-db psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='${test_db_name}'")"
+  if [ "$test_exists" != "1" ]; then
+    echo "Creating test database ${test_db_name}..."
+    docker exec quackback-db createdb -U postgres "$test_db_name"
+  fi
 fi
 echo "Running migrations on the test database..."
-DATABASE_URL="postgresql://postgres:password@localhost:5432/${test_db_name}" bun run --cwd packages/db db:migrate
+DATABASE_URL="$test_database_url" bun run --cwd packages/db db:migrate
 echo ""
 
 # ---------------------------------------------------------------------------

@@ -10,7 +10,8 @@ git clone https://github.com/quackbackio/quackback.git
 cd quackback
 
 # Run setup (installs dependencies, starts Docker, runs migrations, and
-# creates the test database that `bun run test` uses)
+# creates the test database that `bun run test` uses). Main checkout only:
+# in a linked git worktree use `bun run worktree:bootstrap`, see below.
 bun run setup
 
 # Start development server
@@ -139,7 +140,7 @@ bun run test:e2e
 
 #### The test database
 
-Tests that need Postgres run against exactly one database: the one `TEST_DATABASE_URL` names. `bun run setup` creates `quackback_test`, migrates it, and writes this line to `.env`. The test run reads that one line from `.env` (and nothing else in the file) when the variable is not already in your shell:
+Tests that need Postgres run against exactly one database: the one `TEST_DATABASE_URL` names. In the main checkout, `bun run setup` creates `quackback_test`, migrates it, and writes this line to `.env`. In a linked git worktree, run `bun run worktree:bootstrap` instead: it gives the worktree a test database of its own and keeps a `TEST_DATABASE_URL` the worktree's `.env` already has. Do not run `bun run setup` in a worktree. It would start from the example `.env` and migrate the development database, so it stops there with a pointer to the bootstrap. The test run reads that one line from `.env` (and nothing else in the file) when the variable is not already in your shell:
 
 ```bash
 TEST_DATABASE_URL=postgresql://postgres:password@localhost:5432/quackback_test

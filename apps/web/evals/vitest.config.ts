@@ -45,8 +45,11 @@ function loadDotenv(file: string): Record<string, string> {
  *   bun --env-file=.env vitest run --config apps/web/evals/vitest.config.ts
  *
  * The scenarios run in the database TEST_DATABASE_URL names (never the
- * development database), which must be migrated and seeded:
+ * development database), which must be migrated and seeded. Seeding puts demo
+ * rows in it, and the unit suites expect empty tables, so give this run a
+ * test database of its own instead of the one `bun run test` uses:
  *
+ *   export TEST_DATABASE_URL=postgresql://USER:PASSWORD@HOST:PORT/quackback_test_evals
  *   DATABASE_URL="$TEST_DATABASE_URL" bun run db:migrate
  *   DATABASE_URL="$TEST_DATABASE_URL" bun run db:seed
  *

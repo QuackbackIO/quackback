@@ -2,12 +2,17 @@
  * Which database the database tests use. Everything here is pure: no test in
  * this file opens a connection, and every address in it is on a closed port.
  */
-import { readdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import postgres from 'postgres'
 import {
   chooseTestDatabase,
+  howToSetTestDatabase,
+  isLinkedWorktree,
   maskDatabaseUrl,
+  NO_DATABASE_HOST,
   NO_TEST_DATABASE_URL,
   requireTestDatabase,
   requireTestDatabaseUrl,
@@ -89,11 +94,39 @@ describe('choosing the test database', () => {
 
   describe('when it is not set', () => {
     it('refuses, and says how to set it', () => {
-      const { problem, message } = refused({})
-      expect(problem).toBe('unset')
-      expect(message).toContain('TEST_DATABASE_URL is not set')
-      expect(message).toContain('bun run setup')
-      expect(message).toContain('bun run db:migrate')
+      const choice = chooseTestDatabase({}, { linkedWorktree: false })
+      if (choice.ok) throw new Error('expected a refusal')
+      expect(choice.problem).toBe('unset')
+      expect(choice.message).toContain('TEST_DATABASE_URL is not set')
+      expect(choice.message).toContain('`bun run setup` creates one')
+      expect(choice.message).toContain('bun run db:migrate')
+    })
+
+    it('points a linked git worktree at its bootstrap, never at setup', () => {
+      // In a linked worktree `bun run setup` would migrate the development
+      // database, so no refusal may send anyone there.
+      for (const env of [
+        {},
+        { TEST_DATABASE_URL: '' },
+        { TEST_DATABASE_URL: DEV_URL },
+        { TEST_DATABASE_URL: 'nonsense' },
+        { TEST_DATABASE_URL: `${TEST_URL}?host=elsewhere` },
+      ]) {
+        const choice = chooseTestDatabase(env, { linkedWorktree: true })
+        if (choice.ok) throw new Error('expected a refusal')
+        expect(choice.message).toContain('`bun run worktree:bootstrap` creates one')
+        expect(choice.message).toContain('do not run `bun run setup`')
+        expect(choice.message.replace('do not run `bun run setup`', '')).not.toContain(
+          'bun run setup'
+        )
+      }
+      expect(howToSetTestDatabase(false)).not.toContain('worktree')
+    })
+
+    it('names no server in its instructions', () => {
+      for (const linked of [true, false]) {
+        expect(howToSetTestDatabase(linked)).not.toMatch(/localhost|127\.0\.0\.1|:\d{2,5}\//)
+      }
     })
 
     it('does not let DATABASE_URL stand in, even when it names a test database', () => {
@@ -238,6 +271,7 @@ describe('what the vitest configs hand their workers', () => {
   it('is the test database, and its own server for tests that create databases', () => {
     expect(testDatabaseEnv({ TEST_DATABASE_URL: `  ${TEST_URL} ` })).toEqual({
       TEST_DATABASE_URL: TEST_URL,
+      PGHOST: '127.0.0.1:1',
       DATABASE_URL: TEST_URL,
       DRIFT_CHECK_DATABASE_URL: `postgresql://postgres:${SECRET}@127.0.0.1:9/postgres`,
     })
@@ -349,8 +383,169 @@ describe('reading TEST_DATABASE_URL from the checkout .env', () => {
     [`MY_TEST_DATABASE_URL=${TEST_URL}`, undefined],
     [`TEST_DATABASE_URL_OLD=${TEST_URL}`, undefined],
     [`#TEST_DATABASE_URL=${TEST_URL}`, undefined],
+    [`TEST_DATABASE_URL=${TEST_URL} # the test database`, TEST_URL],
+    [`TEST_DATABASE_URL="${TEST_URL}" # the test database`, TEST_URL],
+    [`export TEST_DATABASE_URL='${TEST_URL}'`, TEST_URL],
+    [
+      `TEST_DATABASE_URL=postgresql://u:a#b@h:1/quackback_test`,
+      'postgresql://u:a#b@h:1/quackback_test',
+    ],
+    [`export TEST_DATABASE_URL=`, undefined],
   ])('reads the line %s', (text, expected) => {
     expect(testDatabaseUrlFromDotenv(text)).toBe(expected)
+  })
+})
+
+describe('a connection opened with no URL at all', () => {
+  // A test that mocks the config and still reaches the real `db` hands the
+  // driver no URL. The driver then reads PGHOST and friends, and without them
+  // connects to localhost:5432 as the OS user.
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  /** Where the driver would connect. Building the client opens nothing. */
+  function target(url?: string) {
+    const client = url === undefined ? postgres() : postgres(url)
+    const { host, port, database } = client.options
+    return { host, port, database }
+  }
+
+  it.each([
+    ['a database was chosen', { TEST_DATABASE_URL: TEST_URL }],
+    ['none was chosen', {}],
+    ['the choice was refused', { TEST_DATABASE_URL: DEV_URL }],
+  ])('is handed a closed port when %s', (_label, env) => {
+    expect(testDatabaseEnv(env).PGHOST).toBe(NO_DATABASE_HOST)
+    expect(NO_DATABASE_HOST).toBe('127.0.0.1:1')
+  })
+
+  it('sends the driver to that closed port, whatever PGPORT and PGDATABASE say', () => {
+    vi.stubEnv('PGHOST', testDatabaseEnv({}).PGHOST)
+    vi.stubEnv('PGPORT', '5432')
+    vi.stubEnv('PGDATABASE', 'quackback')
+    vi.stubEnv('PGUSER', 'postgres')
+    expect(target()).toMatchObject({ host: ['127.0.0.1'], port: [1] })
+    expect(target('')).toMatchObject({ host: ['127.0.0.1'], port: [1] })
+  })
+
+  it('would reach localhost:5432 without it', () => {
+    // The driver's own default, which is what the stand-in replaces.
+    vi.stubEnv('PGHOST', undefined)
+    vi.stubEnv('PGPORT', undefined)
+    expect(target()).toMatchObject({ host: ['localhost'], port: [5432] })
+  })
+
+  it('leaves a URL that names its host alone, with or without a port', () => {
+    vi.stubEnv('PGHOST', NO_DATABASE_HOST)
+    expect(target(TEST_URL)).toEqual({ host: ['127.0.0.1'], port: [9], database: 'quackback_test' })
+    expect(target('postgresql://u:p@db.invalid/quackback_test')).toEqual({
+      host: ['db.invalid'],
+      port: [5432],
+      database: 'quackback_test',
+    })
+  })
+
+  it('is what this worker itself was started with', () => {
+    expect(process.env.PGHOST).toBe(NO_DATABASE_HOST)
+  })
+})
+
+describe('the vitest configs', () => {
+  // Each config computes its workers' environment when it is loaded, so each
+  // case loads it afresh under a stubbed environment. An empty variable is
+  // used for "no database": it is refused without the checkout's .env being
+  // read, so the result is the same on every machine.
+  const configs = [
+    ['the root config', '../../../../../../vitest.config.ts', true],
+    ['the app config', '../../../../vitest.config.ts', true],
+    ['the evals config', '../../../../evals/vitest.config.ts', false],
+  ] as const
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  async function load(file: string) {
+    vi.resetModules()
+    const loaded = (await import(/* @vite-ignore */ new URL(file, import.meta.url).href)) as {
+      default: { test?: { env?: Record<string, string>; globalSetup?: string | string[] } }
+    }
+    return loaded.default.test ?? {}
+  }
+
+  it.each(configs)('%s hands its workers the chosen test database', async (_label, file) => {
+    const other = `postgresql://postgres:${SECRET}@127.0.0.1:9/quackback_test_wiring`
+    vi.stubEnv('TEST_DATABASE_URL', other)
+    vi.stubEnv('DATABASE_URL', DEV_URL)
+    vi.stubEnv('DRIFT_CHECK_DATABASE_URL', undefined)
+    const { env } = await load(file)
+    expect(env?.TEST_DATABASE_URL).toBe(other)
+    expect(env?.DATABASE_URL).toBe(other)
+    expect(env?.DRIFT_CHECK_DATABASE_URL).toBe(
+      `postgresql://postgres:${SECRET}@127.0.0.1:9/postgres`
+    )
+    expect(env?.PGHOST).toBe(NO_DATABASE_HOST)
+  })
+
+  it.each(configs)(
+    '%s hands its workers a closed port, not the shell DATABASE_URL, when none is chosen',
+    async (_label, file) => {
+      vi.stubEnv('TEST_DATABASE_URL', '')
+      vi.stubEnv('DATABASE_URL', DEV_URL)
+      vi.stubEnv('DRIFT_CHECK_DATABASE_URL', undefined)
+      const { env } = await load(file)
+      expect(env?.DATABASE_URL).toBe(NO_TEST_DATABASE_URL)
+      expect(env?.DRIFT_CHECK_DATABASE_URL).toBe(NO_TEST_DATABASE_URL)
+      expect(env?.PGHOST).toBe(NO_DATABASE_HOST)
+    }
+  )
+
+  it.each(configs.filter(([, , preflight]) => preflight))(
+    '%s checks the test database before any file runs',
+    async (_label, file) => {
+      const { globalSetup } = await load(file)
+      const preflight = path.resolve(__dirname, 'test-database-preflight.ts')
+      expect([globalSetup].flat()).toContain(preflight)
+    }
+  )
+})
+
+describe('telling a linked git worktree from the main checkout', () => {
+  const made: string[] = []
+  function checkout(): string {
+    const dir = mkdtempSync(path.join(tmpdir(), 'test-database-checkout-'))
+    made.push(dir)
+    return dir
+  }
+
+  afterEach(() => {
+    for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('is a linked worktree when .git is a file', () => {
+    const dir = checkout()
+    writeFileSync(path.join(dir, '.git'), 'gitdir: /somewhere/.git/worktrees/name\n')
+    expect(isLinkedWorktree(dir)).toBe(true)
+  })
+
+  it('is the main checkout when .git is a directory', () => {
+    const dir = checkout()
+    mkdirSync(path.join(dir, '.git'))
+    expect(isLinkedWorktree(dir)).toBe(false)
+  })
+
+  it('is not one when there is no .git at all', () => {
+    expect(isLinkedWorktree(checkout())).toBe(false)
+  })
+
+  it('reads this checkout the way git does', () => {
+    const repoRoot = path.resolve(__dirname, '../../../../../..')
+    const setup = readFileSync(path.join(repoRoot, 'scripts/setup.sh'), 'utf8')
+    // The setup script makes the same distinction, and refuses a worktree.
+    expect(setup).toContain('git rev-parse --path-format=absolute --git-common-dir')
+    expect(setup).toContain('bun run worktree:bootstrap')
+    expect(setup.indexOf('linked git worktree')).toBeLessThan(setup.indexOf('cp .env.example .env'))
   })
 })
 
@@ -397,7 +592,7 @@ describe('masking', () => {
   })
 
   it('hides a URL part that is not an ordinary name', () => {
-    const masked = maskDatabaseUrl(`postgresql://u:${SECRET}@h/quack back`.replace(' ', '%20'))
+    const masked = maskDatabaseUrl(`postgresql://u:${SECRET}@h/quack%20back`)
     expect(masked).toBe('postgresql://u:***@h/(hidden)')
   })
 

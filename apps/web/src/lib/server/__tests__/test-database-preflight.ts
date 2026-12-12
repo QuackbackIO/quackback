@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url'
 import postgres from 'postgres'
 import {
   chooseTestDatabase,
+  isLinkedWorktree,
+  setupCommand,
   testDatabaseFailure,
   testRunEnvironment,
   TEST_DATABASE_ENV,
@@ -63,7 +65,7 @@ export async function preflightTestDatabase(
     if (choice.problem !== 'unset') throw new Error(choice.message)
     notify(
       `${TEST_DATABASE_ENV} is not set: tests that need a database will fail. ` +
-        `Run \`bun run setup\`, or see CONTRIBUTING.md (Testing).`
+        `Run \`${setupCommand(isLinkedWorktree())}\`, or see CONTRIBUTING.md (Testing).`
     )
     return 'no-database'
   }

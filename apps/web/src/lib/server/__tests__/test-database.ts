@@ -10,15 +10,12 @@
  * This module opens no connection. Both vitest configs, the run's preflight
  * and the fixture share it, so they cannot disagree about the choice.
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 /** The only variable that chooses the database tests run against. */
 export const TEST_DATABASE_ENV = 'TEST_DATABASE_URL'
-
-/** What `bun run setup` writes to `.env`, and what the docs and CI use. */
-export const EXAMPLE_TEST_DATABASE_URL =
-  'postgresql://postgres:password@localhost:5432/quackback_test'
 
 /**
  * Stands in for DATABASE_URL inside test workers when no test database was
@@ -26,6 +23,14 @@ export const EXAMPLE_TEST_DATABASE_URL =
  * refused at once and can never reach a real server.
  */
 export const NO_TEST_DATABASE_URL = 'postgresql://nobody@127.0.0.1:1/test_database_url_is_not_set'
+
+/**
+ * Stands in for PGHOST inside test workers. A connection made with no URL at
+ * all (a test that mocks the config but reaches the real `db`) makes the
+ * driver fall back to PGHOST, and without one to localhost:5432. The port
+ * given here wins over PGPORT. A URL that names its host is not affected.
+ */
+export const NO_DATABASE_HOST = '127.0.0.1:1'
 
 /**
  * A test database's name is `test` on its own or as a whole word between
@@ -128,15 +133,50 @@ export function maskDatabaseUrl(raw: string): string {
   return render(parsed, parsed.database)
 }
 
-const HOW_TO_SET = [
-  `Set ${TEST_DATABASE_ENV} to a migrated test database. \`bun run setup\` creates one and`,
-  `writes it to .env, where the test run reads it. To do it by hand:`,
-  `  export ${TEST_DATABASE_ENV}=${EXAMPLE_TEST_DATABASE_URL}`,
-  `  DATABASE_URL="$${TEST_DATABASE_ENV}" bun run db:migrate`,
-].join('\n')
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../..')
 
-function refuse(problem: TestDatabaseProblem, summary: string): TestDatabaseChoice {
-  return { ok: false, problem, message: `${summary}\n${HOW_TO_SET}` }
+/**
+ * Whether a checkout is a linked git worktree (`git worktree add`): there
+ * `.git` is a file that points at the main checkout, not a directory.
+ */
+export function isLinkedWorktree(repoRoot: string = REPO_ROOT): boolean {
+  try {
+    return statSync(path.join(repoRoot, '.git')).isFile()
+  } catch {
+    return false
+  }
+}
+
+let thisCheckoutIsLinked: boolean | undefined
+
+/**
+ * The one command that prepares a checkout's test database. `bun run setup`
+ * is for the main checkout only: in a linked worktree it would start from the
+ * example .env and migrate the development database, so there the command is
+ * the worktree bootstrap, which gives the worktree databases of its own.
+ */
+export function setupCommand(linkedWorktree: boolean): string {
+  return linkedWorktree ? 'bun run worktree:bootstrap' : 'bun run setup'
+}
+
+/** How to choose a test database, for the end of every refusal. */
+export function howToSetTestDatabase(linkedWorktree: boolean): string {
+  const command = setupCommand(linkedWorktree)
+  return [
+    `Set ${TEST_DATABASE_ENV} to a migrated test database. \`${command}\` creates one and`,
+    `writes it to .env, where the test run reads it.` +
+      (linkedWorktree
+        ? ' This checkout is a linked git worktree: do not run \`bun run setup\` in it.'
+        : ''),
+    `To do it by hand, with a test database of your own:`,
+    `  export ${TEST_DATABASE_ENV}=postgresql://USER:PASSWORD@HOST:PORT/quackback_test`,
+    `  DATABASE_URL="$${TEST_DATABASE_ENV}" bun run db:migrate`,
+  ].join('\n')
+}
+
+export interface ChooseOptions {
+  /** Defaults to whether this checkout is one. */
+  linkedWorktree?: boolean
 }
 
 /**
@@ -144,8 +184,15 @@ function refuse(problem: TestDatabaseProblem, summary: string): TestDatabaseChoi
  * read: DATABASE_URL never stands in, whatever it holds.
  */
 export function chooseTestDatabase(
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  options: ChooseOptions = {}
 ): TestDatabaseChoice {
+  const linked = options.linkedWorktree ?? (thisCheckoutIsLinked ??= isLinkedWorktree())
+  const refuse = (problem: TestDatabaseProblem, summary: string): TestDatabaseChoice => ({
+    ok: false,
+    problem,
+    message: `${summary}\n${howToSetTestDatabase(linked)}`,
+  })
   const raw = env[TEST_DATABASE_ENV]
   if (raw === undefined) {
     return refuse(
@@ -236,10 +283,10 @@ export function testDatabaseUrlFromDotenv(text: string): string | undefined {
   for (const raw of text.split(/\r?\n/)) {
     const match = /^\s*(?:export\s+)?TEST_DATABASE_URL\s*=(.*)$/.exec(raw)
     if (!match) continue
-    let found = match[1]!.trim()
-    const quoted = /^(['"])(.*)\1$/.exec(found)
-    if (quoted) found = quoted[2]!
-    value = found
+    const found = match[1]!.trim()
+    const quoted = /^(['"])(.*)\1(?:\s+#.*)?$/.exec(found)
+    // An unquoted value ends at a comment that follows whitespace.
+    value = quoted ? quoted[2]! : found.replace(/\s+#.*$/, '')
   }
   return value || undefined
 }
@@ -288,7 +335,8 @@ export function requireTestDatabaseUrl(
  * that is set by hand it is the test database's own server.
  *
  * TEST_DATABASE_URL is handed on when a database was chosen, so a value that
- * came from `.env` reaches the workers too.
+ * came from `.env` reaches the workers too. PGHOST is always a closed port,
+ * so a connection opened with no URL cannot reach a server either.
  */
 export function testDatabaseEnv(
   env: Record<string, string | undefined> = process.env
@@ -297,6 +345,7 @@ export function testDatabaseEnv(
   const admin = env.DRIFT_CHECK_DATABASE_URL?.trim()
   return {
     ...(choice.ok ? { [TEST_DATABASE_ENV]: choice.url } : {}),
+    PGHOST: NO_DATABASE_HOST,
     DATABASE_URL: choice.ok ? choice.url : NO_TEST_DATABASE_URL,
     DRIFT_CHECK_DATABASE_URL: admin || (choice.ok ? choice.adminUrl : NO_TEST_DATABASE_URL),
   }
