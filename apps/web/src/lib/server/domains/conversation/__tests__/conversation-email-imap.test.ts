@@ -3,8 +3,11 @@
  * per-message error isolation, and the two response parsers. The socket layer
  * is not exercised here — pollOnce runs against a fake client.
  */
+import { createServer, type Server } from 'node:net'
+import type { AddressInfo } from 'node:net'
 import { describe, it, expect, vi } from 'vitest'
 import {
+  createImapClient,
   readImapConfig,
   pollOnce,
   parseSearchUids,
@@ -176,5 +179,81 @@ describe('parseFetchLiteral', () => {
   })
   it('returns null when there is no literal', () => {
     expect(parseFetchLiteral('* 1 FETCH (FLAGS (\\Seen))\r\nA2 OK done\r\n')).toBeNull()
+  })
+})
+
+describe('the socket client', () => {
+  /**
+   * A mailbox holding one message, speaking just enough IMAP for the client:
+   * greeting, LOGIN, SELECT, UID SEARCH, UID FETCH with a literal, LOGOUT.
+   */
+  function fakeImapServer(message: Buffer): Promise<Server> {
+    const server = createServer((socket) => {
+      socket.write('* OK ready\r\n')
+      let pending = ''
+      socket.on('data', (chunk) => {
+        pending += chunk.toString('latin1')
+        let end: number
+        while ((end = pending.indexOf('\r\n')) !== -1) {
+          const line = pending.slice(0, end)
+          pending = pending.slice(end + 2)
+          const [tag, ...rest] = line.split(' ')
+          const command = rest.join(' ')
+          if (command.startsWith('UID SEARCH')) socket.write('* SEARCH 7\r\n')
+          if (command.startsWith('UID FETCH')) {
+            socket.write(`* 1 FETCH (UID 7 BODY[] {${message.length}}\r\n`)
+            socket.write(message)
+            socket.write(')\r\n')
+          }
+          socket.write(`${tag} OK done\r\n`)
+          if (command === 'LOGOUT') socket.end()
+        }
+      })
+    })
+    return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)))
+  }
+
+  it('delivers a message in a legacy charset sent as 8bit, byte for byte', async () => {
+    // "Привет, счёт неверный" in KOI8-R (bytes from iconv), then an ASCII line
+    // that only survives when the literal is measured in octets.
+    const message = Buffer.concat([
+      Buffer.from(
+        [
+          'From: =?KOI8-R?B?6dfBziDwxdTSz9c=?= <ivan@example.com>',
+          'To: reply+x@d',
+          'Message-ID: <koi8@example.com>',
+          'Content-Type: text/plain; charset=koi8-r',
+          'Content-Transfer-Encoding: 8bit',
+          '',
+          '',
+        ].join('\r\n'),
+        'latin1'
+      ),
+      Buffer.from('f0d2c9d7c5d42c20d3dea3d420cec5d7c5d2ced9ca', 'hex'),
+      Buffer.from('\r\nlast line', 'latin1'),
+    ])
+    const server = await fakeImapServer(message)
+    try {
+      const client = await createImapClient({
+        host: '127.0.0.1',
+        port: (server.address() as AddressInfo).port,
+        user: 'u',
+        password: 'p',
+        tls: false,
+        mailbox: 'INBOX',
+      })
+      const ingested: ParsedInboundEmail[] = []
+      const result = await pollOnce(client, async (email) => {
+        ingested.push(email)
+        return { status: 'ingested', conversationId: 'conversation_x' as never }
+      })
+      await client.close()
+
+      expect(result).toEqual({ fetched: 1, ingested: 1, failed: 0 })
+      expect(ingested[0]!.from).toBe('Иван Петров <ivan@example.com>')
+      expect(ingested[0]!.text).toBe('Привет, счёт неверный\nlast line')
+    } finally {
+      await new Promise((resolve) => server.close(resolve))
+    }
   })
 })
