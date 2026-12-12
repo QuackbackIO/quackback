@@ -9,6 +9,7 @@
  * <video>) are unaffected: browsers ignore Content-Disposition on embeds.
  */
 import { stripInvisible } from '@/lib/shared/files/file-name'
+import { savedNameFor } from '@/lib/shared/files/file-types'
 
 const INLINE_TYPES = new Set([
   'image/jpeg',
@@ -107,6 +108,19 @@ export function cleanDownloadName(raw: string | null | undefined): string | null
   const dot = name.lastIndexOf('.')
   const ext = dot > 0 && name.length - dot <= 16 ? Array.from(name.slice(dot)) : []
   return chars.slice(0, MAX_DOWNLOAD_NAME_CHARS - ext.length).join('') + ext.join('')
+}
+
+/**
+ * The name a download link saves a stored file under.
+ *
+ * The read token covers the key alone, so whoever holds a link can write any
+ * `filename` on it: the name is honoured, the type is not (`savedNameFor`).
+ * With nothing usable asked for, the key's own name.
+ */
+export function downloadNameFor(key: string, requested: string | null | undefined): string {
+  const own = downloadFileName(key)
+  const cleaned = cleanDownloadName(requested)
+  return (cleaned ? savedNameFor(own, cleaned) : null) ?? own
 }
 
 /** RFC 5987 percent-encoding: everything but its attr-chars. */

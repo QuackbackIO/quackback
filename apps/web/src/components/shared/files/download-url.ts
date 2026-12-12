@@ -1,3 +1,5 @@
+import { namesStoredObject, savedNameFor, storedFileName } from '@/lib/shared/files/file-types'
+
 /**
  * Appends query params to a URL, extending its existing query string if it
  * has one, and keeps a URL fragment (`#...`) last so it still points at the
@@ -15,6 +17,19 @@ export function withQueryParams(url: string, params: Record<string, string>): st
 }
 
 /**
+ * The name a link's download is saved under. A link that names a stored
+ * object (`.../<uuid>-<name>`) saves under that object's extension, whatever
+ * the attachment is called: an attachment without a file id took its name
+ * from its sender. Any other link (a post's or comment's file link) carries
+ * the file's own name already.
+ */
+export function downloadName(url: string, name: string): string {
+  if (!namesStoredObject(url)) return name
+  const stored = storedFileName(url)
+  return savedNameFor(stored, name) ?? stored
+}
+
+/**
  * A stored file's link as a download under its own name.
  *
  * `download=1` makes the storage route answer with `Content-Disposition:
@@ -24,5 +39,5 @@ export function withQueryParams(url: string, params: Record<string, string>): st
  * wherever files are served from.
  */
 export function downloadUrl(url: string, name: string): string {
-  return withQueryParams(url, { download: '1', filename: name })
+  return withQueryParams(url, { download: '1', filename: downloadName(url, name) })
 }

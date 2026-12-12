@@ -15,7 +15,7 @@
 import { useIntl, type IntlShape } from 'react-intl'
 import { ArrowDownTrayIcon, PlayIcon } from '@heroicons/react/24/outline'
 import { FileBadge } from './file-badge'
-import { downloadUrl } from './download-url'
+import { downloadName, downloadUrl } from './download-url'
 import { mayHaveMacros } from './viewers/macros'
 import { FAMILY_NAME, familyFor, formatBytes, type FileFamily } from '@/lib/shared/files/file-types'
 import type { AttachmentPreview, ConversationAttachment } from '@/lib/shared/conversation/types'
@@ -246,7 +246,7 @@ function DownloadLink({ url, name, className }: { url: string; name: string; cla
   return (
     <a
       href={downloadUrl(url, name || 'file')}
-      download={name || undefined}
+      download={downloadName(url, name) || undefined}
       onClick={(e) => e.stopPropagation()}
       aria-label={label}
       title={intl.formatMessage({ id: 'files.download', defaultMessage: 'Download' })}

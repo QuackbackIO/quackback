@@ -11,7 +11,7 @@ import { ValidationError } from '@/lib/shared/errors'
 import { resignStoredAssetUrl, getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { toUserContentUrl } from '@/lib/server/storage/asset-url'
 import { namesPipelineFile } from '@/lib/server/storage/trusted-url'
-import type { FileFamily } from '@/lib/shared/files/file-types'
+import { savedNameFor, storedFileName, type FileFamily } from '@/lib/shared/files/file-types'
 import { truncate } from '@/lib/shared/utils/string'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import { contentJsonForClient } from '@/lib/server/content/storage-read-urls'
@@ -45,8 +45,12 @@ function clientFileUrl(key: string | undefined): string | null {
  */
 export function attachmentForClient(a: ConversationAttachment): ClientAttachment {
   const { preview, family, ...base } = a
+  // An attachment without a file id took its name from whoever sent it. It is
+  // shown, and saved, under the extension of the stored object it links to.
+  const stored = a.fileId || !a.url ? '' : storedFileName(a.url)
   const out: ClientAttachment = {
     ...base,
+    ...(stored ? { name: savedNameFor(stored, String(a.name ?? '')) ?? stored } : {}),
     // A pipeline file gets a fresh link only through its id: one named by URL
     // alone keeps the link it was stored with, which expires.
     url: toUserContentUrl(
