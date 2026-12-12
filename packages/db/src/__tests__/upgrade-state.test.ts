@@ -26,8 +26,7 @@ import {
   upsertInstanceLease,
 } from '../upgrade-state'
 
-const ADMIN_URL =
-  process.env.DRIFT_CHECK_DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/postgres'
+const ADMIN_URL = process.env.DRIFT_CHECK_DATABASE_URL!
 const DB = `qb_upgrade_state_${randomUUID().replace(/-/g, '').slice(0, 10)}`
 const MIGRATION = readFileSync(
   path.resolve(__dirname, '../../drizzle/0362_upgrade_state.sql'),

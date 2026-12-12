@@ -60,12 +60,7 @@ import { assessReplaySafety } from '@/lib/server/policy/migration-contract/repla
 // the real code.
 vi.mock('@/lib/server/workspaces/pool-cache', () => ({
   resolveWorkspacePassword: async () =>
-    decodeURIComponent(
-      new URL(
-        process.env.DRIFT_CHECK_DATABASE_URL ??
-          'postgresql://postgres:password@localhost:5432/postgres'
-      ).password
-    ),
+    decodeURIComponent(new URL(process.env.DRIFT_CHECK_DATABASE_URL!).password),
 }))
 
 /**
@@ -109,8 +104,7 @@ vi.mock('@quackback/db/migrate', async (importOriginal) => {
 const { ledgerGapFor, migrateWorkspace, planFor, replaySetFor } = await import('../migrator')
 type WorkspaceDescriptor = Parameters<typeof migrateWorkspace>[0]
 
-const ADMIN_URL =
-  process.env.DRIFT_CHECK_DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/postgres'
+const ADMIN_URL = process.env.DRIFT_CHECK_DATABASE_URL!
 const SUFFIX = randomUUID().replace(/-/g, '').slice(0, 10)
 const TEMPLATE = `qb_gapheal_tpl_${SUFFIX}`
 

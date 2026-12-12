@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { privateWorkspaceCacheHeaders } from '@/lib/server/workspaces/http-cache'
 import { openHelpCenterLocales } from '@/lib/shared/help-center-url'
 import type { SitemapArticle, LocaleSitemapEntry } from '@/lib/shared/help-center-sitemap'
 
@@ -25,7 +26,10 @@ export const Route = createFileRoute('/hc/sitemap.xml')({
         ])
 
         if (!(await isFeatureEnabled('helpCenter'))) {
-          return new Response('Not Found', { status: 404 })
+          return new Response('Not Found', {
+            status: 404,
+            headers: { 'Cache-Control': 'no-store' },
+          })
         }
 
         // A private portal advertises nothing to crawlers, as /sitemap.xml.
@@ -39,7 +43,10 @@ export const Route = createFileRoute('/hc/sitemap.xml')({
           throw err
         })
         if (!portalConfig || portalConfig.access?.visibility === 'private') {
-          return new Response('Not Found', { status: 404 })
+          return new Response('Not Found', {
+            status: 404,
+            headers: { 'Cache-Control': 'no-store' },
+          })
         }
 
         const helpCenterConfig = await getHelpCenterConfig()
@@ -47,7 +54,10 @@ export const Route = createFileRoute('/hc/sitemap.xml')({
         // Indexing toggle (domains/languages §1): an operator that turned off
         // "allow search engines to index" doesn't want a sitemap advertised either.
         if (helpCenterConfig.seo?.indexable === false) {
-          return new Response('Not Found', { status: 404 })
+          return new Response('Not Found', {
+            status: 404,
+            headers: { 'Cache-Control': 'no-store' },
+          })
         }
 
         const url = new URL(request.url)
@@ -129,14 +139,17 @@ export const Route = createFileRoute('/hc/sitemap.xml')({
         const xml = renderSitemap(allUrls, `${baseUrl}/hc`, isNaN(page as number) ? null : page)
 
         if (!xml) {
-          return new Response('Not Found', { status: 404 })
+          return new Response('Not Found', {
+            status: 404,
+            headers: { 'Cache-Control': 'no-store' },
+          })
         }
 
         return new Response(xml, {
           headers: {
             'Content-Type': 'application/xml; charset=utf-8',
-            'Cache-Control': 'public, max-age=3600',
-            Vary: 'Host',
+            // Per-workspace content on a path every workspace shares.
+            ...privateWorkspaceCacheHeaders(3600),
           },
         })
       },

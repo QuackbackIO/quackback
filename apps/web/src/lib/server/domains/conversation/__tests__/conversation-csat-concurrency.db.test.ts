@@ -5,6 +5,7 @@
  * copies of the two tables recordCsat touches in a schema of this suite's
  * own: no other suite's transaction can read what it commits.
  */
+import { testDatabaseUnusable } from '@/lib/server/__tests__/test-database'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import { createId, type ConversationId, type PrincipalId } from '@quackback/ids'
@@ -85,8 +86,9 @@ try {
   pool = postgres(url, { max: 4, connection: { search_path: `${race.schema}, public` } })
   race.db = createDbFromSql(pool)
   available = true
-} catch {
-  // Local/unit-only runs without Postgres skip this integration proof.
+} catch (error) {
+  // A test database that cannot be used fails this file. It never skips.
+  throw testDatabaseUnusable(error)
 }
 
 afterEach(() => {
