@@ -271,6 +271,14 @@ describe.skipIf(!fixture.available)('person-detail writers re-evaluate (real DB)
       ).filter((row) => row.segment_id === byCompany || row.segment_id === byEmail)
     expect(await queued()).toEqual([])
 
+    // A company nobody belongs to changes nobody.
+    const empty = createId('company') as CompanyId
+    await testDb.insert(companies).values({ id: empty, name: `Empty ${suffix()}` })
+    await deleteCompany(empty)
+    expect(await queued()).toEqual([])
+
+    const member = await seedPerson()
+    await testDb.update(principal).set({ companyId }).where(eq(principal.id, member.principalId))
     await deleteCompany(companyId)
 
     // Only the segment whose rules read the company, with the queue's attempts.

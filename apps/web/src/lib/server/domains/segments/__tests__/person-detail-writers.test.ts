@@ -3,8 +3,9 @@
  * segments, or says why it need not.
  *
  * A write is a Drizzle `.update()` / `.insert()` of the user table or the
- * principal table (under any of the names the tree imports them by), or raw
- * SQL `UPDATE` / `INSERT INTO` on either. Rules read the user row, and on the
+ * principal table (under any of the names the tree imports them by), raw SQL
+ * `UPDATE` / `INSERT INTO` on either, or any write or delete of the account
+ * table, whose earliest row is a person's sign-up source. Rules read the user row, and on the
  * principal its role, type and company link; whether the principal exists at
  * all decides if the person is in any segment's audience.
  *
@@ -28,7 +29,7 @@ import { walkSourceFiles } from '@/lib/server/policy/source-files'
 const SRC = join(__dirname, '../../../../..')
 
 const WRITE =
-  /\.(?:update|insert)\(\s*(?:schema\.)?(?:user|userTable|principal|principalTable)\s*\)|\b(?:UPDATE|INSERT\s+INTO)\s+"?(?:user|principal)"?(?![\w"])/g
+  /\.(?:update|insert)\(\s*(?:schema\.)?(?:user|userTable|principal|principalTable)\s*\)|\b(?:UPDATE|INSERT\s+INTO)\s+"?(?:user|principal)"?(?![\w"])|\.(?:update|insert|delete)\(\s*(?:schema\.)?(?:account|accountTable)\s*\)|\b(?:UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+"?account"?(?![\w"])/g
 const CALL = /\breevaluateSegmentsFor(?:Person|Newcomer|Everyone|Audience)\(/g
 
 interface Entry {
@@ -50,11 +51,17 @@ const LEDGER: Record<string, Entry> = {
   'lib/server/auth/apply-claim-attributes.ts': { writes: 1, covered: 1, calls: 1 },
   'lib/server/auth/enforcing-provider-email.ts': { writes: 1, covered: 1, calls: 1 },
   // SSO profile name refresh; geo-IP country at sign-in.
-  'lib/server/auth/hooks.ts': { writes: 2, covered: 2, calls: 2 },
+  'lib/server/auth/hooks.ts': {
+    writes: 3,
+    covered: 2,
+    calls: 2,
+    uncovered: ['the accounts of a blocked sign-up, removed with its user and principal'],
+  },
   // onPasswordReset marks the email verified. The other calls are the
   // database hooks: an updated user, a linked account, an unlinked one.
   'lib/server/auth/index.ts': { writes: 1, covered: 1, calls: 4 },
-  'lib/server/auth/merge-anonymous.ts': { writes: 1, covered: 1, calls: 1 },
+  // The type change and the accounts moved to the kept user: one call.
+  'lib/server/auth/merge-anonymous.ts': { writes: 2, covered: 2, calls: 1 },
   // attachPrincipal / detachPrincipal; deleteCompany detaches by foreign key.
   'lib/server/domains/companies/company.service.ts': { writes: 2, covered: 2, calls: 3 },
   // A principal made for an existing user, and a role moved on or off the team.
@@ -94,6 +101,9 @@ const LEDGER: Record<string, Entry> = {
   },
 
   // Exempt.
+  'lib/server/auth/clear-unproven-access.ts': exempt(
+    'both callers re-evaluate the sign-up source: writeUserUpdates reports it to its callers, onPasswordReset names it'
+  ),
   'lib/server/auth/locale-capture.ts': exempt(
     'writes detected_locale, which no rule reads (the locale rule reads user.locale)'
   ),
@@ -195,7 +205,15 @@ describe('person-detail writers re-evaluate dynamic segments', () => {
     expect(writesIn('tx.insert(schema.principal).values(row)')).toBe(1)
     expect(writesIn('sql`UPDATE principal SET type = ${t}`')).toBe(1)
     expect(writesIn('sql`INSERT INTO "principal" (id) VALUES (${id})`')).toBe(1)
+    // The account table, deletes included: a sign-up source rule reads a
+    // person's earliest account.
+    expect(writesIn('await tx.delete(account).where(eq(account.userId, id))')).toBe(1)
+    expect(writesIn('await db.delete(accountTable).where(mine)')).toBe(1)
+    expect(writesIn('tx.update(account).set({ userId })')).toBe(1)
+    expect(writesIn('sql`DELETE FROM "account" WHERE user_id = ${id}`')).toBe(1)
+    expect(writesIn('db.delete(user).where(mine)')).toBe(0)
     // Other tables.
+    expect(writesIn('db.delete(accountLinks).where(mine)')).toBe(0)
     expect(writesIn('db.update(userSegments).set({})')).toBe(0)
     expect(writesIn('sql`UPDATE "user_segments" SET x = 1`')).toBe(0)
     expect(writesIn('db.update(principalRoleAssignments).set({})')).toBe(0)
@@ -248,18 +266,20 @@ describe('person-detail writers re-evaluate dynamic segments', () => {
     )
     const account = hooks.slice(hooks.indexOf('account: {'))
     expect(account).toMatch(
-      /create:\s*\{[\s\S]*reevaluateSegmentsForPerson\([\s\S]*\['signup_source'\],\s*'account_link'/
+      /create:\s*\{[\s\S]*after: async \(linked\)[\s\S]*reevaluateSegmentsForPerson\(\s*\{ userId: linked\.userId as UserId \},\s*\['signup_source'\],\s*'account_link'/
     )
     expect(account).toMatch(
-      /delete:\s*\{[\s\S]*reevaluateSegmentsForPerson\([\s\S]*\['signup_source'\],\s*'account_unlink'/
+      /delete:\s*\{[\s\S]*after: async \(unlinked\)[\s\S]*reevaluateSegmentsForPerson\(\s*\{ userId: unlinked\.userId as UserId \},\s*\['signup_source'\],\s*'account_unlink'/
     )
   })
 
   it('re-evaluates after a password reset verifies the email', () => {
     const reset = authSource('async onPasswordReset(', '\n      },')
     expect(reset).toMatch(/\.update\(userTable\)[\s\S]*emailVerified: true/)
+    // It also removes the provider links, so the sign-up source is re-read.
+    expect(reset).toMatch(/clearUnprovenAccess\(/)
     expect(reset).toMatch(
-      /reevaluateSegmentsForPerson\([\s\S]*\['email_verified'\],\s*'password_reset'/
+      /reevaluateSegmentsForPerson\([\s\S]*\['email_verified', 'signup_source'\],\s*'password_reset'/
     )
   })
 })

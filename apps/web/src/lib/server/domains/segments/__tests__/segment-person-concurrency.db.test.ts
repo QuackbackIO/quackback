@@ -720,6 +720,32 @@ describe.skipIf(!available)('re-evaluating one person under races', { timeout: 6
     expect(log.error).toEqual([])
   })
 
+  it('leaves a held segment to the job when the segments go one at a time', async () => {
+    // A rule that cannot be evaluated for this person fails the combined
+    // statement, so every segment is taken on its own, each under its own
+    // try-lock: the held one must still not be read.
+    await seedSegment({
+      match: 'all',
+      conditions: [{ attribute: 'metadata_key', metadataKey: KEY, operator: 'gt', value: 5 }],
+    })
+    const busy = await seedSegment()
+    const free = await seedSegment()
+    const person = await seedPerson('gold')
+
+    const held = await holdSegmentLock(busy)
+    try {
+      const result = await evaluateDynamicSegmentsForPrincipal(person.principalId, [FIELD])
+      expect(result.added).toEqual([free])
+      expect(result.deferred).toEqual([busy])
+      expect(await members(busy)).toEqual(new Map())
+    } finally {
+      await held.release()
+    }
+    expect((await queuedJobs()).map((j) => j.payload)).toEqual([
+      { principalId: person.principalId, segmentIds: [busy] },
+    ])
+  })
+
   it('fails a job that names no person, for good', async () => {
     await expect(
       runSegmentPersonEvaluation({ payload: { segmentIds: [] } } as unknown as ClaimedJob)

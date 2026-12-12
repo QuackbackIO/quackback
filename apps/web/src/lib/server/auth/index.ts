@@ -565,7 +565,8 @@ async function createAuth() {
             await import('@/lib/server/domains/segments/segment-person-change')
           await reevaluateSegmentsForPerson(
             { userId: user.id as UserId },
-            ['email_verified'],
+            // The provider links just removed change the sign-up source.
+            ['email_verified', 'signup_source'],
             'password_reset'
           )
         }

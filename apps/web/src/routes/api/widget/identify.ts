@@ -441,7 +441,10 @@ export const Route = createFileRoute('/api/widget/identify')({
           if (Object.keys(updates).length > 0) {
             // A token that first verifies the address also clears the sign-in
             // links and sessions that predate it, in the same transaction.
-            await writeUserUpdates(userRecord.id, updates, userRecord.emailVerified)
+            // Clearing them changes the sign-up source, which it reports.
+            segmentFields.push(
+              ...(await writeUserUpdates(userRecord.id, updates, userRecord.emailVerified))
+            )
             if ('name' in updates) segmentFields.push('name')
             if ('email' in updates) segmentFields.push('email')
             if ('emailVerified' in updates) segmentFields.push('email_verified')

@@ -35,8 +35,9 @@ export async function runSegmentPersonEvaluation(job: ClaimedJob): Promise<void>
     )
   }
   if (busy.length > 0) {
-    // Expected while a full evaluation runs. If the attempts run out, the next
-    // scheduled evaluation settles the person.
+    // Expected while a full evaluation runs. If the attempts run out, the
+    // person stays as they were until the segment is next evaluated in full:
+    // on its schedule if it has one, otherwise when someone runs it.
     throw new WaitingRetryError(
       `${busy.length} of ${segmentIds.length} segments still busy for ${principalId}`
     )
