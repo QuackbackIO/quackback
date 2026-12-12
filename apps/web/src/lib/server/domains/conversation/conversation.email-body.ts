@@ -13,14 +13,16 @@
  * the whole text is stored as an attached text file, and the message is marked
  * so the inbox can say so. The body is cut only once that file is stored: with
  * no file to put it in (no file storage, or the store failed) the message
- * keeps the whole body. Text is dropped in one case only, a body with no file
- * to go to that the message table also cannot index, and the mark says so.
+ * keeps the whole body. Text is dropped in one case only, a body the message
+ * table cannot index with no file to go to (no file storage, or a file the
+ * policy refuses), and the mark says so. A failed upload of such a body is
+ * retried instead.
  *
  * The bound exists for the database, not for taste: `conversation_messages`
  * builds a full-text vector from `content` in the insert, Postgres refuses a
  * vector over 1 MB, and a refused insert would fail the delivery every time it
- * is retried. At this bound the vector stays under half of that whatever the
- * text is made of (pinned in email-long-reply.db.test.ts).
+ * is retried. At this bound the vector stays well under that (about 57% at
+ * worst) whatever the text is made of (pinned in email-long-reply.db.test.ts).
  */
 import type { PrincipalId } from '@quackback/ids'
 import { db, sql } from '@/lib/server/db'
@@ -31,7 +33,11 @@ import {
   MAX_CONVERSATION_ATTACHMENTS,
   MAX_EMAIL_MESSAGE_LENGTH,
 } from '@/lib/shared/conversation/types'
-import { storeFile, attachmentFromFile } from '@/lib/server/domains/files/files.service'
+import {
+  storeFile,
+  attachmentFromFile,
+  FileRejectedError,
+} from '@/lib/server/domains/files/files.service'
 import { isS3Usable } from '@/lib/server/storage/s3'
 import { logger } from '@/lib/server/logger'
 import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
@@ -66,14 +72,16 @@ export function cutOnCodePoint(text: string, limit: number): string {
 }
 
 /**
- * Keep the whole text as an attached file. Null when it could not be stored,
- * for any reason: the caller then keeps the text in the message instead.
+ * Keep the whole text as an attached file. `file` is null when it could not be
+ * stored: no file storage, a refusal from the file policy, or a failure of the
+ * store itself. `outage` holds that failure, which a later delivery may get
+ * past; a refusal or missing storage would be the same on every delivery.
  */
 async function storeWholeText(
   whole: string,
   senderPrincipalId: PrincipalId | null
-): Promise<ConversationAttachment | null> {
-  if (!isS3Usable()) return null
+): Promise<{ file: ConversationAttachment | null; outage?: unknown }> {
+  if (!isS3Usable()) return { file: null }
   try {
     const row = await storeFile({
       bytes: Buffer.from(whole, 'utf8'),
@@ -85,10 +93,11 @@ async function storeWholeText(
       // text even when the email happens to begin the way a program does.
       serverWrittenText: true,
     })
-    return attachmentFromFile(row)
+    return { file: attachmentFromFile(row) }
   } catch (err) {
     log.warn({ err, bodyChars: whole.length }, 'whole inbound email text could not be stored')
-    return null
+    const refused = err instanceof FileRejectedError || err instanceof ValidationError
+    return { file: null, outage: refused ? undefined : err }
   }
 }
 
@@ -121,9 +130,10 @@ async function fitsMessageIndex(text: string): Promise<boolean> {
  * Over the bound, the body is cut only once the whole text is safely in an
  * attached file. When there is no file to put it in (no storage, a failed
  * upload), the message keeps the whole body, as a first email always did,
- * unless the message table could not index it: only then is the rest dropped,
- * because an insert that fails would fail on every redelivery. Logs sizes,
- * never content.
+ * unless the message table could not index it. Then a failed upload is thrown,
+ * so the delivery is retried, and only with no storage or a refused file is
+ * the rest dropped, because an insert that fails would fail on every
+ * redelivery. Logs sizes, never content.
  */
 export async function fitEmailBody(
   rawContent: string,
@@ -142,7 +152,7 @@ export async function fitEmailBody(
   }
 
   const sizes = { bodyChars: whole.length, keptChars: MAX_EMAIL_MESSAGE_LENGTH }
-  const file = await storeWholeText(whole, senderPrincipalId)
+  const { file, outage } = await storeWholeText(whole, senderPrincipalId)
   if (file) {
     // The whole text outranks the last of a full tray of files: a message
     // holds a fixed number of attachments and the words are the message.
@@ -168,6 +178,9 @@ export async function fitEmailBody(
     )
     return { content: whole, attachments: kept, metadata: {}, maxLength: whole.length }
   }
+  // The store failed for a reason a later delivery may not meet: retry rather
+  // than drop text a working store would have kept.
+  if (outage !== undefined) throw outage
   log.warn(sizes, 'inbound email body too large to index and no file to keep it in; rest dropped')
   return {
     content: cutOnCodePoint(whole, MAX_EMAIL_MESSAGE_LENGTH),

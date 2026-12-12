@@ -202,7 +202,7 @@ export interface ConversationMessageDTO {
   viaEmail: boolean
   /** The email was longer than a message holds, so `content` is its start.
    *  `'attached'`: the whole text is among the attachments. `'dropped'`: it
-   *  could not be kept (file storage is not set up). */
+   *  could not be kept (no file storage, or the file was refused). */
   emailBodyCut?: 'attached' | 'dropped'
   /** Outbound delivery onto a thread-addressed channel (GitHub issue, etc.).
    *  Null/absent for messenger, email, inbound, and notes. Optional so existing

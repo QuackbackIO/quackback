@@ -456,6 +456,18 @@ describe.skipIf(!fixture.available)('a long email reply (real DB, rolled back)',
       expect(stored.metadata).toMatchObject({ emailBodyCut: 'dropped' })
     })
 
+    it('retries a body the index cannot hold when the upload fails, instead of cutting it', async () => {
+      storage.failing = true
+      let body = ''
+      for (let i = 0; body.length < 1_300_000; i++) body += `w${i.toString(36)}x${i} `
+
+      const delivery = asWorkspace(() => ingestParsedEmail(firstEmail(body)))
+
+      await expect(delivery).rejects.toThrow('storage unreachable')
+      const stored = await testDb.select().from(conversationMessages)
+      expect(stored).toHaveLength(0)
+    })
+
     it('gives the whole text the last place in a full tray of attachments', async () => {
       const customer = await seedCustomer()
       const conversationId = await seedConversation(customer.id)
