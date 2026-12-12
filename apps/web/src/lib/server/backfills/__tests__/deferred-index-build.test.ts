@@ -16,19 +16,19 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import { closeHarness, rowsFor } from '@/lib/server/jobs/__tests__/harness'
+import {
+  OWN_DATABASE_TIMEOUT_MS,
+  createOwnDatabase,
+  dropOwnDatabase,
+} from '@/lib/server/jobs/__tests__/own-database'
 
 // A single-workspace install builds on DATABASE_URL, read through the app config,
 // and the harness connects to it too: both point at this suite's database.
-const own = vi.hoisted(() => {
+const own = await vi.hoisted(async () => {
   if (!process.env.BASE_URL?.startsWith('http')) process.env.BASE_URL = 'http://localhost:3000'
   process.env.SECRET_KEY ??= 'test-secret-key-for-deferred-index-build-0123456789'
-  // The suite's own database (see OwnDatabase in ./harness).
-  const shared = process.env.DATABASE_URL!
-  const name = `qb_deferred_index_${process.pid}_${Date.now().toString(36)}`
-  const url = new URL(shared)
-  url.pathname = `/${name}`
-  process.env.DATABASE_URL = url.toString()
-  return { shared, name, url: url.toString() }
+  const { claimOwnDatabase } = await import('@/lib/server/jobs/__tests__/own-database')
+  return claimOwnDatabase('deferred_index')
 })
 
 vi.mock('@/lib/server/db', async (importOriginal) => {
@@ -94,15 +94,7 @@ import {
 import { runDeferredIndexJob } from '../deferred-index-build-queue'
 import { runBackfillFollowUpJob } from '../follow-up-queue'
 import { noteUpgradeWorkDone } from '../upgrade-done'
-import {
-  createOwnDatabase,
-  createScratchTable,
-  dropOwnDatabase,
-  sampleBackfill,
-  testDb,
-  testSql,
-  uniqueName,
-} from './harness'
+import { createScratchTable, sampleBackfill, testDb, testSql, uniqueName } from './harness'
 
 const QUEUE = 'deferred-index-build'
 const CONFIG = { ...runnerConfig(), batchSize: 10 }
@@ -208,7 +200,7 @@ function slotDedupeKey(queue: string, at: Date): string {
   return slotKey(queue, new Date(Math.floor(at.getTime() / 60_000) * 60_000))
 }
 
-beforeAll(() => createOwnDatabase(own), 240_000)
+beforeAll(() => createOwnDatabase(own), OWN_DATABASE_TIMEOUT_MS)
 
 beforeEach(async () => {
   table = `t_deferred_${process.pid}_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e6)}`
@@ -232,7 +224,7 @@ afterEach(async () => {
 afterAll(async () => {
   await closeHarness()
   await dropOwnDatabase(own)
-}, 180_000)
+}, OWN_DATABASE_TIMEOUT_MS)
 
 describe('the pass', () => {
   it('enqueues one row per missing index, each under its own key', async () => {

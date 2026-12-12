@@ -4,10 +4,12 @@
  *
  * Real Postgres and real commits: a backfill walks in its own short
  * transactions, so a suite that never committed could not see a batch land.
- * Every name is unique per test, so nothing here touches another suite's rows.
+ * Every name is unique per test, and the sample walk changes only rows titled
+ * with its own marker, so a suite of sample walks can share the test database.
+ * A registered walk changes every row of its table: a suite that runs one
+ * (`checkBackfill`, or a registered step under another name) takes a database
+ * of its own (`@/lib/server/jobs/__tests__/own-database`).
  */
-import { spawn } from 'node:child_process'
-import path from 'node:path'
 import { sql } from 'drizzle-orm'
 import postgres from 'postgres'
 import { tickets } from '@/lib/server/db'
@@ -25,57 +27,6 @@ import {
 export { testDb, testSql }
 
 const URL = process.env.DATABASE_URL!
-
-/**
- * A database of one suite's own. The suite names it in a `vi.hoisted` block and
- * points `DATABASE_URL` at it there, before the harness reads that variable.
- *
- * The background index suite needs one: `CREATE INDEX CONCURRENTLY` waits for
- * every older transaction in its database, and other suites hold theirs open.
- */
-export interface OwnDatabase {
-  /** The shared test database, where the suite's database is created and dropped. */
-  shared: string
-  name: string
-  url: string
-}
-
-async function onShared(own: OwnDatabase, statement: string): Promise<void> {
-  const admin = postgres(own.shared, { max: 1, onnotice: () => {} })
-  try {
-    await admin.unsafe(statement)
-  } finally {
-    await admin.end({ timeout: 5 }).catch(() => {})
-  }
-}
-
-/** Create the suite's database and migrate it the way a self-hosted install boots. */
-export async function createOwnDatabase(own: OwnDatabase): Promise<void> {
-  await onShared(own, `CREATE DATABASE ${own.name}`)
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn('bun', ['src/migrate.ts'], {
-      cwd: path.resolve(__dirname, '../../../../../../../packages/db'),
-      env: { ...process.env, DATABASE_URL: own.url },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    let output = ''
-    child.stdout.on('data', (chunk) => (output += String(chunk)))
-    child.stderr.on('data', (chunk) => (output += String(chunk)))
-    child.on('error', reject)
-    child.on('exit', (code) =>
-      code === 0 ? resolve() : reject(new Error(`migrating ${own.name} failed:\n${output}`))
-    )
-  })
-}
-
-/**
- * Drop the suite's database once its connections are closed. Dropping waits
- * for a checkpoint, which a loaded server can take minutes over.
- */
-export async function dropOwnDatabase(own: OwnDatabase): Promise<void> {
-  process.env.DATABASE_URL = own.shared
-  await onShared(own, `DROP DATABASE IF EXISTS ${own.name} WITH (FORCE)`)
-}
 
 let counter = 0
 /** A backfill name no other test or worktree will use. */
@@ -269,7 +220,8 @@ export function sampleBackfill(
  * must have left every seeded ticket's `updated_at` exactly as it was (so a
  * backfill cannot make old tickets look new). Returns the problems found.
  *
- * What the fixtures seeded stays until the suite calls `removeSeededRows`.
+ * A registered walk covers every row of its table, and the fixtures commit
+ * what they seed, so the calling suite runs on a database of its own.
  */
 export async function checkBackfill(entry: BatchedBackfill): Promise<string[]> {
   const problems: string[] = []
@@ -310,47 +262,6 @@ export async function checkBackfill(entry: BatchedBackfill): Promise<string[]> {
         AND updated_at <> ${seededAt.toISOString()}
     `
     if (moved[0].n > 0) problems.push(`${label} changed updated_at on ${moved[0].n} ticket(s)`)
-    seededRows.push({ seededAt, ticketIds: seeded.map((r) => r.id) })
   }
   return problems
-}
-
-/**
- * A fixture commits its rows, and the step under test runs in transactions of
- * its own, so nothing here can be rolled back. What a fixture seeded carries
- * this walk's own timestamp, which the step must keep, so it is removed by
- * that: the tickets with their messages, the conversations with their
- * visitors, and the people. Left behind, the conversations fail every later
- * suite that counts the table, and each teammate takes a seat that the plan
- * suites then find one too many of.
- *
- * A suite calls this once its checks are done, not after each walk: a
- * registered walk covers every ticket in the table, and the other suites that
- * run beside it are timed around that.
- */
-export async function removeSeededRows(): Promise<void> {
-  for (const { seededAt, ticketIds } of seededRows.splice(0)) {
-    await removeSeeded(seededAt, ticketIds)
-  }
-}
-
-/** What each walk of `checkBackfill` seeded, until `removeSeededRows` takes it. */
-const seededRows: Array<{ seededAt: Date; ticketIds: string[] }> = []
-
-async function removeSeeded(seededAt: Date, ticketIds: string[]): Promise<void> {
-  const sql = testSql()
-  const at = seededAt.toISOString()
-  await sql`DELETE FROM conversation_messages WHERE ticket_id = ANY(${ticketIds}::uuid[])`
-  await sql`DELETE FROM tickets WHERE id = ANY(${ticketIds}::uuid[])`
-  const gone = await sql<{ visitor: string }[]>`
-    DELETE FROM conversations WHERE updated_at = ${at}
-    RETURNING visitor_principal_id::text AS visitor
-  `
-  const visitors = [...new Set(gone.map((row) => row.visitor))]
-  await sql`
-    DELETE FROM principal p
-    WHERE p.user_id IS NULL
-      AND (p.created_at = ${at} OR p.id = ANY(${visitors}::uuid[]))
-      AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.visitor_principal_id = p.id)
-  `
 }
