@@ -597,7 +597,7 @@ export function IncidentComposer({ editor }: { editor: IncidentEditor }) {
 
   return (
     <div onKeyDown={handleKeyDown}>
-      <div className="flex flex-col max-sm:-mx-5 max-sm:border-b max-sm:border-border/60 sm:overflow-hidden sm:rounded-lg sm:border sm:border-border/60 sm:bg-card sm:has-[textarea:focus]:border-border">
+      <div className="flex flex-col max-sm:-mx-5 max-sm:border-b max-sm:border-border/60 sm:overflow-hidden sm:rounded-lg sm:border sm:border-border/60 sm:bg-card has-[textarea:focus]:border-ring sm:has-[textarea:focus]:shadow-[0_0_0_1px_var(--ring)]">
         <StatusLifecycleStepper
           kind={incident.kind}
           current={editor.currentStatus}
