@@ -440,7 +440,7 @@ function BrandingAddOnRow(props: {
             <FormattedMessage
               id="admin.settings.workspace.checkoutBuilder.hideBranding"
               defaultMessage={
-                'Hide "Powered by Quackback" on the portal, widget, and emails. Billed with your plan on the same {period, select, annual {yearly} other {monthly}} cycle.'
+                'Hide "Powered by Quackback" and the Quackback logo on the portal, widget, and emails. Billed with your plan on the same {period, select, annual {yearly} other {monthly}} cycle.'
               }
               values={{ period: props.period }}
             />
@@ -550,7 +550,7 @@ function OrderSummary(props: {
                   <span className="text-muted-foreground">
                     <FormattedMessage
                       id="admin.settings.workspace.checkoutBuilder.removeBranding"
-                      defaultMessage="Remove branding"
+                      defaultMessage="Remove Quackback branding"
                     />
                   </span>
                   <span className="tabular-nums">

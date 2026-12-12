@@ -153,10 +153,10 @@ describe('resolveMonitorSettings: create', () => {
     ).toBe('The monitoring interval must be at least 60 seconds on your plan.')
     const ok = resolveMonitorSettings(
       NEW_MONITOR_SETTINGS,
-      { checkType: 'http', check: { url: 'https://example.com' }, intervalSeconds: 30 },
+      { checkType: 'http', check: { url: 'https://example.com' }, intervalSeconds: 60 },
       ctx({ limits: { minStatusMonitorIntervalSeconds: 30, maxStatusMonitorLocations: 1 } })
     )
-    expect(ok.values.intervalSeconds).toBe(30)
+    expect(ok.values.intervalSeconds).toBe(60)
   })
 
   it('refuses an escalation window shorter than 2 intervals', () => {

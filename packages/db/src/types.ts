@@ -1208,6 +1208,11 @@ export interface ConversationMessageMetadata {
   inboundDeliveryKey?: string
   /** Provider Message-ID for an inbound email, used to dedupe webhook retries. */
   emailMessageId?: string
+  /** An inbound email longer than a message holds: `content` is its start.
+   *  `'attached'` when the whole text was kept as an attached file,
+   *  `'dropped'` when it could not be (no file storage, or the file was
+   *  refused). */
+  emailBodyCut?: 'attached' | 'dropped'
   /** RFC 5322 threading of an inbound email message: the parent it replied to
    *  and the full References chain (bare ids). Populated on the email channel. */
   inReplyTo?: string

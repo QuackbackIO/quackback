@@ -806,7 +806,7 @@ function AddOnsCard(props: {
               <FormattedMessage
                 id="admin.settings.workspace.billingSettings.hideBranding"
                 defaultMessage={
-                  'Hide "Powered by Quackback" on the portal, widget, and emails. {price}.'
+                  'Hide "Powered by Quackback" and the Quackback logo on the portal, widget, and emails. {price}.'
                 }
                 values={{ price }}
               />

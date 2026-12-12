@@ -360,7 +360,7 @@ export const DEFAULT_CERT_WARN_DAYS = [14, 3]
 const DEFAULT_TIMEOUT_SECONDS = 10
 
 /** The intervals offered, in seconds. */
-export const INTERVAL_CHOICES = [30, 60, 120, 300, 600, 900, 1800, 3600, 21_600, 43_200, 86_400]
+export const INTERVAL_CHOICES = [60, 120, 300, 600, 900, 1800, 3600, 21_600, 43_200, 86_400]
 
 export function intervalChoices(floorSeconds: number, current?: number | null): number[] {
   const choices = INTERVAL_CHOICES.filter((s) => s >= floorSeconds)

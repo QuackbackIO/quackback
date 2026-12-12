@@ -4,7 +4,7 @@
  *
  * Journeys:
  * - EML-PREVIEW-1 (@core) an admin opens a row: the sheet shows the subject
- *   and the email in a sandboxed frame, at phone width, then as plain text.
+ *   and sender, and the email in a sandboxed frame.
  * - EML-PREVIEW-2 (@core) "Send test to me" arrives in the mailbox of the
  *   signed-in teammate only, with the subject the preview showed, and is
  *   logged as a test, not as the email it tests.
@@ -13,8 +13,9 @@
  * - EML-PREVIEW-4 (@nightly) a changelog manager can preview the changelog
  *   email and send themselves a test of it; a support email previews with no
  *   From and offers no test.
- * - EML-PREVIEW-5 (@nightly) "Preview an email" on the brand strip opens New
- *   comment, and a row with two emails picks between them.
+ * - EML-PREVIEW-5 (@nightly) a row with several emails picks between them, the
+ *   arrows step to the emails beside it, and an always-sent email has a
+ *   preview too.
  *
  * Previews and tests change nothing workspace-wide, so nothing here is
  * isolated. Each journey that sends uses a teammate of its own, so every
@@ -34,7 +35,7 @@ const NEW_COMMENT_SUBJECT = 'New comment on "Export reports as CSV"'
 
 async function openEmailsTab(page: Page) {
   await page.goto('/admin/settings/email')
-  await waitForHydration(page.getByRole('searchbox', { name: 'Search emails' }))
+  await waitForHydration(page.getByRole('button', { name: /^Always sent/ }))
 }
 
 async function signedIn(browser: Browser, mate: Teammate) {
@@ -43,14 +44,14 @@ async function signedIn(browser: Browser, mate: Teammate) {
 }
 
 async function openRow(page: Page, name: string) {
-  await page.getByRole('button', { name, exact: true }).click()
+  await page.getByRole('button', { name: `Preview of ${name}`, exact: true }).click()
   const sheet = page.getByRole('dialog')
   await expect(sheet.getByTestId('email-preview-subject')).toBeVisible()
   return sheet
 }
 
 test(
-  'EML-PREVIEW-1 a row sheet previews the email in a sandboxed frame, at phone width and as plain text',
+  'EML-PREVIEW-1 a row previews its email in a sandboxed frame, under its subject and sender',
   { tag: '@core' },
   async ({ asPerson }) => {
     const admin = await asPerson('admin')
@@ -62,15 +63,11 @@ test(
     await expect(frame).toHaveAttribute('sandbox', '')
     const body = admin.frameLocator('iframe[title="Preview of New comment"]').locator('body')
     await expect(body).toContainText('CSV export is in testing now')
+    await expect(sheet.getByTestId('email-preview-from')).toBeVisible()
 
-    await sheet.getByRole('button', { name: 'Phone' }).click()
-    await expect.poll(async () => (await frame.boundingBox())?.width ?? 0).toBeLessThanOrEqual(376)
-
-    await sheet.getByRole('button', { name: 'Plain text' }).click()
-    await expect(frame).toHaveCount(0)
-    await expect(sheet.getByTestId('email-preview-text')).toContainText(
-      'CSV export is in testing now'
-    )
+    // The email alone scrolls: the sheet's own buttons stay in view.
+    await admin.setViewportSize({ width: 390, height: 600 })
+    await expect(sheet.getByRole('button', { name: 'Send test to me' })).toBeInViewport()
   }
 )
 
@@ -158,7 +155,7 @@ test(
       await page.keyboard.press('Escape')
       await expect(sheet).toBeHidden()
       const support = await openRow(page, 'Closing message')
-      await expect(support.getByText('From', { exact: true })).toHaveCount(0)
+      await expect(support.getByTestId('email-preview-from')).toHaveCount(0)
       await expect(support.getByRole('button', { name: 'Send test to me' })).toHaveCount(0)
     } finally {
       await context.close()
@@ -167,23 +164,27 @@ test(
 )
 
 test(
-  'EML-PREVIEW-5 Preview an email opens New comment, and a two-email row picks between them',
+  'EML-PREVIEW-5 a row with several emails picks between them, the arrows step on, and an always-sent email previews too',
   { tag: '@nightly' },
   async ({ asPerson }) => {
     const admin = await asPerson('admin')
     await openEmailsTab(admin)
-    await admin.getByRole('button', { name: 'Preview an email' }).click()
-    const sheet = admin.getByRole('dialog')
-    await expect(sheet.getByRole('switch', { name: 'New comment' })).toBeVisible()
-    await expect(sheet.getByTestId('email-preview-subject')).toHaveText(NEW_COMMENT_SUBJECT)
+    const sheet = await openRow(admin, 'Incident or maintenance')
+    const subject = sheet.getByTestId('email-preview-subject')
+    await expect(subject).toContainText('Slow page loads in Europe')
+    await sheet.getByRole('button', { name: 'Maintenance', exact: true }).click()
+    await expect(subject).toContainText('Database upgrade')
+
+    await sheet.getByRole('button', { name: 'Previous' }).click()
+    await expect(sheet.getByRole('heading', { name: 'New changelog entry' })).toBeVisible()
+    await expect(subject).toContainText('CSV export and faster search')
+    await sheet.getByRole('button', { name: 'Next' }).click()
+    await expect(sheet.getByRole('heading', { name: 'Incident or maintenance' })).toBeVisible()
     await admin.keyboard.press('Escape')
     await expect(sheet).toBeHidden()
 
-    const status = await openRow(admin, 'Incident or maintenance')
-    await expect(status.getByTestId('email-preview-subject')).toContainText(
-      'Slow page loads in Europe'
-    )
-    await status.getByRole('button', { name: 'Maintenance' }).click()
-    await expect(status.getByTestId('email-preview-subject')).toContainText('Database upgrade')
+    await admin.getByRole('button', { name: /^Always sent/ }).click()
+    await openRow(admin, 'Password reset')
+    await expect(subject).toContainText('Reset your')
   }
 )

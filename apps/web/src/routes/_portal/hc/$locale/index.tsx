@@ -11,7 +11,7 @@ import {
 import { listPublicCategoriesFn } from '@/lib/server/functions/help-center'
 import { localizedHcPath } from '@/lib/shared/help-center-url'
 import { DEFAULT_HELP_CENTER_CONFIG, type HelpCenterConfig } from '@/lib/shared/types/settings'
-import { resolvePortalOgImageUrl } from '@/lib/shared/portal-og-image'
+import { portalOgImageMeta, resolvePortalOgImageUrl } from '@/lib/shared/portal-og-image'
 
 type Copy = { id: string; defaultMessage: string }
 
@@ -90,7 +90,7 @@ export const Route = createFileRoute('/_portal/hc/$locale/')({
         { name: 'description', content: description },
         { property: 'og:title', content: pageTitle },
         { property: 'og:description', content: description },
-        { property: 'og:image', content: logoUrl },
+        ...portalOgImageMeta(logoUrl, matches),
       ],
       links: canonicalUrl ? [{ rel: 'canonical', href: canonicalUrl }] : [],
     }

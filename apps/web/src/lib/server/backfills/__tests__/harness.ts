@@ -24,8 +24,7 @@ import {
 
 export { testDb, testSql }
 
-const URL =
-  process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
+const URL = process.env.DATABASE_URL!
 
 /**
  * A database of one suite's own. The suite names it in a `vi.hoisted` block and
@@ -269,6 +268,8 @@ export function sampleBackfill(
  * then must pass its own `verify` (so a step that changes nothing fails) and
  * must have left every seeded ticket's `updated_at` exactly as it was (so a
  * backfill cannot make old tickets look new). Returns the problems found.
+ *
+ * What the fixtures seeded stays until the suite calls `removeSeededRows`.
  */
 export async function checkBackfill(entry: BatchedBackfill): Promise<string[]> {
   const problems: string[] = []
@@ -309,6 +310,47 @@ export async function checkBackfill(entry: BatchedBackfill): Promise<string[]> {
         AND updated_at <> ${seededAt.toISOString()}
     `
     if (moved[0].n > 0) problems.push(`${label} changed updated_at on ${moved[0].n} ticket(s)`)
+    seededRows.push({ seededAt, ticketIds: seeded.map((r) => r.id) })
   }
   return problems
+}
+
+/**
+ * A fixture commits its rows, and the step under test runs in transactions of
+ * its own, so nothing here can be rolled back. What a fixture seeded carries
+ * this walk's own timestamp, which the step must keep, so it is removed by
+ * that: the tickets with their messages, the conversations with their
+ * visitors, and the people. Left behind, the conversations fail every later
+ * suite that counts the table, and each teammate takes a seat that the plan
+ * suites then find one too many of.
+ *
+ * A suite calls this once its checks are done, not after each walk: a
+ * registered walk covers every ticket in the table, and the other suites that
+ * run beside it are timed around that.
+ */
+export async function removeSeededRows(): Promise<void> {
+  for (const { seededAt, ticketIds } of seededRows.splice(0)) {
+    await removeSeeded(seededAt, ticketIds)
+  }
+}
+
+/** What each walk of `checkBackfill` seeded, until `removeSeededRows` takes it. */
+const seededRows: Array<{ seededAt: Date; ticketIds: string[] }> = []
+
+async function removeSeeded(seededAt: Date, ticketIds: string[]): Promise<void> {
+  const sql = testSql()
+  const at = seededAt.toISOString()
+  await sql`DELETE FROM conversation_messages WHERE ticket_id = ANY(${ticketIds}::uuid[])`
+  await sql`DELETE FROM tickets WHERE id = ANY(${ticketIds}::uuid[])`
+  const gone = await sql<{ visitor: string }[]>`
+    DELETE FROM conversations WHERE updated_at = ${at}
+    RETURNING visitor_principal_id::text AS visitor
+  `
+  const visitors = [...new Set(gone.map((row) => row.visitor))]
+  await sql`
+    DELETE FROM principal p
+    WHERE p.user_id IS NULL
+      AND (p.created_at = ${at} OR p.id = ANY(${visitors}::uuid[]))
+      AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.visitor_principal_id = p.id)
+  `
 }

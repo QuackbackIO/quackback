@@ -234,8 +234,16 @@ function WindowRow({
       <WindowCell
         title={
           <Link
-            to="/admin/status/maintenance/$windowId"
-            params={{ windowId: w.id }}
+            // While it runs, its page is where its status is set; Edit has the schedule.
+            {...(w.state === 'in_progress' && w.incidentId
+              ? ({
+                  to: '/admin/status/incidents/$incidentId',
+                  params: { incidentId: w.incidentId },
+                } as const)
+              : ({
+                  to: '/admin/status/maintenance/$windowId',
+                  params: { windowId: w.id },
+                } as const))}
             dir="auto"
             title={w.title}
             className={TITLE_LINK}

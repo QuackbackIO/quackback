@@ -4,6 +4,7 @@
  * ceiling narrows to anonymous-viewable boards, while a `team` ceiling sees any
  * non-deleted board. Both ceilings exclude unpublished, merged, and deleted rows.
  */
+import { requireTestDatabase, testDatabaseFailure } from '@/lib/server/__tests__/test-database'
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { sql, eq, and } from 'drizzle-orm'
 import { boards, posts, principal, type BoardAccess, type Database } from '@/lib/server/db'
@@ -40,15 +41,14 @@ function mkAccess(view: BoardAccess['view']): BoardAccess {
   }
 }
 
-const CANDIDATE_URLS = [
-  process.env.DATABASE_URL,
-  'postgresql://postgres:password@localhost:5432/quackback',
-].filter((u): u is string => !!u)
+// The one test database (TEST_DATABASE_URL). No other is tried, and one that
+// cannot be used fails this file.
+const TEST_DATABASE = requireTestDatabase()
 
 async function pickWorkingDb(): Promise<{ db: Database; close: () => Promise<void> } | null> {
-  for (const url of CANDIDATE_URLS) {
+  {
     try {
-      const db = createDb(url, { max: 2, prepare: false })
+      const db = createDb(TEST_DATABASE.url, { max: 2, prepare: false })
       await db.execute(sql`select 1`)
       await db.execute(sql`select id from ${posts} limit 0`)
       return {
@@ -58,11 +58,10 @@ async function pickWorkingDb(): Promise<{ db: Database; close: () => Promise<voi
           await raw?.end?.()
         },
       }
-    } catch {
-      // try next candidate
+    } catch (error) {
+      throw testDatabaseFailure(TEST_DATABASE, error)
     }
   }
-  return null
 }
 
 let activeDb: Database | null = null

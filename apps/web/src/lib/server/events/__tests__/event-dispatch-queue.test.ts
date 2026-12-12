@@ -7,8 +7,7 @@ import { createId } from '@quackback/ids'
 vi.mock('@/lib/server/db', async (importOriginal) => {
   // oxlint-disable-next-line no-restricted-imports
   const { createDb } = await import('@quackback/db/client')
-  const url =
-    process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
+  const url = process.env.DATABASE_URL!
   return {
     ...(await importOriginal<typeof import('@/lib/server/db')>()),
     db: createDb(url, { max: 5, prepare: false }),
@@ -81,8 +80,7 @@ const webhookAndWorkflow = async (): Promise<HookTarget[]> => [
 
 describe('runEventDispatch', () => {
   beforeAll(async () => {
-    const url =
-      process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
+    const url = process.env.DATABASE_URL!
     const admin = postgres(url, { max: 1, onnotice: () => {} })
     try {
       await admin.unsafe(

@@ -1,3 +1,7 @@
+interface HeadMatch {
+  context?: unknown
+}
+
 /**
  * Portal social share (OG) image resolution.
  *
@@ -16,4 +20,19 @@ export function resolvePortalOgImageUrl(
   } catch {
     return src
   }
+}
+
+/**
+ * The og:image tag of a portal page, or none: a workspace that bought branding
+ * removal and has no logo shares no image rather than Quackback's.
+ */
+export function portalOgImageMeta(imageUrl: string, matches: readonly HeadMatch[]) {
+  const context = matches[0]?.context as
+    | {
+        brandingRemoved?: boolean
+        settings?: { brandingData?: { logoUrl?: string | null } } | null
+      }
+    | undefined
+  if (context?.brandingRemoved && !context.settings?.brandingData?.logoUrl) return []
+  return [{ property: 'og:image', content: imageUrl }]
 }

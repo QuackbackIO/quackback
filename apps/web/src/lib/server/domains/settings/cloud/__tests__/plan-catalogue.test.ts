@@ -20,6 +20,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  ADD_ON_ENTITLEMENTS,
   DISABLED_CLOUD_CONFIG,
   ENTITLEMENT_KEYS,
   PLAN_CATALOGUE,
@@ -64,7 +65,7 @@ const INCLUDED_FROM: Partial<Record<EntitlementKey, PlanId>> = {
   sso: 'enterprise',
 }
 
-const ADD_ON_KEYS: EntitlementKey[] = ['hideBranding']
+const ADD_ON_KEYS: readonly EntitlementKey[] = ADD_ON_ENTITLEMENTS
 
 describe('the plan ladder', () => {
   it('is the four plans the product sells, cheapest first', () => {

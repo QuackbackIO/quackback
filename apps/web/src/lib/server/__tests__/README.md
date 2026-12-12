@@ -23,30 +23,37 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 }))
 
 const fixture = await createDbTestFixture({
-  // Probe the columns you seed; a stale schema skips the suite, never fails it.
+  // Probe the columns you seed; a stale schema fails the file at once, with
+  // the command that migrates the test database.
   probe: async (db) => void (await db.select({ id: posts.id }).from(posts).limit(0)),
 })
 
-describe.skipIf(!fixture.available)('my flow', () => {
+describe('my flow', () => {
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
 
   it('moves rows', async () => {
-    await testDb.insert(posts).values({
-      /* seed inside the transaction */
-    })
+    await testDb.insert(posts).values({/* seed inside the transaction */})
     await realDomainFunction() // runs inside the same transaction via the mock
   })
 })
 ```
 
-Setup: the test DB must be migrated. CI already runs `bun run db:migrate`
-against `quackback_test`; locally, after adding migrations run
-`DATABASE_URL=postgresql://postgres:password@localhost:5432/quackback_test bun run db:migrate`.
-Availability/skip semantics follow `policy/__tests__/board-view-filter-parity.test.ts`
-(probe `DATABASE_URL`, fall back to the dev DB, skip when neither works — safe
-because every write rolls back). One fixture per file; no `it.concurrent`.
+Which database: the one `TEST_DATABASE_URL` names, and no other (see
+`test-database.ts` and CONTRIBUTING.md, "The test database"). There is no
+fallback to `DATABASE_URL` or to a development database. When it is not set,
+is not a test database, cannot be reached, or fails the probe,
+`createDbTestFixture` throws and the file fails. It never skips, so
+`fixture.available` is always true and new suites need no `describe.skipIf`.
+A suite that opens its own connection takes the URL from
+`requireTestDatabaseUrl()` and throws `testDatabaseUnusable(error)` when its
+setup fails.
+
+Setup: the test DB must be migrated. CI runs `bun run db:migrate` against
+`quackback_test`; locally, after adding migrations run
+`DATABASE_URL="$TEST_DATABASE_URL" bun run db:migrate`.
+One fixture per file; no `it.concurrent`.
 
 ## 2. importOriginal-spread mock
 

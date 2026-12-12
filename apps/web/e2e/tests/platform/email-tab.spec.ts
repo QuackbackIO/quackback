@@ -11,12 +11,11 @@
  *   there is no Sender tab.
  * - EML-TAB-3 (@nightly) the Sender tab still works, and an old
  *   `#send-from` link opens it.
- * - EML-TAB-4 (@nightly) the search box filters the rows by name.
- * - EML-TAB-5 (@nightly, @isolated) a row opens in a sheet whose switch moves
- *   with the row's, a customer email asks first from the sheet too, and the
- *   group heading stays pinned while its rows scroll.
- * - EML-TAB-6 (@core) searching for a module (Changelog, Feedback, Tickets)
- *   shows that module's emails.
+ * - EML-TAB-5 (@nightly, @isolated) a team email turns off with no dialog, a
+ *   customer email asks first, and the group heading stays pinned while its
+ *   rows scroll.
+ * - EML-TAB-7 (@core) each email says who gets it, and the ones nobody can
+ *   turn off are in one closed row at the end.
  *
  * A switch is workspace-wide, so the journeys that change one run in the
  * isolated job and put every switch back afterwards.
@@ -44,10 +43,10 @@ test.describe.configure({ timeout: 90_000 })
 /** Open the Emails tab and wait until its switches answer clicks. */
 async function openEmailsTab(page: Page, path = '/admin/settings/email') {
   await page.goto(path)
-  const search = page.getByRole('searchbox', { name: 'Search emails' })
-  await waitForHydration(search)
-  return search
+  await waitForHydration(alwaysSent(page))
 }
+
+const alwaysSent = (page: Page) => page.getByRole('button', { name: /^Always sent/ })
 
 const row = (page: Page, name: string) => page.getByRole('switch', { name, exact: true })
 
@@ -96,7 +95,7 @@ test(
 
         // Turning it back on asks nothing.
         await admin.reload()
-        await waitForHydration(admin.getByRole('searchbox', { name: 'Search emails' }))
+        await waitForHydration(alwaysSent(admin))
         await expect(row(admin, 'New comment')).not.toBeChecked()
         await row(admin, 'New comment').click()
         await expect(admin.getByRole('alertdialog')).toHaveCount(0)
@@ -150,7 +149,7 @@ test(
         await expect(locked, name).toHaveAccessibleDescription(reason)
       }
       // The sign-in emails are listed, never switchable.
-      await page.getByRole('button', { name: /Sign-in and security/ }).click()
+      await alwaysSent(page).click()
       await expect(page.getByText('Password reset', { exact: true })).toBeVisible()
     } finally {
       await context.close()
@@ -167,7 +166,7 @@ test(
     await admin.getByRole('tab', { name: 'Sender' }).click()
     await expect(admin).toHaveURL(/[?&]tab=sender/)
     await expect(admin.getByText('Sending addresses').first()).toBeVisible()
-    await expect(admin.getByRole('searchbox', { name: 'Search emails' })).toHaveCount(0)
+    await expect(alwaysSent(admin)).toHaveCount(0)
 
     // An old link to the Send from card, from before the tabs.
     await admin.goto('/admin/settings/email#send-from')
@@ -181,56 +180,27 @@ test(
 )
 
 test(
-  'EML-TAB-4 the search box filters the emails by name',
-  { tag: '@nightly' },
-  async ({ asPerson }) => {
-    const admin = await asPerson('admin')
-    const search = await openEmailsTab(admin)
-    await expect(row(admin, 'New comment')).toBeVisible()
-    await search.fill('ticket re')
-    await expect(row(admin, 'Ticket resolved')).toBeVisible()
-    await expect(row(admin, 'Ticket received')).toBeVisible()
-    await expect(row(admin, 'New comment')).toHaveCount(0)
-    await expect(admin.getByRole('heading', { level: 2, name: 'Feedback & Roadmaps' })).toHaveCount(
-      0
-    )
-    await search.fill('password')
-    await expect(admin.getByText('Password reset', { exact: true })).toBeVisible()
-    await search.fill('nothing like this')
-    await expect(admin.getByText('No emails match "nothing like this"')).toBeVisible()
-    await search.fill('')
-    await expect(row(admin, 'New comment')).toBeVisible()
-  }
-)
-
-test(
-  "EML-TAB-6 searching for a module by name shows that module's emails",
+  'EML-TAB-7 each email says who gets it, and the ones nobody can turn off are in one closed row',
   { tag: '@core' },
   async ({ asPerson }) => {
     const admin = await asPerson('admin')
-    const search = await openEmailsTab(admin)
-    const heading = (name: string) => admin.getByRole('heading', { level: 2, name })
+    await openEmailsTab(admin)
+    const audience = (name: string) => admin.getByText(name, { exact: true }).locator('+ span')
+    await expect(audience('New comment')).toHaveText('Customers and team')
+    await expect(audience('Note mention')).toHaveText('Your team')
+    await expect(audience('New changelog entry')).toHaveText('Subscribers')
 
-    await search.fill('Changelog')
-    await expect(row(admin, 'New changelog entry')).toBeVisible()
-    await expect(row(admin, 'New comment')).toHaveCount(0)
-    await expect(heading('Support')).toHaveCount(0)
-
-    await search.fill('feedback')
-    for (const name of ['Status update', 'New comment', 'Mention', 'Moderation decision'])
-      await expect(row(admin, name)).toBeVisible()
-    await expect(row(admin, 'New changelog entry')).toHaveCount(0)
-
-    await search.fill('Tickets')
-    await expect(row(admin, 'Ticket resolved')).toBeVisible()
-    await expect(row(admin, 'Ticket reply')).toBeVisible()
-    await expect(row(admin, 'SLA warning')).toHaveCount(0)
-    await expect(heading('Feedback & Roadmaps')).toHaveCount(0)
+    await expect(admin.getByText('Password reset', { exact: true })).toHaveCount(0)
+    await alwaysSent(admin).click()
+    for (const name of ['Reply from your team', 'Subscription confirmation', 'Password reset']) {
+      await expect(admin.getByText(name, { exact: true })).toBeVisible()
+      await expect(row(admin, name)).toHaveCount(0)
+    }
   }
 )
 
 test(
-  'EML-TAB-5 a row opens in a sheet whose switch moves with the row',
+  'EML-TAB-5 a team email turns off at once, a customer email asks first, and headings stay pinned',
   { tag: ['@nightly', '@isolated'] },
   async ({ asPerson, playwright, baseURL, people }) => {
     test.skip(!ISOLATED, ISOLATED_SKIP)
@@ -239,17 +209,10 @@ test(
       await withEmailSwitchesRestored(async () => {
         const admin = await asPerson('admin')
         await openEmailsTab(admin)
-        await admin.getByRole('button', { name: 'Note mention', exact: true }).click()
-        const sheet = admin.getByRole('dialog')
-        await expect(sheet.getByRole('heading', { name: 'Note mention' })).toBeVisible()
-        await expect(sheet.getByText('Only this email')).toBeVisible()
-        await expect(sheet.getByText('Your team', { exact: true })).toBeVisible()
-        const inSheet = sheet.getByRole('switch', { name: 'Note mention' })
-        await expect(inSheet).toBeChecked()
-
-        // A team-only email turns off with no dialog, in the sheet and the row.
-        await inSheet.click()
-        await expect(inSheet).not.toBeChecked()
+        // A team-only email turns off with no dialog.
+        await expect(row(admin, 'Note mention')).toBeChecked()
+        await row(admin, 'Note mention').click()
+        await expect(row(admin, 'Note mention')).not.toBeChecked()
         await expect(admin.getByRole('alertdialog')).toHaveCount(0)
         await expect
           .poll(
@@ -257,13 +220,9 @@ test(
               (await listSwitches(owner.api)).find((s) => s.id === 'support.note_mention')?.on
           )
           .toBe(false)
-        await admin.keyboard.press('Escape')
-        await expect(sheet).toBeHidden()
-        await expect(row(admin, 'Note mention')).not.toBeChecked()
 
-        // A customer email asks first, from inside the sheet too; the sheet stays.
-        await admin.getByRole('button', { name: 'Closing message', exact: true }).click()
-        const closing = admin.getByRole('dialog').getByRole('switch', { name: 'Closing message' })
+        // A customer email asks first.
+        const closing = row(admin, 'Closing message')
         await expect(closing).toBeChecked()
         await closing.click()
         const confirm = admin.getByRole('alertdialog')
@@ -273,7 +232,6 @@ test(
         await expect(confirm).toContainText('the rating links it carries stop too')
         await confirm.getByRole('button', { name: 'Turn off' }).click()
         await expect(confirm).toBeHidden()
-        await expect(admin.getByRole('dialog')).toBeVisible()
         await expect(closing).not.toBeChecked()
         await expect
           .poll(
@@ -281,9 +239,6 @@ test(
               (await listSwitches(owner.api)).find((s) => s.id === 'support.closing_message')?.on
           )
           .toBe(false)
-        await admin.keyboard.press('Escape')
-        await expect(admin.getByRole('dialog')).toBeHidden()
-        await expect(row(admin, 'Closing message')).not.toBeChecked()
 
         // The group heading stays pinned while its rows scroll past.
         await admin.setViewportSize({ width: 1600, height: 500 })
@@ -291,13 +246,6 @@ test(
         await admin.mouse.wheel(0, 200)
         await expect(admin.getByRole('heading', { level: 2, name: 'Support' })).toBeInViewport()
         await expect(row(admin, 'New message')).not.toBeInViewport()
-
-        // Sent from, with the way to the Sender tab.
-        await admin.getByRole('button', { name: 'New changelog entry', exact: true }).click()
-        const change = admin.getByRole('dialog').getByRole('link', { name: 'Change' })
-        await expect(admin.getByRole('dialog')).toContainText('Sent from')
-        await change.click()
-        await expect(admin).toHaveURL(/[?&]tab=sender#send-from$/)
       })
     } finally {
       await owner.api.dispose()

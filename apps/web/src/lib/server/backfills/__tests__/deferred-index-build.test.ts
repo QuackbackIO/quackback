@@ -23,8 +23,7 @@ const own = vi.hoisted(() => {
   if (!process.env.BASE_URL?.startsWith('http')) process.env.BASE_URL = 'http://localhost:3000'
   process.env.SECRET_KEY ??= 'test-secret-key-for-deferred-index-build-0123456789'
   // The suite's own database (see OwnDatabase in ./harness).
-  const shared =
-    process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
+  const shared = process.env.DATABASE_URL!
   const name = `qb_deferred_index_${process.pid}_${Date.now().toString(36)}`
   const url = new URL(shared)
   url.pathname = `/${name}`

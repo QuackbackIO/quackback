@@ -1,15 +1,21 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen } from '@testing-library/react'
-import type { ComponentType } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 
 const search = vi.hoisted(() => ({
-  token: 'tok',
+  token: 'tok' as string | undefined,
   callbackURL: '/accept-invitation/invite_01h455vb4pex5vsknk084sn02q',
   errorCallbackURL: undefined as string | undefined,
 }))
+const root = vi.hoisted(() => ({
+  brandingRemoved: undefined as true | undefined,
+  settings: { name: 'Acme', brandingData: { name: 'Acme', logoUrl: '/acme.png' } },
+}))
 vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a>,
+  useRouteContext: ({ select }: { select: (context: typeof root) => unknown }) => select(root),
   createFileRoute: () => (options: { component: ComponentType }) => ({
     options,
     useSearch: () => search,
@@ -37,4 +43,27 @@ it('keeps the invitation page to the workspace, the inviter and the one action',
   expect(screen.getByRole('button', { name: 'Accept invitation' })).toBeInTheDocument()
   expect(screen.queryByText('AI-powered insights')).toBeNull()
   expect(screen.queryByText('24 integrations')).toBeNull()
+})
+
+it("shows the workspace's logo on a page that does not name it", () => {
+  search.token = undefined
+  const Page = (Route as unknown as { options: { component: ComponentType } }).options.component
+  render(<Page />)
+  expect(screen.getByText('Invalid link')).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: 'Acme' })).toHaveAttribute('src', '/acme.png')
+  expect(screen.queryByText('Quackback')).toBeNull()
+})
+
+it.each([
+  ['/complete-signup/invite_1', undefined, true],
+  ['/complete-signup/invite_1', true as const, false],
+  ['/portal-invite/invite_1', undefined, false],
+])('%s, branding removed %s: Quackback shown is %s', async (url, removed, shown) => {
+  search.token = 'tok'
+  search.callbackURL = url
+  root.brandingRemoved = removed
+  const Page = (Route as unknown as { options: { component: ComponentType } }).options.component
+  render(<Page />)
+  await screen.findByText('Sam invited you to join Acme.')
+  expect(screen.queryByText('Quackback') !== null).toBe(shown)
 })

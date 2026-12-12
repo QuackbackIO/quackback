@@ -61,6 +61,7 @@ import {
 import { ticketFirstResponseBackfill } from '../ticket-first-response.backfill'
 
 const names: string[] = []
+const people: PrincipalId[] = []
 const EDITED = new Date('2025-02-03T04:05:06.789Z')
 const STAMPED = new Date('2025-02-03T00:00:00.000Z')
 const at = (minute: number) => new Date(Date.UTC(2025, 1, 2, 9, minute))
@@ -68,6 +69,8 @@ const at = (minute: number) => new Date(Date.UTC(2025, 1, 2, 9, minute))
 afterEach(() => __setBackfillsForTests(null))
 afterAll(async () => {
   for (const name of names) await cleanupBackfill(name)
+  // The teammates would otherwise hold seats in every later suite's count.
+  await testSql()`DELETE FROM principal WHERE id = ANY(${people.map((id) => toUuid(id))}::uuid[])`
   await closeHarness()
 })
 
@@ -105,6 +108,7 @@ async function seed(name: string): Promise<Array<{ id: TicketId; expected: Date 
   `
   const customer = createId('principal') as PrincipalId
   const teammate = createId('principal') as PrincipalId
+  people.push(customer, teammate)
   await testDb()
     .insert(principal)
     .values([
@@ -237,6 +241,7 @@ describe('the ticket first-response backfill', () => {
     `
     const customer = createId('principal') as PrincipalId
     const bot = createId('principal') as PrincipalId
+    people.push(customer, bot)
     await testDb()
       .insert(principal)
       .values([

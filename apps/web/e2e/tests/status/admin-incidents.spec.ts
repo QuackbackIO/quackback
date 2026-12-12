@@ -137,13 +137,13 @@ test.describe('report and lifecycle', () => {
       const ui = await asPerson('admin')
       await openAdmin(ui, `/admin/status/incidents/${inc.id}`)
       await ui.getByRole('radio', { name: /Resolved/ }).click()
-      await expect(ui.getByRole('button', { name: 'Post update & resolve' })).toBeVisible()
-      const restore = ui.getByRole('checkbox', { name: 'Restore affected services to operational' })
+      await expect(ui.getByRole('button', { name: 'Resolve incident' })).toBeVisible()
+      const restore = ui.getByRole('checkbox', { name: /^Restore .+ to operational$/ })
       await expect(restore).toBeChecked()
       await ui
         .getByPlaceholder("What's the latest? This appears on the public status page.")
         .fill(`${marker} fixed`)
-      await ui.getByRole('button', { name: 'Post update & resolve' }).click()
+      await ui.getByRole('button', { name: 'Resolve incident' }).click()
       await expect(ui.getByText('Update posted').first()).toBeVisible({ timeout: 15_000 })
 
       const row = await pollFor('the resolve', async () => {
@@ -196,16 +196,18 @@ test.describe('report and lifecycle', () => {
 
       await ui.getByRole('radio', { name: /Identified/ }).click()
       await composer.fill(`${marker} found it`)
-      await ui.getByRole('button', { name: 'Post update & mark as Identified' }).click()
+      await ui.getByRole('button', { name: 'Set to Identified' }).click()
       await expect(ui.getByText('Update posted').first()).toBeVisible({ timeout: 15_000 })
       await expect(composer).toHaveValue('')
-      // The stepper moves on to the next stage.
-      await expect(ui.getByRole('radio', { name: /Monitoring/ })).toHaveAttribute(
+      // The picker stays on the incident's status; the next one is picked, not assumed.
+      await expect(ui.getByRole('radio', { name: /Identified/ })).toHaveAttribute(
         'aria-checked',
         'true'
       )
+      await ui.getByRole('radio', { name: /Monitoring/ }).click()
+      await expect(composer).toHaveValue('A fix is in place and we are watching the results.')
       await composer.fill(`${marker} watching`)
-      await ui.getByRole('button', { name: 'Post update & mark as Monitoring' }).click()
+      await ui.getByRole('button', { name: 'Set to Monitoring' }).click()
 
       await pollFor('two updates', async () =>
         (await incidentUpdates(inc.id)).length === 3 ? true : null
@@ -513,11 +515,8 @@ test.describe('editing', () => {
 
       const ui = await asPerson('admin')
       await openAdmin(ui, `/admin/status/incidents/${inc.id}`)
-      await expect(ui.getByText('Details save automatically.')).toBeVisible()
-      const titleBox = ui
-        .locator('section', { has: ui.getByRole('heading', { name: 'Title', exact: true }) })
-        .last()
-        .locator('input')
+      await ui.getByRole('button', { name: 'Edit title' }).click()
+      const titleBox = ui.getByRole('textbox', { name: 'Title', exact: true })
       await titleBox.fill(`${marker} after`)
       await expect(ui.getByText('Saved', { exact: true })).toBeVisible()
       await pollFor('the title to save', async () =>
@@ -532,11 +531,12 @@ test.describe('editing', () => {
           has: ui.getByRole('heading', { name: 'Affected services', exact: true }),
         })
         .last()
-      await toggleService(sidebar, b.name)
+      await sidebar.getByRole('button', { name: 'Add', exact: true }).click()
+      await ui.getByRole('button', { name: b.name }).click()
       await pollFor('B to be held', async () =>
         (await statusOf(b.id)) === 'degraded_performance' ? true : null
       )
-      await toggleService(sidebar, a.name)
+      await sidebar.getByRole('button', { name: `Remove ${a.name}` }).click()
       await pollFor('A to be released', async () =>
         (await statusOf(a.id)) === 'operational' ? true : null
       )
