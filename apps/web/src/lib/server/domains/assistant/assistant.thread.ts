@@ -55,9 +55,10 @@ import {
   listConversationMessagesForGrounding,
 } from '@/lib/server/domains/conversation/conversation.query'
 import { resolvePairConversationId } from '@/lib/server/domains/tickets/pair-thread.service'
-import type {
-  ConversationMessageDTO,
-  ConversationAttachment,
+import {
+  MAX_CONVERSATION_MESSAGE_LENGTH,
+  type ConversationMessageDTO,
+  type ConversationAttachment,
 } from '@/lib/shared/conversation/types'
 import { FAMILY_NAME, type FileFamily } from '@/lib/shared/files/file-types'
 import type { FileExcerptRow } from '@/lib/server/domains/files/files.excerpts'
@@ -66,6 +67,28 @@ import type { AssistantThreadMessage } from './assistant.runtime'
 
 /** Newest recent turns to hand the model — enough context without unbounded prompt growth. */
 export const ASSISTANT_THREAD_WINDOW = 40
+
+/**
+ * The most text one message contributes to the thread, in characters. It is
+ * the composer's limit, which is what bounded a turn before a message could
+ * arrive by email: an emailed message can be many times longer, and the window
+ * above carries 40 of them. The model reads the start of a longer one and is
+ * told how much it is not seeing.
+ */
+export const ASSISTANT_MESSAGE_CHAR_LIMIT = MAX_CONVERSATION_MESSAGE_LENGTH
+
+/** A message's text within the per-message limit, the cut marked for the model. */
+function withinMessageLimit(text: string): string {
+  if (text.length <= ASSISTANT_MESSAGE_CHAR_LIMIT) return text
+  // Never end on half a surrogate pair.
+  const last = text.charCodeAt(ASSISTANT_MESSAGE_CHAR_LIMIT - 1)
+  const end =
+    last >= 0xd800 && last <= 0xdbff
+      ? ASSISTANT_MESSAGE_CHAR_LIMIT - 1
+      : ASSISTANT_MESSAGE_CHAR_LIMIT
+  const unseen = (text.length - end).toLocaleString('en-US')
+  return `${text.slice(0, end)}\n\n[Message cut here: ${unseen} more characters not shown]`
+}
 
 /** Per-file excerpt cap, applied before the thread-wide budget below. */
 const DOCUMENT_EXCERPT_CHAR_LIMIT = 4000
@@ -175,7 +198,7 @@ export function mapRowsToThreadMessages(
   for (const m of messages) {
     // System notices are status records, not turns.
     if (m.senderType === 'system') continue
-    const trimmed = m.content?.trim() ?? ''
+    const trimmed = withinMessageLimit(m.content?.trim() ?? '')
     // Image attachments make a text-less message a turn (Quinn vision) on any
     // sender, matching the pre-existing rule exactly. Document attachments
     // only ever do this for a customer turn (the only sender this expansion

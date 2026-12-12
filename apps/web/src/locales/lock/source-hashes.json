@@ -3606,6 +3606,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "932e2e0a",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "494d774b",
   "admin.inbox.messageBubble.receivedByEmail": "bec94eb2",
+  "admin.inbox.messageBubble.emailCutAttached": "575035db",
+  "admin.inbox.messageBubble.emailCutDropped": "f18ec230",
   "admin.inbox.messageBubble.viaTicketThread": "ade04604",
   "admin.inbox.messageBubble.flagged": "2f1978c6",
   "admin.inbox.pendingActionCard.checkingStatus": "c8e79f30",

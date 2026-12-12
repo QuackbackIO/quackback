@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI predlaga, da to shranite kot prispevek",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Shrani kot povratno informacijo",
   "admin.inbox.messageBubble.receivedByEmail": "Prejeto po e-pošti",
+  "admin.inbox.messageBubble.emailCutAttached": "Predolgo za prikaz v celoti. Celotno e-sporočilo je v priponki.",
+  "admin.inbox.messageBubble.emailCutDropped": "Predolgo za prikaz v celoti. Preostanek ni bil shranjen.",
   "admin.inbox.messageBubble.viaTicketThread": "· prek niti zahtevka",
   "admin.inbox.messageBubble.flagged": "Z zastavico",
   "admin.inbox.pendingActionCard.checkingStatus": "Preverjanje stanja …",

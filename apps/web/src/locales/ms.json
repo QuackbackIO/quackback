@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI mencadangkan ini dijejaki sebagai siaran",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Jejaki sebagai maklum balas",
   "admin.inbox.messageBubble.receivedByEmail": "Diterima melalui e-mel",
+  "admin.inbox.messageBubble.emailCutAttached": "Terlalu panjang untuk dipaparkan sepenuhnya. E-mel penuh dilampirkan.",
+  "admin.inbox.messageBubble.emailCutDropped": "Terlalu panjang untuk dipaparkan sepenuhnya. Selebihnya tidak disimpan.",
   "admin.inbox.messageBubble.viaTicketThread": "· melalui bebenang tiket",
   "admin.inbox.messageBubble.flagged": "Ditandakan",
   "admin.inbox.pendingActionCard.checkingStatus": "Menyemak status…",

@@ -6,7 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { inboundReplyToAddress, inboundTicketReplyToAddress } from '../conversation.email-channel'
-import { NotFoundError } from '@/lib/shared/errors'
+import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 
 // Inbound signing must be configured for the plus-address to verify (the real,
 // un-mocked conversation.email-channel signs + checks the conversation id).
@@ -29,6 +29,7 @@ const uploadObject = vi.fn()
 // sender policy are covered by files.service tests. Here the seam is what the
 // inbound path hands it and what it does with the answer.
 const storeFile = vi.fn()
+const recordInboundEmailLog = vi.fn<(entry: Record<string, unknown>) => Promise<void>>()
 // Ticket reply branch (D9) seams: the ticket load + the requester-reply append
 // core are mocked (the append core is exercised for real in the tickets domain's
 // requester.service.test.ts); the cold-inbound channel resolver is spied so a
@@ -83,6 +84,10 @@ function boundParams(clause: unknown): string[] {
 vi.mock('../conversation.email-store', () => ({
   resolveConversationByMessageIds: (...a: unknown[]) => resolveConversationByMessageIds(...a),
   resolvePrincipalIdByEmail: (...a: unknown[]) => resolvePrincipalIdByEmail(...a),
+}))
+
+vi.mock('@/lib/server/email/email-log.sink', () => ({
+  recordInboundEmailLog: (entry: Record<string, unknown>) => recordInboundEmailLog(entry),
 }))
 
 vi.mock('../conversation.service', () => ({
@@ -391,6 +396,60 @@ describe('ingestInboundEmail', () => {
     ).rejects.toThrow('received-email fetch failed')
 
     expect(sendVisitorMessage).not.toHaveBeenCalled()
+  })
+
+  describe('a refusal no retry changes', () => {
+    // Every front door reads a throw as "deliver it again", so a write that
+    // refuses the same message every time was redelivered until the provider
+    // gave up, and never left an IMAP mailbox's unseen set.
+    it.each([
+      [
+        'a body the write rejects',
+        new ValidationError('VALIDATION_ERROR', 'Message cannot be empty'),
+      ],
+      [
+        'a thread the sender may not write to',
+        new ForbiddenError('FORBIDDEN', 'No access for jane@example.com'),
+      ],
+      [
+        'a thread that is gone',
+        new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found'),
+      ],
+    ])('acks %s instead of throwing', async (_name, refusal) => {
+      sendVisitorMessage.mockRejectedValue(refusal)
+
+      const result = await ingestInboundEmail(baseEvent)
+
+      expect(result).toEqual({ status: 'unstorable', reason: refusal.code })
+      await vi.waitFor(() => expect(recordInboundEmailLog).toHaveBeenCalledTimes(1))
+      // Once, with the reason: the team's email log is where it shows up.
+      expect(recordInboundEmailLog.mock.calls[0]![0]).toMatchObject({
+        status: 'rejected',
+        address: 'jane@example.com',
+        error: `unstorable: ${refusal.code}`,
+        messageId: '<m-1@x>',
+      })
+      // The code, never the error's own words: those can quote the sender.
+      const line = logLines.filter((l) => l.level === 'error').at(-1)
+      expect(line?.fields).toEqual({ reason: refusal.code })
+      expect(JSON.stringify(logLines)).not.toContain('jane@example.com')
+    })
+
+    it('still throws a typed error from before the write, which an operator may be able to fix', async () => {
+      resolvePrincipalIdByEmail.mockRejectedValue(
+        new NotFoundError('SETTINGS_NOT_FOUND', 'Workspace settings not found')
+      )
+      principalRow = { ...principalRow, contactEmail: 'someone-else@example.com' }
+
+      await expect(ingestInboundEmail(baseEvent)).rejects.toThrow('Workspace settings not found')
+      expect(recordInboundEmailLog).not.toHaveBeenCalled()
+    })
+
+    it('still throws anything else, so an outage is retried', async () => {
+      sendVisitorMessage.mockRejectedValue(new Error('connection terminated'))
+
+      await expect(ingestInboundEmail(baseEvent)).rejects.toThrow('connection terminated')
+    })
   })
 
   it('drops a payload whose recipients have no plus-address', async () => {

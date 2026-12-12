@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI предлага това да се проследи като публикация",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Проследяване като обратна връзка",
   "admin.inbox.messageBubble.receivedByEmail": "Получено по имейл",
+  "admin.inbox.messageBubble.emailCutAttached": "Твърде дълго, за да се покаже изцяло. Целият имейл е прикачен.",
+  "admin.inbox.messageBubble.emailCutDropped": "Твърде дълго, за да се покаже изцяло. Останалото не е запазено.",
   "admin.inbox.messageBubble.viaTicketThread": "· чрез нишката на тикета",
   "admin.inbox.messageBubble.flagged": "Отбелязано",
   "admin.inbox.pendingActionCard.checkingStatus": "Проверка на статуса…",

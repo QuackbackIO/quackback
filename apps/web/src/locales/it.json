@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "L’IA suggerisce di registrarlo come post",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Registra come feedback",
   "admin.inbox.messageBubble.receivedByEmail": "Ricevuto via email",
+  "admin.inbox.messageBubble.emailCutAttached": "Troppo lungo per essere mostrato per intero. L'email completa è allegata.",
+  "admin.inbox.messageBubble.emailCutDropped": "Troppo lungo per essere mostrato per intero. Il resto non è stato conservato.",
   "admin.inbox.messageBubble.viaTicketThread": "· tramite il thread del ticket",
   "admin.inbox.messageBubble.flagged": "Contrassegnato",
   "admin.inbox.pendingActionCard.checkingStatus": "Verifica dello stato…",

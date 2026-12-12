@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI препоручује да ово пратите као предлог",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Прати као повратне информације",
   "admin.inbox.messageBubble.receivedByEmail": "Примљено имејлом",
+  "admin.inbox.messageBubble.emailCutAttached": "Предугачко за приказ у целости. Цела е-порука је у прилогу.",
+  "admin.inbox.messageBubble.emailCutDropped": "Предугачко за приказ у целости. Остатак није сачуван.",
   "admin.inbox.messageBubble.viaTicketThread": "· преко нити тикета",
   "admin.inbox.messageBubble.flagged": "Означено заставицом",
   "admin.inbox.pendingActionCard.checkingStatus": "Провера статуса…",

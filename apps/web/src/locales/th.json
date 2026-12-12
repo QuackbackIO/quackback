@@ -3566,6 +3566,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI แนะนำให้ติดตามสิ่งนี้เป็นโพสต์",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "ติดตามเป็นความคิดเห็น",
   "admin.inbox.messageBubble.receivedByEmail": "ได้รับทางอีเมล",
+  "admin.inbox.messageBubble.emailCutAttached": "ยาวเกินกว่าจะแสดงทั้งหมด แนบอีเมลฉบับเต็มไว้แล้ว",
+  "admin.inbox.messageBubble.emailCutDropped": "ยาวเกินกว่าจะแสดงทั้งหมด ส่วนที่เหลือไม่ได้ถูกเก็บไว้",
   "admin.inbox.messageBubble.viaTicketThread": "· ผ่านเธรดคำร้อง",
   "admin.inbox.messageBubble.flagged": "ปักธงแล้ว",
   "admin.inbox.pendingActionCard.checkingStatus": "กำลังตรวจสอบสถานะ…",

@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI এটিকে পোস্ট হিসেবে ট্র্যাক করার পরামর্শ দিচ্ছে",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "ফিডব্যাক হিসেবে ট্র্যাক করুন",
   "admin.inbox.messageBubble.receivedByEmail": "ইমেলে পাওয়া",
+  "admin.inbox.messageBubble.emailCutAttached": "পুরোটা দেখানোর পক্ষে খুব দীর্ঘ। সম্পূর্ণ ইমেলটি সংযুক্ত আছে।",
+  "admin.inbox.messageBubble.emailCutDropped": "পুরোটা দেখানোর পক্ষে খুব দীর্ঘ। বাকি অংশ রাখা হয়নি।",
   "admin.inbox.messageBubble.viaTicketThread": "· টিকিট থ্রেডের মাধ্যমে",
   "admin.inbox.messageBubble.flagged": "ফ্ল্যাগ করা",
   "admin.inbox.pendingActionCard.checkingStatus": "স্ট্যাটাস যাচাই করা হচ্ছে…",

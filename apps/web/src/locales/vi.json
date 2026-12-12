@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI đề xuất theo dõi nội dung này dưới dạng bài đăng",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Theo dõi dưới dạng góp ý",
   "admin.inbox.messageBubble.receivedByEmail": "Nhận qua email",
+  "admin.inbox.messageBubble.emailCutAttached": "Quá dài để hiển thị đầy đủ. Toàn bộ email được đính kèm.",
+  "admin.inbox.messageBubble.emailCutDropped": "Quá dài để hiển thị đầy đủ. Phần còn lại không được giữ.",
   "admin.inbox.messageBubble.viaTicketThread": "· qua chuỗi phiếu hỗ trợ",
   "admin.inbox.messageBubble.flagged": "Đã gắn cờ",
   "admin.inbox.pendingActionCard.checkingStatus": "Đang kiểm tra trạng thái…",

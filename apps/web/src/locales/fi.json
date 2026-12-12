@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "Tekoäly ehdottaa tämän seuraamista julkaisuna",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Seuraa palautteena",
   "admin.inbox.messageBubble.receivedByEmail": "Vastaanotettu sähköpostitse",
+  "admin.inbox.messageBubble.emailCutAttached": "Liian pitkä näytettäväksi kokonaan. Koko sähköposti on liitteenä.",
+  "admin.inbox.messageBubble.emailCutDropped": "Liian pitkä näytettäväksi kokonaan. Loppuosaa ei säilytetty.",
   "admin.inbox.messageBubble.viaTicketThread": "· tiketin ketjun kautta",
   "admin.inbox.messageBubble.flagged": "Merkitty",
   "admin.inbox.pendingActionCard.checkingStatus": "Tarkistetaan tilaa…",

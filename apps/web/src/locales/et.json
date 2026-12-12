@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI soovitab seda postitusena jälgida",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Jälgi tagasisidena",
   "admin.inbox.messageBubble.receivedByEmail": "Saabus e-postiga",
+  "admin.inbox.messageBubble.emailCutAttached": "Täielikuks kuvamiseks liiga pikk. Kogu e-kiri on manuses.",
+  "admin.inbox.messageBubble.emailCutDropped": "Täielikuks kuvamiseks liiga pikk. Ülejäänut ei säilitatud.",
   "admin.inbox.messageBubble.viaTicketThread": "· pöördumise lõime kaudu",
   "admin.inbox.messageBubble.flagged": "Märgitud",
   "admin.inbox.pendingActionCard.checkingStatus": "Oleku kontrollimine…",

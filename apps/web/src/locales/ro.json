@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI-ul sugerează să urmăriți acest mesaj ca postare",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Urmăriți ca feedback",
   "admin.inbox.messageBubble.receivedByEmail": "Primit prin e-mail",
+  "admin.inbox.messageBubble.emailCutAttached": "Prea lung pentru a fi afișat în întregime. E-mailul complet este atașat.",
+  "admin.inbox.messageBubble.emailCutDropped": "Prea lung pentru a fi afișat în întregime. Restul nu a fost păstrat.",
   "admin.inbox.messageBubble.viaTicketThread": "· prin firul tichetului",
   "admin.inbox.messageBubble.flagged": "Marcat",
   "admin.inbox.pendingActionCard.checkingStatus": "Se verifică starea…",

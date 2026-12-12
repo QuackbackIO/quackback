@@ -3566,6 +3566,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "A IA sugere registrar isto como post",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Registrar como feedback",
   "admin.inbox.messageBubble.receivedByEmail": "Recebida por e-mail",
+  "admin.inbox.messageBubble.emailCutAttached": "Longo demais para mostrar por inteiro. O e-mail completo está anexado.",
+  "admin.inbox.messageBubble.emailCutDropped": "Longo demais para mostrar por inteiro. O restante não foi mantido.",
   "admin.inbox.messageBubble.viaTicketThread": "· pela conversa do ticket",
   "admin.inbox.messageBubble.flagged": "Marcada",
   "admin.inbox.pendingActionCard.checkingStatus": "Verificando status…",

@@ -3566,6 +3566,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "يقترح الذكاء الاصطناعي تتبّع هذا كمنشور",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "تتبّع كملاحظة",
   "admin.inbox.messageBubble.receivedByEmail": "وصلت عبر البريد الإلكتروني",
+  "admin.inbox.messageBubble.emailCutAttached": "الرسالة أطول من أن تُعرض كاملة. البريد كاملًا مرفق.",
+  "admin.inbox.messageBubble.emailCutDropped": "الرسالة أطول من أن تُعرض كاملة. لم يُحفظ الباقي.",
   "admin.inbox.messageBubble.viaTicketThread": "· عبر سلسلة التذكرة",
   "admin.inbox.messageBubble.flagged": "معلَّمة",
   "admin.inbox.pendingActionCard.checkingStatus": "جارٍ التحقق من الحالة…",

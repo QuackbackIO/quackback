@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI predlaže da ovo pratite kao objavu",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Prati kao povratne informacije",
   "admin.inbox.messageBubble.receivedByEmail": "Primljeno e-mailom",
+  "admin.inbox.messageBubble.emailCutAttached": "Predugo za prikaz u cijelosti. Cijeli e-mail je u prilogu.",
+  "admin.inbox.messageBubble.emailCutDropped": "Predugo za prikaz u cijelosti. Ostatak nije sačuvan.",
   "admin.inbox.messageBubble.viaTicketThread": "· putem niti tiketa",
   "admin.inbox.messageBubble.flagged": "Označeno zastavicom",
   "admin.inbox.pendingActionCard.checkingStatus": "Provjera statusa…",

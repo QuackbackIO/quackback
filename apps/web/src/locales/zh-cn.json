@@ -3566,6 +3566,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "AI 建议将此记录为帖子",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "记录为反馈",
   "admin.inbox.messageBubble.receivedByEmail": "通过邮件收到",
+  "admin.inbox.messageBubble.emailCutAttached": "内容过长，无法完整显示。完整邮件已作为附件保存。",
+  "admin.inbox.messageBubble.emailCutDropped": "内容过长，无法完整显示。其余部分未保留。",
   "admin.inbox.messageBubble.viaTicketThread": "· 来自工单会话",
   "admin.inbox.messageBubble.flagged": "已加旗标",
   "admin.inbox.pendingActionCard.checkingStatus": "正在检查状态…",

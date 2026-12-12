@@ -1032,6 +1032,21 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
           </div>
         )}
 
+        {/* An email longer than a message holds: say so, and where the rest is. */}
+        {message.emailBodyCut && (
+          <p className="mt-1 px-1 text-[11px] text-muted-foreground">
+            {message.emailBodyCut === 'attached'
+              ? intl.formatMessage({
+                  id: 'admin.inbox.messageBubble.emailCutAttached',
+                  defaultMessage: 'Too long to show in full. The whole email is attached.',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.messageBubble.emailCutDropped',
+                  defaultMessage: 'Too long to show in full. The rest was not kept.',
+                })}
+          </p>
+        )}
+
         {/* Attribution below the bubble, matching VisitorMessageBubble: name
             (assistant messages get a subtle sparkle before it), Internal-note badge, via-email icon, time, and the
             flagged bookmark glyph — flag state is a meta-line glyph now, not

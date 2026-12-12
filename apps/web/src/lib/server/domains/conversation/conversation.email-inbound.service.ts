@@ -64,7 +64,7 @@ import {
   assertColdInboundRate,
   ConversationRateLimitError,
 } from './conversation.ratelimit'
-import { sendVisitorMessage } from './conversation.service'
+import { InboundEmailRefusedError, sendEmailVisitorMessage } from './conversation.email-body'
 import {
   addressesPlatformInbox,
   ensurePlatformInboundRoute,
@@ -95,6 +95,9 @@ export type IngestInboundResult =
   // address never creates a ticket/conversation and never reaches cold inbound.
   | { status: 'no_ticket' }
   | { status: 'empty' }
+  /** The write refused this message for a reason no retry changes. Acked so
+   *  the delivery stops, logged, and recorded in the email log. */
+  | { status: 'unstorable'; reason: string }
   | { status: 'from_mismatch' }
   | { status: 'rate_limited' }
   | { status: 'suppressed' }
@@ -402,6 +405,29 @@ function allRecipients(parsed: ParsedInboundEmail): string[] {
  * webhook and the IMAP poller.
  */
 export async function ingestParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInboundResult> {
+  try {
+    return await routeParsedEmail(parsed)
+  } catch (err) {
+    // The one failure that is not worth a retry: the message write refused
+    // this message and will refuse it again (see InboundEmailRefusedError).
+    // Everything else is still thrown, so the front doors still retry it.
+    if (!(err instanceof InboundEmailRefusedError)) throw err
+    log.error({ reason: err.code }, 'inbound email could not be stored; not retried')
+    void import('@/lib/server/email/email-log.sink').then(({ recordInboundEmailLog }) =>
+      recordInboundEmailLog({
+        emailType: 'rejected',
+        address: parsed.from ?? '',
+        subject: parsed.subject,
+        status: 'rejected',
+        error: `unstorable: ${err.code}`,
+        messageId: parsed.messageId,
+      })
+    )
+    return { status: 'unstorable', reason: err.code }
+  }
+}
+
+async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInboundResult> {
   // Loop / auto-mail suppression before any routing. A loop, a ticket-bound
   // auto-reply, or any auto mail carrying threading context is never appended
   // — never let an autoresponder or one of our own mails looping back fan out
@@ -602,7 +628,7 @@ export async function ingestParsedEmail(parsed: ParsedInboundEmail): Promise<Ing
     plainText || converted?.text || (media.attachments.length > 0 ? '' : '(no plain-text body)')
   const contentJson = converted?.contentJson ?? null
 
-  await sendVisitorMessage(
+  await sendEmailVisitorMessage(
     {
       conversationId,
       content,
@@ -1071,6 +1097,8 @@ export async function ingestInboundEmail(event: unknown): Promise<IngestInboundR
   }
 
   const result = await ingestParsedEmail(parsed)
+  // Already in the email log, with its reason.
+  if (result.status === 'unstorable') return result
   void import('@/lib/server/email/email-log.sink').then(({ recordInboundEmailLog }) =>
     recordInboundEmailLog({
       emailType:

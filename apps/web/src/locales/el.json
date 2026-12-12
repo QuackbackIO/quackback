@@ -3508,6 +3508,8 @@
   "admin.inbox.messageBubble.aiSuggestsTrackingThis": "Το AI προτείνει να καταγραφεί ως ανάρτηση",
   "admin.inbox.messageBubble.trackAsFeedbackShort": "Καταγραφή ως feedback",
   "admin.inbox.messageBubble.receivedByEmail": "Παραλήφθηκε μέσω email",
+  "admin.inbox.messageBubble.emailCutAttached": "Πολύ μεγάλο για να εμφανιστεί ολόκληρο. Ολόκληρο το email επισυνάπτεται.",
+  "admin.inbox.messageBubble.emailCutDropped": "Πολύ μεγάλο για να εμφανιστεί ολόκληρο. Το υπόλοιπο δεν διατηρήθηκε.",
   "admin.inbox.messageBubble.viaTicketThread": "· μέσω του νήματος του αιτήματος",
   "admin.inbox.messageBubble.flagged": "Με σήμανση",
   "admin.inbox.pendingActionCard.checkingStatus": "Έλεγχος κατάστασης…",
