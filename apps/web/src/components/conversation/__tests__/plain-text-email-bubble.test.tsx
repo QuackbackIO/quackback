@@ -129,6 +129,41 @@ for (const surface of ['admin', 'visitor'] as const) {
       }
     })
 
+    it('links only http and https addresses', () => {
+      const lines = [
+        'javascript:alert(1)',
+        'data:text/html,<script>alert(1)</script>',
+        'https:javascript:alert(1)',
+        'file:///etc/passwd',
+        'ftp://files.test/a',
+        'mailto:a@b.test',
+        'www.a.test',
+        'a@b.test',
+        'JAVASCRIPT:https://x.test/',
+        'https://q.test/x"onmouseover="alert(1)',
+        "https://s.test/x'onmouseover='alert(1)",
+        'https://lt.test/x<script>',
+        '*https://em.test/x* _https://em.test/y_',
+      ]
+      const text = lines.join('\n')
+      const root = bubble(text, true)
+      const links = [...root.querySelectorAll('a')]
+      expect(links.map((a) => a.getAttribute('href'))).toEqual([
+        'https://x.test/',
+        'https://q.test/x',
+        'https://s.test/x',
+        'https://lt.test/x',
+        'https://em.test/x',
+        'https://em.test/y',
+      ])
+      for (const a of links) {
+        expect(a.attributes).toHaveLength(4) // href, target, rel, class
+        expect(a.querySelectorAll('*')).toHaveLength(0)
+      }
+      expect(root.querySelectorAll('script')).toHaveLength(0)
+      expect(root.querySelector('[data-plain-text-message]')?.textContent).toBe(text)
+    })
+
     it('leaves sentence punctuation after an address out of the link', () => {
       const text = 'See https://a.test/x. Or (https://b.test/y), or https://c.test/p_(q)!'
       const root = bubble(text, true)
@@ -177,6 +212,42 @@ for (const surface of ['admin', 'visitor'] as const) {
     })
   })
 }
+
+describe('a translated email with an HTML part in the admin bubble', () => {
+  const doc: TiptapContent = {
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Bonjour du HTML' }] }],
+  }
+  const translation = {
+    label: 'Translated from French',
+    translatedContent: 'Hello *world*\n# next line',
+    originalContent: null,
+    onToggleOriginal: () => {},
+  }
+
+  it('shows the translation as plain text', () => {
+    const { container } = render(
+      <AgentMessageBubble
+        message={message('Bonjour *monde*', true, doc)}
+        translation={{ ...translation, showingOriginal: false }}
+      />
+    )
+    const body = container.querySelector('[data-plain-text-message]')
+    expect(body?.textContent).toBe('Hello *world*\n# next line')
+    expect(container.querySelectorAll('em, h1')).toHaveLength(0)
+  })
+
+  it('still reads the translation of a message from another route as Markdown', () => {
+    const { container } = render(
+      <AgentMessageBubble
+        message={message('Bonjour *monde*', false, doc)}
+        translation={{ ...translation, showingOriginal: false }}
+      />
+    )
+    expect(container.querySelector('em')?.textContent).toBe('world')
+    expect(container.querySelector('[data-plain-text-message]')).toBeNull()
+  })
+})
 
 describe('a translated text-only email in the admin bubble', () => {
   it('shows the translation as plain text too', () => {

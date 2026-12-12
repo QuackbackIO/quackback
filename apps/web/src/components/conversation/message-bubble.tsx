@@ -645,6 +645,9 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   const jumbo = !isNote && isJumboEmojiMessage(message.content, message.contentJson)
   const richBody = visibleRichBody(message.contentJson)
   const TextBody = isPlainTextEmail(message.viaEmail, richBody) ? PlainTextMessage : MessageMarkdown
+  // An email is translated from its plain text, whether or not it also has a
+  // rich body, so the translation of any email is plain text as well.
+  const TranslationBody = message.viaEmail ? PlainTextMessage : MessageMarkdown
   // An attachment-only message shows its attachments with no empty bubble.
   const hasBody = hasBubbleBody(message.content, richBody) || !!message.block
   // Shown instead of the message's own body: its translation, or its original.
@@ -762,7 +765,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                     <div className={JUMBO_EMOJI_CLASS}>{message.content}</div>
                   ) : shownInstead !== null ? (
                     <>
-                      <TextBody text={shownInstead} />
+                      <TranslationBody text={shownInstead} />
                       {translationToggle}
                     </>
                   ) : richBody ? (

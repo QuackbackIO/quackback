@@ -5,7 +5,11 @@ import { sanitizeUrl } from '@/lib/shared/utils/sanitize'
 /** A bare web address: `http(s)://` up to the next space, quote or angle bracket. */
 const WEB_ADDRESS_RE = /https?:\/\/[^\s<>"']+/gi
 
-/** Punctuation that ends a sentence or a bracket around an address, not the address. */
+/** Punctuation that ends a sentence or a bracket around an address, not the
+ *  address. `*`, `_` and `~` are here on purpose: people wrap an address in
+ *  them for emphasis (`*https://a.test/x*`), and the link should be the address
+ *  inside. The cost is that an address really ending in one of them links
+ *  without it; the text itself is always shown in full. */
 const TRAILING_PUNCTUATION = new Set(['.', ',', ';', ':', '!', '?', '*', '_', '~', ')', ']', '}'])
 
 const CLOSER_TO_OPENER: Record<string, string> = { ')': '(', ']': '[', '}': '{' }
