@@ -106,6 +106,11 @@ describe('emailHtmlToContent', () => {
         'Which plan are you on?',
         'How many seats?',
       ])
+      // The plain text marks the quoted lines, so a reader of the text alone
+      // does not take the questions for the sender's words.
+      expect(text).toContain('> Which plan are you on?')
+      expect(text).toContain('> How many seats?')
+      expect(text).not.toContain('> The yearly one.')
     })
 
     it('keeps a reply written below the quote', () => {
@@ -119,6 +124,7 @@ describe('emailHtmlToContent', () => {
       expect(nodesOfType(contentJson, 'blockquote').map((quote) => allText(quote))).toEqual([
         'Which region are you in?',
       ])
+      expect(text).toContain('> Which region are you in?')
     })
 
     it('keeps the text after separator words used in a sentence', () => {

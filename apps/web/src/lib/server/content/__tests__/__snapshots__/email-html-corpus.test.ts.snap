@@ -188,13 +188,13 @@ exports[`emailHtmlToContent on sample mail client bodies > apple mail forward 1`
     ],
     "type": "doc",
   },
-  "text": "Passing this along.  
-Begin forwarded message:  
-From: Jo Park jo@example.com  
-Subject: Dark mode  
-Date: 2 March 2026 at 16:20:11 GMT  
-To: Robin Diaz robin@example.com  
-Please add a dark theme.",
+  "text": "Passing this along.
+> Begin forwarded message:
+> From: Jo Park jo@example.com
+> Subject: Dark mode
+> Date: 2 March 2026 at 16:20:11 GMT
+> To: Robin Diaz robin@example.com
+> Please add a dark theme.",
 }
 `;
 
@@ -347,8 +347,8 @@ exports[`emailHtmlToContent on sample mail client bodies > blockquote in the mid
     ],
     "type": "doc",
   },
-  "text": "As your docs say:  
-Exports include every column.
+  "text": "As your docs say:
+> Exports include every column.
 Mine is missing the status column.",
 }
 `;
@@ -520,11 +520,11 @@ exports[`emailHtmlToContent on sample mail client bodies > gmail inline reply 1`
     ],
     "type": "doc",
   },
-  "text": "Answers inline.  
-On Thu, Mar 5, 2026 at 8:00 AM Sam Rivera <sam@acme.example> wrote:  
-Which plan are you on?  
-The team plan.  
-And which browser?  
+  "text": "Answers inline.
+On Thu, Mar 5, 2026 at 8:00 AM Sam Rivera <sam@acme.example> wrote:
+> Which plan are you on?
+The team plan.
+> And which browser?
 Firefox on Linux.",
 }
 `;
@@ -1718,10 +1718,10 @@ exports[`emailHtmlToContent on sample mail client bodies > thunderbird inline re
     ],
     "type": "doc",
   },
-  "text": "On 03/03/2026 09:14, Sam Rivera wrote:  
-Is Tuesday fine?
+  "text": "On 03/03/2026 09:14, Sam Rivera wrote:
+> Is Tuesday fine?
 Tuesday is fine.
-Morning or afternoon?
+> Morning or afternoon?
 Afternoon.",
 }
 `;
@@ -1881,9 +1881,9 @@ Chris Novak",
     ],
     "type": "doc",
   },
-  "text": "On 03/03/2026 16:02, Sam Rivera wrote:  
-Which region is your workspace in?
-And do you use a custom domain?
+  "text": "On 03/03/2026 16:02, Sam Rivera wrote:
+> Which region is your workspace in?
+> And do you use a custom domain?
 We are in eu-west, and yes, https://help.example.com is our domain.
 -- 
 Chris Novak",

@@ -1003,20 +1003,76 @@ function isCutLine(line: string): boolean {
   return line.trimEnd() === '--' || QUOTE_SEPARATORS.some((re) => re.test(line))
 }
 
-/**
- * Did the sender write below the quote that the attribution line at `index`
- * opens? True when a line of their own follows a `>` quoted line, before the
- * next separator or signature. Reads no further than that line.
- */
-function replyFollowsQuotedLines(lines: string[], index: number): boolean {
-  let quoted = false
-  for (let i = index + 1; i < lines.length; i++) {
-    const line = lines[i]
-    if (line.trimStart().startsWith('>')) quoted = true
-    else if (isCutLine(line)) return false
-    else if (quoted && line.trim() !== '') return true
+// An unquoted header block from Outlook under a reply: "From:" with "Sent:" or
+// "Date:" within the next lines. Read only below an attribution line, where
+// prose that opens with "From:" is not expected.
+const HEADER_FROM_LINE = /^From:\s/i
+const HEADER_DATE_LINE = /^(?:Sent|Date):\s/i
+const HEADER_BLOCK_LINES = 3
+// A quoted line at least this long may have been wrapped by the sending client.
+const WRAPPED_LINE_CHARS = 70
+
+function isQuotedLine(line: string): boolean {
+  return line.trimStart().startsWith('>')
+}
+
+function startsHeaderBlock(lines: string[], index: number): boolean {
+  if (!HEADER_FROM_LINE.test(lines[index])) return false
+  for (let i = index + 1; i <= index + HEADER_BLOCK_LINES && i < lines.length; i++) {
+    if (HEADER_DATE_LINE.test(lines[i])) return true
   }
   return false
+}
+
+/**
+ * The lines to keep from the attribution line at `index` on. One pass, up to
+ * the next separator, signature or unquoted header block: nothing below that
+ * is kept.
+ *
+ * - No `>` quoted lines, or nothing of the sender's own below them: nothing.
+ * - Their lines between two quoted blocks (answers written between the quoted
+ *   lines): everything, quoted lines and attribution included.
+ * - Their lines below a single quoted block: those lines only.
+ *
+ * A lone line directly between a long quoted line and another quoted line is
+ * the tail of the long line, which the sending client wrapped, not the
+ * sender's own.
+ */
+function linesAroundQuote(lines: string[], index: number): string[] {
+  let end = lines.length
+  for (let i = index + 1; i < lines.length; i++) {
+    if (isCutLine(lines[i]) || startsHeaderBlock(lines, i)) {
+      end = i
+      break
+    }
+  }
+
+  const own: string[] = []
+  let quoted = false
+  let betweenQuotes = false
+  for (let i = index + 1; i < end; i++) {
+    const line = lines[i]
+    if (isQuotedLine(line)) {
+      quoted = true
+      betweenQuotes ||= own.length > 0
+      continue
+    }
+    if (line.trim() === '') {
+      if (own.length > 0) own.push(line)
+      continue
+    }
+    // History that is not quoted line by line has no end to write after.
+    if (!quoted) return []
+    const above = lines[i - 1]
+    const wrappedTail =
+      isQuotedLine(above) &&
+      above.length >= WRAPPED_LINE_CHARS &&
+      i + 1 < end &&
+      isQuotedLine(lines[i + 1])
+    if (!wrappedTail) own.push(line)
+  }
+  if (own.length === 0) return []
+  return betweenQuotes ? lines.slice(index, end) : own
 }
 
 /**
@@ -1024,10 +1080,10 @@ function replyFollowsQuotedLines(lines: string[], index: number): boolean {
  * just the visitor's new text. Conservative: cut at the first quote separator
  * or signature delimiter, then drop a fully-quoted trailing block.
  *
- * A reply that goes on below the quote, or between the quoted lines, is not cut
- * at the attribution line under its opening text: the quoted lines stay as they
- * are and the cut moves to the next separator or signature. Showing a quote
- * costs less than losing the reply.
+ * Under an "On ... wrote:" line the visitor's own lines are not cut with the
+ * quote: answers written between the quoted lines are kept with those lines,
+ * and lines written below the quote are kept without it (see
+ * `linesAroundQuote`). Showing a quote costs less than losing the reply.
  *
  * If that empties the message (e.g. a client put the attribution line first),
  * fall back to the visitor's own non-quoted lines rather than silently dropping
@@ -1036,22 +1092,11 @@ function replyFollowsQuotedLines(lines: string[], index: number): boolean {
 export function extractReplyText(raw: string): string {
   const lines = raw.replace(/\r\n/g, '\n').split('\n')
 
-  let cut = lines.length
-  // Has the visitor written a line of their own above the current one?
-  let ownTextAbove = false
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    if (!isCutLine(line)) {
-      ownTextAbove ||= line.trim() !== '' && !line.trimStart().startsWith('>')
-      continue
-    }
-    // With nothing above it, the recovery below already keeps the reply.
-    if (ownTextAbove && ATTRIBUTION_LINE.test(line) && replyFollowsQuotedLines(lines, i)) continue
-    cut = i
-    break
+  const cut = lines.findIndex(isCutLine)
+  let kept = cut < 0 ? lines : lines.slice(0, cut)
+  if (cut >= 0 && ATTRIBUTION_LINE.test(lines[cut])) {
+    kept = kept.concat(linesAroundQuote(lines, cut))
   }
-
-  const kept = lines.slice(0, cut)
   // Drop any trailing run of quoted (`>`) lines and blank lines left behind.
   while (kept.length > 0) {
     const last = kept[kept.length - 1].trim()

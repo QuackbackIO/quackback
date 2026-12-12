@@ -14,9 +14,11 @@
  *      separator) and keep everything before it; when no marker is found, keep
  *      the whole body. A blockquote the sender wrote mid-reply is NEVER cut on
  *      its own — only in attribution/trailing position.
- *      A reply written below the quote or between the quoted lines is kept
- *      whole too, with the quotes as quotes: nothing the sender wrote may
- *      follow the cut.
+ *      Nothing the sender wrote may be lost to the cut: a reply written
+ *      below the quote or between the quoted lines is kept whole, with the
+ *      quotes as quotes, and under a reply written on top only the attribution
+ *      and the quote go when more text follows them (see
+ *      `./email-quoted-history.ts`).
  *   2. LINE-BOUNDARY pre-pass — the layer-1 sanitizer unwraps `div`/table cells
  *      with NO separator (see `./sanitize-email-html.ts`), so Gmail's
  *      one-div-per-line reply style would collapse to "foobar". Inject explicit
@@ -29,7 +31,8 @@
  *      sanitize — the strict, image-origin-restricting pass happens later at
  *      insert time (`sendVisitorMessage`). Running the permissive pass here
  *      keeps this module's output safe on its own regardless of caller.
- *   4. `text` = the plaintext mirror of the resulting doc (`tiptapJsonToText`).
+ *   4. `text` = the plaintext mirror of the resulting doc, with the lines of a
+ *      quote block after "> ".
  *
  * NOTE for the MIME-attachment task (rehosting `cid:` inline images): the final
  * `sanitizeTiptapContent` clears any non-http(s)/data image src to '' (a `cid:`
@@ -43,7 +46,7 @@
  */
 
 import TurndownService from 'turndown'
-import { findQuotedHistoryStart } from './email-quoted-history'
+import { removeQuotedHistory } from './email-quoted-history'
 import { sanitizeEmailHtml } from './sanitize-email-html'
 import { capEmailMarkdown, MAX_INBOUND_MARKDOWN_LINES } from './cap-email-markdown'
 import { markdownToTiptapJson, tiptapJsonToText } from '@/lib/server/markdown-tiptap'
@@ -58,17 +61,6 @@ export interface EmailHtmlToContentResult {
   text: string
   /** Rich doc, or null when the HTML carried no usable content. */
   contentJson: TiptapContent | null
-}
-
-/**
- * Drop trailing quoted history at the earliest recognized marker. Conservative:
- * no marker, or a reply that continues after the quote -> the HTML is returned
- * unchanged. Cutting can leave an enclosing tag unclosed; `sanitizeEmailHtml`
- * (htmlparser2) re-balances it, so the kept content is unaffected.
- */
-function trimQuotedHistory(html: string): string {
-  const cut = findQuotedHistoryStart(html)
-  return cut < 0 ? html : html.slice(0, cut)
 }
 
 /**
@@ -104,7 +96,7 @@ const turndown = new TurndownService({
 export function emailHtmlToContent(html: string): EmailHtmlToContentResult {
   if (!html || html.trim().length === 0) return { text: '', contentJson: null }
 
-  const trimmed = trimQuotedHistory(html)
+  const trimmed = removeQuotedHistory(html)
   const bounded = injectLineBoundaries(trimmed)
   const safeHtml = sanitizeEmailHtml(bounded)
   if (!safeHtml || safeHtml.trim().length === 0) return { text: '', contentJson: null }
@@ -123,13 +115,34 @@ export function emailHtmlToContent(html: string): EmailHtmlToContentResult {
   }
 
   const contentJson = sanitizeTiptapContent(markdownToTiptapJson(capped.markdown))
-  const text = tiptapJsonToText(contentJson)
+  const text = textMirror(contentJson)
 
   // A doc with neither text nor a content-bearing node (e.g. everything was a
   // stripped tracking pixel) is not real content — mirror the blank-HTML case.
   if (!text && !hasContentNode(contentJson)) return { text: '', contentJson: null }
 
   return { text, contentJson }
+}
+
+/**
+ * The plaintext mirror of a converted doc. A quote block at the top of the doc
+ * is written the way a text/plain body carries one, each line after "> ", so a
+ * reader of the text alone can tell the quoted words from the sender's.
+ */
+function textMirror(doc: TiptapContent): string {
+  const blocks = doc.content ?? []
+  if (!blocks.some((block) => block.type === 'blockquote')) return tiptapJsonToText(doc)
+  return blocks
+    .map((block) => {
+      const text = tiptapJsonToText(block)
+      if (block.type !== 'blockquote' || text === '') return text
+      return text
+        .split('\n')
+        .map((line) => `> ${line.trimEnd()}`)
+        .join('\n')
+    })
+    .join('\n')
+    .trim()
 }
 
 /** Node types that carry meaning even when a doc has no text leaf (an inline image). */
