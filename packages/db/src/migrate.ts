@@ -131,6 +131,24 @@ async function main() {
         '   Nothing needs doing: the lock ends with its database connection, and startup continues.'
       )
     },
+    onLockWaitCancelled: ({ pids, error }) => {
+      if (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        console.error(
+          `⚠️  Could not check for an older version waiting on the migration lock: ${reason}`
+        )
+        console.error(
+          '   If an index build never finishes, stop the containers still running the older ' +
+            'version until this upgrade is done.'
+        )
+        return
+      }
+      console.log(
+        '⚠️  A container on an older version was waiting for the migration lock and holding ' +
+          `up an index build. Its wait was cancelled (database process ${pids.join(', ')}): ` +
+          'that container stops with an error. Start it again if it does not restart by itself.'
+      )
+    },
     onPending: ({ tags }) => {
       if (tags.length === 0) {
         console.log('   Database schema is up to date')

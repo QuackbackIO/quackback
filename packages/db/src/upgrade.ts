@@ -84,13 +84,23 @@
  * Each poll is its own short transaction, so a waiting run holds no pooled
  * connection between attempts.
  *
+ * Builds before 0.17 do block on it, in `pg_advisory_lock`, and one of them can
+ * start in the middle of an upgrade: a replica still on the old version that
+ * restarts. Its blocked statement is such a snapshot, and nothing bounds its
+ * wait. So while the index builds run, a third connection looks for exactly
+ * that (a build waiting on a session that is itself waiting for this mutex)
+ * and cancels the older build's wait: see {@link lockWaitWatch}. The older
+ * runner fails with "canceling statement due to user request" and its
+ * container exits; its next start queues again or finds the upgrade done.
+ *
  * The same key cannot also be taken inside the lineage transaction as a second
  * guard: advisory locks belong to a session, the holder's session has this
  * one, and the lineage would wait on it for as long as the holder lives.
  *
  * The cost is one extra connection for the length of the run, which a pooler
  * in front of the database has to be able to give: two server connections for
- * the run that holds the mutex, however many others are waiting.
+ * the run that holds the mutex, however many others are waiting, and a third
+ * while it builds an index.
  *
  * ## Lock waits
  *
@@ -150,6 +160,14 @@ export interface UpgradeDatabaseOptions extends RunMigrationsOptions {
    */
   onMutexReleaseError?: (error: unknown) => void
   /**
+   * Called when an older build was waiting for the migration lock in a way that
+   * held up an index build of this run. With `pids`, its wait was cancelled and
+   * the build goes on. With `error`, the check itself failed (the role may not
+   * cancel that session, say): the build may wait for as long as the older
+   * build does. An error is reported once per run.
+   */
+  onLockWaitCancelled?: (event: LockWaitCancelledEvent) => void
+  /**
    * How often the transaction-mode mutex holder is asked to answer, in
    * milliseconds. Leave it alone: it is here so a test can see the keepalive
    * act within a step that takes seconds.
@@ -159,21 +177,44 @@ export interface UpgradeDatabaseOptions extends RunMigrationsOptions {
 
 export type UpgradeDatabaseResult = RunMigrationsResult
 
+export interface LockWaitCancelledEvent {
+  /** Backends whose wait for the migration lock was cancelled. */
+  pids: number[]
+  /** Set, with no pids, when looking for them or cancelling them failed. */
+  error?: unknown
+}
+
 /** How often the transaction-mode mutex holder is asked to answer. */
 const MUTEX_KEEPALIVE_MS = 20_000
 
 const MUTEX_POLL_MIN_MS = 100
 const MUTEX_POLL_MAX_MS = 1_000
 
+/** How often a run that is building an index looks for an older build in its way. */
+const LOCK_WAIT_WATCH_MS = 500
+
 const LOCK_ARGS = `${MIGRATION_LOCK_NS}, hashtext(current_database())`
+
+/**
+ * The `pg_locks` rows of the migration advisory lock on this database, as
+ * conditions on the row aliased `l`.
+ *
+ * `pg_locks` shows the second key as an `oid`, which is unsigned, and
+ * `hashtext` is negative for about half of all database names: hence the mask.
+ */
+function migrationLockRowSql(secondKey = 'hashtext(current_database())'): string {
+  return `l.locktype = 'advisory'
+      AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+      AND l.classid = ${MIGRATION_LOCK_NS}
+      AND l.objid = ((${secondKey})::bigint & 4294967295)::oid
+      AND l.objsubid = 2`
+}
 
 /**
  * True when this backend holds the session advisory lock. Asked of `pg_locks`
  * rather than assumed: postgres.js reconnects without a word when a connection
  * drops between statements, and the new backend has no lock.
  *
- * `pg_locks` shows the second key as an `oid`, which is unsigned, and
- * `hashtext` is negative for about half of all database names: hence the mask.
  * `secondKey` is a SQL expression of type `int4`; a test passes literals to
  * pin both signs.
  */
@@ -181,12 +222,85 @@ export function sessionLockHeldSql(secondKey = 'hashtext(current_database())'): 
   return `
   SELECT EXISTS (
     SELECT 1 FROM pg_locks l
-    WHERE l.locktype = 'advisory' AND l.granted AND l.pid = pg_backend_pid()
-      AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
-      AND l.classid = ${MIGRATION_LOCK_NS}
-      AND l.objid = ((${secondKey})::bigint & 4294967295)::oid
-      AND l.objsubid = 2
+    WHERE l.granted AND l.pid = pg_backend_pid()
+      AND ${migrationLockRowSql(secondKey)}
   ) AS held`
+}
+
+/**
+ * Cancel the lock wait of every session that is blocked on the migration lock
+ * and is, right now, what a concurrent index build is waiting for. Returns the
+ * backends it cancelled.
+ *
+ * Only a build older than 0.17 is ever blocked on this lock (this one polls),
+ * and only one that a build is waiting on is touched: a build waits for older
+ * snapshots as a wait on their `virtualxid`, and `pg_blocking_pids` names the
+ * session behind the one it is on. Read from `pg_locks` alone, which shows
+ * every session's rows to any role. `pg_cancel_backend` needs the session to
+ * belong to this role (or `pg_signal_backend`); two versions of one install
+ * connect as the same role.
+ */
+export const CANCEL_BLOCKING_LOCK_WAITS_SQL = `
+  SELECT waiter.pid, pg_cancel_backend(waiter.pid) AS cancelled
+  FROM (
+    SELECT DISTINCT l.pid
+    FROM pg_locks build
+    CROSS JOIN LATERAL unnest(pg_blocking_pids(build.pid)) AS blocking(pid)
+    JOIN pg_locks l ON l.pid = blocking.pid
+    WHERE build.locktype = 'virtualxid' AND NOT build.granted
+      AND NOT l.granted
+      AND ${migrationLockRowSql()}
+  ) waiter`
+
+/**
+ * While index builds run under the transaction-mode mutex: look, on a
+ * connection of its own, for an older build whose wait for the mutex a build is
+ * waiting on, and cancel that wait ({@link CANCEL_BLOCKING_LOCK_WAITS_SQL}).
+ *
+ * Without it the run never ends. The build waits for the older build's
+ * snapshot, the older build waits for the mutex, and the mutex is held by a
+ * third session until the builds are done, so Postgres sees no deadlock to
+ * break. (In session mode the build's own backend holds the lock, Postgres does
+ * see it, and it fails one of the two.)
+ *
+ * A connection of its own because the other two cannot ask: the work
+ * connection is in the build, and a statement on the holder would be one more
+ * snapshot for the build to wait on, for ever. Each look is one short
+ * statement, so through a pooler it holds a server connection only that long.
+ * It connects at the first look, and nothing looks until a build starts.
+ *
+ * Best effort: a look that fails is reported, once, and the builds go on.
+ */
+export function lockWaitWatch(
+  connectionString: string,
+  onEvent: (event: LockWaitCancelledEvent) => void,
+  intervalMs = LOCK_WAIT_WATCH_MS
+): { start: () => void; stop: () => Promise<void> } {
+  const watcher = postgres(connectionString, { max: 1, onnotice: () => {} })
+  let failed = false
+  const timer = mutexKeepalive(
+    async () => {
+      const rows = await watcher.unsafe<{ pid: number; cancelled: boolean }[]>(
+        CANCEL_BLOCKING_LOCK_WAITS_SQL
+      )
+      // Not cancelled: the session ended between being found and being told.
+      const pids = rows.filter((row) => row.cancelled).map((row) => row.pid)
+      if (pids.length > 0) onEvent({ pids })
+    },
+    intervalMs,
+    (error) => {
+      if (failed) return
+      failed = true
+      onEvent({ pids: [], error })
+    }
+  )
+  return {
+    start: timer.start,
+    async stop() {
+      await timer.stop()
+      await watcher.end({ timeout: 5 }).catch(() => {})
+    },
+  }
 }
 
 /**
@@ -506,6 +620,7 @@ export async function upgradeDatabase(
     onIndexBuild = () => {},
     onLedgerGap = () => {},
     onMutexReleaseError = () => {},
+    onLockWaitCancelled = () => {},
     mutexKeepaliveMs = MUTEX_KEEPALIVE_MS,
   } = options
 
@@ -569,9 +684,26 @@ export async function upgradeDatabase(
       // holder never has a statement in flight when a build starts (see
       // mutexKeepalive). Asking before each build is what keeps the holder's
       // connection from idling out in the meantime.
-      await quietly(() =>
-        ensureConcurrentIndexes(sql, CONCURRENT_INDEX_SPECS, onIndexBuild, assertHeld)
-      )
+      //
+      // An older build queued on the mutex would hold a build up for ever where
+      // the mutex is on its own connection: watched for from the first build
+      // that starts until the last is done (see lockWaitWatch).
+      const watch = lock && !requireSessionMode ? lockWaitWatch(connStr, onLockWaitCancelled) : null
+      try {
+        await quietly(() =>
+          ensureConcurrentIndexes(
+            sql,
+            CONCURRENT_INDEX_SPECS,
+            (event) => {
+              if (event.phase === 'start') watch?.start()
+              onIndexBuild(event)
+            },
+            assertHeld
+          )
+        )
+      } finally {
+        await watch?.stop()
+      }
     }
 
     if (seed) {

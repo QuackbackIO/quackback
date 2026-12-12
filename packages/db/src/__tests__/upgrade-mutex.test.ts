@@ -16,12 +16,15 @@ import {
 } from '../schema-ops'
 import { BUNDLED_MIGRATIONS } from '../schema-version'
 import {
+  CANCEL_BLOCKING_LOCK_WAITS_SQL,
   MigrationMutexLost,
   assertSessionMutexHeld,
+  lockWaitWatch,
   mutexKeepalive,
   sessionLockHeldSql,
   upgradeDatabase,
   withTransactionMutex,
+  type LockWaitCancelledEvent,
 } from '../upgrade'
 
 const ADMIN_URL = process.env.DRIFT_CHECK_DATABASE_URL!
@@ -400,4 +403,165 @@ describe('upgradeDatabase when the mutex holder goes away mid-step', () => {
     expect(built.length).toBeGreaterThan(10)
     expect(result.postconditions?.ok).toBe(true)
   }, 180_000)
+})
+
+describe('upgradeDatabase when an older build queues on the migration lock', () => {
+  // Builds before 0.17 block in `pg_advisory_lock`, and a blocked statement
+  // keeps its snapshot. A concurrent index build waits for that snapshot, the
+  // older build waits for the lock, and the lock is held until the builds end.
+  const [firstSpec, secondSpec] = CONCURRENT_INDEX_SPECS.filter((spec) => spec.concurrent)
+
+  const OLD_BUILD_WAITING = `
+    SELECT count(*)::int AS n FROM pg_locks l
+    JOIN pg_database d ON d.oid = l.database
+    WHERE l.locktype = 'advisory' AND NOT l.granted
+      AND l.classid = ${MIGRATION_LOCK_NS} AND d.datname = '${DB}'`
+  const TERMINATE_OLD_BUILD = `
+    SELECT pg_terminate_backend(l.pid) FROM pg_locks l
+    JOIN pg_database d ON d.oid = l.database
+    WHERE l.locktype = 'advisory' AND NOT l.granted
+      AND l.classid = ${MIGRATION_LOCK_NS} AND d.datname = '${DB}'`
+
+  async function runWithOlderBuildQueued() {
+    await sql.unsafe(`DROP INDEX IF EXISTS "${firstSpec!.name}"`)
+    await sql.unsafe(`DROP INDEX IF EXISTS "${secondSpec!.name}"`)
+
+    // Holds the first build open until the older build is seen waiting, so the
+    // older build is queued while one build is in flight and before the next
+    // starts, however fast an empty table builds.
+    const blocker = postgres(dsn, { max: 1, onnotice: () => {} })
+    let release!: () => void
+    const released = new Promise<void>((resolve) => (release = resolve))
+    let snapshotTaken!: () => void
+    const taken = new Promise<void>((resolve) => (snapshotTaken = resolve))
+    const olderSnapshot = blocker.begin('isolation level repeatable read', async (tx) => {
+      await tx`SELECT 1`
+      snapshotTaken()
+      await released
+    })
+    olderSnapshot.catch(() => {})
+    await Promise.race([taken, olderSnapshot])
+
+    // The older build's runner: one connection, blocked on the lock.
+    const older = postgres(dsn, { max: 1, onnotice: () => {} })
+    let olderOutcome: Promise<unknown> | undefined
+    const queueOlderBuild = async () => {
+      olderOutcome =
+        older`SELECT pg_advisory_lock(${MIGRATION_LOCK_NS}, hashtext(current_database()))`
+          .then(() => 'got the lock')
+          .catch((error: { code?: string }) => error.code)
+      const deadline = Date.now() + 30_000
+      for (;;) {
+        const [row] = await admin.unsafe<{ n: number }[]>(OLD_BUILD_WAITING)
+        if (row?.n === 1) return
+        if (Date.now() > deadline) throw new Error('the older build never queued on the lock')
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+    }
+
+    let queued: Promise<void> | undefined
+    const built: string[] = []
+    const cancelled: number[] = []
+    try {
+      const run = upgradeDatabase(dsn, {
+        requireSessionMode: false,
+        onIndexBuild: (event) => {
+          if (event.phase === 'done') built.push(event.name)
+          if (event.phase === 'start' && !queued) {
+            queued = queueOlderBuild()
+            void queued.then(release, release)
+          }
+        },
+        onLockWaitCancelled: (event) => cancelled.push(...event.pids),
+      })
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const outcome = await Promise.race([
+        run.then(
+          () => 'finished',
+          (error: unknown) => error
+        ),
+        // Well past a slow build on a busy machine: a run that hangs never ends.
+        new Promise<string>((resolve) => (timer = setTimeout(() => resolve('hung'), 75_000))),
+      ])
+      clearTimeout(timer)
+      await queued
+      if (outcome === 'hung') {
+        // Let the run end, so the failure is the assertion and not a timeout.
+        await admin.unsafe(TERMINATE_OLD_BUILD)
+        await run.catch(() => {})
+      }
+      expect(outcome).toBe('finished')
+      // The older build's wait was cancelled: its runner fails and starts again.
+      expect(await olderOutcome).toBe('57014')
+      expect(cancelled).toHaveLength(1)
+    } finally {
+      release()
+      await olderSnapshot.catch(() => {})
+      await blocker.end({ timeout: 5 }).catch(() => {})
+      await older.end({ timeout: 5 }).catch(() => {})
+    }
+    expect(built).toEqual([firstSpec!.name, secondSpec!.name])
+    const [row] = await sql<{ valid: number; invalid: number }[]>`
+      SELECT count(*) FILTER (WHERE indisvalid)::int AS valid,
+             count(*) FILTER (WHERE NOT indisvalid)::int AS invalid
+        FROM pg_index
+       WHERE indexrelid IN (to_regclass(${firstSpec!.name}), to_regclass(${secondSpec!.name}))`
+    expect(row).toEqual({ valid: 2, invalid: 0 })
+  }
+
+  it("cancels the older build's wait, so the index builds finish", async () => {
+    await runWithOlderBuildQueued()
+  }, 180_000)
+
+  it('leaves an older build alone while no index build is waiting on it', async () => {
+    const holder = postgres(dsn, { max: 1, onnotice: () => {} })
+    const older = postgres(dsn, { max: 1, onnotice: () => {} })
+    try {
+      await holder.unsafe(
+        `SELECT pg_advisory_lock(${MIGRATION_LOCK_NS}, hashtext(current_database()))`
+      )
+      let outcome = 'waiting'
+      const wait =
+        older`SELECT pg_advisory_lock(${MIGRATION_LOCK_NS}, hashtext(current_database()))`
+          .then(() => (outcome = 'got the lock'))
+          .catch((error: { code?: string }) => (outcome = String(error.code)))
+      for (;;) {
+        const [row] = await admin.unsafe<{ n: number }[]>(OLD_BUILD_WAITING)
+        if (row?.n === 1) break
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      expect(await sql.unsafe(CANCEL_BLOCKING_LOCK_WAITS_SQL)).toHaveLength(0)
+      expect(outcome).toBe('waiting')
+      await holder.unsafe(
+        `SELECT pg_advisory_unlock(${MIGRATION_LOCK_NS}, hashtext(current_database()))`
+      )
+      await wait
+      expect(outcome).toBe('got the lock')
+    } finally {
+      await holder.end({ timeout: 5 }).catch(() => {})
+      await older.end({ timeout: 5 }).catch(() => {})
+    }
+  }, 60_000)
+})
+
+describe('lockWaitWatch', () => {
+  it('reports a look that fails once, and stop still resolves', async () => {
+    // Nothing listens on the discard port: every look fails to connect.
+    const events: LockWaitCancelledEvent[] = []
+    const watch = lockWaitWatch(
+      'postgresql://postgres:password@127.0.0.1:9/postgres?connect_timeout=1',
+      (event) => events.push(event),
+      10
+    )
+    watch.start()
+    const deadline = Date.now() + 30_000
+    while (events.length === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    await watch.stop()
+    expect(events).toHaveLength(1)
+    expect(events[0]!.pids).toEqual([])
+    expect(events[0]!.error).toBeInstanceOf(Error)
+  }, 60_000)
 })
