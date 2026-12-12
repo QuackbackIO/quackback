@@ -22,6 +22,8 @@ import {
   type LogLevel,
 } from '@quackback/logger'
 
+import { fleetLogLabel } from './workspaces/fleet-id'
+
 export type { CreateLoggerOptions, LogLevel }
 
 /**
@@ -48,11 +50,21 @@ export function serviceNameForProcess(env: NodeJS.ProcessEnv = process.env): str
   }
 }
 
-/** Build a logger bound to this service. Tests inject a destination here. */
+/**
+ * Build a logger bound to this service. Tests inject a destination here.
+ *
+ * A pooled process that belongs to a fleet also stamps `fleet` (its display
+ * label, or its id), so lines from several fleets can share one log store.
+ */
 export function createLogger(options: CreateLoggerOptions = {}) {
+  const fleet = fleetLogLabel()
   return createBaseLogger({
     ...options,
-    base: { service_name: serviceNameForProcess(), ...options.base },
+    base: {
+      service_name: serviceNameForProcess(),
+      ...(fleet === null ? {} : { fleet }),
+      ...options.base,
+    },
   })
 }
 

@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
-import { mapRowsToThreadMessages } from '../assistant.thread'
+import {
+  ASSISTANT_MESSAGE_CHAR_LIMIT,
+  ASSISTANT_THREAD_WINDOW,
+  mapRowsToThreadMessages,
+} from '../assistant.thread'
 import { wrapUntrustedText } from '../injection-guard'
 import type {
   ConversationMessageDTO,
@@ -45,6 +49,62 @@ function msg(
 }
 
 describe('mapRowsToThreadMessages', () => {
+  // A composer message is at most 4,000 characters, which is what bounded a
+  // turn. A message that arrived by email can be 25 times that, and the thread
+  // carries 40 of them.
+  describe('a message longer than a composer allows', () => {
+    const long = 'word '.repeat(20_000).trim()
+
+    it('contributes no more text than a composer message, and says it was cut', () => {
+      const [turn] = mapRowsToThreadMessages([msg({ content: long })], ASSISTANT)
+
+      expect(turn!.content.startsWith(long.slice(0, ASSISTANT_MESSAGE_CHAR_LIMIT))).toBe(true)
+      const marker = turn!.content.slice(ASSISTANT_MESSAGE_CHAR_LIMIT)
+      expect(marker).toBe(
+        `\n\n[Message cut here: ${(long.length - ASSISTANT_MESSAGE_CHAR_LIMIT).toLocaleString('en-US')} more characters not shown]`
+      )
+    })
+
+    it('keeps a whole thread of them within what 40 composer messages cost', () => {
+      const turns = mapRowsToThreadMessages(
+        Array.from({ length: ASSISTANT_THREAD_WINDOW }, () => msg({ content: long })),
+        ASSISTANT
+      )
+
+      const total = turns.reduce((sum, turn) => sum + turn.content.length, 0)
+      expect(total).toBeLessThanOrEqual(
+        ASSISTANT_THREAD_WINDOW * (ASSISTANT_MESSAGE_CHAR_LIMIT + 100)
+      )
+    })
+
+    it('caps a teammate reply the same way', () => {
+      const [turn] = mapRowsToThreadMessages(
+        [msg({ senderType: 'agent', authorId: AGENT, content: long })],
+        ASSISTANT
+      )
+
+      expect(turn!.content.length).toBeLessThan(ASSISTANT_MESSAGE_CHAR_LIMIT + 100)
+    })
+
+    it('leaves a message at the limit exactly as it is', () => {
+      const atLimit = 'a'.repeat(ASSISTANT_MESSAGE_CHAR_LIMIT)
+
+      const [turn] = mapRowsToThreadMessages([msg({ content: atLimit })], ASSISTANT)
+
+      expect(turn!.content).toBe(atLimit)
+    })
+
+    it('does not cut a character in half', () => {
+      const body = 'a'.repeat(ASSISTANT_MESSAGE_CHAR_LIMIT - 1) + '😀 more'
+
+      const [turn] = mapRowsToThreadMessages([msg({ content: body })], ASSISTANT)
+
+      expect(turn!.content.startsWith('a'.repeat(ASSISTANT_MESSAGE_CHAR_LIMIT - 1) + '\n\n[')).toBe(
+        true
+      )
+    })
+  })
+
   it('maps a visitor message to a customer turn', () => {
     expect(
       mapRowsToThreadMessages([msg({ senderType: 'visitor', content: 'help' })], ASSISTANT)

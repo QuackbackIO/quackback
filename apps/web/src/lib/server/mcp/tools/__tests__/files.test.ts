@@ -77,7 +77,6 @@ describe('file MCP tools', () => {
       name: 'invoice.pdf',
       source: 'api',
       uploadedById: 'principal_key',
-      unverifiedSender: false,
     })
     const [[storeArgs]] = mockStoreFile.mock.calls
     expect(Buffer.from(storeArgs.bytes).toString()).toBe('%PDF-1.4 fake pdf bytes')

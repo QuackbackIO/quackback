@@ -1304,7 +1304,6 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `lib/server/functions/help-center.ts`::listPublicArticlesFn | server-fn |
 | `lib/server/functions/help-center.ts`::listPublicArticlesForCategoryFn | server-fn |
 | `lib/server/functions/help-center.ts`::listPublicCategoriesFn | server-fn |
-| `lib/server/functions/help-center.ts`::listPublicCategoryEditorsFn | server-fn |
 | `lib/server/functions/help-center.ts`::recordArticleFeedbackFn | server-fn |
 | `lib/server/functions/help-center.ts`::recordPublicArticleViewFn | server-fn |
 | `lib/server/functions/help-center.ts`::resolvePublicArticleRefFn | server-fn |
@@ -1444,6 +1443,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/api/files/comment.$commentId.$fileId.ts`::GET | route |
 | `routes/api/files/opened.ts`::POST | route |
 | `routes/api/files/post.$postId.$fileId.ts`::GET | route |
+| `routes/api/health.host.ts`::GET | route |
 | `routes/api/health.live.ts`::GET | route |
 | `routes/api/health.ready.ts`::GET | route |
 | `routes/api/health.ts`::GET | route |

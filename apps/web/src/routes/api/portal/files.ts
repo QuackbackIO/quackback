@@ -5,7 +5,12 @@ import { db, eq, principal } from '@/lib/server/db'
 import { incrementBucket, bucketRetryAfter } from '@/lib/server/utils/rate-bucket'
 import { handleFileUploadRequest } from '@/lib/server/domains/files/files.upload'
 
-/** POST /api/portal/files?name=<file name> — a signed-in portal user attaching a file. */
+/**
+ * POST /api/portal/files?name=<file name> — a signed-in portal user attaching a file.
+ *
+ * Whoever is signed in, a file sent from the portal gets the customer policy:
+ * a team member sends other types from the inbox (`/api/upload/file`).
+ */
 export async function handlePortalFileUpload({ request }: { request: Request }): Promise<Response> {
   const session = await auth.api.getSession({ headers: request.headers })
   if (!session?.user) return Response.json({ error: 'Unauthorized' }, { status: 401 })
@@ -26,7 +31,6 @@ export async function handlePortalFileUpload({ request }: { request: Request }):
   return handleFileUploadRequest(request, {
     source: 'portal',
     uploadedById: record.id,
-    unverifiedSender: record.type !== 'user',
   })
 }
 
