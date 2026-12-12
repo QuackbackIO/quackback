@@ -407,6 +407,14 @@ interface SuccessPost {
   pendingReview?: boolean
 }
 
+interface SelectedHelpCategory {
+  id: string
+  name: string
+  icon: string | null
+  /** The collection this one was opened from; back returns there. */
+  parent?: SelectedHelpCategory | null
+}
+
 /**
  * The view entrance, in CSS (tw-animate-css `animate-in`) so the embeddable
  * widget ships no animation library: 220 ms on the widget's push curve, from
@@ -615,11 +623,7 @@ function WidgetPage() {
   // round-trip: back from a result lands on the same results, not the
   // collection list.
   const [helpSearch, setHelpSearch] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState<{
-    id: string
-    name: string
-    icon: string | null
-  } | null>(null)
+  const [selectedCategory, setSelectedCategory] = useState<SelectedHelpCategory | null>(null)
   const [composeRequest, setComposeRequest] = useState<WidgetComposeRequest | null>(null)
   const composeNonceRef = useRef(0)
   const [collapseRequest, setCollapseRequest] = useState(0)
@@ -832,6 +836,11 @@ function WidgetPage() {
       return
     }
     if (view === 'help-category') {
+      // A subcategory opened from its parent returns to that parent.
+      if (selectedCategory?.parent) {
+        setSelectedCategory(selectedCategory.parent)
+        return
+      }
       setSelectedCategory(null)
       setView('help')
       return
@@ -932,6 +941,20 @@ function WidgetPage() {
     (categoryId: string, categoryName: string, categoryIcon: string | null) => {
       lastNavRef.current = 'move'
       setSelectedCategory({ id: categoryId, name: categoryName, icon: categoryIcon })
+      setView('help-category')
+    },
+    []
+  )
+
+  const handleHelpSubcategorySelect = useCallback(
+    (categoryId: string, categoryName: string, categoryIcon: string | null) => {
+      lastNavRef.current = 'move'
+      setSelectedCategory((parent) => ({
+        id: categoryId,
+        name: categoryName,
+        icon: categoryIcon,
+        parent,
+      }))
       setView('help-category')
     },
     []
@@ -1181,6 +1204,7 @@ function WidgetPage() {
             categoryName={selectedCategory.name}
             categoryIcon={selectedCategory.icon}
             onArticleSelect={handleHelpCategoryArticleSelect}
+            onCategorySelect={handleHelpSubcategorySelect}
             onCategoryUnavailable={handleHelpCategoryUnavailable}
           />
         </ViewTransition>
