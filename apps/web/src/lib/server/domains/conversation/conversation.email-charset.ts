@@ -12,21 +12,9 @@
  * with the app. Every function here is a single pass over its input.
  */
 
-/** A charset label longer than this is not a label; it is ignored. */
-const MAX_CHARSET_LABEL_CHARS = 40
-
-/** Labels that promise 7-bit text. Mail that carries 8-bit bytes under one of
- *  them (very common) is treated as undeclared instead of as Windows-1252,
- *  which is what `TextDecoder` maps these labels to. */
-const ASCII_LABELS = new Set([
-  'us-ascii',
-  'ascii',
-  'ansi_x3.4-1968',
-  'ansi_x3.4-1986',
-  'iso646-us',
-  'iso-646.irv:1991',
-  '646',
-])
+/** A declared charset longer than this (quotes and language suffix included)
+ *  is not a label; it is ignored before anything else looks at it. */
+export const MAX_CHARSET_LABEL_CHARS = 40
 
 /** Labels meaning "UTF-16, byte order given by the BOM". `TextDecoder` reads
  *  all of them as little-endian whatever the BOM says. */
@@ -60,7 +48,9 @@ const CHARSET_ALIASES: Record<string, string> = {
  * (`iso-8859-1*en`) dropped. Null when nothing usable is left.
  */
 export function normalizeCharsetLabel(raw: string | null | undefined): string | null {
-  if (!raw) return null
+  // The length is checked first: everything below then runs on a short string,
+  // whatever the sender put in the header.
+  if (!raw || raw.length > MAX_CHARSET_LABEL_CHARS) return null
   let label = raw
     .trim()
     .replace(/^["']+/, '')
@@ -69,8 +59,7 @@ export function normalizeCharsetLabel(raw: string | null | undefined): string | 
     .toLowerCase()
   const star = label.indexOf('*')
   if (star !== -1) label = label.slice(0, star).trim()
-  if (!label || label.length > MAX_CHARSET_LABEL_CHARS) return null
-  return label
+  return label || null
 }
 
 /** What Windows-1252 puts at 0x80 to 0x9F, where ISO-8859-1 has control
@@ -92,17 +81,34 @@ const WINDOWS_1252_HIGH = String.fromCharCode(
  * codes, which loses curly quotes, dashes and the euro sign.
  */
 function decodeWindows1252(bytes: Uint8Array): string {
-  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-    .toString('latin1')
-    .replace(/[\u0080-\u009f]/g, (c) => WINDOWS_1252_HIGH[c.charCodeAt(0) - 0x80]!)
+  const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1')
+  // Outside 0x80 to 0x9F the two character sets are the same.
+  if (!/[\u0080-\u009f]/.test(text)) return text
+  const units = Buffer.allocUnsafe(bytes.length * 2)
+  for (let i = 0; i < bytes.length; i++) {
+    const byte = bytes[i]!
+    const unit = byte >= 0x80 && byte <= 0x9f ? WINDOWS_1252_HIGH.charCodeAt(byte - 0x80) : byte
+    units[2 * i] = unit & 0xff
+    units[2 * i + 1] = unit >> 8
+  }
+  return units.toString('utf16le')
 }
+
+/** One decoder for the check every undeclared piece of text goes through. It
+ *  is called once per header line, so it is not rebuilt each time. */
+const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true })
 
 /**
  * Decode bytes under a normalized label. Null when the runtime has no decoder
  * for the label, or when `fatal` is set and the bytes are not valid in it.
+ *
+ * A Windows-1252 label (which `iso-8859-1`, `latin1` and `us-ascii` all are)
+ * is taken at its word only when `fatal` is set. Otherwise bytes that are valid
+ * UTF-8 are read as UTF-8: mail software that writes UTF-8 under one of these
+ * labels is common, and real Windows-1252 text is almost never valid UTF-8.
  */
 function decodeWithLabel(bytes: Uint8Array, label: string, fatal: boolean): string | null {
-  let name = CHARSET_ALIASES[label] ?? label
+  let name = Object.hasOwn(CHARSET_ALIASES, label) ? CHARSET_ALIASES[label]! : label
   // UTF-16 with the byte order taken from the BOM, big-endian without one
   // (RFC 2781 section 4.3).
   if (UTF16_LABELS.has(name)) {
@@ -110,7 +116,8 @@ function decodeWithLabel(bytes: Uint8Array, label: string, fatal: boolean): stri
   }
   try {
     const decoder = new TextDecoder(name, { fatal })
-    return decoder.encoding === 'windows-1252' ? decodeWindows1252(bytes) : decoder.decode(bytes)
+    if (decoder.encoding !== 'windows-1252') return decoder.decode(bytes)
+    return fatal ? decodeWindows1252(bytes) : decodeUndeclaredText(bytes)
   } catch {
     return null
   }
@@ -123,7 +130,11 @@ function decodeWithLabel(bytes: Uint8Array, label: string, fatal: boolean): stri
  * the ASCII part of a message and is right for most Western legacy mail.
  */
 export function decodeUndeclaredText(bytes: Uint8Array): string {
-  return decodeWithLabel(bytes, 'utf-8', true) ?? decodeWindows1252(bytes)
+  try {
+    return STRICT_UTF8.decode(bytes)
+  } catch {
+    return decodeWindows1252(bytes)
+  }
 }
 
 /**
@@ -140,13 +151,12 @@ export function decodeCharsetStrict(bytes: Uint8Array, charset: string | null): 
  * Decode the bytes of a text body in its declared character set.
  *
  * Never throws and never drops the body: a byte sequence that is invalid in the
- * declared charset becomes U+FFFD in place, and an absent, unknown or
- * ASCII-only declaration falls back to `decodeUndeclaredText`.
+ * declared charset becomes U+FFFD in place, and an absent or unknown
+ * declaration falls back to `decodeUndeclaredText`.
  */
 export function decodeCharset(bytes: Uint8Array, charset: string | null): string {
   const label = normalizeCharsetLabel(charset)
-  if (!label || ASCII_LABELS.has(label)) return decodeUndeclaredText(bytes)
-  return decodeWithLabel(bytes, label, false) ?? decodeUndeclaredText(bytes)
+  return (label && decodeWithLabel(bytes, label, false)) ?? decodeUndeclaredText(bytes)
 }
 
 /** The value of a hex digit's char code, or -1. */

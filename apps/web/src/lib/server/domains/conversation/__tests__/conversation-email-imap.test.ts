@@ -187,8 +187,9 @@ describe('the socket client', () => {
    * A mailbox holding one message, speaking just enough IMAP for the client:
    * greeting, LOGIN, SELECT, UID SEARCH, UID FETCH with a literal, LOGOUT.
    */
-  function fakeImapServer(message: Buffer): Promise<Server> {
+  function fakeImapServer(message: Buffer, chunkBytes = message.length): Promise<Server> {
     const server = createServer((socket) => {
+      socket.setNoDelay(true)
       socket.write('* OK ready\r\n')
       let pending = ''
       socket.on('data', (chunk) => {
@@ -202,8 +203,20 @@ describe('the socket client', () => {
           if (command.startsWith('UID SEARCH')) socket.write('* SEARCH 7\r\n')
           if (command.startsWith('UID FETCH')) {
             socket.write(`* 1 FETCH (UID 7 BODY[] {${message.length}}\r\n`)
-            socket.write(message)
-            socket.write(')\r\n')
+            // In pieces, each flushed before the next, so the client sees the
+            // message arrive across many reads.
+            let sent = 0
+            const sendNext = (): void => {
+              if (sent >= message.length) {
+                socket.write(`)\r\n${tag} OK done\r\n`)
+                return
+              }
+              const piece = message.subarray(sent, sent + chunkBytes)
+              sent += piece.length
+              socket.write(piece, () => setImmediate(sendNext))
+            }
+            sendNext()
+            continue
           }
           socket.write(`${tag} OK done\r\n`)
           if (command === 'LOGOUT') socket.end()
@@ -256,4 +269,46 @@ describe('the socket client', () => {
       await new Promise((resolve) => server.close(resolve))
     }
   })
+
+  it.each([1, 3, 7])(
+    'counts the literal in octets when multi-byte text arrives %i bytes at a time',
+    async (chunkBytes) => {
+      // 2-, 3- and 4-byte UTF-8 characters and line breaks, cut mid-character.
+      const body = 'Größe 会话已过期 😀\r\nzweite Zeile: 王芳\r\nlast line'
+      const message = Buffer.from(
+        [
+          'From: Jörg Müßig <j@example.com>',
+          'To: reply+x@d',
+          'Message-ID: <utf8@example.com>',
+          'Content-Type: text/plain; charset=utf-8',
+          'Content-Transfer-Encoding: 8bit',
+          '',
+          body,
+        ].join('\r\n'),
+        'utf8'
+      )
+      const server = await fakeImapServer(message, chunkBytes)
+      try {
+        const client = await createImapClient({
+          host: '127.0.0.1',
+          port: (server.address() as AddressInfo).port,
+          user: 'u',
+          password: 'p',
+          tls: false,
+          mailbox: 'INBOX',
+        })
+        const fetched = await client.fetchUnseen()
+        await client.close()
+
+        expect(fetched).toHaveLength(1)
+        expect(Buffer.from(fetched[0]!.raw as Uint8Array).equals(message)).toBe(true)
+        const { parseRawEmail } = await import('../conversation.email-inbound')
+        const parsed = parseRawEmail(fetched[0]!.raw)
+        expect(parsed.from).toBe('Jörg Müßig <j@example.com>')
+        expect(parsed.text).toBe(body.replace(/\r\n/g, '\n'))
+      } finally {
+        await new Promise((resolve) => server.close(resolve))
+      }
+    }
+  )
 })

@@ -267,9 +267,18 @@ export function stripAngleBrackets(id: string): string {
 /** One run of adjacent encoded-words that share a charset. */
 interface EncodedWordRun {
   charset: string | null
-  chunks: Buffer[]
-  /** The run as it was written, kept for when it cannot be decoded. */
-  raw: string
+  words: { bytes: Buffer; raw: string }[]
+}
+
+/** Decode a run: joined when that is valid text, otherwise word by word, with
+ *  any word that still cannot be decoded left as it was written. */
+function decodeEncodedWordRun(run: EncodedWordRun): string {
+  const { charset, words } = run
+  if (words.length > 1) {
+    const joined = decodeCharsetStrict(Buffer.concat(words.map((word) => word.bytes)), charset)
+    if (joined !== null) return joined
+  }
+  return words.map((word) => decodeCharsetStrict(word.bytes, charset) ?? word.raw).join('')
 }
 
 /**
@@ -285,7 +294,9 @@ interface EncodedWordRun {
  * `TextDecoder` knows, in any case, with an optional RFC 2231 `*lang` suffix).
  * Adjacent words in the same charset are joined as bytes before decoding,
  * because senders split long text at byte positions and a multi-byte character
- * cut in two is not decodable one word at a time.
+ * cut in two is not decodable one word at a time. When a joined run is not
+ * valid text, its words are decoded one at a time instead, so one bad word
+ * does not keep its neighbours encoded.
  *
  * Plain ASCII passes through untouched, so this is safe to apply to any header.
  * An unknown charset or malformed payload keeps the original token rather than
@@ -297,8 +308,7 @@ export function decodeEncodedWords(value: string | null): string | null {
   let last = 0
   let run: EncodedWordRun | null = null
   const flush = (): void => {
-    if (!run) return
-    out += decodeCharsetStrict(Buffer.concat(run.chunks), run.charset) ?? run.raw
+    if (run) out += decodeEncodedWordRun(run)
     run = null
   }
   for (const match of value.matchAll(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g)) {
@@ -314,13 +324,12 @@ export function decodeEncodedWords(value: string | null): string | null {
     // Whitespace *between* two encoded-words is folding artefact, not content.
     const adjacent: boolean = run !== null && gap.trim() === ''
     if (adjacent && run!.charset === charset) {
-      run!.chunks.push(bytes)
-      run!.raw += gap + whole
+      run!.words.push({ bytes, raw: whole })
       continue
     }
     flush()
     if (!adjacent) out += gap
-    run = { charset, chunks: [bytes], raw: whole }
+    run = { charset, words: [{ bytes, raw: whole }] }
   }
   flush()
   return out + value.slice(last)
@@ -527,16 +536,32 @@ function toWireString(raw: string | Uint8Array): string {
   return hasNonAscii(raw) ? Buffer.from(raw, 'utf8').toString('latin1') : raw
 }
 
-/** Decode the octets of a header block. Headers are ASCII by rule; raw 8-bit
- *  text in one is UTF-8 (RFC 6532) or, from older software, a legacy code page. */
-function decodeHeaderOctets(headerBlock: string): string {
-  if (!hasNonAscii(headerBlock)) return headerBlock
-  return decodeUndeclaredText(Buffer.from(headerBlock, 'latin1'))
+/** Decode the octets of one header line, or of a value taken from one. Headers
+ *  are ASCII by rule; raw 8-bit text in one is UTF-8 (RFC 6532) or, from older
+ *  software, a legacy code page. Decided line by line, so one header written
+ *  in a legacy code page does not change how the others are read. */
+function decodeHeaderOctets(octets: string): string {
+  if (!hasNonAscii(octets)) return octets
+  return decodeUndeclaredText(Buffer.from(octets, 'latin1'))
 }
 
 interface RawHeader {
   name: string
+  /** The value as text. */
   value: string
+  /** The value as it arrived, one character per octet. Parameters are read
+   *  from this: a boundary has to match the body byte for byte, and an
+   *  RFC 2231 value names the charset its own bytes are in. */
+  octets: string
+}
+
+/** The undecoded value of a raw header, or null. */
+function readHeaderOctets(headers: RawHeader[], name: string): string | null {
+  const want = name.toLowerCase()
+  for (const header of headers) {
+    if (header.name.toLowerCase() === want) return header.octets || null
+  }
+  return null
 }
 
 /** Split a raw message into its header block and body at the first blank line. */
@@ -551,14 +576,18 @@ function splitHeadersAndBody(raw: string): { headerBlock: string; body: string }
  *  continuation lines (leading whitespace) per RFC 5322. */
 function parseRawHeaders(headerBlock: string): RawHeader[] {
   const headers: RawHeader[] = []
-  for (const line of decodeHeaderOctets(headerBlock).split('\n')) {
+  for (const line of headerBlock.split('\n')) {
     if (/^[ \t]/.test(line) && headers.length > 0) {
-      headers[headers.length - 1].value += ' ' + line.trim()
+      const last = headers[headers.length - 1]
+      const octets = line.trim()
+      last.value += ' ' + decodeHeaderOctets(octets)
+      last.octets += ' ' + octets
       continue
     }
     const colon = line.indexOf(':')
     if (colon === -1) continue
-    headers.push({ name: line.slice(0, colon).trim(), value: line.slice(colon + 1).trim() })
+    const octets = line.slice(colon + 1).trim()
+    headers.push({ name: line.slice(0, colon).trim(), value: decodeHeaderOctets(octets), octets })
   }
   return headers
 }
@@ -663,7 +692,7 @@ function decodeExtendedParam(value: string): string {
  *  character may be split across two sections. */
 function decodeContinuedParam(sections: { encoded: boolean; value: string }[]): string {
   if (!sections.some((section) => section.encoded)) {
-    return sections.map((section) => section.value).join('')
+    return decodeHeaderOctets(sections.map((section) => section.value).join(''))
   }
   let charset: string | null = null
   const chunks: Buffer[] = []
@@ -677,19 +706,23 @@ function decodeContinuedParam(sections: { encoded: boolean; value: string }[]): 
         value = value.slice(second + 1)
       }
     }
-    chunks.push(section.encoded ? decodeHexEscapes(value, '%') : Buffer.from(value, 'utf8'))
+    chunks.push(section.encoded ? decodeHexEscapes(value, '%') : Buffer.from(value, 'latin1'))
   })
   return decodeCharset(Buffer.concat(chunks), charset)
 }
 
 /**
- * Read a parameter from a header value, or null. Understands the three ways a
- * value is written: plain (`name="value"` / `name=value`), RFC 2231 extended
- * (`name*=utf-8''%E2%82%AC.pdf`) and RFC 2231 continued (`name*0*=`, `name*1=`).
- * The RFC 2231 forms win over the plain one, which a sender includes only as an
- * ASCII fallback for old software.
+ * Read a parameter from an undecoded header value (see `RawHeader.octets`), or
+ * null. Understands the three ways a value is written: plain (`name="value"` /
+ * `name=value`), RFC 2231 extended (`name*=utf-8''%E2%82%AC.pdf`) and RFC 2231
+ * continued (`name*0*=`, `name*1=`). The RFC 2231 forms win over the plain one,
+ * which a sender includes only as an ASCII fallback for old software.
+ *
+ * `encodedWords` also decodes RFC 2047 encoded-words, which many senders put
+ * in a plain value. An RFC 2231 value is never read that way: it already says
+ * what its bytes are.
  */
-function readParam(header: string | null, name: string): string | null {
+function readParam(header: string | null, name: string, encodedWords = false): string | null {
   if (!header) return null
   const want = name.toLowerCase()
   let plain: string | null = null
@@ -707,7 +740,11 @@ function readParam(header: string | null, name: string): string | null {
       }
     }
   }
-  let value = plain
+  let value: string | null = null
+  if (plain !== null) {
+    value = decodeHeaderOctets(plain)
+    if (encodedWords) value = decodeEncodedWords(value)
+  }
   if (extended !== null) {
     value = decodeExtendedParam(extended)
   } else if (sections.has(0)) {
@@ -757,9 +794,12 @@ function walkMime(
   if (depth > MAX_MIME_DEPTH) return
   const ctHeader = readHeader(headers, 'content-type')
   const contentType = ctHeader ?? (topLevel ? 'text/plain' : '')
+  const ctOctets = readHeaderOctets(headers, 'content-type')
 
   if (/^multipart\//i.test(contentType)) {
-    const boundary = boundaryOf(contentType)
+    // From the undecoded header: the body is still octets, and the boundary
+    // has to match it byte for byte.
+    const boundary = boundaryOf(ctOctets ?? '')
     if (!boundary) return
     const escaped = boundary.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     for (const segment of body.split(new RegExp(`--${escaped}`))) {
@@ -779,13 +819,15 @@ function walkMime(
   if (!ctHeader && !cd && !cidHeader && !cte && !topLevel) return
 
   const disposition = readDisposition(cd)
-  const filename = readParam(cd, 'filename') ?? readParam(contentType, 'name')
+  const filename =
+    readParam(readHeaderOctets(headers, 'content-disposition'), 'filename', true) ??
+    readParam(ctOctets, 'name', true)
   const isTextPlain = /^text\/plain/i.test(contentType)
   const isTextHtml = /^text\/html/i.test(contentType)
   const isBodyPart = (isTextPlain || isTextHtml) && disposition !== 'attachment' && !filename
 
   if (isBodyPart) {
-    const charset = readParam(contentType, 'charset')
+    const charset = readParam(ctOctets, 'charset')
     if (isTextPlain && !out.text) out.text = decodeTextBody(cte, charset, body)
     else if (isTextHtml && !out.html) out.html = decodeTextBody(cte, charset, body)
     return
@@ -800,7 +842,7 @@ function walkMime(
   out.attachments.push({
     bytes,
     contentType: mimeOnly(contentType),
-    filename: decodeEncodedWords(filename),
+    filename,
     contentId,
     disposition: disposition ?? (contentId ? 'inline' : 'attachment'),
   })

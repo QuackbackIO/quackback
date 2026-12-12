@@ -7,6 +7,7 @@
  * agree with itself and still be wrong.
  */
 import { describe, expect, it } from 'vitest'
+import { MAX_CHARSET_LABEL_CHARS, normalizeCharsetLabel } from '../conversation.email-charset'
 import { decodeEncodedWords, parseRawEmail } from '../conversation.email-inbound'
 
 const hex = (value: string): Buffer => Buffer.from(value, 'hex')
@@ -518,5 +519,178 @@ describe('two messages from real senders', () => {
     expect(parsed.html).toContain('会话已过期')
     expect(parsed.html).toContain('<div>谢谢！<br>王芳</div>')
     expect(parsed.html).not.toContain('�')
+  })
+})
+
+describe('bounds on what a sender controls', () => {
+  // A label that is quotes all the way through, with a letter at each end so
+  // no quote is at an edge. Anything that strips quotes with a pattern before
+  // checking the length rescans it from every quote.
+  const hugeLabel = `x${'"'.repeat(200_000)}x`
+  const koi8 = hex('f0d2c9d7c5d42c20d3dea3d420cec5d7c5d2ced9ca')
+
+  /** Run once and return the result with the milliseconds it took. */
+  function timed<T>(run: () => T): { result: T; ms: number } {
+    const start = performance.now()
+    const result = run()
+    return { result, ms: performance.now() - start }
+  }
+
+  it('rejects an overlong charset label without scanning it', () => {
+    const { result, ms } = timed(() => normalizeCharsetLabel(hugeLabel))
+    expect(result).toBeNull()
+    expect(ms).toBeLessThan(50)
+  })
+
+  it('reads a message whose Content-Type charset is 200 KB long', () => {
+    const raw = message({ charsetParam: `charset=${hugeLabel}`, encoding: 'base64', body: koi8 })
+    const { result, ms } = timed(() => parseRawEmail(raw))
+    // Not a label, so the body takes the fallback for an unknown charset.
+    expect(result.text).toBe('ðÒÉ×ÅÔ, ÓÞ£Ô ÎÅ×ÅÒÎÙÊ')
+    expect(ms).toBeLessThan(250)
+  })
+
+  it('reads a message whose encoded-word charset is 200 KB long', () => {
+    const word = `=?${hugeLabel}?Q?abc?=`
+    const raw = Buffer.from(
+      [`From: ${word} <a@example.com>`, `Subject: ${word}`, '', 'body'].join('\r\n'),
+      'latin1'
+    )
+    const { result, ms } = timed(() => parseRawEmail(raw))
+    expect(result.subject).toBe(word)
+    expect(result.text).toBe('body')
+    expect(ms).toBeLessThan(250)
+  })
+
+  it('reads a message whose RFC 2231 charset is 200 KB long', () => {
+    const raw = Buffer.from(
+      [
+        'Content-Type: application/pdf',
+        `Content-Disposition: attachment; filename*=${hugeLabel}''Gr%F6%DFe.pdf`,
+        'Content-Transfer-Encoding: base64',
+        '',
+        'JVBERi0xLjQK',
+      ].join('\r\n'),
+      'latin1'
+    )
+    const { result, ms } = timed(() => parseRawEmail(raw))
+    expect(result.attachments?.[0]?.filename).toBe('Größe.pdf')
+    expect(ms).toBeLessThan(250)
+  })
+
+  it('honours a charset declaration up to the length cap and ignores a longer one', () => {
+    // A language suffix pads a real label to an exact length.
+    const padded = (length: number) => `koi8-r*${'x'.repeat(length - 'koi8-r*'.length)}`
+    const text = (charset: string) =>
+      parseRawEmail(message({ charsetParam: `charset=${charset}`, encoding: 'base64', body: koi8 }))
+        .text
+    expect(text(padded(MAX_CHARSET_LABEL_CHARS))).toBe('Привет, счёт неверный')
+    expect(text(padded(MAX_CHARSET_LABEL_CHARS + 1))).toBe('ðÒÉ×ÅÔ, ÓÞ£Ô ÎÅ×ÅÒÎÙÊ')
+  })
+
+  it('reads the first 64 parameters of a header and no more', () => {
+    const nameAfter = (junk: number): string | null | undefined => {
+      const params = Array.from({ length: junk }, (_, i) => `p${i}=v`)
+      const raw = [
+        'Content-Type: application/pdf',
+        `Content-Disposition: attachment; ${[...params, 'filename="late.pdf"'].join('; ')}`,
+        'Content-Transfer-Encoding: base64',
+        '',
+        'JVBERi0xLjQK',
+      ].join('\r\n')
+      return parseRawEmail(Buffer.from(raw, 'latin1')).attachments?.[0]?.filename
+    }
+    expect(nameAfter(63)).toBe('late.pdf')
+    expect(nameAfter(64)).toBeNull()
+  })
+})
+
+describe('malformed mail that was readable before', () => {
+  it('matches a multipart boundary written in raw UTF-8', () => {
+    const raw = Buffer.from(
+      [
+        'From: sender@example.com',
+        'Content-Type: multipart/mixed; boundary="grüße"',
+        '',
+        '--grüße',
+        'Content-Type: text/plain; charset=utf-8',
+        '',
+        'plain body',
+        '--grüße--',
+        '',
+      ].join('\r\n'),
+      'utf8'
+    )
+    expect(parseRawEmail(raw).text?.trim()).toBe('plain body')
+  })
+
+  it('matches a multipart boundary written in a legacy code page', () => {
+    const raw = Buffer.from(
+      [
+        'From: sender@example.com',
+        'Content-Type: multipart/mixed; boundary="grüße"',
+        '',
+        '--grüße',
+        'Content-Type: text/plain; charset=utf-8',
+        '',
+        'plain body',
+        '--grüße--',
+        '',
+      ].join('\r\n'),
+      'latin1'
+    )
+    expect(parseRawEmail(raw).text?.trim()).toBe('plain body')
+  })
+
+  it('reads each header line on its own: one legacy byte does not spoil the UTF-8 ones', () => {
+    const raw = Buffer.concat([
+      Buffer.from('From: Jörg Müßig <j@example.com>\r\nSubject: Grüße aus Köln\r\n', 'utf8'),
+      Buffer.from('X-Mailer: caf\xe9\r\n\r\nbody', 'latin1'),
+    ])
+    const parsed = parseRawEmail(raw)
+    expect(parsed.subject).toBe('Grüße aus Köln')
+    expect(parsed.from).toBe('Jörg Müßig <j@example.com>')
+  })
+
+  it('decodes the good encoded-words of a run that has a bad one', () => {
+    expect(
+      decodeEncodedWords('=?utf-8?Q?=FF?= =?UTF-8?B?44GT44KT44Gr?= =?UTF-8?B?44Gh44Gv?=')
+    ).toBe('=?utf-8?Q?=FF?=こんにちは')
+    // A character split across two words still joins when a later word is bad.
+    expect(decodeEncodedWords('=?UTF-8?B?546L6A==?= =?UTF-8?B?irM=?= ok')).toBe('王芳 ok')
+  })
+
+  it('reads UTF-8 text sent under a Latin-1 or Windows-1252 label as UTF-8', () => {
+    const utf8 = Buffer.from('Größe 会话', 'utf8')
+    for (const label of ['iso-8859-1', 'windows-1252', 'latin1']) {
+      const raw = message({ charsetParam: `charset=${label}`, encoding: '8bit', body: utf8 })
+      expect(parseRawEmail(raw).text).toBe('Größe 会话')
+    }
+  })
+
+  it('does not read an RFC 2231 name a second time as an encoded-word', () => {
+    const raw = Buffer.from(
+      [
+        'Content-Type: application/pdf',
+        "Content-Disposition: attachment; filename*=utf-8''%3D%3Futf-8%3FQ%3Fa.exe%3F%3D.pdf",
+        'Content-Transfer-Encoding: base64',
+        '',
+        'JVBERi0xLjQK',
+      ].join('\r\n'),
+      'latin1'
+    )
+    expect(parseRawEmail(raw).attachments?.[0]?.filename).toBe('=?utf-8?Q?a.exe?=.pdf')
+  })
+
+  it('reads raw 8-bit bytes in an RFC 2231 name in the charset it declares', () => {
+    const raw = Buffer.concat([
+      Buffer.from(
+        "Content-Type: application/pdf\r\nContent-Disposition: attachment; filename*=gbk''",
+        'latin1'
+      ),
+      hex('b7a2c6b1'),
+      Buffer.from('.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQK', 'latin1'),
+    ])
+    expect(parseRawEmail(raw).attachments?.[0]?.filename).toBe('发票.pdf')
   })
 })
