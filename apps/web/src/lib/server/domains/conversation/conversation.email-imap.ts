@@ -76,17 +76,34 @@ export function readImapConfig(env: EnvLike = process.env): ImapConfig | null {
  * Per-message isolation: a message whose ingest THROWS (a transient failure) is
  * left unseen for the next poll, while a routable-but-dropped message (spam,
  * unroutable, suppressed) is marked seen so it isn't reprocessed forever.
+ *
+ * A message that cannot be PARSED is marked seen too. Parsing reads nothing
+ * but the message, so the same bytes fail the same way on every poll: left
+ * unseen, one such message would be fetched and fail forever.
  */
 export async function pollOnce(
   client: ImapClient,
-  ingest: (parsed: ParsedInboundEmail) => Promise<IngestInboundResult>
+  ingest: (parsed: ParsedInboundEmail) => Promise<IngestInboundResult>,
+  parse: (raw: string | Uint8Array) => ParsedInboundEmail = parseRawEmail
 ): Promise<{ fetched: number; ingested: number; failed: number }> {
   const messages = await client.fetchUnseen()
   let ingested = 0
   let failed = 0
   for (const message of messages) {
     try {
-      const result = await ingest(parseRawEmail(message.raw))
+      let parsed: ParsedInboundEmail
+      try {
+        parsed = parse(message.raw)
+      } catch (err) {
+        log.error(
+          { err, uid: message.uid, bytes: message.raw.length },
+          'imap message could not be parsed; marking it seen and skipping it'
+        )
+        await client.markSeen(message.uid)
+        failed++
+        continue
+      }
+      const result = await ingest(parsed)
       if (result.status === 'ingested' || result.status === 'ingested_ticket') ingested++
       await client.markSeen(message.uid)
     } catch (err) {

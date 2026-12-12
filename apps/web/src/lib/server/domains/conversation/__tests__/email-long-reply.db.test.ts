@@ -595,6 +595,43 @@ describe.skipIf(!fixture.available)('a long email reply (real DB, rolled back)',
     expect(await messagesOf(conversationId)).toHaveLength(1)
   })
 
+  it('stores an IMAP reply whose multipart boundary is 1 MB long, and marks it seen', async () => {
+    const customer = await seedCustomer()
+    const conversationId = await seedConversation(customer.id)
+    const boundary = 'b'.repeat(1024 * 1024)
+    const raw = [
+      `From: ${customer.email}`,
+      `To: ${inboundReplyToAddress(conversationId, SLUG)}`,
+      'Subject: Re: Export',
+      `Message-ID: <${suffix()}@acme.com>`,
+      `Content-Type: multipart/alternative; boundary="${boundary}"`,
+      '',
+      'The export still fails for me.',
+      `--${boundary}`,
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      'It stops at row 500.',
+      `--${boundary}--`,
+      '',
+    ].join('\r\n')
+    const seen: number[] = []
+    const client: ImapClient = {
+      fetchUnseen: async () => [{ uid: 9, raw: Buffer.from(raw, 'latin1') }],
+      markSeen: async (uid) => {
+        seen.push(uid)
+      },
+      close: async () => {},
+    }
+
+    const polled = await asWorkspace(() => pollOnce(client, ingestParsedEmail))
+
+    expect(polled).toEqual({ fetched: 1, ingested: 1, failed: 0 })
+    expect(seen).toEqual([9])
+    // The body could not be taken apart, so it is stored as it was written.
+    const [stored] = await messagesOf(conversationId)
+    expect(stored!.content.startsWith('The export still fails for me.')).toBe(true)
+  })
+
   it('uploads a long reply’s attachment once however often the message is delivered', async () => {
     const customer = await seedCustomer()
     const conversationId = await seedConversation(customer.id)
