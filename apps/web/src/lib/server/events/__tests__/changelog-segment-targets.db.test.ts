@@ -233,6 +233,11 @@ describe.skipIf(!dbAvailable)('changelog segment targeting (execution-level)', (
         .where(inArray(changelogSubscriptions.principalId, [P_MEMBER, P_OUTSIDER]))
       await activeDb.delete(segments).where(sql`${segments.slug} LIKE ${`seg-%-${runSuffix}`}`)
       await activeDb.delete(user).where(sql`${user.email} LIKE ${`seg-%-${runSuffix}@example.com`}`)
+      // Last, once nothing refers to them: a principal left here holds a
+      // seat in every later suite's count.
+      await activeDb
+        .delete(principal)
+        .where(inArray(principal.id, [P_MEMBER, P_OUTSIDER, P_AUTHOR]))
     }
     delete (globalThis as Record<string, unknown>).__db
     await closeDb?.()

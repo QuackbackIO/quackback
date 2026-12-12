@@ -34,8 +34,17 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
   }
 })
 
+import { createId, toUuid, type ConversationId, type PrincipalId } from '@quackback/ids'
+import { conversationMessages, conversations, principal } from '@/lib/server/db'
 import { __setBackfillsForTests, registeredBackfills, type BatchedBackfill } from '../batched'
-import { checkBackfill, cleanupBackfill, sampleBackfill, sampleWalk, uniqueName } from './harness'
+import {
+  checkBackfill,
+  cleanupBackfill,
+  removeSeededRows,
+  sampleBackfill,
+  sampleWalk,
+  uniqueName,
+} from './harness'
 
 /** The newest migration this build bundles; any migrated test database has it. */
 const NEWEST = (
@@ -58,6 +67,7 @@ afterEach(() => {
 })
 
 afterAll(async () => {
+  await removeSeededRows()
   for (const name of names) await cleanupBackfill(name)
   await closeHarness()
 })
@@ -79,23 +89,50 @@ describe('every registered backfill and follow-up', () => {
     }
   })
 
-  it('leaves none of the conversations its fixtures seed behind', async () => {
-    // Fixtures date their rows a year back; nothing else in the suite does.
-    // A row left here is committed, and fails every later suite that counts
-    // the conversations in the table.
-    const seededLongAgo = async () =>
-      (
-        await testSql()<{ id: string }[]>`
-          SELECT id::text FROM conversations WHERE updated_at < now() - interval '300 days'`
-      ).map((row) => row.id)
-    const before = new Set(await seededLongAgo())
-    __setBackfillsForTests([...registeredBackfills()])
-    for (const entry of registeredBackfills()) {
-      names.push(entry.name)
-      await cleanupBackfill(entry.name)
-      expect(await checkBackfill(entry), entry.name).toEqual([])
+  it('leaves nothing a fixture seeds behind', async () => {
+    // Rows a fixture commits stay for every later suite on the same database:
+    // conversations fail the suites that count them, teammates take seats.
+    const entry = sampleBackfill(named('tidy'), { requiresMigration: NEWEST, followUp: false })
+    const seedTickets = entry.fixture
+    const teammate = createId('principal') as PrincipalId
+    const visitor = createId('principal') as PrincipalId
+    const conversation = createId('conversation') as ConversationId
+    entry.fixture = async (db, ctx) => {
+      const verify = await seedTickets(db, ctx)
+      await db.insert(principal).values([
+        { id: teammate, role: 'member', type: 'user', createdAt: ctx.ticketUpdatedAt },
+        { id: visitor, role: 'user', type: 'user', createdAt: new Date() },
+      ])
+      await db.insert(conversations).values({
+        id: conversation,
+        visitorPrincipalId: visitor,
+        channel: 'messenger',
+        updatedAt: ctx.ticketUpdatedAt,
+      })
+      await db.insert(conversationMessages).values({
+        conversationId: conversation,
+        senderType: 'agent',
+        content: 'Hello',
+      })
+      return verify
     }
-    expect((await seededLongAgo()).filter((id) => !before.has(id))).toEqual([])
+    __setBackfillsForTests([entry])
+
+    expect(await checkBackfill(entry)).toEqual([])
+    await removeSeededRows()
+
+    const left = await testSql()<{ what: string }[]>`
+      SELECT 'ticket' AS what FROM tickets WHERE title LIKE ${`${entry.name}%`}
+      UNION ALL
+      SELECT 'conversation' FROM conversations WHERE id = ${toUuid(conversation)}::uuid
+      UNION ALL
+      SELECT 'message' FROM conversation_messages
+      WHERE conversation_id = ${toUuid(conversation)}::uuid
+      UNION ALL
+      SELECT 'person' FROM principal
+      WHERE id IN (${toUuid(teammate)}::uuid, ${toUuid(visitor)}::uuid)
+    `
+    expect(left.map((row) => row.what)).toEqual([])
   })
 })
 

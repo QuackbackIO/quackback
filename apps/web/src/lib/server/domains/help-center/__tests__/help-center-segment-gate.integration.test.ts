@@ -18,7 +18,7 @@
  */
 import { requireTestDatabase, testDatabaseFailure } from '@/lib/server/__tests__/test-database'
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
-import { sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 
 vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
@@ -203,6 +203,9 @@ describe.skipIf(!dbAvailable)('help-center segment gate (execution-level)', () =
       await activeDb
         .delete(helpCenterArticles)
         .where(sql`${helpCenterArticles.slug} LIKE ${`sg-${runSuffix}-%`}`)
+      // Last, once nothing refers to it: a principal left here holds a seat
+      // in every later suite's count.
+      await activeDb.delete(principal).where(eq(principal.id, P_AUTHOR))
     }
     delete (globalThis as Record<string, unknown>).__db
     await closeDb?.()
