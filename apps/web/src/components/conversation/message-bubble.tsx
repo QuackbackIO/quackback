@@ -44,6 +44,7 @@ import { isJumboEmojiMessage, JUMBO_EMOJI_CLASS } from '@/lib/shared/conversatio
 import { RichTextContent } from '@/components/ui/rich-text-content'
 import { EmbedHydration } from '@/components/shared/embed-hydration'
 import { MessageMarkdown } from '@/components/shared/conversation/message-markdown'
+import { PlainTextMessage } from '@/components/shared/conversation/plain-text-message'
 import type { EmbedOpenMode } from '@/components/shared/quackback-embed-card'
 import { LinkPreviews } from '@/components/shared/link-preview-card'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -332,6 +333,13 @@ function visibleRichBody(contentJson: TiptapContent | null | undefined): TiptapC
   return contentJson && !isEmptyTiptapDoc(contentJson) ? contentJson : null
 }
 
+/** An email that came with no HTML part is stored as its text alone. That text
+ *  is what the sender typed, not Markdown, so it is shown character for
+ *  character; an email with a rich body renders from its document instead. */
+function isPlainTextEmail(viaEmail: boolean | undefined, richBody: TiptapContent | null): boolean {
+  return !!viaEmail && richBody === null
+}
+
 /**
  * Whether a message has a body for its bubble. One that carries only
  * attachments has none: its attachments render on their own, with no empty
@@ -439,6 +447,9 @@ interface VisitorMessageBubbleProps {
   /** Rich TipTap doc (inline images / post embeds). When present it renders in
    *  place of the plain-text `content`; messages without it keep the text path. */
   contentJson?: TiptapContent | null
+  /** The message arrived by email. One with no rich document is plain text and
+   *  is shown as typed instead of being read as Markdown. */
+  viaEmail?: boolean
   /** 'peer' = agent/assistant (left, muted bubble + attribution below);
    *  'self' = the visitor (right, brand bubble). */
   side?: 'peer' | 'self'
@@ -633,6 +644,10 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   // renderer (mention chips), matching the pre-restyle behavior.
   const jumbo = !isNote && isJumboEmojiMessage(message.content, message.contentJson)
   const richBody = visibleRichBody(message.contentJson)
+  const TextBody = isPlainTextEmail(message.viaEmail, richBody) ? PlainTextMessage : MessageMarkdown
+  // An email is translated from its plain text, whether or not it also has a
+  // rich body, so the translation of any email is plain text as well.
+  const TranslationBody = message.viaEmail ? PlainTextMessage : MessageMarkdown
   // An attachment-only message shows its attachments with no empty bubble.
   const hasBody = hasBubbleBody(message.content, richBody) || !!message.block
   // Shown instead of the message's own body: its translation, or its original.
@@ -750,7 +765,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                     <div className={JUMBO_EMOJI_CLASS}>{message.content}</div>
                   ) : shownInstead !== null ? (
                     <>
-                      <MessageMarkdown text={shownInstead} />
+                      <TranslationBody text={shownInstead} />
                       {translationToggle}
                     </>
                   ) : richBody ? (
@@ -781,7 +796,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                   ) : (
                     message.content && (
                       <>
-                        <MessageMarkdown text={message.content} />
+                        <TextBody text={message.content} />
                         {translationToggle}
                       </>
                     )
@@ -1109,6 +1124,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
 export function VisitorMessageBubble({
   content,
   contentJson,
+  viaEmail = false,
   side = 'peer',
   authorName,
   selfLabel,
@@ -1161,6 +1177,8 @@ export function VisitorMessageBubble({
             content &&
             (isAiReply ? (
               <AssistantAnswer text={content} citations={cited ?? []} />
+            ) : isPlainTextEmail(viaEmail, richBody) ? (
+              <PlainTextMessage text={content} />
             ) : (
               <MessageMarkdown text={content} />
             ))
