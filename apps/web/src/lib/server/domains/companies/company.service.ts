@@ -33,7 +33,10 @@ import { isUniqueViolation } from '@/lib/server/utils'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
 import { logger } from '@/lib/server/logger'
-import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
+import {
+  reevaluateSegmentsForEveryone,
+  reevaluateSegmentsForPerson,
+} from '@/lib/server/domains/segments/segment-person-change'
 import { notTestConversation, notTestTicket, notTestPrincipal } from '@/lib/server/test-data'
 import type {
   Company,
@@ -152,6 +155,8 @@ export async function deleteCompany(id: CompanyId): Promise<void> {
   if (rows.length === 0) {
     throw new NotFoundError('COMPANY_NOT_FOUND', `Company with ID ${id} not found`)
   }
+  // Every member lost their company link, which company rules read.
+  await reevaluateSegmentsForEveryone(['company'], 'company_delete')
   // WO-6c: audit-relevant company deletion event.
   void emitBestEffort(companyDeleted, {
     payload: { companyId: id },

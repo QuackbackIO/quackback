@@ -492,10 +492,12 @@ export const Route = createFileRoute('/api/widget/identify')({
           })
 
         const principalId = principalRecord.id as PrincipalId
-        if (principalCreated) segmentFields.push(EVERY_PERSON_FIELD)
         // Before the response, so the session it returns already sees the
-        // segments the new details grant (a plan upgrade, say).
-        await reevaluateSegmentsForPerson({ principalId }, segmentFields, 'widget_identify')
+        // segments the new details grant (a plan upgrade, say). A principal
+        // created just now was evaluated on every segment as it was made.
+        if (!principalCreated) {
+          await reevaluateSegmentsForPerson({ principalId }, segmentFields, 'widget_identify')
+        }
 
         // Segments claim — the customer can tag the identified user with one
         // or more segment slugs in the signed JWT. Lookup by slug (unique),

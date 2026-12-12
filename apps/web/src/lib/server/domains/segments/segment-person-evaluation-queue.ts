@@ -4,22 +4,17 @@
  * again off the request.
  */
 import type { PrincipalId, SegmentId } from '@quackback/ids'
-import { TerminalJobError } from '@/lib/server/jobs/definitions'
+import { TerminalJobError, WaitingRetryError } from '@/lib/server/jobs/definitions'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
 import { evaluateSegmentsForPrincipal } from './segment-person.evaluation'
 
 const log = logger.child({ component: 'segment-evaluation' })
 
-/** Retryable: a full evaluation still holds a segment this job was handed. */
-class SegmentsBusyError extends Error {
-  override name = 'SegmentsBusyError'
-}
-
 /**
  * Re-evaluate the job's segments for its person. Re-running a settled segment
- * changes nothing, so a retry is safe. A segment still busy fails the attempt,
- * and the queue tries again shortly.
+ * changes nothing, so a retry is safe. A segment still busy fails the attempt
+ * as a wait, and the queue tries again shortly.
  */
 export async function runSegmentPersonEvaluation(job: ClaimedJob): Promise<void> {
   const { principalId, segmentIds } = job.payload as {
@@ -40,6 +35,10 @@ export async function runSegmentPersonEvaluation(job: ClaimedJob): Promise<void>
     )
   }
   if (busy.length > 0) {
-    throw new SegmentsBusyError(`${busy.length} of ${segmentIds.length} segments still busy`)
+    // Expected while a full evaluation runs. If the attempts run out, the next
+    // scheduled evaluation settles the person.
+    throw new WaitingRetryError(
+      `${busy.length} of ${segmentIds.length} segments still busy for ${principalId}`
+    )
   }
 }

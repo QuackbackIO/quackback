@@ -20,6 +20,8 @@ import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 const race = vi.hoisted(() => ({
   schema: `segment_person_race_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
   db: null as unknown,
+  /** Runs once, just before the next transaction the code under test opens. */
+  beforeNextTransaction: null as null | (() => Promise<void>),
 }))
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -30,7 +32,14 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
       get(_, prop) {
         const target = race.db as Record<string | symbol, unknown>
         const value = target[prop]
-        return typeof value === 'function' ? value.bind(target) : value
+        if (typeof value !== 'function') return value
+        if (prop !== 'transaction') return value.bind(target)
+        return async (...args: unknown[]) => {
+          const hook = race.beforeNextTransaction
+          race.beforeNextTransaction = null
+          await hook?.()
+          return (value as (...a: unknown[]) => unknown).apply(target, args)
+        }
       },
     }
   ),
@@ -334,6 +343,7 @@ describe.skipIf(!available)('re-evaluating one person under races', { timeout: 6
     log.warn = []
     log.error = []
     notify.gate = null
+    race.beforeNextTransaction = null
   })
 
   it('settles every one of many people evaluated at once on one segment', async () => {
@@ -451,7 +461,10 @@ describe.skipIf(!available)('re-evaluating one person under races', { timeout: 6
       jobs = await queuedJobs()
       expect(jobs).toHaveLength(1)
       // While the full run is open the job cannot go either; it asks for a retry.
-      await expect(runJob(jobs[0]!)).rejects.toThrow(/still busy/)
+      await expect(runJob(jobs[0]!)).rejects.toMatchObject({
+        name: 'WaitingRetryError',
+        message: expect.stringMatching(/still busy/),
+      })
     } finally {
       await parked.release()
     }
@@ -523,7 +536,10 @@ describe.skipIf(!available)('re-evaluating one person under races', { timeout: 6
       ])
       const definition = jobDefinitions().find((d) => d.name === SEGMENT_PERSON_EVALUATION_QUEUE)!
       expect(jobs[0]!.maxAttempts).toBe(maxAttemptsFor(definition))
-      await expect(runJob(jobs[0]!)).rejects.toThrow(/still busy/)
+      await expect(runJob(jobs[0]!)).rejects.toMatchObject({
+        name: 'WaitingRetryError',
+        message: expect.stringMatching(/still busy/),
+      })
     } finally {
       await lock.release()
     }
@@ -637,6 +653,71 @@ describe.skipIf(!available)('re-evaluating one person under races', { timeout: 6
     expect([...added, ...deferred]).toEqual([seg])
     for (const job of await queuedJobs()) await runJob(job)
     expect(await members(seg)).toEqual(new Map([[person.principalId, 'dynamic']]))
+  })
+
+  it('does not act on rules that were edited after it read them', async () => {
+    const seg = await seedSegment()
+    const person = await seedPerson('free')
+    const tierIsFree = {
+      match: 'all',
+      conditions: [{ attribute: 'metadata_key', metadataKey: KEY, operator: 'eq', value: 'free' }],
+    }
+    // The edit commits after the run chose its segments and read their rules,
+    // and before the run's transaction opens.
+    race.beforeNextTransaction = async () => {
+      await admin!.unsafe(`update ${schema}.segments set rules = $1::text::jsonb where id = $2`, [
+        JSON.stringify(tierIsFree),
+        toUuid(seg),
+      ])
+    }
+
+    // Under the old rules this person does not match and nothing would happen.
+    // The run sees the row moved on and leaves the segment to a job.
+    await expect(evaluateDynamicSegmentsForPrincipal(person.principalId, [FIELD])).resolves.toEqual(
+      { added: [], removed: [], deferred: [seg] }
+    )
+    expect(await members(seg)).toEqual(new Map())
+    const jobs = await queuedJobs()
+    expect(jobs).toHaveLength(1)
+    await runJob(jobs[0]!)
+    expect(await members(seg)).toEqual(new Map([[person.principalId, 'dynamic']]))
+  })
+
+  it('drops a segment that was deleted after it read the rules, with no job', async () => {
+    const seg = await seedSegment()
+    const person = await seedPerson('gold')
+    race.beforeNextTransaction = async () => {
+      await admin!.unsafe(`update ${schema}.segments set deleted_at = now() where id = $1`, [
+        toUuid(seg),
+      ])
+    }
+    await expect(evaluateDynamicSegmentsForPrincipal(person.principalId, [FIELD])).resolves.toEqual(
+      { added: [], removed: [], deferred: [] }
+    )
+    expect(await members(seg)).toEqual(new Map())
+    expect(await queuedJobs()).toEqual([])
+  })
+
+  it('settles the free segments now and hands only the busy one to a job', async () => {
+    const busy = await seedSegment()
+    const free = [await seedSegment(), await seedSegment(), await seedSegment()]
+    const person = await seedPerson('gold')
+
+    const held = await holdSegmentLock(busy)
+    try {
+      const result = await evaluateDynamicSegmentsForPrincipal(person.principalId, [FIELD])
+      expect([...result.added].sort()).toEqual([...free].sort())
+      expect(result.deferred).toEqual([busy])
+    } finally {
+      await held.release()
+    }
+    for (const seg of free) {
+      expect(await members(seg)).toEqual(new Map([[person.principalId, 'dynamic']]))
+    }
+    expect((await queuedJobs()).map((j) => j.payload)).toEqual([
+      { principalId: person.principalId, segmentIds: [busy] },
+    ])
+    expect(log.error).toEqual([])
   })
 
   it('fails a job that names no person, for good', async () => {
