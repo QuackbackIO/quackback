@@ -276,6 +276,11 @@ export async function handleReadinessProbe(): Promise<Response> {
   const { proberStatus } = await import('@/lib/server/domains/status/prober/prober-status')
   const prober = proberStatus()
   if (prober !== null) body.prober = prober
+  // Likewise uptime state a process with a fleet id keeps per fleet, refused
+  // while its table is missing: `ingestLiveness` (heartbeat misses held) and
+  // `breakers` (probe Downs held). Reported, never a gate.
+  const { fleetStateRefusals } = await import('@/lib/server/domains/status/status.fleet-state')
+  for (const feature of fleetStateRefusals()) body[feature] = 'refused'
   return Response.json(body, { status: ready ? 200 : 503 })
 }
 

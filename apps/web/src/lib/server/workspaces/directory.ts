@@ -87,6 +87,12 @@ let lastStaleLogAt = 0
 let lastMisconfiguredLogAt = 0
 /** Test seam: builds the handle in place of the driver. */
 let sqlFactory: (() => postgres.Sql) | null = null
+/**
+ * When this process's directory first held each workspace it holds now (wall
+ * ms). A workspace that leaves and comes back starts again; a restart starts
+ * every workspace again.
+ */
+let firstSeen = new Map<string, number>()
 
 function createDirectorySql(): postgres.Sql {
   if (sqlFactory) return sqlFactory()
@@ -264,6 +270,10 @@ async function runPull(fleet: string): Promise<void> {
   const firstLoad = current === null
   try {
     const next = await withDeadline(pull(getDirectorySql(), fleet))
+    const seenAt = Date.now()
+    const seen = new Map<string, number>()
+    for (const key of next.byKey.keys()) seen.set(key, firstSeen.get(key) ?? seenAt)
+    firstSeen = seen
     current = next
     if (firstLoad || lastPullFailed) {
       log.info({ workspaces: next.byKey.size }, 'fleet directory loaded')
@@ -387,6 +397,17 @@ export async function stopDirectory(): Promise<void> {
   if (sql) await sql.end({ timeout: 5 }).catch(() => {})
 }
 
+/**
+ * When this process's directory first held `workspaceKey`, without a gap
+ * since; null when it does not hold it (or has not loaded, or there is no
+ * fleet id). Uptime checks use it so a workspace that just moved here is not
+ * judged on what this fleet could not have seen before it arrived.
+ */
+export function directoryFirstSeenAt(workspaceKey: string): Date | null {
+  const at = firstSeen.get(workspaceKey)
+  return at === undefined ? null : new Date(at)
+}
+
 /** Test seam: swap the directory's connection. */
 export function __setDirectorySqlForTests(sql: postgres.Sql | null): void {
   directorySql = sql
@@ -411,4 +432,5 @@ export function __resetDirectoryForTests(): void {
   sqlFactory = null
   lastStaleLogAt = 0
   lastMisconfiguredLogAt = 0
+  firstSeen = new Map()
 }

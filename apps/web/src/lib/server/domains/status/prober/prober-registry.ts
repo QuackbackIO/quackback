@@ -12,14 +12,17 @@
  *
  * ## What lives here
  *
- * Four tables (five with fleets) in the registry database (`workspaces/registry.ts`,
+ * Four tables (six with fleets) in the registry database (`workspaces/registry.ts`,
  * `getControlSql`), written by this app on the same footing as
  * `cp_workspace_activity` (`workspaces/activity.ts`). They are created by the
  * registry database's own migrations, not by this app's:
  *
  * - `cp_monitor_sources`: one row per source, the pooled twin of
  *   `status_monitor_sources`, carrying `shard_count` and the persisted
- *   circuit breaker (`breaker_open_until`).
+ *   circuit breaker (`breaker_open_until`). A process with a fleet id keeps
+ *   its breakers in `cp_monitor_fleet_breakers` instead, one per (source,
+ *   fleet), so one fleet's open breaker holds only its own Downs; its prober
+ *   will not start without that table.
  * - `cp_monitor_prober_shards`: one lease per (source, shard), the twin of
  *   `status_monitor_leases`, for a prober with no fleet id. A prober with one
  *   leases from `cp_monitor_fleet_prober_shards` instead, one lease per
@@ -50,6 +53,12 @@ import { logger } from '@/lib/server/logger'
 import { fleetId } from '@/lib/server/workspaces/fleet-id'
 import { getControlSql } from '@/lib/server/workspaces/registry'
 import { clusterGuardTripped } from '@/lib/server/workspaces/resolver'
+import {
+  clearFleetStateRefusal,
+  FLEET_BREAKERS_TABLE,
+  isMissingTable,
+  refuseFleetState,
+} from '../status.fleet-state'
 import type { MonitorSource, MonitorSourceRegistry } from '../status.monitor-sources'
 import { LEASE_TTL_MS, matchHeld, type LeaseGrant, type ProberLeaseStore } from './prober-lease'
 
@@ -72,15 +81,16 @@ export const FLEET_SHARDS_TABLE = 'cp_monitor_fleet_prober_shards'
 
 /**
  * The registry tables this database lacks; empty when the migration has run.
- * With a fleet id that includes the per-fleet shard table: such a prober never
- * falls back to the shared one, where it would take every other fleet's shards.
+ * With a fleet id that includes the per-fleet shard and breaker tables: such a
+ * prober never falls back to the shared ones, where it would take every other
+ * fleet's shards and hold every other fleet's Downs.
  */
 export async function missingProberRegistryTables(
   sql: postgres.Sql = getControlSql(),
   fleet: string | null = fleetId()
 ): Promise<string[]> {
   const tables: string[] = [...PROBER_REGISTRY_TABLES]
-  if (fleet !== null) tables.push(FLEET_SHARDS_TABLE)
+  if (fleet !== null) tables.push(FLEET_SHARDS_TABLE, FLEET_BREAKERS_TABLE)
   const rows = await sql<{ name: string }[]>`
     SELECT t.name FROM unnest(${tables}::text[]) AS t(name)
     WHERE to_regclass(t.name) IS NULL
@@ -234,10 +244,27 @@ interface SourceRow {
   breaker_open_until: Date | null
 }
 
-/** The sources and their breakers in the registry database: `cp_monitor_sources`. */
+/**
+ * How long a source's breaker reads as open while a process with a fleet id
+ * finds `cp_monitor_fleet_breakers` missing. Read again after that, so it
+ * closes within this long of the migration running.
+ */
+export const UNKNOWN_BREAKER_HOLD_MS = 60_000
+
+/**
+ * The sources and their breakers in the registry database: `cp_monitor_sources`.
+ * With a fleet id (by default `QUACKBACK_FLEET_ID`) each breaker is that
+ * fleet's, from `cp_monitor_fleet_breakers`, and the shared
+ * `breaker_open_until` column is neither read nor written. While that table is
+ * missing every source's breaker reads as open (Downs held, never confirmed on
+ * another fleet's breaker), opening one fails, and the refusal is logged and
+ * reported by readiness (`status.fleet-state.ts`).
+ */
 export function createRegistrySourceRegistry(
-  sql: postgres.Sql = getControlSql()
+  sql: postgres.Sql = getControlSql(),
+  fleet: string | null = fleetId()
 ): MonitorSourceRegistry {
+  if (fleet !== null) return fleetSourceRegistry(sql, fleet)
   return {
     async listSources(): Promise<MonitorSource[]> {
       const rows = await sql<SourceRow[]>`
@@ -263,6 +290,66 @@ export function createRegistrySourceRegistry(
         WHERE id = ${sourceId}
         RETURNING breaker_open_until AS until`
       return row?.until ?? null
+    },
+  }
+}
+
+function toSource(row: SourceRow): MonitorSource {
+  return {
+    id: row.id,
+    kind: row.kind,
+    label: row.label,
+    region: row.region,
+    enabled: row.enabled,
+    shardCount: row.shard_count,
+    breakerOpenUntil: row.breaker_open_until,
+  }
+}
+
+/** Sources with one fleet's breakers: `cp_monitor_fleet_breakers`, never the shared column. */
+function fleetSourceRegistry(sql: postgres.Sql, fleet: string): MonitorSourceRegistry {
+  return {
+    async listSources(): Promise<MonitorSource[]> {
+      try {
+        const rows = await sql<SourceRow[]>`
+          SELECT s.id, s.kind, s.label, s.region, s.enabled, s.shard_count,
+                 b.breaker_open_until
+          FROM cp_monitor_sources s
+          LEFT JOIN cp_monitor_fleet_breakers b
+            ON b.source_id = s.id AND b.fleet_id = ${fleet}
+          ORDER BY s.id`
+        clearFleetStateRefusal('breakers')
+        return rows.map(toSource)
+      } catch (err) {
+        if (!isMissingTable(err)) throw err
+        // Either table may be the missing one. Without the sources there is
+        // nothing to list, so that error stands.
+        const rows = await sql<Omit<SourceRow, 'breaker_open_until'>[]>`
+          SELECT id, kind, label, region, enabled, shard_count
+          FROM cp_monitor_sources ORDER BY id`
+        refuseFleetState('breakers', fleet)
+        const openUntil = new Date(Date.now() + UNKNOWN_BREAKER_HOLD_MS)
+        return rows.map((row) => toSource({ ...row, breaker_open_until: openUntil }))
+      }
+    },
+
+    async openBreaker(sourceId, holdMs) {
+      try {
+        const [row] = await sql<{ until: Date | null }[]>`
+          INSERT INTO cp_monitor_fleet_breakers (source_id, fleet_id, breaker_open_until, updated_at)
+          SELECT id, ${fleet}, now() + ${holdMs}::integer * interval '1 millisecond', now()
+          FROM cp_monitor_sources WHERE id = ${sourceId}
+          ON CONFLICT (source_id, fleet_id) DO UPDATE SET
+            breaker_open_until = GREATEST(
+              cp_monitor_fleet_breakers.breaker_open_until, excluded.breaker_open_until),
+            updated_at = now()
+          RETURNING breaker_open_until AS until`
+        clearFleetStateRefusal('breakers')
+        return row?.until ?? null
+      } catch (err) {
+        if (isMissingTable(err)) refuseFleetState('breakers', fleet)
+        throw err
+      }
     },
   }
 }
