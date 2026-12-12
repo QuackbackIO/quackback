@@ -55,6 +55,16 @@ const GMAIL_INLINE_REPLY = [
   '<div>And which browser?</div></blockquote><div><br></div><div>Firefox on Linux.</div></div></div>',
 ].join('')
 
+const GMAIL_SIGNATURE_BELOW_QUOTE = [
+  '<div dir="ltr">That works for us, thank you.</div><br>',
+  '<div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">On Thu, Mar 5, 2026 at 8:00 AM Sam Rivera &lt;',
+  '<a href="mailto:sam@acme.example">sam@acme.example</a>&gt; wrote:<br></div>',
+  '<blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex">',
+  '<div dir="ltr">We can move the call to Friday.</div></blockquote></div>',
+  '<div><br clear="all"></div><div><br></div><span class="gmail_signature_prefix">-- </span><br>',
+  '<div dir="ltr" class="gmail_signature"><div dir="ltr">Alex Kim<br>Example Co</div></div>',
+].join('')
+
 const GMAIL_NEW_MESSAGE = [
   '<div dir="ltr"><div>Hello,</div><div><br></div>',
   '<div>I would like to suggest a <i>weekly digest</i> email. Right now I only hear about updates when I log in.</div>',
@@ -201,6 +211,14 @@ const APPLE_MAIL_NESTED = [
   '</blockquote></div>',
 ].join('')
 
+const APPLE_MAIL_REPLY_TO_MESSAGE_WITH_QUOTE = [
+  '<html><body style="overflow-wrap: break-word;">Thanks, that answers it.<div><br></div><div>Robin</div>',
+  '<div><br><blockquote type="cite"><div>On 4 Mar 2026, at 11:30, Sam Rivera &lt;sam@acme.example&gt; wrote:</div>',
+  '<br class="Apple-interchange-newline"><div><div>You asked:</div>',
+  '<blockquote>Does the export include archived posts?</blockquote>',
+  '<div>It does, since last week.</div><div>Sam Rivera<br>Acme Support</div></div></blockquote></div><br></body></html>',
+].join('')
+
 const APPLE_MAIL_FORWARD = [
   '<html><body style="overflow-wrap: break-word;">Passing this along.<br><div><br>',
   '<blockquote type="cite"><div>Begin forwarded message:</div><br class="Apple-interchange-newline">',
@@ -244,6 +262,16 @@ const THUNDERBIRD_INLINE_REPLY = lines(
   '<p>Afternoon.</p></body></html>'
 )
 
+const THUNDERBIRD_REPLY_BELOW_QUOTE = lines(
+  '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body>',
+  '<div class="moz-cite-prefix">On 03/03/2026 16:02, Sam Rivera wrote:<br></div>',
+  '<blockquote type="cite" cite="mid:abc124@acme.example">Which region is your workspace in?<br>',
+  'And do you use a custom domain?</blockquote>',
+  '<p>We are in <b>eu-west</b>, and yes, <a class="moz-txt-link-freetext" href="https://help.example.com">https://help.example.com</a> is our domain.</p>',
+  '<pre class="moz-signature" cols="72">-- ',
+  'Chris Novak</pre></body></html>'
+)
+
 const THUNDERBIRD_FORWARD = lines(
   '<html><body><p>For the support queue.</p>',
   '<div class="moz-forward-container"><br><br>-------- Forwarded Message --------',
@@ -261,6 +289,16 @@ const YAHOO_REPLY = [
   '<div style="font-family:\'Helvetica Neue\', Helvetica, Arial, sans-serif;font-size:13px;color:#26282a;">',
   '<div>On Tuesday, 3 March 2026 at 09:14:02 GMT, Sam Rivera &lt;sam@acme.example&gt; wrote:</div><div><br></div><div><br></div>',
   '<div>Try clearing the cache.</div></div></div></body></html>',
+].join('')
+
+const YAHOO_REPLY_TO_MESSAGE_WITH_QUOTE = [
+  '<html><body><div class="yahoo-style-wrap" style="font-family:Helvetica Neue, Helvetica, Arial, sans-serif;font-size:13px;">',
+  '<div dir="ltr">Thanks, that answers it.</div></div>',
+  '<div id="yahoo_quoted_2222222222" class="yahoo_quoted"><div style="font-family:\'Helvetica Neue\', Helvetica, Arial, sans-serif;font-size:13px;color:#26282a;">',
+  '<div>On Wednesday, 4 March 2026 at 11:30:02 GMT, Sam Rivera &lt;sam@acme.example&gt; wrote:</div><div><br></div>',
+  '<div><div id="yiv2222222222"><div>You asked:</div>',
+  '<blockquote>Does the export include archived posts?</blockquote>',
+  '<div>It does, since last week.</div><div>Sam Rivera<br>Acme Support</div></div></div></div></div></body></html>',
 ].join('')
 
 const YAHOO_PLAIN_CLASS_REPLY = [
@@ -297,6 +335,12 @@ const PLAIN_TABLE_MESSAGE = lines(
 const PROSE_WITH_ATTRIBUTION_WORDS = [
   '<p>On Monday my colleague wrote: please move the release. I think we should keep the date.</p>',
   '<p>On the other hand, nobody wrote: anything down.</p><p>Thoughts?</p>',
+].join('')
+
+const PROSE_WITH_SEPARATOR_WORDS = [
+  '<p>Our old mail client wrote a line above every reply.</p>',
+  '<p>-----Original Message----- is what it looked like, and people still type it.</p>',
+  '<p>Could the export leave that line out?</p>',
 ].join('')
 
 const MID_REPLY_BLOCKQUOTE = [
@@ -339,6 +383,7 @@ export const EMAIL_HTML_SAMPLES: readonly EmailHtmlSample[] = [
   { name: 'gmail nested replies', html: GMAIL_NESTED },
   { name: 'gmail forward', html: GMAIL_FORWARD },
   { name: 'gmail inline reply', html: GMAIL_INLINE_REPLY },
+  { name: 'gmail reply with the signature below the quote', html: GMAIL_SIGNATURE_BELOW_QUOTE },
   { name: 'gmail new message with signature', html: GMAIL_NEW_MESSAGE },
   { name: 'gmail reply with a German attribution line', html: GMAIL_GERMAN_REPLY },
   { name: 'outlook desktop reply', html: OUTLOOK_DESKTOP_REPLY },
@@ -362,18 +407,25 @@ export const EMAIL_HTML_SAMPLES: readonly EmailHtmlSample[] = [
   { name: 'apple mail reply', html: APPLE_MAIL_REPLY },
   { name: 'apple mail reply with a linked address', html: APPLE_MAIL_LINKED_ADDRESS },
   { name: 'apple mail nested replies', html: APPLE_MAIL_NESTED },
+  {
+    name: 'apple mail reply to a message that holds a quote',
+    html: APPLE_MAIL_REPLY_TO_MESSAGE_WITH_QUOTE,
+  },
   { name: 'apple mail forward', html: APPLE_MAIL_FORWARD },
   { name: 'ios mail reply', html: IOS_MAIL_REPLY },
   { name: 'thunderbird reply', html: THUNDERBIRD_REPLY },
   { name: 'thunderbird nested replies', html: THUNDERBIRD_NESTED },
   { name: 'thunderbird inline reply', html: THUNDERBIRD_INLINE_REPLY },
+  { name: 'thunderbird reply below the quote', html: THUNDERBIRD_REPLY_BELOW_QUOTE },
   { name: 'thunderbird forward', html: THUNDERBIRD_FORWARD },
   { name: 'yahoo reply', html: YAHOO_REPLY },
+  { name: 'yahoo reply to a message that holds a quote', html: YAHOO_REPLY_TO_MESSAGE_WITH_QUOTE },
   { name: 'yahoo reply with the plain class', html: YAHOO_PLAIN_CLASS_REPLY },
   { name: 'proton reply', html: PROTON_REPLY },
   { name: 'plain paragraphs, heading and code', html: PLAIN_PARAGRAPHS },
   { name: 'plain table message', html: PLAIN_TABLE_MESSAGE },
   { name: 'prose that mentions who wrote what', html: PROSE_WITH_ATTRIBUTION_WORDS },
+  { name: 'prose that uses separator words in a sentence', html: PROSE_WITH_SEPARATOR_WORDS },
   { name: 'blockquote in the middle of a reply', html: MID_REPLY_BLOCKQUOTE },
   { name: 'divider with no header after it', html: SIGNATURE_DIVIDER_ONLY },
   { name: 'uppercase quote tag', html: UPPERCASE_QUOTE_TAG },

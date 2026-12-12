@@ -387,16 +387,25 @@ async function appendRequesterReply(
   ticketId: TicketId,
   requesterPrincipalId: PrincipalId,
   input: SendTicketMessageInput,
-  actor: Actor
+  actor: Actor,
+  maxContentLength?: number
 ): Promise<{ message: ConversationMessageDTO }> {
   // CONVERGENCE PHASE 1a: on a linked pair the insert redirects to the
   // conversation (the full conversation write pipeline runs there); the
   // reopen + `ticket.replied` below are ticket-side and fire either way.
-  const { message, ticket } = await insertTicketMessage(input, requesterPrincipalId, {
-    senderType: 'visitor',
-    isInternal: false,
-    actor,
-  })
+  // Only the write is marked: a refusal from it repeats on every delivery of
+  // the same email, where a failure in the follow-ups below leaves a stored
+  // message behind and is somebody else's to report.
+  const { refusedForGood } =
+    await import('@/lib/server/domains/conversation/conversation.email-body')
+  const { message, ticket } = await refusedForGood(() =>
+    insertTicketMessage(input, requesterPrincipalId, {
+      senderType: 'visitor',
+      isInternal: false,
+      actor,
+      maxContentLength,
+    })
+  )
   const { safeSubscribeToTicket } = await import('./ticket-subscription.service')
   await safeSubscribeToTicket(requesterPrincipalId, ticketId, 'requester')
   await autoReopenOnRequesterReply(ticketId, requesterPrincipalId)
@@ -432,7 +441,24 @@ export async function appendInboundTicketReply(
     principalType: requesterPrincipalType,
     segmentIds: new Set(),
   }
-  return appendRequesterReply(ticketId, requesterPrincipalId, { ticketId, ...input }, actor)
+  // An email is not held to the composer's limit: the body is fitted to the
+  // email one (over it, the whole text rides along as an attached file), and
+  // the write accepts the length the fit settled on.
+  const { fitEmailBody } = await import('@/lib/server/domains/conversation/conversation.email-body')
+  const fitted = await fitEmailBody(input.content, input.attachments, requesterPrincipalId)
+  return appendRequesterReply(
+    ticketId,
+    requesterPrincipalId,
+    {
+      ticketId,
+      ...input,
+      content: fitted.content,
+      ...(fitted.attachments.length > 0 ? { attachments: fitted.attachments } : {}),
+      metadata: { ...input.metadata, ...fitted.metadata },
+    },
+    actor,
+    fitted.maxLength
+  )
 }
 
 // ---------------------------------------------------------------------------

@@ -237,6 +237,9 @@ interface InsertTicketMessageOpts {
    *  ticket from its confirmation email, so the pair's conversation does not
    *  also email them "replied to your conversation". */
   notifyCustomer?: boolean
+  /** The longest `content` this write stores: the composer's limit unless the
+   *  caller is the reply-by-email path, whose bound is its own. */
+  maxContentLength?: number
 }
 
 /**
@@ -275,7 +278,8 @@ export async function insertTicketMessage(
   const fallbackLabel = richMessageFallbackLabel(safeContentJson)
   const content = validateContent(
     resolveMessageContent(input.content, safeContentJson),
-    attachments.length > 0 || !!fallbackLabel
+    attachments.length > 0 || !!fallbackLabel,
+    opts.maxContentLength
   )
 
   // Validate existence and read the ticket's type and parent before the write.
@@ -409,8 +413,10 @@ async function sendViaPairConversation(
             publicAuthor,
             opts.actor,
             prepared.contentJson,
-            // This module's caller owns the ticket.replied signal for it.
-            { fromTicketThread: true }
+            // This module's caller owns the ticket.replied signal for it. The
+            // conversation send checks the length again, so it takes the same
+            // limit this write was given.
+            { fromTicketThread: true, maxContentLength: opts.maxContentLength }
           )
         ).message
       : (

@@ -1,8 +1,8 @@
 /**
  * A private portal keeps its help center from whoever it turns away, on every
  * read and not just the page: the public help center functions (portal and
- * widget), feedback on an article, and the editors list answer "not found",
- * as the page's sign-in wall does.
+ * widget) and feedback on an article answer "not found", as the page's
+ * sign-in wall does. Whoever it lets in votes as the reader they are.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -40,8 +40,7 @@ vi.mock('../widget-auth', () => ({ getOptionalWidgetAuth: vi.fn().mockResolvedVa
 const reads = vi.hoisted(() => ({
   listPublicCategoriesForLocale: vi.fn(async () => [] as unknown[]),
   listPublicCategoriesWithFallback: vi.fn(async () => [] as unknown[]),
-  recordArticleFeedback: vi.fn(async () => 'feedback_1'),
-  listPublicCategoryEditors: vi.fn(async () => []),
+  recordArticleFeedback: vi.fn(async (..._args: unknown[]) => 'feedback_1'),
 }))
 vi.mock('@/lib/server/domains/help-center/help-center-locale.query', () => ({
   listPublicCategoriesForLocale: reads.listPublicCategoriesForLocale,
@@ -58,11 +57,9 @@ vi.mock('@/lib/server/domains/help-center/help-center.service', async (importOri
     typeof import('@/lib/server/domains/help-center/help-center.service')
   >()),
   recordArticleFeedback: reads.recordArticleFeedback,
-  listPublicCategoryEditors: reads.listPublicCategoryEditors,
 }))
 
-const { listPublicCategoriesFn, recordArticleFeedbackFn, listPublicCategoryEditorsFn } =
-  await import('../help-center')
+const { listPublicCategoriesFn, recordArticleFeedbackFn } = await import('../help-center')
 const { widgetListPublicCategoriesFn } = await import('../widget/help')
 
 type Fn = (args: { data: Record<string, unknown> }) => Promise<unknown>
@@ -72,15 +69,13 @@ const lists: Array<[string, () => Promise<unknown>]> = [
     'widgetListPublicCategoriesFn',
     () => (widgetListPublicCategoriesFn as unknown as Fn)({ data: {} }),
   ],
-  [
-    'listPublicCategoryEditorsFn',
-    () => (listPublicCategoryEditorsFn as unknown as Fn)({ data: {} }),
-  ],
 ]
 const recordFeedback = () =>
   (recordArticleFeedbackFn as unknown as Fn)({
     data: { articleId: 'kb_article_01h455vb4pex5vsknk084sn02q', helpful: true },
   })
+
+const ANONYMOUS_READER = expect.objectContaining({ principalType: 'anonymous' })
 
 beforeEach(() => {
   gate.granted = true
@@ -106,5 +101,12 @@ describe('public help center reads on a private portal', () => {
     gate.granted = false
     await expect(recordFeedback()).rejects.toMatchObject({ code: 'HELP_CENTER_NOT_FOUND' })
     expect(reads.recordArticleFeedback).not.toHaveBeenCalled()
+  })
+
+  it('records article feedback as a vote from the reader', async () => {
+    await recordFeedback()
+    expect(reads.recordArticleFeedback.mock.calls[0]?.[3]).toMatchObject({
+      visibleTo: ANONYMOUS_READER,
+    })
   })
 })

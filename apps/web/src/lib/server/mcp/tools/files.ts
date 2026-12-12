@@ -88,7 +88,6 @@ Example: upload_file({ name: "invoice.pdf", contentBase64: "JVBERi0xLjQK..." })`
         name: args.name,
         source: 'api',
         uploadedById: auth.principalId,
-        unverifiedSender: false,
       })
       return jsonResult({ fileId: row.id, name: row.name })
     },

@@ -71,6 +71,7 @@ export async function handleInboundEmailWebhook(request: Request): Promise<Respo
       result.status === 'no_conversation' ||
       result.status === 'no_ticket' ||
       result.status === 'empty' ||
+      result.status === 'unstorable' ||
       result.status === 'from_mismatch' ||
       result.status === 'rate_limited'
     ) {

@@ -148,9 +148,9 @@ async function signedIn(): Promise<{ userId: UserId; headers: Headers }> {
 }
 
 /**
- * Ask the authorize endpoint through the app's route, as a client does: the
- * route widens `scope` to the whole catalogue first, so this also proves the
- * client row allows every scope.
+ * Ask the authorize endpoint through the app's route, as a client does. The
+ * route sends the client's own scope on, so the consent redirect carries that
+ * scope; asking for the whole catalogue proves the client row allows it.
  */
 async function authorize(headers: Headers, overrides: Record<string, string> = {}) {
   const params = new URLSearchParams({

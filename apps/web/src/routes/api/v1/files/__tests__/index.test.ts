@@ -62,7 +62,6 @@ describe('POST /api/v1/files', () => {
     expect(mockHandleFileUploadRequest).toHaveBeenCalledWith(expect.anything(), {
       source: 'api',
       uploadedById: PRINCIPAL_ID,
-      unverifiedSender: false,
     })
     expect(res.status).toBe(201)
     const body = await res.json()
