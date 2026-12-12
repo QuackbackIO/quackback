@@ -814,6 +814,23 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Embeds one help center article again, queued on request over the REST API
+    // (help-center/help-center-reembed.ts). A large help center queues many at
+    // once, so it is capped across the fleet like the other embed work.
+    name: 'help-center-reembed',
+    concurrency: 1,
+    fleetConcurrency: 2,
+    maxAttempts: 3,
+    retryBackoffMs: 30_000,
+    leaseMs: 120_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/help-center/help-center-reembed').then(
+        (m) => m.runHelpCenterReembed
+      ),
+  },
+  {
     // Names the language of every feedback post that has none, on this
     // server and without a model call, when post translation is turned on
     // and after an import (domains/posts/post-language.jobs.ts).

@@ -476,6 +476,7 @@ went stale the moment a queue moved.
 | `help-center-translate`           | —              | 1           | 3        | 120s  |
 | `help-center-translate-resume`    | `25 * * * *`   | 1           | 1        | 60s   |
 | `help-center-translate-catch-up`  | `40 3 * * *`   | 1           | 1        | 60s   |
+| `help-center-reembed`             | —              | 1           | 3        | 120s  |
 | `post-language-backfill`          | —              | 1           | 3        | 60s   |
 | `post-language-name`              | —              | 1           | 3        | 60s   |
 | `assistant-document-ingest`       | —              | 1           | 3        | 300s  |
