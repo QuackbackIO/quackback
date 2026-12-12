@@ -175,6 +175,24 @@ describe('uploadMediaFromFormData — MOV and M4V containers', () => {
   })
 })
 
+describe('stored media keys end in the extension of the type that was checked', () => {
+  const lastKey = () =>
+    ((mockSend.mock.calls.at(-1) as unknown[])[0] as { input: { Key: string } }).input.Key
+
+  it('names an image by its type whatever extension the upload asked for', async () => {
+    for (const upload of [uploadImageFromFormData, uploadMediaFromFormData]) {
+      const res = await upload(formDataWith(PNG_BYTES, 'invoice.hta', 'image/png'), 'p')
+      expect(res.status).toBe(200)
+      expect(lastKey()).toMatch(/-invoice\.hta\.png$/)
+    }
+  })
+
+  it('keeps a name that already has the extension of its type', async () => {
+    await uploadMediaFromFormData(formDataWith(PNG_BYTES, 'Shot.PNG', 'image/png'), 'p')
+    expect(lastKey()).toMatch(/-shot\.png$/)
+  })
+})
+
 describe('uploadImageBuffer — content-addressed keys', () => {
   const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
   const keyOf = (i: number) =>

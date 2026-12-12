@@ -16,11 +16,10 @@
  * we care about, the SQL predicate's row-membership decision is
  * identical to canViewBoard's in-memory decision.
  *
- * Connects to the database via DATABASE_URL (falling back to the dev
- * DB at quackback@localhost:5432). Skips gracefully if neither is
- * reachable, matching the SKIP_INTEGRATION pattern used by the API
- * integration tests.
+ * Connects to the test database (TEST_DATABASE_URL) and to no other. The
+ * file fails when that database cannot be used.
  */
+import { requireTestDatabase, testDatabaseFailure } from '@/lib/server/__tests__/test-database'
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { sql, eq, and } from 'drizzle-orm'
 import { boards, type BoardAccess, type Database } from '@/lib/server/db'
@@ -134,19 +133,14 @@ const actors: Record<string, Actor> = {
   }),
 }
 
-// Prefer the user's explicit DATABASE_URL (which vitest.config sets to
-// quackback_test) — but fall back to the dev DB at quackback if the
-// configured URL is unreachable. Either DB has the boards schema after
-// migrations.
-const CANDIDATE_URLS = [
-  process.env.DATABASE_URL,
-  'postgresql://postgres:password@localhost:5432/quackback',
-].filter((u): u is string => !!u)
+// The one test database (TEST_DATABASE_URL). No other is tried, and one that
+// cannot be used fails this file.
+const TEST_DATABASE = requireTestDatabase()
 
 async function pickWorkingDb(): Promise<{ db: Database; close: () => Promise<void> } | null> {
-  for (const url of CANDIDATE_URLS) {
+  {
     try {
-      const db = createDb(url, { max: 2, prepare: false })
+      const db = createDb(TEST_DATABASE.url, { max: 2, prepare: false })
       // Probe with a no-op + boards-shape check. boards must exist for
       // the test to mean anything; reject DBs missing the table.
       await db.execute(sql`select 1`)
@@ -160,11 +154,10 @@ async function pickWorkingDb(): Promise<{ db: Database; close: () => Promise<voi
           await raw?.end?.()
         },
       }
-    } catch {
-      // try next candidate
+    } catch (error) {
+      throw testDatabaseFailure(TEST_DATABASE, error)
     }
   }
-  return null
 }
 
 interface SeededBoard {

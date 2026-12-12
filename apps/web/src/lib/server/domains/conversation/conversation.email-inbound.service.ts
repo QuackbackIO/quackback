@@ -64,8 +64,8 @@ import {
   assertColdInboundRate,
   ConversationRateLimitError,
 } from './conversation.ratelimit'
-import { sendVisitorMessage } from './conversation.service'
 import { findThreadAccessParticipantBySender } from './conversation-participant.service'
+import { InboundEmailRefusedError, sendEmailVisitorMessage } from './conversation.email-body'
 import {
   addressesPlatformInbox,
   ensurePlatformInboundRoute,
@@ -96,6 +96,9 @@ export type IngestInboundResult =
   // address never creates a ticket/conversation and never reaches cold inbound.
   | { status: 'no_ticket' }
   | { status: 'empty' }
+  /** The write refused this message for a reason no retry changes. Acked so
+   *  the delivery stops, logged, and recorded in the email log. */
+  | { status: 'unstorable'; reason: string }
   | { status: 'from_mismatch' }
   | { status: 'rate_limited' }
   | { status: 'suppressed' }
@@ -213,8 +216,21 @@ interface RehostedInboundMedia {
   attachments: ConversationAttachment[]
 }
 
-/** Does the HTML reference this Content-ID via a `cid:<id>` URL? */
+/**
+ * The longest Content-ID that is matched against the HTML. An id is one header
+ * value, in practice well under a hundred characters. `rewriteCidReferences`
+ * builds a pattern from each id it is given, and the runtime refuses to build
+ * one from a very long id, so the bound is applied before an id gets there.
+ * The search for `cid:<id>` also slows sharply on near misses once the needle
+ * passes about 250 characters, so the bound stays well below that.
+ */
+const MAX_CONTENT_ID_LENGTH = 100
+
+/** Does the HTML reference this Content-ID via a `cid:<id>` URL? An id over
+ *  `MAX_CONTENT_ID_LENGTH` is never a reference: its part is carried as an
+ *  ordinary attachment instead. */
 function htmlReferencesCid(html: string, cid: string): boolean {
+  if (cid.length > MAX_CONTENT_ID_LENGTH) return false
   return html.toLowerCase().includes(`cid:${cid.toLowerCase()}`)
 }
 
@@ -323,7 +339,7 @@ async function rehostInboundMedia(
 
     // Every other part is a discrete attachment, stored through the file
     // pipeline: typed from its bytes, capped per type, and refused when it is
-    // an executable or script (an email sender is not a verified identity).
+    // an executable, script, shortcut or package (an email sender is a customer).
     if (attachments.length >= MAX_CONVERSATION_ATTACHMENTS) {
       log.warn({ name: part.filename }, 'inbound email attachment dropped: over count cap')
       continue
@@ -335,7 +351,6 @@ async function rehostInboundMedia(
         declaredType: declared || null,
         source: 'email',
         uploadedById: senderPrincipalId,
-        unverifiedSender: true,
       })
       uploads++
       attachments.push(attachmentFromFile(row))
@@ -404,6 +419,29 @@ function allRecipients(parsed: ParsedInboundEmail): string[] {
  * webhook and the IMAP poller.
  */
 export async function ingestParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInboundResult> {
+  try {
+    return await routeParsedEmail(parsed)
+  } catch (err) {
+    // The one failure that is not worth a retry: the message write refused
+    // this message and will refuse it again (see InboundEmailRefusedError).
+    // Everything else is still thrown, so the front doors still retry it.
+    if (!(err instanceof InboundEmailRefusedError)) throw err
+    log.error({ reason: err.code }, 'inbound email could not be stored; not retried')
+    void import('@/lib/server/email/email-log.sink').then(({ recordInboundEmailLog }) =>
+      recordInboundEmailLog({
+        emailType: 'rejected',
+        address: parsed.from ?? '',
+        subject: parsed.subject,
+        status: 'rejected',
+        error: `unstorable: ${err.code}`,
+        messageId: parsed.messageId,
+      })
+    )
+    return { status: 'unstorable', reason: err.code }
+  }
+}
+
+async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInboundResult> {
   // Loop / auto-mail suppression before any routing. A loop, a ticket-bound
   // auto-reply, or any auto mail carrying threading context is never appended
   // — never let an autoresponder or one of our own mails looping back fan out
@@ -614,7 +652,7 @@ export async function ingestParsedEmail(parsed: ParsedInboundEmail): Promise<Ing
     plainText || converted?.text || (media.attachments.length > 0 ? '' : '(no plain-text body)')
   const contentJson = converted?.contentJson ?? null
 
-  await sendVisitorMessage(
+  await sendEmailVisitorMessage(
     {
       conversationId,
       content,
@@ -1105,6 +1143,8 @@ export async function ingestInboundEmail(event: unknown): Promise<IngestInboundR
   }
 
   const result = await ingestParsedEmail(parsed)
+  // Already in the email log, with its reason.
+  if (result.status === 'unstorable') return result
   void import('@/lib/server/email/email-log.sink').then(({ recordInboundEmailLog }) =>
     recordInboundEmailLog({
       emailType:
@@ -1176,7 +1216,7 @@ async function ingestParticipantTicketReply(
     principalType: normalizePrincipalType(participant.type),
     segmentIds: new Set(),
   }
-  await sendVisitorMessage(
+  await sendEmailVisitorMessage(
     {
       conversationId,
       content,

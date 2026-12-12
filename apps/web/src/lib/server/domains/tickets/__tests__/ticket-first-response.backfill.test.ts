@@ -4,11 +4,15 @@
  *
  * Real Postgres and real commits, like the shared backfill suite: the walk
  * runs its own short transactions. The backfill runs under a name of its own
- * (with small batches) so this suite shares no lock, cursor or marker with the
- * registered one. Every message carries an explicit time.
+ * (with small batches) so each test has its own lock, cursor and marker. Every
+ * message carries an explicit time.
+ *
+ * On a database of this suite's own: the step corrects every ticket in the
+ * table, so on the shared test database it would rewrite the first responses
+ * other suites stored, and a walk of theirs would rewrite the ones stamped here.
  */
 import { createHash } from 'node:crypto'
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   createId,
   fromUuid,
@@ -18,6 +22,17 @@ import {
   type TicketStatusId,
 } from '@quackback/ids'
 import { closeHarness } from '@/lib/server/jobs/__tests__/harness'
+import {
+  OWN_DATABASE_TIMEOUT_MS,
+  createOwnDatabase,
+  dropOwnDatabase,
+} from '@/lib/server/jobs/__tests__/own-database'
+
+// The suite's own database (see own-database).
+const own = await vi.hoisted(async () => {
+  const { claimOwnDatabase } = await import('@/lib/server/jobs/__tests__/own-database')
+  return claimOwnDatabase('ticket_frt_backfill')
+})
 
 vi.mock('@/lib/server/db', async (importOriginal) => {
   const { testDb } = await import('@/lib/server/jobs/__tests__/harness')
@@ -52,24 +67,19 @@ import {
   type BackfillRange,
   type BatchedBackfill,
 } from '@/lib/server/backfills/batched'
-import {
-  cleanupBackfill,
-  testDb,
-  testSql,
-  uniqueName,
-} from '@/lib/server/backfills/__tests__/harness'
+import { testDb, testSql, uniqueName } from '@/lib/server/backfills/__tests__/harness'
 import { ticketFirstResponseBackfill } from '../ticket-first-response.backfill'
 
-const names: string[] = []
 const EDITED = new Date('2025-02-03T04:05:06.789Z')
 const STAMPED = new Date('2025-02-03T00:00:00.000Z')
 const at = (minute: number) => new Date(Date.UTC(2025, 1, 2, 9, minute))
 
+beforeAll(() => createOwnDatabase(own), OWN_DATABASE_TIMEOUT_MS)
 afterEach(() => __setBackfillsForTests(null))
 afterAll(async () => {
-  for (const name of names) await cleanupBackfill(name)
   await closeHarness()
-})
+  await dropOwnDatabase(own)
+}, OWN_DATABASE_TIMEOUT_MS)
 
 /**
  * A copy of the registered backfill under its own name, two tickets a batch.
@@ -78,7 +88,6 @@ afterAll(async () => {
  */
 function backfillNamed(label: string, afterBatch?: (range: BackfillRange) => Promise<void>) {
   const name = uniqueName(label)
-  names.push(name)
   const base = ticketFirstResponseBackfill
   const entry: BatchedBackfill = {
     ...base,
