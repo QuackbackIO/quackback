@@ -31,13 +31,17 @@
  * | `refused[schema_below_floor]` — right database, schema too old for this build | 503 + `Retry-After`, warn | one query |
  * | `refused[schema_floor_misconfigured]` — this process's own MIN_SCHEMA_VERSION is unresolvable | 503, alert | none |
  * | `refused[secret_key_canary_*]` — right database, wrong key | 503, alert naming the KEY, not the database | one query |
- * | `refused[*]` — credential, connectivity, anything else | 503, alert, NOT the fingerprint alarm | varies |
+ * | `refused[*]` — credential, connectivity, anything else | 503, alert, NOT the fingerprint alarm; `Retry-After` when the database is restarting | varies |
  *
  * Every one of them is a refusal to serve. None degrades to a default workspace,
  * because §3's failure mode is precisely that a wrong-but-plausible answer looks
  * correct all the way down.
  */
 import { logger } from '@/lib/server/logger'
+import {
+  DATABASE_UNAVAILABLE_RETRY_AFTER,
+  isDatabaseUnavailableCode,
+} from '@/lib/server/database-unavailable'
 import {
   APP_FLOOR_REFUSAL_CODE,
   SCHEMA_FLOOR_MISCONFIGURED_CODE,
@@ -352,7 +356,14 @@ export async function resolveWorkspaceAndContinue<T>({
         { workspaceKey, code, detail },
         'could not open a verified connection for this workspace — refusing to serve'
       )
-      return refusal(503, 'This workspace is temporarily unavailable.')
+      // A database that is restarting is back in seconds; say when to return.
+      return refusal(
+        503,
+        'This workspace is temporarily unavailable.',
+        isDatabaseUnavailableCode(code)
+          ? { 'retry-after': String(DATABASE_UNAVAILABLE_RETRY_AFTER) }
+          : undefined
+      )
     }
   }
 }

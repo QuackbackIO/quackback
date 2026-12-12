@@ -1971,4 +1971,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'a restart retry, drop a warning, or shut the build schedule for a workspace whose indexes ' +
       'are still missing.',
   },
+  {
+    file: 'apps/web/src/lib/server/database-unavailable.ts',
+    name: 'storage',
+    category: 'process-lifetime',
+    reason:
+      'The AsyncLocalStorage instance noting, for one request, that a failure inside it said the ' +
+      'database was not there. trackDatabaseAvailability opens a new store per request holding a ' +
+      "single boolean, so concurrent workspaces and requests never read each other's flag, and the " +
+      'instance holds no value outside those contexts. A shared flag would turn an unrelated ' +
+      "request's 500 into a 503.",
+  },
 ]

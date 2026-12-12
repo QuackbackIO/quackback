@@ -250,6 +250,57 @@ describe('API Responses', () => {
   })
 
   describe('handleDomainError', () => {
+    describe('while the database is restarting', () => {
+      const failedQuery = (cause: unknown) =>
+        Object.assign(new Error('Failed query: select 1'), { name: 'DrizzleQueryError', cause })
+
+      it.each([
+        [
+          'a refused connection',
+          failedQuery(
+            Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), {
+              code: 'ECONNREFUSED',
+              errno: -111,
+              syscall: 'connect',
+            })
+          ),
+        ],
+        [
+          'a server that is starting up',
+          failedQuery(
+            Object.assign(new Error('the database system is starting up'), {
+              name: 'PostgresError',
+              code: '57P03',
+              severity: 'FATAL',
+            })
+          ),
+        ],
+      ])('answers 503 with Retry-After for %s', async (_label, error) => {
+        const response = runWithLogContext({ request_id: 'req-9' }, () => handleDomainError(error))
+        expect(response.status).toBe(503)
+        expect(response.headers.get('Retry-After')).toBe('5')
+        expect(response.headers.get('Cache-Control')).toBe('no-store, private')
+        const body = (await response.json()) as ErrorBody & { error: { requestId?: string } }
+        expect(body.error.code).toBe('SERVICE_UNAVAILABLE')
+        expect(body.error.message).toBe(
+          'The service is briefly unavailable. Please try again in a moment.'
+        )
+        expect(body.error.requestId).toBe('req-9')
+        expect(JSON.stringify(body)).not.toContain('Failed query')
+      })
+
+      it('still answers 500 for a statement that failed for another reason', () => {
+        const error = failedQuery(
+          Object.assign(new Error('relation "nope" does not exist'), {
+            name: 'PostgresError',
+            code: '42P01',
+            severity: 'ERROR',
+          })
+        )
+        expect(handleDomainError(error).status).toBe(500)
+      })
+    })
+
     it('should handle NOT_FOUND errors', async () => {
       const error = { code: 'NOT_FOUND', message: 'Post not found' }
       const response = handleDomainError(error)

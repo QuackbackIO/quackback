@@ -8,6 +8,11 @@ import { InvalidTypeIdError } from '@quackback/ids'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import { logger } from '@/lib/server/logger'
 import { getLogContext } from '@/lib/server/log-context'
+import {
+  DATABASE_UNAVAILABLE_RETRY_AFTER,
+  noteIfDatabaseUnavailable,
+} from '@/lib/server/database-unavailable'
+import { DATABASE_UNAVAILABLE_MESSAGE } from '@/lib/shared/error-reference'
 import { parseLimit } from './request'
 
 const log = logger.child({ component: 'api' })
@@ -173,6 +178,16 @@ export function rateLimitedResponse(retryAfter: number): Response {
   )
 }
 
+/**
+ * 503 for a dependency that is briefly not there, such as the database while
+ * it restarts. `Retry-After` gives the seconds to wait.
+ */
+export function serviceUnavailableResponse(retryAfter: number): Response {
+  const response = errorResponse('SERVICE_UNAVAILABLE', DATABASE_UNAVAILABLE_MESSAGE, 503)
+  response.headers.set('Retry-After', String(retryAfter))
+  return response
+}
+
 // Map error codes to resource names for not found responses
 const NOT_FOUND_RESOURCES: Record<string, string> = {
   NOT_FOUND: 'Resource',
@@ -252,6 +267,13 @@ export function handleDomainError(error: unknown): Response {
   // RateLimitError next — retryAfter isn't accessible through the generic code-string path
   if (error && typeof error === 'object' && 'retryAfter' in error) {
     return rateLimitedResponse((error as { retryAfter: number }).retryAfter)
+  }
+
+  // The database is restarting: nothing the caller sent is wrong, and the same
+  // request succeeds in a few seconds. Still logged at error.
+  if (noteIfDatabaseUnavailable(error)) {
+    log.error({ err: error }, 'database unavailable')
+    return serviceUnavailableResponse(DATABASE_UNAVAILABLE_RETRY_AFTER)
   }
 
   // A value the database cannot hold is the caller's to correct. Logged, since
