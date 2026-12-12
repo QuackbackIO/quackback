@@ -607,10 +607,21 @@ function decodeBodyBytes(cte: string | null, body: string): Buffer {
   return Buffer.from(body, 'latin1')
 }
 
-/** Read the boundary token from a multipart Content-Type value. */
+/**
+ * The longest multipart boundary that is used to split a body. RFC 2046 allows
+ * 70 characters; the headroom is for software that runs a little over. The
+ * bound is what keeps the split cheap: the delimiter is searched for as plain
+ * text, and that search is quick for a short delimiter however the body is
+ * written, while a long one can be made to cost its length at every position.
+ */
+const MAX_MIME_BOUNDARY_LENGTH = 100
+
+/** Read the boundary token from a multipart Content-Type value. Null when
+ *  there is none or it is over `MAX_MIME_BOUNDARY_LENGTH`. */
 function boundaryOf(contentType: string): string | null {
   const m = /boundary="?([^";]+)"?/i.exec(contentType)
-  return m ? m[1] : null
+  if (!m || m[1].length > MAX_MIME_BOUNDARY_LENGTH) return null
+  return m[1]
 }
 
 /** Decode a text body: its transfer encoding to bytes, then those bytes in the
@@ -793,22 +804,28 @@ function walkMime(
 ): void {
   if (depth > MAX_MIME_DEPTH) return
   const ctHeader = readHeader(headers, 'content-type')
-  const contentType = ctHeader ?? (topLevel ? 'text/plain' : '')
+  let contentType = ctHeader ?? (topLevel ? 'text/plain' : '')
   const ctOctets = readHeaderOctets(headers, 'content-type')
 
   if (/^multipart\//i.test(contentType)) {
     // From the undecoded header: the body is still octets, and the boundary
     // has to match it byte for byte.
     const boundary = boundaryOf(ctOctets ?? '')
-    if (!boundary) return
-    const escaped = boundary.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    for (const segment of body.split(new RegExp(`--${escaped}`))) {
-      const trimmed = segment.replace(/^\n+/, '')
-      if (!trimmed || /^--/.test(trimmed)) continue
-      const { headerBlock, body: partBody } = splitHeadersAndBody(trimmed)
-      walkMime(parseRawHeaders(headerBlock), partBody, out, false, depth + 1)
+    if (boundary) {
+      // Split on the delimiter as plain text. The boundary is the sender's, so
+      // no pattern is built from it.
+      for (const segment of body.split(`--${boundary}`)) {
+        const trimmed = segment.replace(/^\n+/, '')
+        if (!trimmed || /^--/.test(trimmed)) continue
+        const { headerBlock, body: partBody } = splitHeadersAndBody(trimmed)
+        walkMime(parseRawHeaders(headerBlock), partBody, out, false, depth + 1)
+      }
+      return
     }
-    return
+    // No boundary to split on (none given, or one too long to be a real one):
+    // the body cannot be taken apart, so it is read whole as plain text rather
+    // than dropped.
+    contentType = 'text/plain'
   }
 
   const cte = readHeader(headers, 'content-transfer-encoding')

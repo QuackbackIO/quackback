@@ -15,7 +15,7 @@ import {
   type ImapClient,
   type RawImapMessage,
 } from '../conversation.email-imap'
-import type { ParsedInboundEmail } from '../conversation.email-inbound'
+import { parseRawEmail, type ParsedInboundEmail } from '../conversation.email-inbound'
 import type { IngestInboundResult } from '../conversation.email-inbound.service'
 
 describe('readImapConfig', () => {
@@ -159,6 +159,61 @@ describe('pollOnce', () => {
     expect(result).toEqual({ fetched: 1, ingested: 1, failed: 0 })
     expect(received?.text).toBe('')
     expect(received?.html).toBe('<p>only html here</p>')
+  })
+
+  it('marks a message that cannot be parsed seen, and carries on with the rest', async () => {
+    const client = fakeClient([
+      { uid: 1, raw: rawWithBody('unreadable') },
+      { uid: 2, raw: rawWithBody('ok') },
+    ])
+    const ingest = vi.fn(async (): Promise<IngestInboundResult> => ({
+      status: 'ingested',
+      conversationId: 'conversation_x' as never,
+    }))
+    const parse = vi.fn((raw: string | Uint8Array) => {
+      if (String(raw).includes('unreadable')) throw new SyntaxError('cannot read this message')
+      return parseRawEmail(raw)
+    })
+
+    const first = await pollOnce(client, ingest, parse)
+
+    // Parsing the same bytes fails the same way every time, so the message is
+    // marked seen: left unseen it would be fetched and fail on every poll.
+    expect(first).toEqual({ fetched: 2, ingested: 1, failed: 1 })
+    expect(client.seen).toEqual([1, 2])
+    expect(ingest).toHaveBeenCalledTimes(1)
+  })
+
+  it('ingests a message with a 1 MB multipart boundary and marks it seen', async () => {
+    const boundary = 'b'.repeat(1024 * 1024)
+    const raw = [
+      'From: jane@example.com',
+      'To: reply+x@d',
+      'Message-ID: <m@x>',
+      `Content-Type: multipart/alternative; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
+      'Content-Type: text/plain',
+      '',
+      'plain words',
+      `--${boundary}--`,
+      '',
+    ].join('\r\n')
+    const client = fakeClient([
+      { uid: 1, raw: Buffer.from(raw, 'latin1') },
+      { uid: 2, raw: rawWithBody('ok') },
+    ])
+    const received: ParsedInboundEmail[] = []
+    const ingest = async (parsed: ParsedInboundEmail): Promise<IngestInboundResult> => {
+      received.push(parsed)
+      return { status: 'ingested', conversationId: 'conversation_x' as never }
+    }
+
+    const result = await pollOnce(client, ingest)
+
+    expect(result).toEqual({ fetched: 2, ingested: 2, failed: 0 })
+    expect(client.seen).toEqual([1, 2])
+    expect(received[0]?.text).toContain('plain words')
   })
 })
 
