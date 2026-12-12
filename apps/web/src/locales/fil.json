@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Naka-pause ang workspace na ito",
   "workspaceUnavailable.paused.body": "Pansamantala itong itinigil ng team nito. Naka-save pa rin ang anumang naibahagi mo na.",
   "workspaceUnavailable.paused.owner": "Ikaw ba ang nagpapatakbo ng workspace na ito? Mag-sign in sa Quackback para makita kung bakit ito naka-pause.",
+  "workspaceUnavailable.maintenance.title": "Babalik ang workspace na ito sa loob ng ilang minuto",
+  "workspaceUnavailable.maintenance.body": "May maintenance ito ngayon. Naka-save pa rin ang anumang naibahagi mo na.",
   "workspaceUnavailable.unknown.title": "Walang workspace dito",
   "workspaceUnavailable.unknown.body": "Walang naka-set up sa {host}. Tingnan ang address, o tanungin ang nagpadala sa iyo ng link.",
   "workspaceUnavailable.unknown.owner": "Nagse-set up ng workspace? Mag-sign in sa Quackback.",

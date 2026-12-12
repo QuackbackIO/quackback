@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "このワークスペースは一時停止中です",
   "workspaceUnavailable.paused.body": "チームにより一時停止されています。これまでに共有された内容は保持されています。",
   "workspaceUnavailable.paused.owner": "このワークスペースの運営者の方は、Quackbackにログインして一時停止の理由を確認してください。",
+  "workspaceUnavailable.maintenance.title": "このワークスペースは数分で復旧します",
+  "workspaceUnavailable.maintenance.body": "現在メンテナンス中です。これまでに共有された内容は保持されています。",
   "workspaceUnavailable.unknown.title": "ここにはワークスペースがありません",
   "workspaceUnavailable.unknown.body": "{host}には何も設定されていません。アドレスを確認するか、リンクを送った方にお問い合わせください。",
   "workspaceUnavailable.unknown.owner": "ワークスペースを設定する場合は、Quackbackにログインしてください。",

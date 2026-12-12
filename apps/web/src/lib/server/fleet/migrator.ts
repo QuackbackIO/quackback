@@ -109,11 +109,9 @@ import {
   assessReplaySafety,
   type ReplaySafetyReport,
 } from '@/lib/server/policy/migration-contract/replay-safety'
-import {
-  listActiveWorkspaces,
-  resolveWorkspaceById,
-  type WorkspaceDescriptor,
-} from '@/lib/server/workspaces/registry'
+import { type ActiveWorkspaces, type WorkspaceDescriptor } from '@/lib/server/workspaces/registry'
+import { fleetId } from '@/lib/server/workspaces/fleet-id'
+import { listServedWorkspaces, readWorkspaceById } from '@/lib/server/workspaces/resolver'
 import { resolveWorkspacePassword } from '@/lib/server/workspaces/pool-cache'
 import { withPassword } from '@/lib/server/workspaces/vendor/secret-ref'
 import {
@@ -717,13 +715,17 @@ export async function runReconcilePass(
   const leaseMs = options.leaseMs ?? 15 * 60_000
   const heartbeatMs = options.heartbeatMs ?? Math.floor(leaseMs / 3)
 
+  // Listed first: a withheld listing stops the pass before it touches any row.
+  const { workspaces, refused } = await listMigratableWorkspaces()
   const reaped = await reapExpiredWorkspaceLeases()
 
-  const { workspaces, refused } = await listActiveWorkspaces()
   if (refused.length > 0) {
     log.error({ refused }, 'migrator skipping workspaces with invalid registry records')
   }
   const byId = new Map(workspaces.map((t) => [t.workspaceKey, t]))
+  // With a fleet id, claim only this fleet's rows. Another fleet's row would
+  // otherwise be claimed here, found missing from byId, and failed.
+  const workspaceKeys = fleetId() === null ? undefined : [...byId.keys()]
 
   const result: ReconcilePassResult = {
     claimed: 0,
@@ -747,6 +749,7 @@ export async function runReconcilePass(
       workerId: options.workerId,
       cohort: options.cohort,
       workspaceKey: options.workspaceKey,
+      workspaceKeys,
     })
     if (batch.length === 0) break
     result.claimed += batch.length
@@ -863,6 +866,27 @@ async function reconcileClaimed(
 }
 
 /**
+ * The served listing was withheld: no fleet id, and the registry spans more
+ * than one database cluster. Not "nothing to do": the operator must set
+ * QUACKBACK_FLEET_ID, so the pass stops loudly instead of reporting zero.
+ */
+export class WorkspaceListingWithheld extends Error {
+  readonly code = 'workspace_listing_withheld'
+  constructor() {
+    super(
+      'refusing to migrate: the registry spans more than one database cluster and ' +
+        'QUACKBACK_FLEET_ID is unset. Set it to the cluster this migrator serves.'
+    )
+  }
+}
+
+async function listMigratableWorkspaces(): Promise<ActiveWorkspaces> {
+  const listed = await listServedWorkspaces()
+  if (listed.withheld) throw new WorkspaceListingWithheld()
+  return listed
+}
+
+/**
  * Seed intent rows for every active workspace that has none, at the version this
  * build ships.
  *
@@ -874,7 +898,7 @@ async function reconcileClaimed(
  */
 export async function enrolActiveWorkspaces(cohort = 'default'): Promise<number> {
   const target = latestBundledVersion()
-  const { workspaces } = await listActiveWorkspaces()
+  const { workspaces } = await listMigratableWorkspaces()
   let created = 0
   for (const t of workspaces) {
     if (
@@ -921,7 +945,7 @@ export async function planWorkspace(workspace: WorkspaceDescriptor): Promise<{
 
 /** Resolve one workspace for the CLI's single-workspace modes. */
 export async function requireWorkspace(workspaceKey: string): Promise<WorkspaceDescriptor> {
-  const lookup = await resolveWorkspaceById(workspaceKey)
+  const lookup = await readWorkspaceById(workspaceKey)
   if (lookup.kind !== 'ok') {
     throw new Error(
       `workspace ${workspaceKey} is not servable: ${lookup.kind}` +

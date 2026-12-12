@@ -158,9 +158,10 @@ A pooled (multi-workspace) deployment keeps the prober's state in the registry d
 
 - `cp_monitor_sources`: one row per source, with its shard count and the stored circuit breaker.
 - `cp_monitor_prober_shards`: one lease per source and shard.
+- `cp_monitor_fleet_prober_shards`: one lease per source, fleet and shard, used instead of the table above by a prober with `QUACKBACK_FLEET_ID` set. Such a prober does not start without it.
 - `cp_monitor_epochs`: one counter per source, so a new owner of a shard always has a higher epoch. Never reset it.
 - `cp_workspace_monitoring`: one row per workspace that has monitors, which probers read every 15 seconds to find their workspaces and notice edits.
 
-These tables are created by the registry database's own migrations, not by this app's. A location in another place is a row in `cp_monitor_sources` with its `key_hash`, as in [Adding a location](#adding-a-location); its prober points `QUACKBACK_PROBER_API_URL` at any web address of the fleet, and each request opens only the workspace it names. The plan's locations per monitor (`maxStatusMonitorLocations`) caps how many locations check each monitor. A pooled prober checks for them at start; while any is missing it logs an error and checks nothing until the migration has run and the process restarts.
+These tables are created by the registry database's own migrations, not by this app's. A location in another place is a row in `cp_monitor_sources` with its `key_hash`, as in [Adding a location](#adding-a-location); its prober points `QUACKBACK_PROBER_API_URL` at any web address of the fleet, and each request opens only the workspace it names. The plan's locations per monitor (`maxStatusMonitorLocations`) caps how many locations check each monitor. A pooled prober checks for them at start; while any is missing it checks nothing, logs an error every minute and starts once the migration has run. The readiness body shows `"prober": "refused"` meanwhile, without failing readiness.
 
 Fresh check requests and answers live on each workspace's own `status_monitor_source_state` rows, so they need nothing in the registry database.

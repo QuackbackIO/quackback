@@ -4,6 +4,7 @@ import { db, sql, getMigrationStatus } from '@/lib/server/db'
 // readiness probe must not fail because some unrelated variable is missing —
 // that would report the process unhealthy for a reason it is not.
 import { isPooledTenancy } from '@/lib/server/workspaces/mode'
+import { fleetId } from '@/lib/server/workspaces/fleet-id'
 import { getJobWorkerStatus } from '@/lib/server/jobs/worker'
 import { getProcessRole, isRemoteProber, shouldRunWorkers } from '@/lib/server/process-role'
 import { logger } from '@/lib/server/logger'
@@ -13,14 +14,23 @@ const log = logger.child({ component: 'health' })
 /** Per-check budget so a hung dependency degrades the probe instead of hanging it. */
 const CHECK_TIMEOUT_MS = 3_000
 
+type DirectoryProblem = 'not_loaded' | 'empty' | 'control_misconfigured'
+
 /** Public probe body: booleans and short codes only, never error detail. */
 interface CheckResult {
   ok: boolean
-  error?: 'failed' | 'timeout' | 'behind'
+  error?: 'failed' | 'timeout' | 'behind' | 'fleet_id_required' | DirectoryProblem
 }
 
 class CheckTimeout extends Error {}
 class MigrationsBehind extends Error {}
+/** A pooled process with no fleet id next to a registry that spans several clusters. */
+class FleetIdRequired extends Error {}
+class DirectoryNotReady extends Error {
+  constructor(readonly problem: DirectoryProblem) {
+    super(problem)
+  }
+}
 
 async function runCheck(name: string, check: () => Promise<void>): Promise<CheckResult> {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -38,6 +48,8 @@ async function runCheck(name: string, check: () => Promise<void>): Promise<Check
   } catch (err) {
     if (err instanceof CheckTimeout) return { ok: false, error: 'timeout' }
     if (err instanceof MigrationsBehind) return { ok: false, error: 'behind' }
+    if (err instanceof FleetIdRequired) return { ok: false, error: 'fleet_id_required' }
+    if (err instanceof DirectoryNotReady) return { ok: false, error: err.problem }
     // Full detail goes to the log; the response carries a short code only.
     log.warn({ err, check: name }, 'readiness check failed')
     return { ok: false, error: 'failed' }
@@ -53,6 +65,25 @@ async function runCheck(name: string, check: () => Promise<void>): Promise<Check
  * probe becomes the client that keeps the control compute awake — see below.
  */
 const CONTROL_OBSERVATION_TTL_MS = 600_000
+
+/**
+ * Without a fleet id a pooled process serves every registry row. That is
+ * today's single-fleet shape and stays allowed; next to a registry whose rows
+ * name more than one cluster it would serve workspaces another fleet owns, so
+ * the process refuses to be ready and says why. The count is the one the
+ * fleet listing makes (`clusterGuardTripped`), reused for 30 seconds, so the
+ * probe asks the control database at most that often.
+ */
+async function assertSingleCluster(): Promise<void> {
+  const { clusterGuardTripped } = await import('@/lib/server/workspaces/resolver')
+  if (await clusterGuardTripped()) {
+    log.error(
+      'the workspace registry spans more than one database cluster and QUACKBACK_FLEET_ID ' +
+        'is unset; refusing to become ready'
+    )
+    throw new FleetIdRequired()
+  }
+}
 
 async function checkDb(): Promise<void> {
   // Under pooled workspaces the probe carries no workspace, so there is no "the"
@@ -76,7 +107,17 @@ async function checkDb(): Promise<void> {
   // and it covers a fleet so quiet that the last read has aged out — at which
   // point one connection every ten minutes is a rounding error against a suspend
   // timer measured in minutes.
+  //
+  // With a fleet id the question changes: this process serves from its fleet
+  // directory, so readiness asks whether the directory is loaded, not whether
+  // the control database answers right now (see `workspaces/directory.ts`).
   if (isPooledTenancy()) {
+    if (fleetId() !== null) {
+      const { directoryStatus } = await import('@/lib/server/workspaces/directory')
+      const status = directoryStatus()
+      if (!status.ready) throw new DirectoryNotReady(status.problem ?? 'not_loaded')
+      return
+    }
     // Imported here rather than at module scope: a single-workspace probe must not
     // drag the workspaces stack (and `postgres`) into its module graph for a branch
     // it never takes.
@@ -86,10 +127,12 @@ async function checkDb(): Promise<void> {
     const now = Date.now()
     // A failure that is newer than the last success is the current truth, and it
     // must fail the probe rather than be aged out by a stale success.
-    if (state.lastOkAt > state.lastErrorAt && now - state.lastOkAt < CONTROL_OBSERVATION_TTL_MS) {
-      return
+    if (!(
+      state.lastOkAt > state.lastErrorAt && now - state.lastOkAt < CONTROL_OBSERVATION_TTL_MS
+    )) {
+      await probeControlDatabase()
     }
-    await probeControlDatabase()
+    await assertSingleCluster()
     return
   }
   await db.execute(sql`SELECT 1`)
@@ -150,7 +193,13 @@ async function checkMigrations(): Promise<void> {
  * What remains, and what each one fails on:
  *
  *   db          the control store (pooled) or the single database — the thing
- *               every request needs. Down or slow ⇒ 503.
+ *               every request needs. Down or slow ⇒ 503. With a fleet id it is
+ *               the fleet directory instead: never loaded, or empty (unless the
+ *               fleet is bootstrapping) ⇒ 503. A failed pull after the first
+ *               load never fails readiness. Without a fleet id, a registry
+ *               counted as spanning more than one cluster ⇒ 503
+ *               `fleet_id_required` (re-counted at most every 30 s; a count
+ *               that fails or is slow keeps the last answer).
  *   migrations  single-workspace only: the applied ledger is behind the bundled
  *               one, so this build's queries can hit columns that do not exist
  *               yet ⇒ 503 `behind`. Pooled skips it deliberately (§10.5).
@@ -214,7 +263,19 @@ export async function handleReadinessProbe(): Promise<Response> {
     const { getPoolCacheStats } = await import('@/lib/server/workspaces/pool-cache')
     const pools = getPoolCacheStats()
     body.pools = { entries: pools.live, evictions: pools.evicted }
+    // How old the fleet directory is. Reported for alerting, never a gate: an
+    // old directory still serves everything that has not changed.
+    if (fleetId() !== null) {
+      const { directoryStatus } = await import('@/lib/server/workspaces/directory')
+      const directory = directoryStatus()
+      body.directory = { ageMs: directory.ageMs }
+    }
   }
+  // A prober that will not start (its registry tables are missing) is reported,
+  // never a gate: monitor checks stopping must not take the web tier down.
+  const { proberStatus } = await import('@/lib/server/domains/status/prober/prober-status')
+  const prober = proberStatus()
+  if (prober !== null) body.prober = prober
   return Response.json(body, { status: ready ? 200 : 503 })
 }
 

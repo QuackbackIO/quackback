@@ -27,6 +27,30 @@ describe('unavailableResponse', () => {
     expect(html).toContain('This workspace is paused')
   })
 
+  it('tells a visitor maintenance is brief, and asks nobody to sign in', async () => {
+    vi.stubEnv('QUACKBACK_CONTROL_PLANE_URL', 'https://app.example.com/')
+    const res = await unavailableResponse(browser(), 'maintenance', {
+      status: 503,
+      host: 't1.example.com',
+    })
+    const html = await res.text()
+    expect(html).toContain('<h1>This workspace will be back in a few minutes</h1>')
+    expect(html).toContain(
+      '<p>It&#39;s down for maintenance. Anything you&#39;ve already shared is kept.</p>'
+    )
+    expect(html).not.toMatch(/paused|Sign in|class="owner"|app\.example\.com/)
+  })
+
+  it("says maintenance in the visitor's language", async () => {
+    const html = await (
+      await unavailableResponse(browser('de-DE,de;q=0.9'), 'maintenance', {
+        status: 503,
+        host: 't1.example.com',
+      })
+    ).text()
+    expect(html).toContain('Dieser Workspace ist in wenigen Minuten zurück')
+  })
+
   it('shows no Powered by line on a paused workspace, which may have paid to remove it', async () => {
     const page = async (state: 'paused' | 'deleted') =>
       (await unavailableResponse(browser(), state, { status: 503, host: 't1.example.com' })).text()

@@ -2773,6 +2773,8 @@
   "workspaceUnavailable.paused.title": "Цей робочий простір призупинено",
   "workspaceUnavailable.paused.body": "Команда тимчасово призупинила цей робочий простір. Усе, чим ви вже поділилися, збережено.",
   "workspaceUnavailable.paused.owner": "Ви керуєте цим робочим простором? Увійдіть у Quackback, щоб дізнатися, чому його призупинено.",
+  "workspaceUnavailable.maintenance.title": "Цей робочий простір повернеться за кілька хвилин",
+  "workspaceUnavailable.maintenance.body": "Триває технічне обслуговування. Усе, чим ви вже поділилися, збережено.",
   "workspaceUnavailable.unknown.title": "Тут немає робочого простору",
   "workspaceUnavailable.unknown.body": "За адресою {host} нічого не налаштовано. Перевірте адресу або запитайте того, хто надіслав вам посилання.",
   "workspaceUnavailable.unknown.owner": "Налаштовуєте робочий простір? Увійдіть у Quackback.",

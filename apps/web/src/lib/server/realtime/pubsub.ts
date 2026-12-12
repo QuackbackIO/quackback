@@ -47,7 +47,7 @@ import { db } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { currentWorkspaceNamespace } from '../workspaces/workspace-keyed'
 import { isPooledTenancy } from '../workspaces/mode'
-import { directConnection } from '../workspaces/pool-cache'
+import { directConnection, onPoolSweep, workspaceLeftFleet } from '../workspaces/pool-cache'
 import { openRealtimeListener, type RealtimeListener } from './pg-listener'
 import { logger } from '@/lib/server/logger'
 
@@ -104,6 +104,8 @@ interface WorkspaceConnection {
   listener: RealtimeListener
   /** Number of registered handlers across all of this workspace's channels. */
   refs: number
+  /** When it was opened, so a departure is judged against a later directory pull. */
+  openedAt: number
 }
 
 /**
@@ -221,6 +223,7 @@ async function acquireConnection(namespace: string): Promise<WorkspaceConnection
   }
 
   const promise = (async () => {
+    const openedAt = Date.now()
     const { url, password } = await directConnection()
     // `dispatch` needs the listener to read overflow rows back on its own
     // connection, and the listener needs `onPayload` to construct. The box
@@ -235,7 +238,7 @@ async function acquireConnection(namespace: string): Promise<WorkspaceConnection
       },
     })
     box.listener = listener
-    const conn: WorkspaceConnection = { listener, refs: 0 }
+    const conn: WorkspaceConnection = { listener, refs: 0, openedAt }
     connections.set(namespace, conn)
     void checkDelivery(namespace, listener)
     return conn
@@ -251,11 +254,16 @@ async function acquireConnection(namespace: string): Promise<WorkspaceConnection
   }
 }
 
-async function releaseConnection(namespace: string): Promise<void> {
-  const conn = connections.get(namespace)
-  if (!conn) return
+/**
+ * Drop one reference to the connection a subscribe() acquired. By identity,
+ * not by workspace: once a departure has closed that connection, a newer one
+ * for the same workspace may be registered, and an old stream's unsubscribe
+ * must not count against it.
+ */
+async function releaseConnection(namespace: string, conn: WorkspaceConnection): Promise<void> {
   conn.refs -= 1
   if (conn.refs > 0) return
+  if (connections.get(namespace) !== conn) return // already closed on departure
   connections.delete(namespace)
   await conn.listener.close().catch((err) => log.warn({ err }, 'listener close failed'))
 }
@@ -280,7 +288,7 @@ export async function subscribe(
   // session-mode LISTEN for it would pin the tenant compute for the life of
   // a heartbeat. The connection is acquired only when there is something to hear.
   const needsListener = channels.length > 0
-  if (needsListener) await acquireConnection(namespace)
+  const conn = needsListener ? await acquireConnection(namespace) : null
 
   const registered: Array<{ key: string; fn: Handler }> = []
   for (const channel of channels) {
@@ -309,7 +317,7 @@ export async function subscribe(
     }
     if (released) return
     released = true
-    if (needsListener) await releaseConnection(namespace)
+    if (conn) await releaseConnection(namespace, conn)
   }
 }
 
@@ -368,6 +376,22 @@ export async function publishAsync(
   } satisfies Envelope)
   await db.execute(sql`SELECT pg_notify(${'quackback_realtime'}, ${envelope})`)
 }
+
+/**
+ * Close the LISTEN connection of any workspace this fleet no longer serves,
+ * live streams or not: they would otherwise hold a connection to a database
+ * another fleet now owns. Runs after each pool sweep. A stream left behind
+ * hears nothing more; its unsubscribe finds no connection and returns.
+ */
+export async function closeDepartedConnections(): Promise<void> {
+  for (const [namespace, conn] of [...connections]) {
+    if (!workspaceLeftFleet(namespace, conn.openedAt)) continue
+    connections.delete(namespace)
+    log.info({ workspace: namespace }, 'closing realtime connection: workspace left this fleet')
+    await conn.listener.close().catch((err) => log.warn({ err }, 'listener close failed'))
+  }
+}
+onPoolSweep(closeDepartedConnections)
 
 /** Drain every listener connection on graceful shutdown. */
 export async function closeSubscriber(): Promise<void> {

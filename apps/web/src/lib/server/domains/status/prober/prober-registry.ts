@@ -12,7 +12,7 @@
  *
  * ## What lives here
  *
- * Four tables in the registry database (`workspaces/registry.ts`,
+ * Four tables (five with fleets) in the registry database (`workspaces/registry.ts`,
  * `getControlSql`), written by this app on the same footing as
  * `cp_workspace_activity` (`workspaces/activity.ts`). They are created by the
  * registry database's own migrations, not by this app's:
@@ -21,7 +21,9 @@
  *   `status_monitor_sources`, carrying `shard_count` and the persisted
  *   circuit breaker (`breaker_open_until`).
  * - `cp_monitor_prober_shards`: one lease per (source, shard), the twin of
- *   `status_monitor_leases`.
+ *   `status_monitor_leases`, for a prober with no fleet id. A prober with one
+ *   leases from `cp_monitor_fleet_prober_shards` instead, one lease per
+ *   (source, fleet, shard), and will not start without it.
  * - `cp_monitor_epochs`: one counter per source. Every granted shard takes the
  *   next value, so an epoch is never reused or rewound, whatever the shard
  *   count was before. Never reset it: each workspace's fence
@@ -44,9 +46,14 @@
 import { randomUUID } from 'node:crypto'
 import type postgres from 'postgres'
 import type { StatusMonitorSourceKind } from '@/lib/server/db'
+import { logger } from '@/lib/server/logger'
+import { fleetId } from '@/lib/server/workspaces/fleet-id'
 import { getControlSql } from '@/lib/server/workspaces/registry'
+import { clusterGuardTripped } from '@/lib/server/workspaces/resolver'
 import type { MonitorSource, MonitorSourceRegistry } from '../status.monitor-sources'
 import { LEASE_TTL_MS, matchHeld, type LeaseGrant, type ProberLeaseStore } from './prober-lease'
+
+const log = logger.child({ component: 'prober-registry' })
 
 /** The tables a pooled prober needs in the registry database. */
 export const PROBER_REGISTRY_TABLES = [
@@ -56,12 +63,26 @@ export const PROBER_REGISTRY_TABLES = [
   'cp_workspace_monitoring',
 ] as const
 
-/** The registry tables this database lacks; empty when the migration has run. */
+/**
+ * Where a prober with a fleet id leases its shards: one lease per (source,
+ * fleet, shard), so fleets sharing a registry each hold their own. A prober
+ * without a fleet id keeps using `cp_monitor_prober_shards`.
+ */
+export const FLEET_SHARDS_TABLE = 'cp_monitor_fleet_prober_shards'
+
+/**
+ * The registry tables this database lacks; empty when the migration has run.
+ * With a fleet id that includes the per-fleet shard table: such a prober never
+ * falls back to the shared one, where it would take every other fleet's shards.
+ */
 export async function missingProberRegistryTables(
-  sql: postgres.Sql = getControlSql()
+  sql: postgres.Sql = getControlSql(),
+  fleet: string | null = fleetId()
 ): Promise<string[]> {
+  const tables: string[] = [...PROBER_REGISTRY_TABLES]
+  if (fleet !== null) tables.push(FLEET_SHARDS_TABLE)
   const rows = await sql<{ name: string }[]>`
-    SELECT t.name FROM unnest(${PROBER_REGISTRY_TABLES as unknown as string[]}::text[]) AS t(name)
+    SELECT t.name FROM unnest(${tables}::text[]) AS t(name)
     WHERE to_regclass(t.name) IS NULL
     ORDER BY t.name`
   return rows.map((r) => r.name)
@@ -69,14 +90,31 @@ export async function missingProberRegistryTables(
 
 export interface RegistryLeaseStoreOptions {
   ttlMs?: number
+  /** This process's fleet id; defaults to `QUACKBACK_FLEET_ID`. Null leases fleet-wide. */
+  fleet?: string | null
 }
 
-/** Shard leases in the registry database: `cp_monitor_prober_shards`. */
+/**
+ * Shard leases in the registry database: `cp_monitor_prober_shards`, or with a
+ * fleet id `cp_monitor_fleet_prober_shards` keyed by that fleet too. Epochs
+ * come from `cp_monitor_epochs` either way, one sequence per source shared by
+ * every fleet, so no two leases carry the same epoch. After a workspace moves
+ * fleet, the destination's lease can still be older than the source's last
+ * stamp there; the workspace's fence refuses it until the destination
+ * re-claims that shard at a newer epoch (about 30 s), then it heals.
+ */
 export function createRegistryLeaseStore(
   options: RegistryLeaseStoreOptions = {},
   sql: postgres.Sql = getControlSql()
 ): ProberLeaseStore {
   const ttlMs = options.ttlMs ?? LEASE_TTL_MS
+  const fleet = options.fleet === undefined ? fleetId() : options.fleet
+  const table = sql(fleet === null ? 'cp_monitor_prober_shards' : FLEET_SHARDS_TABLE)
+  /** The rows of one source's leases for this process: its fleet's, if it has one. */
+  const mine = (sourceId: string) =>
+    fleet === null
+      ? sql`source_id = ${sourceId}`
+      : sql`source_id = ${sourceId} AND fleet_id = ${fleet}`
 
   return {
     async claim(sourceId, owner) {
@@ -90,13 +128,20 @@ export function createRegistryLeaseStore(
           return { shardCount: 0, grants: [] }
         }
         const shardCount = source.shard_count
-        await tx`
-          INSERT INTO cp_monitor_prober_shards (source_id, shard)
-          SELECT ${sourceId}, s FROM generate_series(0, ${shardCount - 1}::integer) AS s
-          ON CONFLICT (source_id, shard) DO NOTHING`
+        if (fleet === null) {
+          await tx`
+            INSERT INTO cp_monitor_prober_shards (source_id, shard)
+            SELECT ${sourceId}, s FROM generate_series(0, ${shardCount - 1}::integer) AS s
+            ON CONFLICT (source_id, shard) DO NOTHING`
+        } else {
+          await tx`
+            INSERT INTO cp_monitor_fleet_prober_shards (source_id, fleet_id, shard)
+            SELECT ${sourceId}, ${fleet}, s FROM generate_series(0, ${shardCount - 1}::integer) AS s
+            ON CONFLICT (source_id, fleet_id, shard) DO NOTHING`
+        }
         const free = await tx<{ shard: number }[]>`
-          SELECT shard FROM cp_monitor_prober_shards
-          WHERE source_id = ${sourceId} AND shard < ${shardCount}
+          SELECT shard FROM ${table}
+          WHERE ${mine(sourceId)} AND shard < ${shardCount}
             AND (locked_until IS NULL OR locked_until <= now())
           ORDER BY shard`
 
@@ -109,10 +154,10 @@ export function createRegistryLeaseStore(
           const epoch = Number(next!.epoch)
           const token = randomUUID()
           await tx`
-            UPDATE cp_monitor_prober_shards
+            UPDATE ${table}
             SET owner = ${owner}, lease_token = ${token}, epoch = ${epoch},
                 locked_until = now() + ${ttlMs}::integer * interval '1 millisecond'
-            WHERE source_id = ${sourceId} AND shard = ${shard}`
+            WHERE ${mine(sourceId)} AND shard = ${shard}`
           grants.push({ shard, epoch, token })
         }
         return { shardCount, grants }
@@ -122,9 +167,9 @@ export function createRegistryLeaseStore(
     async renew(sourceId, owner, grants) {
       if (grants.length === 0) return []
       const rows = await sql<{ shard: number; lease_token: string }[]>`
-        UPDATE cp_monitor_prober_shards
+        UPDATE ${table}
         SET locked_until = now() + ${ttlMs}::integer * interval '1 millisecond'
-        WHERE source_id = ${sourceId} AND owner = ${owner}
+        WHERE ${mine(sourceId)} AND owner = ${owner}
           AND lease_token IN ${sql(grants.map((g) => g.token))}
           AND locked_until > now()
         RETURNING shard, lease_token`
@@ -135,15 +180,16 @@ export function createRegistryLeaseStore(
     async release(sourceId, owner, grants) {
       if (grants.length === 0) return
       await sql`
-        UPDATE cp_monitor_prober_shards
+        UPDATE ${table}
         SET owner = NULL, lease_token = NULL, locked_until = NULL
-        WHERE source_id = ${sourceId} AND owner = ${owner}
+        WHERE ${mine(sourceId)} AND owner = ${owner}
           AND lease_token IN ${sql(grants.map((g) => g.token))}`
     },
 
     async liveSourceIds() {
       const rows = await sql<{ source_id: string }[]>`
-        SELECT DISTINCT source_id FROM cp_monitor_prober_shards WHERE locked_until > now()`
+        SELECT DISTINCT source_id FROM ${table}
+        WHERE locked_until > now() ${fleet === null ? sql`` : sql`AND fleet_id = ${fleet}`}`
       return new Set(rows.map((r) => r.source_id))
     },
 
@@ -151,8 +197,8 @@ export function createRegistryLeaseStore(
       if (grants.length === 0) return []
       const rows = await sql<{ shard: number; token: string; epoch: string; live: boolean }[]>`
         SELECT shard, lease_token AS token, epoch, coalesce(locked_until > now(), false) AS live
-        FROM cp_monitor_prober_shards
-        WHERE source_id = ${sourceId} AND lease_token IN ${sql(grants.map((g) => g.token))}`
+        FROM ${table}
+        WHERE ${mine(sourceId)} AND lease_token IN ${sql(grants.map((g) => g.token))}`
       return matchHeld(grants, rows)
     },
   }
@@ -231,15 +277,31 @@ export interface WorkspaceMonitoringRow {
  * Active workspaces with at least one checked monitor, and each one's
  * `config_revision`. A suspended or removed workspace is left out even when
  * its row remains.
+ *
+ * With a fleet id only that fleet's workspaces are listed. Without one, the
+ * list is empty (and an error is logged) while the registry spans more than
+ * one database cluster, by the same count the fleet listing uses
+ * (`clusterGuardTripped`): probing every fleet's monitors from one process is
+ * the mistake a fleet id exists to prevent.
  */
 export async function listMonitoredWorkspaces(
-  sql: postgres.Sql = getControlSql()
+  sql: postgres.Sql = getControlSql(),
+  fleet: string | null = fleetId(),
+  guardTripped: () => Promise<boolean> = clusterGuardTripped
 ): Promise<WorkspaceMonitoringRow[]> {
+  if (fleet === null && (await guardTripped())) {
+    log.error(
+      'the registry spans more than one database cluster and QUACKBACK_FLEET_ID is unset; ' +
+        'probing no monitors'
+    )
+    return []
+  }
   const rows = await sql<{ workspace_key: string; config_revision: string }[]>`
     SELECT m.workspace_key, m.config_revision
     FROM cp_workspace_monitoring m
     JOIN cp_workspace_registry r ON r.workspace_key = m.workspace_key
     WHERE r.state = 'active' AND m.checked_count > 0
+      ${fleet === null ? sql`` : sql`AND r.pg_cluster_id = ${fleet}`}
     ORDER BY m.workspace_key`
   return rows.map((r) => ({
     workspaceKey: r.workspace_key,

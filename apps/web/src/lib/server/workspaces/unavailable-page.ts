@@ -5,8 +5,10 @@
  * its widget or its custom domain — not the team that runs it. So the
  * registry's reason (`deleted`, `trial_ended`, `admin`, …) is never shown: it
  * is the control plane's business, and a billing reason in particular is not a
- * stranger's to read. The page says only whether the workspace is gone or
- * paused, and points whoever runs it at their Quackback dashboard.
+ * stranger's to read. The page says only whether the workspace is gone,
+ * paused or briefly down for maintenance, and points whoever runs it at their
+ * Quackback dashboard. Maintenance is nobody's to fix, so its page has no
+ * sign-in line.
  *
  * There is no workspace to take a language from, so the page follows the
  * visitor's Accept-Language. Its strings live in the catalogs under
@@ -20,9 +22,15 @@ import { htmlLangDir } from '@/lib/shared/document-locale'
 import { loadMessages, resolveLocale } from '@/lib/shared/i18n'
 import { QUACKBACK_DUCK_SVG } from './quackback-duck'
 
-export type UnavailableState = 'deleted' | 'paused' | 'unknown'
+export type UnavailableState = 'deleted' | 'paused' | 'maintenance' | 'unknown'
 
-const COPY = {
+interface Message {
+  id: string
+  defaultMessage: string
+}
+
+/** `owner` is the line beside the sign-in link; a state without one shows neither. */
+const COPY: Record<UnavailableState, { title: Message; body: Message; owner?: Message }> = {
   deleted: {
     title: {
       id: 'workspaceUnavailable.deleted.title',
@@ -48,6 +56,16 @@ const COPY = {
       defaultMessage: "Do you run this workspace? Sign in to Quackback to see why it's paused.",
     },
   },
+  maintenance: {
+    title: {
+      id: 'workspaceUnavailable.maintenance.title',
+      defaultMessage: 'This workspace will be back in a few minutes',
+    },
+    body: {
+      id: 'workspaceUnavailable.maintenance.body',
+      defaultMessage: "It's down for maintenance. Anything you've already shared is kept.",
+    },
+  },
   unknown: {
     title: {
       id: 'workspaceUnavailable.unknown.title',
@@ -63,7 +81,7 @@ const COPY = {
       defaultMessage: 'Setting up a workspace? Sign in to Quackback.',
     },
   },
-} as const
+}
 
 const SIGN_IN = { id: 'workspaceUnavailable.signIn', defaultMessage: 'Sign in to Quackback' }
 const POWERED_BY = { id: 'workspaceUnavailable.poweredBy', defaultMessage: 'Powered by {brand}' }
@@ -125,10 +143,11 @@ async function renderPage(
     values?: Record<string, string>
   ) => escapeHtml(intl.formatMessage(descriptor, values))
   const signIn = controlPlaneUrl('/login')
-  const owner = signIn
-    ? `<p class="owner">${text(copy.owner)}</p>
+  const owner =
+    signIn && copy.owner
+      ? `<p class="owner">${text(copy.owner)}</p>
       <a class="btn" href="${escapeHtml(signIn)}">${text(SIGN_IN)}</a>`
-    : ''
+      : ''
   // A paused workspace may have bought branding removal, and nothing here can
   // say: the page is served without opening the workspace.
   const poweredBy =
