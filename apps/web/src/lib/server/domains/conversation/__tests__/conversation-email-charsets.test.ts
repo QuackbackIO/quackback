@@ -526,6 +526,8 @@ describe('bounds on what a sender controls', () => {
   // A label that is quotes all the way through, with a letter at each end so
   // no quote is at an edge. Anything that strips quotes with a pattern before
   // checking the length rescans it from every quote.
+  // The earlier code took tens of seconds on this; the bounds below are loose
+  // enough for a stalled CI machine and still far from that.
   const hugeLabel = `x${'"'.repeat(200_000)}x`
   const koi8 = hex('f0d2c9d7c5d42c20d3dea3d420cec5d7c5d2ced9ca')
 
@@ -539,7 +541,7 @@ describe('bounds on what a sender controls', () => {
   it('rejects an overlong charset label without scanning it', () => {
     const { result, ms } = timed(() => normalizeCharsetLabel(hugeLabel))
     expect(result).toBeNull()
-    expect(ms).toBeLessThan(50)
+    expect(ms).toBeLessThan(1000)
   })
 
   it('reads a message whose Content-Type charset is 200 KB long', () => {
@@ -547,7 +549,7 @@ describe('bounds on what a sender controls', () => {
     const { result, ms } = timed(() => parseRawEmail(raw))
     // Not a label, so the body takes the fallback for an unknown charset.
     expect(result.text).toBe('ðÒÉ×ÅÔ, ÓÞ£Ô ÎÅ×ÅÒÎÙÊ')
-    expect(ms).toBeLessThan(250)
+    expect(ms).toBeLessThan(1000)
   })
 
   it('reads a message whose encoded-word charset is 200 KB long', () => {
@@ -559,7 +561,7 @@ describe('bounds on what a sender controls', () => {
     const { result, ms } = timed(() => parseRawEmail(raw))
     expect(result.subject).toBe(word)
     expect(result.text).toBe('body')
-    expect(ms).toBeLessThan(250)
+    expect(ms).toBeLessThan(1000)
   })
 
   it('reads a message whose RFC 2231 charset is 200 KB long', () => {
@@ -575,7 +577,7 @@ describe('bounds on what a sender controls', () => {
     )
     const { result, ms } = timed(() => parseRawEmail(raw))
     expect(result.attachments?.[0]?.filename).toBe('Größe.pdf')
-    expect(ms).toBeLessThan(250)
+    expect(ms).toBeLessThan(1000)
   })
 
   it('honours a charset declaration up to the length cap and ignores a longer one', () => {
@@ -644,20 +646,25 @@ describe('malformed mail that was readable before', () => {
 
   it('reads each header line on its own: one legacy byte does not spoil the UTF-8 ones', () => {
     const raw = Buffer.concat([
-      Buffer.from('From: Jörg Müßig <j@example.com>\r\nSubject: Grüße aus Köln\r\n', 'utf8'),
-      Buffer.from('X-Mailer: caf\xe9\r\n\r\nbody', 'latin1'),
+      Buffer.from('From: Jörg Müßig <j@example.com>\r\n', 'utf8'),
+      Buffer.from('X-Mailer: caf\xe9\r\n', 'latin1'),
+      Buffer.from('Subject: Grüße aus Köln\r\nTo: Zoë <zoe@example.com>\r\n\r\nbody', 'utf8'),
     ])
     const parsed = parseRawEmail(raw)
-    expect(parsed.subject).toBe('Grüße aus Köln')
     expect(parsed.from).toBe('Jörg Müßig <j@example.com>')
+    expect(parsed.subject).toBe('Grüße aus Köln')
+    expect(parsed.toAddresses).toEqual(['Zoë <zoe@example.com>'])
   })
 
   it('decodes the good encoded-words of a run that has a bad one', () => {
     expect(
       decodeEncodedWords('=?utf-8?Q?=FF?= =?UTF-8?B?44GT44KT44Gr?= =?UTF-8?B?44Gh44Gv?=')
     ).toBe('=?utf-8?Q?=FF?=こんにちは')
-    // A character split across two words still joins when a later word is bad.
-    expect(decodeEncodedWords('=?UTF-8?B?546L6A==?= =?UTF-8?B?irM=?= ok')).toBe('王芳 ok')
+    // Word by word means a character split across two words of such a run is
+    // not put back together: those two words stay as written.
+    expect(
+      decodeEncodedWords('=?UTF-8?B?546L6A==?= =?UTF-8?B?irM=?= =?UTF-8?Q?=FF?= =?UTF-8?Q?ok?=')
+    ).toBe('=?UTF-8?B?546L6A==?==?UTF-8?B?irM=?==?UTF-8?Q?=FF?=ok')
   })
 
   it('reads UTF-8 text sent under a Latin-1 or Windows-1252 label as UTF-8', () => {

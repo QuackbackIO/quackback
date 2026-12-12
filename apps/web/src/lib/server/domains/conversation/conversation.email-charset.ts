@@ -12,6 +12,8 @@
  * with the app. Every function here is a single pass over its input.
  */
 
+import { isUtf8 } from 'node:buffer'
+
 /** A declared charset longer than this (quotes and language suffix included)
  *  is not a label; it is ignored before anything else looks at it. */
 export const MAX_CHARSET_LABEL_CHARS = 40
@@ -94,9 +96,8 @@ function decodeWindows1252(bytes: Uint8Array): string {
   return units.toString('utf16le')
 }
 
-/** One decoder for the check every undeclared piece of text goes through. It
- *  is called once per header line, so it is not rebuilt each time. */
-const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true })
+/** Shared by every piece of undeclared text; it runs once per header line. */
+const UTF8 = new TextDecoder('utf-8')
 
 /**
  * Decode bytes under a normalized label. Null when the runtime has no decoder
@@ -130,11 +131,9 @@ function decodeWithLabel(bytes: Uint8Array, label: string, fatal: boolean): stri
  * the ASCII part of a message and is right for most Western legacy mail.
  */
 export function decodeUndeclaredText(bytes: Uint8Array): string {
-  try {
-    return STRICT_UTF8.decode(bytes)
-  } catch {
-    return decodeWindows1252(bytes)
-  }
+  // Checked without throwing: this runs once per 8-bit header line, and an
+  // exception per line is most of the cost of a message full of them.
+  return isUtf8(bytes) ? UTF8.decode(bytes) : decodeWindows1252(bytes)
 }
 
 /**
