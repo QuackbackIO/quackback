@@ -989,9 +989,11 @@ export function mailLoopSignal(
 // Lines that mark the start of quoted history from common mail clients. These
 // are deliberately well-anchored — a bare `From:` is NOT here because it occurs
 // in ordinary prose and a top-level cut on it would silently drop real text.
+// Each is the whole line: the same words inside a sentence are the sender's.
+const ATTRIBUTION_LINE = /^On\s.+\swrote:\s*$/i // Gmail / Apple Mail
 const QUOTE_SEPARATORS = [
-  /^On\s.+\swrote:\s*$/i, // Gmail / Apple Mail
-  /^-{2,}\s*Original Message\s*-{2,}/i, // Outlook
+  ATTRIBUTION_LINE,
+  /^-{2,}\s*Original Message\s*-{2,}\s*$/i, // Outlook
   /^_{5,}\s*$/, // Outlook divider
 ]
 
@@ -1001,10 +1003,92 @@ function isCutLine(line: string): boolean {
   return line.trimEnd() === '--' || QUOTE_SEPARATORS.some((re) => re.test(line))
 }
 
+// An unquoted header block from Outlook under a reply: "From:" with "Sent:" or
+// "Date:" within the next lines. Read only below an attribution line, where
+// prose that opens with "From:" is not expected.
+const HEADER_FROM_LINE = /^From:\s/i
+const HEADER_DATE_LINE = /^(?:Sent|Date):\s/i
+const HEADER_BLOCK_LINES = 3
+// A quoted line at least this long that stops mid-sentence may have been
+// wrapped by the sending client. One that ends a sentence was not: what
+// follows it is an answer.
+const WRAPPED_LINE_CHARS = 70
+const SENTENCE_END = /[.?!:]\s*$/
+
+function isQuotedLine(line: string): boolean {
+  return line.trimStart().startsWith('>')
+}
+
+function startsHeaderBlock(lines: string[], index: number): boolean {
+  if (!HEADER_FROM_LINE.test(lines[index])) return false
+  for (let i = index + 1; i <= index + HEADER_BLOCK_LINES && i < lines.length; i++) {
+    if (HEADER_DATE_LINE.test(lines[i])) return true
+  }
+  return false
+}
+
+/**
+ * The lines to keep from the attribution line at `index` on. One pass, up to
+ * the next separator, signature or unquoted header block: nothing below that
+ * is kept.
+ *
+ * - No `>` quoted lines, or nothing of the sender's own below them: nothing.
+ * - Their lines between two quoted blocks (answers written between the quoted
+ *   lines): everything, quoted lines and attribution included.
+ * - Their lines below a single quoted block: those lines only.
+ *
+ * A lone line directly between a long quoted line that stops mid-sentence and
+ * another quoted line is the tail of the long line, which the sending client
+ * wrapped, not the sender's own. Under a line that ends a sentence it is an
+ * answer.
+ */
+function linesAroundQuote(lines: string[], index: number): string[] {
+  let end = lines.length
+  for (let i = index + 1; i < lines.length; i++) {
+    if (isCutLine(lines[i]) || startsHeaderBlock(lines, i)) {
+      end = i
+      break
+    }
+  }
+
+  const own: string[] = []
+  let quoted = false
+  let betweenQuotes = false
+  for (let i = index + 1; i < end; i++) {
+    const line = lines[i]
+    if (isQuotedLine(line)) {
+      quoted = true
+      betweenQuotes ||= own.length > 0
+      continue
+    }
+    if (line.trim() === '') {
+      if (own.length > 0) own.push(line)
+      continue
+    }
+    // History that is not quoted line by line has no end to write after.
+    if (!quoted) return []
+    const above = lines[i - 1]
+    const wrappedTail =
+      isQuotedLine(above) &&
+      above.length >= WRAPPED_LINE_CHARS &&
+      !SENTENCE_END.test(above) &&
+      i + 1 < end &&
+      isQuotedLine(lines[i + 1])
+    if (!wrappedTail) own.push(line)
+  }
+  if (own.length === 0) return []
+  return betweenQuotes ? lines.slice(index, end) : own
+}
+
 /**
  * Trim quoted reply history and a trailing signature so the stored message is
  * just the visitor's new text. Conservative: cut at the first quote separator
  * or signature delimiter, then drop a fully-quoted trailing block.
+ *
+ * Under an "On ... wrote:" line the visitor's own lines are not cut with the
+ * quote: answers written between the quoted lines are kept with those lines,
+ * and lines written below the quote are kept without it (see
+ * `linesAroundQuote`). Showing a quote costs less than losing the reply.
  *
  * If that empties the message (e.g. a client put the attribution line first),
  * fall back to the visitor's own non-quoted lines rather than silently dropping
@@ -1013,15 +1097,11 @@ function isCutLine(line: string): boolean {
 export function extractReplyText(raw: string): string {
   const lines = raw.replace(/\r\n/g, '\n').split('\n')
 
-  let cut = lines.length
-  for (let i = 0; i < lines.length; i++) {
-    if (isCutLine(lines[i])) {
-      cut = i
-      break
-    }
+  const cut = lines.findIndex(isCutLine)
+  let kept = cut < 0 ? lines : lines.slice(0, cut)
+  if (cut >= 0 && ATTRIBUTION_LINE.test(lines[cut])) {
+    kept = kept.concat(linesAroundQuote(lines, cut))
   }
-
-  const kept = lines.slice(0, cut)
   // Drop any trailing run of quoted (`>`) lines and blank lines left behind.
   while (kept.length > 0) {
     const last = kept[kept.length - 1].trim()
