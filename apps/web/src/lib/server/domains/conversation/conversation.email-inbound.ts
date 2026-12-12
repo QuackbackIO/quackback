@@ -1009,8 +1009,11 @@ function isCutLine(line: string): boolean {
 const HEADER_FROM_LINE = /^From:\s/i
 const HEADER_DATE_LINE = /^(?:Sent|Date):\s/i
 const HEADER_BLOCK_LINES = 3
-// A quoted line at least this long may have been wrapped by the sending client.
+// A quoted line at least this long that stops mid-sentence may have been
+// wrapped by the sending client. One that ends a sentence was not: what
+// follows it is an answer.
 const WRAPPED_LINE_CHARS = 70
+const SENTENCE_END = /[.?!:]\s*$/
 
 function isQuotedLine(line: string): boolean {
   return line.trimStart().startsWith('>')
@@ -1034,9 +1037,10 @@ function startsHeaderBlock(lines: string[], index: number): boolean {
  *   lines): everything, quoted lines and attribution included.
  * - Their lines below a single quoted block: those lines only.
  *
- * A lone line directly between a long quoted line and another quoted line is
- * the tail of the long line, which the sending client wrapped, not the
- * sender's own.
+ * A lone line directly between a long quoted line that stops mid-sentence and
+ * another quoted line is the tail of the long line, which the sending client
+ * wrapped, not the sender's own. Under a line that ends a sentence it is an
+ * answer.
  */
 function linesAroundQuote(lines: string[], index: number): string[] {
   let end = lines.length
@@ -1067,6 +1071,7 @@ function linesAroundQuote(lines: string[], index: number): string[] {
     const wrappedTail =
       isQuotedLine(above) &&
       above.length >= WRAPPED_LINE_CHARS &&
+      !SENTENCE_END.test(above) &&
       i + 1 < end &&
       isQuotedLine(lines[i + 1])
     if (!wrappedTail) own.push(line)

@@ -80,15 +80,37 @@ describe('extractReplyText', () => {
       expect(extractReplyText(text(...top, ...below))).toBe('My reply.')
     })
 
-    it('reads a lone line between a long quoted line and the next as the wrapped tail', () => {
+    it('reads a line under a long quoted line that stops mid-sentence as its wrapped tail', () => {
       const long = '> a long quoted line that the sending client wrapped badly, so that the'
       expect(long.length).toBeGreaterThanOrEqual(70)
-      const wrapped = text('My reply.', '', ATTRIBUTION, long, 'tail lost its mark', '> next line')
+      const wrapped = text('My reply.', '', ATTRIBUTION, long, 'Tail lost its mark', '> next line')
       expect(extractReplyText(wrapped)).toBe('My reply.')
-      // Under a short quoted line it is an answer.
-      const answered = text('My reply.', '', ATTRIBUTION, '> Which plan?', 'Yearly.', '> Seats?')
+    })
+
+    it('keeps one-line answers typed directly under long quoted questions', () => {
+      const question = (about: string) =>
+        `> Is the ${about} present in the file that you uploaded on Monday morning?`
+      expect(question('header row').length).toBeGreaterThanOrEqual(70)
+      const raw = text(
+        'See inline.',
+        '',
+        ATTRIBUTION,
+        question('header row'),
+        'yes',
+        question('delimiter'),
+        'a semicolon',
+        '> The next step would be to try the import once more with these settings:',
+        'done, it works',
+        '> Thanks,',
+        '> Sam'
+      )
+      expect(extractReplyText(raw)).toBe(raw.split('\n').slice(0, -2).join('\n'))
+    })
+
+    it('keeps an answer under a short quoted line', () => {
+      const answered = text('My reply.', '', ATTRIBUTION, '> Which plan', 'Yearly.', '> Seats?')
       expect(extractReplyText(answered)).toBe(
-        text('My reply.', '', ATTRIBUTION, '> Which plan?', 'Yearly.')
+        text('My reply.', '', ATTRIBUTION, '> Which plan', 'Yearly.')
       )
     })
 

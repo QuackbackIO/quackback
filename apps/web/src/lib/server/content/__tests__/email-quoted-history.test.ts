@@ -102,6 +102,13 @@ describe('findQuotedHistoryStart', () => {
       expect(removeQuotedHistory(`${REPLY}${quote}${FOOTER}`)).toBe(`${REPLY}${left}${FOOTER}`)
     })
 
+    it('takes out the whole quote that holds the marker, not a quote nested before the marker', () => {
+      const quote =
+        '<blockquote type="cite"><div>old</div><blockquote>older</blockquote>' +
+        '<div>On Tue, Sam wrote:</div><div>old</div></blockquote>'
+      expect(removeQuotedHistory(`${REPLY}${quote}${FOOTER}`)).toBe(`${REPLY}${FOOTER}`)
+    })
+
     it('takes the history out to the end when the quote that holds the marker opens too far back', () => {
       const html = `${REPLY}<blockquote>${'<i></i>'.repeat(400)}<div>On Tue, Sam wrote:</div>old</blockquote>${FOOTER}`
       expect(removeQuotedHistory(html)).toBe(html.slice(0, html.indexOf('On Tue')))

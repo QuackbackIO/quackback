@@ -84,7 +84,7 @@ const SPACE_ENTITIES = ['&nbsp;', '&#160;']
 
 // The sender's own text around a quote: shown text outside every blockquote.
 const BLOCKQUOTE_TAG = /<(\/?)blockquote(?![a-z0-9-])/iy
-const BLOCKQUOTE_OPEN = /<blockquote(?![a-z0-9-])/gi
+const BLOCKQUOTE_IN_WINDOW = /<(\/?)blockquote(?![a-z0-9-])/gi
 // How far back from an attribution line the quote that holds it may open.
 const QUOTE_OPEN_WINDOW = 2000
 // Elements whose content is never shown.
@@ -336,16 +336,21 @@ function scanQuote(html: string, from: number, quoteComesFirst: boolean): QuoteS
   return scan
 }
 
-/** Index of the blockquote tag that opens last in the window before `before`, or -1. */
+/**
+ * Index of the blockquote tag that is still open at `before`, or -1 when it
+ * opened further back than the window. Quotes that open and close inside the
+ * window are not it.
+ */
 function enclosingQuoteOpen(html: string, before: number): number {
   const windowStart = Math.max(0, before - QUOTE_OPEN_WINDOW)
   const window = html.slice(windowStart, before)
-  let last = -1
-  BLOCKQUOTE_OPEN.lastIndex = 0
-  for (let tag = BLOCKQUOTE_OPEN.exec(window); tag; tag = BLOCKQUOTE_OPEN.exec(window)) {
-    last = windowStart + tag.index
+  const open: number[] = []
+  BLOCKQUOTE_IN_WINDOW.lastIndex = 0
+  for (let tag = BLOCKQUOTE_IN_WINDOW.exec(window); tag; tag = BLOCKQUOTE_IN_WINDOW.exec(window)) {
+    if (tag[1] === '') open.push(windowStart + tag.index)
+    else open.pop()
   }
-  return last
+  return open.at(-1) ?? -1
 }
 
 /**
