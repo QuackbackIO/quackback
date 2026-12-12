@@ -22,6 +22,7 @@ import type { WorkspaceSettings } from '@/lib/server/domains/settings'
 import type { SessionId, UserId } from '@quackback/ids'
 import type { StoredCloudConfig } from '@/lib/shared/db-types'
 import { resolveCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.service'
+import { shouldShowPoweredBy } from '@/lib/server/domains/settings/cloud/powered-by'
 import { logger } from '@/lib/server/logger'
 import { runWithoutLogContext } from '@/lib/server/log-context'
 import { shouldRunWorkers } from '@/lib/server/process-role'
@@ -119,6 +120,8 @@ export interface BootstrapData {
    * Gates the Settings Domains row. False on every self-hosted install.
    */
   cloudEnabled: boolean
+  /** Present when this workspace bought branding removal (see shouldShowPoweredBy). */
+  brandingRemoved?: true
   /**
    * Whether section domains are set up the Cloud way (custom domains on the
    * control plane) rather than the self-hosted way (any hostname, verified by
@@ -132,12 +135,12 @@ export interface BootstrapData {
    */
   githubStarPrompt: boolean
   /**
-   * Present when feedback posts are translated for readers: the setting is on
-   * and an AI model is set for it. Plan and allowance limits are decided per
+   * The languages feedback posts are translated into for their readers.
+   * Present when the setting is on and an AI model is set for it. Plan and allowance limits are decided per
    * request, so translations already made keep showing. Absent otherwise, so
    * pages of workspaces without it do not change.
    */
-  postTranslation?: true
+  postTranslationLanguages?: string[]
   /**
    * Browser product analytics for the admin app, present only when the
    * operator set `POSTHOG_KEY`. `workspaceId` is the opaque group key the
@@ -485,9 +488,10 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     updateBannerDismissedVersion,
     billingEnabled: cloud.enabled && (cloud.canUpgrade || cloud.canManageBilling),
     cloudEnabled: cloud.enabled,
+    ...(shouldShowPoweredBy(cloud) ? {} : { brandingRemoved: true }),
     sectionDomainsCloud: hosting.cloud,
     githubStarPrompt: starPromptAllowedHere(cloud.enabled),
-    ...((await postTranslationOn(languageConfig.translatePosts)) ? { postTranslation: true } : {}),
+    ...(await postTranslationLanguages(languageConfig.translatePosts)),
     productAnalytics: config.productAnalytics
       ? {
           key: config.productAnalytics.key,
@@ -505,11 +509,18 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
   }
 })
 
-/** The setting is on and the post translation dial has a model. */
-async function postTranslationOn(settingOn: boolean): Promise<boolean> {
-  if (!settingOn) return false
-  const { translationModelFor } = await import('@/lib/server/domains/ai/translate-call')
-  return translationModelFor('postTranslation') !== null
+/** The supported languages, while the setting is on and the post translation dial has a model. */
+async function postTranslationLanguages(
+  settingOn: boolean
+): Promise<Pick<BootstrapData, 'postTranslationLanguages'>> {
+  if (!settingOn) return {}
+  const [{ translationModelFor }, { getTranslatedLanguages }] = await Promise.all([
+    import('@/lib/server/domains/ai/translate-call'),
+    import('@/lib/server/domains/settings/supported-languages'),
+  ])
+  if (translationModelFor('postTranslation') === null) return {}
+  const { defaultLanguage, extra } = await getTranslatedLanguages()
+  return { postTranslationLanguages: [defaultLanguage, ...extra] }
 }
 
 export const getBootstrapData = createServerFn({ method: 'GET' }).handler(

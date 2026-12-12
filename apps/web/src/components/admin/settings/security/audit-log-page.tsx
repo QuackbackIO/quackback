@@ -581,6 +581,30 @@ const FILTER_EVENT_TYPES: FilterEventOption[] = [
   {
     group: 'portal',
     label: {
+      id: 'admin.settings.workspace.auditLogPage.event.segmentCreated',
+      defaultMessage: 'Segment created',
+    },
+    value: 'segment.created',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.segmentUpdated',
+      defaultMessage: 'Segment updated',
+    },
+    value: 'segment.updated',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.segmentDeleted',
+      defaultMessage: 'Segment deleted',
+    },
+    value: 'segment.deleted',
+  },
+  {
+    group: 'portal',
+    label: {
       id: 'admin.settings.workspace.auditLogPage.event.portalAccessDenied',
       defaultMessage: 'Access denied',
     },

@@ -19,7 +19,6 @@ export function MissingLanguage({
   entry,
   aiAvailable,
   shared,
-  header,
   onClose,
   onStart,
 }: ArticleTranslationPaneProps & { onStart: () => void }) {
@@ -30,7 +29,6 @@ export function MissingLanguage({
   const own = languageName(ownLocale)
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
-      {header}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col items-center px-6 py-16 text-center">
           <h3 className="text-base font-semibold">

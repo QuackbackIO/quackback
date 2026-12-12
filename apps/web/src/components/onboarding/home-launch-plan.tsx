@@ -133,7 +133,7 @@ export function HomeGettingStarted({
       ? {
           key: `win:${winCard.data.module}`,
           focus: HOME_WIN_HEADING_ID,
-          announce: intl.formatMessage(winTitleMessage(winCard.data.summary)),
+          announce: intl.formatMessage(winTitleMessage(winCard.data.summary, winCard.data.module)),
         }
       : planShown && openTab.next
         ? {

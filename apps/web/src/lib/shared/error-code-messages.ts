@@ -240,8 +240,7 @@ export const ERROR_CODE_MESSAGES = {
   },
   HC_LOCALE_LIMIT: {
     id: 'admin.shell.errorNotice.code.helpCenterLanguageLimit',
-    defaultMessage:
-      "You've reached your plan's help center languages limit ({max}). Upgrade to add more.",
+    defaultMessage: "You've reached your plan's language limit ({max}). Upgrade to add more.",
   },
   WEBHOOK_LIMIT_REACHED: {
     id: 'admin.shell.errorNotice.code.webhookLimitReached',
@@ -276,6 +275,11 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.tagInUse',
     defaultMessage:
       'This tag is used by these automations: {names}. Update those automations first.',
+  },
+  SEGMENT_IN_USE: {
+    id: 'admin.shell.errorNotice.code.segmentInUse',
+    defaultMessage:
+      'This segment controls access to these boards: {names}. Remove it from those boards first.',
   },
   TAG_NAME_TAKEN: {
     id: 'admin.shell.errorNotice.code.tagNameTaken',

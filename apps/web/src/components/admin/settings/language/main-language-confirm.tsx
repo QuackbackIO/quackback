@@ -1,5 +1,5 @@
 /**
- * The confirmation before the main language changes, with what the change
+ * The confirmation before the default language changes, with what the change
  * does to the help center, counted by the server: the articles and
  * collections that swap to their versions in the new language, the ones
  * relabelled, and the ones that stay in their own language. The change waits
@@ -8,7 +8,7 @@
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
-import { previewMainLanguageChangeFn } from '@/lib/server/functions/language-settings'
+import { previewMainLanguageChangeFn } from '@/lib/server/functions/language-settings-changes'
 import type { SupportedLocale } from '@/lib/shared/i18n'
 import { useLanguageNames } from './use-language-name'
 
@@ -154,7 +154,7 @@ export default function MainLanguageConfirm({
       title={intl.formatMessage(
         {
           id: 'admin.settings.language.confirm.title',
-          defaultMessage: 'Switch your main language to {language}?',
+          defaultMessage: 'Make {language} your default language?',
         },
         { language }
       )}
@@ -198,29 +198,22 @@ export default function MainLanguageConfirm({
               />
             </p>
           )}
-          <ul className="list-disc space-y-1 ps-5">
-            <li>
+          {counts && Object.values(counts).every((count) => count === 0) && (
+            <p>
               <FormattedMessage
-                id="admin.settings.language.confirm.visitors"
-                defaultMessage="Visitors whose language you have not added see your {language} articles."
+                id="admin.settings.language.confirm.newContent"
+                defaultMessage="New content is written in {language}."
                 values={{ language }}
               />
-            </li>
-            <li>
-              <FormattedMessage
-                id="admin.settings.language.confirm.search"
-                defaultMessage="Help center search understands {language} words."
-                values={{ language }}
-              />
-            </li>
-          </ul>
+            </p>
+          )}
         </div>
       }
       cancelLabel={intl.formatMessage({ id: 'common.cancel', defaultMessage: 'Cancel' })}
-      confirmLabel={intl.formatMessage(
-        { id: 'admin.settings.language.confirm.action', defaultMessage: 'Switch to {language}' },
-        { language }
-      )}
+      confirmLabel={intl.formatMessage({
+        id: 'admin.settings.language.changeDefault',
+        defaultMessage: 'Change default',
+      })}
       confirmDisabled={!counts}
       onConfirm={() => onConfirm(to)}
     />

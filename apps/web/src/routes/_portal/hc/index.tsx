@@ -15,11 +15,15 @@ import {
   listPublicCategoriesFn,
   listPopularPublicArticlesFn,
 } from '@/lib/server/functions/help-center'
-import { HC_LOCALE_COOKIE, resolveHcLandingLocale } from '@/lib/shared/help-center-url'
+import {
+  HC_LOCALE_COOKIE,
+  openHelpCenterLocales,
+  resolveHcLandingLocale,
+} from '@/lib/shared/help-center-url'
 import type { HelpCenterConfig } from '@/lib/shared/types/settings'
 import { landingCopy } from '@/components/help-center/help-center-landing-copy'
 import { useHelpCenterLandingCopy } from '@/components/help-center/use-help-center-landing-copy'
-import { resolvePortalOgImageUrl } from '@/lib/shared/portal-og-image'
+import { portalOgImageMeta, resolvePortalOgImageUrl } from '@/lib/shared/portal-og-image'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 
 /**
@@ -47,7 +51,7 @@ function landingLocaleRedirectTarget(
   helpCenterConfig?: HelpCenterConfig,
   chosenLocale?: string
 ): string | null {
-  const additional = helpCenterConfig?.locales?.additional ?? []
+  const additional = openHelpCenterLocales(helpCenterConfig?.locales)
   if (additional.length === 0) return null
   const req = landingRequestContext()
   if (!req) return null
@@ -107,7 +111,7 @@ export const Route = createFileRoute('/_portal/hc/')({
         { name: 'description', content: description },
         { property: 'og:title', content: pageTitle },
         { property: 'og:description', content: description },
-        { property: 'og:image', content: logoUrl },
+        ...portalOgImageMeta(logoUrl, matches),
         { name: 'twitter:title', content: pageTitle },
         { name: 'twitter:description', content: description },
       ],

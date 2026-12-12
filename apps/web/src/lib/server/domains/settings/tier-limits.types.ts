@@ -92,7 +92,7 @@ export interface TierLimits {
    */
   maxInboundEmailAddresses: TierLimit<number>
   /**
-   * Help center languages, counting the default. Checked when a language is
+   * The languages a workspace offers, counting the default. Checked when a language is
    * enabled; re-enabling a language that is already on is never refused.
    * Null = unlimited.
    */
@@ -112,7 +112,7 @@ export interface TierLimits {
   /**
    * The shortest check interval a monitor may run at, in seconds. Unlike the
    * other limits, null does not mean "any interval": it means the plan sets no
-   * floor of its own, and the 30 second floor every install has still applies
+   * floor of its own, and the 60 second floor every install has still applies
    * (`monitorIntervalFloor`).
    */
   minStatusMonitorIntervalSeconds: TierLimit<number>

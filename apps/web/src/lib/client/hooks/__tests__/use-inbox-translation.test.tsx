@@ -34,8 +34,9 @@ import { useInboxTranslation, languageDisplayName } from '../use-inbox-translati
 
 const conversationId = 'conversation_1' as ConversationId
 
+let queryClient: QueryClient
+
 function wrapper({ children }: { children: ReactNode }) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return (
     <IntlProvider locale="en-GB" messages={{}}>
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -83,6 +84,7 @@ function agentMessage(
 
 beforeEach(() => {
   vi.clearAllMocks()
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   hoisted.getMyLanguagePreferenceFn.mockResolvedValue({ language: 'en' })
   hoisted.translateConversationMessagesFn.mockResolvedValue({
     translations: {},
@@ -163,28 +165,6 @@ describe('useInboxTranslation — suggestion banner', () => {
       { wrapper }
     )
     await waitFor(() => expect(result.current.showSuggestionBanner).toBe(false))
-  })
-
-  it('falls back to the browser-resolved locale when no teammate preference is set', async () => {
-    hoisted.getMyLanguagePreferenceFn.mockResolvedValue({ language: null })
-    const { result } = renderHook(
-      () =>
-        useInboxTranslation({
-          enabledFlag: true,
-          conversationId,
-          translationState: {
-            enabled: false,
-            detectedCustomerLanguage: 'en',
-            suggestionDismissed: false,
-          },
-          messages: [],
-          onChanged: vi.fn(),
-        }),
-      { wrapper }
-    )
-
-    await waitFor(() => expect(hoisted.getMyLanguagePreferenceFn).toHaveBeenCalled())
-    expect(result.current.showSuggestionBanner).toBe(false)
   })
 
   it('does not suggest once translation is already enabled', () => {
@@ -343,7 +323,7 @@ describe('useInboxTranslation — translationFor (per-message display)', () => {
     expect(result.current.translationFor(visitorMessage())).toBeUndefined()
   })
 
-  it('returns undefined for an internal note or a rich (contentJson) message', () => {
+  it('returns undefined for an internal note', () => {
     const { result } = renderHook(
       () =>
         useInboxTranslation({
@@ -360,9 +340,148 @@ describe('useInboxTranslation — translationFor (per-message display)', () => {
       { wrapper }
     )
     expect(result.current.translationFor(visitorMessage({ isInternal: true }))).toBeUndefined()
-    expect(
-      result.current.translationFor(visitorMessage({ contentJson: { type: 'doc' } as never }))
-    ).toBeUndefined()
+  })
+
+  it('asks for every message with words, with or without formatting', async () => {
+    const doc = (...content: unknown[]) => ({ type: 'doc', content }) as never
+    const says = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const message = (id: string, over: Partial<AgentConversationMessageDTO>) =>
+      visitorMessage({ id: id as AgentConversationMessageDTO['id'], ...over })
+    renderHook(
+      () =>
+        useInboxTranslation({
+          enabledFlag: true,
+          conversationId,
+          translationState: {
+            enabled: true,
+            detectedCustomerLanguage: 'fr',
+            suggestionDismissed: false,
+          },
+          messages: [
+            message('plain', {}),
+            message('composed', { contentJson: doc(says('Bonjour')) }),
+            message('listed', {
+              contentJson: doc({
+                type: 'bulletList',
+                content: [{ type: 'listItem', content: [says('Bonjour')] }],
+              }),
+            }),
+            message('embedded', {
+              contentJson: doc(says('Bonjour'), { type: 'quackbackEmbed', attrs: {} }),
+            }),
+            message('wordless', { content: '👍 100' }),
+          ],
+          onChanged: vi.fn(),
+        }),
+      { wrapper }
+    )
+    await waitFor(() =>
+      expect(hoisted.translateConversationMessagesFn).toHaveBeenCalledWith({
+        data: { conversationId, messageIds: ['plain', 'composed', 'listed'] },
+      })
+    )
+  })
+
+  it('asks for a long thread in the parts the server takes', async () => {
+    hoisted.translateConversationMessagesFn.mockImplementation(
+      async ({ data }: { data: { messageIds: string[] } }) => ({
+        translations: Object.fromEntries(
+          data.messageIds.map((id) => [id, { content: `en ${id}`, sourceLocale: 'fr' }])
+        ),
+        overAllowance: false,
+      })
+    )
+    const messages = Array.from({ length: 51 }, (_, i) =>
+      visitorMessage({ id: `conversation_msg_${i}` as AgentConversationMessageDTO['id'] })
+    )
+    const { result } = renderHook(
+      () =>
+        useInboxTranslation({
+          enabledFlag: true,
+          conversationId,
+          translationState: {
+            enabled: true,
+            detectedCustomerLanguage: 'fr',
+            suggestionDismissed: false,
+          },
+          messages,
+          onChanged: vi.fn(),
+        }),
+      { wrapper }
+    )
+    await waitFor(() =>
+      expect(result.current.translationFor(messages[50])?.translatedContent).toBe(
+        'en conversation_msg_50'
+      )
+    )
+    expect(result.current.translationFor(messages[0])).toBeDefined()
+    const sizes = hoisted.translateConversationMessagesFn.mock.calls.map(
+      ([{ data }]) => data.messageIds.length
+    )
+    expect(sizes).toEqual([50, 1])
+  })
+
+  describe('a thread that changes', () => {
+    const says = (id: string, over: Partial<AgentConversationMessageDTO> = {}) =>
+      visitorMessage({ id: id as AgentConversationMessageDTO['id'], ...over })
+    const asked = () =>
+      hoisted.translateConversationMessagesFn.mock.calls.map(([{ data }]) => data.messageIds)
+
+    async function openThread(messages: AgentConversationMessageDTO[]) {
+      hoisted.translateConversationMessagesFn.mockImplementation(async ({ data }) => ({
+        translations: Object.fromEntries(
+          (data.messageIds as string[])
+            .filter((id) => id !== 'failing')
+            .map((id) => [id, { content: `en ${id}`, sourceLocale: 'fr' }])
+        ),
+        overAllowance: false,
+      }))
+      const view = renderHook(
+        (shown: AgentConversationMessageDTO[]) =>
+          useInboxTranslation({
+            enabledFlag: true,
+            conversationId,
+            translationState: {
+              enabled: true,
+              detectedCustomerLanguage: 'fr',
+              suggestionDismissed: false,
+            },
+            messages: shown,
+            onChanged: vi.fn(),
+          }),
+        { wrapper, initialProps: messages }
+      )
+      await waitFor(() => expect(view.result.current.translationFor(messages[0]!)).toBeDefined())
+      return view
+    }
+
+    it('asks only for the messages not answered yet', async () => {
+      const first = [says('a'), says('failing')]
+      const { result, rerender } = await openThread(first)
+      const next = [...first, says('b')]
+      rerender(next)
+      expect(result.current.translationFor(first[0]!)).toBeDefined()
+      await waitFor(() => expect(result.current.translationFor(next[2]!)).toBeDefined())
+      expect(result.current.translationFor(first[0]!)).toBeDefined()
+      expect(asked()).toEqual([
+        ['a', 'failing'],
+        ['failing', 'b'],
+      ])
+    })
+
+    it('shows no translation of the text before an edit', async () => {
+      const { result, rerender } = await openThread([says('a')])
+      const editedAt = '2026-07-02T00:00:00.000Z'
+      const wordless = says('a', { content: '12345', editedAt })
+      rerender([wordless])
+      expect(result.current.translationFor(wordless)).toBeUndefined()
+
+      const edited = says('a', { content: 'Bonsoir', editedAt })
+      rerender([edited])
+      expect(result.current.translationFor(edited)).toBeUndefined()
+      await waitFor(() => expect(result.current.translationFor(edited)).toBeDefined())
+      expect(asked()).toEqual([['a'], ['a']])
+    })
   })
 
   it('resolves an incoming visitor message once the fetched translation lands', async () => {
@@ -391,7 +510,7 @@ describe('useInboxTranslation — translationFor (per-message display)', () => {
     const display = result.current.translationFor(message)!
     expect(display.label).toBe('Translated from French')
     expect(display.translatedContent).toBe('Hello')
-    expect(display.originalContent).toBe(message.content)
+    expect(display.originalContent).toBeNull()
     expect(display.showingOriginal).toBe(false)
   })
 
@@ -446,7 +565,7 @@ describe('useInboxTranslation — translationFor (per-message display)', () => {
 
     const display = result.current.translationFor(message)!
     expect(display.label).toBe('Translated to French')
-    expect(display.translatedContent).toBe(message.content)
+    expect(display.translatedContent).toBeNull()
     expect(display.originalContent).toBe('Hi there')
     expect(hoisted.translateConversationMessagesFn).not.toHaveBeenCalled()
   })
