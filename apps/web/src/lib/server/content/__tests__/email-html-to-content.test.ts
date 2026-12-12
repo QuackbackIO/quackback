@@ -87,6 +87,48 @@ describe('emailHtmlToContent', () => {
     })
   })
 
+  describe('reply written between or below the quotes', () => {
+    const inline =
+      '<div dir="ltr"><div>Answers inline.</div><br><div class="gmail_quote">' +
+      '<div dir="ltr" class="gmail_attr">On Mon, Jan 1, 2026 at 1:00 PM John wrote:<br></div>' +
+      '<blockquote class="gmail_quote"><div>Which plan are you on?</div></blockquote>' +
+      '<div><br></div><div>The yearly one.</div><div><br></div>' +
+      '<blockquote class="gmail_quote"><div>How many seats?</div></blockquote>' +
+      '<div><br></div><div>Twelve.</div></div></div>'
+
+    it('keeps every answer of an inline reply, with the questions as quotes', () => {
+      const { text, contentJson } = emailHtmlToContent(inline)
+      for (const own of ['Answers inline.', 'The yearly one.', 'Twelve.']) {
+        expect(text).toContain(own)
+      }
+      const quotes = nodesOfType(contentJson, 'blockquote')
+      expect(quotes.map((quote) => allText(quote).trim())).toEqual([
+        'Which plan are you on?',
+        'How many seats?',
+      ])
+    })
+
+    it('keeps a reply written below the quote', () => {
+      const bottom =
+        '<html><body><div class="moz-cite-prefix">On 01/01/2026 13:00, John wrote:<br></div>' +
+        '<blockquote type="cite">Which region are you in?</blockquote>' +
+        '<p>We are in <b>eu-west</b>.</p></body></html>'
+      const { text, contentJson } = emailHtmlToContent(bottom)
+      expect(text).toContain('We are in eu-west.')
+      expect(hasMark(contentJson, 'bold')).toBe(true)
+      expect(nodesOfType(contentJson, 'blockquote').map((quote) => allText(quote))).toEqual([
+        'Which region are you in?',
+      ])
+    })
+
+    it('keeps the text after separator words used in a sentence', () => {
+      const prose =
+        '<p>-----Original Message----- is what the old client wrote above a reply.</p>' +
+        '<p>Ours does not. Thanks.</p>'
+      expect(emailHtmlToContent(prose).text).toContain('Ours does not. Thanks.')
+    })
+  })
+
   describe('outlook-style reply', () => {
     const outlook =
       '<div>Sounds good, shipping today.</div>' +
@@ -206,7 +248,9 @@ describe('emailHtmlToContent', () => {
     })
 
     it('preserves a cid image NODE but clears its unfetchable src (rewrite belongs to the attachment task)', () => {
-      const { contentJson } = emailHtmlToContent('<p>see logo</p><img src="cid:logo.png" alt="logo">')
+      const { contentJson } = emailHtmlToContent(
+        '<p>see logo</p><img src="cid:logo.png" alt="logo">'
+      )
       const imgs = nodesOfType(contentJson, 'image')
       expect(imgs).toHaveLength(1)
       // cid: is not an http(s)/data scheme, so the tiptap sanitize clears it to ''.

@@ -43,6 +43,141 @@ describe('findQuotedHistoryStart', () => {
     expect(findQuotedHistoryStart(html)).toBe(REPLY.length + 3)
   })
 
+  describe('a reply written below or between the quotes', () => {
+    const ATTRIBUTION = '<div>On Tue, 3 Mar 2026, Sam wrote:</div>'
+    const QUOTE = '<blockquote type="cite">old</blockquote>'
+    const GMAIL_OPEN =
+      '<div class="gmail_quote"><div class="gmail_attr">On Tue, Sam wrote:<br></div>'
+    const GMAIL_QUOTE = '<blockquote class="gmail_quote">old</blockquote>'
+
+    it.each([
+      ['a reply below the quote', `${ATTRIBUTION}${QUOTE}<p>My answer.</p>`],
+      ['a reply below the quote with text above it', `${REPLY}${ATTRIBUTION}${QUOTE}My answer.`],
+      [
+        'replies between gmail quotes',
+        `${REPLY}${GMAIL_OPEN}${GMAIL_QUOTE}<div>One.</div>${GMAIL_QUOTE}<div>Two.</div></div>`,
+      ],
+      [
+        'a reply below a quote that opens with the attribution line',
+        `<blockquote type="cite"><div>On Tue, Sam wrote:</div><div>old</div></blockquote><div>My answer.</div>`,
+      ],
+      [
+        'a reply and then a signature below the quote',
+        `${ATTRIBUTION}${QUOTE}<p>My answer.</p><pre class="moz-signature">-- \nSam</pre>`,
+      ],
+      ['a reply after a comment below the quote', `${ATTRIBUTION}${QUOTE}<!-- x --><p>Mine.</p>`],
+    ])('reports no start for %s', (_name, html) => {
+      expect(findQuotedHistoryStart(html)).toBe(-1)
+    })
+
+    it.each([
+      ['only line breaks and spaces', '<br><div>&nbsp;\n</div><p>&#160;&zwnj; </p>'],
+      [
+        'a gmail signature',
+        '<br><span class="gmail_signature_prefix">-- </span><br><div class="gmail_signature">Sam</div>',
+      ],
+      ['a thunderbird signature', '<pre class="moz-signature" cols="72">-- \nSam</pre>'],
+      ['a signature delimiter', '<div>-- <br>Sam</div>'],
+      ['text inside a comment', '<!-- <p>not shown</p> -->'],
+      ['a comment that never ends', '<!-- <p>not shown</p>'],
+      ['a style element', '<style>p { color: red }</style>'],
+      ['a style element that never ends', '<STYLE>p { color: red }'],
+      ['a script element', '<script>var a = "<p>x</p>"</script>'],
+      ['a tag that never ends', '<p title="My answer.'],
+    ])('starts at the marker when %s follows the quote', (_name, after) => {
+      expect(findQuotedHistoryStart(`${REPLY}${ATTRIBUTION}${QUOTE}${after}`)).toBe(
+        REPLY.length + 5
+      )
+      expect(findQuotedHistoryStart(`${REPLY}${GMAIL_OPEN}${GMAIL_QUOTE}${after}</div>`)).toBe(
+        REPLY.length
+      )
+    })
+
+    it('starts at the marker when the only later text is inside a quote', () => {
+      const nested = `<blockquote>old<blockquote>older</blockquote>between</blockquote>`
+      expect(findQuotedHistoryStart(`${REPLY}${ATTRIBUTION}${nested}`)).toBe(REPLY.length + 5)
+      const twoQuotes = `<blockquote><div>On Tue, Sam wrote:</div></blockquote><blockquote>old</blockquote>`
+      expect(findQuotedHistoryStart(`${REPLY}${twoQuotes}`)).toBe(REPLY.length + 17)
+    })
+
+    it('starts at the marker when no quote closes after it', () => {
+      expect(findQuotedHistoryStart(`${REPLY}${ATTRIBUTION}<div>old</div>`)).toBe(REPLY.length + 5)
+      expect(findQuotedHistoryStart(`${REPLY}${ATTRIBUTION}<blockquote>old<p>more`)).toBe(
+        REPLY.length + 5
+      )
+      expect(findQuotedHistoryStart(`${REPLY}${ATTRIBUTION}<blockquotes>old</blockquotes>x`)).toBe(
+        REPLY.length + 5
+      )
+    })
+
+    it('starts at the marker when the later text is inside the quote that holds the marker', () => {
+      const quoted =
+        '<blockquote type="cite"><div>On Tue, Sam wrote:</div><div>old' +
+        '<blockquote>older</blockquote>footer</div></blockquote>'
+      expect(findQuotedHistoryStart(`${REPLY}${quoted}`)).toBe(REPLY.length + 29)
+      expect(findQuotedHistoryStart(`${REPLY}${quoted}<br><div>&nbsp;</div>`)).toBe(
+        REPLY.length + 29
+      )
+      expect(findQuotedHistoryStart(`${REPLY}${quoted}<div>My answer.</div>`)).toBe(-1)
+    })
+
+    it('starts at the marker when the history is not wrapped in a quote', () => {
+      const plain = '<div>old</div><blockquote>older</blockquote><div>footer</div>'
+      expect(findQuotedHistoryStart(`${REPLY}${ATTRIBUTION}${plain}`)).toBe(REPLY.length + 5)
+      const yahoo = `<div class="yahoo_quoted">${ATTRIBUTION}${plain}</div>`
+      expect(findQuotedHistoryStart(`${REPLY}${yahoo}`)).toBe(REPLY.length)
+      expect(findQuotedHistoryStart(`${REPLY}${yahoo}<div>My answer.</div>`)).toBe(REPLY.length)
+    })
+
+    it('starts at an outlook marker whatever follows it', () => {
+      const header = '<div id="divRplyFwdMsg">From: Sam</div>'
+      expect(findQuotedHistoryStart(`${REPLY}${header}${QUOTE}<p>older text</p>`)).toBe(
+        REPLY.length
+      )
+      const separator = '<p>-----Original Message-----</p>'
+      expect(findQuotedHistoryStart(`${REPLY}${separator}${QUOTE}<p>older text</p>`)).toBe(
+        REPLY.length + 3
+      )
+    })
+  })
+
+  describe('original message separator', () => {
+    it.each([
+      ['its own element', '<p>-----Original Message-----</p>', 3],
+      ['its own line', 'text<br>\n -----Original Message----- \nFrom: Sam', 10],
+      ['the start of the body', '-----Original Message-----<br>From: Sam', 0],
+      ['the end of the body', '<br>-----Original Message-----', 4],
+      ['spaces written as entities around it', '<p>&nbsp;-----Original Message-----&nbsp;</p>', 9],
+    ])('finds the separator on %s', (_name, html, index) => {
+      expect(findQuotedHistoryStart(html)).toBe(index)
+    })
+
+    it.each([
+      ['words after it', '<p>-----Original Message----- is what the old client wrote.</p>'],
+      ['words before it', '<p>It said -----Original Message----- </p>'],
+      ['words before it on the same line', 'It said\t -----Original Message-----\n'],
+      ['an entity that is not a space before it', '<p>&amp;-----Original Message-----</p>'],
+    ])('ignores the separator with %s', (_name, html) => {
+      expect(findQuotedHistoryStart(html)).toBe(-1)
+    })
+  })
+
+  it('reads a megabyte of markers, quotes and separators in linear time', () => {
+    const attribution = '<div>On Tue, 3 Mar 2026, Sam wrote:</div>'
+    const bodies = [
+      `${attribution}${'<blockquote>'.repeat(90_000)}`,
+      `${attribution}${'<blockquote>old</blockquote> <style></style><!---->'.repeat(20_000)}`,
+      `${attribution}<blockquote>old</blockquote>${'<style>'.repeat(140_000)}`,
+      `${attribution}<blockquote>old</blockquote>${'<!--'.repeat(250_000)}`,
+      '--- Original Message --- x'.repeat(40_000),
+      `x---${' '.repeat(500_000)}Original Message${' '.repeat(500_000)}---x`,
+      '-'.repeat(500_000) + 'Original Message---x'.repeat(25_000),
+    ]
+    const started = performance.now()
+    for (const body of bodies) findQuotedHistoryStart(REPLY + body)
+    expect(performance.now() - started).toBeLessThan(5000)
+  })
+
   describe('reading markup as text', () => {
     it.each([
       ['an uppercase tag and attribute', '<DIV CLASS="GMAIL_QUOTE">old</DIV>', 0],

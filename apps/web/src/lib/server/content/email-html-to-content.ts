@@ -14,6 +14,9 @@
  *      separator) and keep everything before it; when no marker is found, keep
  *      the whole body. A blockquote the sender wrote mid-reply is NEVER cut on
  *      its own — only in attribution/trailing position.
+ *      A reply written below the quote or between the quoted lines is kept
+ *      whole too, with the quotes as quotes: nothing the sender wrote may
+ *      follow the cut.
  *   2. LINE-BOUNDARY pre-pass — the layer-1 sanitizer unwraps `div`/table cells
  *      with NO separator (see `./sanitize-email-html.ts`), so Gmail's
  *      one-div-per-line reply style would collapse to "foobar". Inject explicit
@@ -59,9 +62,9 @@ export interface EmailHtmlToContentResult {
 
 /**
  * Drop trailing quoted history at the earliest recognized marker. Conservative:
- * no marker -> the HTML is returned unchanged. Cutting can leave an enclosing
- * tag unclosed; `sanitizeEmailHtml` (htmlparser2) re-balances it, so the kept
- * content is unaffected.
+ * no marker, or a reply that continues after the quote -> the HTML is returned
+ * unchanged. Cutting can leave an enclosing tag unclosed; `sanitizeEmailHtml`
+ * (htmlparser2) re-balances it, so the kept content is unaffected.
  */
 function trimQuotedHistory(html: string): string {
   const cut = findQuotedHistoryStart(html)

@@ -258,6 +258,36 @@ Robin",
 }
 `;
 
+exports[`emailHtmlToContent on sample mail client bodies > apple mail reply to a message that holds a quote 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Thanks, that answers it.  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Robin",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Thanks, that answers it.  
+Robin",
+}
+`;
+
 exports[`emailHtmlToContent on sample mail client bodies > apple mail reply with a linked address 1`] = `
 {
   "contentJson": {
@@ -408,7 +438,80 @@ exports[`emailHtmlToContent on sample mail client bodies > gmail inline reply 1`
       {
         "content": [
           {
-            "text": "Answers inline.",
+            "text": "Answers inline.  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "On Thu, Mar 5, 2026 at 8:00 AM Sam Rivera <",
+            "type": "text",
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "href": "mailto:sam@acme.example",
+                  "rel": "noopener noreferrer",
+                  "target": "_blank",
+                },
+                "type": "link",
+              },
+            ],
+            "text": "sam@acme.example",
+            "type": "text",
+          },
+          {
+            "text": "> wrote:  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "Which plan are you on?  ",
+                "type": "text",
+              },
+            ],
+            "type": "paragraph",
+          },
+        ],
+        "type": "blockquote",
+      },
+      {
+        "content": [
+          {
+            "text": "The team plan.  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "And which browser?  ",
+                "type": "text",
+              },
+            ],
+            "type": "paragraph",
+          },
+        ],
+        "type": "blockquote",
+      },
+      {
+        "content": [
+          {
+            "text": "Firefox on Linux.",
             "type": "text",
           },
         ],
@@ -417,7 +520,12 @@ exports[`emailHtmlToContent on sample mail client bodies > gmail inline reply 1`
     ],
     "type": "doc",
   },
-  "text": "Answers inline.",
+  "text": "Answers inline.  
+On Thu, Mar 5, 2026 at 8:00 AM Sam Rivera <sam@acme.example> wrote:  
+Which plan are you on?  
+The team plan.  
+And which browser?  
+Firefox on Linux.",
 }
 `;
 
@@ -746,6 +854,26 @@ exports[`emailHtmlToContent on sample mail client bodies > gmail reply with a Ge
     "type": "doc",
   },
   "text": "Danke, das hat geholfen.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > gmail reply with the signature below the quote 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "That works for us, thank you.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "That works for us, thank you.",
 }
 `;
 
@@ -1278,6 +1406,46 @@ Thoughts?",
 }
 `;
 
+exports[`emailHtmlToContent on sample mail client bodies > prose that uses separator words in a sentence 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Our old mail client wrote a line above every reply.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "-----Original Message----- is what it looked like, and people still type it.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "Could the export leave that line out?",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Our old mail client wrote a line above every reply.
+-----Original Message----- is what it looked like, and people still type it.
+Could the export leave that line out?",
+}
+`;
+
 exports[`emailHtmlToContent on sample mail client bodies > proton reply 1`] = `
 {
   "contentJson": {
@@ -1490,8 +1658,71 @@ The export stops at row 500.",
 
 exports[`emailHtmlToContent on sample mail client bodies > thunderbird inline reply 1`] = `
 {
-  "contentJson": null,
-  "text": "",
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "On 03/03/2026 09:14, Sam Rivera wrote:  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "Is Tuesday fine?",
+                "type": "text",
+              },
+            ],
+            "type": "paragraph",
+          },
+        ],
+        "type": "blockquote",
+      },
+      {
+        "content": [
+          {
+            "text": "Tuesday is fine.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "Morning or afternoon?",
+                "type": "text",
+              },
+            ],
+            "type": "paragraph",
+          },
+        ],
+        "type": "blockquote",
+      },
+      {
+        "content": [
+          {
+            "text": "Afternoon.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "On 03/03/2026 09:14, Sam Rivera wrote:  
+Is Tuesday fine?
+Tuesday is fine.
+Morning or afternoon?
+Afternoon.",
 }
 `;
 
@@ -1560,6 +1791,102 @@ exports[`emailHtmlToContent on sample mail client bodies > thunderbird reply 1`]
 the second link returns a 404 for me. Everything else is fine.
 Regards
 Chris",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > thunderbird reply below the quote 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "On 03/03/2026 16:02, Sam Rivera wrote:  ",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "Which region is your workspace in?",
+                "type": "text",
+              },
+              {
+                "type": "hardBreak",
+              },
+              {
+                "text": "And do you use a custom domain?",
+                "type": "text",
+              },
+            ],
+            "type": "paragraph",
+          },
+        ],
+        "type": "blockquote",
+      },
+      {
+        "content": [
+          {
+            "text": "We are in ",
+            "type": "text",
+          },
+          {
+            "marks": [
+              {
+                "type": "bold",
+              },
+            ],
+            "text": "eu-west",
+            "type": "text",
+          },
+          {
+            "text": ", and yes, ",
+            "type": "text",
+          },
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "href": "https://help.example.com/",
+                  "rel": "noopener noreferrer",
+                  "target": "_blank",
+                },
+                "type": "link",
+              },
+            ],
+            "text": "https://help.example.com",
+            "type": "text",
+          },
+          {
+            "text": " is our domain.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+      {
+        "content": [
+          {
+            "text": "-- 
+Chris Novak",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "On 03/03/2026 16:02, Sam Rivera wrote:  
+Which region is your workspace in?
+And do you use a custom domain?
+We are in eu-west, and yes, https://help.example.com is our domain.
+-- 
+Chris Novak",
 }
 `;
 
@@ -1656,6 +1983,26 @@ exports[`emailHtmlToContent on sample mail client bodies > yahoo reply 1`] = `
     "type": "doc",
   },
   "text": "Great, that solved it.",
+}
+`;
+
+exports[`emailHtmlToContent on sample mail client bodies > yahoo reply to a message that holds a quote 1`] = `
+{
+  "contentJson": {
+    "content": [
+      {
+        "content": [
+          {
+            "text": "Thanks, that answers it.",
+            "type": "text",
+          },
+        ],
+        "type": "paragraph",
+      },
+    ],
+    "type": "doc",
+  },
+  "text": "Thanks, that answers it.",
 }
 `;
 

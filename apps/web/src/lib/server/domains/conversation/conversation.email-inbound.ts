@@ -989,9 +989,11 @@ export function mailLoopSignal(
 // Lines that mark the start of quoted history from common mail clients. These
 // are deliberately well-anchored — a bare `From:` is NOT here because it occurs
 // in ordinary prose and a top-level cut on it would silently drop real text.
+// Each is the whole line: the same words inside a sentence are the sender's.
+const ATTRIBUTION_LINE = /^On\s.+\swrote:\s*$/i // Gmail / Apple Mail
 const QUOTE_SEPARATORS = [
-  /^On\s.+\swrote:\s*$/i, // Gmail / Apple Mail
-  /^-{2,}\s*Original Message\s*-{2,}/i, // Outlook
+  ATTRIBUTION_LINE,
+  /^-{2,}\s*Original Message\s*-{2,}\s*$/i, // Outlook
   /^_{5,}\s*$/, // Outlook divider
 ]
 
@@ -1002,9 +1004,30 @@ function isCutLine(line: string): boolean {
 }
 
 /**
+ * Did the sender write below the quote that the attribution line at `index`
+ * opens? True when a line of their own follows a `>` quoted line, before the
+ * next separator or signature. Reads no further than that line.
+ */
+function replyFollowsQuotedLines(lines: string[], index: number): boolean {
+  let quoted = false
+  for (let i = index + 1; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.trimStart().startsWith('>')) quoted = true
+    else if (isCutLine(line)) return false
+    else if (quoted && line.trim() !== '') return true
+  }
+  return false
+}
+
+/**
  * Trim quoted reply history and a trailing signature so the stored message is
  * just the visitor's new text. Conservative: cut at the first quote separator
  * or signature delimiter, then drop a fully-quoted trailing block.
+ *
+ * A reply that goes on below the quote, or between the quoted lines, is not cut
+ * at the attribution line under its opening text: the quoted lines stay as they
+ * are and the cut moves to the next separator or signature. Showing a quote
+ * costs less than losing the reply.
  *
  * If that empties the message (e.g. a client put the attribution line first),
  * fall back to the visitor's own non-quoted lines rather than silently dropping
@@ -1014,11 +1037,18 @@ export function extractReplyText(raw: string): string {
   const lines = raw.replace(/\r\n/g, '\n').split('\n')
 
   let cut = lines.length
+  // Has the visitor written a line of their own above the current one?
+  let ownTextAbove = false
   for (let i = 0; i < lines.length; i++) {
-    if (isCutLine(lines[i])) {
-      cut = i
-      break
+    const line = lines[i]
+    if (!isCutLine(line)) {
+      ownTextAbove ||= line.trim() !== '' && !line.trimStart().startsWith('>')
+      continue
     }
+    // With nothing above it, the recovery below already keeps the reply.
+    if (ownTextAbove && ATTRIBUTION_LINE.test(line) && replyFollowsQuotedLines(lines, i)) continue
+    cut = i
+    break
   }
 
   const kept = lines.slice(0, cut)
