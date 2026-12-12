@@ -30,8 +30,7 @@ import {
   makeWorkspaceSecrets,
 } from '@/lib/server/__tests__/workspace-scope'
 
-const URL =
-  process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
+const URL = process.env.DATABASE_URL!
 
 const MIGRATION = path.resolve(
   __dirname,

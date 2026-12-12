@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { testDatabaseEnv } from '../src/lib/server/__tests__/test-database'
 
 /**
  * Minimal .env loader so the app config (validated on first access) is populated
@@ -43,6 +44,12 @@ function loadDotenv(file: string): Record<string, string> {
  *
  *   bun --env-file=.env vitest run --config apps/web/evals/vitest.config.ts
  *
+ * The scenarios run in the database TEST_DATABASE_URL names (never the
+ * development database), which must be migrated and seeded:
+ *
+ *   DATABASE_URL="$TEST_DATABASE_URL" bun run db:migrate
+ *   DATABASE_URL="$TEST_DATABASE_URL" bun run db:seed
+ *
  * Filter to a subset with `-t`, e.g. `-t "01"` or `-t "customer_support"`.
  */
 const evalsDir = path.dirname(fileURLToPath(import.meta.url))
@@ -75,6 +82,9 @@ export default defineConfig({
           .map((key) => [key, process.env[key]!])
       ),
       BASE_URL: process.env.BASE_URL ?? dotenv.BASE_URL ?? 'http://localhost:3000',
+      // The fixture runs the scenarios in TEST_DATABASE_URL. DATABASE_URL in
+      // the workers is that database too, never the development one.
+      ...testDatabaseEnv({ ...dotenv, ...process.env }),
     },
   },
   esbuild: {

@@ -40,8 +40,7 @@ import {
   type PreflightFacts,
 } from '@quackback/db/schema-ops'
 
-const ADMIN_URL =
-  process.env.DRIFT_CHECK_DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/postgres'
+const ADMIN_URL = process.env.DRIFT_CHECK_DATABASE_URL!
 const SCRATCH = `qb_p10_ops_${randomUUID().replace(/-/g, '').slice(0, 12)}`
 
 const SCRATCH_URL = ADMIN_URL.replace(/\/[^/]+$/, `/${SCRATCH}`)

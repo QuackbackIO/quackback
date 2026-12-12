@@ -24,8 +24,7 @@ import {
   withTransactionMutex,
 } from '../upgrade'
 
-const ADMIN_URL =
-  process.env.DRIFT_CHECK_DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/postgres'
+const ADMIN_URL = process.env.DRIFT_CHECK_DATABASE_URL!
 const DB = `qb_upgrade_mutex_${randomUUID().replace(/-/g, '').slice(0, 10)}`
 const dsn = ADMIN_URL.replace(/\/[^/]+$/, `/${DB}`)
 

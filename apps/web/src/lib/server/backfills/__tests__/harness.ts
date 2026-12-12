@@ -24,8 +24,7 @@ import {
 
 export { testDb, testSql }
 
-const URL =
-  process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
+const URL = process.env.DATABASE_URL!
 
 /**
  * A database of one suite's own. The suite names it in a `vi.hoisted` block and

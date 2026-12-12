@@ -21,9 +21,7 @@ import { closeHarness, rowsFor } from '@/lib/server/jobs/__tests__/harness'
 // every table in `public`, and a table dropped there mid-copy breaks them.
 const scratch = vi.hoisted(() => {
   const schema = `t_backfill_${process.pid}_${Date.now().toString(36)}`
-  const url = new URL(
-    process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
-  )
+  const url = new URL(process.env.DATABASE_URL!)
   url.searchParams.set('search_path', `${schema},public`)
   process.env.DATABASE_URL = url.toString()
   return { schema }
