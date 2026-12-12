@@ -215,8 +215,21 @@ interface RehostedInboundMedia {
   attachments: ConversationAttachment[]
 }
 
-/** Does the HTML reference this Content-ID via a `cid:<id>` URL? */
+/**
+ * The longest Content-ID that is matched against the HTML. An id is one header
+ * value, in practice well under a hundred characters. `rewriteCidReferences`
+ * builds a pattern from each id it is given, and the runtime refuses to build
+ * one from a very long id, so the bound is applied before an id gets there.
+ * The search for `cid:<id>` also slows sharply on near misses once the needle
+ * passes about 250 characters, so the bound stays well below that.
+ */
+const MAX_CONTENT_ID_LENGTH = 100
+
+/** Does the HTML reference this Content-ID via a `cid:<id>` URL? An id over
+ *  `MAX_CONTENT_ID_LENGTH` is never a reference: its part is carried as an
+ *  ordinary attachment instead. */
 function htmlReferencesCid(html: string, cid: string): boolean {
+  if (cid.length > MAX_CONTENT_ID_LENGTH) return false
   return html.toLowerCase().includes(`cid:${cid.toLowerCase()}`)
 }
 
