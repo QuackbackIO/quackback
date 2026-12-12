@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "See tööruum on peatatud",
   "workspaceUnavailable.paused.body": "Meeskond on selle praegu peatanud. Kõik, mida oled juba jaganud, on alles.",
   "workspaceUnavailable.paused.owner": "Kas haldad seda tööruumi? Logi Quackbacki sisse, et näha, miks see on peatatud.",
+  "workspaceUnavailable.maintenance.title": "See tööruum on mõne minuti pärast tagasi",
+  "workspaceUnavailable.maintenance.body": "Käimas on hooldus. Kõik, mida oled juba jaganud, on alles.",
   "workspaceUnavailable.unknown.title": "Siin pole tööruumi",
   "workspaceUnavailable.unknown.body": "Aadressil {host} pole midagi seadistatud. Kontrolli aadressi või küsi lingi saatjalt.",
   "workspaceUnavailable.unknown.owner": "Seadistad tööruumi? Logi Quackbacki sisse.",

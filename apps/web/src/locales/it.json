@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Questo spazio di lavoro è in pausa",
   "workspaceUnavailable.paused.body": "Il suo team lo ha messo in pausa per ora. Tutto ciò che hai già condiviso viene conservato.",
   "workspaceUnavailable.paused.owner": "Gestisci questo spazio di lavoro? Accedi a Quackback per scoprire perché è in pausa.",
+  "workspaceUnavailable.maintenance.title": "Questo spazio di lavoro tornerà tra qualche minuto",
+  "workspaceUnavailable.maintenance.body": "È in manutenzione. Tutto ciò che hai già condiviso viene conservato.",
   "workspaceUnavailable.unknown.title": "Qui non c’è nessuno spazio di lavoro",
   "workspaceUnavailable.unknown.body": "Non c’è niente configurato su {host}. Controlla l’indirizzo o chiedi a chi ti ha inviato il link.",
   "workspaceUnavailable.unknown.owner": "Stai configurando uno spazio di lavoro? Accedi a Quackback.",

@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Ruang kerja ini dijeda",
   "workspaceUnavailable.paused.body": "Tim pengelolanya menjedanya untuk sementara. Semua yang sudah Anda bagikan tetap tersimpan.",
   "workspaceUnavailable.paused.owner": "Anda mengelola ruang kerja ini? Masuk ke Quackback untuk melihat alasan ruang kerja dijeda.",
+  "workspaceUnavailable.maintenance.title": "Ruang kerja ini akan kembali dalam beberapa menit",
+  "workspaceUnavailable.maintenance.body": "Sedang dalam pemeliharaan. Semua yang sudah Anda bagikan tetap tersimpan.",
   "workspaceUnavailable.unknown.title": "Tidak ada ruang kerja di sini",
   "workspaceUnavailable.unknown.body": "Tidak ada yang disiapkan di {host}. Periksa alamatnya, atau tanyakan kepada orang yang mengirimkan tautan ini.",
   "workspaceUnavailable.unknown.owner": "Sedang menyiapkan ruang kerja? Masuk ke Quackback.",

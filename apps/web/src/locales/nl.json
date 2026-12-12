@@ -2773,6 +2773,8 @@
   "workspaceUnavailable.paused.title": "Deze werkruimte is gepauzeerd",
   "workspaceUnavailable.paused.body": "Het team heeft haar voorlopig gepauzeerd. Alles wat je al hebt gedeeld, blijft bewaard.",
   "workspaceUnavailable.paused.owner": "Beheer je deze werkruimte? Log in bij Quackback om te zien waarom ze is gepauzeerd.",
+  "workspaceUnavailable.maintenance.title": "Deze werkruimte is over een paar minuten terug",
+  "workspaceUnavailable.maintenance.body": "Er wordt onderhoud uitgevoerd. Alles wat je al hebt gedeeld, blijft bewaard.",
   "workspaceUnavailable.unknown.title": "Hier is geen werkruimte",
   "workspaceUnavailable.unknown.body": "Op {host} is niets ingesteld. Controleer het adres of vraag het aan wie je de link heeft gestuurd.",
   "workspaceUnavailable.unknown.owner": "Ben je een werkruimte aan het opzetten? Log in bij Quackback.",

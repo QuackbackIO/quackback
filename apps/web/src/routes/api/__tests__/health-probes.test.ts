@@ -14,6 +14,27 @@ vi.mock('@/lib/server/jobs/worker', () => ({
   getJobWorkerStatus: (...a: unknown[]) => getJobWorkerStatus(...a),
 }))
 
+// Pooled readiness reads the control database through these; each case sets
+// what they answer.
+const getControlReadState = vi.fn()
+const probeControlDatabase = vi.fn()
+vi.mock('@/lib/server/workspaces/registry', () => ({
+  getControlReadState: () => getControlReadState(),
+  probeControlDatabase: () => probeControlDatabase(),
+}))
+// The cluster count and its memo belong to the resolver (tested there).
+const clusterGuardTripped = vi.fn()
+vi.mock('@/lib/server/workspaces/resolver', () => ({
+  clusterGuardTripped: () => clusterGuardTripped(),
+}))
+const directoryStatus = vi.fn()
+vi.mock('@/lib/server/workspaces/directory', () => ({
+  directoryStatus: () => directoryStatus(),
+}))
+vi.mock('@/lib/server/workspaces/pool-cache', () => ({
+  getPoolCacheStats: () => ({ live: 0, evicted: 0 }),
+}))
+
 import { handleLivenessProbe } from '../health.live'
 import { handleHealthProbe } from '../health'
 import { SEEN_HOST_HEADER } from '@/lib/server/domains/domain-proof/seen-host'
@@ -197,5 +218,98 @@ describe('GET /api/health/ready on a prober in another place', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+})
+
+describe('GET /api/health/ready under pooled tenancy without a fleet id', () => {
+  beforeEach(() => {
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('QUACKBACK_FLEET_ID', '')
+    getControlReadState.mockReturnValue({ lastOkAt: 0, lastErrorAt: 0, lastError: null })
+    probeControlDatabase.mockResolvedValue(undefined)
+    clusterGuardTripped.mockResolvedValue(false)
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('is ready when every registry row is on one cluster', async () => {
+    const res = await handleReadinessProbe()
+    expect(res.status).toBe(200)
+    expect(directoryStatus).not.toHaveBeenCalled()
+  })
+
+  it('refuses to become ready when the registry spans more than one cluster, and asks on every probe', async () => {
+    // A process with no fleet id serves every row, which is only right while
+    // there is one cluster. It must not take traffic next to a second.
+    clusterGuardTripped.mockResolvedValue(true)
+    const res = await handleReadinessProbe()
+    expect(res.status).toBe(503)
+    expect((await res.json()).checks.db).toEqual({ ok: false, error: 'fleet_id_required' })
+    // A row that moved back must not leave the process out for good.
+    clusterGuardTripped.mockResolvedValue(false)
+    expect((await handleReadinessProbe()).status).toBe(200)
+  })
+})
+
+describe('GET /api/health/ready while the prober refuses to start', () => {
+  afterEach(async () => {
+    const { setProberRefused } = await import('@/lib/server/domains/status/prober/prober-status')
+    setProberRefused(null)
+  })
+
+  it('reports it in the body without failing the probe', async () => {
+    const { setProberRefused } = await import('@/lib/server/domains/status/prober/prober-status')
+    setProberRefused(['cp_monitor_fleet_prober_shards'])
+    const res = await handleReadinessProbe()
+    const body = await res.json()
+    expect(body.prober).toBe('refused')
+    expect(res.status).toBe(200)
+  })
+})
+
+describe('GET /api/health/ready with a fleet id', () => {
+  beforeEach(() => {
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('is ready on a loaded directory without reading the control database, and reports its age', async () => {
+    directoryStatus.mockReturnValue({
+      loaded: true,
+      ready: true,
+      ageMs: 12_000,
+      workspaces: 4,
+      problem: null,
+    })
+    const res = await handleReadinessProbe()
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.checks.db).toEqual({ ok: true })
+    expect(body.directory).toEqual({ ageMs: 12_000 })
+    expect(probeControlDatabase).not.toHaveBeenCalled()
+    expect(clusterGuardTripped).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['not_loaded', null],
+    ['empty', 3_000],
+    ['control_misconfigured', 90_000],
+  ] as const)('is not ready when the directory is %s', async (problem, ageMs) => {
+    directoryStatus.mockReturnValue({
+      loaded: problem !== 'not_loaded',
+      ready: false,
+      ageMs,
+      workspaces: 0,
+      problem,
+    })
+    const res = await handleReadinessProbe()
+    expect(res.status).toBe(503)
+    const body = await res.json()
+    expect(body.checks.db).toEqual({ ok: false, error: problem })
+    expect(body.directory).toEqual({ ageMs })
   })
 })

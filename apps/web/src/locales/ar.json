@@ -2773,6 +2773,8 @@
   "workspaceUnavailable.paused.title": "مساحة العمل هذه متوقفة مؤقتًا",
   "workspaceUnavailable.paused.body": "أوقفها فريقها مؤقتًا. كل ما شاركته من قبل محفوظ.",
   "workspaceUnavailable.paused.owner": "هل تدير مساحة العمل هذه؟ سجّل الدخول إلى Quackback لمعرفة سبب إيقافها.",
+  "workspaceUnavailable.maintenance.title": "ستعود مساحة العمل هذه خلال دقائق قليلة",
+  "workspaceUnavailable.maintenance.body": "تخضع للصيانة حاليًا. كل ما شاركته من قبل محفوظ.",
   "workspaceUnavailable.unknown.title": "لا توجد مساحة عمل هنا",
   "workspaceUnavailable.unknown.body": "لا يوجد شيء مُعدّ على {host}. تحقّق من العنوان أو اسأل من أرسل إليك الرابط.",
   "workspaceUnavailable.unknown.owner": "هل تُعدّ مساحة عمل؟ سجّل الدخول إلى Quackback.",

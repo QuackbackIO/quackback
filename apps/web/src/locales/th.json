@@ -2773,6 +2773,8 @@
   "workspaceUnavailable.paused.title": "เวิร์กสเปซนี้หยุดชั่วคราว",
   "workspaceUnavailable.paused.body": "ทีมของเวิร์กสเปซนี้หยุดใช้งานไว้ชั่วคราว ทุกอย่างที่คุณแชร์ไว้แล้วยังถูกเก็บไว้",
   "workspaceUnavailable.paused.owner": "คุณดูแลเวิร์กสเปซนี้อยู่ใช่ไหม เข้าสู่ระบบ Quackback เพื่อดูว่าทำไมจึงหยุดชั่วคราว",
+  "workspaceUnavailable.maintenance.title": "เวิร์กสเปซนี้จะกลับมาในอีกไม่กี่นาที",
+  "workspaceUnavailable.maintenance.body": "ขณะนี้กำลังปิดปรับปรุงระบบ ทุกอย่างที่คุณแชร์ไว้แล้วยังถูกเก็บไว้",
   "workspaceUnavailable.unknown.title": "ไม่มีเวิร์กสเปซที่นี่",
   "workspaceUnavailable.unknown.body": "ยังไม่มีการตั้งค่าใดๆ ที่ {host} ตรวจสอบที่อยู่ หรือสอบถามผู้ที่ส่งลิงก์ให้คุณ",
   "workspaceUnavailable.unknown.owner": "กำลังตั้งค่าเวิร์กสเปซอยู่ใช่ไหม เข้าสู่ระบบ Quackback",

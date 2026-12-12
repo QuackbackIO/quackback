@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Ez a munkaterület szünetel",
   "workspaceUnavailable.paused.body": "A csapata egyelőre szüneteltette. Minden, amit már megosztottál, megmarad.",
   "workspaceUnavailable.paused.owner": "Te üzemelteted ezt a munkaterületet? Jelentkezz be a Quackbackbe, hogy megtudd, miért szünetel.",
+  "workspaceUnavailable.maintenance.title": "Ez a munkaterület néhány perc múlva újra elérhető",
+  "workspaceUnavailable.maintenance.body": "Éppen karbantartás zajlik. Minden, amit már megosztottál, megmarad.",
   "workspaceUnavailable.unknown.title": "Itt nincs munkaterület",
   "workspaceUnavailable.unknown.body": "A(z) {host} címen nincs semmi beállítva. Ellenőrizd a címet, vagy kérdezd meg azt, aki a linket küldte.",
   "workspaceUnavailable.unknown.owner": "Munkaterületet állítasz be? Jelentkezz be a Quackbackbe.",

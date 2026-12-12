@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "סביבת העבודה הזו מושהית",
   "workspaceUnavailable.paused.body": "הצוות שלה השהה אותה לעת עתה. כל מה שכבר שיתפתם נשמר.",
   "workspaceUnavailable.paused.owner": "אתם מנהלים את סביבת העבודה הזו? התחברו ל-Quackback כדי לראות למה היא מושהית.",
+  "workspaceUnavailable.maintenance.title": "סביבת העבודה הזו תחזור בעוד כמה דקות",
+  "workspaceUnavailable.maintenance.body": "היא נמצאת כעת בתחזוקה. כל מה שכבר שיתפתם נשמר.",
   "workspaceUnavailable.unknown.title": "אין כאן סביבת עבודה",
   "workspaceUnavailable.unknown.body": "שום דבר לא מוגדר בכתובת {host}. בדקו את הכתובת, או פנו למי ששלח לכם את הקישור.",
   "workspaceUnavailable.unknown.owner": "מקימים סביבת עבודה? התחברו ל-Quackback.",

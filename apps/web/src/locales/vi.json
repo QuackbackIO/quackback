@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Không gian làm việc này đang tạm dừng",
   "workspaceUnavailable.paused.body": "Nhóm quản lý đã tạm dừng không gian làm việc này. Mọi nội dung bạn đã chia sẻ vẫn được giữ lại.",
   "workspaceUnavailable.paused.owner": "Bạn quản lý không gian làm việc này? Đăng nhập vào Quackback để xem lý do tạm dừng.",
+  "workspaceUnavailable.maintenance.title": "Không gian làm việc này sẽ trở lại sau vài phút",
+  "workspaceUnavailable.maintenance.body": "Hệ thống đang được bảo trì. Mọi nội dung bạn đã chia sẻ vẫn được giữ lại.",
   "workspaceUnavailable.unknown.title": "Không có không gian làm việc nào ở đây",
   "workspaceUnavailable.unknown.body": "Chưa có gì được thiết lập tại {host}. Hãy kiểm tra địa chỉ, hoặc hỏi người đã gửi liên kết cho bạn.",
   "workspaceUnavailable.unknown.owner": "Đang thiết lập không gian làm việc? Đăng nhập vào Quackback.",

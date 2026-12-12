@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "این فضای کاری متوقف شده است",
   "workspaceUnavailable.paused.body": "تیم آن فعلاً آن را متوقف کرده است. هر چیزی که قبلاً به اشتراک گذاشته‌اید حفظ می‌شود.",
   "workspaceUnavailable.paused.owner": "این فضای کاری را شما اداره می‌کنید؟ برای دیدن دلیل توقف آن وارد Quackback شوید.",
+  "workspaceUnavailable.maintenance.title": "این فضای کاری تا چند دقیقهٔ دیگر برمی‌گردد",
+  "workspaceUnavailable.maintenance.body": "در حال تعمیر و نگهداری است. هر چیزی که قبلاً به اشتراک گذاشته‌اید حفظ می‌شود.",
   "workspaceUnavailable.unknown.title": "اینجا فضای کاری‌ای وجود ندارد",
   "workspaceUnavailable.unknown.body": "در {host} چیزی راه‌اندازی نشده است. نشانی را بررسی کنید یا از کسی که لینک را برایتان فرستاده بپرسید.",
   "workspaceUnavailable.unknown.owner": "در حال راه‌اندازی فضای کاری هستید؟ وارد Quackback شوید.",

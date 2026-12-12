@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Tämä työtila on keskeytetty",
   "workspaceUnavailable.paused.body": "Sen tiimi on keskeyttänyt työtilan toistaiseksi. Kaikki, mitä olet jo jakanut, säilyy.",
   "workspaceUnavailable.paused.owner": "Ylläpidätkö tätä työtilaa? Kirjaudu Quackbackiin, niin näet, miksi se on keskeytetty.",
+  "workspaceUnavailable.maintenance.title": "Tämä työtila palaa muutaman minuutin kuluttua",
+  "workspaceUnavailable.maintenance.body": "Työtilaa huolletaan parhaillaan. Kaikki, mitä olet jo jakanut, säilyy.",
   "workspaceUnavailable.unknown.title": "Täällä ei ole työtilaa",
   "workspaceUnavailable.unknown.body": "Osoitteessa {host} ei ole mitään määritettynä. Tarkista osoite tai kysy linkin lähettäjältä.",
   "workspaceUnavailable.unknown.owner": "Oletko perustamassa työtilaa? Kirjaudu Quackbackiin.",

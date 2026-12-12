@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Ta delovni prostor je začasno ustavljen",
   "workspaceUnavailable.paused.body": "Ekipa ga je začasno ustavila. Vse, kar ste že delili, ostane shranjeno.",
   "workspaceUnavailable.paused.owner": "Ali upravljate ta delovni prostor? Prijavite se v Quackback in preverite, zakaj je začasno ustavljen.",
+  "workspaceUnavailable.maintenance.title": "Ta delovni prostor bo čez nekaj minut spet na voljo",
+  "workspaceUnavailable.maintenance.body": "Trenutno poteka vzdrževanje. Vse, kar ste že delili, ostane shranjeno.",
   "workspaceUnavailable.unknown.title": "Tu ni delovnega prostora",
   "workspaceUnavailable.unknown.body": "Na naslovu {host} ni nič nastavljeno. Preverite naslov ali vprašajte osebo, ki vam je poslala povezavo.",
   "workspaceUnavailable.unknown.owner": "Nastavljate delovni prostor? Prijavite se v Quackback.",

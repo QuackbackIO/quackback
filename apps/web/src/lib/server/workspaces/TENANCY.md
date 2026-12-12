@@ -93,16 +93,18 @@ receiver. The pattern already existed in-repo at
 
 ## 3. Every failure mode
 
-| Outcome                                                  | Status                              | Workspace DB touched | Notes                                                                                                                                                                                                                   |
-| -------------------------------------------------------- | ----------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ok`                                                     | serves                              | yes                  |                                                                                                                                                                                                                         |
-| `unknown_host` — no registry record claims this hostname | **404**                             | no                   | Also the shape a port scan produces; cached briefly so it does not become a control-DB amplifier                                                                                                                        |
-| `suspended` — record exists, gated off                   | **403** + reason                    | no                   | State is checked _before_ validation, so suspending a workspace whose record is stale still reads as "suspended" rather than as corruption                                                                              |
-| `deleting` — teardown in flight                          | **410**                             | no                   |                                                                                                                                                                                                                         |
-| `invalid` — a record exists but fails the contract       | **503**, alert                      | no                   | Should essentially never fire: the control plane's write path refuses to commit a record its own reader would reject. If it fires, something edited the control database by hand or the reader is older than the writer |
-| `refused` — the database is not the one the record named | **503**, alert                      | one query            | §3's failure, caught                                                                                                                                                                                                    |
-| credential ref unresolvable                              | **503**, alert                      | no                   | Fails fast and by name (see below)                                                                                                                                                                                      |
-| no workspace scope at all, in pooled mode                | throws `WorkspaceScopeMissingError` | no                   | The background-subsystem tripwire                                                                                                                                                                                       |
+| Outcome                                                                 | Status                              | Workspace DB touched | Notes                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------- | ----------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ok`                                                                    | serves                              | yes                  |                                                                                                                                                                                                                         |
+| `unknown_host` — no registry record claims this hostname                | **404**                             | no                   | Also the shape a port scan produces; cached briefly so it does not become a control-DB amplifier                                                                                                                        |
+| `other_fleet` — the record is served by another fleet                   | **503** + `Retry-After: 60`         | no                   | Only with a fleet id (§6a). The workspace exists, so this says "try again", never "gone"; nothing about the other fleet is shown                                                                                        |
+| `registry_unavailable` — not in the fleet directory, control DB failing | **503** + `Retry-After: 60`         | no                   | Only with a fleet id (§6a). The host may be new, gone or elsewhere; a 404 would claim to know                                                                                                                           |
+| `suspended` — record exists, gated off                                  | **403** + reason                    | no                   | State is checked _before_ validation, so suspending a workspace whose record is stale still reads as "suspended" rather than as corruption                                                                              |
+| `deleting` — teardown in flight                                         | **410**                             | no                   |                                                                                                                                                                                                                         |
+| `invalid` — a record exists but fails the contract                      | **503**, alert                      | no                   | Should essentially never fire: the control plane's write path refuses to commit a record its own reader would reject. If it fires, something edited the control database by hand or the reader is older than the writer |
+| `refused` — the database is not the one the record named                | **503**, alert                      | one query            | §3's failure, caught                                                                                                                                                                                                    |
+| credential ref unresolvable                                             | **503**, alert                      | no                   | Fails fast and by name (see below)                                                                                                                                                                                      |
+| no workspace scope at all, in pooled mode                               | throws `WorkspaceScopeMissingError` | no                   | The background-subsystem tripwire                                                                                                                                                                                       |
 
 Every refusal is `Cache-Control: no-store`. A cached 404 or 503 on a shared edge
 would pin a workspace into an outage long after its record was fixed.
@@ -629,8 +631,9 @@ re-read of every leased workspace runs every 10 minutes as a backstop. The
 epoch fence stays in each workspace's own `status_monitor_prober_claims`.
 
 A pooled prober checks for the four tables when it starts. If any is
-missing, it logs an error once and checks nothing until the registry
-migration has run and the process restarts.
+missing, it checks nothing, logs an error and checks again every minute, and
+starts once the registry migration has run. Readiness reports
+`prober: "refused"` meanwhile; it is not a gate.
 
 A check location in another region runs a `prober` with
 `QUACKBACK_PROBER_API_URL` and no database access at all
@@ -681,20 +684,154 @@ fire — but the swallow is worth narrowing.
 
 ## 6. Configuration
 
-| Variable                                                | Meaning                                                                                                    |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `QUACKBACK_TENANCY`                                     | `single` (default) or `pooled`                                                                             |
-| `QUACKBACK_CONTROL_DATABASE_URL`                        | Control-plane Postgres holding `cp_workspace_registry` / `cp_workspace_hostnames`. Required under `pooled` |
-| `DATABASE_URL`                                          | Required under `single`. **Refused under `pooled`**                                                        |
-| `WORKSPACE_POOL_MAX` / `_MAX_ENTRIES` / `_IDLE_SECONDS` | See §4                                                                                                     |
-| `WORKSPACE_REGISTRY_TTL_MS`                             | Hostname cache TTL                                                                                         |
-| `WORKSPACE_DORMANT_AFTER_HOURS`                         | Hours without a request before a workspace is parked (§5.2a). Default 168; `0` disables                    |
+| Variable                                                     | Meaning                                                                                                    |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `QUACKBACK_TENANCY`                                          | `single` (default) or `pooled`                                                                             |
+| `QUACKBACK_CONTROL_DATABASE_URL`                             | Control-plane Postgres holding `cp_workspace_registry` / `cp_workspace_hostnames`. Required under `pooled` |
+| `DATABASE_URL`                                               | Required under `single`. **Refused under `pooled`**                                                        |
+| `WORKSPACE_POOL_MAX` / `_MAX_ENTRIES` / `_IDLE_SECONDS`      | See §4                                                                                                     |
+| `WORKSPACE_REGISTRY_TTL_MS`                                  | Hostname cache TTL                                                                                         |
+| `WORKSPACE_DORMANT_AFTER_HOURS`                              | Hours without a request before a workspace is parked (§5.2a). Default 168; `0` disables                    |
+| `QUACKBACK_FLEET_ID` / `_LABEL` / `_PG_HOSTS` / `_BOOTSTRAP` | Fleets, §6a. All optional; unset keeps the behaviour above                                                 |
 
 **A pooled fleet refuses to boot with a `DATABASE_URL` set.** That is the
 dangerous shape: a stray fleet-wide DSN means a missing workspace scope would
 silently connect somewhere real instead of throwing. The `db` trap refuses
 independently of the config check — two barriers, because this is the failure
 that looks correct.
+
+### 6a. Fleets
+
+One registry can be served by several fleets: separate deployments, each with
+its own processes and its own database servers. A fleet has an opaque id,
+`QUACKBACK_FLEET_ID`, and serves exactly the registry rows whose
+`pg_cluster_id` equals it. The app compares the two strings and never reads
+meaning into either. With no fleet id nothing in this section runs, and every
+lookup reads the registry as described above.
+
+**The directory.** A process with a fleet id holds its fleet's rows in memory
+(`directory.ts`). Every 30 seconds it reads them, with their hostnames and
+activity stamps, in one read-only transaction on a connection of its own,
+bounded by `SET LOCAL statement_timeout` and a client-side deadline, and swaps
+the maps in one assignment. Nothing is pushed to it. A pull that fails keeps
+the last good directory, because an old directory still serves everything that
+has not changed; the cost is that a suspension made in the registry reaches the
+fleet at its next good pull. The pull keeps the control database awake, which
+is the price of serving without it on the request path. A pull that misses its
+deadline throws its connection away, so the next one opens a fresh one instead
+of queueing behind the stuck transaction. A malformed row is logged and skipped;
+it does not cost the fleet the rest of the pull.
+
+**How stale it can be.** Normally 30 to 50 seconds: one refresh interval plus at
+most one pull deadline. During a control-database outage there is no bound, by
+design: the last good directory keeps serving for as long as the outage lasts.
+Past five minutes the process logs an error (at most once a minute) with the
+directory's age and whether the control database is misconfigured, and the age
+is in the readiness body for alerting.
+
+**Leaving the fleet.** When a row is moved to another fleet, suspended or
+deleted, the first pull that sees it drops it from the directory (or holds it
+in a state this fleet does not serve). Worst case from the registry change:
+about 50 seconds until requests stop being served (30 s refresh plus a 20 s
+pull); the job loop stops at the worker's next loop refresh, at most 60 seconds
+after that. The pool cache's next sweep (every 15 seconds by default, a third of
+`WORKSPACE_POOL_IDLE_SECONDS`) closes the workspace's pool, busy or not, with up
+to 5 seconds for running queries to finish, and its realtime LISTEN connection.
+That covers every pool, however it was built: from the directory, a registry
+fallthrough or a descriptor a job held. A workspace the directory does not hold
+at all is judged against a pull taken after its pool was built, so one created
+since the last pull keeps its pool. All told, about two minutes at worst; about
+a minute for the pool and the LISTEN connection alone.
+
+**Moving a workspace while a fleet cannot reach the control database.** A fleet
+learns of a move only from a good pull. If the row changes fleet while the old
+fleet's pulls are failing, the old fleet keeps serving the workspace from its
+last directory until it can read the registry again, and for that time both
+fleets may serve it. Before moving a workspace, confirm that both fleets'
+directories are fresh (the age in each readiness body), and fence the source
+database so the old fleet cannot write to it.
+
+**Readers.** Host lookup, id lookup and the fleet listing (`listServedWorkspaces`:
+job loops, sweeps, fleet passes, the migrator) answer from the directory. The
+pooled prober's monitoring index and the migrator's claims are narrowed to the
+fleet's rows too, so a process never claims another fleet's workspace. A host
+the directory does not hold falls through to the single-host registry read, narrowed to this fleet, so
+a workspace created since the last pull is served at once. The answer is cached
+like any other miss (5 s). A row on another fleet answers `other_fleet` (503,
+§3); only a registry that answered "no row" gives `unknown_host` (404). While
+the control database is failing the fallthrough is skipped, and a host the
+directory does not hold, and the lookup cache does not either, answers
+`registry_unavailable` (503 + `Retry-After: 60`): "gone" and "elsewhere"
+cannot be told apart then. Before the first pull has loaded, every reader
+takes the registry path, narrowed to this fleet.
+
+**Uptime checks.** A prober with a fleet id leases its shards from
+`cp_monitor_fleet_prober_shards`, one lease per (source, fleet, shard), so
+fleets sharing a registry each probe their own workspaces. Epochs stay one
+sequence per source in `cp_monitor_epochs`, shared by every fleet, so no two
+leases ever carry the same epoch. That does not order one fleet's lease after
+another's: after a workspace moves, the destination fleet's lease on its shard
+can be older than the source fleet's last stamp in that workspace, and the
+workspace's fence refuses it until the destination re-claims the shard at a
+newer epoch. That shard goes unprobed for about 30 seconds, then heals on its
+own. A prober without a fleet id keeps
+using `cp_monitor_prober_shards`. Deploy order: apply the registry migration
+that creates `cp_monitor_fleet_prober_shards` before any process runs with a
+fleet id. Until it exists, a prober with a fleet id does not start: it logs an
+error every minute, retries, and starts once the table appears, and readiness
+reports `prober: "refused"` meanwhile without failing. It never falls back to
+the shared table.
+
+**Rows with a NULL `pg_cluster_id`** belong to no fleet. Once a fleet id is
+set they answer `other_fleet` (503) on every fleet and are served by none, so
+give every row a cluster id before setting `QUACKBACK_FLEET_ID`.
+
+**Readiness** (`/api/health/ready`) passes on a loaded directory and does not
+read the control database. It fails before any directory has loaded, and on an
+empty directory unless `QUACKBACK_FLEET_BOOTSTRAP=1` (a new fleet with no
+workspaces yet). Once a directory has loaded, no pull failure takes the process
+out of rotation: the last directory keeps serving. A pull that fails for a
+reason retrying will not fix (SQLSTATE class 28, authentication; 3D, no such
+database; 42, a missing table or column or a permission denied) is logged as an
+error at most once a minute and named in the staleness error; every other
+failure, including one with no code, is a warning. The directory's age (and
+nothing else) is in the probe body for alerting; it is not a gate.
+
+**Without a fleet id** a pooled process serves every row, which is only right
+while every row is on one cluster. "More than one cluster" has one definition
+(`clustersOf`): distinct non-empty `pg_cluster_id` values across the active,
+valid rows the fleet listing serves. Every listing checks it and, when it
+trips, logs an error and returns nothing, so sweeps, fleet passes, job loops (at
+their next refresh) and the prober's index stop, and the migrator's `run` and
+`enrol` exit with an error. Readiness, the prober's index and a job wake share
+one count, reused for up to 30 seconds, with one listing in flight at a time;
+readiness then refuses with `fleet_id_required`, and a job wake reads no
+workspace. Only a positive count trips it: a count that fails, or takes longer
+than 2 seconds, keeps the last answer (not tripped, before any count).
+
+What a process without a fleet id does differently from before fleets existed,
+on a registry that is on one cluster:
+
+- readiness lists the active registry rows at most once every 30 seconds (it
+  used to read nothing beyond its connection check), waiting up to 2 seconds
+  for the answer;
+- the prober's index, and a job wake that has to start a loop, use the same
+  count, so at most one extra listing every 30 seconds between them;
+- a failed activity stamp is retried after a minute rather than on the next
+  request.
+
+**Database hosts.** With `QUACKBACK_FLEET_PG_HOSTS` set, a workspace whose
+pooled or direct database URL names a host outside the list is refused
+(`database_host_not_in_fleet`) before any connection is opened: at pool build,
+at direct-pool build and at password resolution, which between them cover every
+path that connects to a workspace database by its record. Entries are compared
+with the URL's hostname, lowercased; write an IPv6 address in brackets, as it
+appears in a URL (`[2001:db8::1]`).
+
+**Logs** carry `fleet` (`QUACKBACK_FLEET_LABEL`, or the fleet id) on every line.
+
+**Not covered yet.** Provisioning, which migrates a database before it has a
+registry row, is not subject to the host list.
 
 ---
 

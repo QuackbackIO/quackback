@@ -70,6 +70,11 @@ export function shutdownSteps(): Array<{ name: string; run: () => Promise<void> 
       run: () => import('./jobs/worker').then(({ stopJobWorker }) => stopJobWorker()),
     },
     {
+      // After the job worker, which reads the directory while it drains.
+      name: 'fleet-directory',
+      run: () => import('./workspaces/directory').then(({ stopDirectory }) => stopDirectory()),
+    },
+    {
       name: 'pubsub',
       run: () => import('./realtime/pubsub').then(({ closeSubscriber }) => closeSubscriber()),
     },
@@ -280,6 +285,16 @@ export function logStartupBanner(): void {
     // a build the database refuses must not run either.
     void startAfterFloorCheck(floorChecked, () => runCronJobAndExit(cronJob))
     return
+  }
+
+  // A pooled process with a fleet id serves from its fleet directory, pulled
+  // every 30 seconds (workspaces/directory.ts); readiness waits for the first
+  // pull. Without a fleet id this starts nothing. A one-shot job above does not
+  // need it: its listing reads the registry, narrowed to the fleet.
+  if (config.isPooledTenancy) {
+    import('@/lib/server/workspaces/directory')
+      .then(({ startDirectory }) => startDirectory())
+      .catch((err) => log.error({ err }, 'failed to start the fleet directory'))
   }
 
   // Surface a mail domain that names no domain, for the same reason as the AI

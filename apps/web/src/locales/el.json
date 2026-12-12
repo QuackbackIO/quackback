@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Αυτός ο χώρος εργασίας είναι σε παύση",
   "workspaceUnavailable.paused.body": "Η ομάδα του τον έχει θέσει σε παύση προς το παρόν. Ό,τι έχετε ήδη μοιραστεί διατηρείται.",
   "workspaceUnavailable.paused.owner": "Διαχειρίζεστε αυτόν τον χώρο εργασίας; Συνδεθείτε στο Quackback για να δείτε γιατί είναι σε παύση.",
+  "workspaceUnavailable.maintenance.title": "Αυτός ο χώρος εργασίας θα επιστρέψει σε λίγα λεπτά",
+  "workspaceUnavailable.maintenance.body": "Βρίσκεται σε συντήρηση. Ό,τι έχετε ήδη μοιραστεί διατηρείται.",
   "workspaceUnavailable.unknown.title": "Δεν υπάρχει χώρος εργασίας εδώ",
   "workspaceUnavailable.unknown.body": "Δεν υπάρχει τίποτα ρυθμισμένο στο {host}. Ελέγξτε τη διεύθυνση ή ρωτήστε όποιον σας έστειλε τον σύνδεσμο.",
   "workspaceUnavailable.unknown.owner": "Ρυθμίζετε έναν χώρο εργασίας; Συνδεθείτε στο Quackback.",

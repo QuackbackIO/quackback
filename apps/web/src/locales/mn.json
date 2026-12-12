@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Энэ ажлын орчин түр зогссон",
   "workspaceUnavailable.paused.body": "Багийнхан нь үүнийг түр зогсоосон. Таны өмнө хуваалцсан бүх зүйл хадгалагдсан.",
   "workspaceUnavailable.paused.owner": "Та энэ ажлын орчныг удирддаг уу? Яагаад түр зогссоныг харахын тулд Quackback-д нэвтэрнэ үү.",
+  "workspaceUnavailable.maintenance.title": "Энэ ажлын орчин хэдхэн минутын дараа эргэн ажиллана",
+  "workspaceUnavailable.maintenance.body": "Одоогоор засвар үйлчилгээ хийгдэж байна. Таны өмнө хуваалцсан бүх зүйл хадгалагдсан.",
   "workspaceUnavailable.unknown.title": "Энд ажлын орчин алга",
   "workspaceUnavailable.unknown.body": "{host} хаяг дээр юу ч тохируулаагүй байна. Хаягаа шалгах эсвэл холбоосыг илгээсэн хүнээс асууна уу.",
   "workspaceUnavailable.unknown.owner": "Ажлын орчин тохируулж байна уу? Quackback-д нэвтэрнэ үү.",

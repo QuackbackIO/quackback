@@ -105,6 +105,22 @@ async function register(...ids: string[]) {
 }
 
 describe('claiming', () => {
+  it('claims only the listed workspaces, and nothing for an empty list', async () => {
+    await register('t1', 't2')
+    await seed('t1')
+    await seed('t2')
+    expect(
+      await claimWorkspaces({ limit: 5, leaseMs: 60_000, workerId: 'w1', workspaceKeys: [] })
+    ).toEqual([])
+    const claimed = await claimWorkspaces({
+      limit: 5,
+      leaseMs: 60_000,
+      workerId: 'w1',
+      workspaceKeys: ['t2'],
+    })
+    expect(claimed.map((c) => c.workspaceKey)).toEqual(['t2'])
+  })
+
   it('claims a behind workspace and stamps a lease', async () => {
     await register('t1')
     await seed('t1')

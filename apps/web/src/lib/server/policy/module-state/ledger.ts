@@ -1375,6 +1375,113 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'The control-plane database connection handle. One control store per fleet by definition.',
   },
   {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'current',
+    category: 'fleet-wide',
+    reason:
+      'The fleet directory: every registry record of this process\u2019s fleet, keyed by hostname and by ' +
+      'workspace key, swapped whole on each pull. It IS the resolution step for a process with a fleet ' +
+      'id, so its keys are the workspace discriminators rather than something needing one; a lookup ' +
+      'returns the record the registry holds for that hostname or key, the same answer the ' +
+      'single-host registry read would give.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'inFlight',
+    category: 'fleet-wide',
+    reason:
+      'The pull in progress, so a second tick joins it instead of starting another. It resolves to ' +
+      'nothing and names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'lastPullFailed',
+    category: 'fleet-wide',
+    reason:
+      'Whether the last pull of the shared control database failed. A fact about the one control ' +
+      'database every workspace of the fleet is read from; it names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'controlMisconfigured',
+    category: 'fleet-wide',
+    reason:
+      'Whether that failure was one retrying will not fix (authentication, configuration). Read by ' +
+      'readiness; a fact about the shared control database, naming no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'lastStaleLogAt',
+    category: 'fleet-wide',
+    reason:
+      'When the stale-directory error was last logged, so it fires at most once a minute. A fact about ' +
+      'this process\u2019s one directory; it names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/pool-cache.ts',
+    name: 'sweepHooks',
+    category: 'process-lifetime',
+    reason:
+      'Callbacks registered once at module load by modules that hold their own per-workspace ' +
+      'connections (realtime LISTEN), run after each pool sweep. Code, not data: it names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'lastMisconfiguredLogAt',
+    category: 'fleet-wide',
+    reason:
+      'When the misconfigured-pull error was last logged, so it fires at most once a minute. A fact ' +
+      'about this process\u2019s one directory; it names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'sqlFactory',
+    category: 'process-lifetime',
+    reason:
+      'A test seam that builds the directory\u2019s control-database handle. Null in production; when ' +
+      'set it builds the same single fleet-wide handle the driver would.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'timer',
+    category: 'process-lifetime',
+    reason:
+      'The directory refresh interval handle. One loop per process pulls for the whole fleet.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/directory.ts',
+    name: 'directorySql',
+    category: 'process-lifetime',
+    reason:
+      'The directory\u2019s own one-connection handle to the control database, kept apart from the ' +
+      'request path\u2019s so a slow pull cannot starve it. One control store per fleet by definition.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/prober-status.ts',
+    name: 'refusedTables',
+    category: 'fleet-wide',
+    reason:
+      'The registry tables this process\u2019s prober found missing at its last preflight, reported ' +
+      'by readiness. A fact about the one registry database; it names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/resolver.ts',
+    name: 'clusterCheckInFlight',
+    category: 'fleet-wide',
+    reason:
+      'The one registry listing a cluster count is waiting on, shared by concurrent callers so a ' +
+      'burst of probes and wakes lists the registry once. Names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/resolver.ts',
+    name: 'clusterCheck',
+    category: 'fleet-wide',
+    reason:
+      'The last count of database clusters the shared registry\u2019s active rows name, with when it ' +
+      'was made, reused for 30 seconds by readiness, the prober index and job wakes. A fact about ' +
+      'the one registry every workspace is read from; it names no workspace.',
+  },
+  {
     file: 'apps/web/src/lib/server/fleet/schema-state.ts',
     name: 'controlDbMemo',
     category: 'process-lifetime',

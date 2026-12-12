@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Ši darbo sritis pristabdyta",
   "workspaceUnavailable.paused.body": "Jos komanda kol kas ją pristabdė. Viskas, kuo jau pasidalijote, išsaugota.",
   "workspaceUnavailable.paused.owner": "Ar jūs valdote šią darbo sritį? Prisijunkite prie Quackback, kad sužinotumėte, kodėl ji pristabdyta.",
+  "workspaceUnavailable.maintenance.title": "Ši darbo sritis vėl veiks po kelių minučių",
+  "workspaceUnavailable.maintenance.body": "Šiuo metu vyksta priežiūros darbai. Viskas, kuo jau pasidalijote, išsaugota.",
   "workspaceUnavailable.unknown.title": "Čia darbo srities nėra",
   "workspaceUnavailable.unknown.body": "Adresu {host} nieko nesukonfigūruota. Patikrinkite adresą arba paklauskite to, kas jums atsiuntė nuorodą.",
   "workspaceUnavailable.unknown.owner": "Kuriate darbo sritį? Prisijunkite prie Quackback.",

@@ -2773,6 +2773,8 @@
   "workspaceUnavailable.paused.title": "Dieser Workspace ist pausiert",
   "workspaceUnavailable.paused.body": "Das Team hat ihn vorerst pausiert. Alles, was du bereits geteilt hast, bleibt erhalten.",
   "workspaceUnavailable.paused.owner": "Betreibst du diesen Workspace? Melde dich bei Quackback an, um zu sehen, warum er pausiert ist.",
+  "workspaceUnavailable.maintenance.title": "Dieser Workspace ist in wenigen Minuten zurück",
+  "workspaceUnavailable.maintenance.body": "Er wird gerade gewartet. Alles, was du bereits geteilt hast, bleibt erhalten.",
   "workspaceUnavailable.unknown.title": "Hier gibt es keinen Workspace",
   "workspaceUnavailable.unknown.body": "Unter {host} ist nichts eingerichtet. Prüfe die Adresse oder frag die Person, die dir den Link geschickt hat.",
   "workspaceUnavailable.unknown.owner": "Richtest du einen Workspace ein? Melde dich bei Quackback an.",

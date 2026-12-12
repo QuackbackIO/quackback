@@ -27,8 +27,8 @@
 import { config } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
 import { shouldSkipForDormancy } from './activity'
-import { listActiveWorkspaces, type WorkspaceDescriptor } from './registry'
-import { acquireScopeForWorkspaceId, acquireWorkspaceScope } from './resolver'
+import { type WorkspaceDescriptor } from './registry'
+import { acquireScopeForWorkspaceId, acquireWorkspaceScope, listServedWorkspaces } from './resolver'
 import { runWithWorkspaceScope, type WorkspaceScopeOrigin } from './workspace-context'
 import { holdWorkspacePool } from './pool-cache'
 
@@ -62,7 +62,7 @@ export async function runFleetPass(
     return { succeeded: 1, failed: 0, skipped: 0, dormant: 0 }
   }
 
-  const { workspaces, refused } = await listActiveWorkspaces()
+  const { workspaces, refused } = await listServedWorkspaces()
   if (refused.length > 0) {
     log.error({ refused }, 'fleet pass skipping workspaces with invalid registry records')
   }

@@ -30,7 +30,8 @@ const SOURCE = 'builtin'
 const DDL = `
 CREATE TABLE cp_workspace_registry (
   workspace_key text PRIMARY KEY,
-  state text NOT NULL
+  state text NOT NULL,
+  pg_cluster_id text
 );
 
 CREATE TABLE "cp_monitor_sources" (
@@ -54,6 +55,17 @@ CREATE TABLE "cp_monitor_prober_shards" (
   "epoch" bigint NOT NULL DEFAULT 0,
   "locked_until" timestamptz,
   PRIMARY KEY ("source_id", "shard")
+);
+
+CREATE TABLE "cp_monitor_fleet_prober_shards" (
+  "source_id" text NOT NULL REFERENCES "cp_monitor_sources"("id") ON DELETE CASCADE,
+  "fleet_id" text NOT NULL,
+  "shard" integer NOT NULL,
+  "owner" text,
+  "lease_token" text,
+  "epoch" bigint NOT NULL DEFAULT 0,
+  "locked_until" timestamptz,
+  PRIMARY KEY ("source_id", "fleet_id", "shard")
 );
 
 CREATE TABLE "cp_monitor_epochs" (
@@ -93,6 +105,10 @@ try {
   // A test database that cannot be used fails this file. It never skips.
   throw testDatabaseUnusable(error)
 }
+// CI always has a database. A skip there would be a green run that proved nothing.
+if (!available && process.env.CI === 'true') {
+  throw new Error('prober-registry.db.test.ts needs a test database in CI, and none was reachable')
+}
 
 afterAll(async () => {
   await one?.end()
@@ -104,6 +120,7 @@ afterAll(async () => {
 const TABLES = [
   'cp_workspace_monitoring',
   'cp_monitor_epochs',
+  'cp_monitor_fleet_prober_shards',
   'cp_monitor_prober_shards',
   'cp_monitor_sources',
   'cp_workspace_registry',
@@ -227,14 +244,98 @@ describe.skipIf(!available)('registry leases and index (real Postgres)', () => {
       { checkedCount: 0, heartbeatCount: 1, minIntervalSeconds: null },
       one!
     )
-    expect(await listMonitoredWorkspaces(two!)).toEqual([
+    expect(await listMonitoredWorkspaces(two!, null, async () => false)).toEqual([
       { workspaceKey: 'ws_acme', configRevision: 1 },
       { workspaceKey: 'ws_beta', configRevision: 2 },
     ])
+    // Rows with no cluster are on one cluster as far as a process without a fleet id knows.
+    expect(await listMonitoredWorkspaces(two!, null, async () => false)).toHaveLength(2)
     const [beta] = await one!<{ min_interval_s: number; heartbeat_count: number }[]>`
       select min_interval_s, heartbeat_count from cp_workspace_monitoring
       where workspace_key = 'ws_beta'`
     expect(beta).toEqual({ min_interval_s: 30, heartbeat_count: 0 })
+  })
+})
+
+describe.skipIf(!available)('the monitoring index across fleets (real Postgres)', () => {
+  beforeEach(async () => {
+    if ((await missingProberRegistryTables(one!)).length > 0) await one!.unsafe(DDL)
+    await one!`delete from cp_workspace_monitoring`
+    await one!`delete from cp_workspace_registry`
+    await one!`insert into cp_workspace_registry (workspace_key, state, pg_cluster_id) values
+      ('ws_a', 'active', 'fleet-a'), ('ws_b', 'active', 'fleet-b')`
+    const counts = { checkedCount: 1, heartbeatCount: 0, minIntervalSeconds: 60 }
+    await writeWorkspaceMonitoring('ws_a', counts, one!)
+    await writeWorkspaceMonitoring('ws_b', counts, one!)
+  })
+
+  it('lists only its own fleet\u2019s workspaces with a fleet id', async () => {
+    expect(await listMonitoredWorkspaces(two!, 'fleet-b')).toEqual([
+      { workspaceKey: 'ws_b', configRevision: 1 },
+    ])
+  })
+
+  it('lists nothing without a fleet id once the registry spans two clusters', async () => {
+    expect(await listMonitoredWorkspaces(two!, null, async () => true)).toEqual([])
+    expect(await listMonitoredWorkspaces(two!, null, async () => false)).toHaveLength(2)
+  })
+})
+
+describe.skipIf(!available)('shard leases across fleets (real Postgres)', () => {
+  beforeEach(async () => {
+    if ((await missingProberRegistryTables(one!)).length > 0) await one!.unsafe(DDL)
+    for (const table of TABLES) await one!.unsafe(`delete from ${table}`)
+    await one!`insert into cp_monitor_sources (id, kind, shard_count) values (${SOURCE}, 'probe', 2)`
+    await one!`insert into cp_workspace_registry (workspace_key, state, pg_cluster_id) values
+      ('ws_a', 'active', 'fleet-a'), ('ws_b', 'active', 'fleet-b')`
+    const counts = { checkedCount: 1, heartbeatCount: 0, minIntervalSeconds: 60 }
+    await writeWorkspaceMonitoring('ws_a', counts, one!)
+    await writeWorkspaceMonitoring('ws_b', counts, one!)
+  })
+
+  it('gives each fleet its own lease on every shard, and each probes only its own monitors', async () => {
+    const a = createRegistryLeaseStore({ fleet: 'fleet-a' }, one!)
+    const b = createRegistryLeaseStore({ fleet: 'fleet-b' }, two!)
+    const ra = await a.claim(SOURCE, 'owner-a')
+    const rb = await b.claim(SOURCE, 'owner-b')
+    expect(ra.grants.map((g) => g.shard)).toEqual([0, 1])
+    expect(rb.grants.map((g) => g.shard)).toEqual([0, 1])
+    // A second process on fleet-a finds fleet-a's shards taken.
+    expect(
+      (await createRegistryLeaseStore({ fleet: 'fleet-a' }, two!).claim(SOURCE, 'x')).grants
+    ).toEqual([])
+    // Epochs come from one per-source sequence, so they never repeat across fleets.
+    const epochs = [...ra.grants, ...rb.grants].map((g) => g.epoch)
+    expect(new Set(epochs).size).toBe(4)
+    expect(await a.renew(SOURCE, 'owner-a', ra.grants)).toEqual(ra.grants)
+    expect(await a.held(SOURCE, rb.grants)).toEqual([])
+    expect(await b.liveSourceIds()).toEqual(new Set([SOURCE]))
+
+    expect(await listMonitoredWorkspaces(one!, 'fleet-a')).toEqual([
+      { workspaceKey: 'ws_a', configRevision: 1 },
+    ])
+    expect(await listMonitoredWorkspaces(two!, 'fleet-b')).toEqual([
+      { workspaceKey: 'ws_b', configRevision: 1 },
+    ])
+
+    // A process without a fleet id still leases from the original table, untouched.
+    const legacy = await createRegistryLeaseStore({ fleet: null }, one!).claim(SOURCE, 'owner-l')
+    expect(legacy.grants).toHaveLength(2)
+    await a.release(SOURCE, 'owner-a', ra.grants)
+    expect(await a.liveSourceIds()).toEqual(new Set())
+    expect(await b.liveSourceIds()).toEqual(new Set([SOURCE]))
+  })
+
+  it('names the per-fleet table as missing only for a process with a fleet id', async () => {
+    await one!.unsafe('ALTER TABLE cp_monitor_fleet_prober_shards RENAME TO fleet_shards_aside')
+    try {
+      expect(await missingProberRegistryTables(one!, 'fleet-a')).toEqual([
+        'cp_monitor_fleet_prober_shards',
+      ])
+      expect(await missingProberRegistryTables(one!, null)).toEqual([])
+    } finally {
+      await one!.unsafe('ALTER TABLE fleet_shards_aside RENAME TO cp_monitor_fleet_prober_shards')
+    }
   })
 })
 

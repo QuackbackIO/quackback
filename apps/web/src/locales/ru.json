@@ -2773,6 +2773,8 @@
   "workspaceUnavailable.paused.title": "Это пространство приостановлено",
   "workspaceUnavailable.paused.body": "Команда пока приостановила его. Всё, чем вы уже поделились, сохранено.",
   "workspaceUnavailable.paused.owner": "Это ваше пространство? Войдите в Quackback, чтобы узнать, почему оно приостановлено.",
+  "workspaceUnavailable.maintenance.title": "Это пространство вернётся через несколько минут",
+  "workspaceUnavailable.maintenance.body": "Идёт техническое обслуживание. Всё, чем вы уже поделились, сохранено.",
   "workspaceUnavailable.unknown.title": "Здесь нет пространства",
   "workspaceUnavailable.unknown.body": "По адресу {host} ничего не настроено. Проверьте адрес или спросите того, кто прислал вам ссылку.",
   "workspaceUnavailable.unknown.owner": "Настраиваете пространство? Войдите в Quackback.",

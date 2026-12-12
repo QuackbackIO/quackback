@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Aquest espai de treball està en pausa",
   "workspaceUnavailable.paused.body": "El seu equip l’ha posat en pausa de moment. Tot el que ja hagis compartit es conserva.",
   "workspaceUnavailable.paused.owner": "Gestiones aquest espai de treball? Inicia la sessió a Quackback per veure per què està en pausa.",
+  "workspaceUnavailable.maintenance.title": "Aquest espai de treball tornarà d’aquí a uns minuts",
+  "workspaceUnavailable.maintenance.body": "Està en manteniment. Tot el que ja hagis compartit es conserva.",
   "workspaceUnavailable.unknown.title": "Aquí no hi ha cap espai de treball",
   "workspaceUnavailable.unknown.body": "No hi ha res configurat a {host}. Revisa l’adreça o pregunta-ho a qui t’ha enviat l’enllaç.",
   "workspaceUnavailable.unknown.owner": "Configures un espai de treball? Inicia la sessió a Quackback.",

@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Bu ish maydoni toʻxtatilgan",
   "workspaceUnavailable.paused.body": "Jamoasi uni hozircha toʻxtatib qoʻygan. Siz ulashgan barcha narsalar saqlanadi.",
   "workspaceUnavailable.paused.owner": "Bu ish maydonini siz boshqarasizmi? Nega toʻxtatilganini bilish uchun Quackbackga kiring.",
+  "workspaceUnavailable.maintenance.title": "Bu ish maydoni bir necha daqiqadan soʻng qaytadi",
+  "workspaceUnavailable.maintenance.body": "Hozir texnik xizmat koʻrsatilmoqda. Siz ulashgan barcha narsalar saqlanadi.",
   "workspaceUnavailable.unknown.title": "Bu yerda ish maydoni yoʻq",
   "workspaceUnavailable.unknown.body": "{host} manzilida hech narsa sozlanmagan. Manzilni tekshiring yoki sizga havolani yuborgan odamdan soʻrang.",
   "workspaceUnavailable.unknown.owner": "Ish maydoni sozlayapsizmi? Quackbackga kiring.",

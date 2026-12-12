@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Dette arbejdsområde er sat på pause",
   "workspaceUnavailable.paused.body": "Teamet har sat det på pause indtil videre. Alt, hvad du allerede har delt, bevares.",
   "workspaceUnavailable.paused.owner": "Driver du dette arbejdsområde? Log ind på Quackback for at se, hvorfor det er sat på pause.",
+  "workspaceUnavailable.maintenance.title": "Dette arbejdsområde er tilbage om få minutter",
+  "workspaceUnavailable.maintenance.body": "Det er nede på grund af vedligeholdelse. Alt, hvad du allerede har delt, bevares.",
   "workspaceUnavailable.unknown.title": "Der er intet arbejdsområde her",
   "workspaceUnavailable.unknown.body": "Der er ikke sat noget op på {host}. Tjek adressen, eller spørg den, der sendte dig linket.",
   "workspaceUnavailable.unknown.owner": "Er du ved at oprette et arbejdsområde? Log ind på Quackback.",

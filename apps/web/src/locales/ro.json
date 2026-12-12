@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Acest spațiu de lucru este pe pauză",
   "workspaceUnavailable.paused.body": "Echipa sa l-a pus pe pauză deocamdată. Tot ce ați distribuit deja este păstrat.",
   "workspaceUnavailable.paused.owner": "Administrați acest spațiu de lucru? Conectați-vă la Quackback pentru a vedea de ce este pe pauză.",
+  "workspaceUnavailable.maintenance.title": "Acest spațiu de lucru revine în câteva minute",
+  "workspaceUnavailable.maintenance.body": "Este în mentenanță. Tot ce ați distribuit deja este păstrat.",
   "workspaceUnavailable.unknown.title": "Aici nu există niciun spațiu de lucru",
   "workspaceUnavailable.unknown.body": "Nu este nimic configurat la {host}. Verificați adresa sau întrebați persoana care v-a trimis linkul.",
   "workspaceUnavailable.unknown.owner": "Configurați un spațiu de lucru? Conectați-vă la Quackback.",

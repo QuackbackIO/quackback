@@ -2813,6 +2813,8 @@
   "workspaceUnavailable.paused.title": "This workspace is paused",
   "workspaceUnavailable.paused.body": "Its team has paused it for now. Anything you've already shared is kept.",
   "workspaceUnavailable.paused.owner": "Do you run this workspace? Sign in to Quackback to see why it's paused.",
+  "workspaceUnavailable.maintenance.title": "This workspace will be back in a few minutes",
+  "workspaceUnavailable.maintenance.body": "It's down for maintenance. Anything you've already shared is kept.",
   "workspaceUnavailable.unknown.title": "There's no workspace here",
   "workspaceUnavailable.unknown.body": "Nothing is set up at {host}. Check the address, or ask whoever sent you the link.",
   "workspaceUnavailable.unknown.owner": "Setting up a workspace? Sign in to Quackback.",

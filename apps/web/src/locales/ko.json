@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "이 워크스페이스는 일시 중지됐어요",
   "workspaceUnavailable.paused.body": "팀이 이 워크스페이스를 당분간 일시 중지했어요. 이미 공유한 내용은 그대로 보관돼요.",
   "workspaceUnavailable.paused.owner": "이 워크스페이스를 운영하고 계신가요? Quackback에 로그인해서 일시 중지된 이유를 확인해 주세요.",
+  "workspaceUnavailable.maintenance.title": "이 워크스페이스는 몇 분 후에 다시 열려요",
+  "workspaceUnavailable.maintenance.body": "지금 점검 중이에요. 이미 공유한 내용은 그대로 보관돼요.",
   "workspaceUnavailable.unknown.title": "여기에는 워크스페이스가 없어요",
   "workspaceUnavailable.unknown.body": "{host}에 설정된 워크스페이스가 없어요. 주소를 확인하거나 링크를 보낸 사람에게 물어봐 주세요.",
   "workspaceUnavailable.unknown.owner": "워크스페이스를 설정하고 있나요? Quackback에 로그인해 주세요.",

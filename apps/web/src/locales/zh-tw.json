@@ -2773,6 +2773,8 @@
   "workspaceUnavailable.paused.title": "此工作區已暫停",
   "workspaceUnavailable.paused.body": "它的團隊暫時將其暫停。您先前分享的內容都會保留。",
   "workspaceUnavailable.paused.owner": "您在管理這個工作區嗎？登入 Quackback 查看暫停原因。",
+  "workspaceUnavailable.maintenance.title": "此工作區將在幾分鐘後恢復",
+  "workspaceUnavailable.maintenance.body": "正在進行維護。您先前分享的內容都會保留。",
   "workspaceUnavailable.unknown.title": "這裡沒有工作區",
   "workspaceUnavailable.unknown.body": "{host} 上沒有設定任何內容。請檢查網址，或詢問傳送連結給您的人。",
   "workspaceUnavailable.unknown.owner": "正在設定工作區？請登入 Quackback。",

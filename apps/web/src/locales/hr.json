@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Ovaj je radni prostor pauziran",
   "workspaceUnavailable.paused.body": "Tim ga je zasad pauzirao. Sve što ste već podijelili je zadržano.",
   "workspaceUnavailable.paused.owner": "Vodite li ovaj radni prostor? Prijavite se u Quackback kako biste vidjeli zašto je pauziran.",
+  "workspaceUnavailable.maintenance.title": "Ovaj se radni prostor vraća za nekoliko minuta",
+  "workspaceUnavailable.maintenance.body": "U tijeku je održavanje. Sve što ste već podijelili je zadržano.",
   "workspaceUnavailable.unknown.title": "Ovdje nema radnog prostora",
   "workspaceUnavailable.unknown.body": "Na adresi {host} ništa nije postavljeno. Provjerite adresu ili pitajte osobu koja vam je poslala poveznicu.",
   "workspaceUnavailable.unknown.owner": "Postavljate radni prostor? Prijavite se u Quackback.",

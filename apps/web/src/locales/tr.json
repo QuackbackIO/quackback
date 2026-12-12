@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "Bu çalışma alanı duraklatıldı",
   "workspaceUnavailable.paused.body": "Ekibi bu çalışma alanını şimdilik duraklattı. Daha önce paylaştığınız her şey saklanıyor.",
   "workspaceUnavailable.paused.owner": "Bu çalışma alanını siz mi yönetiyorsunuz? Neden duraklatıldığını görmek için Quackback'e giriş yapın.",
+  "workspaceUnavailable.maintenance.title": "Bu çalışma alanı birkaç dakika içinde geri dönecek",
+  "workspaceUnavailable.maintenance.body": "Şu anda bakımda. Daha önce paylaştığınız her şey saklanıyor.",
   "workspaceUnavailable.unknown.title": "Burada çalışma alanı yok",
   "workspaceUnavailable.unknown.body": "{host} adresinde kurulu bir şey yok. Adresi kontrol edin veya size bağlantıyı gönderen kişiye sorun.",
   "workspaceUnavailable.unknown.owner": "Çalışma alanı mı kuruyorsunuz? Quackback'e giriş yapın.",

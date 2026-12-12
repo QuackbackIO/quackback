@@ -2721,6 +2721,8 @@
   "workspaceUnavailable.paused.title": "এই ওয়ার্কস্পেসটি বিরতিতে আছে",
   "workspaceUnavailable.paused.body": "এর টিম আপাতত এটি বিরতিতে রেখেছে। আপনি আগে যা শেয়ার করেছেন, সবই রাখা আছে।",
   "workspaceUnavailable.paused.owner": "আপনি কি এই ওয়ার্কস্পেস চালান? কেন এটি বিরতিতে আছে জানতে Quackback-এ সাইন ইন করুন।",
+  "workspaceUnavailable.maintenance.title": "এই ওয়ার্কস্পেসটি কয়েক মিনিটের মধ্যে ফিরে আসবে",
+  "workspaceUnavailable.maintenance.body": "এখন রক্ষণাবেক্ষণের কাজ চলছে। আপনি আগে যা শেয়ার করেছেন, সবই রাখা আছে।",
   "workspaceUnavailable.unknown.title": "এখানে কোনো ওয়ার্কস্পেস নেই",
   "workspaceUnavailable.unknown.body": "{host}-এ কিছুই সেট আপ করা নেই। ঠিকানাটি দেখুন, অথবা যিনি আপনাকে লিংকটি পাঠিয়েছেন তাঁকে জিজ্ঞেস করুন।",
   "workspaceUnavailable.unknown.owner": "ওয়ার্কস্পেস সেট আপ করছেন? Quackback-এ সাইন ইন করুন।",

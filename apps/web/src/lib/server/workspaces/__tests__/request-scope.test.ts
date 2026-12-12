@@ -322,6 +322,40 @@ describe('resolveWorkspaceAndContinue', () => {
       expect(acquireScopeForHost).toHaveBeenCalledTimes(2)
     })
 
+    // With a fleet id the destination can be a workspace this process does not
+    // serve, or one it cannot look up. Without one the resolver gives neither
+    // answer, and the cases around this one are all there is.
+    it.each([
+      ['on another fleet', { kind: 'other_fleet', workspaceKey: 'inst_a' }],
+      ['not in the directory while the registry is unreachable', { kind: 'registry_unavailable' }],
+      [
+        'looked up by id while the registry is unreachable',
+        { kind: 'registry_unavailable', workspaceKey: 'inst_a' },
+      ],
+    ])('keeps the 409 when the destination is %s', async (_label, outcome) => {
+      acquireScopeForHost.mockImplementation(async (host: string) =>
+        host === 'new.example.com' ? { ...outcome, hostname: host } : redirect
+      )
+      const res = (await serve('old.example.com', webhook)) as Response
+      expect(res.status).toBe(409)
+      expect(res.headers.get('retry-after')).toBeNull()
+      expect(noteWorkspaceActivity).not.toHaveBeenCalled()
+    })
+
+    it('still answers 503 for a webhook sent straight to a host on another fleet', async () => {
+      acquireScopeForHost.mockResolvedValue({
+        kind: 'other_fleet',
+        workspaceKey: 'inst_a',
+        hostname: 'new.example.com',
+      })
+      const res = (await serve('new.example.com', {
+        method: 'POST',
+        url: 'http://new.example.com/api/integrations/github/webhook',
+      })) as Response
+      expect(res.status).toBe(503)
+      expect(res.headers.get('retry-after')).toBe('60')
+    })
+
     it('is refused as the destination would refuse it', async () => {
       acquireScopeForHost.mockImplementation(async (host: string) =>
         host === 'new.example.com'
@@ -427,6 +461,28 @@ describe('resolveWorkspaceAndContinue', () => {
     expect(res.headers.get('retry-after')).toBe('3600')
   })
 
+  it('503s a workspace down for maintenance with a one-minute retry, not as paused', async () => {
+    acquireScopeForHost.mockResolvedValue({
+      kind: 'suspended',
+      workspaceKey: 'inst_a',
+      hostname: 't1.localhost',
+      reason: 'maintenance',
+    })
+    const res = (await serve('t1.localhost')) as Response
+    expect(res.status).toBe(503)
+    expect(res.headers.get('retry-after')).toBe('60')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(await res.text()).toBe('This workspace will be back in a few minutes')
+
+    const json = (await serve('t1.localhost', {
+      headers: { accept: 'application/json' },
+    })) as Response
+    expect(json.status).toBe(503)
+    expect(await json.json()).toEqual({
+      error: { code: 'workspace_unavailable', state: 'maintenance' },
+    })
+  })
+
   it('serves a browser the branded page, with the host escaped and no reason', async () => {
     acquireScopeForHost.mockResolvedValue({
       kind: 'suspended',
@@ -499,6 +555,38 @@ describe('resolveWorkspaceAndContinue', () => {
     expect(silentLog.error).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'self_reported_workspace_id_mismatch' }),
       expect.any(String)
+    )
+  })
+
+  it('answers 503 with a Retry-After when the registry cannot be asked, never 404', async () => {
+    acquireScopeForHost.mockResolvedValue({
+      kind: 'registry_unavailable',
+      hostname: 'n.example.com',
+    })
+    const res = (await serve('n.example.com')) as Response
+    expect(res.status).toBe(503)
+    expect(res.headers.get('retry-after')).toBe('60')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it('answers 503 with a short Retry-After for a host another fleet serves, never 404', async () => {
+    // The record exists; this fleet is just not the one that serves it, and a
+    // routing layer that sent the request here will catch up. 404 would tell the
+    // visitor the workspace is gone.
+    acquireScopeForHost.mockResolvedValue({
+      kind: 'other_fleet',
+      workspaceKey: 'inst_b',
+      hostname: 'b.example.com',
+    })
+    const res = (await serve('b.example.com')) as Response
+    expect(res.status).toBe(503)
+    expect(res.headers.get('retry-after')).toBe('60')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    const body = await res.text()
+    expect(body).not.toContain('inst_b')
+    expect(silentLog.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceKey: 'inst_b' }),
+      expect.stringContaining('another fleet')
     )
   })
 
