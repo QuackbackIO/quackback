@@ -80,7 +80,7 @@ export const Route = createFileRoute('/api/auth/$')({
         const { rewriteMcpAuthorizeRequest } = await import('@/lib/shared/mcp-consent-scopes')
         const { auth } = await import('@/lib/server/auth/index')
         const response = await auth.handler(
-          rewriteMcpAuthorizeRequest(rewriteLegacyOAuthCallback(request))
+          await rewriteMcpAuthorizeRequest(rewriteLegacyOAuthCallback(request))
         )
         // The consent screen needs to know what the server can vouch for
         // about the client, not only what the client says about itself.
@@ -161,7 +161,7 @@ export const Route = createFileRoute('/api/auth/$')({
         const { rewriteMcpAuthorizeRequest } = await import('@/lib/shared/mcp-consent-scopes')
         const { auth } = await import('@/lib/server/auth/index')
         const response = await auth.handler(
-          rewriteMcpAuthorizeRequest(rewriteLegacyOAuthCallback(request))
+          await rewriteMcpAuthorizeRequest(rewriteLegacyOAuthCallback(request))
         )
         if (restoreRedirectUris && response.ok) {
           return restoreMcpDcrRegisteredRedirectUris(response, restoreRedirectUris)

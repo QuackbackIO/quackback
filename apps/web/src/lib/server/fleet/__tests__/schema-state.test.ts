@@ -41,8 +41,7 @@ const MIGRATION_SQL_PATH =
   process.env.CP_SCHEMA_STATE_SQL ??
   join(dirname(fileURLToPath(import.meta.url)), 'fixtures', '0049_tenant_schema_state.sql')
 
-const ADMIN_URL =
-  process.env.DRIFT_CHECK_DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/postgres'
+const ADMIN_URL = process.env.DRIFT_CHECK_DATABASE_URL!
 const SCRATCH = `qb_p10_state_${randomUUID().replace(/-/g, '').slice(0, 12)}`
 
 let admin: postgres.Sql

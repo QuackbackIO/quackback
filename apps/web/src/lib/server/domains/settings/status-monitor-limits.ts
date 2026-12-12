@@ -9,7 +9,7 @@ import { TierLimitError } from '../../errors/tier-limit-error'
 import type { TierLimits } from './tier-limits.types'
 
 /** The shortest interval any monitor is checked at, whatever the plan. */
-export const STATUS_MONITOR_INTERVAL_FLOOR_SECONDS = 30
+export const STATUS_MONITOR_INTERVAL_FLOOR_SECONDS = 60
 
 /** Whether the plan includes checked monitors at all (Free does not). */
 export function checkedMonitorsAllowed(limits: Pick<TierLimits, 'maxStatusMonitors'>): boolean {
@@ -18,7 +18,7 @@ export function checkedMonitorsAllowed(limits: Pick<TierLimits, 'maxStatusMonito
 
 /**
  * The shortest interval a monitor may run at: the plan minimum, never below
- * 30 seconds. The e2e harness alone may lower the 30 (`e2e-harness/monitors.ts`).
+ * 60 seconds. The e2e harness alone may lower the 60 (`e2e-harness/monitors.ts`).
  */
 export function monitorIntervalFloor(
   limits: Pick<TierLimits, 'minStatusMonitorIntervalSeconds'>

@@ -41,11 +41,9 @@ vi.mock('@/lib/client/error-notice', () => ({
 
 let flags: Record<string, boolean> = {}
 let permissions = new Set<string>()
-let branding: Record<string, unknown> = {}
 vi.mock('@/lib/client/hooks/use-root-context', () => ({
   useFeatureFlags: () => flags,
   usePermissions: () => permissions,
-  useWorkspaceSettings: () => branding,
 }))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -96,6 +94,8 @@ async function renderTab() {
 }
 
 const switchOf = (name: string) => screen.getByRole('switch', { name })
+const preview = (name: string) =>
+  fireEvent.click(screen.getByRole('button', { name: `Preview of ${name}` }))
 const listed = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
 
 beforeEach(() => {
@@ -118,30 +118,44 @@ beforeEach(() => {
     'routing.manage',
     'workflow.manage',
   ])
-  branding = {
-    name: 'Acme',
-    brandingConfig: { light: { primary: '#4f46e5' } },
-    brandingData: { name: 'Acme', logoUrl: null },
-  }
   client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
 })
 afterEach(cleanup)
 
 describe('Emails tab', () => {
-  it('groups emails in settings-menu order with a Tickets sub-group and the security row', async () => {
+  it('groups emails in settings-menu order with a Tickets sub-group', async () => {
     await renderTab()
     expect(listed()).toEqual(['Feedback & Roadmaps', 'Support', 'Changelog', 'Status'])
     const support = screen.getByRole('region', { name: 'Support' })
     expect(within(support).getByRole('heading', { level: 3, name: 'Tickets' })).toBeTruthy()
     expect(within(support).getByRole('switch', { name: 'Reply while offline' })).toBeTruthy()
-    expect(within(support).getByText('Always sent')).toBeTruthy()
+    expect(within(support).queryByText('Always sent')).toBeNull()
     expect(within(support).getByRole('link', { name: /Set in Workflows/ })).toBeTruthy()
-    const security = screen.getByRole('button', { name: /Sign-in and security/ })
-    expect(security.textContent).toContain('8 emails, such as sign-in links and password resets')
-    expect(security.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('says who gets each email beside its name', async () => {
+    await renderTab()
+    const audienceOf = (name: string) => screen.getByText(name).nextElementSibling?.textContent
+    expect(audienceOf('New comment')).toBe('Customers and team')
+    expect(audienceOf('New message')).toBe('Your team')
+    expect(audienceOf('Closing message')).toBe('Customers')
+    expect(audienceOf('New changelog entry')).toBe('Subscribers')
+  })
+
+  it('keeps the emails nobody can turn off in one closed row, each with a preview', async () => {
+    await renderTab()
+    const always = screen.getByRole('button', { name: /Always sent/ })
+    expect(always.textContent).toContain('10 emails, such as sign-in links and password resets')
+    expect(always.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText('Password reset')).toBeNull()
-    fireEvent.click(security)
-    expect(screen.getByText('Password reset')).toBeTruthy()
+    fireEvent.click(always)
+    expect(screen.getByText('Reply from your team')).toBeTruthy()
+    expect(screen.queryByRole('switch', { name: 'Password reset' })).toBeNull()
+    preview('Password reset')
+    const sheet = await screen.findByRole('dialog')
+    expect((await within(sheet).findByTestId('email-preview-subject')).textContent).toBe(
+      'Sample subject of security.password_reset'
+    )
   })
 
   it('names Workflows without a link for a viewer who cannot open it', async () => {
@@ -149,7 +163,6 @@ describe('Emails tab', () => {
     await renderTab()
     expect(screen.queryByRole('link', { name: /Set in Workflows/ })).toBeNull()
     expect(screen.getByText('Set in Workflows')).toBeTruthy()
-    expect(screen.queryByRole('link', { name: /Edit in Portal/ })).toBeNull()
   })
 
   it('hides the groups of modules that are off', async () => {
@@ -171,36 +184,6 @@ describe('Emails tab', () => {
     expect(listed()).toEqual(['Support', 'Changelog', 'Status'])
   })
 
-  it('filters rows by name as the viewer types', async () => {
-    await renderTab()
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search emails' }), {
-      target: { value: 'ticket re' },
-    })
-    expect(listed()).toEqual(['Support'])
-    expect(screen.getByRole('switch', { name: 'Ticket resolved' })).toBeTruthy()
-    expect(screen.queryByRole('switch', { name: 'New comment' })).toBeNull()
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search emails' }), {
-      target: { value: 'zzz' },
-    })
-    expect(screen.getByText('No emails match "zzz"')).toBeTruthy()
-    expect(screen.getByRole('status').textContent).toBe('No emails match')
-  })
-
-  it('announces how many emails a search finds', async () => {
-    await renderTab()
-    const status = screen.getByRole('status')
-    expect(status.getAttribute('aria-live')).toBe('polite')
-    expect(status.textContent).toBe('')
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search emails' }), {
-      target: { value: 'ticket re' },
-    })
-    expect(status.textContent).toBe('3 emails')
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search emails' }), {
-      target: { value: 'password' },
-    })
-    expect(status.textContent).toBe('1 email')
-  })
-
   it('disables a switch the viewer cannot change, and says why', async () => {
     server = server.map((s) =>
       s.id === 'feedback.moderation_decision' ? { ...s, canChange: false } : s
@@ -210,6 +193,7 @@ describe('Emails tab', () => {
     expect(moderation.hasAttribute('disabled')).toBe(true)
     const reason = document.getElementById(moderation.getAttribute('aria-describedby')!)
     expect(reason?.textContent).toBe('Needs Moderation access')
+    expect(switchOf('New comment').hasAttribute('aria-describedby')).toBe(false)
     expect(switchOf('New comment').hasAttribute('disabled')).toBe(false)
   })
 
@@ -273,10 +257,8 @@ describe('Emails tab', () => {
     await renderTab()
     const resolved = switchOf('Ticket resolved')
     expect(resolved.getAttribute('aria-checked')).toBe('false')
-    const described = (resolved.getAttribute('aria-describedby') ?? '')
-      .split(' ')
-      .map((id) => document.getElementById(id)?.textContent)
-    expect(described).toContain('Now only to your team')
+    const described = document.getElementById(resolved.getAttribute('aria-describedby')!)
+    expect(described?.textContent).toBe('Now only to your team')
   })
 
   it('turns the missing copy of a half-off Ticket resolved back on in one click, with no confirm', async () => {
@@ -374,72 +356,37 @@ describe('Emails tab', () => {
     expect(switchOf('Ticket resolved').getAttribute('aria-checked')).toBe('false')
   })
 
-  it('opens a row in a sheet whose switch stays in step with the row', async () => {
+  it('previews the email a row opens, with its switch left to the row', async () => {
     await renderTab()
-    fireEvent.click(screen.getByRole('button', { name: 'Note mention' }))
+    preview('Note mention')
     const sheet = await screen.findByRole('dialog')
-    expect(within(sheet).getByText('Only this email')).toBeTruthy()
-    expect(within(sheet).getByText('Your team')).toBeTruthy()
-    const inSheet = within(sheet).getByRole('switch', { name: 'Note mention' })
-    expect(inSheet.getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(inSheet)
-    await waitFor(() =>
-      expect(setCalls).toEqual([{ purposeId: 'support.note_mention', on: false }])
-    )
-    await waitFor(() =>
-      expect(
-        within(screen.getByRole('dialog'))
-          .getByRole('switch', { name: 'Note mention' })
-          .getAttribute('aria-checked')
-      ).toBe('false')
-    )
-  })
-
-  it('shows the sender in the sheet with a way to the Sender tab', async () => {
-    await renderTab()
-    fireEvent.click(screen.getByRole('button', { name: 'New changelog entry' }))
-    const sheet = await screen.findByRole('dialog')
-    await waitFor(() => expect(sheet.textContent).toContain('Acme <hello@acme.io>'))
-    expect(within(sheet).getByRole('link', { name: 'Change' }).getAttribute('href')).toBe(
-      '/admin/settings/email?tab=sender#send-from'
-    )
-  })
-
-  it('previews the email a row opens', async () => {
-    await renderTab()
-    fireEvent.click(screen.getByRole('button', { name: 'Note mention' }))
-    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).getByRole('heading', { name: 'Note mention' })).toBeTruthy()
+    expect(sheet.textContent).toContain('Your team')
+    expect(within(sheet).queryByRole('switch')).toBeNull()
     expect((await within(sheet).findByTestId('email-preview-subject')).textContent).toBe(
       'Sample subject of support.note_mention'
     )
     expect(within(sheet).getByTitle('Preview of Note mention').getAttribute('sandbox')).toBe('')
   })
 
-  it('opens New comment from Preview an email, branded or not', async () => {
-    const { unmount } = await renderTab()
-    fireEvent.click(screen.getByRole('button', { name: 'Preview an email' }))
+  it('steps through every email in the order listed, round from either end', async () => {
+    await renderTab()
+    preview('Status update')
     const sheet = await screen.findByRole('dialog')
-    expect(within(sheet).getByRole('switch', { name: 'New comment' })).toBeTruthy()
-    expect((await within(sheet).findByTestId('email-preview-subject')).textContent).toBe(
-      'Sample subject of feedback.new_comment'
-    )
-    unmount()
-    branding = { name: 'Acme', brandingConfig: {}, brandingData: { name: 'Acme', logoUrl: null } }
-    await renderTab()
-    expect(screen.getByRole('button', { name: 'Preview an email' })).toBeTruthy()
-  })
-
-  it('shows the brand, or asks for one when none is set', async () => {
-    const { unmount } = await renderTab()
-    expect(screen.getByText('Every email uses your workspace brand')).toBeTruthy()
-    expect(screen.getByRole('img', { name: 'Main colour #4f46e5' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: /Edit in Portal/ }).getAttribute('href')).toBe(
-      '/admin/settings/portal/customise'
-    )
-    unmount()
-    branding = { name: 'Acme', brandingConfig: {}, brandingData: { name: 'Acme', logoUrl: null } }
-    await renderTab()
-    expect(screen.getByText('Emails use the standard look until you set your brand.')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Set your brand' })).toBeTruthy()
+    const shown = () => within(sheet).getByRole('heading').textContent
+    const step = (name: string) => fireEvent.click(within(sheet).getByRole('button', { name }))
+    step('Next')
+    expect(shown()).toBe('New comment')
+    step('Previous')
+    step('Previous')
+    expect(shown()).toBe('Portal invitation')
+    const seen = new Set<string | null>()
+    for (let i = 0; i < 29; i++) {
+      seen.add(shown())
+      step('Next')
+    }
+    // All 29, and back where it began.
+    expect(seen.size).toBe(29)
+    expect(shown()).toBe('Portal invitation')
   })
 })

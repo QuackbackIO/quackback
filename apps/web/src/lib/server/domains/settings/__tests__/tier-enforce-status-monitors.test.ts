@@ -21,10 +21,10 @@ describe('status monitor enforcement on the active workspace', () => {
     limits = OSS_TIER_LIMITS
   })
 
-  it('allows any number of checked monitors on a self-host, at a 30 second floor', async () => {
+  it('allows any number of checked monitors on a self-host, at a 60 second floor', async () => {
     await expect(enforceStatusMonitorLimit(5_000)).resolves.toBeUndefined()
     expect(await canUseCheckedMonitors()).toBe(true)
-    expect(await clampMonitorInterval(5)).toBe(30)
+    expect(await clampMonitorInterval(5)).toBe(60)
   })
 
   it('refuses checked monitors on Free', async () => {

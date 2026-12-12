@@ -216,6 +216,33 @@ describe('<MaintenanceListView>', () => {
     expect(screen.getByText('Old window')).toBeTruthy()
   })
 
+  it('opens a running window on its page, where its status is set, and leaves Edit', () => {
+    queryData.set(JSON.stringify(['mw']), {
+      windows: [
+        windowView({ state: 'in_progress', incidentId: 'status_incident_1' }),
+        // Nothing is posted for this one, so it has no page to open.
+        windowView({
+          id: 'status_window_2',
+          title: 'Silent',
+          state: 'in_progress',
+          incidentId: null,
+        }),
+      ],
+      unowned: [],
+    })
+    renderIntl(<MaintenanceListView />)
+    const link = (id: string, name: string) => within(row(id)).getByRole('link', { name })
+    expect(link('status_window_1', 'Weekly database patching').getAttribute('href')).toBe(
+      '/admin/status/incidents/$incidentId'
+    )
+    expect(link('status_window_1', 'Edit').getAttribute('href')).toBe(
+      '/admin/status/maintenance/$windowId'
+    )
+    expect(link('status_window_2', 'Silent').getAttribute('href')).toBe(
+      '/admin/status/maintenance/$windowId'
+    )
+  })
+
   it('offers Edit, Pause and Delete on a window, and Edit only on an unowned incident', async () => {
     queryData.set(JSON.stringify(['mw']), {
       windows: [windowView()],

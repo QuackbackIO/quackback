@@ -39,7 +39,7 @@ import { resolveInstantSsoRedirectFn } from '@/lib/server/functions/instant-sso'
 import { useBrandingFont } from '@/lib/client/hooks/use-branding-font'
 import { useHeadingFont } from '@/lib/client/hooks/use-heading-font'
 import { usePreviewCss } from '@/components/public/preview-draft-context'
-import { resolvePortalOgImageUrl } from '@/lib/shared/portal-og-image'
+import { portalOgImageMeta, resolvePortalOgImageUrl } from '@/lib/shared/portal-og-image'
 import { shownName } from '@/lib/shared/greeting-name'
 
 /**
@@ -288,7 +288,7 @@ export const Route = createFileRoute('/_portal')({
       gate: null,
     }
   },
-  head: ({ loaderData }) => {
+  head: ({ loaderData, matches }) => {
     // Access gate: a valid 200 sign-in page, but keep it out of search indexes.
     if (loaderData?.gate) {
       return {
@@ -310,7 +310,7 @@ export const Route = createFileRoute('/_portal')({
       { property: 'og:site_name', content: workspaceName },
       { property: 'og:title', content: workspaceName },
       { property: 'og:description', content: description },
-      { property: 'og:image', content: ogImageUrl },
+      ...portalOgImageMeta(ogImageUrl, matches),
       { name: 'twitter:title', content: workspaceName },
       { name: 'twitter:description', content: description },
     ]

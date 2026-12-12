@@ -49,7 +49,7 @@ async function identify(
 
 test.describe('widget identity: config, SDK and sessions', () => {
   test(
-    'CUS-W-01 the enabled widget config is public, cacheable for an hour and open to any origin',
+    'CUS-W-01 the enabled widget config is browser-cacheable for an hour, per host, and open to any origin',
     { tag: '@core' },
     async ({ request }) => {
       const res = await request.get('/api/widget/config.json', {
@@ -57,8 +57,8 @@ test.describe('widget identity: config, SDK and sessions', () => {
       })
       expect(res.status()).toBe(200)
       expect(res.headers()['access-control-allow-origin']).toBe('*')
-      expect(res.headers()['cache-control']).toMatch(/public/)
-      expect(res.headers()['cache-control']).toMatch(/max-age=3600/)
+      expect(res.headers()['cache-control']).toBe('private, max-age=3600')
+      expect(res.headers()['vary']).toMatch(/Host/i)
       const body = await res.json()
       expect(body.enabled).not.toBe(false)
       expect(JSON.stringify(body)).not.toMatch(/widgetSecret|routing/)

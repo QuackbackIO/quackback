@@ -90,7 +90,7 @@ import { initialCheckSources, locationsOffered } from './monitor-locations'
 
 const TYPES: MonitorType[] = ['http', 'keyword', 'port', 'dns', 'heartbeat', 'inbound', 'manual']
 const DOWN_STATUSES = ['major_outage', 'partial_outage', 'degraded_performance'] as const
-const FALLBACK_FLOOR = 30
+const FALLBACK_FLOOR = 60
 
 export function MonitorFormPage({
   monitorId,
@@ -264,7 +264,7 @@ export function MonitorForm({
       })
     : intl.formatMessage({ id: 'admin.status.monitors.new', defaultMessage: 'New monitor' })
 
-  const showHint = probed && !offersLocations
+  const showHint = probed && !offersLocations && !!health?.locationLabel
   const lockLabel = health?.upgrade?.planName
 
   return (
@@ -544,18 +544,13 @@ export function MonitorForm({
               </Select>
               {showHint && (
                 <p className="text-xs text-muted-foreground" data-checked-from="">
-                  {health?.locationLabel
-                    ? intl.formatMessage(
-                        {
-                          id: 'admin.status.monitors.form.checkedFrom',
-                          defaultMessage: 'From {location}',
-                        },
-                        { location: health.locationLabel }
-                      )
-                    : intl.formatMessage({
-                        id: 'admin.status.monitors.form.checkedFromServer',
-                        defaultMessage: 'From this server',
-                      })}
+                  {intl.formatMessage(
+                    {
+                      id: 'admin.status.monitors.form.checkedFrom',
+                      defaultMessage: 'From {location}',
+                    },
+                    { location: health?.locationLabel }
+                  )}
                 </p>
               )}
             </div>

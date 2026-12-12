@@ -113,12 +113,17 @@ describe('email header logo', () => {
     expect(html).toMatch(NAME_HEADER)
   })
 
-  it('keeps the default logo with no brand and no logo', async () => {
+  it('shows the workspace name with no brand and no logo too', async () => {
     const html = await render(
       withBranding({ wordmarkUrl: null, palette: null, workspaceName: 'Acme Inc' }, changelog())
     )
+    expect(html).not.toContain(DEFAULT_LOGO_URL)
+    expect(html).toMatch(NAME_HEADER)
+  })
+
+  it('keeps the default logo when no workspace is known', async () => {
+    const html = await render(withBranding({ wordmarkUrl: null }, changelog()))
     expect(html).toContain(DEFAULT_LOGO_URL)
-    expect(html).not.toMatch(NAME_HEADER)
   })
 
   it('shows the square logo from branding when the template passes none', async () => {

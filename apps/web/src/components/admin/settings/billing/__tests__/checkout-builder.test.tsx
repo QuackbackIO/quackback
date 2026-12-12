@@ -206,7 +206,7 @@ describe('CheckoutBuilder', () => {
   it('prices the bundled add-on into the total and posts it with the plan', () => {
     renderBuilder(freeOverview, { branding: true })
     const summary = screen.getByRole('complementary')
-    expect(within(summary).getByText('Remove branding')).toBeInTheDocument()
+    expect(within(summary).getByText('Remove Quackback branding')).toBeInTheDocument()
     expect(within(summary).getByText('$590/year')).toBeInTheDocument()
     expect(within(summary).getByText('$1,298/year')).toBeInTheDocument()
     expect(within(summary).getByText('$108/mo')).toBeInTheDocument()
@@ -232,7 +232,7 @@ describe('CheckoutBuilder', () => {
     renderBuilder({ ...freeOverview, hideBranding: true }, { branding: true })
     expect(screen.getByText('Included')).toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
-    expect(screen.getByRole('complementary')).not.toHaveTextContent('Remove branding')
+    expect(screen.getByRole('complementary')).not.toHaveTextContent('Remove Quackback branding')
     expect(checkoutForm()?.querySelector('input[name="brandingRemoval"]')).toBeNull()
   })
 

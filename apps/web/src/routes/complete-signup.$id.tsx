@@ -1,4 +1,5 @@
 import { nameInitial } from '@/lib/shared/utils/initial'
+import { QuackbackPageMark } from '@/components/auth/quackback-page-mark'
 import { createFileRoute, isRedirect } from '@tanstack/react-router'
 import { useState } from 'react'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
@@ -34,12 +35,6 @@ export interface InviteBranding {
   inviterName: string | null
 }
 
-const DEFAULT_BRANDING: InviteBranding = {
-  workspaceName: 'Quackback',
-  logoUrl: null,
-  inviterName: null,
-}
-
 export const Route = createFileRoute('/complete-signup/$id')({
   validateSearch: (search: Record<string, unknown>) => ({
     error: (search.error as string) || undefined,
@@ -48,7 +43,11 @@ export const Route = createFileRoute('/complete-signup/$id')({
     const { id } = params
     const { session } = context
 
-    const branding = await getInviteBrandingFn({ data: id }).catch(() => DEFAULT_BRANDING)
+    const branding = await getInviteBrandingFn({ data: id }).catch((): InviteBranding => ({
+      workspaceName: context.settings?.name ?? 'Quackback',
+      logoUrl: null,
+      inviterName: null,
+    }))
 
     if (!session?.user) {
       return { state: 'not-authenticated' as const, branding }
@@ -125,10 +124,7 @@ function PageShell({ children }: { children: React.ReactNode }) {
         }}
       />
       <div className="relative w-full max-w-md py-12">
-        <div className="mb-8 flex items-center justify-center gap-2">
-          <img src="/logo.png" alt="" className="h-6 w-6 rounded" />
-          <span className="text-sm font-medium text-muted-foreground">Quackback</span>
-        </div>
+        <QuackbackPageMark />
         {children}
       </div>
     </div>

@@ -200,6 +200,10 @@ export interface ConversationMessageDTO {
   contentJson: TiptapContent | null
   /** True when this message arrived via the email channel (inbound reply). */
   viaEmail: boolean
+  /** The email was longer than a message holds, so `content` is its start.
+   *  `'attached'`: the whole text is among the attachments. `'dropped'`: it
+   *  could not be kept (no file storage, or the file was refused). */
+  emailBodyCut?: 'attached' | 'dropped'
   /** Outbound delivery onto a thread-addressed channel (GitHub issue, etc.).
    *  Null/absent for messenger, email, inbound, and notes. Optional so existing
    *  fixtures do not all need updating; toMessageDTO always sets it. */
@@ -606,4 +610,13 @@ export function conversationIdOf(event: ConversationStreamEvent): ConversationId
 
 /** Hard caps shared by client + server validation. */
 export const MAX_CONVERSATION_MESSAGE_LENGTH = 4000
+/**
+ * The longest body a message that arrived by email is stored with. The limit
+ * above is the composer's: nobody types a 4,000-character chat message, and
+ * people do write emails that long. This one is a storage bound and not an
+ * editorial one. It keeps the full-text index of a message under its size
+ * limit whatever the text is made of, and a longer body keeps its start in the
+ * message and travels whole as an attached text file.
+ */
+export const MAX_EMAIL_MESSAGE_LENGTH = 100_000
 export const MAX_CONVERSATION_ATTACHMENTS = 10
