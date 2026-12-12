@@ -386,6 +386,54 @@ describe('getTicketRepliedEmailTargets', () => {
     }
   })
 
+  it('shows a formatted reply as plain words, never its markdown', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_requester', 'principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ id: 'principal_requester', email: 'req@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({ content: 'RC-SMOKE reply with **bold words** from the inbox UI.' }),
+      context
+    )
+    expect(targets).toHaveLength(2)
+    for (const t of targets) {
+      expect((t.config as { messageBody: string }).messageBody).toBe(
+        'RC-SMOKE reply with bold words from the inbox UI.'
+      )
+    }
+  })
+
+  it('keeps paragraphs, list items and link addresses of a formatted reply readable', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({
+        content: [
+          '## Next steps',
+          '',
+          'Please _try_ the [reset page](https://example.com/reset) and tell us:',
+          '',
+          '- which `browser` you use',
+          '- the **exact** error',
+          '',
+          'See https://example.com/help for more.',
+        ].join('\n'),
+      }),
+      context
+    )
+    expect(targets).toHaveLength(1)
+    expect((targets[0].config as { messageBody: string }).messageBody).toBe(
+      [
+        'Next steps',
+        'Please try the reset page (https://example.com/reset) and tell us:',
+        '- which browser you use',
+        '- the exact error',
+        'See https://example.com/help for more.',
+      ].join('\n\n')
+    )
+  })
+
   it.each([
     ['Sam [@ Ops', 'Sam [@ Ops'],
     ['A [@ id="x', 'A [@ id="x'],

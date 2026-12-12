@@ -633,6 +633,61 @@ export function tiptapJsonToText(json: TiptapContent): string {
   return walkText(json).trim()
 }
 
+/** A linked run followed by its address, unless the address is already its text. */
+function withLinkAddresses(node: TiptapContent): TiptapContent {
+  if (node.type === 'text') {
+    const href = node.marks?.find((mark) => mark.type === 'link')?.attrs?.href
+    const text = node.text ?? ''
+    if (typeof href !== 'string' || !href || href === text) return node
+    return { ...node, text: `${text} (${href})` }
+  }
+  if (!node.content) return node
+  return { ...node, content: node.content.map(withLinkAddresses) }
+}
+
+const LIST_TYPES = new Set(['bulletList', 'orderedList', 'taskList'])
+
+/**
+ * The `<` that opens something shaped like an HTML tag (`<your-api-key>`,
+ * `<div>`), but not an autolink (`<https://...>`). The parser drops such a tag
+ * and, for some, the words inside it; text that is going to be shown as plain
+ * words keeps it instead, by way of a stand-in the parser leaves alone.
+ */
+const TAG_OPENING = /<(?=[A-Za-z/!?])(?![A-Za-z][A-Za-z0-9+.-]*:)/g
+const TAG_OPENING_STAND_IN = '\uE000'
+
+/** A list's items, each on a line of its own behind its marker. */
+function listItemLines(list: TiptapContent): string[] {
+  const first = Number(list.attrs?.start ?? 1)
+  return (list.content ?? []).map((item, index) => {
+    const marker = list.type === 'orderedList' ? `${first + index}.` : '-'
+    return `${marker} ${tiptapJsonToText(item)}`
+  })
+}
+
+/**
+ * Markdown read as the plain words a text-only email body shows: no emphasis
+ * marks, heading hashes or link syntax. Every block (a paragraph, a heading, a
+ * list item) is separated by a blank line, which is how the email templates
+ * split paragraphs; a link keeps its address in brackets after its text.
+ * Markdown that cannot be parsed is returned as it came.
+ */
+export function markdownToEmailText(markdown: string): string {
+  if (!markdown.trim()) return ''
+  try {
+    const doc = withLinkAddresses(
+      commentMarkdownToTiptapJson(markdown.replace(TAG_OPENING, TAG_OPENING_STAND_IN))
+    )
+    const blocks = (doc.content ?? []).flatMap((block) =>
+      LIST_TYPES.has(block.type) ? listItemLines(block) : [tiptapJsonToText(block)]
+    )
+    const text = blocks.filter((block) => block.length > 0).join('\n\n')
+    return text.replaceAll(TAG_OPENING_STAND_IN, '<') || markdown
+  } catch {
+    return markdown
+  }
+}
+
 /**
  * True when a doc contains at least one non-empty `text` leaf anywhere in
  * the tree. Callers use this to gate {@link tiptapJsonToText}: an image- or

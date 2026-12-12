@@ -48,7 +48,13 @@ import type { Conversation, ConversationAttachment } from '@/lib/server/db'
 import type { ConversationId, ConversationMessageId, PrincipalId } from '@quackback/ids'
 import type { JSONContent } from '@tiptap/core'
 import { generateContentHTML } from '@/lib/shared/content-html'
-import { mentionDirectivesToText, mentionNodesToText } from '@/lib/server/markdown-tiptap'
+import {
+  hasTextLeaf,
+  mentionDirectivesToText,
+  mentionNodesToText,
+  tiptapJsonToText,
+} from '@/lib/server/markdown-tiptap'
+import type { TiptapContent } from '@/lib/shared/db-types'
 import { withEmailProxyHint } from '@/lib/server/content/email-image-proxy'
 import { isPrincipalOnline, readAvailableAgentIds } from '@/lib/server/realtime/presence'
 import { buildHookContext, type HookContext } from '@/lib/server/events/hook-context'
@@ -79,7 +85,20 @@ import { conversationTestDelivery } from './conversation.test-delivery'
 
 const log = logger.child({ component: 'conversation-notify' })
 
-const previewOf = (content: string) => truncate(mentionDirectivesToText(content), 140)
+/**
+ * A message's plain words, for the parts of an email that show text only (the
+ * preview line, a quoted earlier message). A message written in the rich
+ * composer stores markdown beside its doc, so the words come from the doc; a
+ * message with no doc, or a doc with no text in it, is read as it was stored.
+ * A teammate mention reads as `@Label` either way.
+ */
+function plainWordsOf(content: string, contentJson?: JSONContent | null): string {
+  const doc = contentJson as TiptapContent | null | undefined
+  return mentionDirectivesToText(doc && hasTextLeaf(doc) ? tiptapJsonToText(doc) : content)
+}
+
+const previewOf = (content: string, contentJson?: JSONContent | null) =>
+  truncate(plainWordsOf(content, contentJson), 140)
 
 /** Escape a plain-text string for safe interpolation into HTML text content. */
 function escapeHtmlText(text: string): string {
@@ -184,6 +203,7 @@ async function loadQuotedPreviousMessage(
   const rows = await db
     .select({
       content: conversationMessages.content,
+      contentJson: conversationMessages.contentJson,
       createdAt: conversationMessages.createdAt,
       senderType: conversationMessages.senderType,
       name: user.name,
@@ -206,7 +226,11 @@ async function loadQuotedPreviousMessage(
   const previous = rows[1]
   if (!previous?.content) return null
   const name = previous.name?.trim() || (previous.senderType === 'agent' ? 'Support' : 'Customer')
-  return { date: previous.createdAt, name, text: mentionDirectivesToText(previous.content) }
+  return {
+    date: previous.createdAt,
+    name,
+    text: plainWordsOf(previous.content, previous.contentJson),
+  }
 }
 
 async function loadConversationMailContext(conversationId: ConversationId): Promise<{
@@ -341,7 +365,7 @@ export async function notifyVisitorMessage(opts: {
 
     if (team.length === 0) return
 
-    const body = previewOf(opts.content)
+    const body = previewOf(opts.content, opts.contentJson)
 
     // Email the team: no teammate who can see it is online to handle it live.
     const ctx = await buildHookContext()
@@ -553,7 +577,7 @@ export async function sendVisitorConversationEmail(opts: {
         senderIsTeam: opts.senderIsTeam,
         // The truncated preview backs the subject/preheader; the full body is
         // carried by bodyHtml so the recipient reads the whole reply inline.
-        messagePreview: previewOf(opts.content),
+        messagePreview: previewOf(opts.content, opts.contentJson),
         bodyHtml: resolvedBody.bodyHtml,
         attachments: resolvedBody.attachments,
         ctaUrl: opts.ctaUrl,

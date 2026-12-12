@@ -1069,6 +1069,36 @@ describe('conversation email body (P4.5)', () => {
     expect(call.messagePreview).toBe('Looping in @Quinn Johnson now')
   })
 
+  it('keeps markdown out of the preview of a formatted reply', async () => {
+    isPrincipalOnline.mockResolvedValue(false)
+    visitorRows = [{ type: 'user', email: 'account@x.com' }]
+
+    await notifyAgentReply({
+      conversationId,
+      visitorPrincipalId,
+      // The inbox composer stores the reply's markdown beside its doc.
+      content: 'Reply with **bold words** from the inbox',
+      contentJson: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'Reply with ' },
+              { type: 'text', text: 'bold words', marks: [{ type: 'bold' }] },
+              { type: 'text', text: ' from the inbox' },
+            ],
+          },
+        ],
+      },
+      agentName: 'Agent',
+      channel: 'messenger',
+    })
+
+    const call = sendConversationMessageEmail.mock.calls[0][0]
+    expect(call.messagePreview).toBe('Reply with bold words from the inbox')
+  })
+
   it('writes a teammate mention in a plain-text body as @Label', async () => {
     isPrincipalOnline.mockResolvedValue(false)
     visitorRows = [{ type: 'user', email: 'account@x.com' }]

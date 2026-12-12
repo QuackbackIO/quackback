@@ -14,6 +14,7 @@ import {
   commentPlainText,
   noteMarkdownToTiptapJson,
   mentionNodesToText,
+  markdownToEmailText,
 } from '../markdown-tiptap'
 
 describe('markdownToTiptapJson', () => {
@@ -1239,5 +1240,53 @@ describe('mentionNodesToText', () => {
       content: [{ type: 'paragraph', content: [{ type: 'mention', attrs: { id: ID } }] }],
     })
     expect(out.content?.[0].content).toEqual([{ type: 'text', text: '@someone' }])
+  })
+})
+
+describe('markdownToEmailText', () => {
+  test('reads emphasis, code and headings as their words', () => {
+    expect(markdownToEmailText('## Title\n\nA **bold**, _soft_ and `coded` ~~old~~ word.')).toBe(
+      'Title\n\nA bold, soft and coded old word.'
+    )
+  })
+
+  test('separates paragraphs and list items with a blank line and keeps list markers', () => {
+    expect(markdownToEmailText('Intro\n\n- one\n- two\n\n3. three\n4. four\n\n- [ ] todo')).toBe(
+      ['Intro', '- one', '- two', '3. three', '4. four', '- todo'].join('\n\n')
+    )
+  })
+
+  test('keeps the address of a link whose text is not the address', () => {
+    expect(markdownToEmailText('See [the guide](https://example.com/guide).')).toBe(
+      'See the guide (https://example.com/guide).'
+    )
+    expect(markdownToEmailText('See https://example.com/guide now')).toBe(
+      'See https://example.com/guide now'
+    )
+  })
+
+  test('leaves plain words with markdown-looking characters alone', () => {
+    const plain = 'price is 3 * 4 * 5 for snake_case_name, 1 < 2'
+    expect(markdownToEmailText(plain)).toBe(plain)
+  })
+
+  test('keeps words written inside angle brackets, escaped or not', () => {
+    expect(markdownToEmailText('Replace <your-api-key> with **the** key')).toBe(
+      'Replace <your-api-key> with the key'
+    )
+    expect(markdownToEmailText('Replace &lt;your-api-key&gt; with the key, 1 &lt; 2')).toBe(
+      'Replace <your-api-key> with the key, 1 < 2'
+    )
+    expect(markdownToEmailText('Wrap it in `<div>` then <script>alert(1)</script>')).toBe(
+      'Wrap it in <div> then <script>alert(1)</script>'
+    )
+    expect(markdownToEmailText('Mail <https://example.com/a> today')).toBe(
+      'Mail https://example.com/a today'
+    )
+  })
+
+  test('returns empty for blank input and the input itself when nothing reads as text', () => {
+    expect(markdownToEmailText('  \n ')).toBe('')
+    expect(markdownToEmailText('**')).toBe('**')
   })
 })

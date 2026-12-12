@@ -62,7 +62,11 @@ import { currentOwnerSql } from '@/lib/server/policy/current-owner'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
 import type { HookTarget, EmailTarget, NoteMentionEmailConfig } from './hook-types'
 import { truncate } from './hook-utils'
-import { commentPlainText, mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
+import {
+  commentPlainText,
+  markdownToEmailText,
+  mentionDirectivesToText,
+} from '@/lib/server/markdown-tiptap'
 import { type HookContext } from './hook-context'
 import { hookOrigins } from './hook-origins'
 import {
@@ -2262,7 +2266,9 @@ export async function getTicketRepliedEmailTargets(
     title,
     assignedTeamId,
     context,
-    messageBody: mentionDirectivesToText(content),
+    // The event carries markdown; this email's body is plain text. A mention
+    // is cleaned before the parse and after it, so no directive survives either.
+    messageBody: mentionDirectivesToText(markdownToEmailText(mentionDirectivesToText(content))),
     authorName: authorName ?? undefined,
     requesterAuthorName,
   })
