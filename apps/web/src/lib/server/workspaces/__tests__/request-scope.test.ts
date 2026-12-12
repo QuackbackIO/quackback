@@ -611,6 +611,35 @@ describe('resolveWorkspaceAndContinue', () => {
     }
   })
 
+  it('says when to come back when the workspace database is restarting', async () => {
+    for (const code of ['database_unavailable', '57P03', '57P01', 'ECONNREFUSED']) {
+      acquireScopeForHost.mockResolvedValue({
+        kind: 'refused',
+        workspaceKey: 'inst_a',
+        code,
+        detail: 'the database system is starting up',
+      })
+      const res = (await serve('t1.localhost')) as Response
+      expect(res.status, code).toBe(503)
+      expect(res.headers.get('retry-after'), code).toBe('5')
+      expect(await res.text()).toBe('This workspace is temporarily unavailable.')
+    }
+  })
+
+  it('gives no Retry-After for a refusal that waiting does not fix', async () => {
+    for (const code of ['pool_unavailable', '28P01']) {
+      acquireScopeForHost.mockResolvedValue({
+        kind: 'refused',
+        workspaceKey: 'inst_a',
+        code,
+        detail: 'password authentication failed',
+      })
+      const res = (await serve('t1.localhost')) as Response
+      expect(res.status).toBe(503)
+      expect(res.headers.get('retry-after'), code).toBeNull()
+    }
+  })
+
   it('every genuine identity failure DOES get the fingerprint message', async () => {
     // The other half, so the test above cannot pass by the message never being
     // emitted at all.
