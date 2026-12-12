@@ -148,10 +148,11 @@ async function renderPage(
       ? `<p class="owner">${text(copy.owner)}</p>
       <a class="btn" href="${escapeHtml(signIn)}">${text(SIGN_IN)}</a>`
       : ''
-  // A paused workspace may have bought branding removal, and nothing here can
-  // say: the page is served without opening the workspace.
+  // A paused workspace, or one briefly down for maintenance, may have bought
+  // branding removal, and nothing here can say: the page is served without
+  // opening the workspace.
   const poweredBy =
-    state === 'paused'
+    state === 'paused' || state === 'maintenance'
       ? ''
       : `<a class="by" href="https://quackback.io">${QUACKBACK_DUCK_SVG}${text(POWERED_BY, { brand: 'Quackback' })}</a>`
   return `<!doctype html>
