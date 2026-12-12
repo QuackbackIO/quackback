@@ -633,28 +633,70 @@ export function tiptapJsonToText(json: TiptapContent): string {
   return walkText(json).trim()
 }
 
-/** A linked run followed by its address, unless the address is already its text. */
-function withLinkAddresses(node: TiptapContent): TiptapContent {
-  if (node.type === 'text') {
-    const href = node.marks?.find((mark) => mark.type === 'link')?.attrs?.href
-    const text = node.text ?? ''
-    if (typeof href !== 'string' || !href || href === text) return node
-    return { ...node, text: `${text} (${href})` }
+/** An address or a link's words, in the form two of them are compared in. */
+function comparableAddress(value: string): string {
+  let text = value.trim()
+  try {
+    text = decodeURI(text)
+  } catch {
+    // Not a well-formed escape: compare it as written.
   }
+  return text
+    .replace(/^mailto:/i, '')
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/$/, '')
+    .toLowerCase()
+}
+
+const linkHrefOf = (node: TiptapContent): string | null => {
+  if (node.type !== 'text') return null
+  const href = node.marks?.find((mark) => mark.type === 'link')?.attrs?.href
+  return typeof href === 'string' && href ? href : null
+}
+
+/**
+ * An image as words: its description, when it has one, and its address. Only
+ * a web address is written out: an inline `data:` image or a relative path is
+ * of no use to the reader, and the first can be very long.
+ */
+function imageAsText(node: TiptapContent): TiptapContent {
+  const rawSrc = typeof node.attrs?.src === 'string' ? node.attrs.src : ''
+  const src = /^https?:\/\//i.test(rawSrc) ? rawSrc : ''
+  const alt = typeof node.attrs?.alt === 'string' ? node.attrs.alt.trim() : ''
+  const words = [alt, src].filter(Boolean).join(' ')
+  return { type: 'text', text: words ? `[image: ${words}]` : '[image]' }
+}
+
+/**
+ * The same tree with what plain words would lose written out: a link's
+ * address in brackets after the link, and an image's address in place of the
+ * image. A link is every neighbouring run that shares the address (bold words
+ * inside a link split it into runs), and gets its address once, after the last
+ * of them. An address that the link's own words already say (a bare URL, an
+ * email address) is not repeated.
+ */
+function withAddressesWritten(node: TiptapContent): TiptapContent {
+  if (TEXT_PLACEHOLDER_IMAGE_TYPES.has(node.type)) return imageAsText(node)
   if (!node.content) return node
-  return { ...node, content: node.content.map(withLinkAddresses) }
+  const out: TiptapContent[] = []
+  const children = node.content
+  let linkWords = ''
+  children.forEach((child, index) => {
+    out.push(withAddressesWritten(child))
+    const href = linkHrefOf(child)
+    if (!href) return
+    linkWords += child.text ?? ''
+    const next = children[index + 1]
+    if (next && linkHrefOf(next) === href) return
+    if (comparableAddress(linkWords) !== comparableAddress(href)) {
+      out.push({ type: 'text', text: ` (${href})` })
+    }
+    linkWords = ''
+  })
+  return { ...node, content: out }
 }
 
 const LIST_TYPES = new Set(['bulletList', 'orderedList', 'taskList'])
-
-/**
- * The `<` that opens something shaped like an HTML tag (`<your-api-key>`,
- * `<div>`), but not an autolink (`<https://...>`). The parser drops such a tag
- * and, for some, the words inside it; text that is going to be shown as plain
- * words keeps it instead, by way of a stand-in the parser leaves alone.
- */
-const TAG_OPENING = /<(?=[A-Za-z/!?])(?![A-Za-z][A-Za-z0-9+.-]*:)/g
-const TAG_OPENING_STAND_IN = '\uE000'
 
 /** A list's items, each on a line of its own behind its marker. */
 function listItemLines(list: TiptapContent): string[] {
@@ -666,22 +708,64 @@ function listItemLines(list: TiptapContent): string[] {
 }
 
 /**
+ * A rich doc read as the plain words a text-only email body shows. Every block
+ * (a paragraph, a heading, a list item) is separated by a blank line, which is
+ * how the email templates split paragraphs; a link and an image keep their
+ * address (see {@link withAddressesWritten}).
+ */
+export function tiptapJsonToEmailText(json: TiptapContent | JSONContent): string {
+  const doc = withAddressesWritten(json as TiptapContent)
+  const blocks = (doc.content ?? []).flatMap((block) =>
+    LIST_TYPES.has(block.type) ? listItemLines(block) : [tiptapJsonToText(block)]
+  )
+  return blocks.filter((block) => block.length > 0).join('\n\n')
+}
+
+/**
+ * The `<` that opens something shaped like an HTML tag (`<your-api-key>`,
+ * `<div>`), but not an autolink (`<https://...>`). The parser drops such a tag
+ * and, for some, the words inside it; text that is going to be shown as plain
+ * words keeps it instead, by way of a stand-in the parser leaves alone.
+ */
+const TAG_OPENING = /<(?=[A-Za-z/!?])(?![A-Za-z][A-Za-z0-9+.-]*:)/g
+const TAG_OPENING_STAND_IN = ''
+
+/** The opening of a link reference definition line (`[label]: address`). */
+const REFERENCE_DEFINITION = /^( {0,3})\[(?=[^\]\n]+\]:)/
+const CODE_FENCE = /^ {0,3}(```|~~~)/
+
+/**
+ * Markdown with its link reference definitions escaped, so the parser reads
+ * each as a line of text. A definition is otherwise consumed without a trace,
+ * and the reader of plain words loses the line. Lines of a fenced code block
+ * are left alone.
+ */
+function withReferenceDefinitionsKept(markdown: string): string {
+  let inFence = false
+  return markdown
+    .split('\n')
+    .map((line) => {
+      if (CODE_FENCE.test(line)) inFence = !inFence
+      return inFence ? line : line.replace(REFERENCE_DEFINITION, '$1\\[')
+    })
+    .join('\n')
+}
+
+/**
  * Markdown read as the plain words a text-only email body shows: no emphasis
- * marks, heading hashes or link syntax. Every block (a paragraph, a heading, a
- * list item) is separated by a blank line, which is how the email templates
- * split paragraphs; a link keeps its address in brackets after its text.
- * Markdown that cannot be parsed is returned as it came.
+ * marks, heading hashes or link syntax (see {@link tiptapJsonToEmailText}).
+ * The parse is not sanitized: only words are taken from it, and the sanitizer
+ * would cut a deeply nested list short and rewrite addresses. Markdown that
+ * cannot be parsed is returned as it came.
  */
 export function markdownToEmailText(markdown: string): string {
   if (!markdown.trim()) return ''
   try {
-    const doc = withLinkAddresses(
-      commentMarkdownToTiptapJson(markdown.replace(TAG_OPENING, TAG_OPENING_STAND_IN))
+    const prepared = withReferenceDefinitionsKept(markdown).replace(
+      TAG_OPENING,
+      TAG_OPENING_STAND_IN
     )
-    const blocks = (doc.content ?? []).flatMap((block) =>
-      LIST_TYPES.has(block.type) ? listItemLines(block) : [tiptapJsonToText(block)]
-    )
-    const text = blocks.filter((block) => block.length > 0).join('\n\n')
+    const text = tiptapJsonToEmailText(markdownToTiptapJson(prepared))
     return text.replaceAll(TAG_OPENING_STAND_IN, '<') || markdown
   } catch {
     return markdown

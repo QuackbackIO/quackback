@@ -304,6 +304,55 @@ describe('notifyVisitorMessage', () => {
     expect(sendConversationMessageEmail).not.toHaveBeenCalled()
   })
 
+  it('alerts the team with the words of a formatted message, never its markdown', async () => {
+    isAnyAgentOnline.mockResolvedValue(false)
+    teamRows = [
+      { principalId: 'principal_admin', type: 'user', role: 'member', email: 'a@x.com', name: 'A' },
+    ]
+
+    await notifyVisitorMessage({
+      conversation,
+      content: 'The **export** button fails',
+      contentJson: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'The ' },
+              { type: 'text', text: 'export', marks: [{ type: 'bold' }] },
+              { type: 'text', text: ' button fails' },
+            ],
+          },
+        ],
+      },
+      authorName: 'Jane',
+      isFirstMessage: false,
+    })
+
+    expect(sendConversationMessageEmail).toHaveBeenCalledTimes(1)
+    const email = sendConversationMessageEmail.mock.calls[0][0]
+    expect(email.messagePreview).toBe('The export button fails')
+    expect(email.bodyHtml).toContain('<strong>export</strong>')
+  })
+
+  it('alerts the team with a plain-text message exactly as it was written', async () => {
+    isAnyAgentOnline.mockResolvedValue(false)
+    teamRows = [
+      { principalId: 'principal_admin', type: 'user', role: 'member', email: 'a@x.com', name: 'A' },
+    ]
+
+    await notifyVisitorMessage({
+      conversation,
+      content: 'Calling __init__ with *args* fails',
+      authorName: 'Jane',
+      isFirstMessage: false,
+    })
+
+    const email = sendConversationMessageEmail.mock.calls[0][0]
+    expect(email.messagePreview).toBe('Calling __init__ with *args* fails')
+  })
+
   it('emails every team member with an address when no agent is online', async () => {
     isAnyAgentOnline.mockResolvedValue(false)
     teamRows = [
