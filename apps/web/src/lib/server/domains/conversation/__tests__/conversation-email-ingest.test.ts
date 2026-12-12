@@ -1174,6 +1174,58 @@ describe('ingestInboundEmail', () => {
       expect(uploadImageBuffer.mock.calls.length).toBeLessThanOrEqual(25)
     })
 
+    it('ingests a message whose inline image has an oversized Content-ID', async () => {
+      // Long enough that a pattern built from it is refused by the runtime.
+      const contentId = `${'.'.repeat(600_000)}@x`
+      const result = await ingestParsedEmail(
+        reply({
+          html: `<p>see <img src="cid:${contentId}"></p>`,
+          attachments: [
+            part({
+              contentType: 'image/png',
+              filename: 'big-id.png',
+              contentId,
+              disposition: 'inline',
+              bytes: PNG,
+            }),
+          ],
+        })
+      )
+      expect(result.status).toBe('ingested')
+      // Not inlined: it is kept as an ordinary attachment instead.
+      expect(uploadImageBuffer).not.toHaveBeenCalled()
+      expect(lastSend()[0].attachments).toHaveLength(1)
+      expect(lastSend()[0].attachments![0]).toMatchObject({ name: 'big-id.png' })
+    })
+
+    it.each([
+      [100, 'inlines'],
+      [101, 'carries as an attachment'],
+    ])('a Content-ID of %i characters: %s', async (length) => {
+      const contentId = `${'a'.repeat(length - 2)}@x`
+      const result = await ingestParsedEmail(
+        reply({
+          html: `<p>see <img src="cid:${contentId}"></p>`,
+          attachments: [
+            part({
+              contentType: 'image/png',
+              filename: 'edge-id.png',
+              contentId,
+              disposition: 'inline',
+              bytes: PNG,
+            }),
+          ],
+        })
+      )
+      expect(result.status).toBe('ingested')
+      if (length <= 100) {
+        expect(uploadImageBuffer).toHaveBeenCalledTimes(1)
+      } else {
+        expect(uploadImageBuffer).not.toHaveBeenCalled()
+        expect(lastSend()[0].attachments![0]).toMatchObject({ name: 'edge-id.png' })
+      }
+    })
+
     it('carries a cid image NOT referenced in the html as a discrete attachment', async () => {
       const result = await ingestParsedEmail(
         reply({
