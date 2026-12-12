@@ -4,6 +4,7 @@
  * database. Before its migration has created the table, ingest reads as not
  * alive and stamps do nothing; after, it tracks the unbroken run of stamps.
  */
+import { testDatabaseUnusable } from '@/lib/server/__tests__/test-database'
 import { afterAll, describe, expect, it } from 'vitest'
 import postgres from 'postgres'
 import { createRegistryIngestLiveness } from '../status.ingest-liveness'
@@ -28,8 +29,9 @@ try {
   await admin.unsafe(`create schema ${schema}`)
   scoped = postgres(url, { max: 1, onnotice: () => {}, connection: { search_path: schema } })
   available = true
-} catch {
-  // Unit-only runs without Postgres skip this integration proof.
+} catch (error) {
+  // A test database that cannot be used fails this file. It never skips.
+  throw testDatabaseUnusable(error)
 }
 
 afterAll(async () => {

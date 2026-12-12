@@ -46,6 +46,9 @@ jobs:
 
     env:
       DATABASE_URL: postgresql://postgres:password@localhost:5432/quackback_test
+      # The scenarios run in the fixture's transaction, which uses this
+      # database and nothing else.
+      TEST_DATABASE_URL: postgresql://postgres:password@localhost:5432/quackback_test
       # The configured dev/eval model provider. Only env var NAMES appear here;
       # values come from repository secrets. The eval env guard fails fast if
       # any required one is missing.

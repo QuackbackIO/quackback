@@ -41,8 +41,7 @@ const MIGRATION_SQL_PATH =
   process.env.CP_SCHEMA_STATE_SQL ??
   join(dirname(fileURLToPath(import.meta.url)), 'fixtures', '0049_tenant_schema_state.sql')
 
-const ADMIN_URL =
-  process.env.DRIFT_CHECK_DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/postgres'
+const ADMIN_URL = process.env.DRIFT_CHECK_DATABASE_URL!
 const SCRATCH = `qb_p10_state_${randomUUID().replace(/-/g, '').slice(0, 12)}`
 
 let admin: postgres.Sql
@@ -367,12 +366,18 @@ describe('intent', () => {
     await seed('done')
     await seed('behind')
     const claimed = await claimWorkspaces({ limit: 5, leaseMs: 60_000, workerId: 'w1' })
-    await completeWorkspace(claimed.find((c) => c.workspaceKey === 'done')!, {
-      version: TARGET,
-      appliedCount: 228,
-      postconditionsOk: true,
-    })
-    await failWorkspace(claimed.find((c) => c.workspaceKey === 'behind')!, 'transient')
+    await completeWorkspace(
+      claimed.find((c) => c.workspaceKey === 'done')!,
+      {
+        version: TARGET,
+        appliedCount: 228,
+        postconditionsOk: true,
+      }
+    )
+    await failWorkspace(
+      claimed.find((c) => c.workspaceKey === 'behind')!,
+      'transient'
+    )
 
     await setTargetVersion({ targetVersion: TARGET })
 

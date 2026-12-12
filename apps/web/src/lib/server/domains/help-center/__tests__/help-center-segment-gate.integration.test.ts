@@ -16,8 +16,9 @@
  * dev DB; skips gracefully when neither is reachable — same pattern as
  * board-view-filter-parity.test.ts.
  */
+import { requireTestDatabase, testDatabaseFailure } from '@/lib/server/__tests__/test-database'
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
-import { sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 
 vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
@@ -81,15 +82,14 @@ const team: Actor = {
   segmentIds: new Set(),
 }
 
-const CANDIDATE_URLS = [
-  process.env.DATABASE_URL,
-  'postgresql://postgres:password@localhost:5432/quackback',
-].filter((u): u is string => !!u)
+// The one test database (TEST_DATABASE_URL). No other is tried, and one that
+// cannot be used fails this file.
+const TEST_DATABASE = requireTestDatabase()
 
 async function pickWorkingDb(): Promise<{ db: Database; close: () => Promise<void> } | null> {
-  for (const url of CANDIDATE_URLS) {
+  {
     try {
-      const db = createDb(url, { max: 4, prepare: false })
+      const db = createDb(TEST_DATABASE.url, { max: 4, prepare: false })
       await db.execute(sql`select 1`)
       await db.execute(sql`select id, segment_ids from ${helpCenterCategories} limit 0`)
       return {
@@ -99,11 +99,10 @@ async function pickWorkingDb(): Promise<{ db: Database; close: () => Promise<voi
           await raw?.end?.()
         },
       }
-    } catch {
-      // try next candidate
+    } catch (error) {
+      throw testDatabaseFailure(TEST_DATABASE, error)
     }
   }
-  return null
 }
 
 let activeDb: Database | null = null
@@ -204,6 +203,9 @@ describe.skipIf(!dbAvailable)('help-center segment gate (execution-level)', () =
       await activeDb
         .delete(helpCenterArticles)
         .where(sql`${helpCenterArticles.slug} LIKE ${`sg-${runSuffix}-%`}`)
+      // Last, once nothing refers to it: a principal left here holds a seat
+      // in every later suite's count.
+      await activeDb.delete(principal).where(eq(principal.id, P_AUTHOR))
     }
     delete (globalThis as Record<string, unknown>).__db
     await closeDb?.()
