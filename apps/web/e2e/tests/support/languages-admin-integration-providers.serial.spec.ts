@@ -12,6 +12,7 @@
  *
  * Set E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
+import type { Locator } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
@@ -25,6 +26,18 @@ import {
 import { PROVIDER_NAMES, PROVIDER_TERMS } from '../../support/languages-admin-integrations'
 
 const LOCALES = sampleLocales('de', 'ar')
+
+/**
+ * A connected provider's panel is sent to the browser after the rest of the
+ * page, as a hidden copy that is then moved into place. On a slow load the
+ * browser has already drawn the panel itself by then, so for a moment the
+ * text is in the page twice, once hidden. Wait for the one that shows, then
+ * for the hidden copy to go: a second copy that stays is a real duplicate.
+ */
+async function expectShownOnce(text: Locator): Promise<void> {
+  await expect(text.filter({ visible: true })).toBeVisible({ timeout: 20_000 })
+  await expect(text).toHaveCount(1, { timeout: 20_000 })
+}
 
 test.describe.configure({ mode: 'serial' })
 
@@ -87,11 +100,11 @@ test.describe("a provider's page in the teammate language", () => {
           // A connected tracker: health, its panel, status mapping, and the
           // sync history dialog.
           await openAdminIn(page, '/admin/settings/integrations/linear', locale)
-          await expect(
+          await expectShownOnce(
             page.getByText(w('admin.integrationProviders.common.integrationEnabled'), {
               exact: true,
             })
-          ).toBeVisible({ timeout: 20_000 })
+          )
           await expect(
             page.getByText(w('admin.integrationProviders.common.teamsFailed'), { exact: true })
           ).toBeVisible({ timeout: 20_000 })
@@ -117,14 +130,11 @@ test.describe("a provider's page in the teammate language", () => {
           // A connected chat provider: the channel router, then the disconnect
           // confirmation, cancelled.
           await openAdminIn(page, '/admin/settings/integrations/discord', locale)
-          // .first(): while the page settles the heading can briefly show twice.
-          await expect(
-            page
-              .getByText(w('admin.integrationProviders.common.notificationRouting'), {
-                exact: true,
-              })
-              .first()
-          ).toBeVisible({ timeout: 20_000 })
+          await expectShownOnce(
+            page.getByText(w('admin.integrationProviders.common.notificationRouting'), {
+              exact: true,
+            })
+          )
           await expectReads(page, locale, allow, 'connected chat provider')
           await snap(page, `providers-${locale}-router`)
 
