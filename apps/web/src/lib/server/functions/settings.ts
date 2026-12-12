@@ -736,6 +736,7 @@ const updateWidgetConfigSchema = z.object({
   position: z.enum(['bottom-right', 'bottom-left']).optional(),
   launcherGreeting: z.string().max(120).optional(),
   launcherLabel: z.string().max(60).optional(),
+  helpSearchPlaceholder: z.string().max(80).optional(),
   visitorAnalytics: z.boolean().optional(),
   visitorDeviceTracking: z.boolean().optional(),
   tabs: z
