@@ -34,6 +34,18 @@ export interface UpdateCompanyInput {
   customAttributes?: Record<string, unknown>
 }
 
+/** An integration's view of a company, keyed on its own id for it. */
+export interface UpsertCompanyByExternalIdInput {
+  externalId: string
+  name: string
+  /** Omitted leaves the stored plan alone; null clears it. */
+  plan?: string | null
+  /** Merged into customAttributes: other keys are kept. */
+  attributes?: Record<string, unknown>
+  /** Custom attribute keys to remove. */
+  attributeRemovals?: string[]
+}
+
 /** Inbox-sidebar qualification: create-or-attach by name for an unattached contact. */
 export interface QualifyCompanyInput {
   principalId: string
