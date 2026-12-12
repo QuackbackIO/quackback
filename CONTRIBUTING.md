@@ -33,15 +33,16 @@ The bootstrap script:
 
 - Installs dependencies with a real `bun install`, not a symlink to the main checkout's `node_modules` (a symlink would silently resolve `packages/*` back to the main checkout, so edits to a package there never show up in the worktree)
 - Builds the widget bundle and generates `apps/web/src/routeTree.gen.ts`, both gitignored artifacts the app needs before it can run
-- Creates a `.env` for the worktree from the main checkout's `.env`, then assigns it a free port, its own Postgres database (`quackback_<worktree-directory-name>`), its own test database (the same name with `_test` added), and its own Redis DB index, so it can run alongside other worktrees without touching their dev data
+- Creates a `.env` for the worktree from the main checkout's `.env`, then assigns it a free port, its own Postgres database (`quackback_<worktree-directory-name>`), its own test database (`quackback_test_<worktree-directory-name>`), and its own Redis DB index, so it can run alongside other worktrees without touching their dev data
 - Runs migrations against both new databases
 
 Every worktree shares the same Postgres/MinIO/Mailpit containers (started by `bun run setup`); only the database name differs per worktree. Re-run the script any time, for example after pulling new migrations. It reuses the existing `.env` values and is safe to run repeatedly.
 
-Removing a worktree does not drop its database. Clean it up manually if you want to reclaim it:
+Removing a worktree does not drop its databases. Clean them up manually if you want to reclaim them:
 
 ```bash
 docker exec quackback-db dropdb --if-exists quackback_my_feature
+docker exec quackback-db dropdb --if-exists quackback_test_my_feature
 ```
 
 ## Project Structure
@@ -147,7 +148,7 @@ TEST_DATABASE_URL=postgresql://postgres:password@localhost:5432/quackback_test
 The rules:
 
 - **Nothing else is ever used.** There is no default and no fallback. `DATABASE_URL` (your development database) never stands in, even when `TEST_DATABASE_URL` is missing or broken.
-- **The name must say it is a test database.** The database name has to contain the word `test` between `_` or `-` (`quackback_test`, `quackback_my_feature_test`). Anything else is refused before a connection is opened.
+- **The name must say it is a test database.** The database name has to contain the word `test` between `_` or `-` (`quackback_test`, `quackback_test_my_feature`). Anything else is refused before a connection is opened.
 - **Not set, in the shell or in `.env`:** tests that need no database still run. Every test that needs one fails with these instructions. Nothing skips.
 - **Set, but empty, malformed, unreachable, never migrated, or behind your checkout's migrations:** the run stops before the first test and says which database (password masked) and what to do.
 

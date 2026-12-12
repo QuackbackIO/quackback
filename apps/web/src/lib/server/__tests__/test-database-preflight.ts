@@ -93,11 +93,19 @@ export async function preflightTestDatabase(
   }
 }
 
-export default async function setup(): Promise<void> {
+export default async function setup(): Promise<(() => void) | void> {
   const { env, fromDotenv } = testRunEnvironment(REPO_ROOT)
   const result = await preflightTestDatabase(env)
   if (result === 'ready' && fromDotenv) {
     const choice = chooseTestDatabase(env)
     if (choice.ok) process.stderr.write(`Test database: ${choice.display} (from .env)\n`)
+  }
+  if (result === 'no-database') {
+    // Said again after the run, below the failures: a suite that opens its
+    // own connection fails with a bare refused connection to the closed port.
+    return () => {
+      const choice = chooseTestDatabase(env)
+      if (!choice.ok) process.stderr.write(`\n${choice.message}\n`)
+    }
   }
 }

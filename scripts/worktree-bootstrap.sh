@@ -127,7 +127,7 @@ set_env DATABASE_URL "postgresql://postgres:password@localhost:5432/${db_name}"
 # The tests' own database. `bun run test` uses TEST_DATABASE_URL and nothing
 # else, and each worktree gets its own so branches with different migrations
 # do not share one.
-test_db_name="${db_name}_test"
+test_db_name="quackback_test_${db_name#quackback_}"
 set_env TEST_DATABASE_URL "postgresql://postgres:password@localhost:5432/${test_db_name}"
 
 echo "Worktree config: PORT=$port  DATABASE_URL=.../${db_name}  TEST_DATABASE_URL=.../${test_db_name}"
