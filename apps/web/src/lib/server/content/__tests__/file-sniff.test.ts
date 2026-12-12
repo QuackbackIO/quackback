@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { zipSync, strToU8 } from 'fflate'
-import { sniffFile, isRefusedFromUnverifiedSender } from '../file-sniff'
+import { sniffFile, isRefusedFromCustomer } from '../file-sniff'
 
 const bytes = (...parts: (number[] | string)[]): Uint8Array => {
   const out: number[] = []
@@ -184,15 +184,40 @@ describe('executables', () => {
   })
 })
 
-describe('isRefusedFromUnverifiedSender', () => {
+describe('isRefusedFromCustomer', () => {
   it('refuses on the bytes or the name', () => {
     const exe = sniffFile(bytes('MZ'), 'invoice.pdf')
-    expect(isRefusedFromUnverifiedSender(exe, 'invoice.pdf')).toBe(true)
+    expect(isRefusedFromCustomer(exe, 'invoice.pdf')).toBe(true)
     const renamed = sniffFile(new TextEncoder().encode('console.log(1)'), 'payload.js')
-    expect(isRefusedFromUnverifiedSender(renamed, 'payload.js')).toBe(true)
+    expect(isRefusedFromCustomer(renamed, 'payload.js')).toBe(true)
+  })
+  it('refuses a #! script only when its name has no extension or a blocked one', () => {
+    const script = (name: string) =>
+      isRefusedFromCustomer(
+        sniffFile(new TextEncoder().encode('#!/usr/bin/env x\nrun()'), name),
+        name
+      )
+    for (const name of ['run', 'deploy.', 'install.sh', 'tool.command', 'Makefile']) {
+      expect(script(name), name).toBe(true)
+    }
+    for (const name of [
+      'run.py',
+      'build.rb',
+      'index.ts',
+      'README.md',
+      'notes.txt',
+      'deploy.yaml',
+    ]) {
+      expect(script(name), name).toBe(false)
+    }
+  })
+  it('refuses a native executable whatever its extension', () => {
+    for (const name of ['run.py', 'notes.txt', 'tool']) {
+      expect(isRefusedFromCustomer(sniffFile(bytes('MZ'), name), name), name).toBe(true)
+    }
   })
   it('allows ordinary documents', () => {
     const pdf = sniffFile(bytes('%PDF-1.7'), 'a.pdf')
-    expect(isRefusedFromUnverifiedSender(pdf, 'a.pdf')).toBe(false)
+    expect(isRefusedFromCustomer(pdf, 'a.pdf')).toBe(false)
   })
 })

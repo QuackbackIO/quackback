@@ -113,7 +113,7 @@ export async function canUseCheckedMonitors(): Promise<boolean> {
   return checkedMonitorsAllowed(await getTierLimits())
 }
 
-/** A monitor interval raised to the plan's floor, never below 30 seconds. */
+/** A monitor interval raised to the plan's floor, never below 60 seconds. */
 export async function clampMonitorInterval(seconds: number): Promise<number> {
   return monitorIntervalWithinPlan(seconds, await getTierLimits())
 }

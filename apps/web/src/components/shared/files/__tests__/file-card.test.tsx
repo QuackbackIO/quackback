@@ -260,6 +260,19 @@ describe('FileIconCard', () => {
 })
 
 describe('FileRow', () => {
+  it('saves a download under the stored extension whatever the attachment is named', () => {
+    const url = '/api/storage/widget-media/2026/10/3f2b8c1e-1a2b-4c3d-9e8f-0123456789ab-shot.png'
+    const { getByRole } = render(
+      <FileRow
+        attachment={attachment({ url, name: 'Invoice.hta', family: 'other' })}
+        onOpen={() => {}}
+      />
+    )
+    const download = getByRole('link', { name: /Download/ })
+    expect(download).toHaveAttribute('download', 'Invoice.hta.png')
+    expect(download.getAttribute('href')).toContain('filename=Invoice.hta.png')
+  })
+
   it('opens the viewer and exposes a separate, accessible download link', () => {
     const onOpen = vi.fn()
     const { getByRole } = render(<FileRow attachment={attachment()} onOpen={onOpen} />)

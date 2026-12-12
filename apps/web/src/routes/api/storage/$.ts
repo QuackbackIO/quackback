@@ -4,9 +4,8 @@ import { logger } from '@/lib/server/logger'
 import { safeStorageKey } from '@/lib/server/storage/asset-url'
 import { currentWorkspaceNamespace } from '@/lib/server/workspaces/workspace-keyed'
 import {
-  cleanDownloadName,
-  downloadFileName,
   downloadHeaders,
+  downloadNameFor,
   forcesProxy,
   redirectPolicy,
   servedFileHeaders,
@@ -373,8 +372,9 @@ export async function handleStorageOptions({ request }: { request: Request }): P
  *
  * Download mode (`?download=1`, optionally `&filename=<name>`) answers as an
  * attachment whatever the type, under the name asked for (made safe for a
- * header) or the key's own. It rides on a read capability and never stands
- * in for one, so a public key, which needs none, ignores it.
+ * header) or the key's own. The name never changes the extension the file was
+ * stored with (`downloadNameFor`). It rides on a read capability and never
+ * stands in for one, so a public key, which needs none, ignores it.
  */
 export async function handleStorageGet({ request }: { request: Request }): Promise<Response> {
   const { config } = await import('@/lib/server/config')
@@ -441,7 +441,7 @@ async function serveStorageGet(request: Request): Promise<Response> {
 
   const downloadName =
     url.searchParams.get('download') === '1' && !isPublicStorageKey(key)
-      ? (cleanDownloadName(url.searchParams.get('filename')) ?? downloadFileName(key))
+      ? downloadNameFor(key, url.searchParams.get('filename'))
       : null
   const fileHeaders = (contentType: string) =>
     downloadName ? downloadHeaders(downloadName) : servedFileHeaders(key, contentType)
