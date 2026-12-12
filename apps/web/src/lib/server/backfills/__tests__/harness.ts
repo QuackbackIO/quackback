@@ -308,6 +308,31 @@ export async function checkBackfill(entry: BatchedBackfill): Promise<string[]> {
         AND updated_at <> ${seededAt.toISOString()}
     `
     if (moved[0].n > 0) problems.push(`${label} changed updated_at on ${moved[0].n} ticket(s)`)
+    await removeSeededConversations(seededAt)
   }
   return problems
+}
+
+/**
+ * A fixture commits its rows, and the step under test runs in transactions of
+ * its own, so nothing here can be rolled back. Tickets are removed by title
+ * (`cleanupBackfill`). Conversations a fixture seeded carry this walk's own
+ * `updated_at`, which the step must keep, so they are removed by it, with the
+ * visitors made for them. Left behind, they fail every later suite that
+ * counts the conversations in the table.
+ */
+async function removeSeededConversations(seededAt: Date): Promise<void> {
+  const sql = testSql()
+  const gone = await sql<{ visitor: string }[]>`
+    DELETE FROM conversations WHERE updated_at = ${seededAt.toISOString()}
+    RETURNING visitor_principal_id::text AS visitor
+  `
+  const visitors = [...new Set(gone.map((row) => row.visitor))]
+  if (visitors.length === 0) return
+  await sql`
+    DELETE FROM principal p
+    WHERE p.id = ANY(${visitors}::uuid[])
+      AND p.user_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.visitor_principal_id = p.id)
+  `
 }

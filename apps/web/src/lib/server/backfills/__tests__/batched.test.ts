@@ -15,7 +15,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
-import { closeHarness } from '@/lib/server/jobs/__tests__/harness'
+import { closeHarness, testSql } from '@/lib/server/jobs/__tests__/harness'
 
 vi.mock('@/lib/server/db', async (importOriginal) => {
   const { testDb } = await import('@/lib/server/jobs/__tests__/harness')
@@ -77,6 +77,25 @@ describe('every registered backfill and follow-up', () => {
     for (const entry of entries) {
       expect(await checkBackfill(entry), entry.name).toEqual([])
     }
+  })
+
+  it('leaves none of the conversations its fixtures seed behind', async () => {
+    // Fixtures date their rows a year back; nothing else in the suite does.
+    // A row left here is committed, and fails every later suite that counts
+    // the conversations in the table.
+    const seededLongAgo = async () =>
+      (
+        await testSql()<{ id: string }[]>`
+          SELECT id::text FROM conversations WHERE updated_at < now() - interval '300 days'`
+      ).map((row) => row.id)
+    const before = new Set(await seededLongAgo())
+    __setBackfillsForTests([...registeredBackfills()])
+    for (const entry of registeredBackfills()) {
+      names.push(entry.name)
+      await cleanupBackfill(entry.name)
+      expect(await checkBackfill(entry), entry.name).toEqual([])
+    }
+    expect((await seededLongAgo()).filter((id) => !before.has(id))).toEqual([])
   })
 })
 
