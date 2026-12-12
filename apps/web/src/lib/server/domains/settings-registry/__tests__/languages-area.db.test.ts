@@ -1,9 +1,8 @@
 /**
- * The languages settings area against real Postgres: extra languages need
- * their page labels and fit the plan, the main language is never also an
- * extra one, a new main language that is an extra language swaps in (and is
- * not undone by a receipt), and the help center fields also need the help
- * center permission, in a dry run and in a settings proposal alike.
+ * The languages settings area against real Postgres: extra languages fit the plan,
+ * the default language is never also an extra one, a new default language that
+ * is an extra language swaps in (and is not undone by a receipt), and every
+ * field needs only the settings permission.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId } from '@quackback/ids'
@@ -74,7 +73,7 @@ afterAll(() => fixture.close())
 const DE_LABELS = {
   language: 'de',
   homepageTitle: 'Wie können wir helfen?',
-  homepageDescription: '',
+  homepageDescription: 'Antworten für alle',
   searchPlaceholder: 'Suchen',
 }
 
@@ -84,39 +83,17 @@ async function change(patch: Record<string, unknown>, who: SettingsCaller = call
 }
 
 describe('the languages settings area', () => {
-  it('reads the main language, extra languages, labels, auto-translate, glossary and post translation', async () => {
+  it('reads the languages, the labels, the switches and the glossary', async () => {
     const read = await readSettingsArea(actor, 'languages')
     expect(read.value).toEqual({
-      mainLanguage: 'en',
+      defaultLanguage: 'en',
       extraLanguages: [],
       pageLabels: [],
-      autoTranslate: false,
-      glossary: [],
+      translateArticles: false,
+      translateChangelog: false,
       translatePosts: false,
-      changelogLanguages: [],
-    })
-  })
-
-  it("sets the changelog's languages with the settings permission alone, and undoes it", async () => {
-    const settingsOnly: SettingsCaller = {
-      actor: {
-        ...actor,
-        permissions: new Set(ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.HELP_CENTER_MANAGE)),
-      },
-    }
-    const result = await change({ changelogLanguages: ['de', 'fr'] }, settingsOnly)
-    expect(result.status).toBe('applied')
-    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
-      changelogLanguages: ['de', 'fr'],
-      extraLanguages: [],
-    })
-    if (result.status !== 'applied') return
-    await undoSettingsReceipt(settingsOnly, result.receipt.id)
-    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
-      changelogLanguages: [],
-    })
-    await expect(change({ changelogLanguages: ['en'] })).rejects.toMatchObject({
-      code: 'CHANGELOG_LANGUAGE_IS_MAIN',
+      translateConversations: false,
+      glossary: [],
     })
   })
 
@@ -151,16 +128,16 @@ describe('the languages settings area', () => {
     const result = await change({
       extraLanguages: ['de'],
       pageLabels: [DE_LABELS],
-      glossary: ['Quackback'],
-      autoTranslate: true,
+      glossary: [{ term: 'Quackback', translations: { de: 'Quackback' } }],
+      translateArticles: true,
     })
     expect(result.status).toBe('applied')
     const read = await readSettingsArea(actor, 'languages')
     expect(read.value).toMatchObject({
       extraLanguages: ['de'],
       pageLabels: [DE_LABELS],
-      glossary: ['Quackback'],
-      autoTranslate: true,
+      glossary: [{ term: 'Quackback', translations: { de: 'Quackback' } }],
+      translateArticles: true,
     })
     if (result.status !== 'applied') return
     expect(result.receipt.undoable).toBe(true)
@@ -168,17 +145,86 @@ describe('the languages settings area', () => {
     expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
       extraLanguages: [],
       glossary: [],
-      autoTranslate: false,
+      translateArticles: false,
     })
   })
 
-  it('refuses an extra language without a homepage title', async () => {
-    await expect(change({ extraLanguages: ['fr'] })).rejects.toMatchObject({
-      code: 'HC_LOCALE_TITLE_REQUIRED',
+  it('adds an extra language with no words of its own', async () => {
+    await change({ extraLanguages: ['fr'] })
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      extraLanguages: ['fr'],
+      pageLabels: [
+        { language: 'fr', homepageTitle: '', homepageDescription: '', searchPlaceholder: '' },
+      ],
     })
   })
 
-  it('refuses the main language as an extra language', async () => {
+  it('shows the translations the first language turns on before and after applying it', async () => {
+    const SWITCHES = [
+      'translateArticles',
+      'translateChangelog',
+      'translateConversations',
+      'translatePosts',
+    ]
+    const patch = { extraLanguages: ['de'], translatePosts: false }
+    const changed = (changes: Array<{ path: string[] }>) =>
+      changes.map(({ path }) => path[0]).sort()
+
+    const all = await changeSettingsArea(caller, 'languages', {
+      patch: { extraLanguages: ['de'] },
+      dryRun: true,
+    })
+    expect(all.status === 'dry_run' && changed(all.preview.changes)).toEqual([
+      'extraLanguages',
+      ...SWITCHES,
+    ])
+
+    const result = await change(patch)
+    if (result.status !== 'applied') throw new Error('not applied')
+    expect(changed(result.receipt.changes)).toEqual(['extraLanguages', ...SWITCHES.slice(0, 3)])
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      translateArticles: true,
+      translatePosts: false,
+    })
+  })
+
+  it('keeps the page words a change leaves out', async () => {
+    await change({ extraLanguages: ['de'], pageLabels: [DE_LABELS] })
+    await change({ pageLabels: [{ language: 'de', homepageTitle: 'Hilfe' }] })
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      pageLabels: [{ ...DE_LABELS, homepageTitle: 'Hilfe' }],
+    })
+  })
+
+  it('can undo adding the first language, which also turned the translations on', async () => {
+    const result = await change({ extraLanguages: ['fr'], translatePosts: false })
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      translateArticles: true,
+      translateChangelog: true,
+      translatePosts: false,
+      translateConversations: true,
+    })
+    if (result.status !== 'applied') throw new Error('expected applied')
+    await undoSettingsReceipt(caller, result.receipt.id)
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      extraLanguages: [],
+      translateArticles: false,
+      translateChangelog: false,
+      translateConversations: false,
+    })
+  })
+
+  it('replaces the whole glossary, and undoes that', async () => {
+    const glossary = [{ term: 'Board', translations: { de: 'Tafel' } }]
+    await change({ glossary })
+    const result = await change({ glossary: [] })
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({ glossary: [] })
+    if (result.status !== 'applied') throw new Error('expected applied')
+    await undoSettingsReceipt(caller, result.receipt.id)
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({ glossary })
+  })
+
+  it('refuses the default language as an extra language', async () => {
     await expect(
       change({ extraLanguages: ['en'], pageLabels: [{ ...DE_LABELS, language: 'en' }] })
     ).rejects.toMatchObject({ code: 'HC_LOCALE_IS_DEFAULT' })
@@ -243,11 +289,11 @@ describe('the languages settings area', () => {
     })
   })
 
-  it('swaps in an extra language as the main language, and that receipt has no undo', async () => {
+  it('swaps in an extra language as the default language, and that receipt has no undo', async () => {
     await change({ extraLanguages: ['de'], pageLabels: [DE_LABELS] })
-    const result = await change({ mainLanguage: 'de' })
+    const result = await change({ defaultLanguage: 'de' })
     expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
-      mainLanguage: 'de',
+      defaultLanguage: 'de',
       extraLanguages: ['en'],
     })
     if (result.status !== 'applied') throw new Error('expected applied')
@@ -257,102 +303,47 @@ describe('the languages settings area', () => {
     })
   })
 
-  it('refuses a swap and a new extra languages list in one change, which would drop the old main language', async () => {
+  it('refuses a swap and a new extra languages list in one change, which would drop the old default language', async () => {
     const FR_LABELS = { ...DE_LABELS, language: 'fr', homepageTitle: 'Bonjour' }
     await change({ extraLanguages: ['de', 'fr'], pageLabels: [DE_LABELS, FR_LABELS] })
-    await expect(change({ mainLanguage: 'de', extraLanguages: ['fr'] })).rejects.toMatchObject({
-      code: 'MAIN_LANGUAGE_SWAP_WITH_EXTRAS',
+    await expect(change({ defaultLanguage: 'de', extraLanguages: ['fr'] })).rejects.toMatchObject({
+      code: 'DEFAULT_LANGUAGE_SWAP_WITH_EXTRAS',
     })
     expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
-      mainLanguage: 'en',
+      defaultLanguage: 'en',
       extraLanguages: ['de', 'fr'],
     })
-    // Sent unchanged, the main language is no swap, and the list applies.
-    await expect(change({ mainLanguage: 'en', extraLanguages: ['fr'] })).resolves.toMatchObject({
+    // Sent unchanged, the default language is no swap, and the list applies.
+    await expect(change({ defaultLanguage: 'en', extraLanguages: ['fr'] })).resolves.toMatchObject({
       status: 'applied',
     })
   })
 
-  it('needs the help center permission for the help center fields only', async () => {
-    const settingsOnly: SettingsCaller = {
+  it('needs the settings permission, and not the help center one', async () => {
+    const without = (permission: string): SettingsCaller => ({
       actor: {
         ...actor,
-        permissions: new Set(ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.HELP_CENTER_MANAGE)),
+        permissions: new Set(ALL_PERMISSIONS.filter((p) => p !== permission)),
       },
-    }
-    await expect(change({ mainLanguage: 'de' }, settingsOnly)).resolves.toMatchObject({
-      status: 'applied',
     })
-    await expect(change({ glossary: ['Acme'] }, settingsOnly)).rejects.toMatchObject({
-      code: 'SETTINGS_PERMISSION_REQUIRED',
-    })
-  })
-
-  it('a dry run of a help center field asks for the help center permission, as applying does', async () => {
-    const settingsOnly: SettingsCaller = {
-      actor: {
-        ...actor,
-        permissions: new Set(ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.HELP_CENTER_MANAGE)),
-      },
-    }
-    for (const patch of [
-      { glossary: ['Acme'] },
-      { autoTranslate: true },
-      { extraLanguages: ['de'] },
-    ]) {
-      await expect(
-        changeSettingsArea(settingsOnly, 'languages', { patch, dryRun: true })
-      ).rejects.toMatchObject({ code: 'SETTINGS_PERMISSION_REQUIRED' })
-    }
-    await expect(
-      changeSettingsArea(settingsOnly, 'languages', {
-        patch: { mainLanguage: 'de' },
-        dryRun: true,
-      })
-    ).resolves.toMatchObject({ status: 'dry_run' })
-    await expect(
-      changeSettingsArea(caller, 'languages', { patch: { glossary: ['Acme'] }, dryRun: true })
-    ).resolves.toMatchObject({ status: 'dry_run' })
-  })
-
-  it('a settings proposal touching a help center field asks for the help center permission up front', async () => {
-    const settingsOnly: Actor = {
-      ...actor,
-      permissions: new Set(ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.HELP_CENTER_MANAGE)),
-    }
-    await expect(
-      prepareSettingsChanges(settingsOnly, [{ area: 'languages', patch: { glossary: ['Acme'] } }])
-    ).rejects.toMatchObject({ code: 'SETTINGS_PERMISSION_REQUIRED' })
-    // The same proposal mixed with a field the teammate may change is refused whole.
-    await expect(
-      prepareSettingsChanges(settingsOnly, [
-        { area: 'languages', patch: { mainLanguage: 'de', autoTranslate: true } },
-      ])
-    ).rejects.toMatchObject({ code: 'SETTINGS_PERMISSION_REQUIRED' })
-    const allowed = await prepareSettingsChanges(settingsOnly, [
-      { area: 'languages', patch: { mainLanguage: 'de' } },
+    const glossary = [{ term: 'Acme', translations: {} }]
+    const settingsOnly = without(PERMISSIONS.HELP_CENTER_MANAGE)
+    const proposal = await prepareSettingsChanges(settingsOnly.actor, [
+      { area: 'languages', patch: { defaultLanguage: 'de', glossary } },
     ])
-    expect(allowed.changes.map((c) => c.id)).toEqual(['languages.mainLanguage'])
-  })
+    expect(proposal.changes.map((c) => c.id)).toEqual(
+      expect.arrayContaining(['languages.defaultLanguage', 'languages.glossary'])
+    )
+    const result = await change({ extraLanguages: ['de'], glossary }, settingsOnly)
+    if (result.status !== 'applied') throw new Error('expected applied')
+    await undoSettingsReceipt(settingsOnly, result.receipt.id)
 
-  it('needs the help center permission to undo a help center field, as to change it', async () => {
-    const settingsOnly: SettingsCaller = {
-      actor: {
-        ...actor,
-        permissions: new Set(ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.HELP_CENTER_MANAGE)),
-      },
-    }
-    const glossary = await change({ glossary: ['Acme'] })
-    if (glossary.status !== 'applied') throw new Error('expected applied')
-    await expect(undoSettingsReceipt(settingsOnly, glossary.receipt.id)).rejects.toMatchObject({
+    await expect(change({ glossary }, without(PERMISSIONS.SETTINGS_MANAGE))).rejects.toMatchObject({
       code: 'SETTINGS_PERMISSION_REQUIRED',
     })
-    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
-      glossary: ['Acme'],
-    })
   })
 
-  it('has no setting that shows the main language to every visitor', async () => {
+  it('has no setting that shows the default language to every visitor', async () => {
     await expect(change({ visitorLanguage: 'main' })).rejects.toThrow()
     expect((await readSettingsArea(actor, 'languages')).value).not.toHaveProperty('visitorLanguage')
   })

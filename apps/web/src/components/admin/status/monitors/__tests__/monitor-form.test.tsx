@@ -44,7 +44,7 @@ function health(
     limits: {
       maxMonitors: null,
       usedMonitors: 0,
-      minIntervalSeconds: 30,
+      minIntervalSeconds: 60,
       maxLocations: null,
       ...limits,
     },
@@ -77,7 +77,6 @@ describe('<MonitorForm>', () => {
     expect(screen.getByLabelText('URL')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Test now' })).toBeTruthy()
     expect(screen.getByText('When it goes Down')).toBeTruthy()
-    expect(screen.getByText('From this server')).toBeTruthy()
   })
 
   it("lets the workspace's own words keep their direction", () => {
@@ -154,7 +153,7 @@ describe('<MonitorForm>', () => {
     expect(screen.getByLabelText('Record type')).toBeTruthy()
     expect(screen.getByLabelText('DNS server')).toBeTruthy()
     expect(screen.queryByText('Certificate expiry warning')).toBeNull()
-    expect(screen.getByText('From this server')).toBeTruthy()
+    expect(screen.getByLabelText('Monitoring interval')).toBeTruthy()
   })
 
   it('collapses to the names, group and visibility on Manual', () => {
@@ -309,10 +308,15 @@ describe('<MonitorForm>', () => {
         .find((l) => l.textContent === label)!
         .querySelector('[role="checkbox"]') as HTMLElement
 
-    it('says where checks run from while there is one location the plan allows', () => {
-      const { container } = renderForm(withLocations([NL, VA], 1))
+    it('names the one location checks run from, and says nothing when it has no name', () => {
+      const one = withLocations([NL, VA], 1)
+      const { container } = renderForm({ ...one, locationLabel: 'Netherlands' })
       expect(container.querySelector('[data-checked-from-locations]')).toBeNull()
-      expect(screen.getByText('From this server')).toBeTruthy()
+      expect(screen.getByText('From Netherlands')).toBeTruthy()
+
+      cleanup()
+      const unnamed = renderForm(one)
+      expect(unnamed.container.querySelector('[data-checked-from]')).toBeNull()
     })
 
     it('checks from every location by default, Down when a majority fail', () => {
@@ -323,7 +327,7 @@ describe('<MonitorForm>', () => {
       }
       expect(screen.getByText('of 3 locations fail')).toBeTruthy()
       expect(screen.getByLabelText('Locations that must fail').textContent).toBe('2')
-      expect(screen.queryByText('From this server')).toBeNull()
+      expect(container.querySelector('[data-checked-from]')).toBeNull()
 
       fireEvent.click(box(container, 'Singapore'))
       expect(screen.getByText('of 2 locations fail')).toBeTruthy()

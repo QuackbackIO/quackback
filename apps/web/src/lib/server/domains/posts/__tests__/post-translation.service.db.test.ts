@@ -2,8 +2,9 @@
  * Real-Postgres proof of feedback post translation: only posts the reader may
  * see are read, sent to the model or answered; a translation is made once per
  * post and language and kept until the post's words change; the post page's
- * call names the post's language; and new translations stop, while kept ones
- * still show, at the AI allowance and the daily limit.
+ * call names the post's language; a post whose language the worker named
+ * costs its own readers no model call; and new translations stop, while kept
+ * ones still show, at the AI allowance and the daily limit.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type BoardId, type PostId, type PrincipalId } from '@quackback/ids'
@@ -14,6 +15,8 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 }))
 const knobs = vi.hoisted(() => ({
   translatePosts: true,
+  extra: ['fr', 'de', 'zh-cn', 'zh-tw', 'pt-br'] as string[],
+  glossary: { protectedTerms: [] as string[], fixedTranslations: [] },
   exhausted: false,
   dailyLimit: undefined as number | undefined,
   bucketCount: 1 as number | null,
@@ -57,6 +60,10 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   getLanguageConfig: async () => ({ mainLanguage: 'en', translatePosts: knobs.translatePosts }),
 }))
+vi.mock('@/lib/server/domains/settings/supported-languages', () => ({
+  getTranslatedLanguages: async () => ({ defaultLanguage: 'en', extra: knobs.extra }),
+  getTranslationGlossary: async () => knobs.glossary,
+}))
 vi.mock('@/lib/server/utils/rate-bucket', () => ({
   incrementBucket: async () => ({ count: knobs.bucketCount }),
 }))
@@ -73,7 +80,10 @@ import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixt
 import { boards, eq, posts, postTranslations, principal, user } from '@/lib/server/db'
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
+import { postSourceHash } from '../post-translation.prompt'
 import { translatePostBody, translatePostTitles } from '../post-translation.service'
+import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
+import { runPostLanguageBackfill } from '../post-language.jobs'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -130,6 +140,8 @@ beforeEach(async () => {
   mockChat.mockReset()
   Object.assign(knobs, {
     translatePosts: true,
+    extra: ['fr', 'de', 'zh-cn', 'zh-tw', 'pt-br'] as string[],
+    glossary: { protectedTerms: [] as string[], fixedTranslations: [] },
     exhausted: false,
     dailyLimit: undefined,
     bucketCount: 1,
@@ -189,6 +201,46 @@ describe('visibility', () => {
     })
     expect(await titles([secret])).toEqual([])
     expect(await body(secret)).toBeNull()
+  })
+})
+
+describe('the languages posts are translated into', () => {
+  afterEach(() => {
+    knobs.extra = ['fr', 'de', 'zh-cn', 'zh-tw', 'pt-br']
+  })
+
+  it.each(['sv', 'nl'])(
+    'shows a reader of %s the original, with nothing offered',
+    async (locale) => {
+      const id = await seedPost()
+      await testDb.insert(postTranslations).values({
+        postId: id,
+        locale,
+        title: 'Kept from before',
+        sameLanguage: false,
+        sourceHash: postSourceHash({ title: 'Dunkelmodus', content: 'Bitte einen Dunkelmodus.' }),
+      })
+      expect(await titles([id], locale)).toEqual([])
+      expect(await body(id, locale)).toBeNull()
+      expect(mockChat).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    ['pt-br', 'pt-pt'],
+    ['zh-cn', 'zh-tw'],
+  ])('takes a variant of one: %s listed, read in %s', async (listed, locale) => {
+    knobs.extra = [listed]
+    const id = await seedPost()
+    mockChat.mockResolvedValueOnce(titleAnswer([id]))
+    expect(await titles([id], locale)).toMatchObject([{ status: 'translated' }])
+  })
+
+  it('takes the default language', async () => {
+    knobs.extra = []
+    const id = await seedPost()
+    mockChat.mockResolvedValueOnce(titleAnswer([id]))
+    expect(await titles([id], 'en')).toMatchObject([{ status: 'translated' }])
   })
 })
 
@@ -408,6 +460,41 @@ describe('post page', () => {
     const id = await seedPost({ content: 'Wort '.repeat(1700) })
     expect(await body(id)).toEqual({ postId: id, status: 'unavailable', reason: 'too_long' })
     expect(mockChat).not.toHaveBeenCalled()
+  })
+})
+
+describe('a language named on the worker', () => {
+  const english = {
+    title: 'Dark mode for the dashboard',
+    content: 'It would be great to have a dark mode, my eyes hurt when I work at night.',
+  }
+
+  it('costs readers of that language no model call, on the list or the post page', async () => {
+    const ids = [await seedPost(english), await seedPost(english)]
+    await runPostLanguageBackfill({} as ClaimedJob)
+
+    const results = await titles(ids, 'en')
+    expect(results.map((r) => r.status)).toEqual(['same_language', 'same_language'])
+    expect(await body(ids[0], 'en')).toEqual({ postId: ids[0], status: 'same_language' })
+    expect(mockChat).not.toHaveBeenCalled()
+  })
+
+  it('still sends a reader of another language to the model', async () => {
+    const id = await seedPost(english)
+    await runPostLanguageBackfill({} as ClaimedJob)
+    mockChat.mockResolvedValue(titleAnswer([id]))
+
+    await titles([id], 'fr')
+    expect(mockChat).toHaveBeenCalledTimes(1)
+    expect(titlesSentToModel()).toContain('Dark mode for the dashboard')
+  })
+
+  it('a post not yet named still goes to the model, as before', async () => {
+    const id = await seedPost(english)
+    mockChat.mockResolvedValue({ titles: [{ id, sameLanguage: true, title: english.title }] })
+
+    await titles([id], 'en')
+    expect(mockChat).toHaveBeenCalledTimes(1)
   })
 })
 

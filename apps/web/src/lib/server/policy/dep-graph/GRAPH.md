@@ -62,7 +62,7 @@ Edges (31):
 ## 3. Server domains (lib/server/domains)
 
 Nodes (57): activity, admin-overview, ai, analytics, api, api-keys, assistant, attribute-definitions, billing, boards, brand-import, changelog, channel-accounts, channels, comments, companies, company-attributes, conversation, conversation-attributes, conversation-views, domain-proof, embeddings, export, files, help-center, import, inbox, macros, merge-suggestions, moderation, notifications, office-hours, onboarding, plan-limits, platform-credentials, post-tags, post-views, posts, principals, push-devices, roadmaps, roles, segments, sentiment, settings, settings-registry, sla, status, statuses, subscriptions, summary, teams, tickets, user-attributes, users, webhooks, workflows
-Edges (218):
+Edges (223):
 
 - activity -> principals
 - admin-overview -> changelog
@@ -167,11 +167,13 @@ Edges (218):
 - files -> settings
 - help-center -> ai
 - help-center -> api
+- help-center -> changelog
 - help-center -> files
 - help-center -> plan-limits
 - help-center -> principals
 - help-center -> settings
 - import -> plan-limits
+- import -> posts
 - import -> principals
 - import -> settings
 - inbox -> conversation
@@ -224,6 +226,7 @@ Edges (218):
 - roadmaps -> posts
 - roles -> plan-limits
 - roles -> settings
+- segments -> boards
 - sentiment -> ai
 - sentiment -> settings
 - settings -> ai
@@ -232,6 +235,7 @@ Edges (218):
 - settings -> help-center
 - settings -> plan-limits
 - settings -> platform-credentials
+- settings -> posts
 - settings -> sla
 - settings-registry -> api
 - settings-registry -> api-keys
@@ -255,6 +259,7 @@ Edges (218):
 - tickets -> files
 - tickets -> notifications
 - tickets -> plan-limits
+- tickets -> posts
 - tickets -> principals
 - tickets -> settings
 - tickets -> sla
@@ -287,4 +292,4 @@ Edges (218):
 
 Strongly connected components with more than one domain. A new entry here is a new cycle and needs an explicit decision.
 
-- activity <-> ai <-> api <-> api-keys <-> assistant <-> billing <-> boards <-> changelog <-> channel-accounts <-> channels <-> comments <-> conversation <-> conversation-attributes <-> domain-proof <-> embeddings <-> files <-> help-center <-> inbox <-> merge-suggestions <-> onboarding <-> plan-limits <-> posts <-> principals <-> roles <-> settings <-> sla <-> status <-> subscriptions <-> tickets <-> users <-> webhooks <-> workflows
+- activity <-> ai <-> api <-> api-keys <-> assistant <-> billing <-> boards <-> changelog <-> channel-accounts <-> channels <-> comments <-> conversation <-> conversation-attributes <-> domain-proof <-> embeddings <-> files <-> help-center <-> inbox <-> merge-suggestions <-> onboarding <-> plan-limits <-> posts <-> principals <-> roles <-> segments <-> settings <-> sla <-> status <-> subscriptions <-> tickets <-> users <-> webhooks <-> workflows

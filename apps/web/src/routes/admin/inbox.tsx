@@ -102,6 +102,7 @@ import {
   type InboxNavItem,
   type InboxSearch,
 } from '@/lib/client/conversation/inbox-scope'
+import { catchUpLanguage } from '@/lib/client/conversation/catch-up-language'
 import { reconcileCachedThread } from '@/lib/client/conversation/reconcile-cached-thread'
 import { applyConversationReadToLists } from '@/lib/client/conversation/inbox-read'
 import { itemRefId } from '@/lib/client/conversation/inbox-cache'
@@ -842,6 +843,7 @@ function InboxPage() {
     // first open would double the inbox's load cost.
     onCatchUp: (reason) => {
       if (reason === 'reconnect') refreshInboxAfterReconnect()
+      else if (activeConversationId) catchUpLanguage(queryClient, activeConversationId)
     },
     onEvent: (evt) => {
       // Scope events name no thread to patch. A removed item leaves every list

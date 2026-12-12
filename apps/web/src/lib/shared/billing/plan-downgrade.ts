@@ -45,7 +45,7 @@ export const PLAN_NUMERIC_CAPS: Record<
     maxCustomRoles: 0,
     maxSendingDomains: 1,
     maxInboundEmailAddresses: 1,
-    maxHelpCenterLocales: 1,
+    maxHelpCenterLocales: 3,
     maxStatusSubscribers: 250,
     maxStatusMonitors: 10,
   },
@@ -77,7 +77,7 @@ export const PLAN_NUMERIC_CAPS: Record<
 
 /**
  * The status monitor limits that are not counts, per plan: the shortest check
- * interval (null = no plan floor; every install still has 30 seconds) and the
+ * interval (null = no plan floor; every install still has 60 seconds) and the
  * locations each checked monitor is checked from. They never block a plan
  * change: a lower plan's floor applies at schedule time.
  */
@@ -87,8 +87,8 @@ export const PLAN_STATUS_MONITOR_LIMITS: Record<
 > = {
   free: { minStatusMonitorIntervalSeconds: null, maxStatusMonitorLocations: 0 },
   pro: { minStatusMonitorIntervalSeconds: 60, maxStatusMonitorLocations: 1 },
-  business: { minStatusMonitorIntervalSeconds: 30, maxStatusMonitorLocations: 1 },
-  enterprise: { minStatusMonitorIntervalSeconds: 30, maxStatusMonitorLocations: 1 },
+  business: { minStatusMonitorIntervalSeconds: 60, maxStatusMonitorLocations: 1 },
+  enterprise: { minStatusMonitorIntervalSeconds: 60, maxStatusMonitorLocations: 1 },
 }
 
 export const FREE_PLAN_CAPS = PLAN_NUMERIC_CAPS.free
@@ -137,9 +137,9 @@ const RESOURCE: Record<PlanCapKey, { singular: string; plural: string; href: str
     href: '/admin/settings/channels/email',
   },
   maxHelpCenterLocales: {
-    singular: 'help center language',
-    plural: 'help center languages',
-    href: '/admin/settings/help-center?tab=domains-languages',
+    singular: 'language',
+    plural: 'languages',
+    href: '/admin/settings/languages',
   },
   maxStatusSubscribers: {
     singular: 'status subscriber',

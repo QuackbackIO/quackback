@@ -5,9 +5,10 @@
  * The row names the method, the route pattern (ids replaced by `:id`), the
  * resource the path points at or the one a create returned, and the status
  * with the error code of a refusal. It never holds the request body, the query
- * string or a credential. It costs one insert and no read: the route already
- * authenticated the key and stated it as the request's attribution
- * (domains/api/auth.ts), and the response is already in hand.
+ * string or a credential. The route already authenticated the key and stated
+ * it as the request's attribution (domains/api/auth.ts), and the response is
+ * already in hand, so it costs one insert, plus a read or two for the name of
+ * a workspace key's role (see recordAuditEvent).
  *
  * A request no key authenticated is not recorded: it changed nothing, and
  * anyone can send one. An import (an admin key with `x-import-mode`) is

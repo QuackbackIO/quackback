@@ -2,13 +2,14 @@ import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 import type { KbArticleId, PrincipalId } from '@quackback/ids'
 import { listPublicArticlesSchema } from '@/lib/shared/schemas/help-center'
+import { openHelpCenterLocales } from '@/lib/shared/help-center-url'
 import { toIsoStringOrNull } from '@/lib/shared/utils'
 
 const localeSchema = z.object({ locale: z.string().optional() })
 
 /**
  * The language the widget reads help content in: the visitor's own when the
- * help center has it turned on, the help center's default otherwise. Help
+ * help center has it open, the help center's default otherwise. Help
  * search follows the same rule.
  */
 async function resolveHelpLocale(
@@ -19,7 +20,7 @@ async function resolveHelpLocale(
     await import('@/lib/server/domains/help-center/help-center-search.service')
   const { locales } = await getHelpCenterConfig()
   return {
-    locale: resolveSearchLocale(requested, locales.additional, locales.default),
+    locale: resolveSearchLocale(requested, openHelpCenterLocales(locales), locales.default),
     defaultLocale: locales.default,
   }
 }
@@ -126,17 +127,24 @@ export const widgetRecordArticleViewFn = createServerFn({ method: 'POST' })
   })
 
 export const widgetListPublicArticlesFn = createServerFn({ method: 'GET' })
-  .validator(listPublicArticlesSchema)
+  .validator(listPublicArticlesSchema.extend({ locale: z.string().optional() }))
   .handler(async ({ data }) => {
     const { getOptionalWidgetAuth } = await import('../widget-auth')
     const { resolveHelpPublicReader, serializeArticle } = await import('../help-center')
     const { listPublicArticles } =
       await import('@/lib/server/domains/help-center/help-center.article.query')
+    const { localizeArticles } =
+      await import('@/lib/server/domains/help-center/help-center-locale.query')
     const reader = await resolveHelpPublicReader(await getOptionalWidgetAuth())
     if (!reader) return { items: [], nextCursor: null, hasMore: false }
-    const result = await listPublicArticles(data, reader)
+    const { locale, ...params } = data
+    const [result, resolved] = await Promise.all([
+      listPublicArticles(params, reader),
+      resolveHelpLocale(locale),
+    ])
+    const items = await localizeArticles(result.items, resolved.locale)
     return {
       ...result,
-      items: result.items.map(serializeArticle),
+      items: items.map(serializeArticle),
     }
   })

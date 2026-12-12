@@ -30,9 +30,8 @@ const mocks = vi.hoisted(() => ({
   record: vi.fn(),
   save: vi.fn(),
   del: vi.fn(),
-  getAuthConfig: vi.fn(),
-  updateAuthConfig: vi.fn(),
-  wouldLeaveNoWorkingSignInMethod: vi.fn(),
+  removeSignInCredentials: vi.fn(),
+  guard: vi.fn(),
 }))
 
 vi.mock('@/lib/server/functions/auth-helpers', () => ({ requireAuth: mocks.requireAuth }))
@@ -64,11 +63,10 @@ vi.mock('@/lib/server/auth/auth-providers', () => ({
       : undefined,
 }))
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
-  getAuthConfig: mocks.getAuthConfig,
-  updateAuthConfig: mocks.updateAuthConfig,
+  removeSignInProviderCredentials: mocks.removeSignInCredentials,
 }))
 vi.mock('@/lib/server/auth/sign-in-method-availability', () => ({
-  wouldLeaveNoWorkingSignInMethod: mocks.wouldLeaveNoWorkingSignInMethod,
+  signInMethodGuard: async () => mocks.guard,
 }))
 vi.mock('@/lib/server/auth/index', () => ({ resetAuth: vi.fn() }))
 
@@ -96,8 +94,17 @@ const recorded = () => JSON.stringify(mocks.record.mock.calls)
 beforeEach(() => {
   vi.resetAllMocks()
   mocks.requireAuth.mockResolvedValue(AUTH)
-  mocks.getAuthConfig.mockResolvedValue({ oauth: { google: true, github: true } })
-  mocks.wouldLeaveNoWorkingSignInMethod.mockResolvedValue(false)
+  // The removal judges the merged config with the caller's guard under its
+  // lock, as the real one does, and reports that the provider was on.
+  mocks.removeSignInCredentials.mockImplementation(
+    async (
+      _input: unknown,
+      options?: { assertMerged?: (merged: unknown, tx: unknown) => Promise<void> }
+    ) => {
+      await options?.assertMerged?.({ oauth: { google: false, github: true } }, {})
+      return { wasEnabled: true }
+    }
+  )
 })
 
 describe('integration credential audit rows', () => {
@@ -165,7 +172,10 @@ describe('sign-in provider credential audit rows', () => {
   it('records deleted credentials and that the sign-in method went with them', async () => {
     await deleteAuthProviderCredentialsFn({ data: { credentialType: 'auth_google' } })
 
-    expect(mocks.del).toHaveBeenCalledWith('auth_google')
+    expect(mocks.removeSignInCredentials).toHaveBeenCalledWith(
+      { providerId: 'google', credentialType: 'auth_google' },
+      expect.anything()
+    )
     expect(mocks.record).toHaveBeenCalledTimes(1)
     expect(mocks.record).toHaveBeenCalledWith(AUTH, {
       event: 'auth_provider.credentials.deleted',
@@ -175,11 +185,12 @@ describe('sign-in provider credential audit rows', () => {
   })
 
   it('records nothing when the delete is refused as the last sign-in method', async () => {
-    mocks.wouldLeaveNoWorkingSignInMethod.mockResolvedValue(true)
+    mocks.guard.mockImplementation(() => {
+      throw new Error('Cannot disable the last enabled sign-in method.')
+    })
     await expect(
       deleteAuthProviderCredentialsFn({ data: { credentialType: 'auth_google' } })
-    ).rejects.toThrow('only enabled sign-in method')
-    expect(mocks.del).not.toHaveBeenCalled()
+    ).rejects.toThrow('last enabled sign-in method')
     expect(mocks.record).not.toHaveBeenCalled()
   })
 })

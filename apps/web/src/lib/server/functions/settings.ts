@@ -28,6 +28,7 @@ import {
 } from '@/lib/server/domains/settings/settings.media'
 import { getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { actorFromAuth, recordAuditEvent, type AuditEventType } from '@/lib/server/audit/log'
+import type { SignInMethodGuard } from '@/lib/server/auth/sign-in-method-availability'
 import { assertAnyPermission, requireAuth } from './auth-helpers'
 import { teamMemberWhere } from '@/lib/server/domains/principals/principal.service'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
@@ -465,34 +466,23 @@ export const updateAuthConfigFn = createServerFn({ method: 'POST' })
       // Backstop the unified "keep ≥1 working sign-in method" invariant — a
       // direct API call must not be able to disable the workspace's last way
       // in (the client `isLastMethod` guard covers only the UI). A blocked
-      // attempt falls through to the failure audit + re-throw below.
+      // attempt falls through to the failure audit + re-throw below. The save
+      // runs the guard on its early read and again under its row lock, where
+      // the guard reads the identity providers and credentials afresh, so this
+      // save and another write that takes a different method away cannot leave
+      // none between them.
+      let guardOauth: SignInMethodGuard | undefined
       if (data.oauth) {
-        const current = before ?? (await getAuthConfig('fresh'))
-        const proposedOauth = {
-          ...((current?.oauth ?? {}) as Record<string, boolean | undefined>),
-          ...data.oauth,
-        }
-        // Both verdicts from one snapshot — gathering them separately would run
-        // the uncached provider listing twice on every save.
-        const { evaluateProposedSignInMethods, assertBreakGlassAvailable } =
-          await import('@/lib/server/auth/sign-in-method-availability')
-        const { leavesNoMethod, leavesSsoOnly } = await evaluateProposedSignInMethods(proposedOauth)
-        if (leavesNoMethod) {
-          const { ConflictError } = await import('@/lib/shared/errors')
-          throw new ConflictError(
-            'LAST_SIGN_IN_METHOD',
-            'Cannot disable the last enabled sign-in method. Enable another method first.'
-          )
-        }
-        // Second route to an SSO-only workspace. Per-domain enforcement already
-        // demands a break-glass recovery code; disabling password + magic link
-        // here reaches the same end state, so it must demand the same thing.
-        if (leavesSsoOnly) {
-          await assertBreakGlassAvailable()
-        }
+        const { signInMethodGuard } = await import('@/lib/server/auth/sign-in-method-availability')
+        guardOauth = await signInMethodGuard()
       }
 
-      const result = await updateAuthConfig(data as Parameters<typeof updateAuthConfig>[0])
+      const result = await updateAuthConfig(data as Parameters<typeof updateAuthConfig>[0], {
+        assertMerged:
+          guardOauth &&
+          ((merged, lockedTx) =>
+            guardOauth((merged.oauth ?? {}) as Record<string, boolean | undefined>, lockedTx)),
+      })
 
       if (tracksAnyToggle && before && data.oauth) {
         for (const { key, enabled, disabled } of AUDIT_TRACKED_OAUTH_KEYS) {

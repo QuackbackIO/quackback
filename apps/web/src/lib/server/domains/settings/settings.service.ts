@@ -16,8 +16,8 @@ import {
   settingsLocalTtlMs,
 } from '@/lib/server/local-cache'
 import { memoizePerRequest } from '@/lib/server/request-memo'
-import { ValidationError, NotFoundError } from '@/lib/shared/errors'
-import { normalizeLocale, type SupportedLocale } from '@/lib/shared/i18n'
+import { DomainException, ValidationError, NotFoundError } from '@/lib/shared/errors'
+import { normalizeLocale } from '@/lib/shared/i18n'
 import { httpsUrl } from '@/lib/shared/schemas/auth'
 import {
   assistantConfigSchema,
@@ -55,7 +55,7 @@ import {
   DEFAULT_AUTH_CONFIG,
   DEFAULT_DEVELOPER_CONFIG,
   DEFAULT_FEATURE_FLAGS,
-  DEFAULT_HELP_CENTER_CONFIG,
+  DEFAULT_HELP_CENTER_LOCALE_CHROME,
   DEFAULT_HELP_CENTER_LOCALES_CONFIG,
   DEFAULT_LANGUAGE_CONFIG,
   resolveFeatureFlags,
@@ -84,11 +84,11 @@ import {
   type SettingsRecord,
   type SettingsWriteOptions,
 } from './settings.helpers'
+import { messengerTextsForDefaultLanguage } from './messenger-texts'
+import { helpCenterColumns, parseHelpCenterConfig, parseLanguageConfig } from './settings.languages'
 import { withCurrentStorageReadTokens } from '@/lib/server/content/storage-read-urls'
 
 import { logSettingsReadError } from './settings-log'
-import { getTierLimits } from './tier-limits.service'
-import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import { EntitlementRequiredError } from '@/lib/server/errors/entitlement-error'
 
 const log = logger.child({ component: 'settings' })
@@ -225,7 +225,100 @@ export async function getAuthConfig(freshness: SettingsFreshness = 'cached'): Pr
  */
 const STANDARD_OAUTH_PROVIDERS = new Set(['google', 'github', 'microsoft', 'discord'])
 
-export async function updateAuthConfig(input: UpdateAuthConfigInput): Promise<AuthConfig> {
+/**
+ * The auth config once `input` is merged onto `existing`, refused when it
+ * breaks a rule of the config itself. Pure, so a save can judge it on a read
+ * taken outside any lock and again on the row as it stands under the lock.
+ */
+function mergeAuthConfig(
+  existing: AuthConfig,
+  input: UpdateAuthConfigInput,
+  isSsoTestValid: (sso: NonNullable<AuthConfig['ssoOidc']>) => boolean
+): AuthConfig {
+  const updated = deepMerge(existing, input as Partial<AuthConfig>)
+
+  // Coupling invariant: `twoFactor.required=true` is only meaningful
+  // when `oauth.password=true`. The inline enrollment and TOTP
+  // challenge in the auth dialog are triggered exclusively on the
+  // password sign-in path — magic-link, SSO, and non-SSO OAuth all
+  // bypass them. Persisting `required=true` while password is off
+  // stores a toggle that does nothing at runtime, which misleads
+  // admins reading the settings page ("my team is 2FA-protected")
+  // and pollutes audit dumps. Reject the combination at write time;
+  // migration 0061 normalized any pre-existing inert state.
+  //
+  // `password` defaults to `true` when the key is absent (matches
+  // `DEFAULT_AUTH_CONFIG` + `isAuthMethodAllowed`'s `?? true`), so
+  // we only refuse when it's *explicitly* false.
+  if (updated.twoFactor?.required === true && updated.oauth?.password === false) {
+    throw new ValidationError(
+      'TWO_FACTOR_REQUIRES_PASSWORD',
+      'Two-factor enforcement only applies to password sign-in. Enable Password sign-in first, or disable Require 2FA before turning off Password.'
+    )
+  }
+
+  // Partial-write validation: a naked `{ ssoOidc: { enabled: true } }`
+  // shouldn't land in DB if the stored ssoOidc is missing discoveryUrl
+  // / clientId — the runtime would skip registration and the workspace
+  // would have an orphaned half-config.
+  if (updated.ssoOidc) {
+    const isHttps = httpsUrl.safeParse(updated.ssoOidc.discoveryUrl ?? '').success
+    if (updated.ssoOidc.enabled) {
+      if (!updated.ssoOidc.discoveryUrl || !updated.ssoOidc.clientId || !isHttps) {
+        throw new ValidationError(
+          'INVALID_SSO_CONFIG',
+          'SSO requires an https:// discoveryUrl and clientId when enabled.'
+        )
+      }
+    }
+
+    // Stamp `detailsChangedAt` when a connection-affecting field
+    // changed (discoveryUrl / clientId). A brand-new ssoOidc block
+    // (no prior) also counts as "changed" — it has never been tested.
+    // autoCreateUsers / autoProvisionRole / attributeMapping don't
+    // affect the IdP handshake, so they don't reset the timestamp.
+    // The client secret is handled separately by setSsoClientSecretFn.
+    const prevSso = existing.ssoOidc
+    const detailsChanged =
+      !prevSso ||
+      updated.ssoOidc.discoveryUrl !== prevSso.discoveryUrl ||
+      updated.ssoOidc.clientId !== prevSso.clientId
+    if (detailsChanged) {
+      updated.ssoOidc.detailsChangedAt = new Date().toISOString()
+    }
+
+    // Gate the off→on transition: enabling SSO requires a successful
+    // test sign-in performed AFTER the most recent details change.
+    // Transition-only — a config save that round-trips an already-on
+    // `enabled` (e.g. editing autoProvisionRole) is never blocked, and
+    // changing the discovery URL while enabled stamps detailsChangedAt
+    // but doesn't kick the workspace out of SSO.
+    const wasEnabled = prevSso?.enabled === true
+    if (updated.ssoOidc.enabled === true && !wasEnabled && !isSsoTestValid(updated.ssoOidc)) {
+      throw new ValidationError(
+        'SSO_TEST_REQUIRED',
+        'Run a successful test sign-in before enabling SSO.'
+      )
+    }
+  }
+  return updated
+}
+
+export interface UpdateAuthConfigOptions {
+  /**
+   * The caller's own rules for the merged config (the sign-in methods it
+   * leaves, say). Runs on the read taken before the save, then again on the
+   * merge under the row lock, given the locked transaction: through that, and
+   * never the shared pool, it may read what other rows hold now. Throw to
+   * refuse.
+   */
+  assertMerged?: (merged: AuthConfig, lockedTx?: Transaction) => void | Promise<void>
+}
+
+export async function updateAuthConfig(
+  input: UpdateAuthConfigInput,
+  options: UpdateAuthConfigOptions = {}
+): Promise<AuthConfig> {
   log.info('update auth config')
   try {
     if (input.twoFactor) {
@@ -281,93 +374,34 @@ export async function updateAuthConfig(input: UpdateAuthConfigInput): Promise<Au
       }
     }
 
+    // The slow checks (the test sign-in gate's import, the discovery URL's DNS
+    // lookup) decide on a read taken outside any lock. The write then merges the
+    // patch again onto the row as it stands under the lock, so a save that
+    // committed meanwhile is kept, and the rules below are judged again there.
+    const { isSsoTestValid } = await import('@/lib/server/auth/sso-gates')
     const org = await requireSettings()
     const existing = parseJsonConfig(org.authConfig, DEFAULT_AUTH_CONFIG)
-    const updated = deepMerge(existing, input as Partial<AuthConfig>)
+    const updated = mergeAuthConfig(existing, input, isSsoTestValid)
+    await options.assertMerged?.(updated)
 
-    // Coupling invariant: `twoFactor.required=true` is only meaningful
-    // when `oauth.password=true`. The inline enrollment and TOTP
-    // challenge in the auth dialog are triggered exclusively on the
-    // password sign-in path — magic-link, SSO, and non-SSO OAuth all
-    // bypass them. Persisting `required=true` while password is off
-    // stores a toggle that does nothing at runtime, which misleads
-    // admins reading the settings page ("my team is 2FA-protected")
-    // and pollutes audit dumps. Reject the combination at write time;
-    // migration 0061 normalized any pre-existing inert state.
-    //
-    // `password` defaults to `true` when the key is absent (matches
-    // `DEFAULT_AUTH_CONFIG` + `isAuthMethodAllowed`'s `?? true`), so
-    // we only refuse when it's *explicitly* false.
-    if (updated.twoFactor?.required === true && updated.oauth?.password === false) {
-      const { ValidationError } = await import('@/lib/shared/errors')
-      throw new ValidationError(
-        'TWO_FACTOR_REQUIRES_PASSWORD',
-        'Two-factor enforcement only applies to password sign-in. Enable Password sign-in first, or disable Require 2FA before turning off Password.'
-      )
-    }
-
-    // Partial-write validation: a naked `{ ssoOidc: { enabled: true } }`
-    // shouldn't land in DB if the stored ssoOidc is missing discoveryUrl
-    // / clientId — the runtime would skip registration and the workspace
-    // would have an orphaned half-config.
-    if (updated.ssoOidc) {
-      const isHttps = httpsUrl.safeParse(updated.ssoOidc.discoveryUrl ?? '').success
-      if (updated.ssoOidc.enabled) {
-        if (!updated.ssoOidc.discoveryUrl || !updated.ssoOidc.clientId || !isHttps) {
-          throw new ValidationError(
-            'INVALID_SSO_CONFIG',
-            'SSO requires an https:// discoveryUrl and clientId when enabled.'
-          )
-        }
-      }
-
-      // Stamp `detailsChangedAt` when a connection-affecting field
-      // changed (discoveryUrl / clientId). A brand-new ssoOidc block
-      // (no prior) also counts as "changed" — it has never been tested.
-      // autoCreateUsers / autoProvisionRole / attributeMapping don't
-      // affect the IdP handshake, so they don't reset the timestamp.
-      // The client secret is handled separately by setSsoClientSecretFn.
-      const prevSso = existing.ssoOidc
-      const detailsChanged =
-        !prevSso ||
-        updated.ssoOidc.discoveryUrl !== prevSso.discoveryUrl ||
-        updated.ssoOidc.clientId !== prevSso.clientId
-      if (detailsChanged) {
-        updated.ssoOidc.detailsChangedAt = new Date().toISOString()
-      }
-
-      // Gate the off→on transition: enabling SSO requires a successful
-      // test sign-in performed AFTER the most recent details change.
-      // Transition-only — a config save that round-trips an already-on
-      // `enabled` (e.g. editing autoProvisionRole) is never blocked, and
-      // changing the discovery URL while enabled stamps detailsChangedAt
-      // but doesn't kick the workspace out of SSO.
-      const wasEnabled = prevSso?.enabled === true
-      if (updated.ssoOidc.enabled === true && !wasEnabled) {
-        const { isSsoTestValid } = await import('@/lib/server/auth/sso-gates')
-        if (!isSsoTestValid(updated.ssoOidc)) {
-          throw new ValidationError(
-            'SSO_TEST_REQUIRED',
-            'Run a successful test sign-in before enabling SSO.'
-          )
-        }
-      }
-      // Block private/loopback/link-local discovery URLs at write time
-      // so the auth runtime never gets handed an SSRF target. Only when
-      // the URL actually changed — `checkUrlSafety` is a DNS round-trip,
-      // and an unchanged URL was already validated when it was written.
-      const discoveryUrlChanged = !prevSso || updated.ssoOidc.discoveryUrl !== prevSso.discoveryUrl
-      if (discoveryUrlChanged && isHttps && updated.ssoOidc.discoveryUrl) {
-        const { checkUrlSafety } = await import('@/lib/server/content/ssrf-guard')
-        const safety = await checkUrlSafety(updated.ssoOidc.discoveryUrl)
-        if (!safety.safe) {
-          throw new ValidationError(
-            'INVALID_SSO_CONFIG',
-            safety.reason === 'ssrf-rejected'
-              ? 'Discovery URL must point to a public IdP, not a private or loopback address.'
-              : 'Discovery URL is not a valid https:// URL.'
-          )
-        }
+    // Block private/loopback/link-local discovery URLs at write time so the
+    // auth runtime never gets handed an SSRF target. Only when the URL
+    // actually changed: `checkUrlSafety` is a DNS round-trip, and an unchanged
+    // URL was already validated when it was written. The locked merge below
+    // can only store this patch's URL (checked here when new) or one already
+    // stored, so it needs no lookup of its own.
+    const prevUrl = existing.ssoOidc?.discoveryUrl
+    const nextUrl = updated.ssoOidc?.discoveryUrl
+    if (nextUrl && nextUrl !== prevUrl && httpsUrl.safeParse(nextUrl).success) {
+      const { checkUrlSafety } = await import('@/lib/server/content/ssrf-guard')
+      const safety = await checkUrlSafety(nextUrl)
+      if (!safety.safe) {
+        throw new ValidationError(
+          'INVALID_SSO_CONFIG',
+          safety.reason === 'ssrf-rejected'
+            ? 'Discovery URL must point to a public IdP, not a private or loopback address.'
+            : 'Discovery URL is not a valid https:// URL.'
+        )
       }
     }
 
@@ -376,40 +410,79 @@ export async function updateAuthConfig(input: UpdateAuthConfigInput): Promise<Au
     // stale Better-Auth instances until their next cache TTL expiry.
     const { bumpAuthConfigVersionInTx } = await import('@/lib/server/auth/config-version')
     const { resetAuth } = await import('@/lib/server/auth')
-    await db.transaction(async (tx) => {
-      // Everything above decided on a read taken outside any lock, and holds
-      // no lock across its DNS checks. `oidcRedirectStyles` is not this
-      // writer's to change, so take it from the row as it stands now, under
-      // the lock the identity-provider service also writes it under, rather
-      // than writing back the copy read earlier.
-      const [locked] = await tx
-        .select({ authConfig: settings.authConfig })
-        .from(settings)
-        .limit(1)
-        .for('update')
-      const current = parseJsonConfig(locked?.authConfig ?? null, DEFAULT_AUTH_CONFIG)
-      const { oidcRedirectStyles: _stale, ...ours } = updated
+    // Under the row lock the identity-provider service also writes
+    // `oidcRedirectStyles` under. That key is not this writer's to change and is
+    // not in the patch, so the merge keeps it as the row holds it.
+    const stored = await writeLockedSettings({}, async (tx, row) => {
+      const next = mergeAuthConfig(
+        parseJsonConfig(row.authConfig, DEFAULT_AUTH_CONFIG),
+        input,
+        isSsoTestValid
+      )
+      await options.assertMerged?.(next, tx as Transaction)
       await tx
         .update(settings)
-        .set({
-          authConfig: JSON.stringify(
-            current.oidcRedirectStyles
-              ? { ...ours, oidcRedirectStyles: current.oidcRedirectStyles }
-              : ours
-          ),
-        })
-        .where(eq(settings.id, org.id))
-      await bumpAuthConfigVersionInTx(tx)
+        .set({ authConfig: JSON.stringify(next) })
+        .where(eq(settings.id, row.id))
+      // With no executor given, writeLockedSettings runs this in its own transaction.
+      await bumpAuthConfigVersionInTx(tx as Transaction)
+      return next
     })
-    // invalidateSettingsCache drops the Redis cache entry so other pods
-    // re-read the bumped version on next request. The local resetAuth
-    // skips the next-request wait on the calling pod.
+    // writeLockedSettings has dropped the shared settings cache so other pods
+    // re-read the bumped version on next request. The local resetAuth skips the
+    // next-request wait on the calling pod.
     resetAuth()
-    await invalidateSettingsCache()
-    return updated
+    return stored
   } catch (error) {
+    // A refusal is a decision, not a database fault: pass it on without an error log.
+    if (error instanceof DomainException && error.statusCode < 500) throw error
     log.error({ err: error }, 'update auth config failed')
     wrapDbError('update auth config', error)
+  }
+}
+
+/**
+ * Remove a sign-in provider's saved credentials and turn the provider off, in
+ * one transaction. The credentials row goes first, then the settings row is
+ * locked (the order every credentials write takes the two in), and
+ * `assertMerged` judges the config with the provider off under that lock,
+ * given the transaction, which already reads the credentials as gone. A
+ * refusal rolls both back. Returns whether the provider was on.
+ */
+export async function removeSignInProviderCredentials(
+  input: { providerId: string; credentialType: string },
+  options: UpdateAuthConfigOptions = {}
+): Promise<{ wasEnabled: boolean }> {
+  log.info({ provider: input.providerId }, 'remove sign-in provider credentials')
+  try {
+    const { isSsoTestValid } = await import('@/lib/server/auth/sso-gates')
+    const { deletePlatformCredentials } =
+      await import('@/lib/server/domains/platform-credentials/platform-credential.service')
+    let wasEnabled = false
+    await deletePlatformCredentials(input.credentialType, {
+      beforeCommit: (tx) =>
+        writeLockedSettings({ executor: tx }, async (tx, row) => {
+          const existing = parseJsonConfig(row.authConfig, DEFAULT_AUTH_CONFIG)
+          const oauth = (existing.oauth ?? {}) as Record<string, boolean | undefined>
+          wasEnabled = oauth[input.providerId] === true
+          const next = mergeAuthConfig(
+            existing,
+            { oauth: { [input.providerId]: false } },
+            isSsoTestValid
+          )
+          await options.assertMerged?.(next, tx as Transaction)
+          await tx
+            .update(settings)
+            .set({ authConfig: JSON.stringify(next) })
+            .where(eq(settings.id, row.id))
+        }),
+    })
+    return { wasEnabled }
+  } catch (error) {
+    // A refusal is a decision, not a database fault: pass it on without an error log.
+    if (error instanceof DomainException && error.statusCode < 500) throw error
+    log.error({ err: error }, 'remove sign-in provider credentials failed')
+    wrapDbError('remove sign-in provider credentials', error)
   }
 }
 
@@ -803,7 +876,7 @@ export async function getHelpCenterConfig(
 ): Promise<HelpCenterConfig> {
   try {
     const org = await readSettingsRow(freshness)
-    return parseJsonConfig(org.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
+    return parseHelpCenterConfig(org)
   } catch (error) {
     log.error({ err: error }, 'get help center config failed')
     wrapDbError('fetch help center config', error)
@@ -824,67 +897,12 @@ export async function getHelpCenterMainLanguage(): Promise<string> {
   }
 }
 
-/**
- * The workspace's languages from the stored value. Without one, the main
- * language is the help center's default language, so a workspace that never
- * set it keeps what it has.
- */
-export function parseLanguageConfig(
-  raw: string | null,
-  helpCenterDefault?: string | null
-): LanguageConfig {
-  const stored = parseJsonOrNull<Partial<LanguageConfig>>(raw) ?? {}
-  const mainLanguage =
-    normalizeLocale(stored.mainLanguage ?? '') ??
-    normalizeLocale(helpCenterDefault ?? '') ??
-    DEFAULT_LANGUAGE_CONFIG.mainLanguage
-  return {
-    mainLanguage,
-    translatePosts: stored.translatePosts === true,
-    changelogLanguages: changelogLanguagesOf(stored.changelogLanguages),
-  }
-}
-
-/** A stored changelog language list, keeping supported languages once each. */
-function changelogLanguagesOf(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return []
-  const kept = raw
-    .map((locale) => (typeof locale === 'string' ? normalizeLocale(locale) : null))
-    .filter((locale): locale is SupportedLocale => locale !== null)
-  return [...new Set(kept)]
-}
-
-/**
- * Refuses a changelog language list that repeats a language or names the
- * main language, which every entry offers already.
- */
-function assertChangelogLanguages(list: readonly string[], mainLanguage: string): string[] {
-  const normalized = list.map((locale) => {
-    const supported = normalizeLocale(locale)
-    if (!supported)
-      throw new ValidationError('UNSUPPORTED_LANGUAGE', `"${locale}" is not supported`)
-    return supported
-  })
-  if (new Set(normalized).size !== normalized.length)
-    throw new ValidationError(
-      'CHANGELOG_LANGUAGE_DUPLICATE',
-      'Each changelog language can be listed once'
-    )
-  if (normalized.includes(mainLanguage as SupportedLocale))
-    throw new ValidationError(
-      'CHANGELOG_LANGUAGE_IS_MAIN',
-      'The main language is always offered; it cannot also be a changelog language'
-    )
-  return normalized
-}
-
 export async function getLanguageConfig(
   freshness: SettingsFreshness = 'cached'
 ): Promise<LanguageConfig> {
   try {
     const org = await readSettingsRow(freshness)
-    const helpCenter = parseJsonConfig(org.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
-    return parseLanguageConfig(org.languageConfig, helpCenter.locales?.default)
+    return parseLanguageConfig(org.languageConfig, parseHelpCenterConfig(org).locales.default)
   } catch (error) {
     log.error({ err: error }, 'get language config failed')
     wrapDbError('fetch language config', error)
@@ -906,14 +924,13 @@ export async function getMainLanguage(): Promise<string> {
 }
 
 /**
- * Change the main language or the changelog's languages. A new main language
- * leaves the changelog's list, as every entry offers it. Changelog entries
- * keep the language they are written in. The help center's content
+ * Change the main language or an automatic translation switch. Changelog
+ * entries keep the language they are written in. The help center's content
  * and settings move to the new main language in the same locked write (see
  * help-center-main-language.service): each item with a version in the new
  * language swaps to it, and the rest is relabelled, or kept in its own
  * language when the new main language is one of the help center's extra
- * languages.
+ * languages. The messenger's texts move with it (see messenger-texts).
  */
 export async function updateLanguageConfig(
   input: Partial<LanguageConfig>,
@@ -929,36 +946,60 @@ export async function updateLanguageConfig(
   log.info({ main_language: mainLanguage }, 'update language config')
   try {
     const { next, swappedArticleIds } = await writeLockedSettings(options, async (tx, org) => {
-      const helpCenter = parseJsonConfig(org.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
-      const existing = parseLanguageConfig(org.languageConfig, helpCenter.locales?.default)
-      if (input.translatePosts === true && !existing.translatePosts) {
-        const { assertPostTranslationCanTurnOn } = await import('./post-translation-setting')
-        assertPostTranslationCanTurnOn(org.cloud ?? null)
+      const helpCenter = parseHelpCenterConfig(org)
+      const existing = parseLanguageConfig(org.languageConfig, helpCenter.locales.default)
+      const turnsOn = (key: 'translatePosts' | 'translateChangelog' | 'translateConversations') =>
+        input[key] === true && !existing[key]
+      const { assertTranslationCanTurnOn } = await import('./automatic-translations')
+      if (turnsOn('translateChangelog')) assertTranslationCanTurnOn('changelog', org.cloud ?? null)
+      if (turnsOn('translateConversations')) {
+        assertTranslationCanTurnOn('conversations', org.cloud ?? null)
       }
-      const nextMain = mainLanguage ?? existing.mainLanguage
+      if (turnsOn('translatePosts')) {
+        assertTranslationCanTurnOn('posts', org.cloud ?? null)
+        // Posts already written get their language named in the background.
+        const { enqueuePostLanguageBackfill } =
+          await import('@/lib/server/domains/posts/post-language.queue')
+        await enqueuePostLanguageBackfill(tx)
+      }
       const next: LanguageConfig = {
-        ...existing,
-        mainLanguage: nextMain,
+        mainLanguage: mainLanguage ?? existing.mainLanguage,
         translatePosts: input.translatePosts ?? existing.translatePosts,
-        changelogLanguages:
-          input.changelogLanguages !== undefined
-            ? assertChangelogLanguages(input.changelogLanguages, nextMain)
-            : existing.changelogLanguages.filter((locale) => locale !== nextMain),
+        translateChangelog: input.translateChangelog ?? existing.translateChangelog,
+        translateConversations: input.translateConversations ?? existing.translateConversations,
       }
-      const locales = { ...DEFAULT_HELP_CENTER_LOCALES_CONFIG, ...helpCenter.locales }
-      const current = { ...helpCenter, locales: { ...locales, default: existing.mainLanguage } }
+      const { locales } = helpCenter
       const moved = await moveHelpCenterMainLanguage(tx, {
         from: existing.mainLanguage,
         to: next.mainLanguage,
         toIsExtraLanguage: locales.additional.includes(next.mainLanguage),
       })
+      const movedConfig = helpCenterConfigForMainLanguage(
+        { ...helpCenter, locales: { ...locales, default: existing.mainLanguage } },
+        next.mainLanguage
+      )
+      // Opens the old main language, and any other the move gave its first
+      // published article.
+      if (movedConfig.locales.open) {
+        const { openLanguagesNow } =
+          await import('@/lib/server/domains/help-center/help-center-open-languages')
+        movedConfig.locales.open = await openLanguagesNow(tx, movedConfig.locales)
+      }
       await tx
         .update(settings)
         .set({
           languageConfig: JSON.stringify(next),
-          helpCenterConfig: JSON.stringify(
-            helpCenterConfigForMainLanguage(current, next.mainLanguage)
-          ),
+          helpCenterConfig: JSON.stringify(movedConfig),
+          ...(org.widgetConfig &&
+            next.mainLanguage !== existing.mainLanguage && {
+              widgetConfig: JSON.stringify(
+                messengerTextsForDefaultLanguage(
+                  parseWidgetConfig(org.widgetConfig),
+                  existing.mainLanguage,
+                  next.mainLanguage
+                )
+              ),
+            }),
         })
         .where(eq(settings.id, org.id))
       return { next, swappedArticleIds: moved.swappedArticleIds }
@@ -977,10 +1018,15 @@ export async function updateLanguageConfig(
 }
 
 /**
- * A help-center update. `seo` and `autoTranslate` may be partial: they are
- * merged over the stored section, so a caller never sends back a copy it read.
+ * A help-center update. `locales`, `seo` and `autoTranslate` may be partial:
+ * they are merged over the stored section, so a caller never sends back a copy
+ * it read. The glossary's fixed translations replace the stored ones whole.
  */
-export type HelpCenterConfigUpdate = Omit<Partial<HelpCenterConfig>, 'seo' | 'autoTranslate'> & {
+export type HelpCenterConfigUpdate = Omit<
+  Partial<HelpCenterConfig>,
+  'seo' | 'autoTranslate' | 'locales'
+> & {
+  locales?: Partial<HelpCenterConfig['locales']>
   seo?: Partial<HelpCenterConfig['seo']>
   autoTranslate?: Partial<HelpCenterConfig['autoTranslate']>
 }
@@ -992,12 +1038,10 @@ export async function updateHelpCenterConfig(
   log.info('update help center config')
   try {
     const updated = await writeLockedSettings(options, async (tx, org) => {
-      const existing = parseJsonConfig(org.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
-      const next = deepMerge(existing, input as Partial<HelpCenterConfig>)
-      await tx
-        .update(settings)
-        .set({ helpCenterConfig: JSON.stringify(next) })
-        .where(eq(settings.id, org.id))
+      const next = deepMerge(parseHelpCenterConfig(org), input as Partial<HelpCenterConfig>)
+      const fixedTranslations = input.autoTranslate?.fixedTranslations
+      if (fixedTranslations) next.autoTranslate = { ...next.autoTranslate, fixedTranslations }
+      await tx.update(settings).set(helpCenterColumns(org, next)).where(eq(settings.id, org.id))
       return next
     })
     return updated
@@ -1005,81 +1049,6 @@ export async function updateHelpCenterConfig(
     log.error({ err: error }, 'update help center config failed')
     wrapDbError('update help center config', error)
   }
-}
-
-/**
- * Enable an additional help-center locale (domains/languages §2). Requires a
- * non-empty homepage title: a locale with no
- * chrome strings has nothing to show on its own homepage. Idempotent --
- * re-enabling an already-enabled locale just replaces its chrome.
- */
-export async function enableHelpCenterLocale(input: {
-  locale: string
-  chrome: HelpCenterLocaleChromeStrings
-}): Promise<HelpCenterLocalesConfig> {
-  if (!input.chrome.homepageTitle.trim()) {
-    throw new ValidationError(
-      'HC_LOCALE_TITLE_REQUIRED',
-      'Enabling a locale requires a homepage title'
-    )
-  }
-  const limit = (await getTierLimits()).maxHelpCenterLocales
-  // The lock is held to the end of the transaction, so two concurrent enables
-  // read the same language count only one at a time and cannot both take the
-  // last slot. The read and the write both run on the transaction.
-  const locales = await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext('quackback:help_center_locale_slot'))`
-    )
-    const org = await requireSettings(tx)
-    const existing = parseJsonConfig(org.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
-    if (input.locale === existing.locales.default) {
-      throw new ValidationError('HC_LOCALE_IS_DEFAULT', 'The default locale is always enabled')
-    }
-    const alreadyEnabled = existing.locales.additional.includes(input.locale)
-    if (!alreadyEnabled && limit !== null) {
-      // The default language counts toward the plan's language cap.
-      const enabled = 1 + existing.locales.additional.length
-      if (enabled >= limit) {
-        throw new TierLimitError({
-          limit: 'maxHelpCenterLocales',
-          code: 'HC_LOCALE_LIMIT',
-          current: enabled,
-          max: limit,
-          message: `You've reached your plan's help center languages limit (${limit}). Upgrade to add more.`,
-        })
-      }
-    }
-    const additional = alreadyEnabled
-      ? existing.locales.additional
-      : [...existing.locales.additional, input.locale]
-    const next = deepMerge(existing, {
-      locales: {
-        ...existing.locales,
-        additional,
-        chrome: { ...existing.locales.chrome, [input.locale]: input.chrome },
-      },
-    } as Partial<HelpCenterConfig>)
-    await tx
-      .update(settings)
-      .set({ helpCenterConfig: JSON.stringify(next) })
-      .where(eq(settings.id, org.id))
-    return next.locales
-  })
-  await invalidateSettingsCache()
-  return locales
-}
-
-/** Disabling a locale keeps its translation rows (re-enabling picks them back up). */
-export async function disableHelpCenterLocale(locale: string): Promise<HelpCenterLocalesConfig> {
-  const current = await getHelpCenterConfig('fresh')
-  const updated = await updateHelpCenterConfig({
-    locales: {
-      ...current.locales,
-      additional: current.locales.additional.filter((l) => l !== locale),
-    },
-  })
-  return updated.locales
 }
 
 export async function updateHelpCenterLocaleChrome(input: {
@@ -1094,19 +1063,9 @@ export async function updateHelpCenterLocaleChrome(input: {
   const { assertHelpCenterLocaleEditable } =
     await import('@/lib/server/domains/plan-limits/plan-limits.locales')
   await assertHelpCenterLocaleEditable(input.locale)
-  const existingChrome = current.locales.chrome[input.locale] ?? {
-    homepageTitle: '',
-    homepageDescription: '',
-    searchPlaceholder: '',
-  }
+  const stored = current.locales.chrome[input.locale] ?? DEFAULT_HELP_CENTER_LOCALE_CHROME
   const updated = await updateHelpCenterConfig({
-    locales: {
-      ...current.locales,
-      chrome: {
-        ...current.locales.chrome,
-        [input.locale]: { ...existingChrome, ...input.chrome },
-      },
-    },
+    locales: { chrome: { [input.locale]: { ...stored, ...input.chrome } } },
   })
   return updated.locales
 }
@@ -1347,11 +1306,8 @@ async function readWorkspaceSettings(): Promise<WorkspaceSettings | null> {
     const assistantIdentity = assistantConfig.success
       ? assistantConfig.data.identity
       : DEFAULT_ASSISTANT_CONFIG.identity
-    const helpCenterConfig = parseJsonConfig(org.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
-    const languageConfig = parseLanguageConfig(
-      org.languageConfig,
-      helpCenterConfig.locales?.default
-    )
+    const helpCenterConfig = parseHelpCenterConfig(org)
+    const languageConfig = parseLanguageConfig(org.languageConfig, helpCenterConfig.locales.default)
     const statusConfig = resolveStatusSettings(org.metadata)
 
     const featureFlags = resolveFeatureFlags(org.featureFlags)

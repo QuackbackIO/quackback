@@ -8,6 +8,16 @@
 import 'zod-openapi' // TypeScript type augmentation for .meta()
 import { z } from 'zod'
 
+/**
+ * How an internal note @mentions a teammate, for the note endpoints' docs.
+ * Kept in step with the MCP note tool's description.
+ */
+export const NOTE_MENTION_DESCRIPTION =
+  'To @mention a teammate, write `[@ id="principal_..." label="Name"]` in `content`, with the ' +
+  "teammate's principal id (from GET /principals). The teammate is notified as for a mention " +
+  'written in the inbox, and the notice names the note author shown in the inbox. An id that ' +
+  'is not a current teammate is kept as the plain text `@Name`.'
+
 // Timestamp schema
 export const TimestampSchema = z.string().datetime().meta({
   description: 'ISO 8601 timestamp',
@@ -19,7 +29,7 @@ export const PersonLanguageSchema = z
   .object({
     language: z.string().nullable().meta({
       description:
-        "The person's language, as a product language code: the one they chose (or that was set for them with PATCH /users/{principalId}), else the one last detected, else the one their sign-in provider gave, each skipped when the product does not have it. null when none is known. Emails use it when source is chosen or detected, and the workspace's main language otherwise.",
+        "The person's language, as a product language code: the one they chose (or that was set for them with PATCH /users/{principalId}), else the one last detected, else the one their sign-in provider gave, each skipped when the product does not have it. null when none is known. Emails use it when source is chosen or detected, and the workspace's default language otherwise.",
       example: 'de',
     }),
     source: z.enum(['chosen', 'detected', 'identity_provider']).nullable().meta({

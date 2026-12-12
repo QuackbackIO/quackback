@@ -627,7 +627,7 @@ export const postStatusDowntimeAsPastIncidentFn = createServerFn({ method: 'POST
     )
   })
 
-/** Snooze until a time: it posts then if the monitor is still down. */
+/** Snooze until a time: it posts then if the monitor is still down. Refused (HELD) for one that does not post by itself. */
 export const snoozeStatusDowntimeFn = createServerFn({ method: 'POST' })
   .validator(snoozeDowntimeSchema)
   .handler(async ({ data }) => {
@@ -688,17 +688,24 @@ export const getStatusIncidentAdminFn = createServerFn({ method: 'GET' })
     const incident = await findStatusIncidentById(data.id as StatusIncidentId)
     if (!incident) return null
 
-    // Approximate "emailed N subscribers" for the editor's publish marker.
-    // The recipient count is not persisted at publish time (the claim only
-    // writes notified_at), so this is the CURRENT active pool for the
-    // affected components — the editor copy hedges accordingly ("~N"). A row
-    // published with "Email subscribers" off is stamped notified_at without
-    // a send, so it has no recipients.
+    // The publish row's "emailed N subscribers": the number the send
+    // recorded (notifiedRecipientCount) when there is one. A row published
+    // before it was recorded, or whose send has not run yet, gets an estimate
+    // instead: the active pool for the affected components among those who
+    // had subscribed by then. It cannot see whom the send skipped or who has
+    // left since, so the editor hedges it ("~N"). A row published with
+    // "Email subscribers" off is stamped notified_at without a send, so it
+    // has no recipients.
     let notifiedSubscriberCount: number | null = null
-    if (incident.notifySubscribers && incident.notifiedAt && !incident.backfilled) {
+    if (
+      incident.notifiedRecipientCount === null &&
+      incident.notifySubscribers &&
+      incident.notifiedAt &&
+      !incident.backfilled
+    ) {
       notifiedSubscriberCount = await countActiveSubscribersForComponents(
         incident.affectedComponents.map((c) => c.componentId),
-        incident.id
+        incident.notifiedAt
       )
     }
 

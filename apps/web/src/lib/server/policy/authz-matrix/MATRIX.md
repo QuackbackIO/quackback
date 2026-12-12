@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 852 surfaces
+### Server functions (`requireAuth`) — 858 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -179,6 +179,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/admin.ts`::searchPeopleFn | people.view |
 | `lib/server/functions/admin.ts`::updateMemberRoleFn | member.manage |
 | `lib/server/functions/admin.ts`::forceSignOutUserFn | auth.manage |
+| `lib/server/functions/admin.ts`::fetchOpenWorkOwnedByFn | member.manage |
 | `lib/server/functions/admin.ts`::removeTeamMemberFn | member.manage |
 | `lib/server/functions/admin.ts`::fetchOnboardingStatus | member.view |
 | `lib/server/functions/admin.ts`::setLaunchTaskResolutionFn | settings.manage |
@@ -269,6 +270,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/assistant-web-sources.ts`::syncWebsiteFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::setWebsiteAvailabilityFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::deleteWebsiteFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-website-notices.ts`::dismissWebsiteDropNoticeFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/audit-log.ts`::listAuditEventsFn | audit.view |
 | `lib/server/functions/auth-provider-credentials.ts`::saveAuthProviderCredentialsFn | auth.manage |
 | `lib/server/functions/auth-provider-credentials.ts`::deleteAuthProviderCredentialsFn | auth.manage |
@@ -437,6 +439,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/conversation.ts`::translateConversationMessagesFn | conversation.view |
 | `lib/server/functions/conversation.ts`::setInboxTranslationEnabledFn | conversation.manage |
 | `lib/server/functions/conversation.ts`::dismissInboxTranslationSuggestionFn | conversation.manage |
+| `lib/server/functions/copilot-languages.ts`::getCopilotLanguagesFn | copilot.use |
 | `lib/server/functions/customer-context.ts`::fetchCustomerContextFn | integration.view |
 | `lib/server/functions/data-runs.ts`::listExportRunsFn | settings.manage |
 | `lib/server/functions/data-runs.ts`::listImportRunsFn | settings.manage |
@@ -476,13 +479,10 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/help-center-redirect-rules.ts`::listRedirectRulesFn | help_center.manage |
 | `lib/server/functions/help-center-redirect-rules.ts`::createRedirectRuleFn | help_center.manage |
 | `lib/server/functions/help-center-redirect-rules.ts`::deleteRedirectRuleFn | help_center.manage |
+| `lib/server/functions/help-center-settings-changes.ts`::updateHelpCenterConfigFn | help_center.manage |
+| `lib/server/functions/help-center-settings-changes.ts`::updateHelpCenterSeoFn | help_center.manage |
+| `lib/server/functions/help-center-settings-changes.ts`::updateHelpCenterLocaleChromeFn | help_center.manage |
 | `lib/server/functions/help-center-settings.ts`::getHelpCenterConfigFn | help_center.manage |
-| `lib/server/functions/help-center-settings.ts`::updateHelpCenterConfigFn | help_center.manage |
-| `lib/server/functions/help-center-settings.ts`::updateHelpCenterSeoFn | help_center.manage |
-| `lib/server/functions/help-center-settings.ts`::enableHelpCenterLocaleFn | help_center.manage |
-| `lib/server/functions/help-center-settings.ts`::disableHelpCenterLocaleFn | help_center.manage |
-| `lib/server/functions/help-center-settings.ts`::updateHelpCenterLocaleChromeFn | help_center.manage |
-| `lib/server/functions/help-center-settings.ts`::updateHelpCenterAutoTranslateFn | help_center.manage |
 | `lib/server/functions/help-center-translations.ts`::listArticleTranslationsFn | help_center.manage |
 | `lib/server/functions/help-center-translations.ts`::getArticleTranslationStatusesFn | help_center.manage |
 | `lib/server/functions/help-center-translations.ts`::upsertArticleTranslationFn | help_center.manage |
@@ -522,10 +522,13 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/integrations.ts`::addNotificationChannelFn | integration.manage |
 | `lib/server/functions/integrations.ts`::updateNotificationChannelFn | integration.manage |
 | `lib/server/functions/integrations.ts`::removeNotificationChannelFn | integration.manage |
+| `lib/server/functions/language-settings-changes.ts`::addLanguageFn | settings.manage |
+| `lib/server/functions/language-settings-changes.ts`::removeLanguageFn | settings.manage |
+| `lib/server/functions/language-settings-changes.ts`::updateLanguageSettingsFn | settings.manage |
+| `lib/server/functions/language-settings-changes.ts`::saveGlossaryTermFn | settings.manage |
+| `lib/server/functions/language-settings-changes.ts`::removeGlossaryTermFn | settings.manage |
+| `lib/server/functions/language-settings-changes.ts`::previewMainLanguageChangeFn | settings.manage |
 | `lib/server/functions/language-settings.ts`::getLanguageSettingsFn | settings.manage |
-| `lib/server/functions/language-settings.ts`::updateLanguageSettingsFn | settings.manage |
-| `lib/server/functions/language-settings.ts`::previewMainLanguageChangeFn | settings.manage |
-| `lib/server/functions/language-settings.ts`::getPostTranslationStatusFn | settings.manage |
 | `lib/server/functions/link-preview.ts`::unfurlLinkFn | END_USER (any authenticated) |
 | `lib/server/functions/macros.ts`::listMacrosFn | conversation.reply |
 | `lib/server/functions/macros.ts`::createMacroFn | conversation.manage |
@@ -609,7 +612,6 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/post-merge.ts`::fetchMergePreviewFn | post.view_private |
 | `lib/server/functions/post-owner-context.ts`::listOwnerCandidatesFn | post.set_owner |
 | `lib/server/functions/post-owner-context.ts`::getPostOwnerFn | post.set_owner |
-| `lib/server/functions/post-status-bulk.ts`::bulkChangePostStatusFn | post.set_status |
 | `lib/server/functions/post-status-hold.ts`::cancelHeldStatusNoticeFn | post.set_status |
 | `lib/server/functions/post-status-hold.ts`::pauseHeldStatusNoticeFn | post.set_status |
 | `lib/server/functions/post-tags.ts`::fetchTags | tag.view |
@@ -668,6 +670,10 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/section-domains.ts`::setSectionDomainFn | settings.custom_domain |
 | `lib/server/functions/section-domains.ts`::verifySectionDomainFn | settings.custom_domain |
 | `lib/server/functions/segment-integration.ts`::saveSegmentConnectionFn | integration.manage |
+| `lib/server/functions/settings-texts-drafts.ts`::draftHelpCenterTextsFn | help_center.manage |
+| `lib/server/functions/settings-texts-drafts.ts`::draftMessengerTextsFn | settings.manage |
+| `lib/server/functions/settings-texts.ts`::getHelpCenterTextLanguagesFn | help_center.manage |
+| `lib/server/functions/settings-texts.ts`::getMessengerTextLanguagesFn | settings.manage |
 | `lib/server/functions/settings.ts`::fetchPortalConfig | settings.manage |
 | `lib/server/functions/settings.ts`::fetchPortalPageConfigFn | DYNAMIC (settings.manage | settings.moderation | settings.branding) |
 | `lib/server/functions/settings.ts`::fetchAuthConfigFn | auth.manage |
@@ -1248,7 +1254,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-284 of 1274 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+284 of 1280 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 

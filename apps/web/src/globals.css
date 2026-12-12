@@ -438,6 +438,17 @@
   }
 }
 
+/* Typography wraps inline code in literal backticks. The monospace face
+   marks code on its own, in the widget, the help center and every other prose
+   block, so the backticks only show up as stray characters. The selector is
+   more specific than Typography's, so it wins wherever it sits. */
+@layer utilities {
+  .prose code:not(pre code)::before,
+  .prose code:not(pre code)::after {
+    content: none;
+  }
+}
+
 /* The main colour as text, icon or caret. The workspace theme (portal, widget,
    sign-in pages) declares --primary-ink, its readable shade (4.5:1 on the page
    and its cards), on the document in light and dark, so overlays portaled out
@@ -657,35 +668,26 @@ a svg,
 
 /* A row of the Emails tab (Settings > Email): its columns come from the list. */
 @utility email-row {
-  @apply relative grid scroll-mt-12 grid-cols-(--email-cols) items-center gap-3 px-4 py-2.5 text-[13px];
+  @apply grid scroll-mt-12 grid-cols-(--email-cols) items-center gap-x-2 px-4 py-2.5 text-[13px];
 
   &:not(:first-child) {
     @apply border-t border-border/50;
   }
 }
 
-/* A row that opens or expands on click. */
-@utility email-item {
-  @apply hover:bg-muted/40;
-}
-
-/* A row's grey line under its name, and its chevron. */
+/* A row's grey line under its name. */
 @utility email-sub {
   @apply text-muted-foreground;
 }
 
-@utility email-chevron {
-  @apply text-muted-foreground/60;
+/* Its Preview button. */
+@utility email-row-preview {
+  @apply -my-1 rounded-md px-2 py-1 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
 }
 
-/* Its name, a button that covers the row and opens the email. */
-@utility email-row-name {
-  @apply text-left text-sm font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring;
-}
-
-/* Its control, above the name's cover so it takes its own clicks. */
+/* Its control. */
 @utility email-row-control {
-  @apply relative z-10 flex items-center justify-end gap-2.5;
+  @apply flex items-center justify-end gap-2.5;
 }
 
 /* Text people wrote (titles, posts, comments, changelog entries): each

@@ -27,6 +27,8 @@ import {
   eq,
   principal,
   sql,
+  statusComponentGroups,
+  statusComponents,
   statusIncidentConversations,
   user,
 } from '@/lib/server/db'
@@ -92,6 +94,11 @@ vi.mock(
     }
   }
 )
+const workspace = vi.hoisted(() => ({ mainLanguage: 'en' }))
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getMainLanguage: async () => workspace.mainLanguage,
+}))
 
 import { getConversationIncidentLink, searchLinkableIncidents } from '../status.conversation-links'
 import {
@@ -172,6 +179,14 @@ async function repliesIn(conversationId: ConversationId) {
     )
 }
 
+async function addGroup() {
+  const [row] = await testDb
+    .insert(statusComponentGroups)
+    .values({ name: 'Internal', shareIncident: false })
+    .returning({ id: statusComponentGroups.id })
+  return row
+}
+
 async function jobsFor(payloadKey: string, id: string) {
   const rows = await testDb.execute(
     sql`SELECT dedupe_key, run_at FROM job_queue
@@ -187,6 +202,7 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
     send.failAfterInsert = false
     send.failBefore = null
     translate.fail = false
+    workspace.mainLanguage = 'en'
     agent = await teammate()
     customer = createId('principal')
     await testDb
@@ -446,6 +462,10 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
         target: { incidentId: incident },
         linkedBy: agent,
       })
+      await testDb
+        .update(conversations)
+        .set({ translationEnabled: true })
+        .where(eq(conversations.id, convo))
       await resolve(incident)
       translate.fail = true
       expect(await sendLinkedReplies({ incidentId: incident })).toMatchObject({ failed: 1 })
@@ -464,6 +484,20 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
       })
       expect(await sendLinkedReplies({ incidentId: incident })).toMatchObject({ sent: 1 })
       expect(send.calls[0].author).toBe(other)
+    })
+
+    it('sends the original when only automatic translation failed', async () => {
+      const incident = await postedIncident()
+      const convo = await conversation()
+      await linkConversationToIncident({
+        conversationId: convo,
+        target: { incidentId: incident },
+        linkedBy: agent,
+      })
+      await resolve(incident)
+      translate.fail = true
+      expect(await sendLinkedReplies({ incidentId: incident })).toMatchObject({ sent: 1 })
+      expect(send.calls).toHaveLength(1)
     })
 
     it('fails every conversation when the teammate it is sent as can no longer reply', async () => {
@@ -517,6 +551,116 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
           linkedBy: agent,
         })
       ).toMatchObject({ ok: true })
+    })
+
+    it('holds the reply when a monitor moved to another group goes down again within the resume window', async () => {
+      const api = await addMonitor()
+      const old = await goDown(api)
+      const convo = await conversation()
+      await linkConversationToIncident({
+        conversationId: convo,
+        target: { downtimeId: old.id },
+        linkedBy: agent,
+      })
+      const writer = await teammate()
+      await setPlannedReply({ target: { downtimeId: old.id }, body: 'Back up.', by: writer })
+      await goUp(api)
+      const group = await addGroup()
+      await testDb
+        .update(statusComponents)
+        .set({ groupId: group.id })
+        .where(eq(statusComponents.id, api))
+
+      // A new incident, not the old one resumed: the old one's reply would
+      // say it is fixed while the monitor is down again.
+      const again = await goDown(api)
+      expect(again.id).not.toBe(old.id)
+      expect(await sendLinkedReplies({ downtimeId: old.id })).toMatchObject({ sent: 0 })
+      expect(send.calls).toHaveLength(0)
+      const [link] = await testDb
+        .select()
+        .from(statusIncidentConversations)
+        .where(eq(statusIncidentConversations.conversationId, convo))
+      expect(link).toMatchObject({ downtimeId: again.id, replyState: 'pending' })
+
+      await goUp(api)
+      expect(await jobsFor('downtimeId', again.id)).toHaveLength(1)
+      expect(await sendLinkedReplies({ downtimeId: again.id })).toMatchObject({ sent: 1 })
+      expect(send.calls).toEqual([{ conversationId: convo, content: 'Back up.', author: writer }])
+    })
+
+    it("carries the links into a shared group's incident when the moved monitor joins it", async () => {
+      const api = await addMonitor()
+      const old = await goDown(api)
+      const convo = await conversation()
+      await linkConversationToIncident({
+        conversationId: convo,
+        target: { downtimeId: old.id },
+        linkedBy: agent,
+      })
+      const writer = await teammate()
+      await setPlannedReply({ target: { downtimeId: old.id }, body: 'Back up.', by: writer })
+      await goUp(api)
+      const [group] = await testDb
+        .insert(statusComponentGroups)
+        .values({ name: 'Payments' })
+        .returning({ id: statusComponentGroups.id })
+      const peer = await addMonitor({
+        name: 'Cards',
+        groupId: group.id,
+        checkConfig: { url: 'https://b.example.com/health' },
+      })
+      const peerDown = await goDown(peer)
+      await testDb
+        .update(statusComponents)
+        .set({ groupId: group.id })
+        .where(eq(statusComponents.id, api))
+
+      const joined = await goDown(api)
+      expect(joined.groupDraftId).toBe(peerDown.groupDraftId)
+      expect(await sendLinkedReplies({ downtimeId: old.id })).toMatchObject({ sent: 0 })
+      const [link] = await testDb
+        .select()
+        .from(statusIncidentConversations)
+        .where(eq(statusIncidentConversations.conversationId, convo))
+      expect(link).toMatchObject({ downtimeId: joined.id, replyState: 'pending' })
+
+      await goUp(api)
+      expect(await jobsFor('downtimeId', joined.id)).toHaveLength(1)
+      expect(await sendLinkedReplies({ downtimeId: joined.id })).toMatchObject({ sent: 1 })
+      expect(send.calls).toEqual([{ conversationId: convo, content: 'Back up.', author: writer }])
+    })
+
+    it('leaves a link where it is when its conversation was linked elsewhere before the monitor went down again', async () => {
+      const api = await addMonitor()
+      const old = await goDown(api)
+      const convo = await conversation()
+      await linkConversationToIncident({
+        conversationId: convo,
+        target: { downtimeId: old.id },
+        linkedBy: agent,
+      })
+      await goUp(api)
+      const elsewhere = await postedIncident('Search is slow')
+      expect(
+        await linkConversationToIncident({
+          conversationId: convo,
+          target: { incidentId: elsewhere },
+          linkedBy: agent,
+        })
+      ).toMatchObject({ ok: true })
+      await testDb
+        .update(statusComponents)
+        .set({ groupId: (await addGroup()).id })
+        .where(eq(statusComponents.id, api))
+
+      const again = await goDown(api)
+      expect(again.id).not.toBe(old.id)
+      const links = await testDb
+        .select({ downtimeId: statusIncidentConversations.downtimeId })
+        .from(statusIncidentConversations)
+        .where(eq(statusIncidentConversations.conversationId, convo))
+      expect(links.map((l) => l.downtimeId)).not.toContain(again.id)
     })
 
     it('sends to links made before Post when the posted incident resolves', async () => {
@@ -614,6 +758,25 @@ describe.skipIf(!fixture.available)('status incident conversation links (real Po
       const page = await listIncidentLinks({ incidentId: incident }, async (ids) => new Set(ids))
       expect(page?.target.reply.body).toBe((await monitorWordsIn('de')).linkedReply())
       expect(page?.target.reply.body).not.toBe(ENGLISH_MONITOR_WORDS.linkedReply())
+    })
+
+    it.each([
+      ['the language of their interface', { detectedLocale: 'de' }, 'de'],
+      ['the default language when theirs is not known', {}, 'fr'],
+    ] as const)('writes it for a teammate who chose none in %s', async (_name, known, language) => {
+      workspace.mainLanguage = 'fr'
+      await testDb
+        .update(user)
+        .set({ preferredLanguage: null, ...known })
+        .where(eq(user.id, (await principalUser(agent))!))
+      const incident = await postedIncident()
+      await linkConversationToIncident({
+        conversationId: await conversation(),
+        target: { incidentId: incident },
+        linkedBy: agent,
+      })
+      const page = await listIncidentLinks({ incidentId: incident }, async (ids) => new Set(ids))
+      expect(page?.target.reply.body).toBe((await monitorWordsIn(language)).linkedReply())
     })
   })
 })
