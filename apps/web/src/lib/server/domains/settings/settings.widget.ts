@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto'
-import { db, and, eq, lte, or, isNull, sql, settings } from '@/lib/server/db'
+import { db, and, eq, lte, or, isNull, sql, settings, type Transaction } from '@/lib/server/db'
 import {
   CURRENT_WIDGET_SDK_VERSION,
   sdkVersionFromWidgetRequest,
@@ -29,6 +29,7 @@ import { isWidgetMessengerEnabled } from '@/lib/shared/support-surfaces'
 
 import { logSettingsReadError } from './settings-log'
 import { externalWidgetOriginHostname, isLoopbackHostname } from './widget-origin'
+import { configChanges } from './config-changes'
 import { readStoredWidgetSecret } from './widget-secret-encryption'
 
 export { externalWidgetOriginHostname, isLoopbackHostname }
@@ -162,9 +163,10 @@ export async function getWidgetConfig(
   }
 }
 
+/** With `auditActor`, the changed values are audited in the same transaction. */
 export async function updateWidgetConfig(
   input: UpdateWidgetConfigInput,
-  options: SettingsWriteOptions = {}
+  options: SettingsWriteOptions & { auditActor?: AssistantConfigAuditActor } = {}
 ): Promise<WidgetConfig> {
   log.info('update widget config')
   try {
@@ -175,7 +177,8 @@ export async function updateWidgetConfig(
         const { routing: _routing, ...messenger } = incoming.messenger
         incoming.messenger = messenger
       }
-      const updated = deepMerge(parseWidgetConfig(org.widgetConfig), incoming)
+      const stored = parseWidgetConfig(org.widgetConfig)
+      const updated = deepMerge(stored, incoming)
       // The translations map replaces wholesale — deepMerge would union locale
       // keys, so a removed locale or a cleared field could never disappear.
       if (input.translations !== undefined) updated.translations = input.translations
@@ -183,12 +186,37 @@ export async function updateWidgetConfig(
         .update(settings)
         .set({ widgetConfig: JSON.stringify(updated) })
         .where(eq(settings.id, org.id))
+      if (options.auditActor) {
+        await recordWidgetConfigChange(
+          tx as Transaction,
+          org.id,
+          configChanges(stored, updated, 'widget'),
+          options.auditActor
+        )
+      }
       return updated
     })
   } catch (error) {
     log.error({ err: error }, 'update widget config failed')
     wrapDbError('update widget config', error)
   }
+}
+
+async function recordWidgetConfigChange(
+  tx: Transaction,
+  settingsId: string,
+  transitions: ReturnType<typeof configChanges>,
+  actor: AssistantConfigAuditActor
+): Promise<void> {
+  if (transitions.length === 0) return
+  const { headers, ...auditActor } = actor
+  await recordAuditEventInTransaction(tx, {
+    event: 'widget.config.changed',
+    actor: auditActor,
+    headers,
+    target: { type: 'settings', id: settingsId },
+    metadata: { changedPaths: transitions.map((change) => change.path), transitions },
+  })
 }
 
 export type WidgetActivationMode = 'messenger' | 'feedback'

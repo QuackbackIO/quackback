@@ -100,6 +100,8 @@ export type AuditEventType =
   // v1 access controls
   | 'board.access.changed'
   | 'moderation.default.changed'
+  // The widget settings were changed in the admin app (changed paths with old and new values).
+  | 'widget.config.changed'
   // A workspace turned one kind of email on or off (Settings > Email).
   | 'email.switch.changed'
   // The workspace footer shown at the bottom of every email was changed.

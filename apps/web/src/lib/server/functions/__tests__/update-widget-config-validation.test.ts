@@ -43,12 +43,18 @@ vi.mock('@/lib/server/domains/settings/settings.widget', async (importOriginal) 
   updateWidgetConfig: state.updateWidgetConfig,
 }))
 
+vi.mock('@tanstack/react-start/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-start/server')>()),
+  getRequestHeaders: () => new Headers(),
+}))
+
 const { updateWidgetConfigFn } = await import('../settings')
 
 beforeEach(() => {
   state.requireAuth.mockReset().mockResolvedValue({
     settings: { id: 'workspace_1' },
-    principal: { id: 'principal_1' },
+    principal: { id: 'principal_1', role: 'admin', type: 'user' },
+    user: { id: 'user_1', email: 'ada@example.com' },
   })
   state.updateWidgetConfig.mockReset().mockImplementation(async (input: unknown) => input)
 })
@@ -56,9 +62,12 @@ beforeEach(() => {
 describe('updateWidgetConfigFn launcher announcement', () => {
   it('saves the switch under the changelog settings', async () => {
     await updateWidgetConfigFn({ data: { changelog: { announceOnLauncher: true } } })
-    expect(state.updateWidgetConfig).toHaveBeenCalledWith({
-      changelog: { announceOnLauncher: true },
-    })
+    expect(state.updateWidgetConfig).toHaveBeenCalledWith(
+      {
+        changelog: { announceOnLauncher: true },
+      },
+      expect.anything()
+    )
   })
 
   it('refuses a non-boolean switch without saving', async () => {
@@ -72,15 +81,21 @@ describe('updateWidgetConfigFn launcher announcement', () => {
 describe('updateWidgetConfigFn reply alerts', () => {
   it('saves the reply alert style and the tab title switch under the messenger', async () => {
     await updateWidgetConfigFn({ data: { messenger: { replyAlerts: 'full', titleAlerts: true } } })
-    expect(state.updateWidgetConfig).toHaveBeenCalledWith({
-      messenger: { replyAlerts: 'full', titleAlerts: true },
-    })
+    expect(state.updateWidgetConfig).toHaveBeenCalledWith(
+      {
+        messenger: { replyAlerts: 'full', titleAlerts: true },
+      },
+      expect.anything()
+    )
   })
 
   it('accepts each reply alert style', async () => {
     for (const replyAlerts of ['badge', 'preview', 'full'] as const) {
       await updateWidgetConfigFn({ data: { messenger: { replyAlerts } } })
-      expect(state.updateWidgetConfig).toHaveBeenLastCalledWith({ messenger: { replyAlerts } })
+      expect(state.updateWidgetConfig).toHaveBeenLastCalledWith(
+        { messenger: { replyAlerts } },
+        expect.anything()
+      )
     }
   })
 
@@ -92,5 +107,21 @@ describe('updateWidgetConfigFn reply alerts', () => {
       updateWidgetConfigFn({ data: { messenger: { titleAlerts: 'yes' } } as never })
     ).rejects.toThrow()
     expect(state.updateWidgetConfig).not.toHaveBeenCalled()
+  })
+})
+
+describe('updateWidgetConfigFn audit', () => {
+  it('hands the signed-in teammate to the writer as the audit actor', async () => {
+    await updateWidgetConfigFn({ data: { position: 'bottom-left' } })
+    expect(state.updateWidgetConfig).toHaveBeenCalledWith(
+      { position: 'bottom-left' },
+      {
+        auditActor: expect.objectContaining({
+          userId: 'user_1',
+          email: 'ada@example.com',
+          role: 'admin',
+        }),
+      }
+    )
   })
 })
