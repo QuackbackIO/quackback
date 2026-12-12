@@ -315,7 +315,13 @@ export async function sendVisitorMessage(
   /** `fromTicketThread`: the ticket side wrote this message onto its pair
    *  (ticket-message.service's redirect), and that caller decides whether it
    *  is a ticket reply, so this send does not signal one itself. */
-  opts: { fromTicketThread?: boolean } = {}
+  opts: {
+    fromTicketThread?: boolean
+    /** The longest `content` this send stores. The composer's limit unless
+     *  the caller is the inbound email path, whose bound is its own. Never
+     *  read from the request: only server code names another limit. */
+    maxContentLength?: number
+  } = {}
 ): Promise<SendVisitorMessageResult> {
   // Defense in depth: every visitor-ingress channel funnels through here, so a
   // blocked visitor is refused at the shared seam even if a future channel
@@ -365,7 +371,8 @@ export async function sendVisitorMessage(
     ? resolvedBlockReply.content
     : validateContent(
         resolveMessageContent(input.content, safeContentJson),
-        attachments.length > 0 || !!fallbackLabel
+        attachments.length > 0 || !!fallbackLabel,
+        opts.maxContentLength
       )
   // A stored blockReply only ever comes from the server match above: one a
   // caller supplies in metadata is dropped, so it cannot pose as a rating or

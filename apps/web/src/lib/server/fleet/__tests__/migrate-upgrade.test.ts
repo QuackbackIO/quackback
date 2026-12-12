@@ -32,8 +32,7 @@ import {
 } from '@quackback/db/schema-ops'
 import { BUNDLED_MIGRATIONS, MIGRATIONS_DIR } from '@quackback/db/schema-version'
 
-const ADMIN_URL =
-  process.env.DRIFT_CHECK_DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/postgres'
+const ADMIN_URL = process.env.DRIFT_CHECK_DATABASE_URL!
 const RELEASED_TAG_PREFIX = '0125_'
 
 function dsnFor(db: string): string {
