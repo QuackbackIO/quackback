@@ -3512,6 +3512,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Modtaget via e-mail",
   "admin.inbox.messageBubble.emailCutAttached": "For lang til at blive vist i sin helhed. Hele e-mailen er vedhæftet.",
   "admin.inbox.messageBubble.emailCutDropped": "For lang til at blive vist i sin helhed. Resten blev ikke gemt.",
+  "admin.inbox.messageBubble.emailCutHtml": "For lang til at blive vist i sin helhed. Resten blev udeladt.",
   "admin.inbox.messageBubble.viaTicketThread": "· via sagstråden",
   "admin.inbox.messageBubble.flagged": "Markeret",
   "admin.inbox.pendingActionCard.checkingStatus": "Tjekker status…",

@@ -23,11 +23,30 @@ import {
   extractYoutubeId,
 } from '@/lib/shared/utils/sanitize'
 import { collectHeadings, createHeadingIds } from './heading-ids'
+import { MAX_PRE_LINKS, preTextHtml } from './email-pre-links'
+
+/**
+ * The language of a code block that holds text, not code: the part of a long
+ * email that is kept without its formatting. It is shown as text that wraps.
+ */
+export const EMAIL_TEXT_LANGUAGE = 'email-text'
+
+/**
+ * The language of a code block that holds the preformatted text of an email
+ * that is not code: a signature, a table drawn with spaces, a log. Every
+ * character is kept, and it is shown as body text in a fixed-width font, so
+ * what was lined up stays lined up, with long lines wrapped and the web and
+ * email addresses in it linked. The wrapping is also written as a style, for
+ * the mail clients that read no class.
+ */
+export const EMAIL_PRE_LANGUAGE = 'email-pre'
 
 // Emoji nodes carry their Unicode character; reading never needs the dataset.
 
 export function generateContentHTML(content: JSONContent): string {
   const headingIds = createHeadingIds(collectHeadings(content))
+  // One budget of links for all the preformatted email text in the document.
+  const preLinks = { left: MAX_PRE_LINKS }
 
   function renderNode(node: JSONContent): string {
     if (!node) return ''
@@ -136,9 +155,16 @@ export function generateContentHTML(content: JSONContent): string {
         return `<td class="border border-border p-2">${node.content?.map(renderNode).join('') ?? ''}</td>`
 
       case 'codeBlock': {
+        if (node.attrs?.language === EMAIL_PRE_LANGUAGE) {
+          const written = node.content?.map((child) => child.text ?? '').join('') ?? ''
+          return `<pre class="not-prose my-[1.25em] whitespace-pre-wrap font-mono text-[0.875em] first:mt-0 last:mb-0" style="white-space:pre-wrap">${preTextHtml(written, preLinks)}</pre>`
+        }
         const language = escapeHtmlAttr(String(node.attrs?.language ?? ''))
         const codeContent = node.content?.map(renderNode).join('') ?? ''
-        return `<pre class="not-prose rounded-lg bg-muted p-4 overflow-x-auto"><code class="language-${language}">${codeContent}</code></pre>`
+        const wraps = node.attrs?.language === EMAIL_TEXT_LANGUAGE
+        const preClass = wraps ? ' whitespace-pre-wrap font-sans' : ''
+        const codeClass = wraps ? ' font-sans' : ''
+        return `<pre class="not-prose rounded-lg bg-muted p-4 overflow-x-auto${preClass}"><code class="language-${language}${codeClass}">${codeContent}</code></pre>`
       }
 
       case 'image':

@@ -3512,6 +3512,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Ricevuto via email",
   "admin.inbox.messageBubble.emailCutAttached": "Troppo lungo per essere mostrato per intero. L'email completa è allegata.",
   "admin.inbox.messageBubble.emailCutDropped": "Troppo lungo per essere mostrato per intero. Il resto non è stato conservato.",
+  "admin.inbox.messageBubble.emailCutHtml": "Troppo lungo per essere mostrato per intero. Il resto è stato omesso.",
   "admin.inbox.messageBubble.viaTicketThread": "· tramite il thread del ticket",
   "admin.inbox.messageBubble.flagged": "Contrassegnato",
   "admin.inbox.pendingActionCard.checkingStatus": "Verifica dello stato…",

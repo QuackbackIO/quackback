@@ -3512,6 +3512,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Rebut per correu",
   "admin.inbox.messageBubble.emailCutAttached": "Massa llarg per mostrar-lo sencer. El correu complet està adjunt.",
   "admin.inbox.messageBubble.emailCutDropped": "Massa llarg per mostrar-lo sencer. La resta no s'ha conservat.",
+  "admin.inbox.messageBubble.emailCutHtml": "Massa llarg per mostrar-lo sencer. La resta s'ha omès.",
   "admin.inbox.messageBubble.viaTicketThread": "· des del fil del tiquet",
   "admin.inbox.messageBubble.flagged": "Marcat",
   "admin.inbox.pendingActionCard.checkingStatus": "S’està comprovant l’estat…",

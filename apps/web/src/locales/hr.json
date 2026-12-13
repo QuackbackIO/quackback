@@ -3512,6 +3512,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Primljeno e-poštom",
   "admin.inbox.messageBubble.emailCutAttached": "Predugo za prikaz u cijelosti. Cijela e-poruka je u privitku.",
   "admin.inbox.messageBubble.emailCutDropped": "Predugo za prikaz u cijelosti. Ostatak nije sačuvan.",
+  "admin.inbox.messageBubble.emailCutHtml": "Predugo za prikaz u cijelosti. Ostatak je izostavljen.",
   "admin.inbox.messageBubble.viaTicketThread": "· putem niti zahtjeva",
   "admin.inbox.messageBubble.flagged": "Označeno zastavicom",
   "admin.inbox.pendingActionCard.checkingStatus": "Provjera statusa…",

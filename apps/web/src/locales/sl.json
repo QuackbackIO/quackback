@@ -3512,6 +3512,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Prejeto po e-pošti",
   "admin.inbox.messageBubble.emailCutAttached": "Predolgo za prikaz v celoti. Celotno e-sporočilo je v priponki.",
   "admin.inbox.messageBubble.emailCutDropped": "Predolgo za prikaz v celoti. Preostanek ni bil shranjen.",
+  "admin.inbox.messageBubble.emailCutHtml": "Predolgo za prikaz v celoti. Preostanek je bil izpuščen.",
   "admin.inbox.messageBubble.viaTicketThread": "· prek niti zahtevka",
   "admin.inbox.messageBubble.flagged": "Z zastavico",
   "admin.inbox.pendingActionCard.checkingStatus": "Preverjanje stanja …",

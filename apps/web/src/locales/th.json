@@ -3570,6 +3570,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "ได้รับทางอีเมล",
   "admin.inbox.messageBubble.emailCutAttached": "ยาวเกินกว่าจะแสดงทั้งหมด แนบอีเมลฉบับเต็มไว้แล้ว",
   "admin.inbox.messageBubble.emailCutDropped": "ยาวเกินกว่าจะแสดงทั้งหมด ส่วนที่เหลือไม่ได้ถูกเก็บไว้",
+  "admin.inbox.messageBubble.emailCutHtml": "ยาวเกินกว่าจะแสดงทั้งหมด ส่วนที่เหลือถูกตัดออก",
   "admin.inbox.messageBubble.viaTicketThread": "· ผ่านเธรดคำร้อง",
   "admin.inbox.messageBubble.flagged": "ปักธงแล้ว",
   "admin.inbox.pendingActionCard.checkingStatus": "กำลังตรวจสอบสถานะ…",

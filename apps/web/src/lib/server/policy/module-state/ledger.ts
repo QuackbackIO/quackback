@@ -1572,15 +1572,6 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'would be wrong.',
   },
   {
-    file: 'apps/web/src/lib/server/content/email-html-to-content.ts',
-    name: 'turndown',
-    category: 'process-lifetime',
-    reason:
-      'A TurndownService configured with three literal style options (atx headings, fenced code, ' +
-      'dash bullets). Rules are registered at construction from constants and conversion is a pure ' +
-      'function of the HTML passed in, so a shared instance returns what a fresh one would.',
-  },
-  {
     file: 'apps/web/src/lib/server/auth/sso-test-callback.ts',
     name: 'SCRIPT_BREAKERS',
     category: 'process-lifetime',

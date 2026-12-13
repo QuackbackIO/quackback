@@ -14,7 +14,7 @@
 import { describe, it, expect } from 'vitest'
 import { render } from '@testing-library/react'
 import type { JSONContent } from '@tiptap/core'
-import { generateContentHTML } from '@/lib/shared/content-html'
+import { EMAIL_PRE_LANGUAGE, generateContentHTML } from '@/lib/shared/content-html'
 import { RichTextContent } from '../rich-text-content'
 
 describe('generateContentHTML — mention nodes', () => {
@@ -124,5 +124,40 @@ describe('RichTextContent — embed placeholder survives DOMPurify', () => {
     expect(placeholder).not.toBeNull()
     expect(placeholder!.getAttribute('data-kind')).toBe('ticket')
     expect(placeholder!.getAttribute('data-id')).toBe('ticket_01ktjwt5tyf6br9mw521h13n6n')
+  })
+})
+
+describe('RichTextContent: the preformatted text of an email', () => {
+  it('keeps the links and the wrapping once the page has cleaned the HTML', () => {
+    const written =
+      '-- \nJo  Park\nhttps://e.com/jo jo@e.com\njavascript:alert(1) <img src=x onerror=alert(1)>'
+    const { container } = render(
+      <RichTextContent
+        content={{
+          type: 'doc',
+          content: [
+            {
+              type: 'codeBlock',
+              attrs: { language: EMAIL_PRE_LANGUAGE },
+              content: [{ type: 'text', text: written }],
+            },
+          ],
+        }}
+      />
+    )
+    const pre = container.querySelector('pre')
+    expect(pre?.textContent).toBe(written)
+    expect(pre?.getAttribute('style')).toContain('white-space')
+    expect(pre?.className).toContain('whitespace-pre-wrap')
+    expect(container.querySelector('img')).toBeNull()
+    const links = [...container.querySelectorAll('a')]
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      'https://e.com/jo',
+      'mailto:jo@e.com',
+    ])
+    for (const link of links) {
+      expect(link.getAttribute('target')).toBe('_blank')
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+    }
   })
 })

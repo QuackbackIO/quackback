@@ -3570,6 +3570,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Otrzymano e-mailem",
   "admin.inbox.messageBubble.emailCutAttached": "Za długie, by pokazać w całości. Cały e-mail jest w załączniku.",
   "admin.inbox.messageBubble.emailCutDropped": "Za długie, by pokazać w całości. Reszta nie została zachowana.",
+  "admin.inbox.messageBubble.emailCutHtml": "Za długie, by pokazać w całości. Reszta została pominięta.",
   "admin.inbox.messageBubble.viaTicketThread": "· przez wątek sprawy",
   "admin.inbox.messageBubble.flagged": "Oznaczona",
   "admin.inbox.pendingActionCard.checkingStatus": "Sprawdzanie statusu…",

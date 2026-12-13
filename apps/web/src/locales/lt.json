@@ -3512,6 +3512,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Gauta el. paštu",
   "admin.inbox.messageBubble.emailCutAttached": "Per ilgas, kad būtų rodomas visas. Visas el. laiškas pridėtas.",
   "admin.inbox.messageBubble.emailCutDropped": "Per ilgas, kad būtų rodomas visas. Likusi dalis neišsaugota.",
+  "admin.inbox.messageBubble.emailCutHtml": "Per ilgas, kad būtų rodomas visas. Likusi dalis praleista.",
   "admin.inbox.messageBubble.viaTicketThread": "· per užklausos giją",
   "admin.inbox.messageBubble.flagged": "Pažymėta",
   "admin.inbox.pendingActionCard.checkingStatus": "Tikrinama būsena…",

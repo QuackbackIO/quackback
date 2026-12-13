@@ -3512,6 +3512,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "E-mailben érkezett",
   "admin.inbox.messageBubble.emailCutAttached": "Túl hosszú a teljes megjelenítéshez. A teljes e-mail csatolva van.",
   "admin.inbox.messageBubble.emailCutDropped": "Túl hosszú a teljes megjelenítéshez. A többi nem lett megőrizve.",
+  "admin.inbox.messageBubble.emailCutHtml": "Túl hosszú a teljes megjelenítéshez. A többi kimaradt.",
   "admin.inbox.messageBubble.viaTicketThread": "· a jegy szálán keresztül",
   "admin.inbox.messageBubble.flagged": "Megjelölve",
   "admin.inbox.pendingActionCard.checkingStatus": "Állapot ellenőrzése…",

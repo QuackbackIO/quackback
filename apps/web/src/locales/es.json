@@ -3570,6 +3570,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Recibido por correo",
   "admin.inbox.messageBubble.emailCutAttached": "Demasiado largo para mostrarlo completo. El correo completo está adjunto.",
   "admin.inbox.messageBubble.emailCutDropped": "Demasiado largo para mostrarlo completo. El resto no se conservó.",
+  "admin.inbox.messageBubble.emailCutHtml": "Demasiado largo para mostrarlo completo. El resto se omitió.",
   "admin.inbox.messageBubble.viaTicketThread": "· desde el hilo del ticket",
   "admin.inbox.messageBubble.flagged": "Marcado",
   "admin.inbox.pendingActionCard.checkingStatus": "Comprobando estado…",

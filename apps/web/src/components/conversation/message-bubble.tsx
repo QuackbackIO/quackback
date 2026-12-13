@@ -1040,10 +1040,15 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                   id: 'admin.inbox.messageBubble.emailCutAttached',
                   defaultMessage: 'Too long to show in full. The whole email is attached.',
                 })
-              : intl.formatMessage({
-                  id: 'admin.inbox.messageBubble.emailCutDropped',
-                  defaultMessage: 'Too long to show in full. The rest was not kept.',
-                })}
+              : message.emailBodyCut === 'html'
+                ? intl.formatMessage({
+                    id: 'admin.inbox.messageBubble.emailCutHtml',
+                    defaultMessage: 'Too long to show in full. The rest was left out.',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.inbox.messageBubble.emailCutDropped',
+                    defaultMessage: 'Too long to show in full. The rest was not kept.',
+                  })}
           </p>
         )}
 
