@@ -3512,6 +3512,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Prijaté e-mailom",
   "admin.inbox.messageBubble.emailCutAttached": "Príliš dlhé na zobrazenie celé. Celý e-mail je v prílohe.",
   "admin.inbox.messageBubble.emailCutDropped": "Príliš dlhé na zobrazenie celé. Zvyšok nebol uložený.",
+  "admin.inbox.messageBubble.emailCutHtml": "Príliš dlhé na zobrazenie celé. Zvyšok bol vynechaný.",
   "admin.inbox.messageBubble.viaTicketThread": "· cez vlákno tiketu",
   "admin.inbox.messageBubble.flagged": "Označené",
   "admin.inbox.pendingActionCard.checkingStatus": "Overuje sa stav…",

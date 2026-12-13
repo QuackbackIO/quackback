@@ -3570,6 +3570,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Получено по почте",
   "admin.inbox.messageBubble.emailCutAttached": "Слишком длинное, чтобы показать целиком. Письмо целиком во вложении.",
   "admin.inbox.messageBubble.emailCutDropped": "Слишком длинное, чтобы показать целиком. Остальное не сохранено.",
+  "admin.inbox.messageBubble.emailCutHtml": "Слишком длинное, чтобы показать целиком. Остальное опущено.",
   "admin.inbox.messageBubble.viaTicketThread": "· из ветки тикета",
   "admin.inbox.messageBubble.flagged": "Отмечено",
   "admin.inbox.pendingActionCard.checkingStatus": "Проверка статуса…",

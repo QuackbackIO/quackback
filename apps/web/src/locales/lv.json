@@ -3512,6 +3512,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Saņemts pa e-pastu",
   "admin.inbox.messageBubble.emailCutAttached": "Pārāk garš, lai parādītu pilnībā. Viss e-pasts ir pievienots.",
   "admin.inbox.messageBubble.emailCutDropped": "Pārāk garš, lai parādītu pilnībā. Pārējais netika saglabāts.",
+  "admin.inbox.messageBubble.emailCutHtml": "Pārāk garš, lai parādītu pilnībā. Pārējais tika izlaists.",
   "admin.inbox.messageBubble.viaTicketThread": "· caur pieteikuma pavedienu",
   "admin.inbox.messageBubble.flagged": "Atzīmēts",
   "admin.inbox.pendingActionCard.checkingStatus": "Pārbauda statusu…",

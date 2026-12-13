@@ -22,6 +22,8 @@ import type { TiptapContent } from '@/lib/server/db'
 import type { JSONContent } from '@tiptap/core'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import { parseEmbedUrl } from '@/lib/shared/embeds/parse-embed-url'
+import { EMAIL_PRE_LANGUAGE, EMAIL_TEXT_LANGUAGE } from '@/lib/shared/content-html'
+import { preTextLinks } from '@/lib/shared/email-pre-links'
 
 /**
  * Server-safe extensions for markdown conversion.
@@ -330,7 +332,22 @@ export function githubMarkdownToTiptapJson(markdown: string): TiptapContent {
  * The output is from a trusted parser and does NOT need sanitizeTiptapContent().
  */
 export function markdownToTiptapJson(markdown: string): TiptapContent {
-  return manager.parse(markdown) as TiptapContent
+  const parsed = manager.parse(markdown) as TiptapContent
+  // A fence cannot name a language that only the email conversion writes. Every
+  // document is walked: the parser unescapes the info string, so the raw text
+  // is no guide to the language it ends with.
+  return withoutEmailLanguages(parsed)
+}
+
+/** `node` with each code block in an email language made a code block in none. */
+function withoutEmailLanguages<T extends JSONContent>(node: T): T {
+  if (node.type === 'codeBlock') {
+    const language = node.attrs?.language
+    if (language !== EMAIL_PRE_LANGUAGE && language !== EMAIL_TEXT_LANGUAGE) return node
+    return { ...node, attrs: { ...node.attrs, language: null } }
+  }
+  if (!Array.isArray(node.content)) return node
+  return { ...node, content: node.content.map(withoutEmailLanguages) }
 }
 
 /**
@@ -829,6 +846,13 @@ function nodeHasExternalLink(node: JSONContent, origin?: string): boolean {
         if (typeof href === 'string' && hrefIsExternalLink(href, origin)) return true
       }
     }
+  }
+  // The addresses in the preformatted text of an email are links when it is
+  // shown, so they count as links here. Only the email conversion stores such
+  // a block (the sanitizer makes any other plain code); this is a second check.
+  if (node.type === 'codeBlock' && node.attrs?.language === EMAIL_PRE_LANGUAGE) {
+    const written = (node.content ?? []).map((child) => child.text ?? '').join('')
+    return preTextLinks(written).some((href) => hrefIsExternalLink(href, origin))
   }
   return Array.isArray(node.content)
     ? node.content.some((child) => nodeHasExternalLink(child, origin))

@@ -140,3 +140,46 @@ describe('capEmailHtml', () => {
     expect(elapsedMs).toBeLessThan(30_000)
   }, 180_000)
 })
+
+describe('capEmailHtml on a body made long by what no conversion reads', () => {
+  const words = '<p>the whole <b>message</b></p>'
+
+  it.each([
+    ['an embedded image', `<img src="data:image/png;base64,${'A'.repeat(5_000)}" alt="shot">`],
+    ['a style sheet', `<style>${'.a{color:red}'.repeat(400)}</style>`],
+    ['a script', `<script>${'x();'.repeat(1_200)}</script>`],
+    ['a comment', `<!--[if gte mso 9]><xml>${'<o:x>y</o:x>'.repeat(400)}</xml><![endif]-->`],
+  ])('leaves out %s ahead of the words instead of cutting the words off', (_name, unread) => {
+    const capped = capEmailHtml(`${unread}${words}`, 1_000)
+
+    expect(capped.truncated).toBe(false)
+    expect(capped.html.endsWith(words)).toBe(true)
+    expect(emailHtmlToContent(capped.html).text).toBe(emailHtmlToContent(`${unread}${words}`).text)
+  })
+
+  it.each([
+    ['a title that names a tag', '<title>Re: the <style> tag</title>', ''],
+    ['a title that holds a comment mark', '<title>a <!-- b</title>', ''],
+    ['an inline drawing', '<p>before</p><svg><defs><style/></defs><path/></svg>', 'before\n'],
+  ])('keeps the words after %s', (_name, head, before) => {
+    const image = `<img src="data:image/png;base64,${'A'.repeat(5_000)}">`
+    const capped = capEmailHtml(`${head}<p>words</p>${image}<p>more</p>`, 1_000)
+
+    expect(capped.truncated).toBe(false)
+    expect(emailHtmlToContent(capped.html).text).toBe(`${before}words\nmore`)
+  })
+
+  it('cuts what is still too long once those are left out', () => {
+    const html = `<style>${'.a{}'.repeat(500)}</style>${'<p>abcdefghij</p>'.repeat(100)}`
+    const capped = capEmailHtml(html, 400)
+
+    expect(capped.truncated).toBe(true)
+    expect(capped.html.length).toBeLessThanOrEqual(400)
+    expect(capped.html.startsWith('<style></style><p>abcdefghij</p>')).toBe(true)
+  })
+
+  it('returns a body within the limit untouched, whatever it holds', () => {
+    const html = `<!-- note --><style>p{}</style>${words}`
+    expect(capEmailHtml(html).html).toBe(html)
+  })
+})

@@ -3570,6 +3570,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Отримано поштою",
   "admin.inbox.messageBubble.emailCutAttached": "Задовге, щоб показати повністю. Увесь лист у вкладенні.",
   "admin.inbox.messageBubble.emailCutDropped": "Задовге, щоб показати повністю. Решту не збережено.",
+  "admin.inbox.messageBubble.emailCutHtml": "Задовге, щоб показати повністю. Решту пропущено.",
   "admin.inbox.messageBubble.viaTicketThread": "· з гілки звернення",
   "admin.inbox.messageBubble.flagged": "Позначено",
   "admin.inbox.pendingActionCard.checkingStatus": "Перевірка статусу…",

@@ -18,6 +18,12 @@
  * policy refuses), and the mark says so. A failed upload of such a body is
  * retried instead.
  *
+ * An email's HTML has a bound of its own, earlier: the conversion reads the
+ * start of a body longer than `MAX_INBOUND_HTML_CHARS`. That cut is marked
+ * here as well, so that one mark tells the inbox what a message is missing. A
+ * file is called the whole email only when it holds the whole text, which it
+ * does not when the text itself was read from HTML that was cut.
+ *
  * The bound exists for the database, not for taste: `conversation_messages`
  * builds a full-text vector from `content` in the insert, Postgres refuses a
  * vector over 1 MB, and a refused insert would fail the delivery every time it
@@ -61,6 +67,14 @@ export interface FittedEmailBody {
    *  body's own length when it is stored whole past it. */
   maxLength: number
 }
+
+/**
+ * How the HTML bound cut an email before its body is fitted here, when it did.
+ * `'document'`: the formatted body is the start of the email and the text is
+ * whole, because the email had a text part. `'text'`: the text was read from
+ * the HTML, so it is the start of the email too.
+ */
+export type EmailHtmlCut = 'document' | 'text'
 
 /** The first `limit` UTF-16 units of `text`, never ending on half a surrogate
  *  pair: a lone high surrogate is not valid text and Postgres refuses it. */
@@ -134,19 +148,26 @@ async function fitsMessageIndex(text: string): Promise<boolean> {
  * so the delivery is retried, and only with no storage or a refused file is
  * the rest dropped, because an insert that fails would fail on every
  * redelivery. Logs sizes, never content.
+ *
+ * `htmlCut` says the email's HTML was already cut to what is converted. The
+ * message is then marked for that whenever no stronger mark applies: the file
+ * of a body whose text came from the cut HTML is kept, and is not called the
+ * whole email.
  */
 export async function fitEmailBody(
   rawContent: string,
   attachments: ConversationAttachment[] | undefined,
-  senderPrincipalId: PrincipalId | null
+  senderPrincipalId: PrincipalId | null,
+  htmlCut?: EmailHtmlCut
 ): Promise<FittedEmailBody> {
   const kept = attachments ?? []
   const whole = rawContent?.trim() ?? ''
+  const htmlCutMark: FittedEmailBody['metadata'] = htmlCut ? { emailBodyCut: 'html' } : {}
   if (whole.length <= MAX_EMAIL_MESSAGE_LENGTH) {
     return {
       content: rawContent,
       attachments: kept,
-      metadata: {},
+      metadata: htmlCutMark,
       maxLength: MAX_EMAIL_MESSAGE_LENGTH,
     }
   }
@@ -167,7 +188,9 @@ export async function fitEmailBody(
     return {
       content: cutOnCodePoint(whole, MAX_EMAIL_MESSAGE_LENGTH),
       attachments: [...room, file],
-      metadata: { emailBodyCut: 'attached' },
+      // The file holds all of `whole`, which is the whole email unless it was
+      // read from HTML that had been cut.
+      metadata: { emailBodyCut: htmlCut === 'text' ? 'html' : 'attached' },
       maxLength: MAX_EMAIL_MESSAGE_LENGTH,
     }
   }
@@ -176,7 +199,7 @@ export async function fitEmailBody(
       { bodyChars: whole.length },
       'inbound email body over the message limit with no file to keep it in; stored whole'
     )
-    return { content: whole, attachments: kept, metadata: {}, maxLength: whole.length }
+    return { content: whole, attachments: kept, metadata: htmlCutMark, maxLength: whole.length }
   }
   // The store failed for a reason a later delivery may not meet: retry rather
   // than drop text a working store would have kept.
@@ -240,18 +263,20 @@ export async function refusedForGood<T>(write: () => Promise<T>): Promise<T> {
 /**
  * Append an email reply to its conversation as the visitor's message: the
  * ordinary visitor send, with the body fitted to the email bound and that
- * bound, not the composer's, as the limit the send checks.
+ * bound, not the composer's, as the limit the send checks. `htmlCut` is passed
+ * on to the fit.
  */
 export async function sendEmailVisitorMessage(
   input: SendVisitorMessageInput,
   author: ConversationAuthorInput,
   actor: Actor,
-  contentJson?: TiptapContent | null
+  contentJson?: TiptapContent | null,
+  htmlCut?: EmailHtmlCut
 ): Promise<SendVisitorMessageResult> {
   // Imported here so the fit above stays cheap to import: the ticket and
   // first-email writes use it without loading the conversation service.
   const { sendVisitorMessage } = await import('./conversation.service')
-  const fitted = await fitEmailBody(input.content, input.attachments, author.principalId)
+  const fitted = await fitEmailBody(input.content, input.attachments, author.principalId, htmlCut)
   return refusedForGood(() =>
     sendVisitorMessage(
       {

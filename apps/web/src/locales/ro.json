@@ -3512,6 +3512,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Primit prin e-mail",
   "admin.inbox.messageBubble.emailCutAttached": "Prea lung pentru a fi afișat în întregime. E-mailul complet este atașat.",
   "admin.inbox.messageBubble.emailCutDropped": "Prea lung pentru a fi afișat în întregime. Restul nu a fost păstrat.",
+  "admin.inbox.messageBubble.emailCutHtml": "Prea lung pentru a fi afișat în întregime. Restul a fost omis.",
   "admin.inbox.messageBubble.viaTicketThread": "· prin firul tichetului",
   "admin.inbox.messageBubble.flagged": "Marcat",
   "admin.inbox.pendingActionCard.checkingStatus": "Se verifică starea…",

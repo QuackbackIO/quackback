@@ -3512,6 +3512,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Mottaget via e-post",
   "admin.inbox.messageBubble.emailCutAttached": "För långt för att visas i sin helhet. Hela mejlet är bifogat.",
   "admin.inbox.messageBubble.emailCutDropped": "För långt för att visas i sin helhet. Resten sparades inte.",
+  "admin.inbox.messageBubble.emailCutHtml": "För långt för att visas i sin helhet. Resten utelämnades.",
   "admin.inbox.messageBubble.viaTicketThread": "· via ärendetråden",
   "admin.inbox.messageBubble.flagged": "Flaggat",
   "admin.inbox.pendingActionCard.checkingStatus": "Kontrollerar status…",

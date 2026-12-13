@@ -3512,6 +3512,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Recebida por e-mail",
   "admin.inbox.messageBubble.emailCutAttached": "Demasiado longo para mostrar na íntegra. O e-mail completo está em anexo.",
   "admin.inbox.messageBubble.emailCutDropped": "Demasiado longo para mostrar na íntegra. O resto não foi guardado.",
+  "admin.inbox.messageBubble.emailCutHtml": "Demasiado longo para mostrar na íntegra. O resto foi omitido.",
   "admin.inbox.messageBubble.viaTicketThread": "· via mensagens do ticket",
   "admin.inbox.messageBubble.flagged": "Marcada",
   "admin.inbox.pendingActionCard.checkingStatus": "A verificar o estado…",

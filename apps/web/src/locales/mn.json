@@ -3512,6 +3512,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "Имэйлээр ирсэн",
   "admin.inbox.messageBubble.emailCutAttached": "Бүтнээр харуулахад хэт урт байна. Имэйлийг бүтнээр нь хавсаргасан.",
   "admin.inbox.messageBubble.emailCutDropped": "Бүтнээр харуулахад хэт урт байна. Үлдсэн хэсгийг хадгалаагүй.",
+  "admin.inbox.messageBubble.emailCutHtml": "Бүтнээр харуулахад хэт урт байна. Үлдсэн хэсгийг орхисон.",
   "admin.inbox.messageBubble.viaTicketThread": "· тикетийн урсгалаар",
   "admin.inbox.messageBubble.flagged": "Тэмдэглэсэн",
   "admin.inbox.pendingActionCard.checkingStatus": "Төлвийг шалгаж байна…",

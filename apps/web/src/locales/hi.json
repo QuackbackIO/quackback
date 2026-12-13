@@ -3512,6 +3512,7 @@
   "admin.inbox.messageBubble.receivedByEmail": "ईमेल से मिला",
   "admin.inbox.messageBubble.emailCutAttached": "पूरा दिखाने के लिए बहुत लंबा है। पूरा ईमेल संलग्न है।",
   "admin.inbox.messageBubble.emailCutDropped": "पूरा दिखाने के लिए बहुत लंबा है। बाकी हिस्सा नहीं रखा गया।",
+  "admin.inbox.messageBubble.emailCutHtml": "पूरा दिखाने के लिए बहुत लंबा है। बाकी हिस्सा छोड़ दिया गया।",
   "admin.inbox.messageBubble.viaTicketThread": "· टिकट थ्रेड से",
   "admin.inbox.messageBubble.flagged": "फ़्लैग किया गया",
   "admin.inbox.pendingActionCard.checkingStatus": "स्थिति जांची जा रही है…",

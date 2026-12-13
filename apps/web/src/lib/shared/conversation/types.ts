@@ -200,10 +200,12 @@ export interface ConversationMessageDTO {
   contentJson: TiptapContent | null
   /** True when this message arrived via the email channel (inbound reply). */
   viaEmail: boolean
-  /** The email was longer than a message holds, so `content` is its start.
+  /** The email was longer than a message holds, so the message is its start.
    *  `'attached'`: the whole text is among the attachments. `'dropped'`: it
-   *  could not be kept (no file storage, or the file was refused). */
-  emailBodyCut?: 'attached' | 'dropped'
+   *  could not be kept (no file storage, or the file was refused). `'html'`:
+   *  the email's HTML was longer than is converted, so the formatted body
+   *  stops there and nothing attached is the whole email. */
+  emailBodyCut?: 'attached' | 'dropped' | 'html'
   /** Outbound delivery onto a thread-addressed channel (GitHub issue, etc.).
    *  Null/absent for messenger, email, inbound, and notes. Optional so existing
    *  fixtures do not all need updating; toMessageDTO always sets it. */

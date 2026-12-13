@@ -7,6 +7,12 @@ import { generateContentHTML } from '@/lib/shared/content-html'
 interface RichTextContentProps {
   content: JSONContent
   className?: string
+  /**
+   * Writes the content as HTML. A conversation message passes
+   * `generateEmailContentHTML`, which links the addresses in the preformatted
+   * text of an email; no other content holds such text.
+   */
+  toHtml?: (content: JSONContent) => string
 }
 
 // DOMPurify config for sanitizing rendered TipTap HTML (defense-in-depth)
@@ -80,10 +86,14 @@ const DOMPURIFY_CONFIG = {
   ADD_ATTR: ['allowfullscreen', 'frameborder', 'allow'],
 }
 
-export function RichTextContent({ content, className }: RichTextContentProps) {
+export function RichTextContent({
+  content,
+  className,
+  toHtml = generateContentHTML,
+}: RichTextContentProps) {
   // Generate HTML from JSON content, with DOMPurify defense-in-depth on client
   if (typeof content === 'object' && content.type === 'doc') {
-    const rawHtml = generateContentHTML(content)
+    const rawHtml = toHtml(content)
     // DOMPurify requires a DOM — on the server, generateContentHTML already produces
     // controlled HTML from validated JSON (content is sanitized at ingestion time)
     const html = DOMPurify.isSupported ? DOMPurify.sanitize(rawHtml, DOMPURIFY_CONFIG) : rawHtml
