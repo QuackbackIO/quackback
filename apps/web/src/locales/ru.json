@@ -3352,7 +3352,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Команды",
   "admin.inbox.linkedPosts.linkedPosts": "Связанные публикации",
   "admin.shell.newConversationDialog.messageSent": "Сообщение отправлено",
-  "admin.shell.newConversationDialog.messageTooLong": "Сообщение должно быть не длиннее {max} символов",
+  "admin.shell.newConversationDialog.messageTooLong": "Сообщение должно быть не длиннее {max, number} символов",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Выбрать другого пользователя",
   "admin.shell.newConversationDialog.writeYourMessage": "Напишите сообщение…",
   "admin.inbox.priorityControl.ariaLabel": "Приоритет: {priority}",

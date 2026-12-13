@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Team",
   "admin.inbox.linkedPosts.linkedPosts": "Länkade inlägg",
   "admin.shell.newConversationDialog.messageSent": "Meddelandet har skickats",
-  "admin.shell.newConversationDialog.messageTooLong": "Meddelandet får vara högst {max} tecken",
+  "admin.shell.newConversationDialog.messageTooLong": "Meddelandet får vara högst {max, number} tecken",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Välj en annan användare",
   "admin.shell.newConversationDialog.writeYourMessage": "Skriv ditt meddelande…",
   "admin.inbox.priorityControl.ariaLabel": "Prioritet: {priority}",

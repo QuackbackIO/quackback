@@ -3352,7 +3352,7 @@
   "admin.inbox.inboxNavSidebar.teams": "الفرق",
   "admin.inbox.linkedPosts.linkedPosts": "المنشورات المرتبطة",
   "admin.shell.newConversationDialog.messageSent": "تم إرسال الرسالة",
-  "admin.shell.newConversationDialog.messageTooLong": "يجب ألا تتجاوز الرسالة {max} حرفًا",
+  "admin.shell.newConversationDialog.messageTooLong": "يجب ألا تتجاوز الرسالة {max, number} حرفًا",
   "admin.shell.newConversationDialog.chooseADifferentUser": "اختر مستخدمًا آخر",
   "admin.shell.newConversationDialog.writeYourMessage": "اكتب رسالتك…",
   "admin.inbox.priorityControl.ariaLabel": "الأولوية: {priority}",

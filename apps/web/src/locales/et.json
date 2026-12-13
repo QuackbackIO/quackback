@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Meeskonnad",
   "admin.inbox.linkedPosts.linkedPosts": "Seotud postitused",
   "admin.shell.newConversationDialog.messageSent": "Sõnum saadetud",
-  "admin.shell.newConversationDialog.messageTooLong": "Sõnum võib olla kuni {max} tähemärki",
+  "admin.shell.newConversationDialog.messageTooLong": "Sõnum võib olla kuni {max, number} tähemärki",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Vali teine kasutaja",
   "admin.shell.newConversationDialog.writeYourMessage": "Kirjuta oma sõnum…",
   "admin.inbox.priorityControl.ariaLabel": "Prioriteet: {priority}",

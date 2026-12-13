@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Pasukan",
   "admin.inbox.linkedPosts.linkedPosts": "Siaran dipautkan",
   "admin.shell.newConversationDialog.messageSent": "Mesej dihantar",
-  "admin.shell.newConversationDialog.messageTooLong": "Mesej mesti {max} aksara atau kurang",
+  "admin.shell.newConversationDialog.messageTooLong": "Mesej mesti {max, number} aksara atau kurang",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Pilih pengguna lain",
   "admin.shell.newConversationDialog.writeYourMessage": "Tulis mesej anda…",
   "admin.inbox.priorityControl.ariaLabel": "Keutamaan {priority}",

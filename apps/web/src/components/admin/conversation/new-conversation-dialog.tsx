@@ -160,7 +160,7 @@ export function NewConversationDialog({
         intl.formatMessage(
           {
             id: 'admin.shell.newConversationDialog.messageTooLong',
-            defaultMessage: 'Message must be {max} characters or less',
+            defaultMessage: 'Message must be {max, number} characters or less',
           },
           { max: MAX_CONVERSATION_MESSAGE_LENGTH }
         )

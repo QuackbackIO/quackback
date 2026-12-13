@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Nhóm",
   "admin.inbox.linkedPosts.linkedPosts": "Bài đăng được liên kết",
   "admin.shell.newConversationDialog.messageSent": "Đã gửi tin nhắn",
-  "admin.shell.newConversationDialog.messageTooLong": "Tin nhắn phải có tối đa {max} ký tự",
+  "admin.shell.newConversationDialog.messageTooLong": "Tin nhắn phải có tối đa {max, number} ký tự",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Chọn người dùng khác",
   "admin.shell.newConversationDialog.writeYourMessage": "Viết tin nhắn…",
   "admin.inbox.priorityControl.ariaLabel": "Mức ưu tiên {priority}",

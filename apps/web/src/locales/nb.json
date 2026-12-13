@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Team",
   "admin.inbox.linkedPosts.linkedPosts": "Koblede innlegg",
   "admin.shell.newConversationDialog.messageSent": "Meldingen er sendt",
-  "admin.shell.newConversationDialog.messageTooLong": "Meldingen kan ikke være lengre enn {max} tegn",
+  "admin.shell.newConversationDialog.messageTooLong": "Meldingen kan ikke være lengre enn {max, number} tegn",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Velg en annen bruker",
   "admin.shell.newConversationDialog.writeYourMessage": "Skriv meldingen din…",
   "admin.inbox.priorityControl.ariaLabel": "Prioritet: {priority}",

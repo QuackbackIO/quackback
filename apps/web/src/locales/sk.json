@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Tímy",
   "admin.inbox.linkedPosts.linkedPosts": "Prepojené príspevky",
   "admin.shell.newConversationDialog.messageSent": "Správa bola odoslaná",
-  "admin.shell.newConversationDialog.messageTooLong": "Správa môže mať najviac {max} znakov",
+  "admin.shell.newConversationDialog.messageTooLong": "Správa môže mať najviac {max, number} znakov",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Vybrať iného používateľa",
   "admin.shell.newConversationDialog.writeYourMessage": "Napíšte správu…",
   "admin.inbox.priorityControl.ariaLabel": "Priorita: {priority}",

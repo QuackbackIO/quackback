@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Ekipe",
   "admin.inbox.linkedPosts.linkedPosts": "Povezani prispevki",
   "admin.shell.newConversationDialog.messageSent": "Sporočilo je poslano",
-  "admin.shell.newConversationDialog.messageTooLong": "Sporočilo ima lahko največ {max} znakov",
+  "admin.shell.newConversationDialog.messageTooLong": "Sporočilo ima lahko največ {max, number} znakov",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Izberite drugega uporabnika",
   "admin.shell.newConversationDialog.writeYourMessage": "Napišite sporočilo …",
   "admin.inbox.priorityControl.ariaLabel": "Prioriteta: {priority}",

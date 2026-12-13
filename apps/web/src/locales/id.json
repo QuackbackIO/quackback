@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Tim",
   "admin.inbox.linkedPosts.linkedPosts": "Postingan tertaut",
   "admin.shell.newConversationDialog.messageSent": "Pesan terkirim",
-  "admin.shell.newConversationDialog.messageTooLong": "Pesan maksimal {max} karakter",
+  "admin.shell.newConversationDialog.messageTooLong": "Pesan maksimal {max, number} karakter",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Pilih pengguna lain",
   "admin.shell.newConversationDialog.writeYourMessage": "Tulis pesan Anda…",
   "admin.inbox.priorityControl.ariaLabel": "Prioritas {priority}",

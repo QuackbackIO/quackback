@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Jamoalar",
   "admin.inbox.linkedPosts.linkedPosts": "Bogʻlangan takliflar",
   "admin.shell.newConversationDialog.messageSent": "Xabar yuborildi",
-  "admin.shell.newConversationDialog.messageTooLong": "Xabar {max} ta belgidan oshmasligi kerak",
+  "admin.shell.newConversationDialog.messageTooLong": "Xabar {max, number} ta belgidan oshmasligi kerak",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Boshqa foydalanuvchini tanlash",
   "admin.shell.newConversationDialog.writeYourMessage": "Xabaringizni yozing…",
   "admin.inbox.priorityControl.ariaLabel": "Ustuvorlik: {priority}",

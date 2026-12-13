@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Teams",
   "admin.inbox.linkedPosts.linkedPosts": "Tilknyttede opslag",
   "admin.shell.newConversationDialog.messageSent": "Besked sendt",
-  "admin.shell.newConversationDialog.messageTooLong": "Beskeden må højst være på {max} tegn",
+  "admin.shell.newConversationDialog.messageTooLong": "Beskeden må højst være på {max, number} tegn",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Vælg en anden bruger",
   "admin.shell.newConversationDialog.writeYourMessage": "Skriv din besked…",
   "admin.inbox.priorityControl.ariaLabel": "Prioritet: {priority}",
