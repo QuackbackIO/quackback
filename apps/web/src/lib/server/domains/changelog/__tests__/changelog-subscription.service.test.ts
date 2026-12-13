@@ -7,6 +7,7 @@ const mockOnConflictDoUpdate = vi.fn()
 const mockUpdateSet = vi.fn()
 const mockUpdateWhere = vi.fn()
 const mockSubFindFirst = vi.fn()
+const mockPrincipalFindFirst = vi.fn()
 const mockGetChangelogSettings = vi.fn()
 
 vi.mock('@/lib/server/domains/settings/settings.changelog', () => ({
@@ -18,6 +19,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
   db: {
     query: {
       changelogSubscriptions: { findFirst: (...args: unknown[]) => mockSubFindFirst(...args) },
+      principal: { findFirst: (...args: unknown[]) => mockPrincipalFindFirst(...args) },
     },
     insert: () => ({
       values: (values: unknown) => {
@@ -153,6 +155,87 @@ describe('getChangelogSubscriptionStatus', () => {
 
     expect(status.subscribed).toBe(false)
     expect(status.unsubscribedAt).toBe(unsubscribedAt)
+  })
+})
+
+describe('portal-user API helpers', () => {
+  it('get returns null for a principal that is not a portal user', async () => {
+    mockPrincipalFindFirst.mockResolvedValueOnce({ type: 'service' })
+    const { getPortalUserChangelogSubscription } = await import(
+      '../changelog-subscription.service'
+    )
+
+    expect(await getPortalUserChangelogSubscription(PRINCIPAL_ID)).toBeNull()
+    expect(mockSubFindFirst).not.toHaveBeenCalled()
+  })
+
+  it('get returns the status for a portal user', async () => {
+    mockPrincipalFindFirst.mockResolvedValueOnce({ type: 'user' })
+    mockSubFindFirst.mockResolvedValueOnce(undefined)
+    const { getPortalUserChangelogSubscription } = await import(
+      '../changelog-subscription.service'
+    )
+
+    expect(await getPortalUserChangelogSubscription(PRINCIPAL_ID)).toEqual({
+      principalId: PRINCIPAL_ID,
+      subscribed: false,
+      source: null,
+      unsubscribedAt: null,
+    })
+  })
+
+  it('set subscribes with the given source, clearing an earlier opt-out', async () => {
+    mockPrincipalFindFirst.mockResolvedValueOnce({ type: 'user' })
+    mockSubFindFirst.mockResolvedValueOnce({
+      principalId: PRINCIPAL_ID,
+      source: 'self_serve',
+      unsubscribedAt: null,
+    })
+    const { setPortalUserChangelogSubscription } = await import(
+      '../changelog-subscription.service'
+    )
+
+    const status = await setPortalUserChangelogSubscription(PRINCIPAL_ID, true, 'self_serve')
+
+    expect(mockInsertValues).toHaveBeenCalledWith({
+      principalId: PRINCIPAL_ID,
+      source: 'self_serve',
+    })
+    expect(mockOnConflictDoUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ set: { unsubscribedAt: null } })
+    )
+    expect(status?.subscribed).toBe(true)
+  })
+
+  it('set false is the same soft opt-out as the email link', async () => {
+    mockPrincipalFindFirst.mockResolvedValueOnce({ type: 'user' })
+    mockSubFindFirst.mockResolvedValueOnce({
+      principalId: PRINCIPAL_ID,
+      source: 'self_serve',
+      unsubscribedAt: new Date(),
+    })
+    const { setPortalUserChangelogSubscription } = await import(
+      '../changelog-subscription.service'
+    )
+
+    const status = await setPortalUserChangelogSubscription(PRINCIPAL_ID, false, 'self_serve')
+
+    expect(mockInsertValues).toHaveBeenCalledWith({
+      principalId: PRINCIPAL_ID,
+      source: 'self_serve',
+      unsubscribedAt: expect.any(Date),
+    })
+    expect(status?.subscribed).toBe(false)
+  })
+
+  it('set writes nothing for a principal that is not a portal user', async () => {
+    mockPrincipalFindFirst.mockResolvedValueOnce(undefined)
+    const { setPortalUserChangelogSubscription } = await import(
+      '../changelog-subscription.service'
+    )
+
+    expect(await setPortalUserChangelogSubscription(PRINCIPAL_ID, true, 'admin')).toBeNull()
+    expect(mockInsertValues).not.toHaveBeenCalled()
   })
 })
 

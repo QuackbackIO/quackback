@@ -105,6 +105,49 @@ export async function getChangelogSubscriptionStatus(
   }
 }
 
+/** True when the principal exists and is a portal user (not a service or anonymous principal). */
+async function isPortalUser(principalId: PrincipalId): Promise<boolean> {
+  const row = await db.query.principal.findFirst({
+    where: eq(principal.id, principalId),
+    columns: { type: true },
+  })
+  return row?.type === 'user'
+}
+
+/**
+ * Status lookup for the public API: `null` when the principal is not a portal
+ * user, so the route can answer 404 instead of reporting "not subscribed".
+ */
+export async function getPortalUserChangelogSubscription(
+  principalId: PrincipalId
+): Promise<ChangelogSubscriptionStatus | null> {
+  if (!(await isPortalUser(principalId))) return null
+  return getChangelogSubscriptionStatus(principalId)
+}
+
+/**
+ * Subscribe or unsubscribe a portal user through the public API, for a host
+ * application that collects the opt-in itself (an email-preferences screen
+ * in its own account settings). `source` records how the person joined:
+ * `self_serve` when the host relays the person's own choice, `admin` when an
+ * operator decides. Unsubscribing is the same soft opt-out as the email
+ * link. Returns `null` when the principal is not a portal user.
+ */
+export async function setPortalUserChangelogSubscription(
+  principalId: PrincipalId,
+  subscribed: boolean,
+  source: Extract<ChangelogSubscriptionSource, 'self_serve' | 'admin'>
+): Promise<ChangelogSubscriptionStatus | null> {
+  if (!(await isPortalUser(principalId))) return null
+  log.debug({ principal_id: principalId, subscribed, source }, 'api set changelog subscription')
+  if (subscribed) {
+    await upsertSubscription(principalId, source)
+  } else {
+    await unsubscribeChangelog(principalId)
+  }
+  return getChangelogSubscriptionStatus(principalId)
+}
+
 /**
  * Admin CSV import of subscriber emails (Email header column). Only matches
  * EXISTING accounts by email — this pipeline subscribes people, it never
