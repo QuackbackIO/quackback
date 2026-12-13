@@ -78,6 +78,10 @@ jobs:
       # The time each step of the inbound email conversion takes must follow
       # the length of the message, on the runtime the server runs on.
       - run: bun run --cwd apps/web check:email-html-growth
+      # The time it takes to read markdown into a document, and to write it
+      # back, must follow its length and stay under a bound at the longest a
+      # writer may send, on the runtime the server runs on.
+      - run: bun run --cwd apps/web check:markdown-growth
       - run: bun run --filter @quackback/web typecheck
       - run: bun run --cwd packages/widget typecheck
       - run: bun run --cwd packages/widget test

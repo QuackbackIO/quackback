@@ -10,11 +10,8 @@
 import { MarkdownManager } from '@tiptap/markdown'
 import StarterKit from '@tiptap/starter-kit'
 import Link from '@tiptap/extension-link'
-import Underline from '@tiptap/extension-underline'
 import Image from '@tiptap/extension-image'
-import TaskList from '@tiptap/extension-task-list'
 import TaskItem from '@tiptap/extension-task-item'
-import { Table } from '@tiptap/extension-table'
 import TableRow from '@tiptap/extension-table-row'
 import TableCell from '@tiptap/extension-table-cell'
 import TableHeader from '@tiptap/extension-table-header'
@@ -24,6 +21,31 @@ import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import { parseEmbedUrl } from '@/lib/shared/embeds/parse-embed-url'
 import { EMAIL_PRE_LANGUAGE, EMAIL_TEXT_LANGUAGE } from '@/lib/shared/content-html'
 import { preTextLinks } from '@/lib/shared/email-pre-links'
+import { MAX_MARKDOWN_LENGTH, MAX_PARSED_MARKDOWN_LENGTH } from '@/lib/shared/markdown-length'
+import { logger } from '@/lib/server/logger'
+import {
+  DEADLINE_MS,
+  DeadlineError,
+  LocalTable,
+  LocalTaskList,
+  LocalUnderline,
+  RUNTIME_CLOCK,
+  RereadingLimitError,
+  countManagerReading,
+  rereadingLimit,
+  withDeadline,
+  withRereadingLimit,
+  type Deadline,
+  type DeadlineClock,
+} from './markdown-tokenizers'
+import {
+  exceedsStoredSize,
+  markdownAsPlainDoc,
+  markdownFitsParser,
+  storedSizeLimit,
+  writesTooLarge,
+  wroteTooLarge,
+} from '@/lib/server/markdown-budget'
 
 /**
  * Server-safe extensions for markdown conversion.
@@ -36,23 +58,28 @@ import { preTextLinks } from '@/lib/shared/email-pre-links'
 const SERVER_EXTENSIONS = [
   StarterKit.configure({
     heading: { levels: [1, 2, 3] },
+    // Registered once, below, with its own tokenizer.
+    underline: false,
   }),
   Link.configure({ openOnClick: false }),
-  Underline,
+  LocalUnderline,
   Image,
-  TaskList,
+  LocalTaskList,
   TaskItem.configure({ nested: true }),
-  Table.configure({ resizable: false }),
+  LocalTable.configure({ resizable: false }),
   TableRow,
   TableCell,
   TableHeader,
 ]
+
+const log = logger.child({ component: 'markdown' })
 
 /** Singleton MarkdownManager - created once at module load */
 const manager = new MarkdownManager({
   extensions: SERVER_EXTENSIONS,
   markedOptions: { gfm: true },
 })
+countManagerReading(manager)
 
 /**
  * The mention directive the note composer writes into a note's markdown:
@@ -326,28 +353,95 @@ export function githubMarkdownToTiptapJson(markdown: string): TiptapContent {
 }
 
 /**
- * Parse a markdown string into TipTap JSON.
- *
- * Used by the service layer when content arrives via MCP/API without contentJson.
- * The output is from a trusted parser and does NOT need sanitizeTiptapContent().
+ * Parse MCP and API markdown into trusted TipTap JSON. Check the source before
+ * parsing and the document before storage. Keep the source as plain paragraphs
+ * if parsing fails or exceeds a limit. Omit input and error messages from logs
+ * because both may contain private text.
  */
 export function markdownToTiptapJson(markdown: string): TiptapContent {
-  const parsed = manager.parse(markdown) as TiptapContent
-  // A fence cannot name a language that only the email conversion writes. Every
-  // document is walked: the parser unescapes the info string, so the raw text
-  // is no guide to the language it ends with.
-  return withoutEmailLanguages(parsed)
+  return markdownToTiptapJsonBy(markdown, RUNTIME_CLOCK)
 }
 
-/** `node` with each code block in an email language made a code block in none. */
-function withoutEmailLanguages<T extends JSONContent>(node: T): T {
-  if (node.type === 'codeBlock') {
-    const language = node.attrs?.language
-    if (language !== EMAIL_PRE_LANGUAGE && language !== EMAIL_TEXT_LANGUAGE) return node
-    return { ...node, attrs: { ...node.attrs, language: null } }
+/** Scale the deadline for documents longer than the writer limit. */
+export function deadlineMs(length: number): number {
+  return DEADLINE_MS * Math.max(1, length / MAX_MARKDOWN_LENGTH)
+}
+
+/** Use the supplied clock to check the parse deadline in tests and measurements. */
+export function markdownToTiptapJsonBy(markdown: string, clock: DeadlineClock): TiptapContent {
+  if (markdown.length > MAX_PARSED_MARKDOWN_LENGTH || !fitsParser(markdown)) {
+    return markdownAsPlainDoc(markdown)
   }
-  if (!Array.isArray(node.content)) return node
-  return { ...node, content: node.content.map(withoutEmailLanguages) }
+  const deadline: Deadline = { ms: deadlineMs(markdown.length), clock }
+  let doc: TiptapContent
+  try {
+    doc = withRereadingLimit(
+      rereadingLimit(markdown.length),
+      () => manager.parse(markdown),
+      deadline
+    ) as TiptapContent
+  } catch (error) {
+    if (error instanceof DeadlineError) {
+      log.warn(
+        { markdown_length: markdown.length, deadline_ms: deadline.ms },
+        'markdown took longer to parse than its deadline and is kept as plain text'
+      )
+    }
+    // Skip the parser warning for expected recursion and read limits.
+    if (!isOutOfStack(error) && !(error instanceof RereadingLimitError)) {
+      log.warn(
+        {
+          markdown_length: markdown.length,
+          error_name: error instanceof Error ? error.name : typeof error,
+        },
+        'the markdown parser threw an error it should not, and the markdown is kept as plain text'
+      )
+    }
+    return markdownAsPlainDoc(markdown)
+  }
+  // A fence cannot name a language that only the email conversion writes. Every
+  // parsed document is walked: the parser may unescape the info string (`email\-pre`
+  // ends as `email-pre`; `\email-pre` and `email&#45;pre` are kept as written), so
+  // the raw text is no guide to the language it ends with. The walk comes after the
+  // size check, so it only reads a document within the limit; the plain
+  // document writes no language at all.
+  return exceedsStoredSize(doc, storedSizeLimit(markdown.length))
+    ? markdownAsPlainDoc(markdown)
+    : withoutEmailLanguages(doc)
+}
+
+/**
+ * `doc` with each code block in an email language made a code block in none.
+ * The document is the parser's own, so it is changed in place, and without
+ * recursion: its depth is whatever the parser's stack allowed.
+ */
+function withoutEmailLanguages<T extends JSONContent>(doc: T): T {
+  const pending: JSONContent[] = [doc]
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    if (node.type === 'codeBlock') {
+      const language = node.attrs?.language
+      if (language === EMAIL_PRE_LANGUAGE || language === EMAIL_TEXT_LANGUAGE) {
+        node.attrs = { ...node.attrs, language: null }
+      }
+    } else if (Array.isArray(node.content)) {
+      for (const child of node.content) pending.push(child)
+    }
+  }
+  return doc
+}
+
+/** Too much recursion: a RangeError in most engines, an InternalError in Firefox. */
+function isOutOfStack(error: unknown): boolean {
+  return error instanceof RangeError || (error instanceof Error && error.name === 'InternalError')
+}
+
+/** The check before the parser. Markdown it cannot read is kept from the parser too. */
+function fitsParser(markdown: string): boolean {
+  try {
+    return markdownFitsParser(markdown)
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -430,12 +524,8 @@ export function contentJsonToMarkdown(
   if (!contentJson || !hasRestorableMediaNode(contentJson) || !isReserializable(contentJson)) {
     return fallback
   }
-  try {
-    const markdown = tiptapJsonToMarkdown(normalizeForMarkdown(contentJson))
-    return markdown.trim() ? markdown : fallback
-  } catch {
-    return fallback
-  }
+  const markdown = writeBounded(contentJson)?.markdown
+  return markdown?.trim() ? markdown : fallback
 }
 
 /**
@@ -443,14 +533,71 @@ export function contentJsonToMarkdown(
  * document. Unlike {@link contentJsonToMarkdown}, this always serializes the
  * current tree, including image-free structured-only edits, so the denormalized
  * `content` column cannot retain text from the previous version.
+ *
+ * `fallback` is the markdown the caller was sent with this document, or blank
+ * when it was sent none. It is never the previous version's: an edit passes
+ * that as `previous`, which is used only for a document that cannot be
+ * written, has no text, and does hold an image or an embed, so that the copy
+ * of such a document is not blank.
  */
 export function projectContentJsonToMarkdown(
   contentJson: TiptapContent | JSONContent | null | undefined,
-  fallback: string
+  fallback: string,
+  previous = '',
+  clock: DeadlineClock = RUNTIME_CLOCK
 ): string {
-  if (!contentJson || !isReserializable(contentJson)) return fallback
+  if (!contentJson) return fallback
+  const written = isReserializable(contentJson) ? writeBounded(contentJson, clock) : null
+  return written ? written.markdown.trim() : fallbackFor(contentJson, fallback, previous)
+}
+
+/** Allow a separate deadline for writing a document as markdown. */
+export const WRITE_DEADLINE_MS = 2 * deadlineMs(MAX_PARSED_MARKDOWN_LENGTH)
+
+/**
+ * Return null if serialization fails or exceeds a limit. Check the actual output
+ * size as well as the estimate used before writing.
+ */
+function writeBounded(
+  contentJson: TiptapContent | JSONContent,
+  clock: DeadlineClock = RUNTIME_CLOCK
+): { markdown: string } | null {
   try {
-    return tiptapJsonToMarkdown(normalizeForMarkdown(contentJson)).trim()
+    if (writesTooLarge(contentJson as JSONContent)) return null
+    const markdown = withDeadline(() => tiptapJsonToMarkdown(normalizeForMarkdown(contentJson)), {
+      ms: WRITE_DEADLINE_MS,
+      clock,
+    })
+    return wroteTooLarge(contentJson as JSONContent, markdown) ? null : { markdown }
+  } catch (error) {
+    if (error instanceof DeadlineError) {
+      log.warn(
+        { deadline_ms: WRITE_DEADLINE_MS },
+        'a document took longer to write as markdown than its deadline and is not written as markdown'
+      )
+    }
+    return null
+  }
+}
+
+/**
+ * What stands in for a document that was not written as markdown: the
+ * caller's markdown for it, or with none the document's own text, so the
+ * markdown copy of a document that has text is never blank. A document with
+ * no text that holds an image or an embed keeps `previous`, the copy it had.
+ */
+function fallbackFor(
+  contentJson: TiptapContent | JSONContent,
+  fallback: string,
+  previous: string
+): string {
+  if (fallback.trim()) return fallback
+  try {
+    const doc = contentJson as TiptapContent
+    if (hasTextLeaf(doc)) return tiptapJsonToText(doc)
+    return hasRestorableMediaNode(contentJson) || !isReserializable(contentJson)
+      ? previous
+      : fallback
   } catch {
     return fallback
   }
@@ -479,6 +626,7 @@ function hasRestorableMediaNode(node: JSONContent | null | undefined): boolean {
  * Total by the same contract as {@link hasImageNode}.
  */
 function isReserializable(node: JSONContent): boolean {
+  if (!node || typeof node !== 'object') return false
   if (typeof node.type === 'string' && !RESERIALIZABLE_NODE_TYPES.has(node.type)) return false
   return Array.isArray(node.content) ? node.content.every(isReserializable) : true
 }

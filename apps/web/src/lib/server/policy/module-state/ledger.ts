@@ -1572,6 +1572,16 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'would be wrong.',
   },
   {
+    file: 'apps/web/src/lib/server/markdown-tokenizers.ts',
+    name: 'chargeParse',
+    category: 'process-lifetime',
+    reason:
+      'The counter of the one parse under way. countRereading sets it, runs a parse that is ' +
+      'synchronous end to end, and puts back what was there in a finally, so nothing else runs ' +
+      'while it is set and no request finds it set. It holds a closure over a number, never content ' +
+      'or a workspace value. An await inside that call would break this.',
+  },
+  {
     file: 'apps/web/src/lib/server/auth/sso-test-callback.ts',
     name: 'SCRIPT_BREAKERS',
     category: 'process-lifetime',

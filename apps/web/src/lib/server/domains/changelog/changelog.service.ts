@@ -256,7 +256,9 @@ export async function updateChangelog(
       updateData.contentJson = contentJson
       updateData.content = projectContentJsonToMarkdown(
         contentJson,
-        (input.content ?? existing.content).trim()
+        // Blank when the edit sent no markdown: the previous version's is not this document's.
+        (input.content ?? '').trim(),
+        existing.content
       )
     }
 
