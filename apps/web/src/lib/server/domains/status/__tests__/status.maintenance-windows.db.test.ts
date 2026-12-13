@@ -282,6 +282,25 @@ describe.skipIf(!fixture.available)('maintenance windows (real Postgres)', () =>
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
 
+  it('releases the maintenance hold when a running window moves to tomorrow', async () => {
+    const w = await createMaintenanceWindow(windowInput(-5, { postOnStatusPage: true }), {
+      principalId: null,
+    })
+    expect(w.state).toBe('in_progress')
+    const updated = await updateMaintenanceWindow(
+      w.id,
+      windowInput(1440, { postOnStatusPage: true })
+    )
+    const [linked] = await maintenanceIncidents()
+    const verdict = await recordSourceVerdict(down())
+    const state = await monitorState()
+
+    expect(updated.state).toBe('upcoming')
+    expect(linked?.status_incidents.status).toBe('scheduled')
+    expect(state.maintenanceHeldAt).toBeNull()
+    expect(verdict).toMatchObject({ written: true, downtimeId: expect.any(String) })
+  })
+
   describe('a Down while a window runs', () => {
     it('opens nothing and alerts nobody, then opens Not posted when the window ends', async () => {
       const w = await createMaintenanceWindow(windowInput(-5), { principalId: null })

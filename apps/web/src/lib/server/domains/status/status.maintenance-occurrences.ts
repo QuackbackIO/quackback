@@ -170,7 +170,9 @@ export async function syncOccurrenceIncident(id: StatusMaintenanceWindowId): Pro
     ) {
       changes.affectedComponents = affected
     }
-    if (Object.keys(changes).length > 0) await updateIncident(linked.id, changes)
+    if (Object.keys(changes).length > 0) {
+      await updateIncident(linked.id, changes, { rescheduleOccurrence: true })
+    }
     // Visitors read the message as the window's first update; it follows the
     // window until the occurrence starts.
     if (linked.status === 'scheduled') {
