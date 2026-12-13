@@ -245,7 +245,8 @@ async function lockIncident(id: StatusIncidentId, tx: Transaction) {
 
 export async function createIncident(
   input: CreateStatusIncidentInput,
-  author: { principalId: PrincipalId | null }
+  author: { principalId: PrincipalId | null },
+  claimOccurrence?: (tx: Transaction, incidentId: StatusIncidentId) => Promise<void>
 ): Promise<StatusIncidentWithDetails> {
   const title = validateTitle(input.title)
   // A repeating maintenance window's next occurrence is created by the
@@ -353,6 +354,8 @@ export async function createIncident(
         })
         .returning()
 
+      // A losing publisher must roll back before the publication event exists.
+      await claimOccurrence?.(tx, created.id)
       await tx.insert(statusIncidentComponents).values(
         input.affectedComponents.map((c) => ({
           incidentId: created.id,

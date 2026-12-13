@@ -36,6 +36,8 @@ import { releaseMaintenanceHold } from './status.monitor'
 
 const log = logger.child({ component: 'status-maintenance-occurrences' })
 
+class OccurrenceClaimLost extends Error {}
+
 type WindowRow = typeof statusMaintenanceWindows.$inferSelect
 
 /** What a window's monitors are listed as: the Name on status page beside the Friendly name. */
@@ -105,8 +107,8 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
  * not be on the page has its incident taken off unless it is already over.
  *
  * The created incident emails subscribers only when the window has never
- * been announced. The link is stored on a conditional update, so of two
- * racing syncs one keeps its incident and the other's is removed.
+ * been announced. Only the sync that links its incident can commit
+ * the incident and its publication event.
  */
 export async function syncOccurrenceIncident(id: StatusMaintenanceWindowId): Promise<void> {
   const [w] = await db
@@ -197,32 +199,42 @@ export async function syncOccurrenceIncident(id: StatusMaintenanceWindowId): Pro
   if (linked && linked.scheduledStartAt?.getTime() === w.occurrenceStartAt!.getTime()) return
 
   const announce = !w.announcedAt
-  const created = await createIncident(
-    {
-      kind: 'maintenance',
-      title: w.title,
-      status: w.occurrenceStartAt!.getTime() <= now.getTime() ? 'in_progress' : 'scheduled',
-      affectedComponents: affected,
-      body: w.message,
-      scheduledStartAt: w.occurrenceStartAt,
-      scheduledEndAt: w.occurrenceEndAt,
-      notifySubscribers: announce,
-    },
-    { principalId: w.createdBy }
-  )
-  const [claimed] = await db
-    .update(statusMaintenanceWindows)
-    .set({ incidentId: created.id, ...(announce ? { announcedAt: now } : {}) })
-    .where(
-      and(
-        eq(statusMaintenanceWindows.id, id),
-        w.incidentId
-          ? eq(statusMaintenanceWindows.incidentId, w.incidentId)
-          : isNull(statusMaintenanceWindows.incidentId)
-      )
+  try {
+    await createIncident(
+      {
+        kind: 'maintenance',
+        title: w.title,
+        status: w.occurrenceStartAt!.getTime() <= now.getTime() ? 'in_progress' : 'scheduled',
+        affectedComponents: affected,
+        body: w.message,
+        scheduledStartAt: w.occurrenceStartAt,
+        scheduledEndAt: w.occurrenceEndAt,
+        notifySubscribers: announce,
+      },
+      { principalId: w.createdBy },
+      async (tx, incidentId) => {
+        const [claimed] = await tx
+          .update(statusMaintenanceWindows)
+          .set({ incidentId, ...(announce ? { announcedAt: now } : {}) })
+          .where(
+            and(
+              eq(statusMaintenanceWindows.id, id),
+              isNull(statusMaintenanceWindows.pausedAt),
+              eq(statusMaintenanceWindows.postOnStatusPage, true),
+              eq(statusMaintenanceWindows.occurrenceStartAt, w.occurrenceStartAt!),
+              announce ? isNull(statusMaintenanceWindows.announcedAt) : undefined,
+              w.incidentId
+                ? eq(statusMaintenanceWindows.incidentId, w.incidentId)
+                : isNull(statusMaintenanceWindows.incidentId)
+            )
+          )
+          .returning({ id: statusMaintenanceWindows.id })
+        if (!claimed) throw new OccurrenceClaimLost()
+      }
     )
-    .returning({ id: statusMaintenanceWindows.id })
-  if (!claimed) await deleteIncident(created.id)
+  } catch (error) {
+    if (!(error instanceof OccurrenceClaimLost)) throw error
+  }
 }
 
 // ============================================================================
