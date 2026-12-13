@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Екипи",
   "admin.inbox.linkedPosts.linkedPosts": "Свързани публикации",
   "admin.shell.newConversationDialog.messageSent": "Съобщението е изпратено",
-  "admin.shell.newConversationDialog.messageTooLong": "Съобщението трябва да е до {max} знака",
+  "admin.shell.newConversationDialog.messageTooLong": "Съобщението трябва да е до {max, number} знака",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Избор на друг потребител",
   "admin.shell.newConversationDialog.writeYourMessage": "Напишете съобщението си…",
   "admin.inbox.priorityControl.ariaLabel": "Приоритет: {priority}",

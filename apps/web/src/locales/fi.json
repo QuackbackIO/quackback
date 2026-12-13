@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Tiimit",
   "admin.inbox.linkedPosts.linkedPosts": "Linkitetyt julkaisut",
   "admin.shell.newConversationDialog.messageSent": "Viesti lähetetty",
-  "admin.shell.newConversationDialog.messageTooLong": "Viestissä saa olla enintään {max} merkkiä",
+  "admin.shell.newConversationDialog.messageTooLong": "Viestissä saa olla enintään {max, number} merkkiä",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Valitse toinen käyttäjä",
   "admin.shell.newConversationDialog.writeYourMessage": "Kirjoita viestisi…",
   "admin.inbox.priorityControl.ariaLabel": "Prioriteetti: {priority}",

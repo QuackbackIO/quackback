@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "टीमें",
   "admin.inbox.linkedPosts.linkedPosts": "जुड़ी हुई पोस्ट",
   "admin.shell.newConversationDialog.messageSent": "मैसेज भेज दिया गया",
-  "admin.shell.newConversationDialog.messageTooLong": "मैसेज ज़्यादा से ज़्यादा {max} वर्ण का हो सकता है",
+  "admin.shell.newConversationDialog.messageTooLong": "मैसेज ज़्यादा से ज़्यादा {max, number} वर्ण का हो सकता है",
   "admin.shell.newConversationDialog.chooseADifferentUser": "कोई दूसरा उपयोगकर्ता चुनें",
   "admin.shell.newConversationDialog.writeYourMessage": "अपना मैसेज लिखें…",
   "admin.inbox.priorityControl.ariaLabel": "{priority} प्राथमिकता",

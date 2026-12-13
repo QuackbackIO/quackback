@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Ekipler",
   "admin.inbox.linkedPosts.linkedPosts": "Bağlı gönderiler",
   "admin.shell.newConversationDialog.messageSent": "Mesaj gönderildi",
-  "admin.shell.newConversationDialog.messageTooLong": "Mesaj en fazla {max} karakter olmalı",
+  "admin.shell.newConversationDialog.messageTooLong": "Mesaj en fazla {max, number} karakter olmalı",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Başka bir kullanıcı seçin",
   "admin.shell.newConversationDialog.writeYourMessage": "Mesajınızı yazın…",
   "admin.inbox.priorityControl.ariaLabel": "Öncelik: {priority}",

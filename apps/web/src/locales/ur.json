@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "ٹیمیں",
   "admin.inbox.linkedPosts.linkedPosts": "منسلک پوسٹیں",
   "admin.shell.newConversationDialog.messageSent": "پیغام بھیج دیا گیا",
-  "admin.shell.newConversationDialog.messageTooLong": "پیغام {max} حروف یا اس سے کم ہونا چاہیے",
+  "admin.shell.newConversationDialog.messageTooLong": "پیغام {max, number} حروف یا اس سے کم ہونا چاہیے",
   "admin.shell.newConversationDialog.chooseADifferentUser": "کوئی اور صارف منتخب کریں",
   "admin.shell.newConversationDialog.writeYourMessage": "اپنا پیغام لکھیں…",
   "admin.inbox.priorityControl.ariaLabel": "ترجیح: {priority}",

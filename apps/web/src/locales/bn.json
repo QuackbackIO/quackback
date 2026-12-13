@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "টিম",
   "admin.inbox.linkedPosts.linkedPosts": "লিংক করা পোস্ট",
   "admin.shell.newConversationDialog.messageSent": "বার্তা পাঠানো হয়েছে",
-  "admin.shell.newConversationDialog.messageTooLong": "বার্তা {max} অক্ষর বা তার কম হতে হবে",
+  "admin.shell.newConversationDialog.messageTooLong": "বার্তা {max, number} অক্ষর বা তার কম হতে হবে",
   "admin.shell.newConversationDialog.chooseADifferentUser": "অন্য একজন ব্যবহারকারী বেছে নিন",
   "admin.shell.newConversationDialog.writeYourMessage": "আপনার বার্তা লিখুন…",
   "admin.inbox.priorityControl.ariaLabel": "অগ্রাধিকার: {priority}",

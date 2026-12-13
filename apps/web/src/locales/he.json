@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "צוותים",
   "admin.inbox.linkedPosts.linkedPosts": "פוסטים מקושרים",
   "admin.shell.newConversationDialog.messageSent": "ההודעה נשלחה",
-  "admin.shell.newConversationDialog.messageTooLong": "ההודעה יכולה להכיל עד {max} תווים",
+  "admin.shell.newConversationDialog.messageTooLong": "ההודעה יכולה להכיל עד {max, number} תווים",
   "admin.shell.newConversationDialog.chooseADifferentUser": "בחירת משתמש אחר",
   "admin.shell.newConversationDialog.writeYourMessage": "כתבו את ההודעה שלכם…",
   "admin.inbox.priorityControl.ariaLabel": "עדיפות {priority}",

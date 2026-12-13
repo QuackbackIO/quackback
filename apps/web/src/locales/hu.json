@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Csapatok",
   "admin.inbox.linkedPosts.linkedPosts": "Kapcsolt bejegyzések",
   "admin.shell.newConversationDialog.messageSent": "Üzenet elküldve",
-  "admin.shell.newConversationDialog.messageTooLong": "Az üzenet legfeljebb {max} karakter lehet",
+  "admin.shell.newConversationDialog.messageTooLong": "Az üzenet legfeljebb {max, number} karakter lehet",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Másik felhasználó kiválasztása",
   "admin.shell.newConversationDialog.writeYourMessage": "Írd meg az üzenetedet…",
   "admin.inbox.priorityControl.ariaLabel": "Prioritás: {priority}",

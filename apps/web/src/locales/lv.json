@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Komandas",
   "admin.inbox.linkedPosts.linkedPosts": "Saistītie ieraksti",
   "admin.shell.newConversationDialog.messageSent": "Ziņa nosūtīta",
-  "admin.shell.newConversationDialog.messageTooLong": "Ziņā drīkst būt ne vairāk kā {max} rakstzīmes",
+  "admin.shell.newConversationDialog.messageTooLong": "Ziņā drīkst būt ne vairāk kā {max, number} rakstzīmes",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Izvēlēties citu lietotāju",
   "admin.shell.newConversationDialog.writeYourMessage": "Rakstiet savu ziņu…",
   "admin.inbox.priorityControl.ariaLabel": "Prioritāte: {priority}",

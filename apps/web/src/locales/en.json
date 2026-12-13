@@ -3392,7 +3392,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Teams",
   "admin.inbox.linkedPosts.linkedPosts": "Linked posts",
   "admin.shell.newConversationDialog.messageSent": "Message sent",
-  "admin.shell.newConversationDialog.messageTooLong": "Message must be {max} characters or less",
+  "admin.shell.newConversationDialog.messageTooLong": "Message must be {max, number} characters or less",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Choose a different user",
   "admin.shell.newConversationDialog.writeYourMessage": "Write your message…",
   "admin.inbox.priorityControl.ariaLabel": "{priority} priority",

@@ -3352,7 +3352,7 @@
   "admin.inbox.inboxNavSidebar.teams": "团队",
   "admin.inbox.linkedPosts.linkedPosts": "关联的帖子",
   "admin.shell.newConversationDialog.messageSent": "消息已发送",
-  "admin.shell.newConversationDialog.messageTooLong": "消息不能超过 {max} 个字符",
+  "admin.shell.newConversationDialog.messageTooLong": "消息不能超过 {max, number} 个字符",
   "admin.shell.newConversationDialog.chooseADifferentUser": "选择其他用户",
   "admin.shell.newConversationDialog.writeYourMessage": "输入你的消息…",
   "admin.inbox.priorityControl.ariaLabel": "{priority}优先级",

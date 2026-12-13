@@ -3352,7 +3352,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Équipes",
   "admin.inbox.linkedPosts.linkedPosts": "Publications liées",
   "admin.shell.newConversationDialog.messageSent": "Message envoyé",
-  "admin.shell.newConversationDialog.messageTooLong": "Le message doit faire {max} caractères au maximum",
+  "admin.shell.newConversationDialog.messageTooLong": "Le message doit faire {max, number} caractères au maximum",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Choisir un autre utilisateur",
   "admin.shell.newConversationDialog.writeYourMessage": "Écrivez votre message…",
   "admin.inbox.priorityControl.ariaLabel": "Priorité {priority}",

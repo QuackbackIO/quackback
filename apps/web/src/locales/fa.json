@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "تیم‌ها",
   "admin.inbox.linkedPosts.linkedPosts": "پست‌های پیوندشده",
   "admin.shell.newConversationDialog.messageSent": "پیام ارسال شد",
-  "admin.shell.newConversationDialog.messageTooLong": "پیام باید حداکثر {max} نویسه باشد",
+  "admin.shell.newConversationDialog.messageTooLong": "پیام باید حداکثر {max, number} نویسه باشد",
   "admin.shell.newConversationDialog.chooseADifferentUser": "انتخاب کاربر دیگر",
   "admin.shell.newConversationDialog.writeYourMessage": "پیام خود را بنویسید…",
   "admin.inbox.priorityControl.ariaLabel": "اولویت {priority}",

@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "チーム",
   "admin.inbox.linkedPosts.linkedPosts": "リンクされた投稿",
   "admin.shell.newConversationDialog.messageSent": "メッセージを送信しました",
-  "admin.shell.newConversationDialog.messageTooLong": "メッセージは{max}文字以内で入力してください",
+  "admin.shell.newConversationDialog.messageTooLong": "メッセージは{max, number}文字以内で入力してください",
   "admin.shell.newConversationDialog.chooseADifferentUser": "別のユーザーを選択",
   "admin.shell.newConversationDialog.writeYourMessage": "メッセージを入力…",
   "admin.inbox.priorityControl.ariaLabel": "優先度：{priority}",

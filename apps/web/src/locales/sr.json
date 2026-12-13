@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Тимови",
   "admin.inbox.linkedPosts.linkedPosts": "Повезани предлози",
   "admin.shell.newConversationDialog.messageSent": "Порука је послата",
-  "admin.shell.newConversationDialog.messageTooLong": "Порука може да има највише {max} знакова",
+  "admin.shell.newConversationDialog.messageTooLong": "Порука може да има највише {max, number} знакова",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Изаберите другог корисника",
   "admin.shell.newConversationDialog.writeYourMessage": "Напишите поруку…",
   "admin.inbox.priorityControl.ariaLabel": "Приоритет: {priority}",

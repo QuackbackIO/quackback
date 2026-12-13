@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Komandos",
   "admin.inbox.linkedPosts.linkedPosts": "Susieti įrašai",
   "admin.shell.newConversationDialog.messageSent": "Žinutė išsiųsta",
-  "admin.shell.newConversationDialog.messageTooLong": "Žinutėje gali būti daugiausia {max} simb.",
+  "admin.shell.newConversationDialog.messageTooLong": "Žinutėje gali būti daugiausia {max, number} simb.",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Pasirinkti kitą naudotoją",
   "admin.shell.newConversationDialog.writeYourMessage": "Rašykite žinutę…",
   "admin.inbox.priorityControl.ariaLabel": "Prioritetas: {priority}",

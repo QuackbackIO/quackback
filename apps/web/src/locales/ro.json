@@ -10593,7 +10593,7 @@
   "admin.status.monitors.page.type": "Tip",
   "admin.status.monitors.form.timeout": "Timp limită",
   "admin.status.monitors.page.certificate": "Certificat",
-  "admin.status.monitors.page.certWarns": "Avertizează cu {days, plural, one {# zi} few {# zile} other {# de zile}} înainte",
+  "admin.status.monitors.page.certWarns": "Avertizări înainte de expirare (zile): {days}",
   "admin.status.monitors.page.off": "Dezactivat",
   "admin.status.monitors.page.shownAs": "Afișat ca",
   "admin.status.monitors.page.whenDown": "Când este căzut",

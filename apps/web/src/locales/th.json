@@ -3352,7 +3352,7 @@
   "admin.inbox.inboxNavSidebar.teams": "ทีม",
   "admin.inbox.linkedPosts.linkedPosts": "โพสต์ที่ลิงก์ไว้",
   "admin.shell.newConversationDialog.messageSent": "ส่งข้อความแล้ว",
-  "admin.shell.newConversationDialog.messageTooLong": "ข้อความต้องยาวไม่เกิน {max} ตัวอักษร",
+  "admin.shell.newConversationDialog.messageTooLong": "ข้อความต้องยาวไม่เกิน {max, number} ตัวอักษร",
   "admin.shell.newConversationDialog.chooseADifferentUser": "เลือกผู้ใช้คนอื่น",
   "admin.shell.newConversationDialog.writeYourMessage": "เขียนข้อความของคุณ…",
   "admin.inbox.priorityControl.ariaLabel": "ลำดับความสำคัญ {priority}",

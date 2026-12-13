@@ -3352,7 +3352,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Teams",
   "admin.inbox.linkedPosts.linkedPosts": "Verknüpfte Beiträge",
   "admin.shell.newConversationDialog.messageSent": "Nachricht gesendet",
-  "admin.shell.newConversationDialog.messageTooLong": "Die Nachricht darf höchstens {max} Zeichen lang sein",
+  "admin.shell.newConversationDialog.messageTooLong": "Die Nachricht darf höchstens {max, number} Zeichen lang sein",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Andere Person auswählen",
   "admin.shell.newConversationDialog.writeYourMessage": "Schreib deine Nachricht …",
   "admin.inbox.priorityControl.ariaLabel": "Priorität {priority}",

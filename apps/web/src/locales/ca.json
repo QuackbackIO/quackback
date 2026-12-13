@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Equips",
   "admin.inbox.linkedPosts.linkedPosts": "Publicacions vinculades",
   "admin.shell.newConversationDialog.messageSent": "S’ha enviat el missatge",
-  "admin.shell.newConversationDialog.messageTooLong": "El missatge ha de tenir {max} caràcters o menys",
+  "admin.shell.newConversationDialog.messageTooLong": "El missatge ha de tenir {max, number} caràcters o menys",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Tria un altre usuari",
   "admin.shell.newConversationDialog.writeYourMessage": "Escriu el missatge…",
   "admin.inbox.priorityControl.ariaLabel": "Prioritat: {priority}",

@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Timu",
   "admin.inbox.linkedPosts.linkedPosts": "Machapisho yaliyounganishwa",
   "admin.shell.newConversationDialog.messageSent": "Ujumbe umetumwa",
-  "admin.shell.newConversationDialog.messageTooLong": "Ujumbe lazima uwe na herufi {max} au chache zaidi",
+  "admin.shell.newConversationDialog.messageTooLong": "Ujumbe lazima uwe na herufi {max, number} au chache zaidi",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Chagua mtumiaji mwingine",
   "admin.shell.newConversationDialog.writeYourMessage": "Andika ujumbe wako…",
   "admin.inbox.priorityControl.ariaLabel": "Kipaumbele {priority}",

@@ -3352,7 +3352,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Teams",
   "admin.inbox.linkedPosts.linkedPosts": "Gekoppelde berichten",
   "admin.shell.newConversationDialog.messageSent": "Bericht verzonden",
-  "admin.shell.newConversationDialog.messageTooLong": "Het bericht mag maximaal {max} tekens zijn",
+  "admin.shell.newConversationDialog.messageTooLong": "Het bericht mag maximaal {max, number} tekens zijn",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Kies een andere gebruiker",
   "admin.shell.newConversationDialog.writeYourMessage": "Schrijf je bericht…",
   "admin.inbox.priorityControl.ariaLabel": "Prioriteit {priority}",

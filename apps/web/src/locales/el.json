@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Ομάδες",
   "admin.inbox.linkedPosts.linkedPosts": "Συνδεδεμένες αναρτήσεις",
   "admin.shell.newConversationDialog.messageSent": "Το μήνυμα στάλθηκε",
-  "admin.shell.newConversationDialog.messageTooLong": "Το μήνυμα πρέπει να έχει έως {max} χαρακτήρες",
+  "admin.shell.newConversationDialog.messageTooLong": "Το μήνυμα πρέπει να έχει έως {max, number} χαρακτήρες",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Επιλογή άλλου χρήστη",
   "admin.shell.newConversationDialog.writeYourMessage": "Γράψτε το μήνυμά σας…",
   "admin.inbox.priorityControl.ariaLabel": "Προτεραιότητα: {priority}",

@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Багууд",
   "admin.inbox.linkedPosts.linkedPosts": "Холбоотой саналууд",
   "admin.shell.newConversationDialog.messageSent": "Зурвас илгээлээ",
-  "admin.shell.newConversationDialog.messageTooLong": "Зурвас {max} тэмдэгтээс хэтрэхгүй байх ёстой",
+  "admin.shell.newConversationDialog.messageTooLong": "Зурвас {max, number} тэмдэгтээс хэтрэхгүй байх ёстой",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Өөр хэрэглэгч сонгох",
   "admin.shell.newConversationDialog.writeYourMessage": "Зурвасаа бичнэ үү…",
   "admin.inbox.priorityControl.ariaLabel": "Ач холбогдол: {priority}",

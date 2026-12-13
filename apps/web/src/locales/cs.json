@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Týmy",
   "admin.inbox.linkedPosts.linkedPosts": "Propojené příspěvky",
   "admin.shell.newConversationDialog.messageSent": "Zpráva byla odeslána",
-  "admin.shell.newConversationDialog.messageTooLong": "Zpráva může mít nejvýše {max} znaků",
+  "admin.shell.newConversationDialog.messageTooLong": "Zpráva může mít nejvýše {max, number} znaků",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Zvolit jiného uživatele",
   "admin.shell.newConversationDialog.writeYourMessage": "Napište zprávu…",
   "admin.inbox.priorityControl.ariaLabel": "Priorita: {priority}",

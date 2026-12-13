@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "팀",
   "admin.inbox.linkedPosts.linkedPosts": "연결된 게시물",
   "admin.shell.newConversationDialog.messageSent": "메시지를 보냈어요",
-  "admin.shell.newConversationDialog.messageTooLong": "메시지는 {max}자 이하여야 해요",
+  "admin.shell.newConversationDialog.messageTooLong": "메시지는 {max, number}자 이하여야 해요",
   "admin.shell.newConversationDialog.chooseADifferentUser": "다른 사용자 선택",
   "admin.shell.newConversationDialog.writeYourMessage": "메시지를 입력해 주세요…",
   "admin.inbox.priorityControl.ariaLabel": "우선순위 {priority}",

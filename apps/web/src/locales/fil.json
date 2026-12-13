@@ -3294,7 +3294,7 @@
   "admin.inbox.inboxNavSidebar.teams": "Mga team",
   "admin.inbox.linkedPosts.linkedPosts": "Mga naka-link na post",
   "admin.shell.newConversationDialog.messageSent": "Naipadala ang mensahe",
-  "admin.shell.newConversationDialog.messageTooLong": "Dapat {max} character o mas kaunti ang mensahe",
+  "admin.shell.newConversationDialog.messageTooLong": "Dapat {max, number} character o mas kaunti ang mensahe",
   "admin.shell.newConversationDialog.chooseADifferentUser": "Pumili ng ibang user",
   "admin.shell.newConversationDialog.writeYourMessage": "Isulat ang iyong mensahe…",
   "admin.inbox.priorityControl.ariaLabel": "Priyoridad: {priority}",
