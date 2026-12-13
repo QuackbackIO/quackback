@@ -301,6 +301,48 @@ describe.skipIf(!fixture.available)('maintenance windows (real Postgres)', () =>
     expect(verdict).toMatchObject({ written: true, downtimeId: expect.any(String) })
   })
 
+  it('defers the first announcement when a PATCH pauses a window and enables posting', async () => {
+    const w = await createMaintenanceWindow(windowInput(120), { principalId: null })
+    expect(w.announcedAt).toBeNull()
+    vi.doMock('@/lib/server/domains/api/auth', () => ({
+      withApiKeyAuth: async () => ({ principalId: null }),
+    }))
+    vi.doMock(
+      '@/lib/server/domains/status',
+      () => import('@/lib/server/domains/status/status.maintenance-windows')
+    )
+    try {
+      const { updateMaintenanceWindowHandler } =
+        await import('@/routes/api/v1/status/-maintenance-window-handlers')
+      const request = new Request(`https://example.com/api/v1/status/maintenance-windows/${w.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paused: true, postOnStatusPage: true }),
+      })
+      const response = await updateMaintenanceWindowHandler(request, w.id)
+      const paused = await windowRow(w.id)
+      const announcements = await testDb
+        .select()
+        .from(statusIncidents)
+        .where(eq(statusIncidents.title, w.title))
+      const targets = await Promise.all(announcements.map((i) => publishEmailCount(i.id)))
+      const resumed = await setMaintenanceWindowPaused(w.id, false)
+      const uponResume = await publishEmailCount(resumed.incidentId!)
+
+      expect(response.status).toBe(200)
+      expect(paused.pausedAt).not.toBeNull()
+      expect(paused.incidentId).toBeNull()
+      expect({
+        announcedAt: paused.announcedAt,
+        whilePaused: targets.reduce((n, count) => n + count, 0),
+        uponResume,
+      }).toEqual({ announcedAt: null, whilePaused: 0, uponResume: 1 })
+    } finally {
+      vi.doUnmock('@/lib/server/domains/api/auth')
+      vi.doUnmock('@/lib/server/domains/status')
+    }
+  })
+
   describe('a Down while a window runs', () => {
     it('opens nothing and alerts nobody, then opens Not posted when the window ends', async () => {
       const w = await createMaintenanceWindow(windowInput(-5), { principalId: null })
