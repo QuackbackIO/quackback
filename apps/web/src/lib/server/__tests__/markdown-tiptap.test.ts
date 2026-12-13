@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vitest'
+import { describe, test, expect, vi } from 'vitest'
 import {
   markdownToTiptapJson,
   tiptapJsonToMarkdown,
@@ -17,6 +17,12 @@ import {
   markdownToEmailText,
   tiptapJsonToEmailText,
 } from '../markdown-tiptap'
+import { failOnParserFault } from './markdown-fault-log'
+
+vi.mock('@/lib/server/logger', async () => (await import('./markdown-fault-log')).loggerModule())
+
+// Plain text is expected here of a limit, never of a fault in the code.
+failOnParserFault()
 
 describe('markdownToTiptapJson', () => {
   test('converts a simple paragraph', () => {

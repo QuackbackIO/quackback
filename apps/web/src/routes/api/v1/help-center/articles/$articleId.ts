@@ -33,11 +33,12 @@ import {
   parseTranslationLocale,
   readArticleInLanguage,
 } from '@/lib/server/domains/help-center/help-center-translation-api'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 const updateArticleBody = z.object({
   categoryId: z.string().optional(),
   title: z.string().trim().min(1).max(200).optional(),
-  content: z.string().min(1).optional(),
+  content: z.string().min(1).max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG).optional(),
   slug: z.string().max(200).optional(),
   description: z.string().max(300).optional(),
   publishedAt: apiDateTime().nullable().optional(),

@@ -665,7 +665,9 @@ export async function updatePost(
       updateData.contentJson = contentJson
       updateData.content = projectContentJsonToMarkdown(
         contentJson,
-        (input.content ?? existingPost.content).trim()
+        // Blank when the edit sent no markdown: the previous version's is not this document's.
+        (input.content ?? '').trim(),
+        existingPost.content
       )
     }
     if (!options.statusComment && input.statusId !== undefined) updateData.statusId = input.statusId
