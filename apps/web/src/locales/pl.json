@@ -10614,7 +10614,7 @@
   "admin.status.monitors.page.type": "Typ",
   "admin.status.monitors.form.timeout": "Limit czasu",
   "admin.status.monitors.page.certificate": "Certyfikat",
-  "admin.status.monitors.page.certWarns": "Ostrzega {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} wcześniej",
+  "admin.status.monitors.page.certWarns": "Ostrzeżenia przed wygaśnięciem (dni): {days}",
   "admin.status.monitors.page.off": "Wył.",
   "admin.status.monitors.page.shownAs": "Wyświetlany jako",
   "admin.status.monitors.page.whenDown": "Gdy nie działa",

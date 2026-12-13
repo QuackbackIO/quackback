@@ -10614,7 +10614,7 @@
   "admin.status.monitors.page.type": "النوع",
   "admin.status.monitors.form.timeout": "المهلة",
   "admin.status.monitors.page.certificate": "الشهادة",
-  "admin.status.monitors.page.certWarns": "يحذّر قبل {days, plural, zero {# يوم} one {# يوم} two {# يومين} few {# أيام} many {# يومًا} other {# يوم}}",
+  "admin.status.monitors.page.certWarns": "موعد التنبيه قبل انتهاء الصلاحية (بالأيام): {days}",
   "admin.status.monitors.page.off": "معطّل",
   "admin.status.monitors.page.shownAs": "يُعرض كـ",
   "admin.status.monitors.page.whenDown": "عند التوقف",

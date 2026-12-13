@@ -116,6 +116,29 @@ const incidentBox = () => screen.getByText('Incident not posted.').closest('.rou
 afterEach(cleanup)
 
 describe('MonitorPage incident line', () => {
+  it('shows both certificate warning thresholds on a Polish monitor page', async () => {
+    const { default: messages } = await import('@/locales/pl.json')
+    setUp('everyone')
+    component.checkType = 'port'
+    component.intervalSeconds = 300
+    detail.series = []
+    component.checkConfig = {
+      host: 'example.org',
+      port: 443,
+      tls: true,
+      certExpiryWarnDays: [14, 3],
+    }
+
+    render(
+      <IntlProvider locale="pl" defaultLocale="en" messages={messages}>
+        <MonitorPage monitorId="m1" />
+      </IntlProvider>
+    )
+
+    expect(screen.queryByText(/NaN/)).toBeNull()
+    expect(screen.getByText(/14 i 3/)).toBeTruthy()
+  })
+
   it('a visible monitor with an unposted incident: amber box and Open incident', () => {
     setUp('everyone')
     renderPage()

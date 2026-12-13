@@ -10614,7 +10614,7 @@
   "admin.status.monitors.page.type": "Тип",
   "admin.status.monitors.form.timeout": "Тайм-аут",
   "admin.status.monitors.page.certificate": "Сертификат",
-  "admin.status.monitors.page.certWarns": "Предупреждает за {days, plural, one {# день} few {# дня} many {# дней} other {# дня}}",
+  "admin.status.monitors.page.certWarns": "Предупреждения до истечения срока действия (дней): {days}",
   "admin.status.monitors.page.off": "Выкл.",
   "admin.status.monitors.page.shownAs": "Показывается как",
   "admin.status.monitors.page.whenDown": "Когда не работает",

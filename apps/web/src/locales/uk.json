@@ -10614,7 +10614,7 @@
   "admin.status.monitors.page.type": "Тип",
   "admin.status.monitors.form.timeout": "Тайм-аут",
   "admin.status.monitors.page.certificate": "Сертифікат",
-  "admin.status.monitors.page.certWarns": "Попереджає за {days, plural, one {# день} few {# дні} many {# днів} other {# дня}}",
+  "admin.status.monitors.page.certWarns": "Попередження до закінчення терміну дії (днів): {days}",
   "admin.status.monitors.page.off": "Вимк.",
   "admin.status.monitors.page.shownAs": "Показується як",
   "admin.status.monitors.page.whenDown": "Коли не працює",
