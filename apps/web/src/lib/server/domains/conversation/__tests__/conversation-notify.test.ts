@@ -1033,6 +1033,34 @@ describe('conversation email body (P4.5)', () => {
     expect(call.messagePreview).toBe('Here is bold')
   })
 
+  it('links the addresses in the preformatted text of an email', async () => {
+    isPrincipalOnline.mockResolvedValue(false)
+    visitorRows = [{ type: 'user', email: 'account@x.com' }]
+
+    await notifyAgentReply({
+      conversationId,
+      visitorPrincipalId,
+      content: 'Jo https://e.com/jo',
+      contentJson: {
+        type: 'doc',
+        content: [
+          {
+            type: 'codeBlock',
+            attrs: { language: 'email-pre' },
+            content: [{ type: 'text', text: 'Jo https://e.com/jo' }],
+          },
+        ],
+      },
+      agentName: 'Agent',
+      channel: 'messenger',
+    })
+
+    expect(sendConversationMessageEmail.mock.calls[0][0].bodyHtml).toBe(
+      '<pre class="not-prose my-[1.25em] whitespace-pre-wrap font-mono text-[0.875em] first:mt-0 last:mb-0" style="white-space:pre-wrap">' +
+        'Jo <a href="https://e.com/jo" class="text-primary underline" target="_blank" rel="noopener noreferrer">https://e.com/jo</a></pre>'
+    )
+  })
+
   it('appends the ?email=1 proxy hint to self-origin storage image srcs only', async () => {
     isPrincipalOnline.mockResolvedValue(false)
     visitorRows = [{ type: 'user', email: 'account@x.com' }]

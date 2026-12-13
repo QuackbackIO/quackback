@@ -19,6 +19,7 @@ import {
   EMAIL_TEXT_LANGUAGE,
   generateContentHTML,
 } from '@/lib/shared/content-html'
+import { generateEmailContentHTML } from '@/lib/shared/email-content-html'
 import type { TiptapContent } from '@/lib/server/db'
 import type { JSONContent } from '@tiptap/core'
 
@@ -103,7 +104,8 @@ describe('the link hold and an email-pre block', () => {
   it('holds a post whose address is only in an email-pre block', () => {
     // The document as it was sent, should it ever reach the hold unsanitized.
     const doc = authored(EMAIL_PRE_LANGUAGE)
-    expect(generateContentHTML(doc)).toContain(`<a href="${SPAM}"`)
+    expect(generateEmailContentHTML(doc)).toContain(`<a href="${SPAM}"`)
+    expect(generateContentHTML(doc)).not.toContain('<a')
     expect(contentHoldReason({ holdLinks: true }, doc, 'My title\nGreat idea')).toBe('links')
     expect(hasExternalLink(doc, 'My title\nGreat idea', 'https://acme.example')).toBe(true)
   })
@@ -136,7 +138,7 @@ describe('the email languages in a document the email conversion wrote', () => {
     const twice = sanitizeTiptapContent(once, { restrictImagesToTrustedOrigins: true })
     const thrice = sanitizeTiptapContent(twice, { restrictImagesToTrustedOrigins: true })
     expect(languages(thrice)).toEqual([EMAIL_PRE_LANGUAGE])
-    expect(generateContentHTML(thrice)).toContain(`<a href="${SPAM}"`)
+    expect(generateEmailContentHTML(thrice)).toContain(`<a href="${SPAM}"`)
     // The mark is not part of what is stored.
     expect(JSON.stringify(thrice)).toBe(JSON.stringify(once))
     expect(Object.keys(thrice)).toEqual(Object.keys(JSON.parse(JSON.stringify(once))))

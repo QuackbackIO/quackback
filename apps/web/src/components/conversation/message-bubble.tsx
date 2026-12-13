@@ -42,6 +42,7 @@ import { NoteContent } from '@/components/admin/conversation/note-content'
 import { ViaApiBadge } from '@/components/admin/conversation/via-api-badge'
 import { isJumboEmojiMessage, JUMBO_EMOJI_CLASS } from '@/lib/shared/conversation/jumbo-emoji'
 import { RichTextContent } from '@/components/ui/rich-text-content'
+import { generateEmailContentHTML } from '@/lib/shared/email-content-html'
 import { EmbedHydration } from '@/components/shared/embed-hydration'
 import { MessageMarkdown } from '@/components/shared/conversation/message-markdown'
 import { PlainTextMessage } from '@/components/shared/conversation/plain-text-message'
@@ -776,6 +777,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                       <EmbedHydration openMode="modal" onOpenInModal={onOpenPost}>
                         <RichTextContent
                           content={richBody}
+                          toHtml={generateEmailContentHTML}
                           className={cn(
                             'text-sm leading-relaxed',
                             bubbleContentTextClass(side, { agentSelf: true })
@@ -1190,6 +1192,7 @@ export function VisitorMessageBubble({
             <EmbedHydration openMode={embedOpenMode} getAuthHeaders={getAuthHeaders}>
               <RichTextContent
                 content={richBody}
+                toHtml={generateEmailContentHTML}
                 className={cn('text-sm leading-relaxed', bubbleContentTextClass(side))}
               />
             </EmbedHydration>

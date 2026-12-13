@@ -1,17 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import { EMAIL_PRE_LANGUAGE, generateContentHTML } from '../content-html'
+import { generateEmailContentHTML } from '../email-content-html'
 import { MAX_PRE_LINKS, MAX_PRE_LINK_CHARS, preTextHtml } from '../email-pre-links'
 
 const a = (href: string, text: string): string =>
   `<a href="${href}" class="text-primary underline" target="_blank" rel="noopener noreferrer">${text}</a>`
 
+/** `html` with its tags taken out, again until none is left. */
+function withoutTags(html: string): string {
+  let text = html
+  let before: string
+  do {
+    before = text
+    text = text.replace(/<[^>]*>/g, '')
+  } while (text !== before)
+  return text
+}
+
 /** The text a reader sees: the HTML without its tags, character references read back. */
 const shown = (html: string): string =>
-  html
-    .replace(/<[^>]*>/g, '')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
+  withoutTags(html).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
 
 describe('preTextHtml', () => {
   it('links web addresses and leaves every character where it was', () => {
@@ -119,9 +127,9 @@ describe('preTextHtml', () => {
   })
 })
 
-describe('generateContentHTML for the preformatted text of an email', () => {
+describe('generateEmailContentHTML for the preformatted text of an email', () => {
   const block = (language: string, text: string): string =>
-    generateContentHTML({
+    generateEmailContentHTML({
       type: 'doc',
       content: [{ type: 'codeBlock', attrs: { language }, content: [{ type: 'text', text }] }],
     })
@@ -141,17 +149,61 @@ describe('generateContentHTML for the preformatted text of an email', () => {
       attrs: { language: EMAIL_PRE_LANGUAGE },
       content: [{ type: 'text', text: 'https://e.com/a\n'.repeat(100) }],
     }))
-    const html = generateContentHTML({ type: 'doc', content: blocks })
+    const html = generateEmailContentHTML({ type: 'doc', content: blocks })
     expect(html.match(/<a /g)).toHaveLength(MAX_PRE_LINKS)
     expect(shown(html).match(/https:\/\/e\.com\/a\n/g)).toHaveLength(8_000)
     // A document rendered after it has a budget of its own.
-    const one = generateContentHTML({ type: 'doc', content: blocks.slice(0, 1) })
+    const one = generateEmailContentHTML({ type: 'doc', content: blocks.slice(0, 1) })
     expect(one.match(/<a /g)).toHaveLength(100)
   })
 
   it('leaves code as code, with nothing linked', () => {
     expect(block('', 'see https://e.com/a')).toBe(
       '<pre class="not-prose rounded-lg bg-muted p-4 overflow-x-auto"><code class="language-">see https://e.com/a</code></pre>'
+    )
+  })
+
+  it('writes every other content as generateContentHTML does', () => {
+    const doc = {
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'A & B' }] },
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'see https://e.com/a',
+              marks: [{ type: 'link', attrs: { href: 'https://e.com/a' } }],
+            },
+          ],
+        },
+        {
+          type: 'codeBlock',
+          attrs: { language: 'ts' },
+          content: [{ type: 'text', text: 'a@e.com' }],
+        },
+      ],
+    }
+    expect(generateEmailContentHTML(doc)).toBe(generateContentHTML(doc))
+  })
+})
+
+describe('generateContentHTML for the preformatted text of an email', () => {
+  it('shows the same block with its text escaped and nothing linked', () => {
+    const html = generateContentHTML({
+      type: 'doc',
+      content: [
+        {
+          type: 'codeBlock',
+          attrs: { language: EMAIL_PRE_LANGUAGE },
+          content: [{ type: 'text', text: 'Jo <jo@e.com> & https://e.com/jo' }],
+        },
+      ],
+    })
+    expect(html).toBe(
+      '<pre class="not-prose my-[1.25em] whitespace-pre-wrap font-mono text-[0.875em] first:mt-0 last:mb-0" style="white-space:pre-wrap">' +
+        'Jo &lt;jo@e.com&gt; &amp; https://e.com/jo</pre>'
     )
   })
 })

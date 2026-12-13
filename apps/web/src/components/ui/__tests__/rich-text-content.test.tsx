@@ -15,6 +15,7 @@ import { describe, it, expect } from 'vitest'
 import { render } from '@testing-library/react'
 import type { JSONContent } from '@tiptap/core'
 import { EMAIL_PRE_LANGUAGE, generateContentHTML } from '@/lib/shared/content-html'
+import { generateEmailContentHTML } from '@/lib/shared/email-content-html'
 import { RichTextContent } from '../rich-text-content'
 
 describe('generateContentHTML — mention nodes', () => {
@@ -131,19 +132,24 @@ describe('RichTextContent: the preformatted text of an email', () => {
   it('keeps the links and the wrapping once the page has cleaned the HTML', () => {
     const written =
       '-- \nJo  Park\nhttps://e.com/jo jo@e.com\njavascript:alert(1) <img src=x onerror=alert(1)>'
+    const content = {
+      type: 'doc',
+      content: [
+        {
+          type: 'codeBlock',
+          attrs: { language: EMAIL_PRE_LANGUAGE },
+          content: [{ type: 'text', text: written }],
+        },
+      ],
+    }
+    // Content that is not a message: the same text, with nothing linked.
+    const plain = render(<RichTextContent content={content} />)
+    expect(plain.container.querySelector('pre')?.textContent).toBe(written)
+    expect(plain.container.querySelector('a')).toBeNull()
+    expect(plain.container.querySelector('img')).toBeNull()
+
     const { container } = render(
-      <RichTextContent
-        content={{
-          type: 'doc',
-          content: [
-            {
-              type: 'codeBlock',
-              attrs: { language: EMAIL_PRE_LANGUAGE },
-              content: [{ type: 'text', text: written }],
-            },
-          ],
-        }}
-      />
+      <RichTextContent content={content} toHtml={generateEmailContentHTML} />
     )
     const pre = container.querySelector('pre')
     expect(pre?.textContent).toBe(written)

@@ -47,7 +47,7 @@ import { requireChannelAdapter } from '@/lib/server/domains/channels'
 import type { Conversation, ConversationAttachment } from '@/lib/server/db'
 import type { ConversationId, ConversationMessageId, PrincipalId } from '@quackback/ids'
 import type { JSONContent } from '@tiptap/core'
-import { generateContentHTML } from '@/lib/shared/content-html'
+import { generateEmailContentHTML } from '@/lib/shared/email-content-html'
 import {
   hasTextLeaf,
   mentionDirectivesToText,
@@ -130,7 +130,8 @@ function plaintextBodyHtml(content: string): string {
  * principal id.
  */
 function messageBodyHtml(content: string, contentJson?: JSONContent | null): string {
-  if (contentJson) return generateContentHTML(withEmailProxyHint(mentionNodesToText(contentJson)))
+  if (contentJson)
+    return generateEmailContentHTML(withEmailProxyHint(mentionNodesToText(contentJson)))
   return plaintextBodyHtml(mentionDirectivesToText(content))
 }
 
