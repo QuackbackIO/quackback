@@ -17,6 +17,7 @@
  *    logs what the policy would refuse and refuses nothing.
  */
 import { config, isProduction } from '@/lib/server/config'
+import { APP_SCRIPT_ORIGINS } from '@/lib/shared/script-origins'
 import { takeDocumentNonce } from '@/lib/server/document-nonce'
 
 export const REFERRER_POLICY = 'strict-origin-when-cross-origin'
@@ -157,11 +158,17 @@ export function analyticsScriptOrigins(host: string | null | undefined): string[
   return twin ? [origin, `https://${twin[1]}-assets.i.${twin[2]}`] : [origin]
 }
 
-/** The document policy's configured origins, read from the environment. */
+/**
+ * The document policy's origins: the ones the app loads scripts from, and the
+ * ones read from the environment.
+ */
 function configuredDocumentPolicy(nonce: string): DocumentPolicyOptions {
   return {
     nonce,
-    scriptOrigins: analyticsScriptOrigins(config.productAnalytics?.host),
+    scriptOrigins: [
+      ...APP_SCRIPT_ORIGINS,
+      ...analyticsScriptOrigins(config.productAnalytics?.host),
+    ],
     contentOrigins: distinct([
       originOf(config.s3Endpoint),
       originOf(config.s3PublicUrl),

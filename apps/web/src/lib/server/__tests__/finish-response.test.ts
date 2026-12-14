@@ -9,6 +9,8 @@ import { finishResponse } from '../finish-response'
 import { onResponseBodyEnd } from '../response-hooks'
 import { noteDocumentNonce } from '../document-nonce'
 
+const build = vi.hoisted(() => ({ production: true }))
+
 vi.mock('@/lib/server/config', () => ({
   config: {
     baseUrl: 'https://acme.example',
@@ -17,7 +19,7 @@ vi.mock('@/lib/server/config', () => ({
     s3PublicUrl: undefined,
     userContentUrl: undefined,
   },
-  isProduction: () => true,
+  isProduction: () => build.production,
 }))
 
 const html = '<!doctype html><html><body>' + '<p>hello</p>'.repeat(300) + '</body></html>'
@@ -55,11 +57,27 @@ describe('finishResponse', () => {
     const policy = sent.headers.get('content-security-policy-report-only')
     expect(policy).toContain("script-src 'self' 'nonce-n0nce'")
     expect(policy).toContain('http://files.acme.example:9000')
+    // The scripts the app loads from elsewhere are named, so they are not reported.
+    expect(policy).toContain('https://feedback.quackback.io')
+    expect(policy).toContain('https://static.zdassets.com')
     // Nothing is enforced beyond the framing rule.
     expect(sent.headers.get('content-security-policy')).toBe("frame-ancestors 'self'")
 
     const plain = await finishResponse(request(), htmlResponse())
     expect(plain.headers.has('content-security-policy-report-only')).toBe(false)
+  })
+
+  it('sends no document policy from a development build, whose own scripts carry no nonce', async () => {
+    build.production = false
+    try {
+      const document = htmlResponse()
+      noteDocumentNonce(document, 'n0nce')
+      const sent = await finishResponse(request(), document)
+      expect(sent.headers.has('content-security-policy-report-only')).toBe(false)
+      expect(sent.headers.get('content-security-policy')).toBe("frame-ancestors 'self'")
+    } finally {
+      build.production = true
+    }
   })
 
   it('compresses for a client that accepts it', async () => {
