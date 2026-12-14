@@ -85,7 +85,7 @@ export const INTEGRATION_CATEGORIES = {
     description: 'Get notified when things happen',
   },
   issue_tracking: {
-    label: 'Issue tracking',
+    label: 'Work tracking',
     description: 'Push feedback into your workflow',
   },
   support_crm: {
