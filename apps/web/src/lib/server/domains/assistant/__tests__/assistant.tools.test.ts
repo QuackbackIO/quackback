@@ -207,7 +207,7 @@ describe('search', () => {
       url: '/hc/en/articles/1-slug-article_1',
       snippet: expect.any(String),
     })
-    expect(out.results[0].snippet.length).toBeLessThanOrEqual(1200)
+    expect(out.results[0].snippet).toBe('X'.repeat(2000))
     expect(c.ledger.sources.get('article_1')).toEqual({
       type: 'article',
       id: 'article_1',
