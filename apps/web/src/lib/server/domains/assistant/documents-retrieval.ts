@@ -1,5 +1,5 @@
 /**
- * Knowledge-document grounding source for Quinn.
+ * Knowledge-document grounding source for Quackback AI.
  *
  * A `KnowledgeSource` (see `./retrieval-sources`) over `assistant_documents`,
  * searched by passage: each document is split into passages

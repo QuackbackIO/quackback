@@ -89,7 +89,7 @@ export interface LaunchStatus {
     changelog?: boolean
     /** Feedback & roadmaps is on; on unless a workspace turned it off. */
     feedback?: boolean
-    /** Quinn can answer: the plan includes the AI assistant and an AI model is configured. */
+    /** Quackback AI can answer: the plan includes the AI assistant and an AI model is configured. */
     assistant?: boolean
   }
 }

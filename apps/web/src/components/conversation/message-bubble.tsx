@@ -282,9 +282,9 @@ export type BubbleSide = 'self' | 'peer'
  * this opacity, same as the flag/note tints this replaces.
  *
  * `opts.agentSelf` scopes the softer fill to the admin thread's own side
- * (human replies and Quinn's replies alike) so a full workday of reading it
+ * (human replies and Quackback AI's replies alike) so a full workday of reading it
  * isn't spent against the saturated brand-primary yellow — human replies get
- * a soft blue, `opts.assistant` (Quinn's own replies) get a soft purple so
+ * a soft blue, `opts.assistant` (Quackback AI's own replies) get a soft purple so
  * the two are visually distinct at a glance. Deliberately opt-in:
  * `VisitorMessageBubble` never passes it, so the customer-facing
  * widget/portal keeps the brand-primary bubble for the visitor's own
@@ -685,7 +685,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   // entry into the convert dialog. Captured as a const so the click handler can
   // safely pass the narrowed (non-null) value into `onTrackSuggestion`.
   const suggestion = isNote ? message.postSuggestion : null
-  // Agent-only pointer to a Quinn write-tool proposal awaiting approval
+  // Agent-only pointer to a Quackback AI write-tool proposal awaiting approval
   // (populated only on the internal note that announced it); the card fetches
   // the live pending-action row itself, so this only needs to render once.
   const pendingAction = isNote ? message.assistantPendingAction : null
@@ -787,7 +787,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                       {translationToggle}
                     </>
                   ) : message.isAssistant ? (
-                    // Quinn's reply: render the same markdown + inline citations the
+                    // Quackback AI's reply: render the same markdown + inline citations the
                     // customer sees, so the agent has full context — uncited replies
                     // don't show raw markdown. No explicit text color: it inherits
                     // the bubble's `text-primary-foreground` from `bubbleClasses`.
@@ -1168,7 +1168,7 @@ export function VisitorMessageBubble({
   const richBody = visibleRichBody(contentJson)
   // An attachment-only message shows its attachments with no empty bubble.
   const hasBody = hasBubbleBody(content, richBody)
-  // Quinn's turns render as Markdown, with
+  // Quackback AI's turns render as Markdown, with
   // inline citation dots + a sources trace only when the answer was grounded.
   const isAiReply = !self && isAssistant
   const cited = isAiReply && citations && citations.length > 0 ? citations : null

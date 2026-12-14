@@ -1320,10 +1320,10 @@ export function VisitorConversationThread({
           </div>
         )
       case 'assistant-activity':
-        // Quinn's live working trace (thinking → searching the knowledge base).
+        // Quackback AI's live working trace (thinking → searching the knowledge base).
         return <AssistantWorkingTrace status={row.status} />
       case 'assistant-stream':
-        // Quinn's answer as it streams, before the persisted message lands.
+        // Quackback AI's answer as it streams, before the persisted message lands.
         return <AssistantStreamingBubble text={row.text} />
 
       case 'csat':

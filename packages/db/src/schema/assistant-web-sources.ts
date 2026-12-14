@@ -4,7 +4,7 @@
  * it. Its pages (`assistant_web_sources`) are what retrieval reads, one row per
  * page, re-read every week (`assistant/website-sync.ts`).
  *
- * Web sources — public pages an admin adds by URL for Quinn to ground
+ * Web sources — public pages an admin adds by URL for Quackback AI to ground
  * answers on, alongside the knowledge base and snippets. The crawled text
  * (extracted at add time by `assistant/web-source.service.ts`, through the
  * SSRF guard) is what retrieval searches; the original URL is what a

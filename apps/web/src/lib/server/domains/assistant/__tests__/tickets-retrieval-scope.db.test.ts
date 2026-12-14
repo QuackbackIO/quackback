@@ -6,7 +6,7 @@
  * teammate (ticket.view_all), and one closed-ticket summary per team. Both
  * retrieval paths are covered: keyword (no embedding) and semantic (a fixed
  * query vector against seeded embeddings). The tool-seam case runs the
- * `search` tool with Quinn's default service actor plus the teammate as
+ * `search` tool with Quackback AI's default service actor plus the teammate as
  * viewer, the shape a copilot turn builds.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -165,7 +165,7 @@ describe('search tool on a copilot turn', () => {
       viewer: scoped,
       knowledge: { sources: new Set(['ticket']), status: false },
     })
-    // The executing actor stays Quinn's bounded service actor.
+    // The executing actor stays Quackback AI's bounded service actor.
     expect(ctx.actor.principalType).toBe('service')
 
     const out = (await ASSISTANT_TOOL_SPECS.search.execute({ query }, ctx)) as {

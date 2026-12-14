@@ -186,7 +186,7 @@ export interface FlowLayoutInput {
   labels: EntityLabels
   stepIssues: ReadonlyMap<string, unknown>
   selectedId: string | null
-  /** Minutes until a silent Quinn park escalates (engine: 10, or auto-close waitMinutes). */
+  /** Minutes until a silent Quackback AI park escalates (engine: 10, or auto-close waitMinutes). */
   assistantEscalateMinutes?: number
 }
 

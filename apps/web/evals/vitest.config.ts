@@ -29,7 +29,7 @@ function loadDotenv(file: string): Record<string, string> {
 }
 
 /**
- * Standalone Vitest project for the Quinn golden eval set (QUINN-TWO-AGENT-SPEC
+ * Standalone Vitest project for the Quackback AI golden eval set (QUINN-TWO-AGENT-SPEC
  * §7). Deliberately NOT picked up by `bun run test`:
  *
  *  - The root and app vitest configs glob `**\/*.test.ts`; eval scenarios use

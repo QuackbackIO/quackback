@@ -20,7 +20,7 @@ import type { TranslationCheckResult } from './kb'
 /** pgvector column, 1536 dims (OpenAI text-embedding-3-small). Local to this
  *  file, mirroring the per-schema-file `vector` customType convention (see
  *  conversation-summary.ts / posts.ts / kb.ts). Populated on publish/edit by
- *  `changelog-embedding.service.ts` (Quinn Phase 4: changelog grounding);
+ *  `changelog-embedding.service.ts` (Quackback AI Phase 4: changelog grounding);
  *  drafts stay null until they are next published. */
 const vector = customType<{ data: number[] }>({
   dataType() {
@@ -61,7 +61,7 @@ export const changelogEntries = pgTable(
     // this entry (when the workspace turns that card on). Off still counts the
     // entry as unread and lists it in the widget's changelog (0324).
     announceOnLauncher: boolean('announce_on_launcher').notNull().default(true),
-    // Semantic embedding for Quinn grounding (Quinn Phase 4). Embedded on
+    // Semantic embedding for Quackback AI grounding. Embedded on
     // publish/edit; drafts stay null. Track the model version so a re-embed
     // can find rows without losing data (mirrors posts.embedding_model).
     embedding: vector('embedding'),

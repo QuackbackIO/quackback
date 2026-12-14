@@ -875,7 +875,7 @@ export const DEFAULT_MESSENGER_CONFIG: MessengerConfig = {
   enabled: false,
   welcomeMessage: DEFAULT_WELCOME_MESSAGE,
   offlineMessage: "We're away right now. Leave a message and we'll get back to you by email.",
-  // AI-first: identity on, and Quinn answers when a model is configured.
+  // AI-first: identity on, and Quackback AI answers when a model is configured.
   // Admins pause replies under Automation → Agent. The widget master stays
   // off until Support is turned on (or Show on your website) so a pasted
   // snippet does not go live by itself.
@@ -895,7 +895,7 @@ export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
 }
 
 /**
- * Defaults that were live before Messenger / Quinn replies / changelog tab
+ * Defaults that were live before Messenger / Quackback AI replies / changelog tab
  * flipped on. Stored JSON is merged over this object so missing nested keys
  * stay off. Null/empty blobs pick up {@link DEFAULT_WIDGET_CONFIG} instead.
  */

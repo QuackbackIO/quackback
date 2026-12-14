@@ -1,14 +1,14 @@
 /**
- * The assistant's (Quinn's) service-principal id, memoized process-wide so
- * message loads can flag Quinn's turns (`isAssistant` on the DTO, via
+ * The assistant's (Quackback AI's) service-principal id, memoized process-wide so
+ * message loads can flag Quackback AI's turns (`isAssistant` on the DTO, via
  * `toMessageDTO`'s third arg) without a per-load lookup. Shared by every
  * thread loader that maps rows to DTOs — conversation.query.ts's
  * `listMessages` and the tickets domain's pair-thread union loader
  * (convergence Phase 2: the flag resolves identically whichever parent of the
  * pair a row hangs off).
  *
- * A resolved id is cached for the process; a null (Quinn not yet provisioned)
- * is re-checked periodically so enabling Quinn later heals without a restart.
+ * A resolved id is cached for the process; a null (Quackback AI not yet provisioned)
+ * is re-checked periodically so enabling Quackback AI later heals without a restart.
  */
 import type { PrincipalId } from '@quackback/ids'
 import { getAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
