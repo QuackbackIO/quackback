@@ -1,3 +1,4 @@
+import { rerankKnowledge } from './knowledge-rerank'
 import { can } from '@/lib/server/policy/authorize'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import type { Actor } from '@/lib/server/policy/types'
@@ -17,10 +18,6 @@ import type { Actor } from '@/lib/server/policy/types'
  * A source whose type is not in that set is not registered — it does not exist
  * to the agent this turn (D7). Each optional source's domain is pulled via a
  * lazy import so this module never eagerly loads a disabled source's schema.
- * With only the knowledge-base source registered (the KB-only default),
- * `retrieveKnowledge` is a byte-identical pass-through of
- * `retrieveKbArticles`'s own ranking — merging and re-ranking a single
- * source's already-sorted output changes nothing.
  */
 import type { PrincipalId, ConversationId } from '@quackback/ids'
 import type { ContentAudience } from './audience'
@@ -127,22 +124,19 @@ export interface KnowledgeSource {
  * `HelpCenterAudience` at this one boundary. Always registered: the
  * knowledge base is the grounding source every deploy has from day one, so
  * unlike a future source it never needs a flag check to be included.
- *
- * Deliberately ignores `opts.topK`: `retrieveKbArticles` already applies its
- * own default top-k, and forwarding a different value here would change the
- * exact call shape callers and tests pin today. The composer trims the
- * merged result to the overall topK afterward, so this doesn't under-serve
- * the budget.
  */
 export const kbKnowledgeSource: KnowledgeSource = {
   sourceType: 'article',
-  async retrieve(query, ceiling) {
+  async retrieve(query, ceiling, opts) {
     // No viewer is threaded here, so at the 'public' ceiling retrieval fails
     // closed: articles under segment-gated categories are excluded entirely
     // (retrieveKbArticles defaults its viewer to ANONYMOUS_ACTOR). The 'team'
     // ceiling bypasses the gate and relies on the isPublic/internal flag for
     // the copilot leak gate.
-    const articles = await retrieveKbArticles(query, { audience: toHelpCenterAudience(ceiling) })
+    const articles = await retrieveKbArticles(query, {
+      audience: toHelpCenterAudience(ceiling),
+      topK: opts.topK,
+    })
     if (articles.length === 0) return []
     // Lazy, as the optional sources are, to keep this module light.
     const { getHelpCenterMainLanguage } =
@@ -298,7 +292,7 @@ export function describeEnabledKnowledgeSources(
  * (and everything that statically imports it, including assistant.toolspec.ts)
  * never pulls in a disabled source's schema at load time.
  *
- * `enabled` defaults to `{article}` — the KB-only pass-through — for legacy
+ * `enabled` defaults to `{article}` — KB-only retrieval — for legacy
  * direct callers/tests that pass no snapshot, matching the historical
  * "knowledge base always available" default before per-agent toggles existed.
  */
@@ -379,32 +373,8 @@ function publicOnly(source: KnowledgeSource): KnowledgeSource {
 }
 
 /**
- * Compose every registered source for one query: run them in parallel, merge
- * by per-source rank, and trim to `topK`. This is the one thing
- * `search` calls — it no longer knows the knowledge base is even a
- * source, let alone the only one.
- *
- * The merge is rank-based interleaving, NOT a sort on raw scores: score
- * scales are incommensurable across sources by construction (KB ts_rank
- * values sit well below 1 on the keyword fallback, cosine similarities span
- * ~0.35-0.9, and the closed-ticket ILIKE fallback has no relevance signal at
- * all), so a raw-score sort lets whichever source happens to use the largest scale crowd
- * every other source out of the budget whenever scales diverge — e.g. with
- * embeddings down, summaries used to bury KB articles entirely. A score IS
- * self-consistent within its own source, so each source's items are ranked by
- * their own score there; across sources, every source's #1 outranks any
- * source's #2 (and so on), with raw score only breaking ties WITHIN a rank
- * tier for a stable, continuity-preserving order. Rank interleaving is
- * structural — no per-source scale calibration exists to drift when a
- * source's scoring changes.
- *
- * A zero score is the one cross-source-comparable value: it means "no
- * relevance signal at all" (a closed-ticket ILIKE fallback hit), not "this
- * source's own scale of relevant". Zero-score rows therefore never compete in the rank
- * tiers — every scored row from every source seats first, then zero-score
- * rows append (in each source's own order) to fill whatever budget remains,
- * so a source degraded to its fallback can pad the result but never displace
- * another source's genuinely-scored items.
+ * Search the enabled sources in parallel. Read a wider candidate pool than
+ * fits in the final answer, then rerank the authorized excerpts together.
  *
  * `sourceTypes`, when given, is a per-request NARROWING filter applied after
  * `resolveKnowledgeSources()`: it can only drop sources the snapshot already
@@ -430,7 +400,7 @@ export async function retrieveKnowledge(
     conversationId?: ConversationId | null
     sourceTypes?: RetrievedItem['sourceType'][]
     /** The turn's enabled retrieval sources (config v3); omitted only by legacy
-     *  direct callers/tests, which then default to the KB-only pass-through. */
+     *  direct callers/tests, which then default to KB-only retrieval. */
     enabledSources?: ReadonlySet<AssistantCitationType>
   } = {}
 ): Promise<RetrievedItem[]> {
@@ -453,7 +423,7 @@ export async function retrieveKnowledge(
     sources.map((source) =>
       source
         .retrieve(query, ceiling, {
-          topK,
+          topK: Math.max(topK, Math.min(20, topK * 3)),
           signal: opts.signal,
           customerPrincipalId: opts.customerPrincipalId,
           conversationId: opts.conversationId,
@@ -468,26 +438,5 @@ export async function retrieveKnowledge(
         })
     )
   )
-  // Rank within each source (its own scale is self-consistent), then
-  // interleave rank tiers across sources, raw score breaking ties within a
-  // tier — see the doc above for why raw scores never compete across sources.
-  // Zero-score rows (no relevance signal: the closed-ticket ILIKE fallback) are
-  // partitioned out of the tiers entirely and appended after every scored row,
-  // in per-source rank order, so a degraded source only pads leftover budget.
-  // A single registered source degenerates to its own ranking trimmed to
-  // topK, exactly the flags-off pass-through this module has always promised.
-  const ranked = perSource.map((items) => [...items].sort((a, b) => b.score - a.score))
-  const scored = ranked.map((items) => items.filter((item) => item.score > 0))
-  const unscored = ranked.flatMap((items) => items.filter((item) => item.score <= 0))
-  const merged: RetrievedItem[] = []
-  const deepestSource = Math.max(0, ...scored.map((items) => items.length))
-  for (let rank = 0; rank < deepestSource && merged.length < topK; rank++) {
-    const tier = scored
-      .map((items) => items[rank])
-      .filter((item): item is RetrievedItem => item !== undefined)
-      .sort((a, b) => b.score - a.score)
-    merged.push(...tier)
-  }
-  merged.push(...unscored)
-  return merged.slice(0, topK)
+  return rerankKnowledge(query, perSource, topK, ceiling === 'public')
 }

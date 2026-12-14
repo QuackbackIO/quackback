@@ -392,8 +392,8 @@ export async function retrieveAssistantDocuments(
  */
 export const documentsKnowledgeSource: KnowledgeSource = {
   sourceType: 'document',
-  async retrieve(query, ceiling) {
-    const rows = await retrieveAssistantDocuments(query, ceiling)
+  async retrieve(query, ceiling, opts) {
+    const rows = await retrieveAssistantDocuments(query, ceiling, { topK: opts.topK })
     return rows.map((d): RetrievedItem => ({
       id: d.id,
       sourceType: 'document' as const,
