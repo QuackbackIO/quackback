@@ -204,6 +204,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Filipino',
   ],
   fr: [
+    'Destination',
     // Settings > Ticket types: a field shown to customers, and a type's ticket count.
     'Visible',
     '{count, plural, one {# ticket} other {# tickets}}',

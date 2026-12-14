@@ -81,11 +81,6 @@ export interface IntegrationSettingsEntry {
   /** Override the "Connected to X" workspace label (e.g. azure_devops → organizationName). */
   getWorkspaceName?: (integration: IntegrationSettingsData) => string | null | undefined
   /**
-   * When true, the route skips the wrapping card and the shared health panel
-   * so this config can own Connection / Health / product sections.
-   */
-  bareConfig?: boolean
-  /**
    * The connect step needs typed input (a URL, key or token), so it renders in
    * the setup card rather than as a single header button.
    */
@@ -381,7 +376,6 @@ export const INTEGRATION_SETTINGS: Record<string, IntegrationSettingsEntry> = {
     Icon: getIntegrationIcon('github')!,
     ConnectionActions: GitHubConnectionActions,
     setup: githubSetup,
-    bareConfig: true,
     renderConfig: ({ integration, isConnected }) => (
       <GitHubConfig
         integrationId={integration.id}

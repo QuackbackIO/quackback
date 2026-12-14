@@ -12,6 +12,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
+import {
+  IntegrationSection,
+  IntegrationFooter,
+} from '@/components/admin/settings/integrations/integration-section'
 import { useUpdateIntegration } from '@/lib/client/mutations'
 import { fetchLinearTeamsFn, type LinearTeam } from '@/integrations/linear/server/functions'
 import { fetchExternalStatusesFn } from '@/lib/server/functions/external-statuses'
@@ -132,100 +136,115 @@ export function LinearConfig({
   const saving = updateMutation.isPending
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
+    <div className="space-y-4">
+      <IntegrationSection
+        area="destination"
+        summary={
+          teams.find((t) => t.id === selectedTeam)?.name ||
+          intl.formatMessage(PROVIDER_WORDS.selectTeam)
+        }
+      >
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="team-select">{intl.formatMessage(PROVIDER_WORDS.team)}</Label>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={fetchTeams}
+              disabled={loadingTeams}
+              className="h-8 gap-1.5 text-xs"
+            >
+              <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingTeams ? 'animate-spin' : ''}`} />
+              {intl.formatMessage(PROVIDER_WORDS.refresh)}
+            </Button>
+          </div>
+          {teamError ? (
+            <p className="text-sm text-destructive">{teamError}</p>
+          ) : (
+            <Select
+              value={selectedTeam}
+              onValueChange={handleTeamChange}
+              disabled={loadingTeams || saving || !integrationEnabled}
+            >
+              <SelectTrigger id="team-select" className="w-full">
+                {loadingTeams ? (
+                  <div className="flex items-center gap-2">
+                    <ArrowPathIcon className="h-4 w-4 animate-spin" />
+                    <span>{intl.formatMessage(PROVIDER_WORDS.loadingTeams)}</span>
+                  </div>
+                ) : (
+                  <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectTeam)} />
+                )}
+              </SelectTrigger>
+              <SelectContent>
+                {teams.map((team) => (
+                  <SelectItem key={team.id} value={team.id}>
+                    <div className="flex items-center gap-2">
+                      <FolderIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>
+                        {team.key} - {team.name}
+                      </span>
+                    </div>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
+        </div>
+      </IntegrationSection>
+      <IntegrationSection area="feedback" summary={intl.formatMessage(EVENT_CONFIG[0].label)}>
+        <div className="space-y-3">
+          <Label className="text-base font-medium">
+            {intl.formatMessage(PROVIDER_WORDS.events)}
           </Label>
           <p className="text-xs text-muted-foreground">
-            {intl.formatMessage(PROVIDER_WORDS.pauseIssueSyncing, { name: 'Linear' })}
+            {intl.formatMessage(PROVIDER_WORDS.chooseIssueEvents)}
           </p>
-        </div>
-        <Switch
-          id="enabled-toggle"
-          checked={integrationEnabled}
-          onCheckedChange={handleEnabledChange}
-          disabled={saving}
-        />
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="team-select">{intl.formatMessage(PROVIDER_WORDS.team)}</Label>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={fetchTeams}
-            disabled={loadingTeams}
-            className="h-8 gap-1.5 text-xs"
-          >
-            <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingTeams ? 'animate-spin' : ''}`} />
-            {intl.formatMessage(PROVIDER_WORDS.refresh)}
-          </Button>
-        </div>
-        {teamError ? (
-          <p className="text-sm text-destructive">{teamError}</p>
-        ) : (
-          <Select
-            value={selectedTeam}
-            onValueChange={handleTeamChange}
-            disabled={loadingTeams || saving || !integrationEnabled}
-          >
-            <SelectTrigger id="team-select" className="w-full">
-              {loadingTeams ? (
-                <div className="flex items-center gap-2">
-                  <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>{intl.formatMessage(PROVIDER_WORDS.loadingTeams)}</span>
-                </div>
-              ) : (
-                <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectTeam)} />
-              )}
-            </SelectTrigger>
-            <SelectContent>
-              {teams.map((team) => (
-                <SelectItem key={team.id} value={team.id}>
-                  <div className="flex items-center gap-2">
-                    <FolderIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span>
-                      {team.key} - {team.name}
-                    </span>
+          <div className="space-y-3 pt-2">
+            {EVENT_CONFIG.map((event) => (
+              <div
+                key={event.id}
+                className="flex items-center justify-between rounded-lg border border-border/50 p-3"
+              >
+                <div>
+                  <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {intl.formatMessage(event.description)}
                   </div>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
-      </div>
-
-      <div className="space-y-3">
-        <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
-        <p className="text-xs text-muted-foreground">
-          {intl.formatMessage(PROVIDER_WORDS.chooseIssueEvents)}
-        </p>
-        <div className="space-y-3 pt-2">
-          {EVENT_CONFIG.map((event) => (
-            <div
-              key={event.id}
-              className="flex items-center justify-between rounded-lg border border-border/50 p-3"
-            >
-              <div>
-                <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
-                <div className="text-xs text-muted-foreground">
-                  {intl.formatMessage(event.description)}
                 </div>
+                <Switch
+                  aria-label={intl.formatMessage(event.label)}
+                  checked={eventSettings[event.id] ?? false}
+                  onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
+                  disabled={saving || !integrationEnabled}
+                />
               </div>
-              <Switch
-                checked={eventSettings[event.id] ?? false}
-                onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
-                disabled={saving || !integrationEnabled}
-              />
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
-      </div>
 
+        <StatusSyncConfig
+          integrationId={integrationId}
+          integrationType="linear"
+          config={initialConfig}
+          enabled={integrationEnabled}
+          externalStatuses={externalStatuses}
+        />
+
+        <OnDeleteConfig
+          integrationId={integrationId}
+          integrationType="linear"
+          config={initialConfig}
+          enabled={integrationEnabled}
+        />
+      </IntegrationSection>
+      <TicketStatusSyncConfig
+        integrationId={integrationId}
+        config={initialConfig}
+        enabled={integrationEnabled}
+        externalStatuses={externalStatuses}
+      />
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
@@ -238,28 +257,24 @@ export function LinearConfig({
           {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
-
-      <StatusSyncConfig
-        integrationId={integrationId}
-        integrationType="linear"
-        config={initialConfig}
-        enabled={integrationEnabled}
-        externalStatuses={externalStatuses}
-      />
-
-      <TicketStatusSyncConfig
-        integrationId={integrationId}
-        config={initialConfig}
-        enabled={integrationEnabled}
-        externalStatuses={externalStatuses}
-      />
-
-      <OnDeleteConfig
-        integrationId={integrationId}
-        integrationType="linear"
-        config={initialConfig}
-        enabled={integrationEnabled}
-      />
+      <IntegrationFooter>
+        <div className="flex items-center justify-between">
+          <div>
+            <Label htmlFor="enabled-toggle" className="text-base font-medium">
+              {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              {intl.formatMessage(PROVIDER_WORDS.pauseIssueSyncing, { name: 'Linear' })}
+            </p>
+          </div>
+          <Switch
+            id="enabled-toggle"
+            checked={integrationEnabled}
+            onCheckedChange={handleEnabledChange}
+            disabled={saving}
+          />
+        </div>
+      </IntegrationFooter>
     </div>
   )
 }
