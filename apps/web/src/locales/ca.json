@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Stripe gestiona el pagament. L’eliminació de la marca es renova en el seu propi cicle fins que la cancel·lis.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Ja tens aquest pla.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "El teu pla finalitza el {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Es renova a {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "A pagar avui",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Stripe gestiona el pagament. La facturació comença avui i la teva prova acaba quan es completi.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Stripe gestiona el pagament. Baixar a un pla inferior s’aplica al final del període actual.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Stripe gestiona el pagament. Pujar de pla s’aplica de seguida, amb cobrament prorratejat.",

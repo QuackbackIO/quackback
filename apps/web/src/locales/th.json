@@ -6356,6 +6356,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Stripe เป็นผู้ดูแลการชำระเงิน การนำแบรนด์ออกจะต่ออายุตามรอบของตัวเองจนกว่าคุณจะยกเลิก",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "คุณใช้แพ็กเกจนี้อยู่แล้ว",
   "admin.settings.workspace.checkoutBuilder.planEnds": "แพ็กเกจของคุณสิ้นสุด {date}",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "ต่ออายุที่ {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "ชำระวันนี้",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Stripe เป็นผู้ดูแลการชำระเงิน การเรียกเก็บเริ่มวันนี้ และช่วงทดลองใช้จะสิ้นสุดเมื่อชำระเงินสำเร็จ",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Stripe เป็นผู้ดูแลการชำระเงิน การเปลี่ยนเป็นแพ็กเกจที่ต่ำกว่ามีผลเมื่อสิ้นรอบปัจจุบัน",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Stripe เป็นผู้ดูแลการชำระเงิน การอัปเกรดมีผลทันทีและคิดเงินตามสัดส่วน",

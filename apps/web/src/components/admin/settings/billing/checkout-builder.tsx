@@ -508,7 +508,9 @@ function OrderSummary(props: {
             />
           </h2>
         </div>
-        {hasOrder ? (
+        {resume && plan ? (
+          <ResumeSummary plan={plan} period={resume.period} />
+        ) : hasOrder ? (
           <div className="space-y-4 px-5 py-4">
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium">
@@ -681,6 +683,57 @@ function OrderSummary(props: {
   )
 }
 
+/** A resume charges nothing now; the plan renews at its own price and period. */
+function ResumeSummary(props: { plan: CataloguePlan; period: BillingPeriod }) {
+  const intl = useIntl()
+  const summary = checkoutSummary(props.plan, props.period)
+  const unit = priceUnit(intl, props.period === 'annual' ? 'year' : 'mo')
+  return (
+    <div className="space-y-4 px-5 py-4">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm font-medium">
+          {intl.formatMessage(
+            {
+              id: 'admin.settings.workspace.checkoutBuilder.planName',
+              defaultMessage: '{plan} plan',
+            },
+            { plan: props.plan.name }
+          )}
+        </span>
+        <Badge size="sm" variant="secondary">
+          {props.period === 'annual'
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.checkoutBuilder.yearly',
+                defaultMessage: 'Yearly',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.checkoutBuilder.monthly',
+                defaultMessage: 'Monthly',
+              })}
+        </Badge>
+      </div>
+      <p className="text-[13px] text-muted-foreground">
+        {intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.checkoutBuilder.resumeRenewsAt',
+            defaultMessage: 'Renews at {price}/{unit}',
+          },
+          { price: formatUsd(summary.totalCents, 0), unit }
+        )}
+      </p>
+      <div className="flex items-baseline justify-between gap-3 border-t border-border/50 pt-3">
+        <span className="text-sm font-medium">
+          <FormattedMessage
+            id="admin.settings.workspace.checkoutBuilder.dueToday"
+            defaultMessage="Due today"
+          />
+        </span>
+        <span className="text-lg font-semibold tracking-tight tabular-nums">{formatUsd(0, 0)}</span>
+      </div>
+    </div>
+  )
+}
+
 function SummaryAction(props: {
   plan: CataloguePlan | null
   period: BillingPeriod
@@ -721,6 +774,7 @@ function SummaryAction(props: {
         <input type="hidden" name="action" value="checkout" />
         <input type="hidden" name="planId" value={action.planId} />
         <input type="hidden" name="billingPeriod" value={action.period} />
+        <input type="hidden" name="intent" value="resume" />
         <Button type="submit" className="w-full">
           <FormattedMessage
             id="admin.settings.workspace.checkoutBuilder.resumePlan"

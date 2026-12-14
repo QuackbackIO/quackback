@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "O pagamento é processado pela Stripe. A remoção da marca renova-se no seu próprio ciclo até a cancelar.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Já está neste plano.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "O seu plano termina a {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Renova por {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "A pagar hoje",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "O pagamento é processado pela Stripe. A faturação começa hoje e o seu período experimental termina quando o pagamento for concluído.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "O pagamento é processado pela Stripe. A mudança para um plano inferior tem efeito no fim do período atual.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "O pagamento é processado pela Stripe. Subir de plano aplica-se de imediato, faturado proporcionalmente.",

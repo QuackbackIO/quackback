@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Platbu spracúva Stripe. Odstránenie značky sa obnovuje vo vlastnom cykle, kým ho nezrušíte.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Tento plán už používate.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Váš plán končí {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Obnovuje sa za {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Splatné dnes",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Platbu spracúva Stripe. Fakturácia začína dnes a skúšobné obdobie sa skončí, keď platba prejde.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Platbu spracúva Stripe. Prechod na nižší plán nadobudne účinnosť na konci aktuálneho obdobia.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Platbu spracúva Stripe. Prechod na vyšší plán platí hneď a fakturuje sa pomerne.",

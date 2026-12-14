@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "A fizetést a Stripe kezeli. A Quackback-arculat eltávolítása a saját ciklusa szerint újul meg, amíg le nem mondod.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Már ezt a csomagot használod.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "A csomagod lejár: {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Megújul: {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Ma fizetendő",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "A fizetést a Stripe kezeli. A számlázás ma indul, és a próbaidőszakod a sikeres fizetéskor véget ér.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "A fizetést a Stripe kezeli. A kisebb csomagra váltás a jelenlegi időszak végén lép érvénybe.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "A fizetést a Stripe kezeli. A nagyobb csomagra váltás azonnal érvénybe lép, időarányos számlázással.",

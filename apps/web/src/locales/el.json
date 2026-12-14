@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Η πληρωμή γίνεται μέσω Stripe. Η κατάργηση της εταιρικής ταυτότητας ανανεώνεται στον δικό της κύκλο μέχρι να την ακυρώσετε.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Είστε ήδη σε αυτό το πρόγραμμα.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Το πρόγραμμά σας λήγει στις {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Ανανεώνεται στα {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Πληρωτέο σήμερα",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Η πληρωμή γίνεται μέσω Stripe. Η χρέωση ξεκινά σήμερα και η δοκιμαστική περίοδος λήγει μόλις ολοκληρωθεί η πληρωμή.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Η πληρωμή γίνεται μέσω Stripe. Η μετάβαση σε κατώτερο πρόγραμμα ισχύει στο τέλος της τρέχουσας περιόδου.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Η πληρωμή γίνεται μέσω Stripe. Η μετάβαση σε ανώτερο πρόγραμμα ισχύει αμέσως, με αναλογική χρέωση.",

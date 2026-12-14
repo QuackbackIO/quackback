@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Ödeme Stripe üzerinden yapılır. Marka kaldırma, siz iptal edene kadar kendi döneminde yenilenir.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Zaten bu plandasınız.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Planınız {date} tarihinde sona erer.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "{price}/{unit} ile yenilenir",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Bugün ödenecek",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Ödeme Stripe üzerinden yapılır. Faturalandırma bugün başlar ve ödeme tamamlanınca deneme süreniz sona erer.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Ödeme Stripe üzerinden yapılır. Alt plana geçiş mevcut dönemin sonunda geçerli olur.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Ödeme Stripe üzerinden yapılır. Üst plana geçiş hemen uygulanır ve orantılı faturalandırılır.",

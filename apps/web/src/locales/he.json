@@ -6263,6 +6263,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "התשלום מתבצע דרך Stripe. הסרת המיתוג מתחדשת במחזור משלה עד שתבטלו אותה.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "אתם כבר בתוכנית הזו.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "התוכנית שלכם מסתיימת ב-{date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "מתחדשת ב-{price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "לתשלום היום",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "התשלום מתבצע דרך Stripe. החיוב מתחיל היום ותקופת הניסיון מסתיימת כשהתשלום עובר.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "התשלום מתבצע דרך Stripe. מעבר לתוכנית נמוכה יותר נכנס לתוקף בסוף התקופה הנוכחית.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "התשלום מתבצע דרך Stripe. מעבר לתוכנית גבוהה יותר חל מיד, בחיוב יחסי.",

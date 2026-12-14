@@ -268,8 +268,33 @@ describe('CheckoutBuilder with a plan set to end', () => {
     expect(form?.querySelector('input[name="action"]')).toHaveValue('checkout')
     expect(form?.querySelector('input[name="planId"]')).toHaveValue('business')
     expect(form?.querySelector('input[name="billingPeriod"]')).toHaveValue('monthly')
-    expect(within(summary).getByText('Your plan ends Sep 12, 2026.')).toBeInTheDocument()
+    expect(form?.querySelector('input[name="intent"]')).toHaveValue('resume')
+    const day = new Date(ending.cancellationAt!).toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    })
+    expect(within(summary).getByText(`Your plan ends ${day}.`)).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /^Business/ })).toHaveTextContent('Current')
+  })
+
+  it('summarises the resume on its own period with nothing due today', () => {
+    renderBuilder(
+      ending,
+      { plan: 'business', period: 'annual' },
+      {
+        catalogue: monthly,
+        canChangePlan: true,
+      }
+    )
+    const summary = screen.getByRole('complementary')
+    expect(within(summary).getByText('Monthly')).toBeInTheDocument()
+    expect(within(summary).queryByText('Yearly')).toBeNull()
+    expect(within(summary).getByText('Renews at $75/mo')).toBeInTheDocument()
+    expect(within(summary).getByText('Due today')).toBeInTheDocument()
+    expect(within(summary).getByText('$0')).toBeInTheDocument()
+    expect(within(summary).queryByText('Monthly equivalent')).toBeNull()
+    expect(within(summary).queryByText(/\$0\/year/)).toBeNull()
   })
 
   it('keeps Resume as the action and holds branding removal until the plan is resumed', () => {

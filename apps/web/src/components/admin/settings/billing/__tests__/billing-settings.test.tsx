@@ -86,6 +86,15 @@ const paidOverview: BillingProjectionOverview = {
   hideBranding: false,
 }
 
+/** A date as the viewer's own zone shows it, as the page formats it. */
+function localDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  })
+}
+
 /** The plan card at the top of the page, found by the plan name in its heading. */
 function currentPlanCard(planName: string): HTMLElement {
   const card = screen.getByRole('heading', { level: 2, name: planName }).closest('section')
@@ -652,8 +661,17 @@ describe('BillingPlansView with a plan set to end', () => {
     expect(form?.querySelector('input[name="action"]')).toHaveValue('checkout')
     expect(form?.querySelector('input[name="planId"]')).toHaveValue('business')
     expect(form?.querySelector('input[name="billingPeriod"]')).toHaveValue('monthly')
+    expect(form?.querySelector('input[name="intent"]')).toHaveValue('resume')
     expect(screen.queryByRole('button', { name: 'Current plan' })).not.toBeInTheDocument()
-    expect(screen.getByText('Ends Sep 12, 2026')).toBeInTheDocument()
+    expect(screen.getByText(`Ends ${localDay(ending.cancellationAt!)}`)).toBeInTheDocument()
+  })
+
+  it('prices the plan being resumed on its own period, whatever the toggle shows', () => {
+    renderView({ overview: ending, catalogue: monthlyCatalogue, canChangePlan: true })
+    const card = screen.getByRole('button', { name: 'Resume plan' }).closest('article')!
+    expect(within(card).getByText('$75')).toBeInTheDocument()
+    expect(within(card).getByText('billed monthly')).toBeInTheDocument()
+    expect(within(card).queryByText('$708 billed yearly')).toBeNull()
   })
 
   it('shows no Resume to a viewer who cannot change the plan', () => {

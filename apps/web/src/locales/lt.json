@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Mokėjimus tvarko Stripe. Prekės ženklo pašalinimas atsinaujina savo ciklu, kol jo neatšauksite.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Jau naudojate šį planą.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Jūsų planas baigiasi {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Atnaujinama už {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Mokėtina šiandien",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Mokėjimus tvarko Stripe. Atsiskaitymas prasideda šiandien, o bandomasis laikotarpis baigiasi, kai mokėjimas bus atliktas.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Mokėjimus tvarko Stripe. Perėjimas į žemesnį planą įsigalioja pasibaigus dabartiniam laikotarpiui.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Mokėjimus tvarko Stripe. Perėjimas į aukštesnį planą įsigalioja iš karto, mokestis skaičiuojamas proporcingai.",

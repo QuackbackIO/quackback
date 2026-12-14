@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Makset haldab Stripe. Brändingu eemaldamine uueneb oma tsükli järgi, kuni selle tühistad.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Sul on juba see pakett.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Sinu pakett lõpeb {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Uueneb hinnaga {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Tasuda täna",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Makset haldab Stripe. Arveldus algab täna ja sinu prooviperiood lõpeb, kui makse läbi läheb.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Makset haldab Stripe. Odavamale paketile üleminek jõustub praeguse perioodi lõpus.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Makset haldab Stripe. Kallimale paketile üleminek jõustub kohe ja arveldatakse proportsionaalselt.",

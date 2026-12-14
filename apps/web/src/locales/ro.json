@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Plata este procesată de Stripe. Eliminarea mențiunii Quackback se reînnoiește pe propriul ciclu până când o anulați.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Aveți deja acest abonament.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Abonamentul dvs. se încheie pe {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Se reînnoiește la {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "De plată astăzi",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Plata este procesată de Stripe. Facturarea începe azi, iar perioada de probă se încheie când plata este confirmată.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Plata este procesată de Stripe. Trecerea la un abonament inferior are loc la sfârșitul perioadei curente.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Plata este procesată de Stripe. Trecerea la un abonament superior se aplică imediat, facturată proporțional.",

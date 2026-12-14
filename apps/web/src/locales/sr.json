@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Плаћање обрађује Stripe. Уклањање брендирања се обнавља у сопственом циклусу док га не откажете.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Већ користите овај пакет.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Ваш пакет истиче {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Обнавља се по цени од {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Плаћа се данас",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Плаћање обрађује Stripe. Наплата почиње данас, а пробни период се завршава када плаћање прође.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Плаћање обрађује Stripe. Прелазак на нижи пакет ступа на снагу на крају текућег периода.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Плаћање обрађује Stripe. Прелазак на виши пакет важи одмах, уз сразмерну наплату.",

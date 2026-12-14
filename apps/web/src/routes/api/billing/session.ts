@@ -51,6 +51,8 @@ const actionSchema = z.discriminatedUnion('action', [
     billingPeriod: z.enum(['monthly', 'annual']),
     // A checked checkbox posts "true"; an unchecked one posts nothing.
     brandingRemoval: z.enum(['true']).optional(),
+    // Posted by Resume: the plan and period shown must still be the live ones.
+    intent: z.enum(['resume']).optional(),
   }),
   z.object({
     action: z.literal('downgrade'),
@@ -93,6 +95,10 @@ export const Route = createFileRoute('/api/billing/session')({
           if (parsed.data.action === 'downgrade') {
             const { assertFitsPlan } = await import('@/lib/server/domains/billing/usage-counts')
             await assertFitsPlan(parsed.data.planId)
+          }
+          if (parsed.data.action === 'checkout' && parsed.data.intent === 'resume') {
+            const stillResumable = await resumeStillMatches(cloud, parsed.data)
+            if (!stillResumable) return billingFormErrorResponse(null, 'workspace_changed')
           }
           if (parsed.data.action === 'checkout' && cloud.plan) {
             const { isPlanDowngrade } = await import('@/lib/shared/billing/plan-action')
@@ -139,6 +145,36 @@ export const Route = createFileRoute('/api/billing/session')({
     },
   },
 })
+
+/**
+ * A resume is checkout on the plan and period the page showed. When another
+ * change landed since (a different plan, the end cleared, another period),
+ * the same post would be a plan change nobody confirmed, so it is refused.
+ */
+async function resumeStillMatches(
+  live: {
+    plan: string | null
+    subscriptionStatus: string | null
+    trialActive: boolean
+    cancellationAt: string | null
+  },
+  input: { planId: string; billingPeriod: 'monthly' | 'annual' }
+): Promise<boolean> {
+  const { isResumable } = await import('@/lib/shared/billing/plan-action')
+  const resumable = isResumable(
+    {
+      plan: live.plan,
+      status: live.subscriptionStatus,
+      trialActive: live.trialActive,
+      cancellationAt: live.cancellationAt,
+    },
+    input.planId
+  )
+  if (!resumable) return false
+  const { fetchBillingCatalogue } = await import('@/lib/server/control-plane/client')
+  const catalogue = await fetchBillingCatalogue().catch(() => null)
+  return catalogue?.currentBillingPeriod === input.billingPeriod
+}
 
 /**
  * The card update is the portal's default, so only `details` is sent: a

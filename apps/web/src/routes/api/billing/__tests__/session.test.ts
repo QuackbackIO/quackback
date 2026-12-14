@@ -6,6 +6,7 @@ const hoisted = vi.hoisted(() => ({
   getCloudConfig: vi.fn(),
   createHostedBillingSession: vi.fn(),
   assertFitsPlan: vi.fn(async (_planId: string) => {}),
+  fetchBillingCatalogue: vi.fn(),
 }))
 
 vi.mock('@/lib/server/domains/billing/usage-counts', () => ({
@@ -26,6 +27,7 @@ vi.mock('@/lib/server/domains/settings/cloud/cloud.service', () => ({
 
 vi.mock('@/lib/server/control-plane/client', () => ({
   createHostedBillingSession: (...args: unknown[]) => hoisted.createHostedBillingSession(...args),
+  fetchBillingCatalogue: (...args: unknown[]) => hoisted.fetchBillingCatalogue(...args),
 }))
 
 import { Route } from '../session'
@@ -227,6 +229,59 @@ describe('POST /api/billing/session checkout', () => {
     const res = await POST({ request: formRequest({ action: 'portal', flow: 'invoices' }) })
     expect(res.headers.get('location')).toContain('billing_error=invalid')
     expect(hoisted.createHostedBillingSession).not.toHaveBeenCalled()
+  })
+
+  describe('a resume', () => {
+    const ending = {
+      enabled: true,
+      plan: 'pro',
+      subscriptionStatus: 'active',
+      trialActive: false,
+      canUpgrade: false,
+      canManageBilling: true,
+      cancellationAt: '2026-09-14T12:00:00.000Z',
+    }
+    const resumeRequest = () =>
+      formRequest({ action: 'checkout', intent: 'resume', planId: 'pro', billingPeriod: 'monthly' })
+
+    beforeEach(() => {
+      hoisted.getCloudConfig.mockResolvedValue(ending)
+      hoisted.fetchBillingCatalogue.mockResolvedValue({ currentBillingPeriod: 'monthly' })
+      hoisted.createHostedBillingSession.mockResolvedValue({ status: 'updated' })
+    })
+
+    it('goes ahead while the plan shown is still the one set to end', async () => {
+      const res = await POST({ request: resumeRequest() })
+      expect(hoisted.createHostedBillingSession).toHaveBeenCalledWith({
+        action: 'checkout',
+        planId: 'pro',
+        billingPeriod: 'monthly',
+      })
+      expect(res.headers.get('location')).toBe('/admin/settings/billing?checkout=resumed')
+    })
+
+    it.each([
+      [
+        'the plan changed',
+        () => hoisted.getCloudConfig.mockResolvedValue({ ...ending, plan: 'business' }),
+      ],
+      [
+        'the end was cleared',
+        () => hoisted.getCloudConfig.mockResolvedValue({ ...ending, cancellationAt: null }),
+      ],
+      [
+        'the period changed',
+        () => hoisted.fetchBillingCatalogue.mockResolvedValue({ currentBillingPeriod: 'annual' }),
+      ],
+      ['the period is unknown', () => hoisted.fetchBillingCatalogue.mockResolvedValue({})],
+    ])('refuses before any change when %s', async (_name, arrange) => {
+      arrange()
+      const res = await POST({ request: resumeRequest() })
+      expect(res.headers.get('location')).toBe(
+        '/admin/settings/billing?billing_error=workspace_changed'
+      )
+      expect(hoisted.createHostedBillingSession).not.toHaveBeenCalled()
+    })
   })
 
   it('forwards branding-removal purchase to the control plane', async () => {

@@ -19,12 +19,15 @@ describe('useResumedFlash', () => {
 
     act(() => result.current.dismiss())
     expect(result.current.resumed).toBe(false)
+    // Dismissing the notice does not forget the return.
+    expect(result.current.returned).toBe(true)
   })
 
   it('does nothing for any other return', () => {
     const clear = vi.fn()
     const { result } = renderHook(() => useResumedFlash('success', clear))
     expect(result.current.resumed).toBe(false)
+    expect(result.current.returned).toBe(false)
     expect(clear).not.toHaveBeenCalled()
   })
 })

@@ -6356,6 +6356,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "El pago lo gestiona Stripe. La eliminación de la marca se renueva en su propio ciclo hasta que la canceles.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Ya tienes este plan.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Tu plan termina el {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Se renueva a {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "A pagar hoy",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "El pago lo gestiona Stripe. La facturación empieza hoy y tu prueba termina cuando se complete.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "El pago lo gestiona Stripe. Bajar a un plan inferior se aplica al final del periodo actual.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "El pago lo gestiona Stripe. Subir de plan se aplica al momento, con cobro prorrateado.",

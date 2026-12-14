@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Malipo yanashughulikiwa na Stripe. Uondoaji wa chapa unahuishwa kwa mzunguko wake hadi uughairi.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Tayari uko kwenye mpango huu.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Mpango wako unaisha {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Inasasishwa kwa {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Inalipwa leo",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Malipo yanashughulikiwa na Stripe. Utozaji unaanza leo na majaribio yako yanaisha malipo yakikamilika.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Malipo yanashughulikiwa na Stripe. Kuhamia mpango wa chini kunaanza kutumika mwisho wa kipindi cha sasa.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Malipo yanashughulikiwa na Stripe. Kupanda daraja kunaanza sasa, na unalipishwa kwa uwiano wa muda.",

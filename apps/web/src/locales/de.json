@@ -6356,6 +6356,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Die Zahlung läuft über Stripe. Die Branding-Entfernung verlängert sich in ihrem eigenen Zyklus, bis du sie kündigst.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Du hast diesen Tarif bereits.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Dein Tarif endet am {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Verlängert sich zu {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Heute fällig",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Die Zahlung läuft über Stripe. Die Abrechnung beginnt heute, und deine Testphase endet, sobald sie durch ist.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Die Zahlung läuft über Stripe. Ein Wechsel zu einem kleineren Tarif gilt ab dem Ende des laufenden Zeitraums.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Die Zahlung läuft über Stripe. Ein Wechsel nach oben gilt sofort und wird anteilig berechnet.",

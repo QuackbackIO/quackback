@@ -6356,6 +6356,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "يتولّى Stripe الدفع. تتجدد إزالة العلامة في دورتها الخاصة حتى تلغيها.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "أنت على هذه الخطة بالفعل.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "تنتهي خطتك في {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "يتجدد بسعر {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "مستحق اليوم",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "يتولّى Stripe الدفع. تبدأ الفوترة اليوم وتنتهي فترتك التجريبية عند إتمامها.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "يتولّى Stripe الدفع. يسري الانتقال إلى خطة أدنى في نهاية الفترة الحالية.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "يتولّى Stripe الدفع. تسري الترقية فورًا مع احتساب تناسبي.",

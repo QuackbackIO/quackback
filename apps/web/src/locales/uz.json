@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Toʻlovni Stripe amalga oshiradi. Brendingni olib tashlash siz bekor qilmaguningizcha oʻz davri boʻyicha yangilanib boradi.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Siz allaqachon shu tarifdasiz.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Tarifingiz {date} kuni tugaydi.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "{price}/{unit} narxida yangilanadi",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Bugun toʻlanadi",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Toʻlovni Stripe amalga oshiradi. Toʻlov bugundan boshlanadi va u oʻtishi bilan sinov muddatingiz tugaydi.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Toʻlovni Stripe amalga oshiradi. Pastroq tarifga oʻtish joriy davr oxirida kuchga kiradi.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Toʻlovni Stripe amalga oshiradi. Yuqori tarifga oʻtish darhol kuchga kiradi, toʻlov qolgan kunlar uchun hisoblanadi.",

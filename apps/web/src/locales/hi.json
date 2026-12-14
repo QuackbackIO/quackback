@@ -6263,6 +6263,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "भुगतान Stripe से होता है। ब्रैंडिंग हटाना अपने अलग चक्र पर तब तक रिन्यू होता है, जब तक आप उसे रद्द नहीं करते।",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "आप पहले से इस प्लान पर हैं।",
   "admin.settings.workspace.checkoutBuilder.planEnds": "आपका प्लान {date} को खत्म होगा।",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "{price}/{unit} पर रिन्यू होगा",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "आज देय",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "भुगतान Stripe से होता है। बिलिंग आज से शुरू होगी और भुगतान होते ही आपका ट्रायल खत्म हो जाएगा।",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "भुगतान Stripe से होता है। नीचे के प्लान पर जाना मौजूदा अवधि खत्म होने पर लागू होता है।",
   "admin.settings.workspace.checkoutBuilder.movingUp": "भुगतान Stripe से होता है। ऊपर के प्लान पर जाना अभी लागू होता है, बिल बचे हुए समय के हिसाब से लगता है।",

@@ -6396,6 +6396,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Payment is handled by Stripe. Branding removal renews on its own cycle until you cancel it.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "You are already on this plan.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Your plan ends {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Renews at {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Due today",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Payment is handled by Stripe. Billing starts today and your trial ends when it goes through.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Payment is handled by Stripe. Moving to a lower plan takes effect at the end of the current period.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Payment is handled by Stripe. Moving up applies now, billed pro-rata.",

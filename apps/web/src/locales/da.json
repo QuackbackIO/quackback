@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Betalingen håndteres af Stripe. Fjernelse af branding fornyes i sin egen periode, indtil du opsiger den.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Du har allerede denne plan.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Din plan slutter {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Fornyes til {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Skal betales i dag",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Betalingen håndteres af Stripe. Faktureringen starter i dag, og din prøveperiode slutter, når betalingen er gennemført.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Betalingen håndteres af Stripe. Skift til en lavere plan træder i kraft ved slutningen af den nuværende periode.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Betalingen håndteres af Stripe. Opgradering træder i kraft nu og faktureres forholdsmæssigt.",

@@ -6356,6 +6356,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Płatność obsługuje Stripe. Usunięcie brandingu odnawia się we własnym cyklu, dopóki go nie anulujesz.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Masz już ten plan.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Twój plan kończy się {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Odnawia się za {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Do zapłaty dziś",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Płatność obsługuje Stripe. Rozliczenie zaczyna się dziś, a okres próbny kończy się, gdy płatność przejdzie.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Płatność obsługuje Stripe. Przejście na niższy plan zacznie działać z końcem bieżącego okresu.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Płatność obsługuje Stripe. Przejście na wyższy plan działa od razu, z rozliczeniem proporcjonalnym.",

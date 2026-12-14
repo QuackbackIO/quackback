@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Плащането се обработва от Stripe. Премахването на брандирането се подновява в собствен цикъл, докато не го откажете.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Вече използвате този план.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Планът ви изтича на {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Подновява се за {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Дължимо днес",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Плащането се обработва от Stripe. Фактурирането започва днес, а пробният ви период приключва, щом плащането мине.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Плащането се обработва от Stripe. Преминаването към по-нисък план влиза в сила в края на текущия период.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Плащането се обработва от Stripe. Преминаването към по-висок план важи веднага и се таксува пропорционално.",

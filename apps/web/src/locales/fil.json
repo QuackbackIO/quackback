@@ -6263,6 +6263,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Stripe ang humahawak sa pagbabayad. Nagre-renew ang pag-alis ng branding sa sarili nitong cycle hanggang kanselahin mo ito.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Ito na ang plan mo.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Magtatapos ang plan mo sa {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Magre-renew sa {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Babayaran ngayong araw",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Stripe ang humahawak sa pagbabayad. Magsisimula ngayong araw ang billing at matatapos ang iyong trial kapag pumasok na ang bayad.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Stripe ang humahawak sa pagbabayad. Magkakabisa ang paglipat sa mas mababang plan pagkatapos ng kasalukuyang panahon ng billing.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Stripe ang humahawak sa pagbabayad. Agad na nailalapat ang pag-upgrade, na sinisingil nang pro-rata.",

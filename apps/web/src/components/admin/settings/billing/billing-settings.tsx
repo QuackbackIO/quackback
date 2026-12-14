@@ -38,6 +38,9 @@ import { checkoutPath } from '@/lib/shared/billing/checkout-path'
 import { PLAN_LIMITS_PATH } from '@/lib/shared/billing/plan-limits-path'
 import { SubscribeDialog } from './subscribe-dialog'
 import { UsageMeter } from './usage-meter'
+import { useResumeSettling } from './use-resume-settling'
+
+const RESUME_REFETCH_MS = 3_000
 import { TrialExpiredBilling } from './trial-expired-billing'
 import { INLINE_LINK } from '@/components/admin/settings/inline-link'
 import type { PlanLimitsPage } from '@/lib/server/domains/plan-limits/plan-limits.page'
@@ -72,7 +75,14 @@ function usePlanLimits(): PlanLimitsPage | null {
 
 /** Workspace-local presentation of the control-plane billing projection. */
 export function BillingSettings(props: { justResumed?: boolean } = {}) {
-  const { data: overview } = useSuspenseQuery(billingQueries.overview())
+  const [settlingRefetch, setSettlingRefetch] = useState(props.justResumed === true)
+  const { data: overview } = useSuspenseQuery({
+    ...billingQueries.overview(),
+    // After a resume, poll until the plan's end clears or the wait runs out.
+    refetchInterval: settlingRefetch ? RESUME_REFETCH_MS : false,
+  })
+  const settling = useResumeSettling(props.justResumed === true, overview?.cancellationAt ?? null)
+  if (settlingRefetch !== settling) setSettlingRefetch(settling)
   const catalogue = useQuery(billingQueries.catalogue())
   const invoices = useQuery(billingQueries.invoices())
   const usage = useQuery(billingQueries.usage())
@@ -89,7 +99,7 @@ export function BillingSettings(props: { justResumed?: boolean } = {}) {
       usage={usage.data ?? []}
       limits={limits}
       canChangePlan={canChangePlan}
-      justResumed={props.justResumed}
+      justResumed={settling}
     />
   )
 }
@@ -334,7 +344,7 @@ function CurrentPlanCard(props: {
   }
   return (
     <section data-settings-card="" className="overflow-hidden rounded-xl border bg-card">
-      <div className="flex items-start justify-between gap-3 px-6 py-5">
+      <div className="flex flex-col gap-3 px-6 py-5 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2">
             <h2 className="text-base font-semibold">{overview.planName}</h2>
@@ -354,7 +364,7 @@ function CurrentPlanCard(props: {
           </div>
           {renewal ? <p className="text-[13px] text-muted-foreground">{renewal}</p> : null}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
           {props.overLimits ? (
             <Button size="sm" variant="outline" asChild>
               <a href={PLAN_LIMITS_PATH}>
@@ -833,7 +843,9 @@ function PlanCard(props: {
   currentPlanId?: string | null
 }) {
   const intl = useIntl()
-  const { plan, period, action } = props
+  const { plan, action } = props
+  // A plan being resumed shows what it renews at, not the comparison toggle.
+  const period = action.kind === 'resume' ? action.period : props.period
   const isAnnual = period === 'annual'
   const monthlyCents = isAnnual ? Math.round(plan.priceYearlyCents / 12) : plan.priceMonthlyCents
   const unit = '/mo'
@@ -1021,6 +1033,7 @@ function ResumeButton(props: { planId: PaidPlanId; period: 'monthly' | 'annual';
       <input type="hidden" name="action" value="checkout" />
       <input type="hidden" name="planId" value={props.planId} />
       <input type="hidden" name="billingPeriod" value={props.period} />
+      <input type="hidden" name="intent" value="resume" />
       <Button size="sm" type="submit" className="w-full">
         <FormattedMessage
           id="admin.settings.workspace.billingSettings.resumePlan"

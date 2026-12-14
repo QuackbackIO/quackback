@@ -6263,6 +6263,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "결제는 Stripe에서 처리해요. 브랜딩 제거는 취소할 때까지 자체 주기로 갱신돼요.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "이미 이 요금제를 사용하고 있어요.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "요금제가 {date}에 종료돼요.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "{price}/{unit}에 갱신",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "오늘 결제 금액",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "결제는 Stripe에서 처리해요. 오늘부터 청구가 시작되고, 결제가 완료되면 무료 체험이 끝나요.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "결제는 Stripe에서 처리해요. 하위 요금제로 변경하면 현재 기간이 끝날 때 적용돼요.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "결제는 Stripe에서 처리해요. 상위 요금제로 변경하면 바로 적용되고 일할 계산으로 청구돼요.",

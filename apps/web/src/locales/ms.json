@@ -6263,6 +6263,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Pembayaran dikendalikan oleh Stripe. Pembuangan penjenamaan diperbaharui mengikut kitarannya sendiri sehingga anda membatalkannya.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Anda sudah menggunakan pelan ini.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Pelan anda tamat {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Diperbaharui pada {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Perlu dibayar hari ini",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Pembayaran dikendalikan oleh Stripe. Pengebilan bermula hari ini dan percubaan anda tamat sebaik sahaja pembayaran berjaya.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Pembayaran dikendalikan oleh Stripe. Pertukaran ke pelan yang lebih rendah berkuat kuasa pada akhir tempoh semasa.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Pembayaran dikendalikan oleh Stripe. Naik taraf berkuat kuasa serta-merta, dibilkan secara pro rata.",

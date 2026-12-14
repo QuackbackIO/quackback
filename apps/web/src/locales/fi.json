@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Maksun käsittelee Stripe. Brändäyksen poisto uusiutuu omassa jaksossaan, kunnes peruutat sen.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Käytät jo tätä pakettia.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Pakettisi päättyy {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Uusiutuu hintaan {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Maksetaan tänään",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Maksun käsittelee Stripe. Laskutus alkaa tänään, ja kokeilusi päättyy, kun maksu menee läpi.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Maksun käsittelee Stripe. Pienempään pakettiin siirtyminen tulee voimaan nykyisen jakson lopussa.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Maksun käsittelee Stripe. Suurempaan pakettiin siirtyminen tulee voimaan heti, ja se laskutetaan suhteutetusti.",

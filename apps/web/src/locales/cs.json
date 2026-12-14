@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Platbu zpracovává Stripe. Odebrání značky se obnovuje ve vlastním cyklu, dokud ho nezrušíte.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Tento tarif už máte.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Váš tarif končí {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Obnovuje se za {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "K úhradě dnes",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Platbu zpracovává Stripe. Fakturace začíná dnes a vaše zkušební verze skončí, jakmile platba projde.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Platbu zpracovává Stripe. Přechod na nižší tarif začne platit na konci aktuálního období.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Platbu zpracovává Stripe. Přechod na vyšší tarif platí hned a účtuje se poměrně.",

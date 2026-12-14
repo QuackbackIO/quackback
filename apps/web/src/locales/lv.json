@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Maksājumu apstrādā Stripe. Zīmola noņemšana tiek atjaunota savā ciklā, līdz to atcelsiet.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Jūs jau izmantojat šo plānu.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Jūsu plāns beidzas: {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Atjaunojas par {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Maksājams šodien",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Maksājumu apstrādā Stripe. Norēķini sākas šodien, un izmēģinājums beidzas, kad maksājums ir veikts.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Maksājumu apstrādā Stripe. Pāreja uz zemāku plānu stājas spēkā pašreizējā perioda beigās.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Maksājumu apstrādā Stripe. Pāreja uz augstāku plānu stājas spēkā uzreiz, rēķinu aprēķinot proporcionāli.",

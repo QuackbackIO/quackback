@@ -6279,6 +6279,8 @@
   "admin.settings.workspace.checkoutBuilder.brandingRenews": "Pembayaran diproses oleh Stripe. Penghapusan merek diperpanjang dengan siklusnya sendiri sampai Anda membatalkannya.",
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Anda sudah menggunakan paket ini.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Paket Anda berakhir {date}.",
+  "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Diperpanjang dengan {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.dueToday": "Jatuh tempo hari ini",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Pembayaran diproses oleh Stripe. Penagihan dimulai hari ini dan uji coba Anda berakhir setelah pembayaran berhasil.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Pembayaran diproses oleh Stripe. Pindah ke paket yang lebih rendah berlaku di akhir periode saat ini.",
   "admin.settings.workspace.checkoutBuilder.movingUp": "Pembayaran diproses oleh Stripe. Naik paket berlaku sekarang, ditagih secara prorata.",
