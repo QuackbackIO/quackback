@@ -81,8 +81,8 @@ const paidOverview: BillingProjectionOverview = {
     { id: 'business', name: 'Business' },
     { id: 'enterprise', name: 'Enterprise' },
   ],
-  seats: { used: 7, pending: 1, members: 6, purchased: null, limit: 20 },
-  ai: { includedCents: 3000, usedCents: 2520, extraCents: 1000, resetsAt: null },
+  seats: { used: 7, pending: 1, members: 6, limit: 20 },
+  ai: { includedCents: 3000, usedCents: 2520, resetsAt: null },
   hideBranding: false,
 }
 
@@ -157,12 +157,9 @@ describe('BillingPlansView', () => {
     expect(screen.getByText(/Wird am .*zurückgesetzt/)).toBeInTheDocument()
   })
 
-  it('calls the seat meter Team seats, as every other surface does', () => {
-    renderView({
-      overview: { ...paidOverview, seats: { ...paidOverview.seats!, purchased: 10 } },
-    })
-    expect(screen.getByText('Team seats', { selector: 'div' })).toBeInTheDocument()
-    expect(screen.queryByText('Seats', { selector: 'div' })).toBeNull()
+  it('shows no bought-seat count on a paid plan', () => {
+    renderView()
+    expect(within(currentPlanCard('Business')).queryByText(/seats available/)).toBeNull()
   })
 
   it('keeps only the monthly reset copy outside a trial', () => {
@@ -197,7 +194,7 @@ describe('BillingPlansView', () => {
     })
     expect(screen.getByText('AI usage')).toBeInTheDocument()
     expect(screen.getByText('84% used this period')).toBeInTheDocument()
-    expect(screen.getByText('Included usage is used first, then extra credit.')).toBeInTheDocument()
+    expect(screen.getByText('Included usage this period.')).toBeInTheDocument()
     expect(screen.queryByText(/\$25\.20/)).not.toBeInTheDocument()
     expect(screen.queryByText(/\$30\/mo included/)).not.toBeInTheDocument()
     expect(screen.getByText('Emails')).toBeInTheDocument()
@@ -230,7 +227,7 @@ describe('BillingPlansView', () => {
     expect(screen.queryByText(/per-seat pricing/)).not.toBeInTheDocument()
   })
 
-  it('shows leftover AI extra credit on Free', () => {
+  it('shows no AI meter on Free without included usage', () => {
     renderView({
       overview: {
         ...paidOverview,
@@ -240,14 +237,11 @@ describe('BillingPlansView', () => {
         canUpgrade: true,
         canManageBilling: true,
         renewalAt: null,
-        seats: { used: 1, pending: 0, members: 1, purchased: null },
-        ai: { includedCents: 0, usedCents: 0, extraCents: 1000, resetsAt: null },
+        seats: { used: 1, pending: 0, members: 1 },
+        ai: { includedCents: 0, usedCents: 0, resetsAt: null },
       },
     })
-    expect(screen.getByText('AI usage')).toBeInTheDocument()
-    expect(screen.getByText('0% used this period')).toBeInTheDocument()
-    expect(screen.getByText('Included usage is used first, then extra credit.')).toBeInTheDocument()
-    expect(screen.queryByText(/\$0\.00 of \$0\.00/)).not.toBeInTheDocument()
+    expect(screen.queryByText('AI usage')).not.toBeInTheDocument()
   })
 
   it('hides the seat meter on Free and offers trials', () => {
@@ -260,8 +254,8 @@ describe('BillingPlansView', () => {
         canUpgrade: true,
         canManageBilling: false,
         renewalAt: null,
-        seats: { used: 1, pending: 0, members: 1, purchased: null },
-        ai: { includedCents: 0, usedCents: 0, extraCents: 0, resetsAt: null },
+        seats: { used: 1, pending: 0, members: 1 },
+        ai: { includedCents: 0, usedCents: 0, resetsAt: null },
       },
     })
     expect(screen.queryByRole('button', { name: 'Add seats' })).not.toBeInTheDocument()
@@ -284,7 +278,7 @@ describe('BillingPlansView', () => {
         trialExpiresAt: '2026-09-01T00:00:00.000Z',
         canUpgrade: true,
         canManageBilling: false,
-        seats: { used: 3, pending: 0, members: 3, purchased: null, limit: 5 },
+        seats: { used: 3, pending: 0, members: 3, limit: 5 },
       },
     })
     expect(screen.getAllByText('Trial').length).toBeGreaterThan(0)
@@ -310,7 +304,7 @@ describe('BillingPlansView', () => {
         trialExpiresAt: '2026-08-18T00:00:00.000Z',
         canUpgrade: true,
         canManageBilling: false,
-        seats: { used: 3, pending: 0, members: 3, purchased: null },
+        seats: { used: 3, pending: 0, members: 3 },
       },
     })
     expect(screen.getByText('Order summary')).toBeInTheDocument()
@@ -333,7 +327,7 @@ describe('BillingPlansView', () => {
         trialExpiresAt: '2026-08-18T00:00:00.000Z',
         canUpgrade: true,
         canManageBilling: false,
-        seats: { used: 3, pending: 0, members: 3, purchased: null },
+        seats: { used: 3, pending: 0, members: 3 },
       },
     })
     expect(screen.getByText('Order summary')).toBeInTheDocument()
@@ -355,7 +349,7 @@ describe('BillingPlansView', () => {
         trialExpiresAt: '2026-09-01T00:00:00.000Z',
         canUpgrade: true,
         canManageBilling: false,
-        seats: { used: 4, pending: 1, members: 3, purchased: null },
+        seats: { used: 4, pending: 1, members: 3 },
       },
     })
     expect(within(currentPlanCard('Pro')).queryByRole('button', { name: /Upgrade to/ })).toBeNull()
@@ -398,7 +392,7 @@ describe('BillingPlansView', () => {
         canUpgrade: true,
         canManageBilling: false,
         renewalAt: null,
-        seats: { used: 3, pending: 0, members: 3, purchased: null },
+        seats: { used: 3, pending: 0, members: 3 },
       },
     })
     expect(screen.getByRole('radio', { name: /Save \$192\/yr/ })).toBeInTheDocument()
@@ -426,7 +420,7 @@ describe('BillingPlansView', () => {
         canUpgrade: true,
         canManageBilling: false,
         renewalAt: null,
-        seats: { used: 3, pending: 0, members: 3, purchased: null },
+        seats: { used: 3, pending: 0, members: 3 },
       },
     })
     fireEvent.click(screen.getByRole('radio', { name: 'Monthly' }))
@@ -453,15 +447,16 @@ describe('BillingPlansView', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('still shows purchased AI extra credit on the AI usage meter', () => {
+  it('meters AI against the included usage alone', () => {
     renderView({
       overview: {
         ...paidOverview,
-        ai: { includedCents: 3000, usedCents: 3000, extraCents: 1000, resetsAt: null },
+        ai: { includedCents: 3000, usedCents: 3000, resetsAt: null },
       },
     })
-    expect(screen.getByText('Included usage is used first, then extra credit.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Top up' })).not.toBeInTheDocument()
+    expect(screen.getByText('Included usage this period.')).toBeInTheDocument()
+    expect(screen.getByText('100% used this period')).toBeInTheDocument()
+    expect(screen.queryByText(/extra credit/)).not.toBeInTheDocument()
   })
 
   it('shows API requests and finite plan limits for the current subscription', () => {

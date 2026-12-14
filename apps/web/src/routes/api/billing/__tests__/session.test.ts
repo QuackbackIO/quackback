@@ -70,14 +70,13 @@ describe('POST /api/billing/session checkout', () => {
     })
   })
 
-  it('always checks out quantity 1', async () => {
+  it('ignores a posted seat quantity: a plan is one workspace', async () => {
     const res = await POST({ request: checkoutRequest(6) })
     expect(res.status).toBe(303)
     expect(hoisted.createHostedBillingSession).toHaveBeenCalledWith({
       action: 'checkout',
       planId: 'pro',
       billingPeriod: 'monthly',
-      quantity: 1,
     })
   })
 
@@ -93,7 +92,6 @@ describe('POST /api/billing/session checkout', () => {
       action: 'checkout',
       planId: 'business',
       billingPeriod: 'monthly',
-      quantity: 1,
     })
 
     hoisted.createHostedBillingSession.mockClear()
@@ -108,7 +106,6 @@ describe('POST /api/billing/session checkout', () => {
       action: 'checkout',
       planId: 'enterprise',
       billingPeriod: 'annual',
-      quantity: 1,
     })
   })
 
@@ -138,7 +135,6 @@ describe('POST /api/billing/session checkout', () => {
         action: 'checkout',
         planId: 'pro',
         billingPeriod: 'annual',
-        quantity: '8',
         brandingRemoval: 'true',
       }),
     })
@@ -146,7 +142,6 @@ describe('POST /api/billing/session checkout', () => {
       action: 'checkout',
       planId: 'pro',
       billingPeriod: 'annual',
-      quantity: 1,
       brandingRemoval: true,
     })
 

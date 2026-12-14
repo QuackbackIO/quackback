@@ -258,8 +258,6 @@ function CurrentPlanCard(props: {
   const intl = useIntl()
   const { overview, catalogue } = props
   const format = useLocalDateFormatter()
-  const purchased = overview.seats?.purchased ?? null
-  const showSeats = purchased != null
   const trialPlanName =
     overview.trialPlanName && overview.trialPlanName !== 'Free' ? overview.trialPlanName : null
   const subscribePlanId = overview.trialPlanId ?? (overview.plan !== 'free' ? overview.plan : null)
@@ -381,8 +379,6 @@ function CurrentPlanCard(props: {
         <TrialSeatsRow overview={overview} />
       ) : overview.trialEnded ? (
         <EndedSeatsRow overview={overview} />
-      ) : showSeats ? (
-        <SeatsBlock overview={overview} purchased={purchased} />
       ) : null}
     </section>
   )
@@ -440,49 +436,6 @@ function EndedSeatsRow(props: { overview: BillingProjectionOverview }) {
         <FormattedMessage
           id="admin.settings.workspace.billingSettings.everyoneKeepsAccessNew"
           defaultMessage="Everyone keeps access. New invites pause until you continue with a paid plan."
-        />
-      </p>
-    </div>
-  )
-}
-
-function SeatsBlock(props: { overview: BillingProjectionOverview; purchased: number }) {
-  const seats = props.overview.seats
-  const used = seats?.used ?? 0
-  const members = seats?.members ?? used
-  const pending = seats?.pending ?? 0
-  const available = Math.max(0, props.purchased - used)
-  return (
-    <div className="flex flex-col gap-2.5 border-t border-border/50 px-6 py-5">
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="text-[13px] font-medium">
-          <FormattedMessage
-            id="admin.settings.workspace.billingSettings.teamSeats2"
-            defaultMessage="Team seats"
-          />
-        </div>
-        <div className="font-mono text-[12px] text-muted-foreground tabular-nums">
-          <FormattedMessage
-            id="admin.settings.workspace.billingSettings.seatsUsed"
-            defaultMessage={'{used} of {cap} used'}
-            values={{ used, cap: props.purchased }}
-          />
-        </div>
-      </div>
-      <Progress value={used} max={Math.max(props.purchased, 1)} />
-      <div className="text-[12px] text-muted-foreground">
-        <FormattedMessage
-          id="admin.settings.workspace.billingSettings.seatBreakdown"
-          defaultMessage={
-            '{members, plural, one {# member} other {# members}} · {pending, plural, one {# pending invite} other {# pending invites}} · {available, plural, one {# seat available} other {# seats available}}'
-          }
-          values={{ members, pending, available }}
-        />
-      </div>
-      <p className="text-[12px] text-muted-foreground">
-        <FormattedMessage
-          id="admin.settings.workspace.billingSettings.eachMemberOrPending"
-          defaultMessage="Each member or pending invite uses a seat."
         />
       </p>
     </div>
@@ -572,7 +525,7 @@ function UsageCard(props: {
   )
   const formatNumber = useFormatNumber()
   const ai = props.overview.ai
-  const hasAi = ai != null && (ai.includedCents > 0 || ai.extraCents > 0)
+  const hasAi = ai != null && ai.includedCents > 0
   const hasEmails = emails != null && emails.limit != null
   const hasApi = api != null && api.limit != null
   if (!hasAi && !hasEmails && !hasApi && inventory.length === 0) return null
@@ -585,7 +538,7 @@ function UsageCard(props: {
         { date: format(new Date(ai.resetsAt), { month: 'short', day: 'numeric' }) }
       )
     : null
-  const aiCap = ai ? (ai.includedCents > 0 ? ai.includedCents : ai.extraCents) : 0
+  const aiCap = ai ? ai.includedCents : 0
   const aiUsed = ai ? Math.min(ai.usedCents, aiCap) : 0
   const aiPercent = aiCap > 0 ? Math.min(100, Math.round((aiUsed / aiCap) * 100)) : 0
   const hasMonthly = (hasAi && !aiReset) || hasEmails || hasApi
@@ -618,15 +571,10 @@ function UsageCard(props: {
                 defaultMessage: 'AI usage',
               })}
               description={[
-                ai.extraCents > 0
-                  ? intl.formatMessage({
-                      id: 'admin.settings.workspace.billingSettings.aiExtra',
-                      defaultMessage: 'Included usage is used first, then extra credit.',
-                    })
-                  : intl.formatMessage({
-                      id: 'admin.settings.workspace.billingSettings.aiIncluded',
-                      defaultMessage: 'Included usage this period.',
-                    }),
+                intl.formatMessage({
+                  id: 'admin.settings.workspace.billingSettings.aiIncluded',
+                  defaultMessage: 'Included usage this period.',
+                }),
                 aiReset,
               ]
                 .filter(Boolean)
