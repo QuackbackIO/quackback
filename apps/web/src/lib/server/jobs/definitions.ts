@@ -915,7 +915,9 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     retentionMs: DAY_MS,
     failedRetentionMs: 7 * DAY_MS,
     handler: () =>
-      import('@/lib/server/domains/assistant/native-passages').then((m) => m.embedNativePassages),
+      import('@/lib/server/domains/assistant/native-passage-embed').then(
+        (m) => m.embedNativePassages
+      ),
   },
   {
     // Embeds the passages of one uploaded document or crawled web page

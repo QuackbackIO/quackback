@@ -13,7 +13,8 @@ import {
   sql,
 } from '@/lib/server/db'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
-import { splitPendingPassages, embedNativePassages } from '../native-passages'
+import { splitPendingPassages } from '../native-passages'
+import { embedNativePassages } from '../native-passage-embed'
 import { retrieveKbArticles } from '../retrieval'
 import { retrievePosts } from '../posts-retrieval'
 import { retrieveChangelogEntries } from '../changelog-retrieval'
