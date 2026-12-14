@@ -34,7 +34,7 @@ export const assistantNativePassages = pgTable(
       () => changelogEntries.id,
       { onDelete: 'cascade' }
     ),
-    ordinal: integer('ordinal').notNull().default(-1),
+    ordinal: integer('ordinal').notNull(),
     heading: text('heading'),
     content: text('content').notNull().default(''),
     embedding: vector('embedding'),
@@ -57,7 +57,7 @@ export const assistantNativePassages = pgTable(
         uniqueIndex(`native_passage_${kind}`)
           .on(col, t.ordinal)
           .where(sql`${col} IS NOT NULL`),
-        index(`native_passage_${kind}_vectors`)
+        index(`native_passage_${kind}_embedding_hnsw_idx`)
           .using('hnsw', sql`${t.embedding} vector_cosine_ops`)
           .where(sql`${col} IS NOT NULL AND ${t.embedding} IS NOT NULL`),
       ]

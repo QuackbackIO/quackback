@@ -68,8 +68,8 @@ function nativeWalk(kind: NativeKind): BatchedBackfill {
     async step(tx, { fromId, toId }) {
       // The trigger handles every write since the migration, including restores.
       // Serialize with updates so an edit cannot leave a superseded pending row.
-      await tx.execute(sql`INSERT INTO assistant_native_passages (${column})
- SELECT p.id FROM ${sql.identifier(table)} p
+      await tx.execute(sql`INSERT INTO assistant_native_passages (${column}, ordinal)
+ SELECT p.id, -1 FROM ${sql.identifier(table)} p
  WHERE (${fromId}::uuid IS NULL OR p.id>${fromId}::uuid) AND p.id<=${toId}::uuid
  AND p.deleted_at IS NULL AND length(p.content)>1200
  AND NOT EXISTS (SELECT 1 FROM assistant_native_passages c WHERE c.${column}=p.id)
