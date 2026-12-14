@@ -39,12 +39,18 @@ import {
 import type { InboxFilters } from '@/lib/shared/types'
 
 interface SavedViewsMenuProps {
+  labels?: string[]
   filters: InboxFilters
   hasActiveFilters: boolean
   onApply: (filters: InboxFilters) => void
 }
 
-export function SavedViewsMenu({ filters, hasActiveFilters, onApply }: SavedViewsMenuProps) {
+export function SavedViewsMenu({
+  labels = [],
+  filters,
+  hasActiveFilters,
+  onApply,
+}: SavedViewsMenuProps) {
   const intl = useIntl()
   const queryClient = useQueryClient()
   const [wanted, setWanted] = useState(false)
@@ -133,7 +139,13 @@ export function SavedViewsMenu({ filters, hasActiveFilters, onApply }: SavedView
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={!hasActiveFilters} onClick={() => setSaveOpen(true)}>
+          <DropdownMenuItem
+            disabled={!hasActiveFilters}
+            onClick={() => {
+              setName(labels.slice(0, 3).join(' · ').slice(0, 80))
+              setSaveOpen(true)
+            }}
+          >
             <PlusIcon className={MENU_ICON} />
             <FormattedMessage
               id="admin.feedback.savedViews.saveCurrentFilters"
@@ -161,6 +173,15 @@ export function SavedViewsMenu({ filters, hasActiveFilters, onApply }: SavedView
               createMutation.mutate({ name: trimmed, filters })
             }}
           >
+            {!!labels.length && (
+              <div className="mb-3 flex flex-wrap gap-1">
+                {labels.map((name, i) => (
+                  <span className="rounded-md bg-muted px-2 py-1 text-xs break-all" key={i}>
+                    {name}
+                  </span>
+                ))}
+              </div>
+            )}
             <Input
               autoFocus
               value={name}

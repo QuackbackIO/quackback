@@ -1118,17 +1118,18 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
             />
           ) : null}
           {isFlagged && (
-            <BookmarkSolidIcon
-              className="h-3.5 w-3.5 shrink-0 text-amber-500"
-              aria-label={intl.formatMessage({
-                id: 'admin.inbox.messageBubble.flagged',
-                defaultMessage: 'Flagged',
-              })}
+            <span
+              className="inline-flex items-center gap-1"
               title={intl.formatMessage({
                 id: 'admin.inbox.messageBubble.flagged',
                 defaultMessage: 'Flagged',
               })}
-            />
+            >
+              <img alt="" src="/illustrations/ribbon.svg" className="size-4" />
+              <span className="sr-only sm:not-sr-only">
+                {intl.formatMessage({ id: 'admin.inbox.bookmark.saved', defaultMessage: 'Saved' })}
+              </span>
+            </span>
           )}
         </div>
       </div>

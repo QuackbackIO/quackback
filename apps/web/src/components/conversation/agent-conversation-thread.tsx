@@ -2646,6 +2646,10 @@ export function AgentConversationThread({
             {capabilities.reply && (
               <div className="mb-1.5 flex items-center gap-2">
                 <ComposerModeMenu
+                  drafts={drafts}
+                  recipient={
+                    trackerReplyAll ? undefined : (conversation?.visitor.displayName ?? undefined)
+                  }
                   noteMode={noteMode}
                   onModeChange={setComposerMode}
                   replyLabel={intl.formatMessage(
@@ -3205,10 +3209,14 @@ const ThreadOverflowMenu = memo(function ThreadOverflowMenu({
 })
 
 const ComposerModeMenu = memo(function ComposerModeMenu({
+  drafts,
+  recipient,
   noteMode,
   onModeChange,
   replyLabel: replyLabelProp,
 }: {
+  drafts: ComposerDrafts
+  recipient?: string
   noteMode: boolean
   onModeChange: (mode: string) => void
   /** The customer-facing mode's name: Reply, or Reply all on a tracker. */
@@ -3216,34 +3224,106 @@ const ComposerModeMenu = memo(function ComposerModeMenu({
 }) {
   const intl = useOptionalIntl()
   const replyLabel = replyLabelProp ?? intl.formatMessage(COMPOSER_WORDS.reply)
+  const other = noteMode ? 'reply' : 'note'
+  const empty = useComposerDraftValue(drafts, other, isEmptyDraft)
+  const caption = noteMode
+    ? intl.formatMessage({
+        id: 'admin.inbox.composerMode.internal',
+        defaultMessage: 'Internal note',
+      })
+    : recipient
+      ? intl.formatMessage(
+          { id: 'admin.inbox.composerMode.to', defaultMessage: 'Reply to {name}' },
+          { name: recipient }
+        )
+      : replyLabel
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            title={caption}
+            className={cn(
+              'flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
+              noteMode
+                ? 'bg-amber-400/20 text-amber-700 dark:text-amber-300'
+                : 'bg-muted text-foreground hover:bg-muted/80'
+            )}
+          >
+            {noteMode ? (
+              <svg
+                className="hidden size-4 shrink-0 sm:block"
+                aria-hidden="true"
+                viewBox="0 0 48 48"
+                fill="none"
+                stroke="#171719"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path fill="#ffe58a" d="M5 5h38v26L31 43H5Z" />
+                <path d="M31 43V31h12M12 15h23M12 22h16" />
+              </svg>
+            ) : (
+              <svg
+                className="hidden size-4 shrink-0 sm:block"
+                viewBox="0 0 88 76"
+                fill="none"
+                stroke="#111"
+                strokeWidth="3.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#f6f6f7"
+                  d="M45 38q1-17 19-15 19 3 17 21-1 10-11 15l1 10-12-8q-17-3-14-23Z"
+                ></path>
+                <path
+                  fill="#f7cc29"
+                  d="M11 31Q11 8 37 7q30-1 31 23 2 23-27 26L23 67l2-13Q10 49 11 31Z"
+                ></path>
+                <path strokeWidth="4" d="M24 28h30M24 38h20"></path>
+              </svg>
+            )}
+            <span className="truncate max-w-44">{caption}</span>
+            <ChevronDownIcon className="h-3 w-3" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuRadioGroup value={noteMode ? 'note' : 'reply'} onValueChange={onModeChange}>
+            <DropdownMenuRadioItem value="reply">{replyLabel}</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="note">
+              {intl.formatMessage({
+                id: 'admin.inbox.agentConversationThread.note',
+                defaultMessage: 'Note',
+              })}
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {!empty && (
         <button
           type="button"
-          className={cn(
-            'flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
-            noteMode
-              ? 'bg-amber-400/20 text-amber-700 dark:text-amber-300'
-              : 'bg-muted text-foreground hover:bg-muted/80'
-          )}
+          className="ms-auto flex min-w-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          onClick={() => onModeChange(other)}
         >
-          {noteMode ? intl.formatMessage(COMPOSER_WORDS.note) : replyLabel}
-          <ChevronDownIcon className="h-3 w-3" />
+          <span className="size-1.5 shrink-0 rounded-full bg-violet-400" />
+          <span className="truncate">
+            {noteMode
+              ? intl.formatMessage({
+                  id: 'admin.inbox.composerMode.replyDraft',
+                  defaultMessage: 'Reply draft',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.composerMode.noteDraft',
+                  defaultMessage: 'Note draft',
+                })}
+          </span>
         </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuRadioGroup value={noteMode ? 'note' : 'reply'} onValueChange={onModeChange}>
-          <DropdownMenuRadioItem value="reply">{replyLabel}</DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="note">
-            {intl.formatMessage({
-              id: 'admin.inbox.agentConversationThread.note',
-              defaultMessage: 'Note',
-            })}
-          </DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      )}
+    </>
   )
 })
 

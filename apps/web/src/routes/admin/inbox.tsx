@@ -1776,6 +1776,7 @@ function InboxPage() {
           scopeLabel={scopeLabel}
           showRefinements={showRefinements}
           headerSlot={listHeaderSlot}
+          onMove={hasSelection ? undefined : moveSelection}
           companyFilter={companyFilter}
           searchInput={searchInput}
           onSearchInput={setSearchInput}
