@@ -320,8 +320,8 @@ function InviteTeamBody({ onDone }: { onDone: () => void }) {
                   className="shrink-0 underline underline-offset-2"
                 >
                   <FormattedMessage
-                    id="onboarding.live.invite.manageSeats"
-                    defaultMessage="Manage seats"
+                    id="onboarding.live.invite.comparePlans"
+                    defaultMessage="Compare plans"
                   />
                 </Link>
               ) : null}
@@ -331,12 +331,12 @@ function InviteTeamBody({ onDone }: { onDone: () => void }) {
                 {seatsLeft === 0 ? (
                   <FormattedMessage
                     id="onboarding.live.invite.noSeatsLeft"
-                    defaultMessage="No seats left. Remove an address or add seats."
+                    defaultMessage="No seats left. Remove an address or upgrade your plan."
                   />
                 ) : (
                   <FormattedMessage
                     id="onboarding.live.invite.overSeats"
-                    defaultMessage="{left, plural, one {# seat left} other {# seats left}}. Remove an address or add seats."
+                    defaultMessage="{left, plural, one {# seat left} other {# seats left}}. Remove an address or upgrade your plan."
                     values={{ left: seatsLeft }}
                   />
                 )}
@@ -359,7 +359,7 @@ function InviteTeamBody({ onDone }: { onDone: () => void }) {
                   ) : r.seatLimit ? (
                     <FormattedMessage
                       id="onboarding.live.invite.noSeat"
-                      defaultMessage="No seat left for {email}. Add seats to invite them."
+                      defaultMessage="No seat left for {email}. Upgrade your plan to invite them."
                       values={{ email: r.email }}
                     />
                   ) : (

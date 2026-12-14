@@ -724,7 +724,6 @@ function SummaryAction(props: {
         <input type="hidden" name="action" value="checkout" />
         <input type="hidden" name="planId" value={plan.id} />
         <input type="hidden" name="billingPeriod" value={props.period} />
-        <input type="hidden" name="quantity" value="1" />
         {props.branding ? <input type="hidden" name="brandingRemoval" value="true" /> : null}
         <Button type="submit" className="w-full">
           <FormattedMessage

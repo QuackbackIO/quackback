@@ -401,7 +401,7 @@ describe('AddPeopleDialog', () => {
     expect(screen.getByRole('option', { name: /^Member - / })).not.toBeDisabled()
   })
 
-  it('names Plan & billing without a link for someone who cannot open it', async () => {
+  it('names the plan without a link for someone who cannot open Plan & billing', async () => {
     billing.canChangePlan = false
     try {
       fns.getTeamSeatsFn.mockResolvedValue({ used: 10, limit: 10 })
@@ -410,7 +410,7 @@ describe('AddPeopleDialog', () => {
       fireEvent.focus(field())
       await pick(/Maya Chen/)
       const alert = screen.getByRole('alert')
-      expect(alert).toHaveTextContent('add seats in Plan & billing')
+      expect(alert).toHaveTextContent('upgrade your plan')
       expect(within(alert).queryByRole('link')).toBeNull()
     } finally {
       billing.canChangePlan = true
@@ -431,11 +431,12 @@ describe('AddPeopleDialog', () => {
     await pick(/Omar Haddad/)
     const alert = screen.getByRole('alert')
     expect(alert).toHaveTextContent(
-      'Adding 2 people needs 11 seats and the plan has 10. Remove 1, or add seats in Plan & billing.'
+      'Adding 2 people needs 11 seats and the plan has 10. Remove 1, or upgrade your plan.'
     )
-    expect(
-      within(alert).getByRole('link', { name: 'add seats in Plan & billing' })
-    ).toHaveAttribute('href', '/admin/settings/billing')
+    expect(within(alert).getByRole('link', { name: 'upgrade your plan' })).toHaveAttribute(
+      'href',
+      '/admin/settings/billing'
+    )
     expect(primary()).toBeDisabled()
     // Nothing would happen, so nothing is summarised.
     expect(screen.queryByRole('list', { name: 'What happens' })).toBeNull()
@@ -561,7 +562,7 @@ describe('AddPeopleDialog', () => {
     fireEvent.click(primary())
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Adding 1 person needs 1 seat, and 0 are free. Remove 1, or add seats in Plan & billing.'
+      'Adding 1 person needs 1 seat, and 0 are free. Remove 1, or upgrade your plan.'
     )
     expect(fns.toastSuccess).not.toHaveBeenCalled()
   })
