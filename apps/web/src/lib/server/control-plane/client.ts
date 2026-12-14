@@ -208,13 +208,7 @@ export type BillingCatalogue = {
   /** @deprecated unread; older catalogues may still send this. */
   liteSeatsIncluded?: Record<CataloguePlanId, number | null>
   aiIncludedCentsPerMonth?: Partial<Record<CataloguePlanId, number>>
-  /** @deprecated unread; older catalogues may still send this. */
-  aiTopUpPackCents?: number
   aiBlendedCentsPerMTok?: number
-  /** @deprecated unread; older catalogues may still send this. */
-  emailTopUpPackCents?: number
-  /** @deprecated unread; older catalogues may still send this. */
-  emailTopUpPackUnits?: number
   plans: Array<{
     id: CataloguePlanId
     name: string
@@ -292,7 +286,6 @@ export type HostedBillingSessionInput =
       action: 'checkout'
       planId: PaidCataloguePlanId
       billingPeriod: 'monthly' | 'annual'
-      quantity?: number
       /** Bundle branding removal into the same subscription and checkout. */
       brandingRemoval?: boolean
     }

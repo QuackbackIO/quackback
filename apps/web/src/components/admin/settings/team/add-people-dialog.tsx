@@ -508,7 +508,7 @@ function SeatMeter({
             <FormattedMessage
               id="admin.settings.workspace.addPeopleDialog.noSeatsLeft"
               defaultMessage={
-                'The plan has no seats left for {people}. Remove someone, or <link>add seats in Plan & billing</link>.'
+                'The plan has no seats left for {people}. Remove someone, or <link>upgrade your plan</link>.'
               }
               values={{ people: peopleCount(adding, intl), link }}
             />

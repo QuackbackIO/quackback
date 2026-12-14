@@ -83,7 +83,7 @@ const freeOverview: BillingProjectionOverview = {
     { id: 'business', name: 'Business' },
     { id: 'enterprise', name: 'Enterprise' },
   ],
-  seats: { used: 3, pending: 1, members: 2, purchased: null },
+  seats: { used: 3, pending: 1, members: 2 },
   ai: null,
   hideBranding: false,
 }
@@ -94,7 +94,7 @@ const proOverview: BillingProjectionOverview = {
   planName: 'Business',
   status: 'active',
   canManageBilling: true,
-  seats: { used: 7, pending: 1, members: 6, purchased: null },
+  seats: { used: 7, pending: 1, members: 6 },
 }
 
 function renderBuilder(
@@ -138,7 +138,7 @@ describe('CheckoutBuilder', () => {
     const form = checkoutForm()
     expect(form?.querySelector('input[name="planId"]')).toHaveValue('business')
     expect(form?.querySelector('input[name="billingPeriod"]')).toHaveValue('annual')
-    expect(form?.querySelector('input[name="quantity"]')).toHaveValue('1')
+    expect(form?.querySelector('input[name="quantity"]')).toBeNull()
     expect(within(summary).getByRole('button', { name: 'Continue to payment' })).toBeEnabled()
   })
 

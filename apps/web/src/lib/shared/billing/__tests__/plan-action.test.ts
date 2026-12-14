@@ -17,7 +17,7 @@ const unpaidFree: BillingProjectionOverview = {
     { id: 'business', name: 'Business' },
     { id: 'enterprise', name: 'Enterprise' },
   ],
-  seats: { used: 1, pending: 0, members: 1, purchased: null },
+  seats: { used: 1, pending: 0, members: 1 },
   ai: null,
   hideBranding: false,
 }

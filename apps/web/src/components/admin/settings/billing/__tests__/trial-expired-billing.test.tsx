@@ -29,7 +29,7 @@ const overview: BillingProjectionOverview = {
   canUpgrade: true,
   canManageBilling: false,
   purchasablePlans: [],
-  seats: { used: 3, pending: 0, members: 3, purchased: null },
+  seats: { used: 3, pending: 0, members: 3 },
   ai: null,
   hideBranding: false,
 }

@@ -169,11 +169,13 @@ it('counts pending invites in the seat meter and stops before the limit', async 
   team.mockResolvedValue({ seatUsage: { used: 2, members: 1, pendingInvites: 1, limit: 3 } })
   renderSheet()
   expect(await screen.findByText('Seats: 2 of 3 used, counting pending invites')).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Manage seats' }).getAttribute('href')).toBe(
+  expect(screen.getByRole('link', { name: 'Compare plans' }).getAttribute('href')).toBe(
     '/admin/settings/billing'
   )
   addChips('a@acme.example', 'b@acme.example')
-  expect(await screen.findByText('1 seat left. Remove an address or add seats.')).toBeTruthy()
+  expect(
+    await screen.findByText('1 seat left. Remove an address or upgrade your plan.')
+  ).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Send 2 invites' }).hasAttribute('disabled')).toBe(true)
 })
 
@@ -195,7 +197,7 @@ it('turns a seat limit refusal into a clear message', async () => {
   addChips('a@acme.example')
   fireEvent.click(screen.getByRole('button', { name: 'Send 1 invite' }))
   expect(
-    await screen.findByText('No seat left for a@acme.example. Add seats to invite them.')
+    await screen.findByText('No seat left for a@acme.example. Upgrade your plan to invite them.')
   ).toBeTruthy()
 })
 
@@ -204,13 +206,13 @@ it('opens the address field with an email keyboard on phones', () => {
   expect(screen.getByLabelText('Email addresses').getAttribute('inputmode')).toBe('email')
 })
 
-it('shows no Manage seats link to someone who cannot open Plan & billing', async () => {
+it('shows no Compare plans link to someone who cannot open Plan & billing', async () => {
   billing.canChangePlan = false
   try {
     team.mockResolvedValue({ seatUsage: { used: 2, members: 1, pendingInvites: 1, limit: 3 } })
     renderSheet()
     expect(await screen.findByText('Seats: 2 of 3 used, counting pending invites')).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Manage seats' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Compare plans' })).toBeNull()
   } finally {
     billing.canChangePlan = true
   }
