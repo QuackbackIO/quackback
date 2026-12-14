@@ -69,6 +69,12 @@ const sources: Record<string, SourceField[]> = {
     company('Account.NumberOfEmployees', 'size'),
     company('Account.Website', 'website'),
   ],
+  intercom: [
+    person('id', 'intercom_id'),
+    person('role', 'intercom_role'),
+    person('last_seen_at', 'intercom_last_seen'),
+    company('custom_attributes.plan', 'plan'),
+  ],
 }
 
 export function customerFields(provider: string): readonly SourceField[] {
