@@ -78,6 +78,17 @@ describe('useResumeSettling', () => {
     expect(confirm).not.toHaveBeenCalled()
   })
 
+  it('stays confirmed when the plan is set to end again later', () => {
+    const { result, rerender } = renderSettling('ending')
+    rerender({ state: 'cleared' })
+    // A later cancel, from another tab, is a new end, not this resume.
+    rerender({ state: 'ending' })
+    expect(result.current.settling).toBe(false)
+    expect(result.current.unconfirmed).toBe(false)
+    act(() => vi.advanceTimersByTime(RESUME_SETTLE_MS + RESUME_CONFIRM_GRACE_MS))
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
   it('never holds anything back without a resume', () => {
     const { result } = renderSettling('ending', false)
     expect(result.current.settling).toBe(false)

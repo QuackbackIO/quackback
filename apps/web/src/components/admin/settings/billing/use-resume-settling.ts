@@ -21,7 +21,9 @@ export function resumeState(
  * plan that is already kept. While that is outstanding, {@link RESUME_SETTLE_MS}
  * later `confirm` reads the billing state once more, for at most
  * {@link RESUME_CONFIRM_GRACE_MS}. If the end date is still set, or the state
- * cannot be read, the resume is `unconfirmed` and Resume shows again.
+ * cannot be read, the resume is `unconfirmed` and Resume shows again. Once
+ * the end date has cleared, the resume is confirmed for good: a later cancel
+ * is a new end, so Resume shows for it straight away.
  */
 export function useResumeSettling(
   returned: boolean,
@@ -29,9 +31,11 @@ export function useResumeSettling(
   confirm: () => Promise<unknown>
 ): { settling: boolean; unconfirmed: boolean } {
   const [timedOut, setTimedOut] = useState(false)
+  const [confirmed, setConfirmed] = useState(false)
+  if (returned && state === 'cleared' && !confirmed) setConfirmed(true)
   const confirmRef = useRef(confirm)
   confirmRef.current = confirm
-  const outstanding = returned && state !== 'cleared'
+  const outstanding = returned && !confirmed && state !== 'cleared'
   useEffect(() => {
     if (!outstanding || timedOut) return
     let live = true
