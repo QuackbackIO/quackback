@@ -1,6 +1,6 @@
 import { errorText } from '@/lib/client/error-text'
 import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useLoaderData } from '@tanstack/react-router'
 import { ArrowTopRightOnSquareIcon } from '@heroicons/react/24/solid'
@@ -29,13 +29,18 @@ import {
   type BillingPlanAction,
   type PaidPlanId,
   isPlanDowngrade,
+  resumePeriod,
 } from '@/lib/shared/billing/plan-action'
+import { useCanChangePlan } from '@/lib/client/hooks/use-permission'
 import { daysUntil } from '@/lib/shared/billing/trial-state'
 import { planLimitsDateOptions, planLimitsDay } from '@/lib/shared/billing/plan-limits-copy'
 import { checkoutPath } from '@/lib/shared/billing/checkout-path'
 import { PLAN_LIMITS_PATH } from '@/lib/shared/billing/plan-limits-path'
 import { SubscribeDialog } from './subscribe-dialog'
 import { UsageMeter } from './usage-meter'
+import { resumeState, useResumeSettling } from './use-resume-settling'
+
+const RESUME_REFETCH_MS = 3_000
 import { TrialExpiredBilling } from './trial-expired-billing'
 import { INLINE_LINK } from '@/components/admin/settings/inline-link'
 import type { PlanLimitsPage } from '@/lib/server/domains/plan-limits/plan-limits.page'
@@ -69,12 +74,34 @@ function usePlanLimits(): PlanLimitsPage | null {
 }
 
 /** Workspace-local presentation of the control-plane billing projection. */
-export function BillingSettings() {
-  const { data: overview } = useSuspenseQuery(billingQueries.overview())
+export function BillingSettings(
+  props: {
+    justResumed?: boolean
+    /** The resume did not reach the billing state in time; the page stops saying it did. */
+    onResumeUnconfirmed?: () => void
+  } = {}
+) {
+  const [settlingRefetch, setSettlingRefetch] = useState(props.justResumed === true)
+  const { data: overview, refetch } = useSuspenseQuery({
+    ...billingQueries.overview(),
+    // After a resume, poll until the plan's end clears or the wait runs out.
+    refetchInterval: settlingRefetch ? RESUME_REFETCH_MS : false,
+  })
+  const { settling, unconfirmed } = useResumeSettling(
+    props.justResumed === true,
+    resumeState(overview),
+    refetch
+  )
+  if (settlingRefetch !== settling) setSettlingRefetch(settling)
+  const { onResumeUnconfirmed } = props
+  useEffect(() => {
+    if (unconfirmed) onResumeUnconfirmed?.()
+  }, [unconfirmed, onResumeUnconfirmed])
   const catalogue = useQuery(billingQueries.catalogue())
   const invoices = useQuery(billingQueries.invoices())
   const usage = useQuery(billingQueries.usage())
   const limits = usePlanLimits()
+  const canChangePlan = useCanChangePlan()
   if (!overview) return null
   return (
     <BillingPlansView
@@ -85,6 +112,8 @@ export function BillingSettings() {
       invoicesError={invoices.error ? errorText(invoices.error, '') : null}
       usage={usage.data ?? []}
       limits={limits}
+      canChangePlan={canChangePlan}
+      justResumed={settling}
     />
   )
 }
@@ -98,6 +127,10 @@ export function BillingPlansView(props: {
   usage?: Array<{ key: string; label: string; used: number; limit: number | null }>
   /** The plan limits state; rows over a cap link to the Plan limits page. */
   limits?: PlanLimitsPage | null
+  /** Whether the viewer can change the plan; a plan set to end offers Resume only then. */
+  canChangePlan?: boolean
+  /** A resume just returned; the plan shows as current until the new billing state arrives. */
+  justResumed?: boolean
 }) {
   const intl = useIntl()
   const [period, setPeriod] = useState<'monthly' | 'annual'>('annual')
@@ -107,6 +140,9 @@ export function BillingPlansView(props: {
   const subscribePlan = catalogue?.plans.find((plan) => plan.id === subscribePlanId)
   const trialDays = catalogueTrialDays(catalogue)
   const trialedPlanIds = catalogueTrialedPlanIds(catalogue)
+  const currentPeriod = props.justResumed
+    ? null
+    : resumePeriod(catalogue, props.canChangePlan === true)
   const savingsPlan =
     catalogue?.plans.find((plan) => plan.recommended) ??
     catalogue?.plans.find((plan) => plan.id !== 'free') ??
@@ -130,6 +166,7 @@ export function BillingPlansView(props: {
         catalogue={catalogue}
         onSubscribe={setSubscribePlanId}
         overLimits={isOver(props.limits)}
+        canChangePlan={props.canChangePlan === true}
       />
 
       <UsageCard overview={overview} usage={props.usage ?? []} limits={props.limits} />
@@ -183,7 +220,7 @@ export function BillingPlansView(props: {
                 plan={plan}
                 period={period}
                 trialDays={trialDays}
-                action={billingPlanAction(plan.id, overview, trialedPlanIds)}
+                action={billingPlanAction(plan.id, overview, trialedPlanIds, currentPeriod)}
                 trialActive={overview.trialActive && overview.plan === plan.id}
                 index={index}
                 subscribeIsContinuation={Boolean(overview.trialActive || overview.trialEnded)}
@@ -219,15 +256,10 @@ export function BillingPlansView(props: {
           </p>
         ) : props.invoices.length === 0 ? (
           <p className="text-[13px] text-muted-foreground">
-            {overview.canManageBilling
-              ? intl.formatMessage({
-                  id: 'admin.settings.workspace.billingSettings.noInvoicesManage',
-                  defaultMessage: 'No invoices yet. Past invoices also appear in Manage billing.',
-                })
-              : intl.formatMessage({
-                  id: 'admin.settings.workspace.billingSettings.noInvoices',
-                  defaultMessage: 'No invoices yet.',
-                })}
+            <FormattedMessage
+              id="admin.settings.workspace.billingSettings.noInvoices"
+              defaultMessage="No invoices yet."
+            />
           </p>
         ) : (
           <InvoiceList invoices={props.invoices} />
@@ -254,6 +286,7 @@ function CurrentPlanCard(props: {
   catalogue: BillingCatalogue | null
   onSubscribe: (planId: PaidPlanId) => void
   overLimits?: boolean
+  canChangePlan?: boolean
 }) {
   const intl = useIntl()
   const { overview, catalogue } = props
@@ -325,7 +358,7 @@ function CurrentPlanCard(props: {
   }
   return (
     <section data-settings-card="" className="overflow-hidden rounded-xl border bg-card">
-      <div className="flex items-start justify-between gap-3 px-6 py-5">
+      <div className="flex flex-col gap-3 px-6 py-5 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2">
             <h2 className="text-base font-semibold">{overview.planName}</h2>
@@ -345,7 +378,7 @@ function CurrentPlanCard(props: {
           </div>
           {renewal ? <p className="text-[13px] text-muted-foreground">{renewal}</p> : null}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
           {props.overLimits ? (
             <Button size="sm" variant="outline" asChild>
               <a href={PLAN_LIMITS_PATH}>
@@ -365,13 +398,23 @@ function CurrentPlanCard(props: {
               />
             </Button>
           ) : null}
-          {overview.canManageBilling ? (
-            <PortalButton
-              label={intl.formatMessage({
-                id: 'admin.settings.workspace.billingSettings.manageBilling',
-                defaultMessage: 'Manage billing',
-              })}
-            />
+          {overview.canManageBilling && props.canChangePlan ? (
+            <>
+              <PortalButton
+                flow="card"
+                label={intl.formatMessage({
+                  id: 'admin.settings.workspace.billingSettings.updatePaymentMethod',
+                  defaultMessage: 'Update payment method',
+                })}
+              />
+              <PortalButton
+                flow="details"
+                label={intl.formatMessage({
+                  id: 'admin.settings.workspace.billingSettings.updateBillingDetails',
+                  defaultMessage: 'Update billing details',
+                })}
+              />
+            </>
           ) : null}
         </div>
       </div>
@@ -814,11 +857,13 @@ function PlanCard(props: {
   currentPlanId?: string | null
 }) {
   const intl = useIntl()
-  const { plan, period, action } = props
+  const { plan, action } = props
+  // A plan being resumed shows what it renews at, not the comparison toggle.
+  const period = action.kind === 'resume' ? action.period : props.period
   const isAnnual = period === 'annual'
   const monthlyCents = isAnnual ? Math.round(plan.priceYearlyCents / 12) : plan.priceMonthlyCents
   const unit = '/mo'
-  const current = action.kind === 'current'
+  const current = action.kind === 'current' || action.kind === 'resume'
 
   return (
     <article
@@ -907,6 +952,9 @@ function PlanActionButton(props: {
 }) {
   const intl = useIntl()
   const { action } = props
+  if (action.kind === 'resume') {
+    return <ResumeButton planId={action.planId} period={action.period} endsAt={action.endsAt} />
+  }
   if (action.kind === 'current') {
     return (
       <Button size="sm" variant="outline" className="w-full" disabled>
@@ -988,6 +1036,33 @@ function PlanActionButton(props: {
         />
       </a>
     </Button>
+  )
+}
+
+/** Choosing the current plan again on its own period keeps a plan that is set to end. */
+function ResumeButton(props: { planId: PaidPlanId; period: 'monthly' | 'annual'; endsAt: string }) {
+  const format = useLocalDateFormatter()
+  return (
+    <form method="post" action="/api/billing/session" className="space-y-1.5">
+      <input type="hidden" name="action" value="checkout" />
+      <input type="hidden" name="planId" value={props.planId} />
+      <input type="hidden" name="billingPeriod" value={props.period} />
+      <input type="hidden" name="intent" value="resume" />
+      <input type="hidden" name="endsAt" value={props.endsAt} />
+      <Button size="sm" type="submit" className="w-full">
+        <FormattedMessage
+          id="admin.settings.workspace.billingSettings.resumePlan"
+          defaultMessage="Resume plan"
+        />
+      </Button>
+      <p className="text-center text-[12px] text-muted-foreground">
+        <FormattedMessage
+          id="admin.settings.workspace.billingSettings.endsOn"
+          defaultMessage="Ends {date}"
+          values={{ date: formatDate(format, props.endsAt) }}
+        />
+      </p>
+    </form>
   )
 }
 
@@ -1180,10 +1255,11 @@ function InvoiceList({ invoices }: { invoices: CustomerInvoice[] }) {
   )
 }
 
-function PortalButton(props: { label: string }) {
+function PortalButton(props: { label: string; flow: 'card' | 'details' }) {
   return (
     <form method="post" action="/api/billing/session">
       <input type="hidden" name="action" value="portal" />
+      <input type="hidden" name="flow" value={props.flow} />
       <Button size="sm" type="submit" variant="outline">
         {props.label}
         <ArrowTopRightOnSquareIcon className="size-3.5" />
