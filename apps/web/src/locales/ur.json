@@ -11399,7 +11399,7 @@
   "admin.inbox.macroAction.assignAgent": "ایجنٹ کو تفویض کریں",
   "admin.inbox.macroAction.assignTeam": "ٹیم کو تفویض کریں",
   "admin.inbox.macroAction.addTag": "ٹیگ لگائیں",
-  "admin.inbox.macroAction.setPriority": "ترجیح مقرر کریں",
+  "admin.inbox.macroAction.setPriority": "ترجیح سیٹ کریں",
   "admin.inbox.macroAction.snooze": "مؤخر کریں",
   "admin.inbox.macroAction.close": "گفتگو بند کریں",
   "admin.inbox.macroAction.setAttribute": "وصف مقرر کریں"

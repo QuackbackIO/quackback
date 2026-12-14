@@ -11399,7 +11399,7 @@
   "admin.inbox.macroAction.assignAgent": "Temsilciye ata",
   "admin.inbox.macroAction.assignTeam": "Ekibe ata",
   "admin.inbox.macroAction.addTag": "Etiket ekle",
-  "admin.inbox.macroAction.setPriority": "Öncelik ayarla",
+  "admin.inbox.macroAction.setPriority": "Öncelik belirle",
   "admin.inbox.macroAction.snooze": "Ertele",
   "admin.inbox.macroAction.close": "Konuşmayı kapat",
   "admin.inbox.macroAction.setAttribute": "Nitelik ayarla"

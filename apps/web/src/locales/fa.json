@@ -11399,7 +11399,7 @@
   "admin.inbox.macroAction.assignAgent": "واگذاری به کارشناس",
   "admin.inbox.macroAction.assignTeam": "واگذاری به تیم",
   "admin.inbox.macroAction.addTag": "افزودن برچسب",
-  "admin.inbox.macroAction.setPriority": "تنظیم اولویت",
+  "admin.inbox.macroAction.setPriority": "تعیین اولویت",
   "admin.inbox.macroAction.snooze": "تعویق",
   "admin.inbox.macroAction.close": "بستن گفت‌وگو",
   "admin.inbox.macroAction.setAttribute": "تنظیم ویژگی"
