@@ -1,4 +1,3 @@
-import { Spot } from '@/components/spot'
 import { useId } from 'react'
 import { FormattedMessage } from 'react-intl'
 import { Button } from '@/components/ui/button'
@@ -100,8 +99,9 @@ export function GoalSelector({
               }
             >
               <span className="flex w-full items-start gap-2.5">
-                <Spot
-                  name={icon}
+                <img
+                  alt=""
+                  src={`/illustrations/${icon}.svg`}
                   className="h-6 w-7 shrink-0 motion-safe:transition-transform group-aria-pressed:-rotate-6"
                 />
                 <span id={`goal-${id}-label`} className="font-semibold">

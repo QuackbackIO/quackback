@@ -1,4 +1,3 @@
-import { Spot } from '@/components/spot'
 /**
  * The link in a status subscription's confirmation email.
  *
@@ -145,7 +144,7 @@ function StatusConfirmPage() {
             <>
               <ConfirmedScope preview={preview} />{' '}
               <FormattedMessage
-                id="delight.status.leave"
+                id="portal.status.confirmedScope.leave"
                 defaultMessage="Every email has a link to unsubscribe."
               />
             </>
@@ -249,7 +248,7 @@ function ConfirmedScope({ preview }: { preview: Extract<Preview, { state: 'confi
   if (preview.scope === 'incident')
     return (
       <FormattedMessage
-        id="delight.status.incident"
+        id="portal.status.confirmedScope.incident"
         defaultMessage="You’ll get updates about {incident}."
         values={{ incident: <bdi>{preview.incidentTitle}</bdi> }}
       />
@@ -257,14 +256,14 @@ function ConfirmedScope({ preview }: { preview: Extract<Preview, { state: 'confi
   if (preview.scope === 'components')
     return (
       <FormattedMessage
-        id="delight.status.services"
+        id="portal.status.confirmedScope.services"
         defaultMessage="You’ll get incident and maintenance emails for {services}."
         values={{ services: preview.componentNames.join(', ') }}
       />
     )
   return (
     <FormattedMessage
-      id="delight.status.all"
+      id="portal.status.confirmedScope.all"
       defaultMessage="You’ll get every incident and scheduled maintenance email."
     />
   )
@@ -280,7 +279,21 @@ function Result({
   return (
     <div className="flex flex-col items-center gap-3">
       {icon === 'confirmed' ? (
-        <Spot name="checkmail" className="w-16" />
+        <svg
+          className="w-16"
+          aria-hidden="true"
+          viewBox="0 0 96 78"
+          fill="none"
+          stroke="#141414"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="9" y="16" width="70" height="48" rx="6" fill="#fffdf5" />
+          <path d="M12 20 44 44 76 20M12 61l23-22m41 22L53 39" />
+          <circle cx="71" cy="51" r="19" fill="var(--primary)" />
+          <path stroke="var(--primary-foreground)" d="m61 51 7 7 13-14" />
+        </svg>
       ) : (
         <Icon className="h-10 w-10 text-muted-foreground" aria-hidden />
       )}

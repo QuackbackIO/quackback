@@ -1,4 +1,3 @@
-import { Spot } from '@/components/spot'
 /**
  * The unified agent-facing thread (UNIFIED-INBOX-SPEC.md §2.5): one container
  * for both a conversation and a ticket, built on the shared thread core
@@ -3228,10 +3227,13 @@ const ComposerModeMenu = memo(function ComposerModeMenu({
   const other = noteMode ? 'reply' : 'note'
   const empty = useComposerDraftValue(drafts, other, isEmptyDraft)
   const caption = noteMode
-    ? intl.formatMessage({ id: 'delight.compose.internal', defaultMessage: 'Internal note' })
+    ? intl.formatMessage({
+        id: 'admin.inbox.composerMode.internal',
+        defaultMessage: 'Internal note',
+      })
     : recipient
       ? intl.formatMessage(
-          { id: 'delight.compose.to', defaultMessage: 'Reply to {name}' },
+          { id: 'admin.inbox.composerMode.to', defaultMessage: 'Reply to {name}' },
           { name: recipient }
         )
       : replyLabel
@@ -3249,10 +3251,42 @@ const ComposerModeMenu = memo(function ComposerModeMenu({
                 : 'bg-muted text-foreground hover:bg-muted/80'
             )}
           >
-            <Spot
-              name={noteMode ? 'team' : 'support'}
-              className="hidden size-4 shrink-0 sm:block"
-            />
+            {noteMode ? (
+              <svg
+                className="hidden size-4 shrink-0 sm:block"
+                aria-hidden="true"
+                viewBox="0 0 48 48"
+                fill="none"
+                stroke="#171719"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path fill="#ffe58a" d="M5 5h38v26L31 43H5Z" />
+                <path d="M31 43V31h12M12 15h23M12 22h16" />
+              </svg>
+            ) : (
+              <svg
+                className="hidden size-4 shrink-0 sm:block"
+                viewBox="0 0 88 76"
+                fill="none"
+                stroke="#111"
+                strokeWidth="3.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#f6f6f7"
+                  d="M45 38q1-17 19-15 19 3 17 21-1 10-11 15l1 10-12-8q-17-3-14-23Z"
+                ></path>
+                <path
+                  fill="#f7cc29"
+                  d="M11 31Q11 8 37 7q30-1 31 23 2 23-27 26L23 67l2-13Q10 49 11 31Z"
+                ></path>
+                <path strokeWidth="4" d="M24 28h30M24 38h20"></path>
+              </svg>
+            )}
             <span className="truncate max-w-44">{caption}</span>
             <ChevronDownIcon className="h-3 w-3" />
           </button>
@@ -3279,11 +3313,11 @@ const ComposerModeMenu = memo(function ComposerModeMenu({
           <span className="truncate">
             {noteMode
               ? intl.formatMessage({
-                  id: 'delight.compose.replyDraft',
+                  id: 'admin.inbox.composerMode.replyDraft',
                   defaultMessage: 'Reply draft',
                 })
               : intl.formatMessage({
-                  id: 'delight.compose.noteDraft',
+                  id: 'admin.inbox.composerMode.noteDraft',
                   defaultMessage: 'Note draft',
                 })}
           </span>

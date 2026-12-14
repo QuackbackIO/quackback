@@ -1,4 +1,3 @@
-import { Spot } from '@/components/spot'
 /**
  * The conversation message bubbles, one per audience:
  *
@@ -1126,9 +1125,9 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                 defaultMessage: 'Flagged',
               })}
             >
-              <Spot name="ribbon" className="size-4" />
+              <img alt="" src="/illustrations/ribbon.svg" className="size-4" />
               <span className="sr-only sm:not-sr-only">
-                {intl.formatMessage({ id: 'delight.message.saved', defaultMessage: 'Saved' })}
+                {intl.formatMessage({ id: 'admin.inbox.bookmark.saved', defaultMessage: 'Saved' })}
               </span>
             </span>
           )}

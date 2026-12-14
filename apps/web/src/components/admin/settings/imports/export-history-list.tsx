@@ -1,4 +1,3 @@
-import { Spot } from '@/components/spot'
 import { useReducer, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDownTrayIcon } from '@heroicons/react/24/outline'
@@ -172,17 +171,20 @@ export function ExportHistoryList() {
                     <Button variant="ghost" size="sm" asChild>
                       <a href={`/api/export/runs/${run.id}/download`}>
                         {run === newest ? (
-                          <Spot name="zip" className="size-6" />
+                          <img alt="" src="/illustrations/zip.svg" className="size-6" />
                         ) : (
                           <ArrowDownTrayIcon className="size-4" />
                         )}
-                        <FormattedMessage id="delight.export.zip" defaultMessage="Download ZIP" />
+                        <FormattedMessage
+                          id="admin.settings.imports.archive.zip"
+                          defaultMessage="Download ZIP"
+                        />
                       </a>
                     </Button>
                     {run.expiresAt && (
                       <div className="text-xs text-muted-foreground">
                         <FormattedMessage
-                          id="delight.export.until"
+                          id="admin.settings.imports.archive.until"
                           defaultMessage="Available until {date}"
                           values={{
                             date: intl.formatDate(run.expiresAt, {

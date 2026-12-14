@@ -2,7 +2,6 @@
 
 import { lazy, Suspense } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
-import { Spot } from '@/components/spot'
 import { ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 import { Spinner } from '@/components/shared/spinner'
 import { Button } from '@/components/ui/button'
@@ -103,7 +102,7 @@ export function NotificationDropdown({ onClose }: NotificationDropdownProps) {
         </Suspense>
       ) : (
         <div className="flex flex-col items-center justify-center h-48">
-          <Spot name="bell" className="w-14 mb-2" />
+          <img alt="" src="/illustrations/bell.svg" className="w-14 mb-2" />
           <p className="text-sm text-muted-foreground">
             {intl.formatMessage({
               id: 'portal.notifications.dropdown.empty',
@@ -112,7 +111,7 @@ export function NotificationDropdown({ onClose }: NotificationDropdownProps) {
           </p>
           <p className="text-xs text-muted-foreground">
             {intl.formatMessage({
-              id: 'delight.notifications.hint',
+              id: 'admin.notifications.emptyHint.hint',
               defaultMessage: 'Look here for comments and mentions.',
             })}
           </p>

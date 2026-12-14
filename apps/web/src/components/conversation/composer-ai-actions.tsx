@@ -167,11 +167,17 @@ export const ComposerAiActions = memo(function ComposerAiActions({
           <div className="w-full grid gap-2 sm:grid-cols-2">
             {[
               [
-                intl.formatMessage({ id: 'delight.ai.current', defaultMessage: 'Current' }),
+                intl.formatMessage({
+                  id: 'admin.inbox.rewrite.current',
+                  defaultMessage: 'Current',
+                }),
                 currentText,
               ],
               [
-                intl.formatMessage({ id: 'delight.ai.proposal', defaultMessage: 'Improved' }),
+                intl.formatMessage({
+                  id: 'admin.inbox.rewrite.proposal',
+                  defaultMessage: 'Improved',
+                }),
                 visibleProposal.result,
               ],
             ].map(([label, text]) => (

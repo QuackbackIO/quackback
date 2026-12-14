@@ -1,4 +1,3 @@
-import { Spot } from '@/components/spot'
 /**
  * "Create from template" gallery. Category rail + cards that show trigger,
  * class, and the dependencies the admin will hit after create.
@@ -151,7 +150,7 @@ function TemplateCard({
             className={cn('grid size-[26px] shrink-0 place-items-center rounded-lg', STEP_TILE)}
           >
             {template.id === 'front-door-triage-bot' ? (
-              <Spot name="workflow" className="size-6" />
+              <img alt="" src="/illustrations/workflow.svg" className="size-6" />
             ) : (
               <Icon className="size-3.5" />
             )}
@@ -179,7 +178,10 @@ function TemplateCard({
       {template.id === 'front-door-triage-bot' && (
         <details className="mt-1 px-2 text-xs">
           <summary className="cursor-pointer py-1 font-medium">
-            <FormattedMessage id="delight.flow.preview" defaultMessage="Preview a reply" />
+            <FormattedMessage
+              id="admin.automation.pathPreview.preview"
+              defaultMessage="Preview a reply"
+            />
           </summary>
           <div className="flex flex-wrap gap-1">
             {(['product', 'bug', 'billing', 'sales'] as const).map((k) => (
@@ -191,13 +193,25 @@ function TemplateCard({
                 onClick={() => setPreview(k)}
               >
                 {k === 'product' ? (
-                  <FormattedMessage id="delight.flow.product" defaultMessage="Product question" />
+                  <FormattedMessage
+                    id="admin.automation.pathPreview.product"
+                    defaultMessage="Product question"
+                  />
                 ) : k === 'sales' ? (
-                  <FormattedMessage id="delight.flow.sales" defaultMessage="Talk to sales" />
+                  <FormattedMessage
+                    id="admin.automation.pathPreview.sales"
+                    defaultMessage="Talk to sales"
+                  />
                 ) : k === 'bug' ? (
-                  <FormattedMessage id="delight.flow.bug" defaultMessage="Report a bug" />
+                  <FormattedMessage
+                    id="admin.automation.pathPreview.bug"
+                    defaultMessage="Report a bug"
+                  />
                 ) : (
-                  <FormattedMessage id="delight.flow.billing" defaultMessage="Billing" />
+                  <FormattedMessage
+                    id="admin.automation.pathPreview.billing"
+                    defaultMessage="Billing"
+                  />
                 )}
               </button>
             ))}
@@ -205,22 +219,22 @@ function TemplateCard({
           <p className="py-2" aria-live="polite">
             {preview === 'product' ? (
               <FormattedMessage
-                id="delight.flow.answer"
+                id="admin.automation.pathPreview.answer"
                 defaultMessage="Let the assistant answer and route escalations by issue type."
               />
             ) : preview === 'sales' ? (
               <FormattedMessage
-                id="delight.flow.contact"
+                id="admin.automation.pathPreview.contact"
                 defaultMessage="Collect an email, tag the conversation and assign it to sales."
               />
             ) : preview === 'bug' ? (
               <FormattedMessage
-                id="delight.flow.collect"
+                id="admin.automation.pathPreview.collect"
                 defaultMessage="Ask which area is affected, then create a ticket."
               />
             ) : preview === 'billing' ? (
               <FormattedMessage
-                id="delight.flow.route"
+                id="admin.automation.pathPreview.route"
                 defaultMessage="Assign to a team, apply a service policy and show the reply time."
               />
             ) : null}

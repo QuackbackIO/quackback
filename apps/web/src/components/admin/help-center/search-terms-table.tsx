@@ -125,13 +125,13 @@ export function SearchTermsTable({ onDraft }: { onDraft?: (term: string) => void
                       <div className="mt-1 flex items-center gap-2">
                         <span className="h-1.5 w-16 rounded-full bg-muted" aria-hidden="true">
                           <span
-                            className="block h-full rounded-full bg-violet-400"
+                            className="block h-full rounded-full bg-primary"
                             style={{ width: `${(100 * row.zeroResultSearches) / row.searches}%` }}
                           />
                         </span>
                         <span className="text-xs text-muted-foreground">
                           <FormattedMessage
-                            id="delight.search.missed"
+                            id="admin.helpCenter.misses.missed"
                             defaultMessage="{missed} of {total} missed"
                             values={{ missed: row.zeroResultSearches, total: row.searches }}
                           />
@@ -143,7 +143,7 @@ export function SearchTermsTable({ onDraft }: { onDraft?: (term: string) => void
                             onClick={() => onDraft(row.term.slice(0, 120))}
                           >
                             <FormattedMessage
-                              id="delight.search.start"
+                              id="admin.helpCenter.misses.start"
                               defaultMessage="Start an article"
                             />
                           </button>

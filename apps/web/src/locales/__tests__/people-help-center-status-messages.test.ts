@@ -43,6 +43,7 @@ const VALUES = {
   state: 's',
   direct: 1,
   total: 2,
+  missed: 1,
   sent: 1,
   failed: 2,
   domain: 'example.com',

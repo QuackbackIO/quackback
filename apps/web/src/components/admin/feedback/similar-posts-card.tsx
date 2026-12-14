@@ -185,7 +185,7 @@ export function SimilarPostsCard({ postId, onNavigateToPost }: SimilarPostsCardP
                             <ArrowDownIcon className="size-4 me-2" />
                             <span className="min-w-0 whitespace-normal break-words">
                               <FormattedMessage
-                                id="delight.merge.current"
+                                id="admin.feedback.mergeResult.current"
                                 defaultMessage="Keep “{title}” (this post)"
                                 values={{
                                   title: <bdi className="break-words">{currentTitle}</bdi>,
@@ -197,7 +197,7 @@ export function SimilarPostsCard({ postId, onNavigateToPost }: SimilarPostsCardP
                             <ArrowUpIcon className="size-4 me-2" />
                             <span className="min-w-0 whitespace-normal break-words">
                               <FormattedMessage
-                                id="delight.merge.other"
+                                id="admin.feedback.mergeResult.other"
                                 defaultMessage="Keep “{title}” (similar post)"
                                 values={{ title: <bdi className="break-words">{otherTitle}</bdi> }}
                               />

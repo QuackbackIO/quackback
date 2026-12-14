@@ -70,7 +70,7 @@ export function CompareLabel({ view, detail }: { view: CompareView; detail?: str
       style={{ transform: 'scale(calc(1 / var(--preview-scale, 1)))' }}
     >
       <FormattedMessage
-        id="delight.compare.description"
+        id="admin.settings.portal.compareView.description"
         defaultMessage="{view, select, before {Before this change} after {Unpublished draft} other {Live: what visitors see now}}"
         values={{ view }}
       />

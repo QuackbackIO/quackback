@@ -320,7 +320,7 @@ export const ComposerAttachmentTray = memo(function ComposerAttachmentTray({
       {files.length > 1 && (
         <div role="status" className="w-full text-xs text-muted-foreground">
           {intl.formatMessage(
-            { id: 'delight.files.ready', defaultMessage: '{ready} of {total} files ready' },
+            { id: 'files.uploads.ready', defaultMessage: '{ready} of {total} files ready' },
             { ready, total: files.length }
           )}
         </div>

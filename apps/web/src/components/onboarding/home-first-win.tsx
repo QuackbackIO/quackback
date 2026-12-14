@@ -1,4 +1,3 @@
-import { Spot } from '@/components/spot'
 import { Link } from '@tanstack/react-router'
 import { FormattedMessage, useIntl } from 'react-intl'
 import type { ReactNode } from 'react'
@@ -190,8 +189,9 @@ export function HomeFirstWin({
         <div className="min-w-0 flex-1 space-y-3">
           <div className="space-y-1">
             {summary && (
-              <Spot
-                name={module === 'helpCenter' ? 'guide' : module}
+              <img
+                alt=""
+                src={`/illustrations/${module === 'helpCenter' ? 'guide' : module}.svg`}
                 className="float-end ms-3 w-11 rotate-6 motion-safe:transition-transform group-hover:rotate-12"
               />
             )}

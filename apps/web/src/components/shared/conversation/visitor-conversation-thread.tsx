@@ -1341,7 +1341,7 @@ export function VisitorConversationThread({
                 {/* The same faces and words as the rating emails and page. */}
                 <p className="text-xs text-muted-foreground">
                   <FormattedMessage
-                    id="delight.csat.tap"
+                    id="widget.ratingFeedback.tap"
                     defaultMessage="Choose a face to submit your rating."
                   />
                 </p>
@@ -1396,7 +1396,7 @@ export function VisitorConversationThread({
                     className="self-center text-xs text-muted-foreground hover:underline"
                     onClick={() => setCsatCommentDone(true)}
                   >
-                    <FormattedMessage id="delight.csat.done" defaultMessage="Done" />
+                    <FormattedMessage id="widget.ratingFeedback.done" defaultMessage="Done" />
                   </button>
                 )}
               </div>

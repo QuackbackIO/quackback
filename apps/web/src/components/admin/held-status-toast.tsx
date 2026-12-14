@@ -138,7 +138,7 @@ export function HeldStatusToast({
         <span aria-live="off">
           {!remaining && !quiet && !failed && followers > 0
             ? intl.formatMessage({
-                id: 'delight.hold.ended',
+                id: 'admin.roadmap.notice.ended',
                 defaultMessage: 'Notification hold ended.',
               })
             : detail}
@@ -147,7 +147,7 @@ export function HeldStatusToast({
       {counting && (
         <div aria-hidden="true" className="mt-2 h-1 rounded-full bg-muted">
           <div
-            className="h-full rounded-full bg-violet-400 motion-safe:transition-[width]"
+            className="h-full rounded-full bg-primary motion-safe:transition-[width]"
             style={{ width: `${(100 * remaining) / STATUS_NOTICE_HOLD_SECONDS}%` }}
           />
         </div>

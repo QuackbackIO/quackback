@@ -1,4 +1,3 @@
-import { Spot } from '@/components/spot'
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from '@tanstack/react-router'
@@ -404,9 +403,9 @@ export function RoadmapAdmin() {
             {roadmaps?.length === 0 ? (
               <EmptyState
                 icon={MapIcon}
-                illustration={<Spot name="map" className="mb-3 w-20" />}
+                illustration={<img alt="" src="/illustrations/map.svg" className="mb-3 w-20" />}
                 description={intl.formatMessage({
-                  id: 'delight.roadmap.hint',
+                  id: 'admin.roadmap.firstMap.hint',
                   defaultMessage:
                     'Group customer requests into what’s planned, in progress and complete.',
                 })}

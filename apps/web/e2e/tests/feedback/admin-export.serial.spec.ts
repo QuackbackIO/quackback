@@ -80,7 +80,7 @@ test(
     await admin.reload()
     const row = admin.getByRole('row').filter({ hasText: 'Completed' }).first()
     await expect(row).toBeVisible({ timeout: 15_000 })
-    await expect(row.getByText('ZIP', { exact: true })).toBeVisible()
+    await expect(row.getByRole('link', { name: 'Download ZIP' })).toBeVisible()
     await expect(row).toContainText('posts')
 
     // The download redirects to the stored ZIP, which holds the documented files.

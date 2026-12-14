@@ -1,4 +1,4 @@
-import { Spot } from '@/components/spot'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { Suspense, useState } from 'react'
 import { ArrowTopRightOnSquareIcon, CheckIcon, LockClosedIcon } from '@heroicons/react/24/solid'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -96,6 +96,7 @@ type OfferFrameProps = UpgradeOfferProps & {
 }
 
 function OfferFrame(props: OfferFrameProps) {
+  const intl = useOptionalIntl()
   const { description, catalogue, context } = props
   const illustration =
     description.entitlement === 'workflows'
@@ -118,7 +119,7 @@ function OfferFrame(props: OfferFrameProps) {
     <div className={cn('w-full text-start', props.className)}>
       <div className="flex items-start gap-3">
         {illustration ? (
-          <Spot name={illustration} />
+          <img alt="" src={`/illustrations/${illustration}.svg`} className="size-8 shrink-0" />
         ) : (
           <span
             aria-hidden
@@ -133,7 +134,11 @@ function OfferFrame(props: OfferFrameProps) {
           </h2>
           {illustration === 'workflow' && plan && (
             <p className="mt-1 text-[13px]">
-              Route new conversations to a team or turn bug reports into tickets.
+              {intl.formatMessage({
+                id: 'automation.workflows.description',
+                defaultMessage:
+                  'Automate routing, replies, and housekeeping on top of your conversations.',
+              })}
             </p>
           )}
           <p className="mt-1 text-[13px] leading-snug text-muted-foreground">

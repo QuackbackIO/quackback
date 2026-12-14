@@ -207,7 +207,7 @@ function ReplyResults({ data, canRetry }: { data: IncidentLinks; canRetry: boole
             {' '}
             ·{' '}
             {intl.formatMessage(
-              { id: 'delight.incident.failed', defaultMessage: '{count} failed' },
+              { id: 'admin.status.links.replyResults.failed', defaultMessage: '{count} failed' },
               { count: failed }
             )}
           </span>
@@ -220,10 +220,10 @@ function ReplyResults({ data, canRetry }: { data: IncidentLinks; canRetry: boole
               className="mt-1.5 flex h-1.5 w-full rounded overflow-hidden bg-muted"
             >
               <span
-                className="bg-emerald-500"
+                className="bg-success"
                 style={{ width: `${(data.repliedCount * 100) / total}%` }}
               />
-              <span className="bg-amber-500" style={{ width: `${(failed * 100) / total}%` }} />
+              <span className="bg-warning" style={{ width: `${(failed * 100) / total}%` }} />
             </div>
           )}
       </div>
@@ -247,7 +247,7 @@ function ReplyResults({ data, canRetry }: { data: IncidentLinks; canRetry: boole
         >
           {intl.formatMessage(
             {
-              id: 'delight.incident.retry',
+              id: 'admin.status.links.replyResults.retry',
               defaultMessage:
                 'Retry {count, plural, one {# failed reply} other {# failed replies}}',
             },

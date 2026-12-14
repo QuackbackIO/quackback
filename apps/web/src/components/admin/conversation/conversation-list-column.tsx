@@ -1,4 +1,3 @@
-import { Spot } from '@/components/spot'
 import type { IntlShape } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { nameInitial } from '@/lib/shared/utils/initial'
@@ -446,7 +445,11 @@ function EmptyList({
       {!checkingHistory &&
         !historyFailed &&
         (firstRun || (isAllClear && history?.hasConversations)) && (
-          <Spot name={firstRun ? 'support' : 'rest'} className="mx-auto w-16" />
+          <img
+            alt=""
+            src={`/illustrations/${firstRun ? 'support' : 'rest'}.svg`}
+            className="mx-auto w-16"
+          />
         )}
       <p className="text-sm font-medium text-foreground">{emptyMsg}</p>
       {isFiltered && (

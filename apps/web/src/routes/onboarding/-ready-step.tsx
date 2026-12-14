@@ -1,4 +1,3 @@
-import { Spot } from '@/components/spot'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { FormattedMessage } from 'react-intl'
@@ -143,7 +142,16 @@ export function ReadyStep({
               help_center: 'guide',
             } as const
             const mark = goal in marks ? marks[goal as keyof typeof marks] : undefined
-            return mark && <Spot key={goal} name={mark} className="size-10 shrink-0" />
+            return (
+              mark && (
+                <img
+                  key={goal}
+                  alt=""
+                  src={`/illustrations/${mark}.svg`}
+                  className="size-10 shrink-0"
+                />
+              )
+            )
           })}
         </div>
       </div>

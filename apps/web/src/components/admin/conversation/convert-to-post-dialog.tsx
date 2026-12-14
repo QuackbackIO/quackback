@@ -391,7 +391,7 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
               </p>
               <p className="text-xs text-muted-foreground">
                 {intl.formatMessage({
-                  id: 'delight.track.effects',
+                  id: 'admin.inbox.similarHint.effects',
                   defaultMessage:
                     'Upvote adds the customer’s vote. Share sends the existing post into the conversation.',
                 })}

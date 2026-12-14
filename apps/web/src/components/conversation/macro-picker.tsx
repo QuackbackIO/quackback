@@ -1,10 +1,10 @@
-import { ACTION_LABELS } from '@/components/admin/conversation/macro-words'
 /**
  * The agent composer's macro picker (replaces the old canned-reply popover).
  * Searchable list of the workspace's support macros; choosing one renders its
  * body against the live conversation and runs its bundled actions server-side
  * (on use, not on send), then inserts the rendered text and toasts what ran.
  */
+import { defineMessages } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { memo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -21,6 +21,22 @@ import {
   CommandEmpty,
   CommandItem,
 } from '@/components/ui/command'
+
+const ACTION_LABELS = defineMessages({
+  assign_agent: {
+    id: 'admin.inbox.macroAction.assignAgent',
+    defaultMessage: 'Assign to agent',
+  },
+  assign_team: { id: 'admin.inbox.macroAction.assignTeam', defaultMessage: 'Assign to team' },
+  add_tag: { id: 'admin.inbox.macroAction.addTag', defaultMessage: 'Add tag' },
+  set_priority: { id: 'admin.inbox.macroAction.setPriority', defaultMessage: 'Set priority' },
+  snooze: { id: 'admin.inbox.macroAction.snooze', defaultMessage: 'Snooze' },
+  close: { id: 'admin.inbox.macroAction.close', defaultMessage: 'Close conversation' },
+  set_attribute: {
+    id: 'admin.inbox.macroAction.setAttribute',
+    defaultMessage: 'Set attribute',
+  },
+})
 
 export const MacroPicker = memo(function MacroPicker({
   conversationId,
@@ -125,7 +141,7 @@ export const MacroPicker = memo(function MacroPicker({
                   <span className="text-xs font-medium text-foreground">
                     {intl.formatMessage(
                       {
-                        id: 'delight.macro.immediate',
+                        id: 'admin.inbox.macroPreview.immediate',
                         defaultMessage:
                           'Runs immediately: {actions}. The reply stays in your draft.',
                       },
@@ -134,7 +150,7 @@ export const MacroPicker = memo(function MacroPicker({
                           m.actions.map((a) =>
                             intl.formatMessage(
                               ACTION_LABELS[a.type as keyof typeof ACTION_LABELS] ?? {
-                                id: 'delight.macro.action',
+                                id: 'admin.inbox.macroPreview.action',
                                 defaultMessage: 'Additional action',
                               }
                             )

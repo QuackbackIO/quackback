@@ -66,8 +66,8 @@ export function ChangelogEmailAudience({
                       <span
                         className={
                           lang.hasVersion
-                            ? 'block h-full rounded bg-violet-400'
-                            : 'block h-full rounded bg-amber-500'
+                            ? 'block h-full rounded bg-primary'
+                            : 'block h-full rounded bg-warning'
                         }
                         style={{ width: `${(100 * lang.count) / data.total}%` }}
                       />
