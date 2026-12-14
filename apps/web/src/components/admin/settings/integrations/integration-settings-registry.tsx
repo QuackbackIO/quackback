@@ -548,7 +548,12 @@ export const INTEGRATION_SETTINGS: Record<string, IntegrationSettingsEntry> = {
     ConnectionActions: SalesforceConnectionActions,
     setup: salesforceSetup,
     renderConfig: ({ integration, isConnected }) => (
-      <CustomerContextConfig integrationId={integration.id} enabled={isConnected} />
+      <CustomerContextConfig
+        provider="salesforce"
+        settings={integration.config.fieldSync}
+        integrationId={integration.id}
+        enabled={isConnected}
+      />
     ),
   },
 

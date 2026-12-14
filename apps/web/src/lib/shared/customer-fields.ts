@@ -62,6 +62,13 @@ const sources: Record<string, SourceField[]> = {
     company('numemployees', 'size'),
     company('website', 'website'),
   ],
+  salesforce: [
+    person('Id', 'salesforce_id'),
+    person('Title', 'salesforce_title'),
+    company('Account.Industry', 'industry'),
+    company('Account.NumberOfEmployees', 'size'),
+    company('Account.Website', 'website'),
+  ],
 }
 
 export function customerFields(provider: string): readonly SourceField[] {
