@@ -115,4 +115,6 @@ rules:
             - pattern-not: '{ __html: escapeInlineStyle(...) }'
             - pattern-not: '{ __html: serializeJsonForHtml(...) }'
             - pattern-not: '{ __html: locationReplaceScript(...) }'
+            # The theme script: a fixed string in lib/shared/theme.
+            - pattern-not: '{ __html: SYSTEM_THEME_SCRIPT }'
             - pattern-not: '{ __html: DOMPurify.sanitize(...) }'
