@@ -13,6 +13,10 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
 }))
 vi.mock('@/components/admin/upgrade', () => ({ UpgradeModal: () => null }))
+const billing = vi.hoisted(() => ({ canChangePlan: true }))
+vi.mock('@/lib/client/hooks/use-permission', () => ({
+  useCanChangePlan: () => billing.canChangePlan,
+}))
 
 const { PortalEditorDialogs } = await import('../editor-dialogs')
 type Editor = Parameters<typeof PortalEditorDialogs>[0]['editor']
@@ -85,5 +89,36 @@ describe('the brand assets confirmation at Publish', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(dismissAssetCheck).toHaveBeenCalled()
     expect(onPublishAssets).not.toHaveBeenCalled()
+  })
+})
+
+describe('the custom CSS plan refusal at Publish', () => {
+  function refuseCss() {
+    const editor = {
+      blocker: { status: 'idle' },
+      conflict: null,
+      planRefusal: { customCss: true },
+      changes: [],
+      assetCheck: null,
+      dismissPlanRefusal: vi.fn(),
+      publishRest: vi.fn(),
+    } as unknown as Editor
+    renderInEnglish(<PortalEditorDialogs editor={editor} onPublishAssets={vi.fn()} />)
+  }
+
+  it('links a billing manager to the Business plan', () => {
+    refuseCss()
+    expect(screen.getByText('See Business plan')).toBeTruthy()
+  })
+
+  it('offers no plan link to someone who cannot open Plan & billing', () => {
+    billing.canChangePlan = false
+    try {
+      refuseCss()
+      expect(screen.queryByText('See Business plan')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Publish the rest' })).toBeTruthy()
+    } finally {
+      billing.canChangePlan = true
+    }
   })
 })
