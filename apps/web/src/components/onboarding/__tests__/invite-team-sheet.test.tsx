@@ -15,6 +15,10 @@ vi.mock('@/lib/client/queries/settings', () => ({
     teamMembersAndInvitations: () => ({ queryKey: ['settings', 'team'], queryFn: team }),
   },
 }))
+const billing = vi.hoisted(() => ({ canChangePlan: true }))
+vi.mock('@/lib/client/hooks/use-permission', () => ({
+  useCanChangePlan: () => billing.canChangePlan,
+}))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
     <a href={to}>{children}</a>
@@ -198,4 +202,16 @@ it('turns a seat limit refusal into a clear message', async () => {
 it('opens the address field with an email keyboard on phones', () => {
   renderSheet()
   expect(screen.getByLabelText('Email addresses').getAttribute('inputmode')).toBe('email')
+})
+
+it('shows no Manage seats link to someone who cannot open Plan & billing', async () => {
+  billing.canChangePlan = false
+  try {
+    team.mockResolvedValue({ seatUsage: { used: 2, members: 1, pendingInvites: 1, limit: 3 } })
+    renderSheet()
+    expect(await screen.findByText('Seats: 2 of 3 used, counting pending invites')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Manage seats' })).toBeNull()
+  } finally {
+    billing.canChangePlan = true
+  }
 })

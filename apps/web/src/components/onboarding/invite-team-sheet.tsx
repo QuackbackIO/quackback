@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { CopyButton } from '@/components/shared/copy-button'
+import { useCanChangePlan } from '@/lib/client/hooks/use-permission'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { settingsQueries } from '@/lib/client/queries/settings'
 import { addTeamMembersFn } from '@/lib/server/functions/team-people'
@@ -71,6 +72,7 @@ export function InviteTeamSheet({
 
 function InviteTeamBody({ onDone }: { onDone: () => void }) {
   const intl = useIntl()
+  const canChangePlan = useCanChangePlan()
   const queryClient = useQueryClient()
   const reasonId = useId()
   const [draft, setDraft] = useState('')
@@ -311,16 +313,18 @@ function InviteTeamBody({ onDone }: { onDone: () => void }) {
                   values={{ used: seats.used, limit: seats.limit }}
                 />
               </span>
-              <Link
-                to="/admin/settings/billing"
-                search={{ checkout: undefined, billing_error: undefined }}
-                className="shrink-0 underline underline-offset-2"
-              >
-                <FormattedMessage
-                  id="onboarding.live.invite.manageSeats"
-                  defaultMessage="Manage seats"
-                />
-              </Link>
+              {canChangePlan ? (
+                <Link
+                  to="/admin/settings/billing"
+                  search={{ checkout: undefined, billing_error: undefined }}
+                  className="shrink-0 underline underline-offset-2"
+                >
+                  <FormattedMessage
+                    id="onboarding.live.invite.manageSeats"
+                    defaultMessage="Manage seats"
+                  />
+                </Link>
+              ) : null}
             </div>
             {overSeats && (
               <p role="alert" className="text-destructive">

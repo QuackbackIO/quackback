@@ -42,6 +42,10 @@ vi.mock('@/lib/client/hooks/use-users-queries', () => ({ usersKeys: { all: ['use
 vi.mock('sonner', () => ({
   toast: Object.assign(fns.toast, { success: fns.toastSuccess, error: fns.toastError }),
 }))
+const billing = vi.hoisted(() => ({ canChangePlan: true }))
+vi.mock('@/lib/client/hooks/use-permission', () => ({
+  useCanChangePlan: () => billing.canChangePlan,
+}))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, className }: { children: ReactNode; to: string; className?: string }) => (
     <a href={to} className={className}>
@@ -395,6 +399,22 @@ describe('AddPeopleDialog', () => {
     renderDialog({ canGrantAdmin: false })
     expect(screen.getByRole('option', { name: /^Admin - / })).toBeDisabled()
     expect(screen.getByRole('option', { name: /^Member - / })).not.toBeDisabled()
+  })
+
+  it('names Plan & billing without a link for someone who cannot open it', async () => {
+    billing.canChangePlan = false
+    try {
+      fns.getTeamSeatsFn.mockResolvedValue({ used: 10, limit: 10 })
+      renderDialog()
+      expect(await screen.findByText('10 / 10')).toBeInTheDocument()
+      fireEvent.focus(field())
+      await pick(/Maya Chen/)
+      const alert = screen.getByRole('alert')
+      expect(alert).toHaveTextContent('add seats in Plan & billing')
+      expect(within(alert).queryByRole('link')).toBeNull()
+    } finally {
+      billing.canChangePlan = true
+    }
   })
 
   it('stops at the seat limit: amber message, billing link, primary disabled', async () => {
