@@ -29,7 +29,9 @@ export const Route = createFileRoute('/admin/settings/billing')({
   head: adminPageHead('Billing settings'),
   validateSearch: (search: Record<string, unknown>) => ({
     checkout:
-      search.checkout === 'success' || search.checkout === 'cancelled'
+      search.checkout === 'success' ||
+      search.checkout === 'resumed' ||
+      search.checkout === 'cancelled'
         ? search.checkout
         : undefined,
     billing_error: typeof search.billing_error === 'string' ? search.billing_error : undefined,
@@ -37,7 +39,7 @@ export const Route = createFileRoute('/admin/settings/billing')({
   loaderDeps: ({ search }) => ({ checkout: search.checkout }),
   loader: async ({ context, deps }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/billing')
-    if (deps.checkout === 'success') {
+    if (deps.checkout === 'success' || deps.checkout === 'resumed') {
       await context.queryClient.invalidateQueries({ queryKey: billingQueries.all })
     }
     await Promise.all([
@@ -71,6 +73,20 @@ function BillingPage() {
     <SettingsPage page="/admin/settings/billing" width="wide">
       {search.checkout === 'success' ? (
         <CheckoutSuccessFlash
+          onDismiss={() => navigate({ search: clearBillingFlash, replace: true })}
+        />
+      ) : null}
+      {search.checkout === 'resumed' ? (
+        <BillingFlash
+          tone="success"
+          title={intl.formatMessage({
+            id: 'admin.settings.workspace.billing.resumedTitle',
+            defaultMessage: 'Plan resumed',
+          })}
+          body={intl.formatMessage({
+            id: 'admin.settings.workspace.billing.resumedBody',
+            defaultMessage: 'Your plan no longer ends. It renews as usual.',
+          })}
           onDismiss={() => navigate({ search: clearBillingFlash, replace: true })}
         />
       ) : null}

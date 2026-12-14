@@ -108,11 +108,16 @@ export const Route = createFileRoute('/api/billing/session')({
               : await createHostedBillingSession(parsed.data)
           const flashSuccess =
             parsed.data.action === 'checkout' || parsed.data.action === 'branding'
+          // Choosing the current plan while it is set to end keeps it.
+          const resumed =
+            parsed.data.action === 'checkout' &&
+            Boolean(cloud.cancellationAt) &&
+            parsePaidPlanId(cloud.plan) === parsed.data.planId
           const location =
             typeof session.url === 'string' && session.url.startsWith('https://')
               ? session.url
               : flashSuccess && session.status
-                ? '/admin/settings/billing?checkout=success'
+                ? `/admin/settings/billing?checkout=${resumed ? 'resumed' : 'success'}`
                 : '/admin/settings/billing'
           return new Response(null, { status: 303, headers: { location } })
         } catch (error) {

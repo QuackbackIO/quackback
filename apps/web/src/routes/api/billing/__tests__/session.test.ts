@@ -158,6 +158,39 @@ describe('POST /api/billing/session checkout', () => {
     expect(hoisted.createHostedBillingSession).not.toHaveBeenCalled()
   })
 
+  it('returns a resumed flash when the current plan set to end is chosen again', async () => {
+    hoisted.getCloudConfig.mockResolvedValue({
+      enabled: true,
+      plan: 'pro',
+      canUpgrade: false,
+      canManageBilling: true,
+      cancellationAt: '2026-09-14T00:00:00.000Z',
+    })
+    hoisted.createHostedBillingSession.mockResolvedValue({ status: 'updated' })
+    const res = await POST({ request: checkoutRequest() })
+    expect(hoisted.createHostedBillingSession).toHaveBeenCalledWith({
+      action: 'checkout',
+      planId: 'pro',
+      billingPeriod: 'monthly',
+    })
+    expect(res.headers.get('location')).toBe('/admin/settings/billing?checkout=resumed')
+  })
+
+  it('keeps the success flash for a plan change while a plan is set to end', async () => {
+    hoisted.getCloudConfig.mockResolvedValue({
+      enabled: true,
+      plan: 'business',
+      canUpgrade: false,
+      canManageBilling: true,
+      cancellationAt: '2026-09-14T00:00:00.000Z',
+    })
+    hoisted.createHostedBillingSession.mockResolvedValue({ status: 'updated' })
+    const res = await POST({
+      request: formRequest({ action: 'checkout', planId: 'enterprise', billingPeriod: 'monthly' }),
+    })
+    expect(res.headers.get('location')).toBe('/admin/settings/billing?checkout=success')
+  })
+
   it('forwards branding-removal purchase to the control plane', async () => {
     hoisted.createHostedBillingSession.mockResolvedValue({ status: 'updated' })
     const res = await POST({

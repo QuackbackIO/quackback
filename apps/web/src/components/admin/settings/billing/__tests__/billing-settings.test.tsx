@@ -101,6 +101,7 @@ function renderView(
     locale?: string
     messages?: Record<string, string>
     limits?: PlanLimitsPage | null
+    canChangePlan?: boolean
   } = {}
 ) {
   return render(
@@ -123,6 +124,7 @@ function renderView(
         invoicesError={null}
         usage={overrides.usage}
         limits={overrides.limits}
+        canChangePlan={overrides.canChangePlan}
       />
     </IntlProvider>
   )
@@ -627,5 +629,56 @@ describe('BillingPlansView with plan limits', () => {
       expect(screen.queryByRole('button', { name: /Subscribe to/ })).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled()
     })
+  })
+})
+
+describe('BillingPlansView with a plan set to end', () => {
+  const ending: BillingProjectionOverview = {
+    ...paidOverview,
+    renewalAt: null,
+    cancellationAt: '2026-09-12T00:00:00.000Z',
+  }
+  const monthlyCatalogue: BillingCatalogue = { ...catalogue, currentBillingPeriod: 'monthly' }
+
+  it('offers Resume plan on the current plan, posting it on its current period', () => {
+    renderView({ overview: ending, catalogue: monthlyCatalogue, canChangePlan: true })
+    // The page toggle starts on annual; the resume keeps the plan's own period.
+    const resume = screen.getByRole('button', { name: 'Resume plan' })
+    const form = resume.closest('form')
+    expect(form).toHaveAttribute('action', '/api/billing/session')
+    expect(form).toHaveAttribute('method', 'post')
+    expect(form?.querySelector('input[name="action"]')).toHaveValue('checkout')
+    expect(form?.querySelector('input[name="planId"]')).toHaveValue('business')
+    expect(form?.querySelector('input[name="billingPeriod"]')).toHaveValue('monthly')
+    expect(screen.queryByRole('button', { name: 'Current plan' })).not.toBeInTheDocument()
+    expect(screen.getByText('Ends Sep 12, 2026')).toBeInTheDocument()
+  })
+
+  it('shows no Resume to a viewer who cannot change the plan', () => {
+    renderView({ overview: ending, catalogue: monthlyCatalogue, canChangePlan: false })
+    expect(screen.queryByRole('button', { name: 'Resume plan' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled()
+  })
+
+  it('shows no Resume when the plan is not set to end', () => {
+    renderView({ overview: paidOverview, catalogue: monthlyCatalogue, canChangePlan: true })
+    expect(screen.queryByRole('button', { name: 'Resume plan' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled()
+  })
+
+  it('says invoices are listed on this page', () => {
+    render(
+      <IntlProvider locale="en" messages={{}}>
+        <BillingPlansView
+          overview={paidOverview}
+          catalogue={catalogue}
+          catalogueError={null}
+          invoices={[]}
+          invoicesError={null}
+        />
+      </IntlProvider>
+    )
+    expect(screen.getByText('No invoices yet.')).toBeInTheDocument()
+    expect(screen.queryByText(/Manage billing\./)).not.toBeInTheDocument()
   })
 })

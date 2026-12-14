@@ -224,6 +224,8 @@ export type BillingCatalogue = {
   trialDays?: number
   trialedPlanIds?: PaidCataloguePlanId[]
   lastTrialPlanId?: PaidCataloguePlanId | null
+  /** The billing period of the workspace's live paid plan, when it has one. */
+  currentBillingPeriod?: 'monthly' | 'annual' | null
 }
 
 function canonicalCataloguePlanId(id: string): CataloguePlanId {

@@ -99,13 +99,15 @@ const proOverview: BillingProjectionOverview = {
 
 function renderBuilder(
   overview: BillingProjectionOverview,
-  selection: Partial<CheckoutSelection> = {}
+  selection: Partial<CheckoutSelection> = {},
+  options: { catalogue?: BillingCatalogue; canChangePlan?: boolean } = {}
 ) {
   const onChange = vi.fn()
   renderInEnglish(
     <CheckoutBuilder
       overview={overview}
-      catalogue={catalogue}
+      catalogue={options.catalogue ?? catalogue}
+      canChangePlan={options.canChangePlan}
       selection={{ plan: 'business', period: 'annual', branding: false, ...selection }}
       onChange={onChange}
     />
@@ -240,5 +242,45 @@ describe('CheckoutBuilder', () => {
     renderBuilder({ ...freeOverview, canUpgrade: false, canManageBilling: false })
     expect(screen.getByRole('button', { name: 'Continue to payment' })).toBeDisabled()
     expect(screen.getByText('Only workspace owners can change the plan.')).toBeInTheDocument()
+  })
+})
+
+describe('CheckoutBuilder with a plan set to end', () => {
+  const ending: BillingProjectionOverview = {
+    ...proOverview,
+    cancellationAt: '2026-09-12T00:00:00.000Z',
+  }
+  const monthly: BillingCatalogue = { ...catalogue, currentBillingPeriod: 'monthly' }
+
+  it('resumes the current plan on its current period', () => {
+    renderBuilder(
+      ending,
+      { plan: 'business', period: 'annual' },
+      {
+        catalogue: monthly,
+        canChangePlan: true,
+      }
+    )
+    const summary = screen.getByRole('complementary')
+    expect(within(summary).queryByText(/Workspace ×/)).not.toBeInTheDocument()
+    const resume = within(summary).getByRole('button', { name: 'Resume plan' })
+    const form = resume.closest('form')
+    expect(form?.querySelector('input[name="action"]')).toHaveValue('checkout')
+    expect(form?.querySelector('input[name="planId"]')).toHaveValue('business')
+    expect(form?.querySelector('input[name="billingPeriod"]')).toHaveValue('monthly')
+    expect(within(summary).getByText('Your plan ends Sep 12, 2026.')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /^Business/ })).toHaveTextContent('Current')
+  })
+
+  it('shows no Resume to a viewer who cannot change the plan', () => {
+    renderBuilder(ending, { plan: 'business' }, { catalogue: monthly, canChangePlan: false })
+    expect(screen.queryByRole('button', { name: 'Resume plan' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled()
+  })
+
+  it('shows no Resume when the plan is not set to end', () => {
+    renderBuilder(proOverview, { plan: 'business' }, { catalogue: monthly, canChangePlan: true })
+    expect(screen.queryByRole('button', { name: 'Resume plan' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled()
   })
 })

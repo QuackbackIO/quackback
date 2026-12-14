@@ -1,5 +1,6 @@
 import type { BillingProjectionOverview } from '@/lib/server/domains/billing/projection-overview'
 import type { BillingCatalogue } from '@/lib/server/control-plane/client'
+import type { BillingPeriod } from './checkout-path'
 import {
   canonicalPlanId,
   isPlanId,
@@ -13,6 +14,8 @@ export type DowngradePlanId = 'free' | PaidPlanId
 
 export type BillingPlanAction =
   | { kind: 'current' }
+  /** The current paid plan is set to end; choosing it again keeps it. */
+  | { kind: 'resume'; planId: PaidPlanId; period: BillingPeriod; endsAt: string }
   | { kind: 'trial'; planId: PaidPlanId }
   | { kind: 'subscribe'; planId: PaidPlanId }
   | { kind: 'switch'; planId: PaidPlanId }
@@ -40,10 +43,31 @@ export function isPlanDowngrade(fromPlanId: string, toPlanId: string): boolean {
   return Number.isFinite(from) && Number.isFinite(to) && to < from
 }
 
+/**
+ * The billing period a resume posts: the current plan's own period, so
+ * choosing the plan again never moves it to the other cycle. Null when the
+ * catalogue does not name it or the viewer cannot change the plan, which
+ * leaves the current plan as it is.
+ */
+export function resumePeriod(
+  catalogue: Pick<BillingCatalogue, 'currentBillingPeriod'> | null | undefined,
+  canChangePlan: boolean
+): BillingPeriod | null {
+  if (!canChangePlan) return null
+  const period = catalogue?.currentBillingPeriod
+  return period === 'monthly' || period === 'annual' ? period : null
+}
+
+/**
+ * The action a plan offers. `currentPeriod` is the current plan's billing
+ * period from {@link resumePeriod}; without it a plan set to end stays the
+ * current plan.
+ */
 export function billingPlanAction(
   planId: CataloguePlanId,
   overview: BillingProjectionOverview,
-  trialedPlanIds: readonly string[] = []
+  trialedPlanIds: readonly string[] = [],
+  currentPeriod: BillingPeriod | null = null
 ): BillingPlanAction {
   const id = canonicalPlanId(planId)
   const canAct = overview.canUpgrade || overview.canManageBilling
@@ -53,7 +77,19 @@ export function billingPlanAction(
     if (isPaidPlanId(id)) return { kind: 'subscribe', planId: id }
     return { kind: 'unavailable' }
   }
-  if (overview.plan === id) return { kind: 'current' }
+  if (overview.plan === id) {
+    if (
+      canAct &&
+      currentPeriod &&
+      overview.cancellationAt &&
+      !overview.trialActive &&
+      hasLivePaidSub(overview) &&
+      isPaidPlanId(id)
+    ) {
+      return { kind: 'resume', planId: id, period: currentPeriod, endsAt: overview.cancellationAt }
+    }
+    return { kind: 'current' }
+  }
   if (!canAct) return { kind: 'unavailable' }
 
   if (id === 'free') {
