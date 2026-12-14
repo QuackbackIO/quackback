@@ -2,38 +2,53 @@ import { useEffect, useRef, useState } from 'react'
 
 /** How long the page waits for a resume to reach the billing state before offering Resume again. */
 export const RESUME_SETTLE_MS = 30_000
+/** How long the last read may take; a read that never answers counts as unconfirmed. */
+export const RESUME_CONFIRM_GRACE_MS = 10_000
+
+/** What the billing overview says about the plan's end: still set, cleared, or not readable. */
+export type ResumeState = 'ending' | 'cleared' | 'unknown'
+
+export function resumeState(
+  overview: { cancellationAt: string | null } | null | undefined
+): ResumeState {
+  if (!overview) return 'unknown'
+  return overview.cancellationAt ? 'ending' : 'cleared'
+}
 
 /**
- * Whether a resume that just returned is still settling: the plan's end date
- * has not cleared yet. Resume stays hidden meanwhile, so it is never offered
- * for a plan that is already kept. When {@link RESUME_SETTLE_MS} runs out,
- * `confirm` reads the billing state once more; if the end date is still set
- * after that, the resume is `unconfirmed` and Resume shows again.
+ * Whether a resume that just returned is still settling. Resume stays hidden
+ * until the overview shows the end date cleared, so it is never offered for a
+ * plan that is already kept. While that is outstanding, {@link RESUME_SETTLE_MS}
+ * later `confirm` reads the billing state once more, for at most
+ * {@link RESUME_CONFIRM_GRACE_MS}. If the end date is still set, or the state
+ * cannot be read, the resume is `unconfirmed` and Resume shows again.
  */
 export function useResumeSettling(
   returned: boolean,
-  cancellationAt: string | null,
+  state: ResumeState,
   confirm: () => Promise<unknown>
 ): { settling: boolean; unconfirmed: boolean } {
   const [timedOut, setTimedOut] = useState(false)
   const confirmRef = useRef(confirm)
   confirmRef.current = confirm
+  const outstanding = returned && state !== 'cleared'
   useEffect(() => {
-    if (!returned) return
+    if (!outstanding || timedOut) return
     let live = true
+    let grace: ReturnType<typeof setTimeout> | undefined
     const timer = setTimeout(() => {
-      void confirmRef
-        .current()
-        .catch(() => undefined)
-        .then(() => {
-          if (live) setTimedOut(true)
-        })
+      const bounded = new Promise<void>((resolve) => {
+        grace = setTimeout(resolve, RESUME_CONFIRM_GRACE_MS)
+      })
+      void Promise.race([confirmRef.current().catch(() => undefined), bounded]).then(() => {
+        if (live) setTimedOut(true)
+      })
     }, RESUME_SETTLE_MS)
     return () => {
       live = false
       clearTimeout(timer)
+      if (grace) clearTimeout(grace)
     }
-  }, [returned])
-  const ending = returned && cancellationAt != null
-  return { settling: ending && !timedOut, unconfirmed: ending && timedOut }
+  }, [outstanding, timedOut])
+  return { settling: outstanding && !timedOut, unconfirmed: outstanding && timedOut }
 }

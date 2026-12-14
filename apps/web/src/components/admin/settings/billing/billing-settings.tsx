@@ -38,7 +38,7 @@ import { checkoutPath } from '@/lib/shared/billing/checkout-path'
 import { PLAN_LIMITS_PATH } from '@/lib/shared/billing/plan-limits-path'
 import { SubscribeDialog } from './subscribe-dialog'
 import { UsageMeter } from './usage-meter'
-import { useResumeSettling } from './use-resume-settling'
+import { resumeState, useResumeSettling } from './use-resume-settling'
 
 const RESUME_REFETCH_MS = 3_000
 import { TrialExpiredBilling } from './trial-expired-billing'
@@ -89,7 +89,7 @@ export function BillingSettings(
   })
   const { settling, unconfirmed } = useResumeSettling(
     props.justResumed === true,
-    overview?.cancellationAt ?? null,
+    resumeState(overview),
     refetch
   )
   if (settlingRefetch !== settling) setSettlingRefetch(settling)
