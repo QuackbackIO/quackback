@@ -6280,6 +6280,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Već koristite ovaj paket.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Vaš paket ističe {date}.",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Obnavlja se po cijeni od {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "Nastavak zadržava {period, select, annual {godišnji} other {mjesečni}} ciklus.",
   "admin.settings.workspace.checkoutBuilder.dueToday": "Plaća se danas",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Plaćanje obrađuje Stripe. Naplata počinje danas, a vaš probni period završava kada plaćanje prođe.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Plaćanje obrađuje Stripe. Prelazak na niži paket stupa na snagu na kraju trenutnog perioda.",

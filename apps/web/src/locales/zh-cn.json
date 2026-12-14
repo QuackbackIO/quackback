@@ -6357,6 +6357,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "你已在使用此套餐。",
   "admin.settings.workspace.checkoutBuilder.planEnds": "你的套餐将于 {date} 结束。",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "按 {price}/{unit} 续订",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "恢复后保持{period, select, annual {按年} other {按月}}计费周期。",
   "admin.settings.workspace.checkoutBuilder.dueToday": "今日应付",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "付款由 Stripe 处理。计费从今天开始，付款完成后试用结束。",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "付款由 Stripe 处理。降级在当前周期结束时生效。",

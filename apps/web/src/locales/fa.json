@@ -6264,6 +6264,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "شما از قبل روی این پلن هستید.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "پلن شما در {date} پایان می‌یابد.",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "با {price}/{unit} تمدید می‌شود",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "با ازسرگیری، چرخه {period, select, annual {سالانه} other {ماهانه}} حفظ می‌شود.",
   "admin.settings.workspace.checkoutBuilder.dueToday": "قابل پرداخت امروز",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "پرداخت توسط Stripe انجام می‌شود. صورتحساب از امروز شروع می‌شود و دوره آزمایشی شما با انجام پرداخت پایان می‌یابد.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "پرداخت توسط Stripe انجام می‌شود. انتقال به پلن پایین‌تر در پایان دوره فعلی اعمال می‌شود.",

@@ -291,6 +291,15 @@ export type HostedBillingSessionInput =
       billingPeriod: 'monthly' | 'annual'
       /** Bundle branding removal into the same subscription and checkout. */
       brandingRemoval?: boolean
+      /**
+       * A resume: the plan, period and end date the page showed. The change
+       * goes ahead only while they are still the live ones.
+       */
+      resume?: {
+        planId: PaidCataloguePlanId
+        billingPeriod: 'monthly' | 'annual'
+        cancelAt: string
+      }
     }
   | { action: 'downgrade'; planId: 'free' }
   | { action: 'branding'; billingPeriod: 'monthly' | 'annual' }
@@ -304,7 +313,17 @@ export type HostedBillingSessionResult = {
 function canonicalizeSessionInput(input: HostedBillingSessionInput): HostedBillingSessionInput {
   if (input.action !== 'checkout') return input
   const planId = canonicalCataloguePlanId(input.planId)
-  return { ...input, planId: planId as PaidCataloguePlanId }
+  const resume = input.resume
+    ? {
+        ...input.resume,
+        planId: canonicalCataloguePlanId(input.resume.planId) as PaidCataloguePlanId,
+      }
+    : undefined
+  return {
+    ...input,
+    planId: planId as PaidCataloguePlanId,
+    ...(resume ? { resume } : {}),
+  }
 }
 
 export async function createHostedBillingSession(

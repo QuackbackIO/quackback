@@ -269,6 +269,7 @@ describe('CheckoutBuilder with a plan set to end', () => {
     expect(form?.querySelector('input[name="planId"]')).toHaveValue('business')
     expect(form?.querySelector('input[name="billingPeriod"]')).toHaveValue('monthly')
     expect(form?.querySelector('input[name="intent"]')).toHaveValue('resume')
+    expect(form?.querySelector('input[name="endsAt"]')).toHaveValue(ending.cancellationAt)
     const day = new Date(ending.cancellationAt!).toLocaleDateString('en-US', {
       year: 'numeric',
       month: 'short',
@@ -295,6 +296,22 @@ describe('CheckoutBuilder with a plan set to end', () => {
     expect(within(summary).getByText('$0')).toBeInTheDocument()
     expect(within(summary).queryByText('Monthly equivalent')).toBeNull()
     expect(within(summary).queryByText(/\$0\/year/)).toBeNull()
+    expect(within(summary).getByText('Resuming keeps the monthly cycle.')).toBeInTheDocument()
+  })
+
+  it('prices the plan row being resumed on its own period, whatever the cycle toggle shows', () => {
+    renderBuilder(
+      ending,
+      { plan: 'business', period: 'annual' },
+      {
+        catalogue: monthly,
+        canChangePlan: true,
+      }
+    )
+    const row = screen.getByRole('radio', { name: /^Business/ })
+    expect(row).toHaveTextContent('$75')
+    expect(row).not.toHaveTextContent('$59')
+    expect(row).not.toHaveTextContent('billed yearly')
   })
 
   it('keeps Resume as the action and holds branding removal until the plan is resumed', () => {

@@ -6264,6 +6264,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "আপনি আগে থেকেই এই প্ল্যানে আছেন।",
   "admin.settings.workspace.checkoutBuilder.planEnds": "আপনার প্ল্যান {date} তারিখে শেষ হবে।",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "{price}/{unit} হারে নবায়ন হবে",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "আবার চালু করলে {period, select, annual {বার্ষিক} other {মাসিক}} চক্র বজায় থাকে।",
   "admin.settings.workspace.checkoutBuilder.dueToday": "আজ পরিশোধযোগ্য",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "পেমেন্ট Stripe পরিচালনা করে। বিলিং আজই শুরু হবে এবং পেমেন্ট সম্পন্ন হলে আপনার ট্রায়াল শেষ হবে।",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "পেমেন্ট Stripe পরিচালনা করে। নিচের প্ল্যানে গেলে তা বর্তমান সময়কালের শেষে কার্যকর হবে।",

@@ -1,6 +1,6 @@
 import { errorText } from '@/lib/client/error-text'
 import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useLoaderData } from '@tanstack/react-router'
 import { ArrowTopRightOnSquareIcon } from '@heroicons/react/24/solid'
@@ -74,15 +74,29 @@ function usePlanLimits(): PlanLimitsPage | null {
 }
 
 /** Workspace-local presentation of the control-plane billing projection. */
-export function BillingSettings(props: { justResumed?: boolean } = {}) {
+export function BillingSettings(
+  props: {
+    justResumed?: boolean
+    /** The resume did not reach the billing state in time; the page stops saying it did. */
+    onResumeUnconfirmed?: () => void
+  } = {}
+) {
   const [settlingRefetch, setSettlingRefetch] = useState(props.justResumed === true)
-  const { data: overview } = useSuspenseQuery({
+  const { data: overview, refetch } = useSuspenseQuery({
     ...billingQueries.overview(),
     // After a resume, poll until the plan's end clears or the wait runs out.
     refetchInterval: settlingRefetch ? RESUME_REFETCH_MS : false,
   })
-  const settling = useResumeSettling(props.justResumed === true, overview?.cancellationAt ?? null)
+  const { settling, unconfirmed } = useResumeSettling(
+    props.justResumed === true,
+    overview?.cancellationAt ?? null,
+    refetch
+  )
   if (settlingRefetch !== settling) setSettlingRefetch(settling)
+  const { onResumeUnconfirmed } = props
+  useEffect(() => {
+    if (unconfirmed) onResumeUnconfirmed?.()
+  }, [unconfirmed, onResumeUnconfirmed])
   const catalogue = useQuery(billingQueries.catalogue())
   const invoices = useQuery(billingQueries.invoices())
   const usage = useQuery(billingQueries.usage())
@@ -1034,6 +1048,7 @@ function ResumeButton(props: { planId: PaidPlanId; period: 'monthly' | 'annual';
       <input type="hidden" name="planId" value={props.planId} />
       <input type="hidden" name="billingPeriod" value={props.period} />
       <input type="hidden" name="intent" value="resume" />
+      <input type="hidden" name="endsAt" value={props.endsAt} />
       <Button size="sm" type="submit" className="w-full">
         <FormattedMessage
           id="admin.settings.workspace.billingSettings.resumePlan"

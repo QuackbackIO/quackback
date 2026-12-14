@@ -6357,6 +6357,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "أنت على هذه الخطة بالفعل.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "تنتهي خطتك في {date}.",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "يتجدد بسعر {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "الاستئناف يحافظ على دورة الفوترة {period, select, annual {السنوية} other {الشهرية}}.",
   "admin.settings.workspace.checkoutBuilder.dueToday": "مستحق اليوم",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "يتولّى Stripe الدفع. تبدأ الفوترة اليوم وتنتهي فترتك التجريبية عند إتمامها.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "يتولّى Stripe الدفع. يسري الانتقال إلى خطة أدنى في نهاية الفترة الحالية.",

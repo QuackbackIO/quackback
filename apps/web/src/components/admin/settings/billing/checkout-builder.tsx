@@ -253,7 +253,9 @@ function PlanRow(props: {
   onSelect: () => void
 }) {
   const intl = useIntl()
-  const { plan, period } = props
+  const { plan } = props
+  // A plan being resumed keeps its own cycle, whatever the toggle shows.
+  const period = props.action.kind === 'resume' ? props.action.period : props.period
   const monthlyCents =
     period === 'annual' ? Math.round(plan.priceYearlyCents / 12) : plan.priceMonthlyCents
   const unit = `/${priceUnit(intl, 'mo')}`
@@ -712,15 +714,24 @@ function ResumeSummary(props: { plan: CataloguePlan; period: BillingPeriod }) {
               })}
         </Badge>
       </div>
-      <p className="text-[13px] text-muted-foreground">
-        {intl.formatMessage(
-          {
-            id: 'admin.settings.workspace.checkoutBuilder.resumeRenewsAt',
-            defaultMessage: 'Renews at {price}/{unit}',
-          },
-          { price: formatUsd(summary.totalCents, 0), unit }
-        )}
-      </p>
+      <div className="space-y-1">
+        <p className="text-[13px] text-muted-foreground">
+          {intl.formatMessage(
+            {
+              id: 'admin.settings.workspace.checkoutBuilder.resumeRenewsAt',
+              defaultMessage: 'Renews at {price}/{unit}',
+            },
+            { price: formatUsd(summary.totalCents, 0), unit }
+          )}
+        </p>
+        <p className="text-[12px] text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.workspace.checkoutBuilder.resumeKeepsCycle"
+            defaultMessage="Resuming keeps the {period, select, annual {yearly} other {monthly}} cycle."
+            values={{ period: props.period }}
+          />
+        </p>
+      </div>
       <div className="flex items-baseline justify-between gap-3 border-t border-border/50 pt-3">
         <span className="text-sm font-medium">
           <FormattedMessage
@@ -775,6 +786,7 @@ function SummaryAction(props: {
         <input type="hidden" name="planId" value={action.planId} />
         <input type="hidden" name="billingPeriod" value={action.period} />
         <input type="hidden" name="intent" value="resume" />
+        <input type="hidden" name="endsAt" value={action.endsAt} />
         <Button type="submit" className="w-full">
           <FormattedMessage
             id="admin.settings.workspace.checkoutBuilder.resumePlan"

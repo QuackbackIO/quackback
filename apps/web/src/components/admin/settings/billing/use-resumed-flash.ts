@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 /**
  * The resumed notice after a return to Plan & billing. The search param is
@@ -18,5 +18,6 @@ export function useResumedFlash(
     setReturned(true)
     clearSearch()
   }, [checkout, clearSearch])
-  return { resumed, returned, dismiss: () => setResumed(false) }
+  const dismiss = useCallback(() => setResumed(false), [])
+  return { resumed, returned, dismiss }
 }

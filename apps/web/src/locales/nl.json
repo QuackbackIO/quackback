@@ -6357,6 +6357,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Je hebt dit abonnement al.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Je abonnement eindigt op {date}.",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Wordt verlengd voor {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "Hervatten houdt de {period, select, annual {jaarlijkse} other {maandelijkse}} cyclus aan.",
   "admin.settings.workspace.checkoutBuilder.dueToday": "Vandaag te betalen",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "De betaling verloopt via Stripe. De facturering begint vandaag en je proefperiode eindigt zodra die rond is.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "De betaling verloopt via Stripe. Naar een kleiner abonnement gaat in aan het einde van de huidige periode.",

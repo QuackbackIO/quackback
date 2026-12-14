@@ -6264,6 +6264,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "آپ پہلے سے اسی پلان پر ہیں۔",
   "admin.settings.workspace.checkoutBuilder.planEnds": "آپ کا پلان {date} کو ختم ہوگا۔",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "{price}/{unit} پر تجدید ہوگا",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "دوبارہ شروع کرنے سے {period, select, annual {سالانہ} other {ماہانہ}} سائیکل برقرار رہتا ہے۔",
   "admin.settings.workspace.checkoutBuilder.dueToday": "آج واجب الادا",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "ادائیگی Stripe کے ذریعے ہوتی ہے۔ بلنگ آج سے شروع ہوتی ہے اور ادائیگی مکمل ہوتے ہی آپ کی آزمائشی مدت ختم ہو جاتی ہے۔",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "ادائیگی Stripe کے ذریعے ہوتی ہے۔ چھوٹے پلان پر تبدیلی موجودہ مدت کے اختتام پر لاگو ہوتی ہے۔",

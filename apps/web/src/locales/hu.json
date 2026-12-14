@@ -6280,6 +6280,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Már ezt a csomagot használod.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "A csomagod lejár: {date}.",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Megújul: {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "A folytatás megtartja a {period, select, annual {éves} other {havi}} ciklust.",
   "admin.settings.workspace.checkoutBuilder.dueToday": "Ma fizetendő",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "A fizetést a Stripe kezeli. A számlázás ma indul, és a próbaidőszakod a sikeres fizetéskor véget ér.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "A fizetést a Stripe kezeli. A kisebb csomagra váltás a jelenlegi időszak végén lép érvénybe.",

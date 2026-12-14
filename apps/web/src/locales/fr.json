@@ -6357,6 +6357,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Vous avez déjà cette offre.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Votre offre se termine le {date}.",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Se renouvelle à {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "La reprise conserve le cycle {period, select, annual {annuel} other {mensuel}}.",
   "admin.settings.workspace.checkoutBuilder.dueToday": "À payer aujourd'hui",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Le paiement est géré par Stripe. La facturation commence aujourd'hui et votre essai se termine une fois le paiement validé.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Le paiement est géré par Stripe. Le passage à une offre inférieure prend effet à la fin de la période en cours.",

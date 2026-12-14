@@ -662,6 +662,7 @@ describe('BillingPlansView with a plan set to end', () => {
     expect(form?.querySelector('input[name="planId"]')).toHaveValue('business')
     expect(form?.querySelector('input[name="billingPeriod"]')).toHaveValue('monthly')
     expect(form?.querySelector('input[name="intent"]')).toHaveValue('resume')
+    expect(form?.querySelector('input[name="endsAt"]')).toHaveValue(ending.cancellationAt)
     expect(screen.queryByRole('button', { name: 'Current plan' })).not.toBeInTheDocument()
     expect(screen.getByText(`Ends ${localDay(ending.cancellationAt!)}`)).toBeInTheDocument()
   })

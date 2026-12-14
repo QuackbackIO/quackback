@@ -53,6 +53,8 @@ const actionSchema = z.discriminatedUnion('action', [
     brandingRemoval: z.enum(['true']).optional(),
     // Posted by Resume: the plan and period shown must still be the live ones.
     intent: z.enum(['resume']).optional(),
+    // The end date the resume form showed.
+    endsAt: z.string().optional(),
   }),
   z.object({
     action: z.literal('downgrade'),
@@ -97,7 +99,11 @@ export const Route = createFileRoute('/api/billing/session')({
             await assertFitsPlan(parsed.data.planId)
           }
           if (parsed.data.action === 'checkout' && parsed.data.intent === 'resume') {
-            const stillResumable = await resumeStillMatches(cloud, parsed.data)
+            if (!parsed.data.endsAt) return billingFormErrorResponse(null, 'invalid')
+            const stillResumable = await resumeStillMatches(cloud, {
+              ...parsed.data,
+              endsAt: parsed.data.endsAt,
+            })
             if (!stillResumable) return billingFormErrorResponse(null, 'workspace_changed')
           }
           if (parsed.data.action === 'checkout' && cloud.plan) {
@@ -158,7 +164,7 @@ async function resumeStillMatches(
     trialActive: boolean
     cancellationAt: string | null
   },
-  input: { planId: string; billingPeriod: 'monthly' | 'annual' }
+  input: { planId: string; billingPeriod: 'monthly' | 'annual'; endsAt: string }
 ): Promise<boolean> {
   const { isResumable } = await import('@/lib/shared/billing/plan-action')
   const resumable = isResumable(
@@ -170,10 +176,17 @@ async function resumeStillMatches(
     },
     input.planId
   )
-  if (!resumable) return false
+  if (!resumable || !sameInstant(live.cancellationAt, input.endsAt)) return false
+  // A catalogue that cannot be read is an outage, not a change: it throws.
   const { fetchBillingCatalogue } = await import('@/lib/server/control-plane/client')
-  const catalogue = await fetchBillingCatalogue().catch(() => null)
-  return catalogue?.currentBillingPeriod === input.billingPeriod
+  const catalogue = await fetchBillingCatalogue()
+  return catalogue.currentBillingPeriod === input.billingPeriod
+}
+
+function sameInstant(a: string | null, b: string): boolean {
+  if (!a) return false
+  const left = Date.parse(a)
+  return Number.isFinite(left) && left === Date.parse(b)
 }
 
 /**
@@ -190,6 +203,8 @@ async function createCheckoutSession(input: {
   planId: (typeof PAID_PLAN_IDS)[number]
   billingPeriod: 'monthly' | 'annual'
   brandingRemoval?: 'true'
+  intent?: 'resume'
+  endsAt?: string
 }) {
   const planId = parsePaidPlanId(input.planId)
   if (!planId) throw new Error('invalid')
@@ -199,5 +214,9 @@ async function createCheckoutSession(input: {
     planId,
     billingPeriod: input.billingPeriod,
     ...(input.brandingRemoval === 'true' ? { brandingRemoval: true } : {}),
+    // The backend checks this again in the same step as the change.
+    ...(input.intent === 'resume' && input.endsAt
+      ? { resume: { planId, billingPeriod: input.billingPeriod, cancelAt: input.endsAt } }
+      : {}),
   })
 }

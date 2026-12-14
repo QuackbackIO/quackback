@@ -6397,6 +6397,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "403e8095",
   "admin.settings.workspace.checkoutBuilder.planEnds": "0ce17b62",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "27c8ac6d",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "12281ad0",
   "admin.settings.workspace.checkoutBuilder.dueToday": "19e82138",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "8caeea6e",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "62adc2ae",

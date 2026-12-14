@@ -6264,6 +6264,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Bạn đang dùng gói này rồi.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Gói của bạn kết thúc vào {date}.",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Gia hạn với giá {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "Tiếp tục sẽ giữ chu kỳ {period, select, annual {hằng năm} other {hằng tháng}}.",
   "admin.settings.workspace.checkoutBuilder.dueToday": "Thanh toán hôm nay",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Thanh toán do Stripe xử lý. Việc tính phí bắt đầu từ hôm nay và thời gian dùng thử kết thúc khi thanh toán thành công.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Thanh toán do Stripe xử lý. Chuyển xuống gói thấp hơn có hiệu lực vào cuối kỳ hiện tại.",

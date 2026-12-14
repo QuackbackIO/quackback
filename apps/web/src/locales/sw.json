@@ -6280,6 +6280,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Tayari uko kwenye mpango huu.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Mpango wako unaisha {date}.",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Inasasishwa kwa {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "Kuendelea kunabakiza mzunguko wa {period, select, annual {kila mwaka} other {kila mwezi}}.",
   "admin.settings.workspace.checkoutBuilder.dueToday": "Inalipwa leo",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Malipo yanashughulikiwa na Stripe. Utozaji unaanza leo na majaribio yako yanaisha malipo yakikamilika.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Malipo yanashughulikiwa na Stripe. Kuhamia mpango wa chini kunaanza kutumika mwisho wa kipindi cha sasa.",

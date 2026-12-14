@@ -251,6 +251,41 @@ describe('workspace control-plane credential', () => {
     expect(JSON.parse(String(leftoverTrial.body))).toEqual({ planId: 'pro' })
   })
 
+  it('sends the resume check with a resume checkout only', async () => {
+    hoisted.fetch.mockImplementation(
+      async () => new Response(JSON.stringify({ status: 'updated' }), { status: 200 })
+    )
+    const resume = {
+      planId: 'pro',
+      billingPeriod: 'monthly',
+      cancelAt: '2026-09-14T12:00:00.000Z',
+    } as const
+    await createHostedBillingSession({
+      action: 'checkout',
+      planId: 'pro',
+      billingPeriod: 'monthly',
+      resume,
+    })
+    await createHostedBillingSession({
+      action: 'checkout',
+      planId: 'pro',
+      billingPeriod: 'monthly',
+    })
+    const [, withResume] = hoisted.fetch.mock.calls[0] as [URL, RequestInit]
+    const [, plain] = hoisted.fetch.mock.calls[1] as [URL, RequestInit]
+    expect(JSON.parse(String(withResume.body))).toEqual({
+      action: 'checkout',
+      planId: 'pro',
+      billingPeriod: 'monthly',
+      resume,
+    })
+    expect(JSON.parse(String(plain.body))).toEqual({
+      action: 'checkout',
+      planId: 'pro',
+      billingPeriod: 'monthly',
+    })
+  })
+
   it('sends the portal flow only when one is given', async () => {
     hoisted.fetch.mockImplementation(
       async () =>

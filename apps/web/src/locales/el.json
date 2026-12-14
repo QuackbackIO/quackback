@@ -6280,6 +6280,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Είστε ήδη σε αυτό το πρόγραμμα.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Το πρόγραμμά σας λήγει στις {date}.",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Ανανεώνεται στα {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "Η συνέχιση διατηρεί τον {period, select, annual {ετήσιο} other {μηνιαίο}} κύκλο.",
   "admin.settings.workspace.checkoutBuilder.dueToday": "Πληρωτέο σήμερα",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Η πληρωμή γίνεται μέσω Stripe. Η χρέωση ξεκινά σήμερα και η δοκιμαστική περίοδος λήγει μόλις ολοκληρωθεί η πληρωμή.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Η πληρωμή γίνεται μέσω Stripe. Η μετάβαση σε κατώτερο πρόγραμμα ισχύει στο τέλος της τρέχουσας περιόδου.",

@@ -241,8 +241,15 @@ describe('POST /api/billing/session checkout', () => {
       canManageBilling: true,
       cancellationAt: '2026-09-14T12:00:00.000Z',
     }
-    const resumeRequest = () =>
-      formRequest({ action: 'checkout', intent: 'resume', planId: 'pro', billingPeriod: 'monthly' })
+    const resumeRequest = (fields: Record<string, string> = {}) =>
+      formRequest({
+        action: 'checkout',
+        intent: 'resume',
+        planId: 'pro',
+        billingPeriod: 'monthly',
+        endsAt: ending.cancellationAt,
+        ...fields,
+      })
 
     beforeEach(() => {
       hoisted.getCloudConfig.mockResolvedValue(ending)
@@ -252,12 +259,34 @@ describe('POST /api/billing/session checkout', () => {
 
     it('goes ahead while the plan shown is still the one set to end', async () => {
       const res = await POST({ request: resumeRequest() })
+      // The backend checks the same plan, period and end date atomically.
       expect(hoisted.createHostedBillingSession).toHaveBeenCalledWith({
         action: 'checkout',
         planId: 'pro',
         billingPeriod: 'monthly',
+        resume: { planId: 'pro', billingPeriod: 'monthly', cancelAt: ending.cancellationAt },
       })
       expect(res.headers.get('location')).toBe('/admin/settings/billing?checkout=resumed')
+    })
+
+    it('needs the end date the page showed', async () => {
+      const res = await POST({
+        request: formRequest({
+          action: 'checkout',
+          intent: 'resume',
+          planId: 'pro',
+          billingPeriod: 'monthly',
+        }),
+      })
+      expect(res.headers.get('location')).toContain('billing_error=invalid')
+      expect(hoisted.createHostedBillingSession).not.toHaveBeenCalled()
+    })
+
+    it('reports a catalogue that cannot be read as unavailable, not as a change', async () => {
+      hoisted.fetchBillingCatalogue.mockRejectedValue(new Error('down'))
+      const res = await POST({ request: resumeRequest() })
+      expect(res.headers.get('location')).toContain('billing_error=unavailable')
+      expect(hoisted.createHostedBillingSession).not.toHaveBeenCalled()
     })
 
     it.each([
@@ -274,6 +303,14 @@ describe('POST /api/billing/session checkout', () => {
         () => hoisted.fetchBillingCatalogue.mockResolvedValue({ currentBillingPeriod: 'annual' }),
       ],
       ['the period is unknown', () => hoisted.fetchBillingCatalogue.mockResolvedValue({})],
+      [
+        'the end date moved',
+        () =>
+          hoisted.getCloudConfig.mockResolvedValue({
+            ...ending,
+            cancellationAt: '2026-10-14T12:00:00.000Z',
+          }),
+      ],
     ])('refuses before any change when %s', async (_name, arrange) => {
       arrange()
       const res = await POST({ request: resumeRequest() })

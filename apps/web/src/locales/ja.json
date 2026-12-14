@@ -6264,6 +6264,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "すでにこのプランを利用しています。",
   "admin.settings.workspace.checkoutBuilder.planEnds": "プランは{date}に終了します。",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "{price}/{unit}で更新",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "再開しても{period, select, annual {年払い} other {月払い}}のサイクルは変わりません。",
   "admin.settings.workspace.checkoutBuilder.dueToday": "本日のお支払い額",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "お支払いはStripeで処理されます。請求は本日から始まり、お支払いが完了するとトライアルは終了します。",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "お支払いはStripeで処理されます。下位プランへの変更は現在の期間の終了時に適用されます。",

@@ -6280,6 +6280,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Tento plán už používate.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Váš plán končí {date}.",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Obnovuje sa za {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "Obnovenie zachová {period, select, annual {ročný} other {mesačný}} cyklus.",
   "admin.settings.workspace.checkoutBuilder.dueToday": "Splatné dnes",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Platbu spracúva Stripe. Fakturácia začína dnes a skúšobné obdobie sa skončí, keď platba prejde.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Platbu spracúva Stripe. Prechod na nižší plán nadobudne účinnosť na konci aktuálneho obdobia.",

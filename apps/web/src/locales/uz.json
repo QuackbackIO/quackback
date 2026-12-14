@@ -6280,6 +6280,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "Siz allaqachon shu tarifdasiz.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Tarifingiz {date} kuni tugaydi.",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "{price}/{unit} narxida yangilanadi",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "Davom ettirilganda {period, select, annual {yillik} other {oylik}} davr saqlanadi.",
   "admin.settings.workspace.checkoutBuilder.dueToday": "Bugun toʻlanadi",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Toʻlovni Stripe amalga oshiradi. Toʻlov bugundan boshlanadi va u oʻtishi bilan sinov muddatingiz tugaydi.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Toʻlovni Stripe amalga oshiradi. Pastroq tarifga oʻtish joriy davr oxirida kuchga kiradi.",

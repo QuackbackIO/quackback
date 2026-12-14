@@ -108,7 +108,10 @@ function BillingPage() {
         />
       ) : null}
       {billingEnabled ? (
-        <BillingSettings justResumed={resumedFlash.returned} />
+        <BillingSettings
+          justResumed={resumedFlash.returned}
+          onResumeUnconfirmed={resumedFlash.dismiss}
+        />
       ) : (
         <p className="text-sm text-muted-foreground">
           <FormattedMessage

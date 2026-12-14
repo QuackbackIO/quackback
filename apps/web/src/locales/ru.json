@@ -6357,6 +6357,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "У вас уже этот тариф.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "Ваш тариф заканчивается {date}.",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "Продлевается за {price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "При возобновлении сохраняется {period, select, annual {годовой} other {месячный}} цикл.",
   "admin.settings.workspace.checkoutBuilder.dueToday": "К оплате сегодня",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "Оплата проходит через Stripe. Оплата начинается сегодня, а пробный период закончится, когда она пройдёт.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "Оплата проходит через Stripe. Переход на более низкий тариф вступит в силу в конце текущего периода.",

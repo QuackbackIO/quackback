@@ -6264,6 +6264,7 @@
   "admin.settings.workspace.checkoutBuilder.alreadyOnPlan": "אתם כבר בתוכנית הזו.",
   "admin.settings.workspace.checkoutBuilder.planEnds": "התוכנית שלכם מסתיימת ב-{date}.",
   "admin.settings.workspace.checkoutBuilder.resumeRenewsAt": "מתחדשת ב-{price}/{unit}",
+  "admin.settings.workspace.checkoutBuilder.resumeKeepsCycle": "החידוש שומר על המחזור {period, select, annual {השנתי} other {החודשי}}.",
   "admin.settings.workspace.checkoutBuilder.dueToday": "לתשלום היום",
   "admin.settings.workspace.checkoutBuilder.endsTrial": "התשלום מתבצע דרך Stripe. החיוב מתחיל היום ותקופת הניסיון מסתיימת כשהתשלום עובר.",
   "admin.settings.workspace.checkoutBuilder.lowerPlan": "התשלום מתבצע דרך Stripe. מעבר לתוכנית נמוכה יותר נכנס לתוקף בסוף התקופה הנוכחית.",
