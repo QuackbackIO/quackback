@@ -71,7 +71,7 @@ function usePlanLimits(): PlanLimitsPage | null {
 }
 
 /** Workspace-local presentation of the control-plane billing projection. */
-export function BillingSettings() {
+export function BillingSettings(props: { justResumed?: boolean } = {}) {
   const { data: overview } = useSuspenseQuery(billingQueries.overview())
   const catalogue = useQuery(billingQueries.catalogue())
   const invoices = useQuery(billingQueries.invoices())
@@ -89,6 +89,7 @@ export function BillingSettings() {
       usage={usage.data ?? []}
       limits={limits}
       canChangePlan={canChangePlan}
+      justResumed={props.justResumed}
     />
   )
 }
@@ -104,6 +105,8 @@ export function BillingPlansView(props: {
   limits?: PlanLimitsPage | null
   /** Whether the viewer can change the plan; a plan set to end offers Resume only then. */
   canChangePlan?: boolean
+  /** A resume just returned; the plan shows as current until the new billing state arrives. */
+  justResumed?: boolean
 }) {
   const intl = useIntl()
   const [period, setPeriod] = useState<'monthly' | 'annual'>('annual')
@@ -113,7 +116,9 @@ export function BillingPlansView(props: {
   const subscribePlan = catalogue?.plans.find((plan) => plan.id === subscribePlanId)
   const trialDays = catalogueTrialDays(catalogue)
   const trialedPlanIds = catalogueTrialedPlanIds(catalogue)
-  const currentPeriod = resumePeriod(catalogue, props.canChangePlan === true)
+  const currentPeriod = props.justResumed
+    ? null
+    : resumePeriod(catalogue, props.canChangePlan === true)
   const savingsPlan =
     catalogue?.plans.find((plan) => plan.recommended) ??
     catalogue?.plans.find((plan) => plan.id !== 'free') ??

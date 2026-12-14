@@ -102,7 +102,7 @@ function BillingPage() {
         />
       ) : null}
       {billingEnabled ? (
-        <BillingSettings />
+        <BillingSettings justResumed={search.checkout === 'resumed'} />
       ) : (
         <p className="text-sm text-muted-foreground">
           <FormattedMessage

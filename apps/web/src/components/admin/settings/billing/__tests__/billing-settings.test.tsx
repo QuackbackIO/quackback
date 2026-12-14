@@ -102,6 +102,7 @@ function renderView(
     messages?: Record<string, string>
     limits?: PlanLimitsPage | null
     canChangePlan?: boolean
+    justResumed?: boolean
   } = {}
 ) {
   return render(
@@ -125,6 +126,7 @@ function renderView(
         usage={overrides.usage}
         limits={overrides.limits}
         canChangePlan={overrides.canChangePlan}
+        justResumed={overrides.justResumed}
       />
     </IntlProvider>
   )
@@ -636,7 +638,7 @@ describe('BillingPlansView with a plan set to end', () => {
   const ending: BillingProjectionOverview = {
     ...paidOverview,
     renewalAt: null,
-    cancellationAt: '2026-09-12T00:00:00.000Z',
+    cancellationAt: '2026-09-12T12:00:00.000Z',
   }
   const monthlyCatalogue: BillingCatalogue = { ...catalogue, currentBillingPeriod: 'monthly' }
 
@@ -656,6 +658,17 @@ describe('BillingPlansView with a plan set to end', () => {
 
   it('shows no Resume to a viewer who cannot change the plan', () => {
     renderView({ overview: ending, catalogue: monthlyCatalogue, canChangePlan: false })
+    expect(screen.queryByRole('button', { name: 'Resume plan' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled()
+  })
+
+  it('shows the current plan, not Resume, while the resumed notice waits for new billing state', () => {
+    renderView({
+      overview: ending,
+      catalogue: monthlyCatalogue,
+      canChangePlan: true,
+      justResumed: true,
+    })
     expect(screen.queryByRole('button', { name: 'Resume plan' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled()
   })

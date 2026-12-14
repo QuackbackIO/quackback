@@ -109,10 +109,18 @@ export const Route = createFileRoute('/api/billing/session')({
           const flashSuccess =
             parsed.data.action === 'checkout' || parsed.data.action === 'branding'
           // Choosing the current plan while it is set to end keeps it.
+          const { isResumable } = await import('@/lib/shared/billing/plan-action')
           const resumed =
             parsed.data.action === 'checkout' &&
-            Boolean(cloud.cancellationAt) &&
-            parsePaidPlanId(cloud.plan) === parsed.data.planId
+            isResumable(
+              {
+                plan: cloud.plan,
+                status: cloud.subscriptionStatus,
+                trialActive: cloud.trialActive,
+                cancellationAt: cloud.cancellationAt,
+              },
+              parsed.data.planId
+            )
           const location =
             typeof session.url === 'string' && session.url.startsWith('https://')
               ? session.url

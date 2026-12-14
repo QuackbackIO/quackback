@@ -248,7 +248,7 @@ describe('CheckoutBuilder', () => {
 describe('CheckoutBuilder with a plan set to end', () => {
   const ending: BillingProjectionOverview = {
     ...proOverview,
-    cancellationAt: '2026-09-12T00:00:00.000Z',
+    cancellationAt: '2026-09-12T12:00:00.000Z',
   }
   const monthly: BillingCatalogue = { ...catalogue, currentBillingPeriod: 'monthly' }
 
@@ -270,6 +270,22 @@ describe('CheckoutBuilder with a plan set to end', () => {
     expect(form?.querySelector('input[name="billingPeriod"]')).toHaveValue('monthly')
     expect(within(summary).getByText('Your plan ends Sep 12, 2026.')).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /^Business/ })).toHaveTextContent('Current')
+  })
+
+  it('keeps Resume as the action and holds branding removal until the plan is resumed', () => {
+    renderBuilder(
+      ending,
+      { plan: 'business', period: 'annual', branding: true },
+      { catalogue: monthly, canChangePlan: true }
+    )
+    const summary = screen.getByRole('complementary')
+    expect(within(summary).queryByRole('button', { name: 'Continue to payment' })).toBeNull()
+    expect(within(summary).queryByText('Remove Quackback branding')).toBeNull()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    const form = within(summary).getByRole('button', { name: 'Resume plan' }).closest('form')
+    expect(form?.querySelector('input[name="action"]')).toHaveValue('checkout')
+    expect(form?.querySelector('input[name="billingPeriod"]')).toHaveValue('monthly')
+    expect(form?.querySelector('input[name="brandingRemoval"]')).toBeNull()
   })
 
   it('shows no Resume to a viewer who cannot change the plan', () => {

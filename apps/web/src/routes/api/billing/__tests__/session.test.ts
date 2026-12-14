@@ -162,6 +162,8 @@ describe('POST /api/billing/session checkout', () => {
     hoisted.getCloudConfig.mockResolvedValue({
       enabled: true,
       plan: 'pro',
+      subscriptionStatus: 'active',
+      trialActive: false,
       canUpgrade: false,
       canManageBilling: true,
       cancellationAt: '2026-09-14T00:00:00.000Z',
@@ -174,6 +176,23 @@ describe('POST /api/billing/session checkout', () => {
       billingPeriod: 'monthly',
     })
     expect(res.headers.get('location')).toBe('/admin/settings/billing?checkout=resumed')
+  })
+
+  it.each([
+    ['a trial', { subscriptionStatus: 'active', trialActive: true }],
+    ['a grant', { subscriptionStatus: null, trialActive: false }],
+  ])('keeps the success flash for %s whose plan is set to end', async (_name, state) => {
+    hoisted.getCloudConfig.mockResolvedValue({
+      enabled: true,
+      plan: 'pro',
+      canUpgrade: true,
+      canManageBilling: true,
+      cancellationAt: '2026-09-14T00:00:00.000Z',
+      ...state,
+    })
+    hoisted.createHostedBillingSession.mockResolvedValue({ status: 'updated' })
+    const res = await POST({ request: checkoutRequest() })
+    expect(res.headers.get('location')).toBe('/admin/settings/billing?checkout=success')
   })
 
   it('keeps the success flash for a plan change while a plan is set to end', async () => {

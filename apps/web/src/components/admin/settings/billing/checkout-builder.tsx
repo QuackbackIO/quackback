@@ -85,9 +85,14 @@ export function CheckoutBuilder(props: {
     : null
   const freeAction = freePlan ? billingPlanAction('free', overview, trialedPlanIds) : null
   const canPurchase = overview.canUpgrade || overview.canManageBilling
+  const selectedAction = selectedPlan
+    ? billingPlanAction(selectedPlan.id, overview, trialedPlanIds, currentPeriod)
+    : null
+  // Resuming is its own action: branding removal waits until the plan is kept.
+  const resuming = selectedAction?.kind === 'resume'
   const branding = catalogue.brandingRemoval ?? null
   const brandingInOrder = Boolean(
-    branding && selection.branding && !overview.hideBranding && canPurchase
+    branding && selection.branding && !overview.hideBranding && canPurchase && !resuming
   )
 
   return (
@@ -162,7 +167,7 @@ export function CheckoutBuilder(props: {
               price={branding}
               period={selection.period}
               hideBranding={overview.hideBranding}
-              canPurchase={canPurchase}
+              canPurchase={canPurchase && !resuming}
               checked={brandingInOrder}
               onCheckedChange={(next) => props.onChange({ branding: next })}
             />
@@ -177,11 +182,7 @@ export function CheckoutBuilder(props: {
         branding={brandingInOrder && branding ? branding : null}
         trialDays={trialDays}
         currentPlanRank={catalogue.plans.find((plan) => plan.id === overview.plan)?.rank ?? 0}
-        action={
-          selectedPlan
-            ? billingPlanAction(selectedPlan.id, overview, trialedPlanIds, currentPeriod)
-            : null
-        }
+        action={selectedAction}
       />
     </div>
   )

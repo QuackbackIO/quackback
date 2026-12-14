@@ -43,6 +43,26 @@ export function isPlanDowngrade(fromPlanId: string, toPlanId: string): boolean {
   return Number.isFinite(from) && Number.isFinite(to) && to < from
 }
 
+/** The commercial state {@link isResumable} reads, as the projection carries it. */
+export interface ResumableState {
+  plan: string | null
+  status: string | null
+  trialActive: boolean
+  cancellationAt: string | null
+}
+
+/**
+ * Whether choosing `planId` keeps a plan that is set to end: it is the
+ * current paid plan, on a live subscription rather than a trial or a grant
+ * (a grant's end is its expiry, not a cancel), and an end date is set.
+ */
+export function isResumable(state: ResumableState, planId: string): boolean {
+  if (!state.plan || !state.cancellationAt || state.trialActive) return false
+  if (!state.status || state.status === 'canceled') return false
+  const id = canonicalPlanId(planId)
+  return isPaidPlanId(id) && canonicalPlanId(state.plan) === id
+}
+
 /**
  * The billing period a resume posts: the current plan's own period, so
  * choosing the plan again never moves it to the other cycle. Null when the
@@ -78,15 +98,13 @@ export function billingPlanAction(
     return { kind: 'unavailable' }
   }
   if (overview.plan === id) {
-    if (
-      canAct &&
-      currentPeriod &&
-      overview.cancellationAt &&
-      !overview.trialActive &&
-      hasLivePaidSub(overview) &&
-      isPaidPlanId(id)
-    ) {
-      return { kind: 'resume', planId: id, period: currentPeriod, endsAt: overview.cancellationAt }
+    if (canAct && currentPeriod && overview.cancellationAt && isResumable(overview, id)) {
+      return {
+        kind: 'resume',
+        planId: id as PaidPlanId,
+        period: currentPeriod,
+        endsAt: overview.cancellationAt,
+      }
     }
     return { kind: 'current' }
   }

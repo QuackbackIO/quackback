@@ -191,9 +191,10 @@ describe('billingPlanAction', () => {
     })
 
     it('never resumes a trial, a grant or an ended subscription', () => {
+      // A live status, so the trial guard alone refuses.
       const trial = {
         ...ending,
-        status: null,
+        status: 'active',
         trialActive: true,
         trialExpiresAt: ending.cancellationAt,
       }
