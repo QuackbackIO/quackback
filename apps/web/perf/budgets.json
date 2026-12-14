@@ -8,59 +8,59 @@
   "journeys": {
     "doc:portal-home": {
       "dbQueries": 7,
-      "htmlKB": 121.7
+      "htmlKB": 128.7
     },
     "doc:portal-roadmap": {
       "dbQueries": 4,
-      "htmlKB": 45.5
+      "htmlKB": 48.5
     },
     "doc:portal-changelog": {
       "dbQueries": 0,
-      "htmlKB": 23.4
+      "htmlKB": 25.9
     },
     "doc:portal-post": {
       "dbQueries": 15,
-      "htmlKB": 39
+      "htmlKB": 41.9
     },
     "doc:help-center": {
       "dbQueries": 3,
-      "htmlKB": 28.0
+      "htmlKB": 31.3
     },
     "doc:widget": {
       "dbQueries": 19,
-      "htmlKB": 42.9
+      "htmlKB": 45.1
     },
     "doc:portal-home+session": {
       "dbQueries": 14,
-      "htmlKB": 142.5
+      "htmlKB": 149.6
     },
     "doc:portal-changelog+session": {
       "dbQueries": 5,
-      "htmlKB": 28.8
+      "htmlKB": 31.3
     },
     "doc:admin-feedback": {
       "dbQueries": 25,
-      "htmlKB": 155.2
+      "htmlKB": 163.7
     },
     "doc:admin-inbox": {
       "dbQueries": 22,
-      "htmlKB": 96.5
+      "htmlKB": 102.9
     },
     "doc:admin-roadmap": {
       "dbQueries": 20,
-      "htmlKB": 191.2
+      "htmlKB": 200.5
     },
     "doc:admin-changelog": {
       "dbQueries": 6,
-      "htmlKB": 53.5
+      "htmlKB": 57.3
     },
     "doc:admin-help-center": {
       "dbQueries": 11,
-      "htmlKB": 61.5
+      "htmlKB": 66.3
     },
     "doc:admin-users": {
       "dbQueries": 21,
-      "htmlKB": 107
+      "htmlKB": 113.6
     },
     "doc:admin-settings": {
       "dbQueries": 8,
@@ -275,7 +275,7 @@
     },
     "sweep:doc:admin:/admin/analytics": {
       "dbQueries": 6,
-      "htmlKB": 53.3
+      "htmlKB": 56.7
     },
     "sweep:ui:admin:/admin/analytics": {
       "dbQueries": 31,
@@ -301,7 +301,7 @@
     },
     "sweep:doc:admin:/admin/settings/ai/actions": {
       "dbQueries": 7,
-      "htmlKB": 80.6
+      "htmlKB": 84.2
     },
     "sweep:ui:admin:/admin/settings/ai/actions": {
       "dbQueries": 7,
@@ -314,7 +314,7 @@
     },
     "sweep:doc:admin:/admin/settings/ai/training": {
       "dbQueries": 16,
-      "htmlKB": 80.7
+      "htmlKB": 82.8
     },
     "sweep:ui:admin:/admin/settings/ai/training": {
       "dbQueries": 16,
@@ -327,7 +327,7 @@
     },
     "sweep:doc:admin:/admin/settings/ai/skills": {
       "dbQueries": 7,
-      "htmlKB": 70.5
+      "htmlKB": 71.7
     },
     "sweep:ui:admin:/admin/settings/ai/skills": {
       "dbQueries": 7,
@@ -340,7 +340,7 @@
     },
     "sweep:doc:admin:/admin/settings/workflows": {
       "dbQueries": 7,
-      "htmlKB": 83.9
+      "htmlKB": 85
     },
     "sweep:ui:admin:/admin/settings/workflows": {
       "dbQueries": 13,
@@ -353,7 +353,7 @@
     },
     "sweep:doc:admin:/admin/changelog": {
       "dbQueries": 6,
-      "htmlKB": 53.5
+      "htmlKB": 57.3
     },
     "sweep:ui:admin:/admin/changelog": {
       "dbQueries": 20,
@@ -366,7 +366,7 @@
     },
     "sweep:doc:admin:/admin/feedback": {
       "dbQueries": 25,
-      "htmlKB": 155.2
+      "htmlKB": 163.7
     },
     "sweep:ui:admin:/admin/feedback": {
       "dbQueries": 25,
@@ -379,7 +379,7 @@
     },
     "sweep:doc:admin:/admin/help-center": {
       "dbQueries": 11,
-      "htmlKB": 61.5
+      "htmlKB": 66.3
     },
     "sweep:ui:admin:/admin/help-center": {
       "dbQueries": 11,
@@ -392,7 +392,7 @@
     },
     "sweep:doc:admin:/admin/inbox": {
       "dbQueries": 22,
-      "htmlKB": 96.5
+      "htmlKB": 102.9
     },
     "sweep:ui:admin:/admin/inbox": {
       "dbQueries": 22,
@@ -405,7 +405,7 @@
     },
     "sweep:doc:admin:/admin/notifications": {
       "dbQueries": 6,
-      "htmlKB": 43.5
+      "htmlKB": 46.6
     },
     "sweep:ui:admin:/admin/notifications": {
       "dbQueries": 14,
@@ -418,7 +418,7 @@
     },
     "sweep:doc:admin:/admin/roadmap": {
       "dbQueries": 20,
-      "htmlKB": 191.2
+      "htmlKB": 200.5
     },
     "sweep:ui:admin:/admin/roadmap": {
       "dbQueries": 20,
@@ -431,7 +431,7 @@
     },
     "sweep:doc:admin:/admin/users?sort=newest": {
       "dbQueries": 21,
-      "htmlKB": 107
+      "htmlKB": 113.6
     },
     "sweep:ui:admin:/admin/users?sort=newest": {
       "dbQueries": 21,
@@ -444,7 +444,7 @@
     },
     "sweep:doc:admin:/admin/settings/billing": {
       "dbQueries": 20,
-      "htmlKB": 66.7
+      "htmlKB": 69.7
     },
     "sweep:ui:admin:/admin/settings/billing": {
       "dbQueries": 20,
@@ -457,7 +457,7 @@
     },
     "sweep:doc:admin:/admin/settings/boards": {
       "dbQueries": 9,
-      "htmlKB": 75.5
+      "htmlKB": 79.1
     },
     "sweep:ui:admin:/admin/settings/boards": {
       "dbQueries": 9,
@@ -470,7 +470,7 @@
     },
     "sweep:doc:admin:/admin/settings/changelog": {
       "dbQueries": 13,
-      "htmlKB": 78.5
+      "htmlKB": 81.8
     },
     "sweep:ui:admin:/admin/settings/changelog": {
       "dbQueries": 13,
@@ -483,7 +483,7 @@
     },
     "sweep:doc:admin:/admin/settings/channels": {
       "dbQueries": 8,
-      "htmlKB": 76.6
+      "htmlKB": 77.2
     },
     "sweep:ui:admin:/admin/settings/channels": {
       "dbQueries": 8,
@@ -535,7 +535,7 @@
     },
     "sweep:doc:admin:/admin/settings/companies": {
       "dbQueries": 7,
-      "htmlKB": 78.4
+      "htmlKB": 82.3
     },
     "sweep:ui:admin:/admin/settings/companies": {
       "dbQueries": 7,
@@ -548,7 +548,7 @@
     },
     "sweep:doc:admin:/admin/settings/conversation-data": {
       "dbQueries": 7,
-      "htmlKB": 84
+      "htmlKB": 88.2
     },
     "sweep:ui:admin:/admin/settings/conversation-data": {
       "dbQueries": 7,
@@ -561,7 +561,7 @@
     },
     "sweep:doc:admin:/admin/settings/developers": {
       "dbQueries": 8,
-      "htmlKB": 77.9
+      "htmlKB": 81.5
     },
     "sweep:ui:admin:/admin/settings/developers": {
       "dbQueries": 8,
@@ -574,7 +574,7 @@
     },
     "sweep:doc:admin:/admin/settings/domains": {
       "dbQueries": 15,
-      "htmlKB": 70.4
+      "htmlKB": 70.6
     },
     "sweep:ui:admin:/admin/settings/domains": {
       "dbQueries": 15,
@@ -594,7 +594,7 @@
     },
     "sweep:doc:admin:/admin/settings/email": {
       "dbQueries": 13,
-      "htmlKB": 95.2
+      "htmlKB": 95.3
     },
     "sweep:ui:admin:/admin/settings/email": {
       "dbQueries": 13,
@@ -620,7 +620,7 @@
     },
     "sweep:doc:admin:/admin/settings/help-center": {
       "dbQueries": 6,
-      "htmlKB": 72.2
+      "htmlKB": 76.5
     },
     "sweep:ui:admin:/admin/settings/help-center": {
       "dbQueries": 6,
@@ -633,7 +633,7 @@
     },
     "sweep:doc:admin:/admin/settings/imports": {
       "dbQueries": 9,
-      "htmlKB": 77.8
+      "htmlKB": 81.3
     },
     "sweep:ui:admin:/admin/settings/imports": {
       "dbQueries": 9,
@@ -646,7 +646,7 @@
     },
     "sweep:doc:admin:/admin/settings/integrations": {
       "dbQueries": 8,
-      "htmlKB": 112.8
+      "htmlKB": 116.2
     },
     "sweep:ui:admin:/admin/settings/integrations": {
       "dbQueries": 8,
@@ -659,7 +659,7 @@
     },
     "sweep:doc:admin:/admin/settings/labs": {
       "dbQueries": 8,
-      "htmlKB": 65.6
+      "htmlKB": 67.6
     },
     "sweep:ui:admin:/admin/settings/labs": {
       "dbQueries": 8,
@@ -672,7 +672,7 @@
     },
     "sweep:doc:admin:/admin/settings/macros": {
       "dbQueries": 7,
-      "htmlKB": 69.2
+      "htmlKB": 72.9
     },
     "sweep:ui:admin:/admin/settings/macros": {
       "dbQueries": 7,
@@ -685,7 +685,7 @@
     },
     "sweep:doc:admin:/admin/settings/members": {
       "dbQueries": 16,
-      "htmlKB": 104
+      "htmlKB": 105.2
     },
     "sweep:ui:admin:/admin/settings/members": {
       "dbQueries": 16,
@@ -711,7 +711,7 @@
     },
     "sweep:doc:admin:/admin/settings/moderation": {
       "dbQueries": 6,
-      "htmlKB": 77.6
+      "htmlKB": 78.5
     },
     "sweep:ui:admin:/admin/settings/moderation": {
       "dbQueries": 6,
@@ -724,7 +724,7 @@
     },
     "sweep:doc:admin:/admin/settings/notifications": {
       "dbQueries": 7,
-      "htmlKB": 82.2
+      "htmlKB": 82.3
     },
     "sweep:ui:admin:/admin/settings/notifications": {
       "dbQueries": 7,
@@ -737,7 +737,7 @@
     },
     "sweep:doc:admin:/admin/settings/office-hours": {
       "dbQueries": 6,
-      "htmlKB": 68.4
+      "htmlKB": 71.8
     },
     "sweep:ui:admin:/admin/settings/office-hours": {
       "dbQueries": 6,
@@ -789,7 +789,7 @@
     },
     "sweep:doc:admin:/admin/settings/security/authentication": {
       "dbQueries": 11,
-      "htmlKB": 81.6
+      "htmlKB": 85.8
     },
     "sweep:ui:admin:/admin/settings/security/authentication": {
       "dbQueries": 11,
@@ -802,7 +802,7 @@
     },
     "sweep:doc:admin:/admin/settings/security/sso/new": {
       "dbQueries": 6,
-      "htmlKB": 79.3
+      "htmlKB": 82.7
     },
     "sweep:ui:admin:/admin/settings/security/sso/new": {
       "dbQueries": 6,
@@ -815,7 +815,7 @@
     },
     "sweep:doc:admin:/admin/settings/sla": {
       "dbQueries": 8,
-      "htmlKB": 74.5
+      "htmlKB": 77.8
     },
     "sweep:ui:admin:/admin/settings/sla": {
       "dbQueries": 8,
@@ -828,7 +828,7 @@
     },
     "sweep:doc:admin:/admin/settings/statuses": {
       "dbQueries": 7,
-      "htmlKB": 94.7
+      "htmlKB": 98.7
     },
     "sweep:ui:admin:/admin/settings/statuses": {
       "dbQueries": 7,
@@ -840,7 +840,7 @@
       "componentRenders": 569
     },
     "sweep:doc:admin:/admin/settings/tags": {
-      "htmlKB": 82.6,
+      "htmlKB": 86.9,
       "dbQueries": 8
     },
     "sweep:ui:admin:/admin/settings/tags": {
@@ -854,7 +854,7 @@
     },
     "sweep:doc:admin:/admin/settings/ticket-statuses": {
       "dbQueries": 7,
-      "htmlKB": 109.2
+      "htmlKB": 113.6
     },
     "sweep:ui:admin:/admin/settings/ticket-statuses": {
       "dbQueries": 7,
@@ -867,7 +867,7 @@
     },
     "sweep:doc:admin:/admin/settings/ticket-types": {
       "dbQueries": 8,
-      "htmlKB": 77.5
+      "htmlKB": 81.8
     },
     "sweep:ui:admin:/admin/settings/ticket-types": {
       "dbQueries": 8,
@@ -880,7 +880,7 @@
     },
     "sweep:doc:admin:/admin/settings/widget": {
       "dbQueries": 16,
-      "htmlKB": 118.7
+      "htmlKB": 126.7
     },
     "sweep:ui:admin:/admin/settings/widget": {
       "dbQueries": 77,
@@ -906,7 +906,7 @@
     },
     "sweep:doc:anon:/roadmap": {
       "dbQueries": 4,
-      "htmlKB": 45.5
+      "htmlKB": 48.5
     },
     "sweep:ui:anon:/roadmap": {
       "dbQueries": 11,
@@ -919,7 +919,7 @@
     },
     "sweep:doc:anon:/changelog": {
       "dbQueries": 0,
-      "htmlKB": 23.4
+      "htmlKB": 25.9
     },
     "sweep:ui:anon:/changelog": {
       "dbQueries": 6,
@@ -932,7 +932,7 @@
     },
     "sweep:doc:anon:/hc": {
       "dbQueries": 3,
-      "htmlKB": 28
+      "htmlKB": 31.3
     },
     "sweep:ui:anon:/hc": {
       "dbQueries": 3,
@@ -945,7 +945,7 @@
     },
     "sweep:doc:anon:/support": {
       "dbQueries": 0,
-      "htmlKB": 23.7
+      "htmlKB": 26.3
     },
     "sweep:ui:anon:/support": {
       "dbQueries": 0,
@@ -958,7 +958,7 @@
     },
     "sweep:doc:admin:/settings/profile": {
       "dbQueries": 11,
-      "htmlKB": 41
+      "htmlKB": 43.5
     },
     "sweep:ui:admin:/settings/profile": {
       "dbQueries": 16,
@@ -971,7 +971,7 @@
     },
     "sweep:doc:admin:/settings/preferences": {
       "dbQueries": 6,
-      "htmlKB": 49.5
+      "htmlKB": 52.7
     },
     "sweep:ui:admin:/settings/preferences": {
       "dbQueries": 11,
@@ -984,7 +984,7 @@
     },
     "sweep:doc:admin:/notifications": {
       "dbQueries": 5,
-      "htmlKB": 30.7
+      "htmlKB": 33.2
     },
     "sweep:ui:admin:/notifications": {
       "dbQueries": 18,
@@ -997,7 +997,7 @@
     },
     "sweep:doc:admin:/support": {
       "dbQueries": 5,
-      "htmlKB": 30
+      "htmlKB": 32.5
     },
     "sweep:ui:admin:/support": {
       "dbQueries": 10,
@@ -1064,7 +1064,7 @@
     },
     "sweep:doc:admin:/admin/feedback/moderation": {
       "dbQueries": 18,
-      "htmlKB": 69.3
+      "htmlKB": 73.9
     },
     "sweep:ui:admin:/admin/feedback/moderation": {
       "dbQueries": 18,
