@@ -894,6 +894,30 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    name: 'assistant-native-split',
+    cron: '* * * * *',
+    concurrency: 1,
+    maxAttempts: 3,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    cronEnabled: () =>
+      import('@/lib/server/domains/assistant/native-passages').then((m) => m.hasPendingPassages()),
+    handler: () =>
+      import('@/lib/server/domains/assistant/native-passages').then((m) => m.splitPendingPassages),
+  },
+  {
+    name: 'assistant-native-embed',
+    concurrency: 1,
+    fleetConcurrency: 2,
+    maxAttempts: 3,
+    retryBackoffMs: 30_000,
+    leaseMs: 120_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/assistant/native-passages').then((m) => m.embedNativePassages),
+  },
+  {
     // Embeds the passages of one uploaded document or crawled web page
     // (assistant/knowledge-chunks.service.ts). Enqueued by the transaction that
     // writes the passages, at ingest and by the startup backfill that chunks

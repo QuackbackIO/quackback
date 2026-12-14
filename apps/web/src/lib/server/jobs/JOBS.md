@@ -492,6 +492,8 @@ went stale the moment a queue moved.
 | `post-language-name`              | —              | 1           | 3        | 60s   |
 | `assistant-document-ingest`       | —              | 1           | 3        | 300s  |
 | `assistant-document-upload-sweep` | `35 * * * *`   | 1           | 1        | 60s   |
+| `assistant-native-split`          | `* * * * *`    | 1           | 3        | 60s   |
+| `assistant-native-embed`          | —              | 1           | 3        | 120s  |
 | `assistant-knowledge-embed`       | —              | 1           | 3        | 120s  |
 | `assistant-website-sync`          | —              | 1           | 2        | 120s  |
 | `assistant-website-sync-sweep`    | `5 * * * *`    | 1           | 1        | 60s   |

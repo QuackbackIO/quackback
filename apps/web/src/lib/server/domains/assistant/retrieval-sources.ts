@@ -152,7 +152,7 @@ export const kbKnowledgeSource: KnowledgeSource = {
       id: a.id,
       sourceType: 'article' as const,
       title: a.title,
-      excerpt: a.content.slice(0, KNOWLEDGE_SNIPPET_CHARS),
+      excerpt: a.content.slice(0, KNOWLEDGE_PASSAGE_CHARS),
       score: a.score,
       updatedAt: a.updatedAt.toISOString(),
       citation: {
