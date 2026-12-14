@@ -1,5 +1,5 @@
 import { FormattedMessage, useIntl } from 'react-intl'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { XMarkIcon } from '@heroicons/react/24/solid'
@@ -13,6 +13,7 @@ import {
   checkoutSuccessText,
 } from '@/components/admin/settings/billing/billing-words'
 import { cn } from '@/lib/shared/utils'
+import { useResumedFlash } from '@/components/admin/settings/billing/use-resumed-flash'
 import { useBillingEnabled } from '@/lib/client/hooks/use-root-context'
 import { adminPageHead } from '@/lib/client/admin-head'
 import { seedAdminAreas } from '@/lib/shared/i18n'
@@ -69,6 +70,11 @@ function BillingPage() {
     }
   }, [search.checkout, navigate])
 
+  const clearSearch = useCallback(() => {
+    void navigate({ search: clearBillingFlash, replace: true })
+  }, [navigate])
+  const resumedFlash = useResumedFlash(search.checkout, clearSearch)
+
   return (
     <SettingsPage page="/admin/settings/billing" width="wide">
       {search.checkout === 'success' ? (
@@ -76,7 +82,7 @@ function BillingPage() {
           onDismiss={() => navigate({ search: clearBillingFlash, replace: true })}
         />
       ) : null}
-      {search.checkout === 'resumed' ? (
+      {resumedFlash.resumed ? (
         <BillingFlash
           tone="success"
           title={intl.formatMessage({
@@ -87,7 +93,7 @@ function BillingPage() {
             id: 'admin.settings.workspace.billing.resumedBody',
             defaultMessage: 'Your plan no longer ends. It renews as usual.',
           })}
-          onDismiss={() => navigate({ search: clearBillingFlash, replace: true })}
+          onDismiss={resumedFlash.dismiss}
         />
       ) : null}
       {search.billing_error ? (
@@ -102,7 +108,7 @@ function BillingPage() {
         />
       ) : null}
       {billingEnabled ? (
-        <BillingSettings justResumed={search.checkout === 'resumed'} />
+        <BillingSettings justResumed={resumedFlash.resumed} />
       ) : (
         <p className="text-sm text-muted-foreground">
           <FormattedMessage
