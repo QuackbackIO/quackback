@@ -283,7 +283,8 @@ export type CustomerInvoice = {
 }
 
 export type HostedBillingSessionInput =
-  | { action: 'portal' }
+  /** `card`, the default, updates the payment method; `details` the billing address and tax ID. */
+  | { action: 'portal'; flow?: 'card' | 'details' }
   | {
       action: 'checkout'
       planId: PaidCataloguePlanId

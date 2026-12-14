@@ -695,3 +695,33 @@ describe('BillingPlansView with a plan set to end', () => {
     expect(screen.queryByText(/Manage billing\./)).not.toBeInTheDocument()
   })
 })
+
+describe('BillingPlansView billing account actions', () => {
+  function portalForm(name: string): HTMLFormElement | null {
+    return screen.getByRole('button', { name }).closest('form')
+  }
+
+  it('offers the payment method and the billing details as separate actions', () => {
+    renderView({ canChangePlan: true })
+    const card = portalForm('Update payment method')
+    expect(card).toHaveAttribute('action', '/api/billing/session')
+    expect(card?.querySelector('input[name="action"]')).toHaveValue('portal')
+    expect(card?.querySelector('input[name="flow"]')).toHaveValue('card')
+    const details = portalForm('Update billing details')
+    expect(details?.querySelector('input[name="action"]')).toHaveValue('portal')
+    expect(details?.querySelector('input[name="flow"]')).toHaveValue('details')
+    expect(screen.queryByRole('button', { name: /Manage billing/ })).not.toBeInTheDocument()
+  })
+
+  it('shows neither to a viewer who cannot change the plan', () => {
+    renderView({ canChangePlan: false })
+    expect(screen.queryByRole('button', { name: /Update payment method/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Update billing details/ })).toBeNull()
+  })
+
+  it('shows neither without a billing account', () => {
+    renderView({ overview: { ...paidOverview, canManageBilling: false }, canChangePlan: true })
+    expect(screen.queryByRole('button', { name: /Update payment method/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Update billing details/ })).toBeNull()
+  })
+})

@@ -44,7 +44,7 @@ export function billingDowngradeAlreadyOnPlanResponse(error: unknown): Response 
 }
 
 const actionSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('portal') }),
+  z.object({ action: z.literal('portal'), flow: z.enum(['card', 'details']).optional() }),
   z.object({
     action: z.literal('checkout'),
     planId: z.enum(PAID_PLAN_IDS),
@@ -105,7 +105,7 @@ export const Route = createFileRoute('/api/billing/session')({
           const session =
             parsed.data.action === 'checkout'
               ? await createCheckoutSession(parsed.data)
-              : await createHostedBillingSession(parsed.data)
+              : await createHostedBillingSession(sessionInput(parsed.data))
           const flashSuccess =
             parsed.data.action === 'checkout' || parsed.data.action === 'branding'
           // Choosing the current plan while it is set to end keeps it.
@@ -139,6 +139,16 @@ export const Route = createFileRoute('/api/billing/session')({
     },
   },
 })
+
+/**
+ * The card update is the portal's default, so only `details` is sent: a
+ * billing backend that refuses fields it does not know still opens the card.
+ */
+function sessionInput<T extends { action: string; flow?: 'card' | 'details' }>(input: T): T {
+  if (input.action !== 'portal' || input.flow === 'details') return input
+  const { flow: _flow, ...rest } = input
+  return rest as T
+}
 
 async function createCheckoutSession(input: {
   planId: (typeof PAID_PLAN_IDS)[number]

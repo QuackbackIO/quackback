@@ -251,6 +251,19 @@ describe('workspace control-plane credential', () => {
     expect(JSON.parse(String(leftoverTrial.body))).toEqual({ planId: 'pro' })
   })
 
+  it('sends the portal flow only when one is given', async () => {
+    hoisted.fetch.mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ url: 'https://billing.example.com/portal' }), { status: 200 })
+    )
+    await createHostedBillingSession({ action: 'portal', flow: 'details' })
+    await createHostedBillingSession({ action: 'portal' })
+    const [, details] = hoisted.fetch.mock.calls[0] as [URL, RequestInit]
+    const [, card] = hoisted.fetch.mock.calls[1] as [URL, RequestInit]
+    expect(JSON.parse(String(details.body))).toEqual({ action: 'portal', flow: 'details' })
+    expect(JSON.parse(String(card.body))).toEqual({ action: 'portal' })
+  })
+
   it('lists owner workspaces over GET without a workspace id', async () => {
     hoisted.fetch.mockResolvedValue(
       new Response(JSON.stringify({ workspaces: [] }), { status: 200 })

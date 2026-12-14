@@ -142,6 +142,7 @@ export function BillingPlansView(props: {
         catalogue={catalogue}
         onSubscribe={setSubscribePlanId}
         overLimits={isOver(props.limits)}
+        canChangePlan={props.canChangePlan === true}
       />
 
       <UsageCard overview={overview} usage={props.usage ?? []} limits={props.limits} />
@@ -261,6 +262,7 @@ function CurrentPlanCard(props: {
   catalogue: BillingCatalogue | null
   onSubscribe: (planId: PaidPlanId) => void
   overLimits?: boolean
+  canChangePlan?: boolean
 }) {
   const intl = useIntl()
   const { overview, catalogue } = props
@@ -372,13 +374,23 @@ function CurrentPlanCard(props: {
               />
             </Button>
           ) : null}
-          {overview.canManageBilling ? (
-            <PortalButton
-              label={intl.formatMessage({
-                id: 'admin.settings.workspace.billingSettings.manageBilling',
-                defaultMessage: 'Manage billing',
-              })}
-            />
+          {overview.canManageBilling && props.canChangePlan ? (
+            <>
+              <PortalButton
+                flow="card"
+                label={intl.formatMessage({
+                  id: 'admin.settings.workspace.billingSettings.updatePaymentMethod',
+                  defaultMessage: 'Update payment method',
+                })}
+              />
+              <PortalButton
+                flow="details"
+                label={intl.formatMessage({
+                  id: 'admin.settings.workspace.billingSettings.updateBillingDetails',
+                  defaultMessage: 'Update billing details',
+                })}
+              />
+            </>
           ) : null}
         </div>
       </div>
@@ -1215,10 +1227,11 @@ function InvoiceList({ invoices }: { invoices: CustomerInvoice[] }) {
   )
 }
 
-function PortalButton(props: { label: string }) {
+function PortalButton(props: { label: string; flow: 'card' | 'details' }) {
   return (
     <form method="post" action="/api/billing/session">
       <input type="hidden" name="action" value="portal" />
+      <input type="hidden" name="flow" value={props.flow} />
       <Button size="sm" type="submit" variant="outline">
         {props.label}
         <ArrowTopRightOnSquareIcon className="size-3.5" />

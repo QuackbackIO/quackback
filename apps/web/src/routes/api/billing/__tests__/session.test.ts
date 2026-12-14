@@ -210,6 +210,25 @@ describe('POST /api/billing/session checkout', () => {
     expect(res.headers.get('location')).toBe('/admin/settings/billing?checkout=success')
   })
 
+  it.each([
+    [{}, { action: 'portal' }],
+    [{ flow: 'card' }, { action: 'portal' }],
+    [{ flow: 'details' }, { action: 'portal', flow: 'details' }],
+  ])('opens the portal flow posted as %o', async (fields, forwarded) => {
+    hoisted.createHostedBillingSession.mockResolvedValue({
+      url: 'https://billing.example.com/portal',
+    })
+    const res = await POST({ request: formRequest({ action: 'portal', ...fields }) })
+    expect(hoisted.createHostedBillingSession).toHaveBeenCalledWith(forwarded)
+    expect(res.headers.get('location')).toBe('https://billing.example.com/portal')
+  })
+
+  it('refuses an unknown portal flow', async () => {
+    const res = await POST({ request: formRequest({ action: 'portal', flow: 'invoices' }) })
+    expect(res.headers.get('location')).toContain('billing_error=invalid')
+    expect(hoisted.createHostedBillingSession).not.toHaveBeenCalled()
+  })
+
   it('forwards branding-removal purchase to the control plane', async () => {
     hoisted.createHostedBillingSession.mockResolvedValue({ status: 'updated' })
     const res = await POST({
