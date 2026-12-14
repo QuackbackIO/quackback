@@ -968,7 +968,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 173 surfaces
+### Public REST API (`withApiKeyAuth`) — 175 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1134,6 +1134,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/tickets/$ticketId.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/index.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/index.ts`::POST | ticket.create |
+| `routes/api/v1/users/$principalId.changelog-subscription.ts`::GET | people.view |
+| `routes/api/v1/users/$principalId.changelog-subscription.ts`::PUT | people.manage |
 | `routes/api/v1/users/$principalId.ts`::GET | people.view |
 | `routes/api/v1/users/$principalId.ts`::PATCH | people.manage |
 | `routes/api/v1/users/$principalId.ts`::DELETE | people.manage |
@@ -1253,7 +1255,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-284 of 1279 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+284 of 1281 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
