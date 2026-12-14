@@ -9,7 +9,7 @@ import {
 } from '@/lib/server/db'
 import type { PostId, TicketId } from '@quackback/ids'
 import {
-  resolveStatusMapping,
+  normaliseStatusRules,
   resolveTicketStatusMapping,
   type StatusMappings,
 } from '../status-mapping'
@@ -173,10 +173,7 @@ export async function applyInboundStatus(
     await applySyncedPostStatus(
       tx,
       op.sourceId as PostId,
-      resolveStatusMapping(
-        result.externalStatus,
-        config.statusMappings as StatusMappings | undefined
-      ),
+      normaliseStatusRules(config),
       integration.principalId,
       external
     )
