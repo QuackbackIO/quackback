@@ -366,7 +366,12 @@ export const INTEGRATION_SETTINGS: Record<string, IntegrationSettingsEntry> = {
     ConnectionActions: FreshdeskConnectionActions,
     setup: freshdeskSetup,
     renderConfig: ({ integration, isConnected }) => (
-      <CustomerContextConfig integrationId={integration.id} enabled={isConnected} />
+      <CustomerContextConfig
+        provider="freshdesk"
+        settings={integration.config.fieldSync}
+        integrationId={integration.id}
+        enabled={isConnected}
+      />
     ),
   },
 

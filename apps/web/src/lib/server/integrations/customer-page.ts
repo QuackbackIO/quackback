@@ -14,11 +14,11 @@ export type ReadCustomerPage = (params: {
 
 /** The sync worker only reads. Redirects must not forward a token or
  * transform an untrusted cursor into a second network origin. */
-export async function readCustomers<T>(
+export async function readCustomerResponse(
   url: URL,
   accessToken: string,
   headers: Record<string, string> = {}
-): Promise<T> {
+): Promise<Response> {
   const response = await integrationFetch(url, {
     method: 'GET',
     redirect: 'error',
@@ -26,5 +26,13 @@ export async function readCustomers<T>(
   })
   if (!response.ok)
     throw Object.assign(new Error('Customer page unavailable'), { status: response.status })
+  return response
+}
+export async function readCustomers<T>(
+  url: URL,
+  accessToken: string,
+  headers: Record<string, string> = {}
+): Promise<T> {
+  const response = await readCustomerResponse(url, accessToken, headers)
   return response.json() as Promise<T>
 }

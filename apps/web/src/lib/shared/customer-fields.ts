@@ -81,6 +81,12 @@ const sources: Record<string, SourceField[]> = {
     person('tags', 'zendesk_tags'),
     company('organization_id', 'zendesk_organization_id'),
   ],
+  freshdesk: [
+    person('id', 'freshdesk_id'),
+    person('job_title', 'freshdesk_job_title'),
+    person('tags', 'freshdesk_tags'),
+    company('company_id', 'freshdesk_company_id'),
+  ],
 }
 
 export function customerFields(provider: string): readonly SourceField[] {
