@@ -17,7 +17,6 @@
  *    logs what the policy would refuse and refuses nothing.
  */
 import { config, isProduction } from '@/lib/server/config'
-import { APP_SCRIPT_ORIGINS } from '@/lib/shared/script-origins'
 import { takeDocumentNonce } from '@/lib/server/document-nonce'
 
 export const REFERRER_POLICY = 'strict-origin-when-cross-origin'
@@ -157,6 +156,16 @@ export function analyticsScriptOrigins(host: string | null | undefined): string[
   const twin = /^https:\/\/([a-z]+)\.i\.([a-z0-9.-]+)$/.exec(origin)
   return twin ? [origin, `https://${twin[1]}-assets.i.${twin[2]}`] : [origin]
 }
+
+/**
+ * Origins the app's own code loads scripts from: the hosted feedback widget on
+ * cloud admin pages, and the Zendesk app framework in the Zendesk sidebar. The
+ * loaders name them too; a test keeps the two in step.
+ */
+export const APP_SCRIPT_ORIGINS: readonly string[] = [
+  'https://feedback.quackback.io',
+  'https://static.zdassets.com',
+]
 
 /**
  * The document policy's origins: the ones the app loads scripts from, and the
