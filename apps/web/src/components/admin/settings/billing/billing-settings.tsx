@@ -442,7 +442,7 @@ function EndedSeatsRow(props: { overview: BillingProjectionOverview }) {
   )
 }
 
-/** Seats live on the current-plan card; Quinn tokens are the usage meter. */
+/** Not generic usage rows: the seat cap is a plan limit, and AI tokens have their own meter. */
 const USAGE_CARD_SKIP = new Set(['maxTeamSeats', 'aiTokensPerMonth'])
 
 function usageMeterDescription(intl: IntlShape, key: string): string | undefined {

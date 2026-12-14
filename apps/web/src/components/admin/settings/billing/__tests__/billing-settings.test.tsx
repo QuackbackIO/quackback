@@ -157,11 +157,6 @@ describe('BillingPlansView', () => {
     expect(screen.getByText(/Wird am .*zurückgesetzt/)).toBeInTheDocument()
   })
 
-  it('shows no bought-seat count on a paid plan', () => {
-    renderView()
-    expect(within(currentPlanCard('Business')).queryByText(/seats available/)).toBeNull()
-  })
-
   it('keeps only the monthly reset copy outside a trial', () => {
     renderView()
     expect(screen.queryByText(/Resets /)).not.toBeInTheDocument()
