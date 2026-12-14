@@ -24,9 +24,13 @@ const updateIntegrationSchema = z.object({
     .record(z.string(), z.unknown())
     .refine(
       (config) =>
-        !['statusRules', 'statusMappings', 'pushStatusMappings', 'statusSyncEnabled'].some((key) =>
-          Object.hasOwn(config, key)
-        )
+        ![
+          'fieldSync',
+          'statusRules',
+          'statusMappings',
+          'pushStatusMappings',
+          'statusSyncEnabled',
+        ].some((key) => Object.hasOwn(config, key))
     )
     .optional(),
   eventMappings: z

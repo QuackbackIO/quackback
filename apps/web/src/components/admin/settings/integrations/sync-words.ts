@@ -79,6 +79,10 @@ const KIND: Record<string, MessageDescriptor> = defineMessages({
     id: 'admin.settings.integrations.sync.kind.membership',
     defaultMessage: 'Segment membership',
   },
+  'customer-fields': {
+    id: 'admin.settings.integrations.customerFields.title',
+    defaultMessage: 'Customer fields',
+  },
   identify: { id: 'admin.settings.integrations.sync.kind.identify', defaultMessage: 'Update user' },
   archive: { id: 'admin.settings.integrations.sync.kind.archive', defaultMessage: 'Archive item' },
   'app-hook': { id: 'admin.settings.integrations.sync.kind.appHook', defaultMessage: 'App event' },
