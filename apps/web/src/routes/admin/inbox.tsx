@@ -1,3 +1,4 @@
+import { INBOX_ACTIONS } from '@/lib/shared/conversation/inbox-actions'
 import type { MessageDescriptor } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { createFileRoute, Navigate, redirect } from '@tanstack/react-router'
@@ -1775,7 +1776,37 @@ function InboxPage() {
           onSelectNav={setNav}
           scopeLabel={scopeLabel}
           showRefinements={showRefinements}
-          headerSlot={listHeaderSlot}
+          headerSlot={
+            <>
+              {listHeaderSlot}
+              {selectedId && items.length > 1 && !hasSelection && (
+                <div className="hidden md:flex justify-end gap-1 px-2 py-1">
+                  {([-1, 1] as const).map((delta) => {
+                    const id = delta === 1 ? 'next' : 'prev'
+                    const shortcut = INBOX_ACTIONS.find((action) => action.id === id)?.shortcut
+                    const index = items.findIndex((it) => itemRefId(it) === selectedId)
+                    return (
+                      <button
+                        type="button"
+                        key={id}
+                        disabled={index < 0 || index + delta < 0 || index + delta >= items.length}
+                        onClick={() => moveSelection(delta)}
+                        className="rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted disabled:opacity-40"
+                      >
+                        {delta === 1
+                          ? intl.formatMessage({ id: 'delight.inbox.next', defaultMessage: 'Next' })
+                          : intl.formatMessage({
+                              id: 'delight.inbox.prev',
+                              defaultMessage: 'Previous',
+                            })}{' '}
+                        <kbd className="rounded border px-1 uppercase">{shortcut}</kbd>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </>
+          }
           companyFilter={companyFilter}
           searchInput={searchInput}
           onSearchInput={setSearchInput}

@@ -1,3 +1,4 @@
+import { Spot } from '@/components/spot'
 import { Link } from '@tanstack/react-router'
 import { FormattedMessage, useIntl } from 'react-intl'
 import type { ReactNode } from 'react'
@@ -182,12 +183,18 @@ export function HomeFirstWin({
       data-home-card="first-win"
       data-module={module}
       data-testid="first-win-card"
-      className="rounded-panel border border-border bg-card p-5 [--ring:var(--muted-foreground)]"
+      className="group rounded-panel border border-border bg-card p-5 [--ring:var(--muted-foreground)]"
     >
       <div className="flex gap-4">
         {summary ? <WinAvatar summary={summary} /> : null}
         <div className="min-w-0 flex-1 space-y-3">
           <div className="space-y-1">
+            {summary && (
+              <Spot
+                name={module === 'helpCenter' ? 'guide' : module}
+                className="float-end ms-3 w-11 rotate-6 motion-safe:transition-transform group-hover:rotate-12"
+              />
+            )}
             <h2
               id={HOME_WIN_HEADING_ID}
               tabIndex={-1}

@@ -389,6 +389,13 @@ export const ConvertToPostDialog = memo(function ConvertToPostDialog({
                   defaultMessage: 'Similar posts: upvote instead of creating a duplicate?',
                 })}
               </p>
+              <p className="text-xs text-muted-foreground">
+                {intl.formatMessage({
+                  id: 'delight.track.effects',
+                  defaultMessage:
+                    'Upvote adds the customer’s vote. Share sends the existing post into the conversation.',
+                })}
+              </p>
               {tickedCount > 0 && (
                 <p className="mb-1.5 text-xs text-muted-foreground">
                   {intl.formatMessage({

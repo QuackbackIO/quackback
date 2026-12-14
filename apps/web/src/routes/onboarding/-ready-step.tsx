@@ -1,3 +1,4 @@
+import { Spot } from '@/components/spot'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { FormattedMessage } from 'react-intl'
@@ -126,12 +127,26 @@ export function ReadyStep({
   return (
     <div className="flex flex-col">
       <SetupSteps current="ready" finished />
-      <span
-        aria-hidden="true"
-        className="mt-8 grid size-12 place-items-center rounded-full bg-primary text-primary-foreground motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:duration-500"
-      >
-        <SetupCheckIcon className="size-7" />
-      </span>
+      <div className="flex items-center gap-3 mt-8">
+        <span
+          aria-hidden="true"
+          className="grid size-12 place-items-center rounded-full bg-primary text-primary-foreground motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:duration-500"
+        >
+          <SetupCheckIcon className="size-7" />
+        </span>
+        <div className="flex items-center gap-3">
+          {goals.map((goal) => {
+            const marks = {
+              product_feedback: 'feedback',
+              customer_support: 'support',
+              status_page: 'status',
+              help_center: 'guide',
+            } as const
+            const mark = goal in marks ? marks[goal as keyof typeof marks] : undefined
+            return mark && <Spot key={goal} name={mark} className="size-10 shrink-0" />
+          })}
+        </div>
+      </div>
       <div className="mt-5">
         <OnboardingHeading
           ref={heading}

@@ -1,3 +1,4 @@
+import { Spot } from '@/components/spot'
 import type { IntlShape } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { nameInitial } from '@/lib/shared/utils/initial'
@@ -406,7 +407,11 @@ function EmptyList({
     (facet !== 'all' && facet !== 'open')
   // A workspace that has never had a conversation gets the first-run state in
   // every main queue, whatever its launch plan says.
-  const { data: history } = useQuery({
+  const {
+    data: history,
+    isFetching: checkingHistory,
+    isError: historyFailed,
+  } = useQuery({
     queryKey: ['inbox', 'has-conversations'],
     queryFn: () => hasConversationsFn(),
     enabled: isMainConversationQueue && !isFiltered,
@@ -438,6 +443,11 @@ function EmptyList({
       className="px-4 py-10 text-center space-y-3"
       data-tour={isMainConversationQueue && !isFiltered ? 'support-empty' : undefined}
     >
+      {!checkingHistory &&
+        !historyFailed &&
+        (firstRun || (isAllClear && history?.hasConversations)) && (
+          <Spot name={firstRun ? 'support' : 'rest'} className="mx-auto w-16" />
+        )}
       <p className="text-sm font-medium text-foreground">{emptyMsg}</p>
       {isFiltered && (
         <p className="mx-auto max-w-[16rem] text-xs text-muted-foreground">

@@ -1,3 +1,4 @@
+import { Spot } from '@/components/spot'
 import { Suspense, useState } from 'react'
 import { ArrowTopRightOnSquareIcon, CheckIcon, LockClosedIcon } from '@heroicons/react/24/solid'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -96,6 +97,14 @@ type OfferFrameProps = UpgradeOfferProps & {
 
 function OfferFrame(props: OfferFrameProps) {
   const { description, catalogue, context } = props
+  const illustration =
+    description.entitlement === 'workflows'
+      ? 'workflow'
+      : description.entitlement === 'aiAssistant' || description.entitlement === 'aiInsights'
+        ? 'ai'
+        : description.entitlement === 'hideBranding'
+          ? 'branding'
+          : null
   const plan = cataloguePlanFor(catalogue, description.requiredPlan)
   const [period, setPeriod] = useState<BillingPeriod>('annual')
   const unlocked = unlockedHighlights(catalogue, context?.currentPlan, description.requiredPlan)
@@ -108,16 +117,25 @@ function OfferFrame(props: OfferFrameProps) {
   return (
     <div className={cn('w-full text-start', props.className)}>
       <div className="flex items-start gap-3">
-        <span
-          aria-hidden
-          className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
-        >
-          <LockClosedIcon className="size-4" />
-        </span>
+        {illustration ? (
+          <Spot name={illustration} />
+        ) : (
+          <span
+            aria-hidden
+            className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+          >
+            <LockClosedIcon className="size-4" />
+          </span>
+        )}
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-semibold leading-snug tracking-tight">
             {description.headline}
           </h2>
+          {illustration === 'workflow' && plan && (
+            <p className="mt-1 text-[13px]">
+              Route new conversations to a team or turn bug reports into tickets.
+            </p>
+          )}
           <p className="mt-1 text-[13px] leading-snug text-muted-foreground">
             {plan
               ? upgradeLead(context?.currentPlanName, description.requiredPlanName, {

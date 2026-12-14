@@ -1,3 +1,4 @@
+import { Spot } from '@/components/spot'
 import { MagnifyingGlassIcon, DocumentIcon, SparklesIcon } from '@heroicons/react/24/solid'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { Button } from '@/components/ui/button'
@@ -48,6 +49,7 @@ export function InboxEmptyState({ type, onClearFilters }: InboxEmptyStateProps) 
       <div data-tour="feedback-empty">
         <EmptyState
           icon={SparklesIcon}
+          illustration={<Spot name="feedback" className="mb-3 w-16" />}
           title={intl.formatMessage({
             id: 'onboarding.feedback.empty',
             defaultMessage: 'No posts yet',

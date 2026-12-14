@@ -56,7 +56,28 @@ export function ChangelogEmailAudience({
         defaultMessage="{count, plural, one {Email to # subscriber:} other {Email to # subscribers:}} {languages}"
         values={{
           count: data.total,
-          languages: intl.formatList(parts, { type: 'unit', style: 'short' }),
+          languages: (
+            <span className="mt-1 grid gap-1">
+              {parts.map((part, i) => {
+                const lang = data.languages[i]!
+                return (
+                  <span className="flex items-center gap-2" key={lang.locale}>
+                    <span className="w-16 shrink-0 rounded bg-muted h-1.5" aria-hidden="true">
+                      <span
+                        className={
+                          lang.hasVersion
+                            ? 'block h-full rounded bg-violet-400'
+                            : 'block h-full rounded bg-amber-500'
+                        }
+                        style={{ width: `${(100 * lang.count) / data.total}%` }}
+                      />
+                    </span>
+                    {part}
+                  </span>
+                )
+              })}
+            </span>
+          ),
         }}
       />
     </p>

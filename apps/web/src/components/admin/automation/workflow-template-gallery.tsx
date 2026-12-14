@@ -1,9 +1,10 @@
+import { Spot } from '@/components/spot'
 /**
  * "Create from template" gallery. Category rail + cards that show trigger,
  * class, and the dependencies the admin will hit after create.
  */
 import { useState } from 'react'
-import { useIntl } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import {
   Dialog,
   DialogContent,
@@ -136,36 +137,96 @@ function TemplateCard({
 }) {
   const intl = useIntl()
   const Icon = template.icon
+  const [preview, setPreview] = useState<'product' | 'bug' | 'billing' | 'sales' | null>(null)
 
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(template)}
-      className="flex flex-col rounded-[11px] border bg-card px-3 py-2.5 text-start transition-colors hover:border-primary/40 hover:shadow-sm"
-    >
-      <div className="flex items-center gap-2">
-        <span className={cn('grid size-[26px] shrink-0 place-items-center rounded-lg', STEP_TILE)}>
-          <Icon className="size-3.5" />
-        </span>
-        <span className="text-[13px] font-semibold leading-tight">
-          {intl.formatMessage(template.title)}
-        </span>
-      </div>
-      <p className="mt-1.5 mb-2 text-[11px] leading-snug text-muted-foreground">
-        {intl.formatMessage(template.benefit)}
-      </p>
-      <div className="mt-auto flex flex-wrap gap-1">
-        {chips.map((chip) => (
-          <Badge
-            key={`${chip.kind}-${chip.label.id}`}
-            size="sm"
-            variant="outline"
-            className={cn('max-w-full whitespace-normal text-start', chipClass(chip))}
+    <div className="flex flex-col">
+      <button
+        type="button"
+        onClick={() => onSelect(template)}
+        className="flex flex-1 flex-col rounded-[11px] border bg-card px-3 py-2.5 text-start transition-colors hover:border-primary/40 hover:shadow-sm"
+      >
+        <div className="flex items-center gap-2">
+          <span
+            className={cn('grid size-[26px] shrink-0 place-items-center rounded-lg', STEP_TILE)}
           >
-            {intl.formatMessage(chip.label, chip.values)}
-          </Badge>
-        ))}
-      </div>
-    </button>
+            {template.id === 'front-door-triage-bot' ? (
+              <Spot name="workflow" className="size-6" />
+            ) : (
+              <Icon className="size-3.5" />
+            )}
+          </span>
+          <span className="text-[13px] font-semibold leading-tight">
+            {intl.formatMessage(template.title)}
+          </span>
+        </div>
+        <p className="mt-1.5 mb-2 text-[11px] leading-snug text-muted-foreground">
+          {intl.formatMessage(template.benefit)}
+        </p>
+        <div className="mt-auto flex flex-wrap gap-1">
+          {chips.map((chip) => (
+            <Badge
+              key={`${chip.kind}-${chip.label.id}`}
+              size="sm"
+              variant="outline"
+              className={cn('max-w-full whitespace-normal text-start', chipClass(chip))}
+            >
+              {intl.formatMessage(chip.label, chip.values)}
+            </Badge>
+          ))}
+        </div>
+      </button>
+      {template.id === 'front-door-triage-bot' && (
+        <details className="mt-1 px-2 text-xs">
+          <summary className="cursor-pointer py-1 font-medium">
+            <FormattedMessage id="delight.flow.preview" defaultMessage="Preview a reply" />
+          </summary>
+          <div className="flex flex-wrap gap-1">
+            {(['product', 'bug', 'billing', 'sales'] as const).map((k) => (
+              <button
+                type="button"
+                key={k}
+                className="rounded-md border px-2 py-1.5 aria-pressed:border-foreground/50 aria-pressed:bg-primary/20 aria-pressed:font-semibold aria-pressed:text-foreground"
+                aria-pressed={preview === k}
+                onClick={() => setPreview(k)}
+              >
+                {k === 'product' ? (
+                  <FormattedMessage id="delight.flow.product" defaultMessage="Product question" />
+                ) : k === 'sales' ? (
+                  <FormattedMessage id="delight.flow.sales" defaultMessage="Talk to sales" />
+                ) : k === 'bug' ? (
+                  <FormattedMessage id="delight.flow.bug" defaultMessage="Report a bug" />
+                ) : (
+                  <FormattedMessage id="delight.flow.billing" defaultMessage="Billing" />
+                )}
+              </button>
+            ))}
+          </div>
+          <p className="py-2" aria-live="polite">
+            {preview === 'product' ? (
+              <FormattedMessage
+                id="delight.flow.answer"
+                defaultMessage="Let the assistant answer and route escalations by issue type."
+              />
+            ) : preview === 'sales' ? (
+              <FormattedMessage
+                id="delight.flow.contact"
+                defaultMessage="Collect an email, tag the conversation and assign it to sales."
+              />
+            ) : preview === 'bug' ? (
+              <FormattedMessage
+                id="delight.flow.collect"
+                defaultMessage="Ask which area is affected, then create a ticket."
+              />
+            ) : preview === 'billing' ? (
+              <FormattedMessage
+                id="delight.flow.route"
+                defaultMessage="Assign to a team, apply a service policy and show the reply time."
+              />
+            ) : null}
+          </p>
+        </details>
+      )}
+    </div>
   )
 }

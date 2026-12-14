@@ -4,7 +4,7 @@
  * teammate can add a comment (sent with the notice, in one email), choose
  * quiet, or undo the move.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { RawIntlProvider, useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
 import { toast } from 'sonner'
 import { STATUS_NOTICE_HOLD_MS, STATUS_NOTICE_HOLD_SECONDS } from '@/lib/shared/status-change-limit'
@@ -39,6 +39,7 @@ export interface HeldStatusToastOptions {
   /** One toast per post: a second drag of the same post replaces it. */
   postId: string
   statusName: string
+  notifyAt?: string
   followers: number
   /**
    * Resolves true once the Change status dialog opened. False (the notice
@@ -66,7 +67,7 @@ export function showHeldStatusToast(options: HeldStatusToastOptions): void {
   toast.custom(
     () => (
       <RawIntlProvider value={intl}>
-        <HeldStatusToast {...toastProps} toastId={id} />
+        <HeldStatusToast key={toastProps.notifyAt} {...toastProps} toastId={id} />
       </RawIntlProvider>
     ),
     { id, duration: STATUS_NOTICE_HOLD_MS }
@@ -75,6 +76,7 @@ export function showHeldStatusToast(options: HeldStatusToastOptions): void {
 
 export function HeldStatusToast({
   toastId,
+  notifyAt,
   statusName,
   followers,
   onAddComment,
@@ -86,6 +88,17 @@ export function HeldStatusToast({
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
 
+  const deadline = notifyAt ? Date.parse(notifyAt) : NaN
+  const [now, setNow] = useState(() => Date.now())
+  const remaining = Number.isFinite(deadline)
+    ? Math.min(STATUS_NOTICE_HOLD_SECONDS, Math.max(0, Math.ceil((deadline - now) / 1000)))
+    : STATUS_NOTICE_HOLD_SECONDS
+  const counting = !!followers && !quiet && !failed && Number.isFinite(deadline) && remaining > 0
+  useEffect(() => {
+    if (!counting) return
+    const timer = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(timer)
+  }, [counting, deadline])
   async function dontNotify() {
     setBusy(true)
     try {
@@ -106,7 +119,7 @@ export function HeldStatusToast({
       : followers > 0
         ? intl.formatMessage(messages.willNotify, {
             count: followers,
-            seconds: STATUS_NOTICE_HOLD_SECONDS,
+            seconds: remaining,
           })
         : intl.formatMessage(messages.noFollowers)
   const button =
@@ -122,10 +135,25 @@ export function HeldStatusToast({
         <span className="font-medium">
           {intl.formatMessage(messages.moved, { status: statusName })}
         </span>{' '}
-        {detail}
+        <span aria-live="off">
+          {!remaining && !quiet && !failed && followers > 0
+            ? intl.formatMessage({
+                id: 'delight.hold.ended',
+                defaultMessage: 'Notification hold ended.',
+              })
+            : detail}
+        </span>
       </p>
+      {counting && (
+        <div aria-hidden="true" className="mt-2 h-1 rounded-full bg-muted">
+          <div
+            className="h-full rounded-full bg-violet-400 motion-safe:transition-[width]"
+            style={{ width: `${(100 * remaining) / STATUS_NOTICE_HOLD_SECONDS}%` }}
+          />
+        </div>
+      )}
       <div className="mt-2 flex flex-wrap justify-end gap-1">
-        {!quiet && (
+        {!quiet && (!followers || remaining > 0) && (
           <button
             type="button"
             className={button}
@@ -138,7 +166,7 @@ export function HeldStatusToast({
             {intl.formatMessage(messages.addComment)}
           </button>
         )}
-        {!quiet && !failed && (
+        {remaining > 0 && !quiet && !failed && (
           <button type="button" className={button} disabled={busy} onClick={dontNotify}>
             {intl.formatMessage(messages.dontNotify)}
           </button>

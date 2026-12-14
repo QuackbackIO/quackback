@@ -200,7 +200,33 @@ function ReplyResults({ data, canRetry }: { data: IncidentLinks; canRetry: boole
         : waitingLabel(intl, data.target.end)
   return (
     <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-      <span data-testid="linked-reply-summary">{summary}</span>
+      <div role="status">
+        <span data-testid="linked-reply-summary">{summary}</span>
+        {failed > 0 && (
+          <span>
+            {' '}
+            ·{' '}
+            {intl.formatMessage(
+              { id: 'delight.incident.failed', defaultMessage: '{count} failed' },
+              { count: failed }
+            )}
+          </span>
+        )}
+        {!data.hiddenCount &&
+          total > 1 &&
+          (waiting > 0 || failed > 0 || data.repliedCount === total) && (
+            <div
+              aria-hidden="true"
+              className="mt-1.5 flex h-1.5 w-full rounded overflow-hidden bg-muted"
+            >
+              <span
+                className="bg-emerald-500"
+                style={{ width: `${(data.repliedCount * 100) / total}%` }}
+              />
+              <span className="bg-amber-500" style={{ width: `${(failed * 100) / total}%` }} />
+            </div>
+          )}
+      </div>
       {canRetry && failed > 0 && waiting === 0 && (
         <Button
           size="sm"
@@ -221,8 +247,9 @@ function ReplyResults({ data, canRetry }: { data: IncidentLinks; canRetry: boole
         >
           {intl.formatMessage(
             {
-              id: 'admin.status.links.sendAgain',
-              defaultMessage: 'Send again to {count}',
+              id: 'delight.incident.retry',
+              defaultMessage:
+                'Retry {count, plural, one {# failed reply} other {# failed replies}}',
             },
             { count: failed }
           )}

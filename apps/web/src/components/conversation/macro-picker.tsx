@@ -1,3 +1,4 @@
+import { ACTION_LABELS } from '@/components/admin/conversation/macro-words'
 /**
  * The agent composer's macro picker (replaces the old canned-reply popover).
  * Searchable list of the workspace's support macros; choosing one renders its
@@ -120,6 +121,29 @@ export const MacroPicker = memo(function MacroPicker({
                 <span className="block w-full truncate text-xs text-muted-foreground">
                   {m.body}
                 </span>
+                {!!m.actions?.length && (
+                  <span className="text-xs font-medium text-foreground">
+                    {intl.formatMessage(
+                      {
+                        id: 'delight.macro.immediate',
+                        defaultMessage:
+                          'Runs immediately: {actions}. The reply stays in your draft.',
+                      },
+                      {
+                        actions: intl.formatList(
+                          m.actions.map((a) =>
+                            intl.formatMessage(
+                              ACTION_LABELS[a.type as keyof typeof ACTION_LABELS] ?? {
+                                id: 'delight.macro.action',
+                                defaultMessage: 'Additional action',
+                              }
+                            )
+                          )
+                        ),
+                      }
+                    )}
+                  </span>
+                )}
               </CommandItem>
             ))}
           </CommandList>

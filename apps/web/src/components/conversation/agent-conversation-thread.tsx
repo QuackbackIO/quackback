@@ -1,3 +1,4 @@
+import { Spot } from '@/components/spot'
 /**
  * The unified agent-facing thread (UNIFIED-INBOX-SPEC.md §2.5): one container
  * for both a conversation and a ticket, built on the shared thread core
@@ -2646,6 +2647,10 @@ export function AgentConversationThread({
             {capabilities.reply && (
               <div className="mb-1.5 flex items-center gap-2">
                 <ComposerModeMenu
+                  drafts={drafts}
+                  recipient={
+                    trackerReplyAll ? undefined : (conversation?.visitor.displayName ?? undefined)
+                  }
                   noteMode={noteMode}
                   onModeChange={setComposerMode}
                   replyLabel={intl.formatMessage(
@@ -3205,10 +3210,14 @@ const ThreadOverflowMenu = memo(function ThreadOverflowMenu({
 })
 
 const ComposerModeMenu = memo(function ComposerModeMenu({
+  drafts,
+  recipient,
   noteMode,
   onModeChange,
   replyLabel: replyLabelProp,
 }: {
+  drafts: ComposerDrafts
+  recipient?: string
   noteMode: boolean
   onModeChange: (mode: string) => void
   /** The customer-facing mode's name: Reply, or Reply all on a tracker. */
@@ -3216,34 +3225,71 @@ const ComposerModeMenu = memo(function ComposerModeMenu({
 }) {
   const intl = useOptionalIntl()
   const replyLabel = replyLabelProp ?? intl.formatMessage(COMPOSER_WORDS.reply)
+  const other = noteMode ? 'reply' : 'note'
+  const empty = useComposerDraftValue(drafts, other, isEmptyDraft)
+  const caption = noteMode
+    ? intl.formatMessage({ id: 'delight.compose.internal', defaultMessage: 'Internal note' })
+    : recipient
+      ? intl.formatMessage(
+          { id: 'delight.compose.to', defaultMessage: 'Reply to {name}' },
+          { name: recipient }
+        )
+      : replyLabel
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            title={caption}
+            className={cn(
+              'flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
+              noteMode
+                ? 'bg-amber-400/20 text-amber-700 dark:text-amber-300'
+                : 'bg-muted text-foreground hover:bg-muted/80'
+            )}
+          >
+            <Spot
+              name={noteMode ? 'team' : 'support'}
+              className="hidden size-4 shrink-0 sm:block"
+            />
+            <span className="truncate max-w-44">{caption}</span>
+            <ChevronDownIcon className="h-3 w-3" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuRadioGroup value={noteMode ? 'note' : 'reply'} onValueChange={onModeChange}>
+            <DropdownMenuRadioItem value="reply">{replyLabel}</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="note">
+              {intl.formatMessage({
+                id: 'admin.inbox.agentConversationThread.note',
+                defaultMessage: 'Note',
+              })}
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {!empty && (
         <button
           type="button"
-          className={cn(
-            'flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
-            noteMode
-              ? 'bg-amber-400/20 text-amber-700 dark:text-amber-300'
-              : 'bg-muted text-foreground hover:bg-muted/80'
-          )}
+          className="ms-auto flex min-w-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          onClick={() => onModeChange(other)}
         >
-          {noteMode ? intl.formatMessage(COMPOSER_WORDS.note) : replyLabel}
-          <ChevronDownIcon className="h-3 w-3" />
+          <span className="size-1.5 shrink-0 rounded-full bg-violet-400" />
+          <span className="truncate">
+            {noteMode
+              ? intl.formatMessage({
+                  id: 'delight.compose.replyDraft',
+                  defaultMessage: 'Reply draft',
+                })
+              : intl.formatMessage({
+                  id: 'delight.compose.noteDraft',
+                  defaultMessage: 'Note draft',
+                })}
+          </span>
         </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuRadioGroup value={noteMode ? 'note' : 'reply'} onValueChange={onModeChange}>
-          <DropdownMenuRadioItem value="reply">{replyLabel}</DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="note">
-            {intl.formatMessage({
-              id: 'admin.inbox.agentConversationThread.note',
-              defaultMessage: 'Note',
-            })}
-          </DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      )}
+    </>
   )
 })
 

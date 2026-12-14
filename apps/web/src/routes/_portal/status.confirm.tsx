@@ -1,3 +1,4 @@
+import { Spot } from '@/components/spot'
 /**
  * The link in a status subscription's confirmation email.
  *
@@ -132,7 +133,7 @@ function StatusConfirmPage() {
 
   if (outcome === 'confirmed') {
     return (
-      <Result icon="done">
+      <Result icon="confirmed">
         <h1 className="text-xl font-semibold">
           <FormattedMessage
             id="portal.status.subscribeConfirm.doneTitle"
@@ -140,10 +141,20 @@ function StatusConfirmPage() {
           />
         </h1>
         <p role="status" className="text-sm text-muted-foreground">
-          <FormattedMessage
-            id="portal.status.subscribeConfirm.doneBody"
-            defaultMessage="We'll email you when there's news. Every email has a link to unsubscribe."
-          />
+          {preview.state === 'confirm' ? (
+            <>
+              <ConfirmedScope preview={preview} />{' '}
+              <FormattedMessage
+                id="delight.status.leave"
+                defaultMessage="Every email has a link to unsubscribe."
+              />
+            </>
+          ) : (
+            <FormattedMessage
+              id="portal.status.subscribeConfirm.doneBody"
+              defaultMessage="We'll email you when there's news. Every email has a link to unsubscribe."
+            />
+          )}
         </p>
         <BackToStatus />
       </Result>
@@ -234,11 +245,45 @@ function ScopeLine({ preview }: { preview: Extract<Preview, { state: 'confirm' }
   )
 }
 
-function Result({ icon, children }: { icon: 'ask' | 'done' | 'error'; children: React.ReactNode }) {
+function ConfirmedScope({ preview }: { preview: Extract<Preview, { state: 'confirm' }> }) {
+  if (preview.scope === 'incident')
+    return (
+      <FormattedMessage
+        id="delight.status.incident"
+        defaultMessage="You’ll get updates about {incident}."
+        values={{ incident: <bdi>{preview.incidentTitle}</bdi> }}
+      />
+    )
+  if (preview.scope === 'components')
+    return (
+      <FormattedMessage
+        id="delight.status.services"
+        defaultMessage="You’ll get incident and maintenance emails for {services}."
+        values={{ services: preview.componentNames.join(', ') }}
+      />
+    )
+  return (
+    <FormattedMessage
+      id="delight.status.all"
+      defaultMessage="You’ll get every incident and scheduled maintenance email."
+    />
+  )
+}
+function Result({
+  icon,
+  children,
+}: {
+  icon: 'confirmed' | 'ask' | 'done' | 'error'
+  children: React.ReactNode
+}) {
   const Icon = icon === 'done' ? CheckCircleIcon : icon === 'error' ? XCircleIcon : EnvelopeIcon
   return (
     <div className="flex flex-col items-center gap-3">
-      <Icon className="h-10 w-10 text-muted-foreground" aria-hidden />
+      {icon === 'confirmed' ? (
+        <Spot name="checkmail" className="w-16" />
+      ) : (
+        <Icon className="h-10 w-10 text-muted-foreground" aria-hidden />
+      )}
       {children}
     </div>
   )

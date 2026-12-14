@@ -1,3 +1,4 @@
+import { Spot } from '@/components/spot'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FormattedMessage, useIntl } from 'react-intl'
@@ -92,14 +93,19 @@ export function HelpCenterArticleFeedback({
 
   return (
     <div className="mt-10 rounded-xl border border-border/50 bg-card px-5 py-4 flex items-center justify-between gap-4 flex-wrap">
-      <div>
-        <p className="text-sm font-semibold text-foreground">
-          <FormattedMessage
-            id="portal.hc.articleFeedback.question"
-            defaultMessage="Was this helpful?"
-          />
-        </p>
-        <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
+      <div className="flex gap-3 items-center">
+        {feedback === 'helpful' && (
+          <Spot name="book" className="size-9 motion-safe:animate-in motion-safe:zoom-in-75" />
+        )}
+        <div>
+          <p className="text-sm font-semibold text-foreground">
+            <FormattedMessage
+              id="portal.hc.articleFeedback.question"
+              defaultMessage="Was this helpful?"
+            />
+          </p>
+          <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
+        </div>
       </div>
       <div className="flex items-center gap-2 shrink-0">
         <button

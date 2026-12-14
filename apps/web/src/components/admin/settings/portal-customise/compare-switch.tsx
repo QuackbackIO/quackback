@@ -62,18 +62,19 @@ export function CompareSwitch({ view, canBefore, canLive, onView }: CompareSwitc
  * so it never covers the header being compared. It keeps its own size
  * whatever the frame is scaled to.
  */
-export function CompareLabel({ view }: { view: CompareView }) {
-  if (view === 'after') return null
+export function CompareLabel({ view, detail }: { view: CompareView; detail?: string }) {
+  if (view === 'after' && !detail) return null
   return (
     <div
-      className="absolute inset-x-0 bottom-4 mx-auto w-fit origin-bottom whitespace-nowrap rounded-full bg-foreground px-3 py-1 text-xs font-medium text-background shadow-md"
+      className="pointer-events-none absolute inset-x-0 bottom-4 mx-auto w-fit max-w-[85%] truncate origin-bottom rounded-full bg-foreground px-3 py-1 text-xs font-medium text-background shadow-md"
       style={{ transform: 'scale(calc(1 / var(--preview-scale, 1)))' }}
     >
       <FormattedMessage
-        id="admin.settings.portal.compareSwitch.label"
-        defaultMessage="{view, select, before {Before this change} other {Live: what visitors see now}}"
+        id="delight.compare.description"
+        defaultMessage="{view, select, before {Before this change} after {Unpublished draft} other {Live: what visitors see now}}"
         values={{ view }}
       />
+      {detail && <> · {detail}</>}
     </div>
   )
 }
