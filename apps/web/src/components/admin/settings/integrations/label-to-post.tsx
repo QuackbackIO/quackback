@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { useIntl } from 'react-intl'
+import { defineMessage, useIntl } from 'react-intl'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,6 +16,11 @@ import { SettingRow } from '../setting-row'
 import { PROVIDER_WORDS } from './provider-words'
 import { fetchStatusRuleBoardsFn, saveLabelToPostFn } from '@/lib/server/functions/status-sync'
 import { errorText } from '@/lib/client/error-text'
+
+export const labelToPostSummary = defineMessage({
+  id: 'admin.settings.integrations.label.summary',
+  defaultMessage: 'Posts from label',
+})
 
 export function LabelToPost({
   integrationId,
@@ -41,6 +46,7 @@ export function LabelToPost({
     queryFn: () => fetchStatusRuleBoardsFn(),
     enabled: on,
   })
+  const selectedBoard = boards.data?.find((board) => board.id === boardId)
   const save = useMutation({
     mutationFn: () =>
       saveLabelToPostFn({
@@ -105,12 +111,18 @@ export function LabelToPost({
                 })}
               </Label>
               <Select
-                value={boardId}
+                value={selectedBoard?.id ?? ''}
                 onValueChange={setBoard}
                 disabled={disabled || boards.isPending}
               >
                 <SelectTrigger id={id + '-board'} className="w-full">
-                  <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectBoard)} />
+                  <SelectValue
+                    placeholder={intl.formatMessage(
+                      boards.isPending ? PROVIDER_WORDS.loadingBoards : PROVIDER_WORDS.selectBoard
+                    )}
+                  >
+                    {selectedBoard?.name}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {boards.data?.map((board) => (
@@ -127,10 +139,7 @@ export function LabelToPost({
       {changed && (
         <Button
           size="sm"
-          disabled={
-            disabled ||
-            (on && (!label.trim() || !boards.data?.some((board) => board.id === boardId)))
-          }
+          disabled={disabled || (on && (!label.trim() || !selectedBoard))}
           onClick={() => save.mutate()}
         >
           {intl.formatMessage(PROVIDER_WORDS.save)}
