@@ -9409,6 +9409,7 @@
   "admin.settings.integrations.area.team": "Upozornění pro tým",
   "admin.settings.integrations.label.title": "Vytvářet příspěvky z úkolů se štítkem",
   "admin.settings.integrations.label.hint": "Přidejte tento štítek k úkolu v aplikaci {app} a zveřejněte název a krátký úryvek na vybrané nástěnce.",
+  "admin.settings.integrations.label.name": "Štítek",
   "admin.settings.integrations.label.board": "Publikovat na",
   "admin.settings.integrations.label.summary": "Příspěvky podle štítku",
   "admin.settings.integrations.integrationHealthPanel.health": "Stav",

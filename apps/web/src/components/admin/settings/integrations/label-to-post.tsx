@@ -12,9 +12,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { fetchStatusRuleBoardsFn } from '@/lib/server/functions/status-sync'
+import { SettingRow } from '../setting-row'
+import { PROVIDER_WORDS } from './provider-words'
+import { fetchStatusRuleBoardsFn, saveLabelToPostFn } from '@/lib/server/functions/status-sync'
 import { errorText } from '@/lib/client/error-text'
-import { saveLabelToPostFn } from '@/lib/server/functions/status-sync'
 
 export function LabelToPost({
   integrationId,
@@ -58,15 +59,16 @@ export function LabelToPost({
     on !== !!rule?.enabled || (on && (label.trim() !== rule?.label || boardId !== rule?.boardId))
   return (
     <div className="space-y-3 border-t pt-4">
-      <div className="flex items-center justify-between gap-3">
-        <Label htmlFor={id}>
-          {intl.formatMessage({
-            id: 'admin.settings.integrations.label.title',
-            defaultMessage: 'Create posts from labelled issues',
-          })}
-        </Label>
-        <Switch id={id} checked={on} disabled={disabled} onCheckedChange={setOn} />
-      </div>
+      <SettingRow
+        htmlFor={id}
+        disabled={disabled}
+        className="py-0"
+        label={intl.formatMessage({
+          id: 'admin.settings.integrations.label.title',
+          defaultMessage: 'Create posts from labelled issues',
+        })}
+        control={<Switch id={id} checked={on} disabled={disabled} onCheckedChange={setOn} />}
+      />
       {on && (
         <>
           <p className="text-xs text-muted-foreground">
@@ -83,7 +85,7 @@ export function LabelToPost({
             <div className="min-w-0 space-y-1">
               <Label htmlFor={id + '-label'}>
                 {intl.formatMessage({
-                  id: 'admin.settings.portal.pageSections.label',
+                  id: 'admin.settings.integrations.label.name',
                   defaultMessage: 'Label',
                 })}
               </Label>
@@ -108,12 +110,7 @@ export function LabelToPost({
                 disabled={disabled || boards.isPending}
               >
                 <SelectTrigger id={id + '-board'} className="w-full">
-                  <SelectValue
-                    placeholder={intl.formatMessage({
-                      id: 'admin.integrationProviders.common.selectBoard',
-                      defaultMessage: 'Select a board',
-                    })}
-                  />
+                  <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectBoard)} />
                 </SelectTrigger>
                 <SelectContent>
                   {boards.data?.map((board) => (
@@ -136,10 +133,7 @@ export function LabelToPost({
           }
           onClick={() => save.mutate()}
         >
-          {intl.formatMessage({
-            id: 'admin.integrationProviders.common.save',
-            defaultMessage: 'Save',
-          })}
+          {intl.formatMessage(PROVIDER_WORDS.save)}
         </Button>
       )}
       {(save.isError || boards.isError) && (

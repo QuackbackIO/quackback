@@ -9409,6 +9409,7 @@
   "admin.settings.integrations.area.team": "Jamoa uchun ogohlantirishlar",
   "admin.settings.integrations.label.title": "Yorliqli masalalardan post yaratish",
   "admin.settings.integrations.label.hint": "Sarlavha va qisqa parchani tanlangan doskaga joylash uchun {app} ilovasidagi masalaga shu yorliqni qo‘shing.",
+  "admin.settings.integrations.label.name": "Yorliq",
   "admin.settings.integrations.label.board": "Joylash doskasi",
   "admin.settings.integrations.label.summary": "Yorliqdan postlar",
   "admin.settings.integrations.integrationHealthPanel.health": "Holati",

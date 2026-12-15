@@ -9409,6 +9409,7 @@
   "admin.settings.integrations.area.team": "Advarsler til teamet",
   "admin.settings.integrations.label.title": "Opret opslag fra mærkede opgaver",
   "admin.settings.integrations.label.hint": "Føj denne etiket til en opgave i {app} for at dele titlen og et kort uddrag på den valgte tavle.",
+  "admin.settings.integrations.label.name": "Tag",
   "admin.settings.integrations.label.board": "Slå op på",
   "admin.settings.integrations.label.summary": "Opslag fra etiket",
   "admin.settings.integrations.integrationHealthPanel.health": "Tilstand",

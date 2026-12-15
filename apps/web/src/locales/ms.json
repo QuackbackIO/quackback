@@ -9391,6 +9391,7 @@
   "admin.settings.integrations.area.team": "Amaran pasukan",
   "admin.settings.integrations.label.title": "Cipta hantaran daripada isu berlabel",
   "admin.settings.integrations.label.hint": "Tambahkan label ini pada isu dalam {app} untuk menyiarkan tajuk dan petikan ringkas pada papan yang dipilih.",
+  "admin.settings.integrations.label.name": "Label",
   "admin.settings.integrations.label.board": "Siarkan ke",
   "admin.settings.integrations.label.summary": "Hantaran daripada label",
   "admin.settings.integrations.integrationHealthPanel.health": "Kesihatan",

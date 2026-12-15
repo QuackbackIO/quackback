@@ -9434,6 +9434,7 @@
   "admin.settings.integrations.area.team": "Оповещения для команды",
   "admin.settings.integrations.label.title": "Создавать публикации из задач с меткой",
   "admin.settings.integrations.label.hint": "Добавьте эту метку к задаче в {app}, чтобы опубликовать заголовок и короткий отрывок на выбранной доске.",
+  "admin.settings.integrations.label.name": "Метка",
   "admin.settings.integrations.label.board": "Опубликовать на доске",
   "admin.settings.integrations.label.summary": "Публикации по метке",
   "admin.settings.integrations.integrationHealthPanel.health": "Состояние",

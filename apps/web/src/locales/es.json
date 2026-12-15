@@ -9434,6 +9434,7 @@
   "admin.settings.integrations.area.team": "Alertas del equipo",
   "admin.settings.integrations.label.title": "Crear publicaciones a partir de incidencias etiquetadas",
   "admin.settings.integrations.label.hint": "Añade esta etiqueta a una incidencia en {app} para publicar el título y un breve extracto en el tablero seleccionado.",
+  "admin.settings.integrations.label.name": "Etiqueta",
   "admin.settings.integrations.label.board": "Publicar en",
   "admin.settings.integrations.label.summary": "Publicaciones por etiqueta",
   "admin.settings.integrations.integrationHealthPanel.health": "Estado",

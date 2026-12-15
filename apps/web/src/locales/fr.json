@@ -9434,6 +9434,7 @@
   "admin.settings.integrations.area.team": "Alertes de l’équipe",
   "admin.settings.integrations.label.title": "Créer des publications à partir de tickets étiquetés",
   "admin.settings.integrations.label.hint": "Ajoutez cette étiquette à un ticket dans {app} pour publier son titre et un court extrait sur le tableau sélectionné.",
+  "admin.settings.integrations.label.name": "Étiquette",
   "admin.settings.integrations.label.board": "Publier sur",
   "admin.settings.integrations.label.summary": "Publications par étiquette",
   "admin.settings.integrations.integrationHealthPanel.health": "État",

@@ -9391,6 +9391,7 @@
   "admin.settings.integrations.area.team": "チームへのアラート",
   "admin.settings.integrations.label.title": "ラベル付きの課題から投稿を作成",
   "admin.settings.integrations.label.hint": "{app} の課題にこのラベルを付けると、選択したボードにタイトルと短い抜粋を投稿します。",
+  "admin.settings.integrations.label.name": "タグ",
   "admin.settings.integrations.label.board": "投稿先",
   "admin.settings.integrations.label.summary": "ラベルからの投稿",
   "admin.settings.integrations.integrationHealthPanel.health": "状態",

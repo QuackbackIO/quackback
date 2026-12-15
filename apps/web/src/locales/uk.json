@@ -9434,6 +9434,7 @@
   "admin.settings.integrations.area.team": "Сповіщення для команди",
   "admin.settings.integrations.label.title": "Створювати дописи із завдань із міткою",
   "admin.settings.integrations.label.hint": "Додайте цю мітку до завдання в {app}, щоб опублікувати заголовок і короткий уривок на вибраній дошці.",
+  "admin.settings.integrations.label.name": "Мітка",
   "admin.settings.integrations.label.board": "Опублікувати на дошці",
   "admin.settings.integrations.label.summary": "Дописи за міткою",
   "admin.settings.integrations.integrationHealthPanel.health": "Стан",

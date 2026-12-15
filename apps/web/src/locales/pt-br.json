@@ -9434,6 +9434,7 @@
   "admin.settings.integrations.area.team": "Alertas da equipe",
   "admin.settings.integrations.label.title": "Criar publicações a partir de tarefas com etiqueta",
   "admin.settings.integrations.label.hint": "Adicione esta etiqueta a uma tarefa no {app} para publicar o título e um breve trecho no quadro selecionado.",
+  "admin.settings.integrations.label.name": "Etiqueta",
   "admin.settings.integrations.label.board": "Publicar em",
   "admin.settings.integrations.label.summary": "Publicações por etiqueta",
   "admin.settings.integrations.integrationHealthPanel.health": "Saúde",

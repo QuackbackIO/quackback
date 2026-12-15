@@ -9391,6 +9391,7 @@
   "admin.settings.integrations.area.team": "هشدارهای تیم",
   "admin.settings.integrations.label.title": "ایجاد پست از مسائل برچسب‌دار",
   "admin.settings.integrations.label.hint": "این برچسب را به مسئله‌ای در {app} اضافه کنید تا عنوان و گزیده‌ای کوتاه در تابلوی انتخابی منتشر شود.",
+  "admin.settings.integrations.label.name": "برچسب",
   "admin.settings.integrations.label.board": "انتشار در",
   "admin.settings.integrations.label.summary": "پست‌ها از برچسب",
   "admin.settings.integrations.integrationHealthPanel.health": "سلامت",

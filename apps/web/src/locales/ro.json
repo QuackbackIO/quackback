@@ -9409,6 +9409,7 @@
   "admin.settings.integrations.area.team": "Alerte pentru echipă",
   "admin.settings.integrations.label.title": "Creează postări din sarcini etichetate",
   "admin.settings.integrations.label.hint": "Adaugă această etichetă la o sarcină în {app} pentru a publica titlul și un scurt fragment pe panoul selectat.",
+  "admin.settings.integrations.label.name": "Etichetă",
   "admin.settings.integrations.label.board": "Publică pe",
   "admin.settings.integrations.label.summary": "Postări din etichetă",
   "admin.settings.integrations.integrationHealthPanel.health": "Funcționare",

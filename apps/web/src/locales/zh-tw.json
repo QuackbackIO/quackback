@@ -9434,6 +9434,7 @@
   "admin.settings.integrations.area.team": "團隊警示",
   "admin.settings.integrations.label.title": "從帶有標籤的議題建立貼文",
   "admin.settings.integrations.label.hint": "為 {app} 中的議題加上此標籤，即可將標題和簡短摘錄發佈到所選看板。",
+  "admin.settings.integrations.label.name": "標籤",
   "admin.settings.integrations.label.board": "發佈到",
   "admin.settings.integrations.label.summary": "透過標籤發文",
   "admin.settings.integrations.integrationHealthPanel.health": "健康狀態",

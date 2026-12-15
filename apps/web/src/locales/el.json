@@ -9409,6 +9409,7 @@
   "admin.settings.integrations.area.team": "Ειδοποιήσεις ομάδας",
   "admin.settings.integrations.label.title": "Δημιουργία αναρτήσεων από θέματα με ετικέτα",
   "admin.settings.integrations.label.hint": "Προσθέστε αυτή την ετικέτα σε ένα θέμα στο {app} για να δημοσιεύσετε τον τίτλο και ένα σύντομο απόσπασμα στον επιλεγμένο πίνακα.",
+  "admin.settings.integrations.label.name": "Ετικέτα",
   "admin.settings.integrations.label.board": "Δημοσίευση σε",
   "admin.settings.integrations.label.summary": "Αναρτήσεις από ετικέτα",
   "admin.settings.integrations.integrationHealthPanel.health": "Κατάσταση λειτουργίας",

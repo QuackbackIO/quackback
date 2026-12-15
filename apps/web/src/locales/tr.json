@@ -9409,6 +9409,7 @@
   "admin.settings.integrations.area.team": "Ekip uyarıları",
   "admin.settings.integrations.label.title": "Etiketli işlerden gönderi oluştur",
   "admin.settings.integrations.label.hint": "Başlığı ve kısa bir alıntıyı seçilen panoda yayınlamak için {app} içindeki bir işe bu etiketi ekleyin.",
+  "admin.settings.integrations.label.name": "Etiket",
   "admin.settings.integrations.label.board": "Yayınlanacak pano",
   "admin.settings.integrations.label.summary": "Etiketten gönderiler",
   "admin.settings.integrations.integrationHealthPanel.health": "Sağlık durumu",

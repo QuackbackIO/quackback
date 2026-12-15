@@ -9409,6 +9409,7 @@
   "admin.settings.integrations.area.team": "Tiimi märguanded",
   "admin.settings.integrations.label.title": "Loo sildiga ülesannetest postitusi",
   "admin.settings.integrations.label.hint": "Lisa ülesandele rakenduses {app} see silt, et avaldada pealkiri ja lühike väljavõte valitud tahvlil.",
+  "admin.settings.integrations.label.name": "Märgis",
   "admin.settings.integrations.label.board": "Postita tahvlile",
   "admin.settings.integrations.label.summary": "Postitused sildi järgi",
   "admin.settings.integrations.integrationHealthPanel.health": "Seisund",

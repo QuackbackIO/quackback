@@ -9391,6 +9391,7 @@
   "admin.settings.integrations.area.team": "टीम अलर्ट",
   "admin.settings.integrations.label.title": "लेबल वाले इश्यू से पोस्ट बनाएँ",
   "admin.settings.integrations.label.hint": "चुने हुए बोर्ड पर शीर्षक और छोटा अंश पोस्ट करने के लिए {app} में इश्यू पर यह लेबल लगाएँ।",
+  "admin.settings.integrations.label.name": "लेबल",
   "admin.settings.integrations.label.board": "यहाँ पोस्ट करें",
   "admin.settings.integrations.label.summary": "लेबल से पोस्ट",
   "admin.settings.integrations.integrationHealthPanel.health": "स्थिति",

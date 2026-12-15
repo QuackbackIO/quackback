@@ -9409,6 +9409,7 @@
   "admin.settings.integrations.area.team": "Opozorila za ekipo",
   "admin.settings.integrations.label.title": "Ustvari objave iz označenih nalog",
   "admin.settings.integrations.label.hint": "Dodajte to oznako nalogi v aplikaciji {app}, da na izbrani tabli objavite naslov in kratek odlomek.",
+  "admin.settings.integrations.label.name": "Oznaka",
   "admin.settings.integrations.label.board": "Objavi na",
   "admin.settings.integrations.label.summary": "Objave iz oznake",
   "admin.settings.integrations.integrationHealthPanel.health": "Stanje delovanja",

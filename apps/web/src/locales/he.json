@@ -9391,6 +9391,7 @@
   "admin.settings.integrations.area.team": "התראות לצוות",
   "admin.settings.integrations.label.title": "יצירת פוסטים ממשימות עם תווית",
   "admin.settings.integrations.label.hint": "יש להוסיף תווית זו למשימה ביישום {app} כדי לפרסם את הכותרת וקטע קצר בלוח שנבחר.",
+  "admin.settings.integrations.label.name": "תווית",
   "admin.settings.integrations.label.board": "פרסום בלוח",
   "admin.settings.integrations.label.summary": "פוסטים מתווית",
   "admin.settings.integrations.integrationHealthPanel.health": "תקינות",

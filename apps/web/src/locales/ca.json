@@ -9409,6 +9409,7 @@
   "admin.settings.integrations.area.team": "Alertes de l’equip",
   "admin.settings.integrations.label.title": "Crea publicacions a partir d’incidències etiquetades",
   "admin.settings.integrations.label.hint": "Afegeix aquesta etiqueta a una incidència de {app} per publicar-ne el títol i un fragment breu al tauler seleccionat.",
+  "admin.settings.integrations.label.name": "Etiqueta",
   "admin.settings.integrations.label.board": "Publica a",
   "admin.settings.integrations.label.summary": "Publicacions per etiqueta",
   "admin.settings.integrations.integrationHealthPanel.health": "Estat de salut",

@@ -9391,6 +9391,7 @@
   "admin.settings.integrations.area.team": "টিমের সতর্কতা",
   "admin.settings.integrations.label.title": "লেবেলযুক্ত ইস্যু থেকে পোস্ট তৈরি করুন",
   "admin.settings.integrations.label.hint": "নির্বাচিত বোর্ডে শিরোনাম ও সংক্ষিপ্ত অংশ প্রকাশ করতে {app}-এর ইস্যুতে এই লেবেল যোগ করুন।",
+  "admin.settings.integrations.label.name": "লেবেল",
   "admin.settings.integrations.label.board": "পোস্টের গন্তব্য",
   "admin.settings.integrations.label.summary": "লেবেল থেকে পোস্ট",
   "admin.settings.integrations.integrationHealthPanel.health": "অবস্থা",

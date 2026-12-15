@@ -9434,6 +9434,7 @@
   "admin.settings.integrations.area.team": "تنبيهات الفريق",
   "admin.settings.integrations.label.title": "إنشاء منشورات من المسائل الموسومة",
   "admin.settings.integrations.label.hint": "أضف هذا الوسم إلى مسألة في {app} لنشر عنوانها ومقتطف قصير منها في اللوحة المحددة.",
+  "admin.settings.integrations.label.name": "تصنيف",
   "admin.settings.integrations.label.board": "النشر في",
   "admin.settings.integrations.label.summary": "منشورات من وسم",
   "admin.settings.integrations.integrationHealthPanel.health": "الحالة الصحية",

@@ -9391,6 +9391,7 @@
   "admin.settings.integrations.area.team": "Cảnh báo cho nhóm",
   "admin.settings.integrations.label.title": "Tạo bài viết từ vấn đề có nhãn",
   "admin.settings.integrations.label.hint": "Thêm nhãn này vào vấn đề trong {app} để đăng tiêu đề và một đoạn trích ngắn lên bảng đã chọn.",
+  "admin.settings.integrations.label.name": "Nhãn",
   "admin.settings.integrations.label.board": "Đăng lên",
   "admin.settings.integrations.label.summary": "Bài viết từ nhãn",
   "admin.settings.integrations.integrationHealthPanel.health": "Tình trạng",

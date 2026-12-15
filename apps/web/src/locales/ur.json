@@ -9391,6 +9391,7 @@
   "admin.settings.integrations.area.team": "ٹیم کے انتباہات",
   "admin.settings.integrations.label.title": "لیبل والے مسائل سے پوسٹس بنائیں",
   "admin.settings.integrations.label.hint": "منتخب بورڈ پر عنوان اور مختصر اقتباس پوسٹ کرنے کے لیے {app} میں مسئلے پر یہ لیبل لگائیں۔",
+  "admin.settings.integrations.label.name": "لیبل",
   "admin.settings.integrations.label.board": "یہاں پوسٹ کریں",
   "admin.settings.integrations.label.summary": "لیبل سے پوسٹس",
   "admin.settings.integrations.integrationHealthPanel.health": "حالت",

@@ -9409,6 +9409,7 @@
   "admin.settings.integrations.area.team": "Upozorenja za tim",
   "admin.settings.integrations.label.title": "Kreiraj objave iz označenih zadataka",
   "admin.settings.integrations.label.hint": "Dodajte ovu oznaku zadatku u aplikaciji {app} da objavite naslov i kratak izvod na odabranoj ploči.",
+  "admin.settings.integrations.label.name": "Oznaka",
   "admin.settings.integrations.label.board": "Objavi na",
   "admin.settings.integrations.label.summary": "Objave iz oznake",
   "admin.settings.integrations.integrationHealthPanel.health": "Stanje",

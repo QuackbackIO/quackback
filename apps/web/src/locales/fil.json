@@ -9391,6 +9391,7 @@
   "admin.settings.integrations.area.team": "Mga alerto sa team",
   "admin.settings.integrations.label.title": "Gumawa ng mga post mula sa mga isyung may label",
   "admin.settings.integrations.label.hint": "Idagdag ang label na ito sa isyu sa {app} para i-post ang pamagat at maikling sipi sa napiling board.",
+  "admin.settings.integrations.label.name": "Label",
   "admin.settings.integrations.label.board": "I-post sa",
   "admin.settings.integrations.label.summary": "Mga post mula sa label",
   "admin.settings.integrations.integrationHealthPanel.health": "Kalagayan",

@@ -9434,6 +9434,7 @@
   "admin.settings.integrations.area.team": "การแจ้งเตือนทีม",
   "admin.settings.integrations.label.title": "สร้างโพสต์จากปัญหาที่ติดป้ายกำกับ",
   "admin.settings.integrations.label.hint": "เพิ่มป้ายกำกับนี้ให้กับปัญหาใน {app} เพื่อโพสต์ชื่อและข้อความบางส่วนไปยังบอร์ดที่เลือก",
+  "admin.settings.integrations.label.name": "ป้ายกำกับ",
   "admin.settings.integrations.label.board": "โพสต์ไปยัง",
   "admin.settings.integrations.label.summary": "โพสต์จากป้ายกำกับ",
   "admin.settings.integrations.integrationHealthPanel.health": "สถานะการทำงาน",

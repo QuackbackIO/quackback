@@ -9409,6 +9409,7 @@
   "admin.settings.integrations.area.team": "Багийн анхааруулга",
   "admin.settings.integrations.label.title": "Шошготой асуудлаас нийтлэл үүсгэх",
   "admin.settings.integrations.label.hint": "{app} дахь асуудалд энэ шошгыг нэмбэл гарчиг болон товч хэсгийг сонгосон самбарт нийтэлнэ.",
+  "admin.settings.integrations.label.name": "Шошго",
   "admin.settings.integrations.label.board": "Нийтлэх самбар",
   "admin.settings.integrations.label.summary": "Шошгоор үүссэн нийтлэл",
   "admin.settings.integrations.integrationHealthPanel.health": "Төлөв байдал",
