@@ -25,6 +25,7 @@ const { replaceImportedPosts } = await import('../import-post-replacements')
 
 const canonical = createId('post')
 const source = createId('post')
+const voter = createId('principal')
 
 beforeAll(async () => {
   try {
@@ -32,8 +33,11 @@ beforeAll(async () => {
     await writer`CREATE TABLE posts (LIKE public.posts INCLUDING ALL)`
     await writer`CREATE TABLE post_tag_assignments (LIKE public.post_tag_assignments INCLUDING ALL)`
     await writer`CREATE TABLE post_votes (LIKE public.post_votes INCLUDING ALL)`
-    // LIKE leaves out the foreign key whose check locks a post during voter import.
-    await writer`ALTER TABLE post_votes ADD FOREIGN KEY (post_id) REFERENCES posts(id)`
+    // LIKE leaves out the foreign keys that lock posts and voters.
+    await writer`CREATE TABLE principal (id uuid PRIMARY KEY)`
+    await writer`INSERT INTO principal (id) VALUES (${toUuid(voter)})`
+    await writer`ALTER TABLE post_votes ADD FOREIGN KEY (post_id) REFERENCES posts(id),
+      ADD FOREIGN KEY (principal_id) REFERENCES principal(id)`
   } catch (err) {
     throw testDatabaseUnusable(err)
   }
@@ -56,22 +60,23 @@ afterAll(async () => {
   }
 })
 
+const replacementRow = {
+  title: 'Imported',
+  content: 'Body',
+  statusGiven: false,
+  statusId: null,
+  voteCount: null,
+  createdAt: new Date(),
+}
+
 it.each([false, true])(
   'lets a concurrent delete release the source while importing both posts (voters %s)',
   async (withVoters) => {
     const [{ pid }] = await writer`SELECT pg_backend_pid() AS pid`
-    const row = {
-      title: 'Imported',
-      content: 'Body',
-      statusGiven: false,
-      statusId: null,
-      voteCount: null,
-      createdAt: new Date(),
-    }
-    const voters = withVoters
-      ? [{ principalId: createId('principal'), createdAt: null }]
-      : undefined
-    const batch = new Map([source, canonical].map((id) => [id, { row, voters, tagIds: [] }]))
+    const voters = withVoters ? [{ principalId: voter, createdAt: null }] : undefined
+    const batch = new Map(
+      [source, canonical].map((id) => [id, { row: replacementRow, voters, tagIds: [] }])
+    )
     let replacement: Promise<void> | undefined
     let failure: unknown
     try {
@@ -111,3 +116,54 @@ it.each([false, true])(
     ])
   }
 )
+
+// The passage splitter moves through its backlog one post per transaction.
+// Move the lock before each release so the next attempt meets a different post.
+it('keeps making progress when the busy post changes between attempts', async () => {
+  const third = createId('post')
+  await writer`
+    INSERT INTO posts (id, board_id, principal_id, title, content)
+    VALUES (${toUuid(third)}, gen_random_uuid(), gen_random_uuid(), 'Third', '')
+  `
+  const [{ pid }] = await writer`SELECT pg_backend_pid() AS pid`
+  const ids = [source, canonical, third]
+  const batch = new Map(ids.map((id) => [id, { row: replacementRow, tagIds: [] }]))
+  const other = connect()
+  const holders = [deleter, other]
+  const hold = async (index: number) => {
+    const holder = holders[index % 2]
+    await holder`BEGIN`
+    await holder`SELECT id FROM posts WHERE id = ${toUuid(ids[index])} FOR UPDATE`
+  }
+  let failure: unknown
+  let replacement: Promise<void> | undefined
+  try {
+    await hold(0)
+    replacement = replaceImportedPosts(batch).catch((error) => {
+      failure = error
+    })
+    for (const index of ids.keys()) {
+      const holder = holders[index % 2]
+      await expect
+        .poll(
+          async () => {
+            const [lock] =
+              await holder`SELECT pg_backend_pid() = ANY(pg_blocking_pids(${pid})) AS waiting`
+            return lock.waiting || Boolean(failure)
+          },
+          { timeout: 5000 }
+        )
+        .toBe(true)
+      if (failure) break
+      if (index + 1 < ids.length) await hold(index + 1)
+      await holder`COMMIT`
+    }
+  } finally {
+    await Promise.all(holders.map((holder) => holder`ROLLBACK`))
+    await other.end()
+    await replacement
+  }
+  if (failure) throw failure
+  const updated = await writer`SELECT id FROM posts WHERE title = 'Imported'`
+  expect(updated).toHaveLength(3)
+})

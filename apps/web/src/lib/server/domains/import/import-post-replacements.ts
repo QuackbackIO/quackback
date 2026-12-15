@@ -2,17 +2,16 @@
 import { createId, toUuid, type PostId, type PrincipalId, type PostTagId } from '@quackback/ids'
 import {
   db,
-  eq,
   inArray,
-  and,
   sql,
   postVotes,
   postTagAssignments,
   posts,
+  principal,
   type Transaction,
 } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
-import { retryOnDeadlock } from '@/lib/server/utils/pg-error'
+import { hasPgErrorCode, retryOnDeadlock } from '@/lib/server/utils/pg-error'
 import type { ProcessedRow } from './import-row-resolver'
 
 /** Source of votes created by the CSV pipeline, on insert and on re-import. */
@@ -58,16 +57,26 @@ async function lockTargets(tx: Transaction, ids: PostId[], action: 'vote' | 'upd
 }
 
 async function replaceWhenReady(write: () => Promise<void>) {
-  for (let attempt = 1; ; attempt++) {
+  // The passage splitter can move to another post between attempts. Allow
+  // a minute for contention to clear instead of counting busy rows as failures.
+  const deadline = performance.now() + 60_000
+  for (;;) {
     try {
       return await retryOnDeadlock(write)
     } catch (err) {
-      if (!(err instanceof BusyPosts) || attempt >= 3) throw err
-      // The entire group has rolled back, including any vote changes. Each
-      // wait is its own statement, releasing the row before the next wait.
-      for (const id of err.ids) {
-        await db.execute(sql`SELECT id FROM ${posts} WHERE id = ${id}::uuid FOR NO KEY UPDATE`)
+      if (performance.now() >= deadline) throw err
+      if (err instanceof BusyPosts) {
+        // The group has rolled back, including vote changes. Wait for one
+        // row per statement, releasing it before waiting for another.
+        for (const id of err.ids) {
+          await db.execute(sql`SELECT id FROM ${posts} WHERE id = ${id}::uuid FOR NO KEY UPDATE`)
+        }
+      } else if (!hasPgErrorCode(err, '55P03')) {
+        throw err
       }
+      // A NOWAIT conflict releases the whole group immediately. Avoid
+      // spinning or repeatedly colliding with the same background writer.
+      await new Promise((resolve) => setTimeout(resolve, 20 + Math.random() * 80))
     }
   }
 }
@@ -121,11 +130,15 @@ export async function replaceImportedPosts(updates: Map<PostId, PostReplacement>
       // Use the same lock order as voteOnPost and removeVote. Updating posts
       // first can deadlock when a voter removes an imported vote mid-replacement.
       if (replaceVotes.length) {
-        await tx
-          .delete(postVotes)
-          .where(
-            and(inArray(postVotes.postId, replaceVotes), eq(postVotes.sourceType, VOTE_SOURCE_TYPE))
+        // A concurrent user removal can be deleting the same votes in
+        // another order. Releasing this group lets the cascade finish.
+        await tx.delete(postVotes).where(sql`
+          id IN (
+            SELECT id FROM ${postVotes}
+            WHERE ${inArray(postVotes.postId, replaceVotes)} AND source_type = ${VOTE_SOURCE_TYPE}
+            FOR UPDATE NOWAIT
           )
+        `)
       }
 
       if (votes.length) {
@@ -135,10 +148,17 @@ export async function replaceImportedPosts(updates: Map<PostId, PostReplacement>
         // A batch is limited to 100 posts, but each can have many voters.
         const chunkSize = 1000
         for (let i = 0; i < votes.length; i += chunkSize) {
-          await tx
-            .insert(postVotes)
-            .values(votes.slice(i, i + chunkSize))
-            .onConflictDoNothing()
+          const chunk = votes.slice(i, i + chunkSize)
+          // Take the FK locks without waiting on a principal being removed.
+          await tx.execute(sql`
+            SELECT id FROM ${principal}
+            WHERE ${inArray(
+              principal.id,
+              chunk.map((vote) => vote.principalId)
+            )}
+            FOR KEY SHARE NOWAIT
+          `)
+          await tx.insert(postVotes).values(chunk).onConflictDoNothing()
         }
       }
       // Even one post can be contended if the vote insert took a foreign-key lock.
@@ -151,7 +171,15 @@ export async function replaceImportedPosts(updates: Map<PostId, PostReplacement>
         FROM (VALUES ${values}) AS v(id, title, content, status_given, status_id, vote_count)
         WHERE p.id = v.id
       `)
-      await tx.delete(postTagAssignments).where(inArray(postTagAssignments.postId, postIds))
+      // Removing a tag scans by tag, whereas a replacement scans by post.
+      // Do not wait partway through the set while holding the other rows.
+      await tx.delete(postTagAssignments).where(sql`
+        (post_id, tag_id) IN (
+          SELECT post_id, tag_id FROM ${postTagAssignments}
+          WHERE ${inArray(postTagAssignments.postId, postIds)}
+          FOR UPDATE NOWAIT
+        )
+      `)
       if (tags.length) await tx.insert(postTagAssignments).values(tags).onConflictDoNothing()
     })
   )

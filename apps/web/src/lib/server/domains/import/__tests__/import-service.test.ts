@@ -54,6 +54,7 @@ vi.mock('@/lib/server/db', async () => ({
     }),
   },
   posts: { id: 'posts.id' },
+  principal: { id: 'principal.id' },
   boards: {},
   postTags: {},
   postTagAssignments: { postId: 'post_tag_assignments.post_id' },
@@ -301,31 +302,34 @@ describe('processBatch', () => {
       expect(postExternalLinkCall).toBeDefined()
     })
 
-    it('retries a deadlocked replacement without inserting the new post twice', async () => {
-      hoisted.findManyPostExternalLinks.mockResolvedValue([
-        { externalId: 'a', postId: createId('post') },
-        { externalId: 'b', postId: createId('post') },
-      ])
-      // The tag delete fails after the update. Both belong to the aborted transaction.
-      hoisted.deleteWhere.mockRejectedValueOnce({ cause: { code: '40P01' } })
+    it.each(['40P01', '55P03'])(
+      'retries a replacement after %s without inserting the new post twice',
+      async (code) => {
+        hoisted.findManyPostExternalLinks.mockResolvedValue([
+          { externalId: 'a', postId: createId('post') },
+          { externalId: 'b', postId: createId('post') },
+        ])
+        // The tag delete fails after the update. Both belong to the aborted transaction.
+        hoisted.deleteWhere.mockRejectedValueOnce({ cause: { code } })
 
-      const result = await processBatch(
-        [
-          { title: 'New post', content: 'New', author_name: 'Jane' },
-          { title: 'Update A', content: 'A', source_id: 'a', author_name: 'Jane' },
-          { title: 'Update B', content: 'B', source_id: 'b', author_name: 'Jane' },
-        ],
-        'board_1' as never,
-        0,
-        fakeResolver('principal_fallback' as PrincipalId)
-      )
+        const result = await processBatch(
+          [
+            { title: 'New post', content: 'New', author_name: 'Jane' },
+            { title: 'Update A', content: 'A', source_id: 'a', author_name: 'Jane' },
+            { title: 'Update B', content: 'B', source_id: 'b', author_name: 'Jane' },
+          ],
+          'board_1' as never,
+          0,
+          fakeResolver('principal_fallback' as PrincipalId)
+        )
 
-      expect(result).toMatchObject({ imported: 1, updated: 2, errors: [] })
-      expect(hoisted.insertValues).toHaveBeenCalledTimes(1)
-      expect(hoisted.transaction).toHaveBeenCalledTimes(2)
-      expect(postUpdates()).toHaveLength(2)
-      expect(hoisted.deleteWhere).toHaveBeenCalledTimes(2)
-    })
+        expect(result).toMatchObject({ imported: 1, updated: 2, errors: [] })
+        expect(hoisted.insertValues).toHaveBeenCalledTimes(1)
+        expect(hoisted.transaction).toHaveBeenCalledTimes(2)
+        expect(postUpdates()).toHaveLength(2)
+        expect(hoisted.deleteWhere).toHaveBeenCalledTimes(2)
+      }
+    )
 
     it('updates the existing post instead of creating a duplicate when source_id matches', async () => {
       hoisted.findManyPostExternalLinks.mockResolvedValue([
