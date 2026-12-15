@@ -342,7 +342,7 @@ export const fetchPostWithDetails = createServerFn({ method: 'GET' })
 
     const postId = data.id as PostId
 
-    const [result, commentsPage, voted, panels, mergedPosts, reporterSnapshot] = await Promise.all([
+    const [result, commentsPage, voted, panels, mergedPosts] = await Promise.all([
       getPostWithDetails(postId),
       getPaginatedCommentsWithReplies(postId, {
         principalId: auth.principal.id,
@@ -360,11 +360,6 @@ export const fetchPostWithDetails = createServerFn({ method: 'GET' })
           createdAt: toIsoString(p.createdAt),
           mergedAt: toIsoString(p.mergedAt),
         }))
-      ),
-      // Where the author was when posting (reporter snapshot keys of the
-      // widget metadata; admin modal only, not part of the shared post detail).
-      import('@/lib/server/domains/users/reporter-snapshot').then((m) =>
-        m.loadPostSnapshot(postId)
       ),
     ])
     const comments = commentsPage.comments
@@ -412,8 +407,20 @@ export const fetchPostWithDetails = createServerFn({ method: 'GET' })
       ? undefined
       : true
 
+    // Where the author was when posting (reporter snapshot keys of the
+    // widget metadata; admin modal only, not part of the shared post detail).
+    // Only query snapshot target definitions when the post actually carries
+    // widget metadata so opening ordinary posts adds zero database queries.
+    const { widgetMetadata, ...postData } = result
+    const reporterSnapshot =
+      widgetMetadata && Object.keys(widgetMetadata).length > 0
+        ? await import('@/lib/server/domains/users/reporter-snapshot').then((m) =>
+            m.resolvePostSnapshot(widgetMetadata)
+          )
+        : null
+
     return {
-      ...serializePostDates(result),
+      ...serializePostDates(postData),
       boardReadOnly,
       summaryUpdatedAt: toIsoStringOrNull(result.summaryUpdatedAt),
       hasVoted: voted,

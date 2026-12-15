@@ -51,9 +51,16 @@ function held<T>(name: string, value: T) {
     return new Promise<T>((resolve) => releases.set(name, () => resolve(value)))
   }
 }
-const post = { canonicalPostId: null as PostId | null }
+const post: {
+  canonicalPostId: PostId | null
+  widgetMetadata?: Record<string, string> | null
+} = {
+  canonicalPostId: null,
+  widgetMetadata: null,
+}
+const resolvePostSnapshot = vi.fn(async () => ({ ipc_station: 'PC-07' }))
 vi.mock('@/lib/server/domains/users/reporter-snapshot', () => ({
-  loadPostSnapshot: held('snapshot', { ipc_station: 'PC-07' }),
+  resolvePostSnapshot: (...args: unknown[]) => resolvePostSnapshot(...(args as [])),
 }))
 vi.mock('@/lib/server/domains/plan-limits/plan-limits.board-guard', () => ({
   isBoardOpenFor: vi.fn(async () => true),
@@ -106,7 +113,9 @@ beforeEach(() => {
   releases.clear()
   policyActorFromAuth.mockClear()
   getPostMergeInfo.mockClear()
+  resolvePostSnapshot.mockClear()
   post.canonicalPostId = null
+  post.widgetMetadata = null
 })
 
 describe('fetchPostWithDetails', () => {
@@ -114,15 +123,30 @@ describe('fetchPostWithDetails', () => {
     const call = fetchPostWithDetails({ data: { id: 'post_1' } })
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(started.sort()).toEqual(['comments', 'merged', 'post', 'snapshot', 'voted'])
+    expect(started.sort()).toEqual(['comments', 'merged', 'post', 'voted'])
     await settle(call)
   })
 
-  it("returns the post's reporter snapshot to the admin modal", async () => {
+  it('skips the snapshot lookup when the post has no widget metadata', async () => {
     const result = (await settle(fetchPostWithDetails({ data: { id: 'post_1' } }))) as {
       reporterSnapshot: Record<string, string> | null
     }
+
+    expect(result.reporterSnapshot).toBeNull()
+    expect(resolvePostSnapshot).not.toHaveBeenCalled()
+  })
+
+  it("returns the post's reporter snapshot to the admin modal", async () => {
+    post.widgetMetadata = { ipc_station: 'PC-07', page: '/help' }
+
+    const result = (await settle(fetchPostWithDetails({ data: { id: 'post_1' } }))) as {
+      reporterSnapshot: Record<string, string> | null
+      widgetMetadata?: unknown
+    }
+
+    expect(resolvePostSnapshot).toHaveBeenCalledWith({ ipc_station: 'PC-07', page: '/help' })
     expect(result.reporterSnapshot).toEqual({ ipc_station: 'PC-07' })
+    expect(result).not.toHaveProperty('widgetMetadata')
   })
 
   it('skips the policy actor for a post not merged into another', async () => {

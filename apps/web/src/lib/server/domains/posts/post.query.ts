@@ -77,6 +77,7 @@ export async function getPostWithDetails(postId: PostId): Promise<PostWithDetail
       summaryJson: true,
       summaryUpdatedAt: true,
       attachments: true,
+      widgetMetadata: true,
     },
     where: eq(posts.id, postId),
     with: {

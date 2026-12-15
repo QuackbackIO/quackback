@@ -163,19 +163,32 @@ export function pickPostSnapshot(
   return Object.keys(out).length > 0 ? out : null
 }
 
+/**
+ * Filter a post's already-loaded `widgetMetadata` to live snapshot target keys.
+ * Skips the target-definition query when the post carries no widget metadata,
+ * so opening ordinary posts adds zero database queries.
+ */
+export async function resolvePostSnapshot(
+  widgetMetadata: Record<string, string> | null | undefined,
+  executor: Executor = db
+): Promise<Record<string, string> | null> {
+  if (!widgetMetadata || Object.keys(widgetMetadata).length === 0) return null
+  const targets = await loadSnapshotTargets(executor)
+  if (targets.length === 0) return null
+  return pickPostSnapshot(widgetMetadata, targets)
+}
+
 /** A post's reporter snapshot (team views only; null when there is none). */
 export async function loadPostSnapshot(
   postId: PostId,
   executor: Executor = db
 ): Promise<Record<string, string> | null> {
-  const targets = await loadSnapshotTargets(executor)
-  if (targets.length === 0) return null
   const [row] = await executor
     .select({ widgetMetadata: posts.widgetMetadata })
     .from(posts)
     .where(eq(posts.id, postId))
     .limit(1)
-  return pickPostSnapshot(row?.widgetMetadata, targets)
+  return resolvePostSnapshot(row?.widgetMetadata, executor)
 }
 
 /** Load and build a new conversation's snapshot attributes (empty when nothing applies). */
