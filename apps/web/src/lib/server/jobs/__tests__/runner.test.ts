@@ -70,7 +70,12 @@ vi.mock('@/lib/server/workspaces/workspace-context', () => ({
     currentWorkspaceKey === null ? null : { workspaceKey: currentWorkspaceKey },
 }))
 
-import { TerminalJobError, RetryAfterError, __setJobDefinitionsForTests } from '../definitions'
+import {
+  TerminalJobError,
+  RetryAfterError,
+  WaitingRetryError,
+  __setJobDefinitionsForTests,
+} from '../definitions'
 import { slotKey } from '../cron'
 import { claimJobs, enqueueJob, reapExpiredLeases } from '../job-queue'
 import {
@@ -612,6 +617,47 @@ describe('job execution logs', () => {
     })
     expect(finished[0].fields.duration_ms).toBeGreaterThanOrEqual(0)
     expect(JSON.stringify(jobLogLines)).not.toContain('must-not-appear')
+  })
+
+  it('logs a job that is only waiting at debug, and once at warn if it gives up', async () => {
+    const q = queue('log-waiting')
+    currentWorkspaceKey = 'ws_log_waiting'
+    __setJobDefinitionsForTests([
+      {
+        name: q,
+        maxAttempts: 2,
+        retryBackoffMs: 0,
+        handler: async () => async () => {
+          throw new WaitingRetryError('the segment is busy')
+        },
+      },
+    ])
+    await enqueueJob({ queue: q, maxAttempts: 2 })
+
+    expect((await drainOnce(CONFIG)).retrying).toBe(1)
+    const waiting = linesFor('job.waiting')
+    expect(waiting).toHaveLength(1)
+    expect(waiting[0].level).toBe('debug')
+    expect(waiting[0].fields).toMatchObject({
+      outcome: 'retrying',
+      reason: 'the segment is busy',
+      queue: q,
+    })
+    // No stack, and nothing a filter on retries or failures would catch.
+    expect(waiting[0].fields).not.toHaveProperty('err')
+    expect(linesFor('job.retrying')).toHaveLength(0)
+
+    expect((await drainOnce(CONFIG)).failed).toBe(1)
+    const gaveUp = linesFor('job.gave_up')
+    expect(gaveUp).toHaveLength(1)
+    expect(gaveUp[0].level).toBe('warn')
+    expect(gaveUp[0].msg).toBe('job gave up waiting')
+    expect(gaveUp[0].fields).toMatchObject({ outcome: 'failed', reason: 'the segment is busy' })
+    expect(gaveUp[0].fields).not.toHaveProperty('err')
+    expect(linesFor('job.failed')).toHaveLength(0)
+    expect(jobLogLines.filter((line) => line.fields.queue === q && line.level === 'error')).toEqual(
+      []
+    )
   })
 
   it('emits retrying at warn while attempts remain, then failed at error', async () => {

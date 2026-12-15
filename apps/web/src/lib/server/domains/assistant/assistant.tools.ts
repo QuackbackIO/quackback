@@ -2,7 +2,7 @@ import { RETRIEVED_CONTENT_NOTE } from './injection-guard'
 import { isHomeTurn, isWorkspaceToolAllowed, workspaceProposalMode } from './workspace-safety'
 import { toolPermissions } from './tool-permissions'
 /**
- * Quinn's tool-execution pipeline: assembles the tool catalogue
+ * Quackback AI's tool-execution pipeline: assembles the tool catalogue
  * (assistant.toolspec.ts) into TanStack AI server tools bound to a runtime
  * context, with each write tool's execution branch resolved from the turn's
  * role policy.
@@ -85,11 +85,11 @@ export function knowledgeSearchToolName(ctx: Pick<AssistantToolContext, 'role' |
 const PENDING_APPROVAL_NOTE =
   'A teammate must approve this action; tell the customer it has been requested.'
 // A customer conversation is handed to the team once the turn ends with a
-// filed proposal (see assistant.orchestrator.ts), so Quinn says who picks it up.
+// filed proposal (see assistant.orchestrator.ts), so Quackback AI says who picks it up.
 const PENDING_HANDOFF_NOTE =
   'A teammate must confirm this action, and this conversation is being passed to the team. Tell the customer it has been requested and a teammate will pick it up.'
 // With the Agent's handoff turned off the conversation still goes to the team
-// for the approval, but Quinn promises only that the request gets confirmed.
+// for the approval, but Quackback AI promises only that the request gets confirmed.
 const PENDING_CONFIRMATION_NOTE =
   'The team must confirm this action. Tell the customer the team will confirm this request; do not offer or promise anything else from a person.'
 const CONNECTOR_ALLOW_NOTE =
@@ -244,8 +244,8 @@ async function runWithPipeline(
     // and `resolveEffectiveToolMode` for how the choice is made): the sandbox
     // has no real conversation to attach a claim, approval, or denial to
     // (nowhere to attach), while copilot has a real conversation but previews
-    // anyway because a teammate asking Quinn a question about the
-    // conversation must never let Quinn act in it (policy says preview).
+    // anyway because a teammate asking Quackback AI a question about the
+    // conversation must never let Quackback AI act in it (policy says preview).
     ctx.ledger.toolOutcomes.push({ name: spec.name, outcome: 'simulated' })
     return { simulated: true, summary: spec.summarize(args, ctx) }
   }

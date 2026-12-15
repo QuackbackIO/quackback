@@ -1,5 +1,5 @@
 /**
- * Reader-biased authority for Quinn. Autonomous turns can inspect and reply to
+ * Reader-biased authority for Quackback AI. Autonomous turns can inspect and reply to
  * conversations, publish team-only pending-action notices, record conversation
  * attributes (metadata facts learned while talking to the customer), raise
  * tickets (capturing a reported problem for a teammate to investigate is the
@@ -16,7 +16,7 @@ import type { PrincipalId } from '@quackback/ids'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 
 /**
- * The bounded authority Quinn acts with autonomously.
+ * The bounded authority Quackback AI acts with autonomously.
  */
 export const ASSISTANT_PERMISSIONS: ReadonlySet<PermissionKey> = new Set([
   PERMISSIONS.CONVERSATION_VIEW,
@@ -25,11 +25,11 @@ export const ASSISTANT_PERMISSIONS: ReadonlySet<PermissionKey> = new Set([
   // Pending-action proposal and expiry notices are fixed, team-only messages;
   // no model-facing tool exposes arbitrary ticket-note writes.
   PERMISSIONS.TICKET_NOTE,
-  // set_attribute records facts Quinn learns mid-conversation (issue type,
+  // set_attribute records facts Quackback AI learns mid-conversation (issue type,
   // plan tier) against the admin-defined catalogue. It is reporting metadata
   // with AI-precedence rules (a human-set value always wins) and runs entirely
   // server-side — the customer never sees the tool call — so it sits inside
-  // Quinn's autonomous remit, unlike the still-gated workflow writes.
+  // Quackback AI's autonomous remit, unlike the still-gated workflow writes.
   PERMISSIONS.CONVERSATION_SET_ATTRIBUTES,
   // create_ticket turns a reported bug or account problem into work for a
   // teammate — the escalation artifact this surface exists to produce. It

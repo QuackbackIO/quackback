@@ -42,6 +42,7 @@ import { NoteContent } from '@/components/admin/conversation/note-content'
 import { ViaApiBadge } from '@/components/admin/conversation/via-api-badge'
 import { isJumboEmojiMessage, JUMBO_EMOJI_CLASS } from '@/lib/shared/conversation/jumbo-emoji'
 import { RichTextContent } from '@/components/ui/rich-text-content'
+import { generateEmailContentHTML } from '@/lib/shared/email-content-html'
 import { EmbedHydration } from '@/components/shared/embed-hydration'
 import { MessageMarkdown } from '@/components/shared/conversation/message-markdown'
 import { PlainTextMessage } from '@/components/shared/conversation/plain-text-message'
@@ -281,9 +282,9 @@ export type BubbleSide = 'self' | 'peer'
  * this opacity, same as the flag/note tints this replaces.
  *
  * `opts.agentSelf` scopes the softer fill to the admin thread's own side
- * (human replies and Quinn's replies alike) so a full workday of reading it
+ * (human replies and Quackback AI's replies alike) so a full workday of reading it
  * isn't spent against the saturated brand-primary yellow — human replies get
- * a soft blue, `opts.assistant` (Quinn's own replies) get a soft purple so
+ * a soft blue, `opts.assistant` (Quackback AI's own replies) get a soft purple so
  * the two are visually distinct at a glance. Deliberately opt-in:
  * `VisitorMessageBubble` never passes it, so the customer-facing
  * widget/portal keeps the brand-primary bubble for the visitor's own
@@ -684,7 +685,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   // entry into the convert dialog. Captured as a const so the click handler can
   // safely pass the narrowed (non-null) value into `onTrackSuggestion`.
   const suggestion = isNote ? message.postSuggestion : null
-  // Agent-only pointer to a Quinn write-tool proposal awaiting approval
+  // Agent-only pointer to a Quackback AI write-tool proposal awaiting approval
   // (populated only on the internal note that announced it); the card fetches
   // the live pending-action row itself, so this only needs to render once.
   const pendingAction = isNote ? message.assistantPendingAction : null
@@ -776,6 +777,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                       <EmbedHydration openMode="modal" onOpenInModal={onOpenPost}>
                         <RichTextContent
                           content={richBody}
+                          toHtml={generateEmailContentHTML}
                           className={cn(
                             'text-sm leading-relaxed',
                             bubbleContentTextClass(side, { agentSelf: true })
@@ -785,7 +787,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                       {translationToggle}
                     </>
                   ) : message.isAssistant ? (
-                    // Quinn's reply: render the same markdown + inline citations the
+                    // Quackback AI's reply: render the same markdown + inline citations the
                     // customer sees, so the agent has full context — uncited replies
                     // don't show raw markdown. No explicit text color: it inherits
                     // the bubble's `text-primary-foreground` from `bubbleClasses`.
@@ -1040,10 +1042,15 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                   id: 'admin.inbox.messageBubble.emailCutAttached',
                   defaultMessage: 'Too long to show in full. The whole email is attached.',
                 })
-              : intl.formatMessage({
-                  id: 'admin.inbox.messageBubble.emailCutDropped',
-                  defaultMessage: 'Too long to show in full. The rest was not kept.',
-                })}
+              : message.emailBodyCut === 'html'
+                ? intl.formatMessage({
+                    id: 'admin.inbox.messageBubble.emailCutHtml',
+                    defaultMessage: 'Too long to show in full. The rest was left out.',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.inbox.messageBubble.emailCutDropped',
+                    defaultMessage: 'Too long to show in full. The rest was not kept.',
+                  })}
           </p>
         )}
 
@@ -1111,17 +1118,18 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
             />
           ) : null}
           {isFlagged && (
-            <BookmarkSolidIcon
-              className="h-3.5 w-3.5 shrink-0 text-amber-500"
-              aria-label={intl.formatMessage({
-                id: 'admin.inbox.messageBubble.flagged',
-                defaultMessage: 'Flagged',
-              })}
+            <span
+              className="inline-flex items-center gap-1"
               title={intl.formatMessage({
                 id: 'admin.inbox.messageBubble.flagged',
                 defaultMessage: 'Flagged',
               })}
-            />
+            >
+              <img alt="" src="/illustrations/ribbon.svg" className="size-4" />
+              <span className="sr-only sm:not-sr-only">
+                {intl.formatMessage({ id: 'admin.inbox.bookmark.saved', defaultMessage: 'Saved' })}
+              </span>
+            </span>
           )}
         </div>
       </div>
@@ -1160,7 +1168,7 @@ export function VisitorMessageBubble({
   const richBody = visibleRichBody(contentJson)
   // An attachment-only message shows its attachments with no empty bubble.
   const hasBody = hasBubbleBody(content, richBody)
-  // Quinn's turns render as Markdown, with
+  // Quackback AI's turns render as Markdown, with
   // inline citation dots + a sources trace only when the answer was grounded.
   const isAiReply = !self && isAssistant
   const cited = isAiReply && citations && citations.length > 0 ? citations : null
@@ -1185,6 +1193,7 @@ export function VisitorMessageBubble({
             <EmbedHydration openMode={embedOpenMode} getAuthHeaders={getAuthHeaders}>
               <RichTextContent
                 content={richBody}
+                toHtml={generateEmailContentHTML}
                 className={cn('text-sm leading-relaxed', bubbleContentTextClass(side))}
               />
             </EmbedHydration>

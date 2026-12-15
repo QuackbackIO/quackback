@@ -49,6 +49,22 @@ export const linearInboundHandler: InboundWebhookHandler = {
     if (!stateName) return null
 
     return {
+      ...(payload.data.title || payload.data.assignee !== undefined
+        ? {
+            presentation: {
+              title: payload.data.title,
+              assignee:
+                payload.data.assignee === null
+                  ? null
+                  : payload.data.assignee?.name
+                    ? {
+                        name: payload.data.assignee.name,
+                        avatarUrl: payload.data.assignee.avatarUrl,
+                      }
+                    : undefined,
+            },
+          }
+        : {}),
       destinationId: payload.data.teamId,
       occurredAt: payload.data.updatedAt,
       externalId: payload.data.id,

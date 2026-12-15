@@ -316,6 +316,52 @@ const ALSO_NEEDS: Record<string, PermissionKey[]> = {
 }
 
 describe.skipIf(!fixture.available)('a status change with a comment, on every surface', () => {
+  it('leaves the post intact if a read-only board refuses the status comment', async () => {
+    await seedTeammate([
+      PERMISSIONS.POST_SET_STATUS,
+      PERMISSIONS.POST_VIEW_PRIVATE,
+      PERMISSIONS.POST_EDIT,
+    ])
+    const before = await testDb.query.posts.findFirst({ where: eq(posts.id, postId) })
+    await testDb.update(boards).set({ readOnly: true }).where(eq(boards.id, before!.boardId))
+
+    const response = await PATCH({
+      request: restRequest(`/api/v1/posts/${postId}`, 'PATCH', {
+        title: 'Changed by a refused PATCH',
+        statusId: done,
+        comment: COMMENT,
+      }),
+      params: { postId },
+    })
+
+    expect(response.status).toBe(403)
+    const after = await testDb.query.posts.findFirst({ where: eq(posts.id, postId) })
+    expect(after).toMatchObject({ title: before!.title, statusId: before!.statusId })
+    expect(await commentsOn(postId)).toHaveLength(0)
+  })
+
+  it('commits the edit together with an accepted status comment', async () => {
+    await seedTeammate([
+      PERMISSIONS.POST_SET_STATUS,
+      PERMISSIONS.POST_VIEW_PRIVATE,
+      PERMISSIONS.POST_EDIT,
+    ])
+
+    const response = await PATCH({
+      request: restRequest(`/api/v1/posts/${postId}`, 'PATCH', {
+        title: 'Edited',
+        statusId: done,
+        comment: COMMENT,
+      }),
+      params: { postId },
+    })
+
+    expect(response.status).toBe(200)
+    const after = await testDb.query.posts.findFirst({ where: eq(posts.id, postId) })
+    expect(after).toMatchObject({ title: 'Edited', statusId: done })
+    expect(await commentsOn(postId)).toEqual([{ content: COMMENT }])
+  })
+
   it('lists every surface it means to', () => {
     expect(Object.keys(SURFACES)).toHaveLength(5)
     for (const surface of Object.keys(ALSO_NEEDS)) expect(SURFACES).toHaveProperty([surface])

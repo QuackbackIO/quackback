@@ -35,9 +35,9 @@ test(
       page.getByText('Plan and billing are not enabled for this workspace.')
     ).toBeVisible({ timeout: 15_000 })
 
-    await page.goto('/admin/settings/billing?billing_error=seats_below_usage')
+    await page.goto('/admin/settings/billing?billing_error=seat_cap_exceeded')
     const flash = page.getByRole('alert').filter({ hasText: 'Couldn’t update billing' })
-    await expect(flash).toContainText('Pick at least as many seats as people you already have.')
+    await expect(flash).toContainText('Remove extra members or choose Business.')
     await flash.getByRole('button', { name: 'Dismiss' }).click()
     await expect(flash).toHaveCount(0)
     await expect(page).toHaveURL(/\/admin\/settings\/billing$/)
