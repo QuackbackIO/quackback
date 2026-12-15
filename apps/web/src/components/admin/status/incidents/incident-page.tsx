@@ -135,12 +135,12 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
         ),
     d.publishMode === 'post_automatically'
       ? intl.formatMessage({
-          id: 'admin.status.monitors.form.postAuto',
-          defaultMessage: 'Post automatically',
+          id: 'admin.status.monitors.form.immediate',
+          defaultMessage: 'As soon as verified',
         })
       : intl.formatMessage({
-          id: 'admin.status.monitors.form.confirmFirst',
-          defaultMessage: 'Confirm first',
+          id: 'admin.status.monitors.form.review',
+          defaultMessage: 'After a review window',
         }),
   ]
 

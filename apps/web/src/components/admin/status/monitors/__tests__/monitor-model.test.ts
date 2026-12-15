@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import type { StatusComponentAdmin, StatusMonitorHealth } from '@/lib/client/queries/status'
 import {
   buildMonitorList,
+  checkChanges,
   downtimeOutcome,
   durationParts,
   emptyMonitorForm,
   formFromComponent,
   inboundMappingFromForm,
   intervalChoices,
+  monitorEdits,
   moveInContainer,
   parseExpectedStatus,
   testInputFromForm,
@@ -181,6 +183,15 @@ describe('the monitor form', () => {
     expect(parseExpectedStatus('ok')).toBeNull()
   })
 
+  it('refuses a reserved request header before testing or saving', () => {
+    const draft = { ...emptyMonitorForm(60), name: 'API', url: 'https://example.com' }
+    for (const name of ['Host', 'Content-Length', 'User-Agent', 'bad header']) {
+      const input = { ...draft, headers: [{ name, value: 'test' }] }
+      expect(validateMonitorForm(input, 60)).toEqual([{ field: 'headers', code: 'invalid' }])
+      expect(testInputFromForm(input)).toBeNull()
+    }
+  })
+
   it('asks for a name and a URL, and a keyword on a Keyword monitor', () => {
     const values = { ...emptyMonitorForm(60), type: 'keyword' as const }
     expect(validateMonitorForm(values, 60).map((e) => `${e.field}:${e.code}`)).toEqual([
@@ -205,6 +216,7 @@ describe('the monitor form', () => {
       name: 'API',
       url: 'https://example.com',
       intervalSeconds: 600,
+      visibility: 'everyone' as const,
       escalationMinutes: 10,
     }
     expect(validateMonitorForm(values, 60)).toEqual([
@@ -225,7 +237,7 @@ describe('the monitor form', () => {
 
   it('sends no check and no grace for a Manual monitor', () => {
     const payload = toSavePayload(
-      { ...emptyMonitorForm(60), type: 'manual', name: 'Desk' },
+      { ...emptyMonitorForm(60), type: 'manual', name: 'Desk', visibility: 'everyone' },
       null,
       60
     )
@@ -262,7 +274,7 @@ describe('the monitor form', () => {
 
   it('sends a grace period only for a Heartbeat', () => {
     const payload = toSavePayload(
-      { ...emptyMonitorForm(60), type: 'heartbeat', name: 'Job', graceMinutes: 5 },
+      { ...emptyMonitorForm(60), type: 'heartbeat', name: 'Job', graceSeconds: 300 },
       null,
       60
     )
@@ -303,11 +315,27 @@ describe('the monitor form', () => {
     const job = component('job', { checkType: 'heartbeat', checkConfig: null, graceSeconds: 90 })
     const values = formFromComponent(job, 60)
     expect(toSavePayload(values, job, 60).monitor.graceSeconds).toBeUndefined()
-    expect(toSavePayload({ ...values, graceMinutes: 5 }, job, 60).monitor.graceSeconds).toBe(300)
+    expect(values.graceSeconds).toBe(90)
+    expect(toSavePayload({ ...values, graceSeconds: 120 }, job, 60).monitor.graceSeconds).toBe(120)
     expect(toSavePayload({ ...values, intervalSeconds: 600 }, job, 60).monitor).toMatchObject({
       intervalSeconds: 600,
       escalationMinutes: 10,
     })
+  })
+
+  it('keeps an automatic grace period automatic when the interval changes', () => {
+    const job = component('job', {
+      checkType: 'heartbeat',
+      checkConfig: null,
+      graceSeconds: 60,
+      automaticGrace: true,
+    })
+    const values = formFromComponent(job, 60)
+    expect(values.graceSeconds).toBeNull()
+    expect(
+      toSavePayload({ ...values, intervalSeconds: 3600 }, job, 60).monitor.graceSeconds
+    ).toBeUndefined()
+    expect(toSavePayload({ ...values, graceSeconds: 60 }, job, 60).monitor.graceSeconds).toBe(60)
   })
 
   it('sends a stored secret header by name to keep it, and a new one with its value', () => {
@@ -332,12 +360,96 @@ describe('the monitor form', () => {
     ).toEqual([{ field: 'secretHeaders', code: 'value_required', name: 'X-New' }])
   })
 
+  it('accounts for retained credentials when switching a push monitor back to a website', () => {
+    const original = component('api', {
+      checkType: 'heartbeat',
+      checkConfig: null,
+      retainedHttpAuth: { origin: 'https://example.com', secretHeaderNames: ['Authorization'] },
+    })
+    const values = {
+      ...formFromComponent(original, 60),
+      type: 'http' as const,
+      url: 'https://example.com/status',
+    }
+    expect(testInputFromForm(values, original)).toMatchObject({
+      monitorId: original.id,
+      retainedSecretHeaders: ['Authorization'],
+    })
+    values.url = 'https://example.org/health'
+    expect(testInputFromForm(values, original)).toBeNull()
+    expect(validateMonitorForm(values, 60, original)).toContainEqual({
+      field: 'secretHeaders',
+      code: 'value_required',
+      name: 'Authorization',
+    })
+  })
+
+  it('tests the saved body, redirects, case, exact timeout and only the retained credentials', () => {
+    const stored = component('shop', {
+      checkType: 'keyword',
+      checkConfig: {
+        url: 'https://shop.example.org/health',
+        method: 'POST',
+        body: '{"service":"web"}',
+        followRedirects: false,
+        timeoutMs: 1755,
+        secretHeaderNames: ['Authorization', 'X-Old'],
+        keyword: { mode: 'present', text: 'OK', caseInsensitive: false },
+      },
+    })
+    const original = formFromComponent(stored, 60)
+    expect(checkChanges(stored, { ...original, name: 'Renamed', certWarn: true }, 60)).toBe(false)
+    const next = {
+      ...original,
+      secretHeaders: [original.secretHeaders[0]!],
+      secretHeadersTouched: true,
+    }
+    expect(checkChanges(stored, next, 60)).toBe(true)
+    expect(testInputFromForm(next, stored)).toMatchObject({
+      method: 'POST',
+      body: '{"service":"web"}',
+      followRedirects: false,
+      timeoutMs: 1755,
+      keyword: { text: 'OK', caseInsensitive: false },
+      monitorId: 'shop',
+      retainedSecretHeaders: ['Authorization'],
+    })
+    expect(toSavePayload(next, stored, 60).monitor.secretHeaders).toEqual([
+      { name: 'Authorization' },
+    ])
+    expect(testInputFromForm({ ...next, url: 'https://another.example.org/' }, stored)).toBeNull()
+    const changed = { ...next, url: 'https://shop.example.org/alive' }
+    expect(toSavePayload(changed, stored, 60).monitor.check).toMatchObject({
+      body: '{"service":"web"}',
+      followRedirects: false,
+      timeoutMs: 1755,
+      keyword: { text: 'OK', caseInsensitive: false },
+    })
+  })
+
+  it('does not republish a service or overwrite policy when only its name changed', () => {
+    const original = component('checkout', { visibility: 'everyone', publicName: 'Payment' })
+    const values = { ...formFromComponent(original, 60), name: 'Payment API' }
+    expect(monitorEdits(toSavePayload(values, original, 60), original)).toEqual({
+      id: 'checkout',
+      name: 'Payment API',
+      monitor: {},
+    })
+    values.visibility = 'segments'
+    values.segmentIds = ['vip']
+    expect(monitorEdits(toSavePayload(values, original, 60), original)).toMatchObject({
+      segmentIds: ['vip'],
+      monitor: { visibility: 'segments' },
+    })
+  })
+
   it('clears segments when shown to everyone', () => {
     const values = {
       ...emptyMonitorForm(60),
       type: 'manual' as const,
       name: 'A',
       segmentIds: ['s'],
+      visibility: 'everyone' as const,
     }
     expect(toSavePayload(values, null, 60).segmentIds).toEqual([])
     expect(toSavePayload({ ...values, visibility: 'hidden' }, null, 60).segmentIds).toEqual(['s'])
@@ -419,6 +531,22 @@ describe('the monitor form for Port and DNS', () => {
         60
       ).map((e) => `${e.field}:${e.code}`)
     ).toEqual(['resolver:invalid', 'answerValue:required'])
+  })
+
+  it('distinguishes DNS names from IP addresses and validates both IPv6 formats', () => {
+    for (const host of ['203.0.113.10', '203.0.113.10.', '[2001:db8::2]', '2001:db8::2']) {
+      expect(validateMonitorForm({ ...dns, host }, 60)).toEqual([{ field: 'host', code: 'domain' }])
+      expect(testInputFromForm({ ...dns, host })).toBeNull()
+    }
+    for (const ip of ['2001:db8::2', '[2001:db8::2]']) {
+      expect(testInputFromForm({ ...dns, host: 'example.com', resolver: ip })).toMatchObject({
+        resolver: ip,
+      })
+      expect(testInputFromForm({ ...port, host: ip, port: '443' })).toMatchObject({ host: ip })
+    }
+    for (const invalid of ['999.0.1.0', '2001:::2', '[2001:db8::2']) {
+      expect(testInputFromForm({ ...port, host: invalid, port: '443' })).toBeNull()
+    }
   })
 
   it('sends a Port check with TLS and the certificate warning, and no headers', () => {
@@ -568,6 +696,34 @@ describe('Inbound alert monitors on the form', () => {
     expect(validateMonitorForm(values, 60)).toEqual([{ field: 'inboundValues', code: 'overlap' }])
     values.inbound.upValues = ''
     expect(validateMonitorForm(values, 60)).toEqual([{ field: 'inboundValues', code: 'required' }])
+    values.inbound.upValues = 'x'.repeat(101)
+    expect(validateMonitorForm(values, 60)).toEqual([{ field: 'inboundValues', code: 'limit' }])
+    values.inbound.upValues = Array.from({ length: 11 }, (_, i) => i).join(',')
+    expect(validateMonitorForm(values, 60)).toEqual([{ field: 'inboundValues', code: 'limit' }])
+  })
+
+  it('keeps API values with commas and refuses malformed signing header names', () => {
+    const stored = component('webhook', {
+      checkType: 'inbound',
+      checkConfig: null,
+      inboundAlert: {
+        statePath: 'state',
+        downValues: ['error,critical'],
+        upValues: ['ok'],
+        hasSigningSecret: true,
+        signatureHeader: 'X-Signature',
+      },
+    })
+    const values = formFromComponent(stored, 60)
+    expect(
+      toSavePayload({ ...values, name: 'Billing' }, stored, 60).monitor.inbound
+    ).toBeUndefined()
+    expect(inboundMappingFromForm(values.inbound).downValues).toEqual(['error,critical'])
+    values.inbound.signatureHeader = 'Not a header'
+    expect(validateMonitorForm(values, 60, stored)).toContainEqual({
+      field: 'inboundSignatureHeader',
+      code: 'required',
+    })
   })
 
   it('needs a secret to sign, keeps a stored one, and sends a new one only when typed', () => {

@@ -5,9 +5,8 @@
  *
  * Journeys: STA-M-04 (Test now), STA-M-14 (Keyword and the certificate
  * warning), STA-M-15 (Pause), STA-M-13 (Heartbeat), STA-M-19 (hostile
- * targets), STA-M-17 (permissions), STA-M-28 (Port), STA-M-29 (DNS),
- * STA-M-16 (measured uptime bars, waiting on the public page's measured
- * bars).
+ * targets), STA-M-17 (permissions), STA-M-28 (Port), STA-M-29 (DNS).
+ * STA-M-16 uses the measured downtime fixture in public-page.spec.ts.
  *
  * Each test checks its own key on the target; Port monitors share the
  * target's one TCP listener, which only STA-M-28 closes, and each DNS test
@@ -72,13 +71,32 @@ test(
     expect(ms).toBeGreaterThanOrEqual(150)
     expect((await monitorTarget.requests(key)).length).toBe(1)
 
-    // Save it: the monitor checks the same target.
+    // An alert/name edit keeps the result. A changed check retires it even
+    // after the prior values are restored, and a hidden error gets focus.
     await ui.getByLabel('Friendly name').fill(`${marker} Website`)
+    await expect(result).toContainText('HTTP/1.1 200 OK')
+    const request = ui.getByRole('button', { name: /HTTP request/ })
+    await request.click()
+    const timeout = ui.getByLabel('Timeout (seconds)')
+    await timeout.fill('31')
+    await expect(result).toBeHidden()
+    await expect(ui.getByText('Check changed. Test again for a new result.')).toBeVisible()
+    await request.click()
+    await ui.getByRole('button', { name: 'Test now' }).click()
+    await expect(timeout).toBeFocused()
+    await timeout.fill('10')
+    await expect(result).toBeHidden()
+    expect(await monitorTarget.requests(key)).toHaveLength(1)
+    await request.click()
+
+    // The scheduled check uses the same target.
+    await expect(ui.getByRole('switch', { name: 'Show on status page' })).not.toBeChecked()
     await ui.getByRole('button', { name: 'Create monitor' }).click()
     await expect(ui).toHaveURL(/\/admin\/status\/monitors\/status_component_/)
     const id = ui.url().split('/').pop()!.split('?')[0]
     trackMonitor(id)
     await expect(ui.getByRole('heading', { name: `${marker} Website` })).toBeVisible()
+    await expect(ui.locator('[data-monitor-audience]')).toContainText('Team only')
     // The form's default interval is a minute.
     await expect
       .poll(async () => (await monitorTarget.requests(key)).length, { timeout: 75_000 })
@@ -147,8 +165,19 @@ test(
     const m = await createMonitor(admin, marker)
     await waitForState(admin, m.id, 'up')
     const ui = await asPerson('admin')
+    await openAdmin(ui, '/admin/status/monitors')
+    const row = ui.locator(`[data-monitor-row="${m.friendlyName}"]`)
+    await row.getByRole('button', { name: 'Monitor actions' }).click()
+    await ui.getByRole('menuitem', { name: 'Pause' }).click()
+    const dialog = ui.getByRole('alertdialog')
+    await expect(dialog).toContainText(m.friendlyName)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(row.locator('[data-monitor-state="up"]')).toBeVisible()
     await openMonitor(ui, m.id)
     await ui.getByRole('button', { name: 'Pause' }).click()
+    await expect(dialog).toContainText('still counts toward your plan')
+    await dialog.getByRole('button', { name: 'Pause' }).click()
     await expect(ui.locator('[data-monitor-state="paused"]').first()).toBeVisible()
     await expect(ui.getByRole('button', { name: 'Resume' })).toBeVisible()
 
@@ -343,6 +372,8 @@ test(
     await ui.getByRole('textbox', { name: 'Host' }).fill(tlsHost)
     await ui.getByRole('textbox', { name: 'Port' }).fill(String(tlsPort))
     await ui.getByText('Use TLS and check the certificate').click()
+    await expect(result).toHaveCount(0)
+    await ui.getByRole('button', { name: /Team alerts/ }).click()
     await expect(ui.getByText('Certificate expiry warning')).toBeVisible()
     await ui.getByRole('button', { name: 'Test now' }).click()
     await expect(result).toContainText(/certificate valid (9|10) days/)
@@ -407,6 +438,3 @@ test(
     await waitForState(admin, m.id, 'up')
   }
 )
-
-// Runs once the public page draws its bars from measured uptime.
-test.fixme('STA-M-16 after a scripted Down period the public bar shows the measured percentage and its tooltip; a phone shows 30 days', async () => {})

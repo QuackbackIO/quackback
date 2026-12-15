@@ -9,7 +9,11 @@ import { useIntl, type IntlShape } from 'react-intl'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { RadioGroup, RadioGroupItem, RADIO_TILE_DOT } from '@/components/ui/radio-group'
+import { InboundPreview } from './inbound-preview'
+import { MonitorDisclosure } from './monitor-disclosure'
+import type { MonitorFields } from './monitor-form-types'
+import { ArrowDownTrayIcon, ArrowRightIcon } from '@heroicons/react/20/solid'
+import { dotLine } from '../written-parts'
 import { cn } from '@/lib/shared/utils'
 import {
   INBOUND_ALERT_PRESETS,
@@ -22,17 +26,10 @@ import {
 import {
   MIN_SIGNING_SECRET_LENGTH,
   inboundFormFrom,
-  splitValues,
+  inboundMappingFromForm,
   type InboundFormValues,
   type MonitorFormError,
 } from './monitor-model'
-
-/** What each preset's payload looks like, shown on its tile. */
-const PRESET_SAMPLES: Record<InboundAlertPresetId, string> = {
-  status_up_down: '{ "status": "down" }',
-  state_alerting_ok: '{ "state": "alerting" }',
-  is_up: '{ "is_up": false }',
-}
 
 type InboundError = Extract<
   MonitorFormError,
@@ -44,9 +41,14 @@ export function inboundErrorMessage(intl: IntlShape, error: InboundError): strin
     case 'inboundStatePath':
       return intl.formatMessage({
         id: 'admin.status.monitors.inbound.error.statePath',
-        defaultMessage: 'Enter the field that says the state.',
+        defaultMessage: 'Enter the JSON field that contains the state.',
       })
     case 'inboundValues':
+      if (error.code === 'limit')
+        return intl.formatMessage({
+          id: 'admin.status.monitors.inbound.error.limit',
+          defaultMessage: 'Use up to 10 values per state, each at most 100 characters.',
+        })
       return error.code === 'overlap'
         ? intl.formatMessage({
             id: 'admin.status.monitors.inbound.error.overlap',
@@ -94,34 +96,41 @@ export function InboundAlertFields({
   const intl = useIntl()
   const set = <K extends keyof InboundFormValues>(key: K, value: InboundFormValues[K]) =>
     onChange({ ...inbound, [key]: value })
-  const preset =
-    matchingInboundPreset({
-      statePath: inbound.statePath.trim(),
-      downValues: splitValues(inbound.downValues),
-      upValues: splitValues(inbound.upValues),
-    }) ?? 'custom'
+  const mapping = inboundMappingFromForm(inbound)
+  const preset = matchingInboundPreset(mapping) ?? 'custom'
 
-  function choose(id: string) {
-    if (id === 'custom') return
-    const next = inboundFormFrom(INBOUND_ALERT_PRESETS[id as InboundAlertPresetId])
+  function choose(id: InboundAlertPresetId) {
+    const next = inboundFormFrom(INBOUND_ALERT_PRESETS[id])
     onChange({
       ...inbound,
       statePath: next.statePath,
       downValues: next.downValues,
       upValues: next.upValues,
+      savedDownValues: next.savedDownValues,
+      savedUpValues: next.savedUpValues,
       messagePath: next.messagePath,
     })
   }
 
+  const arrow = (
+    <ArrowRightIcon aria-hidden="true" className="inline-block size-3 shrink-0 rtl:-scale-x-100" />
+  )
+  const summary = dotLine([
+    <bdi dir="ltr">{mapping.statePath}</bdi>,
+    <>
+      <bdi dir="ltr">{mapping.downValues.join(', ')}</bdi> {arrow}{' '}
+      {intl.formatMessage({ id: 'admin.status.monitors.state.down', defaultMessage: 'Down' })}
+    </>,
+    <>
+      <bdi dir="ltr">{mapping.upValues.join(', ')}</bdi> {arrow}{' '}
+      {intl.formatMessage({ id: 'admin.status.monitors.state.up', defaultMessage: 'Up' })}
+    </>,
+    mapping.messagePath && mapping.messagePath !== 'message' && mapping.messagePath,
+    mapping.alertIdPath,
+  ])
   return (
-    <div className="space-y-4" data-inbound-fields="">
-      <div className="space-y-1.5">
-        <Label>
-          {intl.formatMessage({
-            id: 'admin.status.monitors.inbound.webhookUrl',
-            defaultMessage: 'Webhook URL',
-          })}
-        </Label>
+    <div className="min-w-0 space-y-3" data-inbound-fields="">
+      <div>
         <p className="text-xs text-muted-foreground">
           {issued
             ? intl.formatMessage({
@@ -131,7 +140,8 @@ export function InboundAlertFields({
               })
             : intl.formatMessage({
                 id: 'admin.status.monitors.inbound.urlOnSave',
-                defaultMessage: 'Your webhook URL is shown when you save.',
+                defaultMessage:
+                  'Save this monitor to get a private URL. Copy it when it appears and set your tool to send JSON for both failures and recoveries.',
               })}
         </p>
       </div>
@@ -140,163 +150,189 @@ export function InboundAlertFields({
         <legend className="mb-2 text-sm font-medium">
           {intl.formatMessage({
             id: 'admin.status.monitors.inbound.shape',
-            defaultMessage: 'Payload shape',
+            defaultMessage: 'How to read the JSON',
           })}
         </legend>
-        <RadioGroup
-          value={preset}
-          onValueChange={choose}
-          className="grid grid-cols-2 gap-2 sm:grid-cols-4"
-        >
-          {[...INBOUND_ALERT_PRESET_IDS, 'custom' as const].map((id) => (
-            <label
-              key={id}
-              data-inbound-preset={id}
-              className={cn(
-                'flex cursor-pointer flex-col gap-1 rounded-lg border border-border/60 p-3',
-                'has-[[data-checked]]:border-foreground has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-foreground',
-                id === 'custom' && 'cursor-default'
-              )}
-            >
-              <RadioGroupItem
-                value={id}
-                disabled={id === 'custom'}
-                className={cn('sr-only', RADIO_TILE_DOT)}
-              />
-              <span className="font-mono text-xs">
-                {id === 'custom'
-                  ? intl.formatMessage({
-                      id: 'admin.status.monitors.inbound.custom',
-                      defaultMessage: 'Your own fields',
-                    })
-                  : PRESET_SAMPLES[id]}
-              </span>
-            </label>
-          ))}
-        </RadioGroup>
+        <div className="grid gap-1.5 sm:grid-cols-3">
+          {INBOUND_ALERT_PRESET_IDS.map((id) => {
+            const example = INBOUND_ALERT_PRESETS[id]
+            return (
+              <button
+                key={id}
+                type="button"
+                data-inbound-preset={id}
+                aria-pressed={id === preset}
+                onClick={() => choose(id)}
+                className={cn(
+                  'flex flex-wrap items-center justify-between gap-1 rounded-lg border p-2 text-start text-xs hover:bg-muted sm:flex-col sm:items-start',
+                  id === preset && 'border-foreground bg-muted ring-1 ring-foreground'
+                )}
+              >
+                <code className="font-semibold">{example.statePath}</code>
+                <span className="grid gap-1">
+                  <span className="flex items-center gap-2">
+                    <code dir="ltr">
+                      {JSON.stringify(id === 'is_up' ? false : example.downValues[0])}
+                    </code>
+                    {arrow}
+                    <span className="text-destructive">
+                      {intl.formatMessage({
+                        id: 'admin.status.monitors.state.down',
+                        defaultMessage: 'Down',
+                      })}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <code dir="ltr">
+                      {JSON.stringify(id === 'is_up' ? true : example.upValues[0])}
+                    </code>
+                    {arrow}
+                    <span className="text-success">
+                      {intl.formatMessage({
+                        id: 'admin.status.monitors.state.up',
+                        defaultMessage: 'Up',
+                      })}
+                    </span>
+                  </span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
       </fieldset>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="inbound-state-path">
+      <div className="divide-y divide-border/50 rounded-lg border border-border/60">
+        <MonitorDisclosure
+          icon={<ArrowDownTrayIcon className="size-4" />}
+          title={intl.formatMessage({
+            id: 'admin.status.monitors.inbound.jsonFields',
+            defaultMessage: 'JSON fields',
+          })}
+          summary={summary}
+          invalid={
+            !!(
+              errorFor('inboundStatePath') ||
+              errorFor('inboundValues') ||
+              errorFor('inboundMessagePath') ||
+              errorFor('inboundAlertIdPath')
+            )
+          }
+        >
+          <p className="text-xs text-muted-foreground">
             {intl.formatMessage({
-              id: 'admin.status.monitors.inbound.statePath',
-              defaultMessage: 'State field',
+              id: 'admin.status.monitors.inbound.mappingHelp',
+              defaultMessage:
+                'Choose an example or edit the fields below. Separate multiple values with commas. For nested JSON, use a path like data.state.',
             })}
-          </Label>
-          <Input
-            id="inbound-state-path"
-            className="font-mono"
-            placeholder="data.state"
-            value={inbound.statePath}
-            onChange={(e) => set('statePath', e.target.value)}
-            aria-invalid={!!errorFor('inboundStatePath')}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="inbound-down-values">
-            {intl.formatMessage({
-              id: 'admin.status.monitors.inbound.downValues',
-              defaultMessage: 'Down when it is',
-            })}
-          </Label>
-          <Input
-            id="inbound-down-values"
-            className="font-mono"
-            placeholder="down, critical"
-            value={inbound.downValues}
-            onChange={(e) => set('downValues', e.target.value)}
-            aria-invalid={!!errorFor('inboundValues')}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="inbound-up-values">
-            {intl.formatMessage({
-              id: 'admin.status.monitors.inbound.upValues',
-              defaultMessage: 'Up when it is',
-            })}
-          </Label>
-          <Input
-            id="inbound-up-values"
-            className="font-mono"
-            placeholder="up, ok"
-            value={inbound.upValues}
-            onChange={(e) => set('upValues', e.target.value)}
-            aria-invalid={!!errorFor('inboundValues')}
-          />
-        </div>
-      </div>
-      {fieldError('inboundStatePath')}
-      {fieldError('inboundValues')}
+          </p>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="inbound-message-path">
-            {intl.formatMessage({
-              id: 'admin.status.monitors.inbound.messagePath',
-              defaultMessage: 'Message field (root cause)',
-            })}
-          </Label>
-          <Input
-            id="inbound-message-path"
-            className="font-mono"
-            placeholder="message"
-            value={inbound.messagePath}
-            onChange={(e) => set('messagePath', e.target.value)}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="inbound-alert-id-path">
-            {intl.formatMessage({
-              id: 'admin.status.monitors.inbound.alertIdPath',
-              defaultMessage: 'Alert id field',
-            })}
-          </Label>
-          <Input
-            id="inbound-alert-id-path"
-            className="font-mono"
-            placeholder="id"
-            value={inbound.alertIdPath}
-            onChange={(e) => set('alertIdPath', e.target.value)}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="inbound-stale">
-            {intl.formatMessage({
-              id: 'admin.status.monitors.inbound.stale',
-              defaultMessage: 'Post only within',
-            })}
-          </Label>
-          <div className="flex items-center gap-2 text-sm">
-            <Input
-              id="inbound-stale"
-              type="number"
-              min={MIN_INBOUND_STALE_MINUTES}
-              max={MAX_INBOUND_STALE_MINUTES}
-              className="w-24"
-              value={inbound.staleMinutes}
-              onChange={(e) =>
-                set(
-                  'staleMinutes',
-                  Math.min(
-                    MAX_INBOUND_STALE_MINUTES,
-                    Math.max(MIN_INBOUND_STALE_MINUTES, Number(e.target.value) || 0)
-                  )
-                )
-              }
-            />
-            <span className="text-muted-foreground">
-              {intl.formatMessage({
-                id: 'admin.status.monitors.inbound.staleAfter',
-                defaultMessage: 'minutes of the last alert',
-              })}
-            </span>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="inbound-state-path">
+                {intl.formatMessage({
+                  id: 'admin.status.monitors.inbound.statePath',
+                  defaultMessage: 'State field',
+                })}
+              </Label>
+              <Input
+                id="inbound-state-path"
+                maxLength={200}
+                className="font-mono"
+                dir="ltr"
+                spellCheck={false}
+                placeholder="data.state"
+                value={inbound.statePath}
+                onChange={(e) => set('statePath', e.target.value)}
+                aria-invalid={!!errorFor('inboundStatePath')}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="inbound-down-values">
+                {intl.formatMessage({
+                  id: 'admin.status.monitors.inbound.downValues',
+                  defaultMessage: 'Down when it is',
+                })}
+              </Label>
+              <Input
+                id="inbound-down-values"
+                className="font-mono"
+                dir="ltr"
+                spellCheck={false}
+                placeholder="down, critical"
+                value={inbound.downValues}
+                onChange={(e) => set('downValues', e.target.value)}
+                aria-invalid={!!errorFor('inboundValues')}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="inbound-up-values">
+                {intl.formatMessage({
+                  id: 'admin.status.monitors.inbound.upValues',
+                  defaultMessage: 'Up when it is',
+                })}
+              </Label>
+              <Input
+                id="inbound-up-values"
+                className="font-mono"
+                dir="ltr"
+                spellCheck={false}
+                placeholder="up, ok"
+                value={inbound.upValues}
+                onChange={(e) => set('upValues', e.target.value)}
+                aria-invalid={!!errorFor('inboundValues')}
+              />
+            </div>
           </div>
-        </div>
-      </div>
+          {fieldError('inboundStatePath')}
+          {fieldError('inboundValues')}
 
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="inbound-message-path">
+                {intl.formatMessage({
+                  id: 'admin.status.monitors.inbound.messagePath',
+                  defaultMessage: 'Message field (optional)',
+                })}
+              </Label>
+              <Input
+                id="inbound-message-path"
+                maxLength={200}
+                className="font-mono"
+                dir="ltr"
+                spellCheck={false}
+                placeholder="message"
+                value={inbound.messagePath}
+                onChange={(e) => set('messagePath', e.target.value)}
+                aria-invalid={!!errorFor('inboundMessagePath')}
+              />
+              {fieldError('inboundMessagePath')}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="inbound-alert-id-path">
+                {intl.formatMessage({
+                  id: 'admin.status.monitors.inbound.alertIdPath',
+                  defaultMessage: 'Alert ID field (optional)',
+                })}
+              </Label>
+              <Input
+                id="inbound-alert-id-path"
+                maxLength={200}
+                className="font-mono"
+                dir="ltr"
+                spellCheck={false}
+                placeholder="id"
+                value={inbound.alertIdPath}
+                onChange={(e) => set('alertIdPath', e.target.value)}
+                aria-invalid={!!errorFor('inboundAlertIdPath')}
+              />
+              {fieldError('inboundAlertIdPath')}
+            </div>
+          </div>
+        </MonitorDisclosure>
+        <InboundPreview inbound={inbound} />
+      </div>
       <div className="space-y-3">
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex flex-wrap items-center gap-2 text-sm">
           <Checkbox
             checked={inbound.signed}
             onCheckedChange={(c) => set('signed', c === true)}
@@ -333,7 +369,10 @@ export function InboundAlertFields({
               </Label>
               <Input
                 id="inbound-signature-header"
+                maxLength={100}
                 className="font-mono"
+                dir="ltr"
+                spellCheck={false}
                 value={inbound.signatureHeader}
                 onChange={(e) => set('signatureHeader', e.target.value)}
                 aria-invalid={!!errorFor('inboundSignatureHeader')}
@@ -349,6 +388,7 @@ export function InboundAlertFields({
               </Label>
               <Input
                 id="inbound-signing-secret"
+                maxLength={256}
                 type="password"
                 autoComplete="off"
                 placeholder={
@@ -368,7 +408,7 @@ export function InboundAlertFields({
           </div>
         )}
         {inbound.signed && (
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex flex-wrap items-center gap-2 text-sm">
             <Checkbox
               checked={inbound.timestamped}
               onCheckedChange={(c) => set('timestamped', c === true)}
@@ -397,14 +437,63 @@ export function InboundAlertFields({
               </Label>
               <Input
                 id="inbound-timestamp-header"
+                maxLength={100}
                 className="font-mono"
+                dir="ltr"
+                spellCheck={false}
                 value={inbound.timestampHeader}
                 onChange={(e) => set('timestampHeader', e.target.value)}
+                aria-invalid={!!errorFor('inboundTimestampHeader')}
               />
+              {fieldError('inboundTimestampHeader')}
             </div>
           </div>
         )}
       </div>
     </div>
+  )
+}
+
+/** Only public services need a freshness condition for automatic publication. */
+export function InboundFreshness({ values, set, errorFor, fieldError }: MonitorFields) {
+  const intl = useIntl()
+  const inbound = values.inbound
+  const label = intl.formatMessage({
+    id: 'admin.status.monitors.inbound.stale',
+    defaultMessage: 'Alert freshness',
+  })
+  const unit = intl.formatMessage({
+    id: 'admin.status.monitors.inbound.staleAfter',
+    defaultMessage: 'minutes since the last Down alert',
+  })
+  return (
+    <MonitorDisclosure
+      title={label}
+      summary={intl.formatNumber(inbound.staleMinutes) + ' ' + unit}
+      invalid={!!errorFor('inboundStale')}
+    >
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Input
+          id="inbound-stale"
+          type="number"
+          className="w-24"
+          aria-label={label}
+          min={MIN_INBOUND_STALE_MINUTES}
+          max={MAX_INBOUND_STALE_MINUTES}
+          value={inbound.staleMinutes || ''}
+          aria-invalid={!!errorFor('inboundStale')}
+          onChange={(e) => set('inbound', { ...inbound, staleMinutes: Number(e.target.value) })}
+        />
+        <Label htmlFor="inbound-stale">{unit}</Label>
+      </div>
+      {fieldError('inboundStale')}
+      <p className="text-xs text-muted-foreground">
+        {intl.formatMessage({
+          id: 'admin.status.monitors.inbound.staleHelp',
+          defaultMessage:
+            'If the last Down alert is older than this, automatic posting waits for a fresh alert.',
+        })}
+      </p>
+    </MonitorDisclosure>
   )
 }

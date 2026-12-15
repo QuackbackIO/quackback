@@ -24,11 +24,20 @@ import type { IntlShape } from 'react-intl'
 import type { StatusComponentAdmin, StatusMonitorHealth } from '@/lib/client/queries/status'
 import type { MonitorSettingsInput } from '@/lib/shared/status-monitor-config'
 import type { DnsRecordType, MonitorTestInput } from '@/lib/shared/status-monitor-probe'
+import { parsePath } from '@/lib/shared/status-inbound-mapping'
+import {
+  hasBadHeaderValue,
+  isHttpHeaderName,
+  isProbeHeaderName,
+} from '@/lib/shared/status-monitor-headers'
 import {
   DEFAULT_INBOUND_SIGNATURE_HEADER,
   DEFAULT_INBOUND_TIMESTAMP_HEADER,
   DEFAULT_INBOUND_STALE_MINUTES,
+  MIN_INBOUND_STALE_MINUTES,
+  MAX_INBOUND_STALE_MINUTES,
   INBOUND_ALERT_PRESETS,
+  inboundAlertMappingSchema,
   type InboundAlertMapping,
 } from '@/lib/shared/status-inbound-alert'
 
@@ -74,6 +83,20 @@ function problemRank(row: MonitorRow): number {
   if (state === 'down') return 0
   if (state === null) return row.component.status === 'operational' ? 2 : 1
   return state === 'up' ? 2 : 1
+}
+
+/** A short, non-secret target for the list and the detail header. */
+export function monitorTarget(component: StatusComponentAdmin): string | null {
+  const check = component.checkConfig
+  if (!check) return null
+  if (isHttpCheck(component.checkType))
+    return check.url ? (httpTarget(check.url)?.host ?? null) : null
+  if (component.checkType === 'port' && check.host && check.port) {
+    return check.host.includes(':')
+      ? `[${check.host}]:${check.port}`
+      : `${check.host}:${check.port}`
+  }
+  return component.checkType === 'dns' ? (check.host ?? null) : null
 }
 
 function matches(row: MonitorRow, term: string): boolean {
@@ -248,7 +271,7 @@ export interface MonitorFormValues {
   certWarn: boolean
   downAlerts: AlertRecipients
   upAlerts: AlertRecipients
-  graceMinutes: number | null
+  graceSeconds: number | null
   inbound: InboundFormValues
   visibility: MonitorVisibility
   segmentIds: string[]
@@ -273,6 +296,9 @@ export interface InboundFormValues {
   /** Values meaning Down, as typed: comma-separated. */
   downValues: string
   upValues: string
+  /** Preserve values containing commas on an unrelated edit of an API-created monitor. */
+  savedDownValues?: string[]
+  savedUpValues?: string[]
   messagePath: string
   alertIdPath: string
   staleMinutes: number
@@ -291,7 +317,8 @@ export interface InboundFormValues {
 export const MIN_SIGNING_SECRET_LENGTH = 16
 
 /** Comma-separated values as a list, each once. */
-export function splitValues(text: string): string[] {
+export function splitValues(text: string, saved?: string[]): string[] {
+  if (saved && text === saved.join(', ')) return saved
   const seen = new Set<string>()
   return text
     .split(',')
@@ -307,6 +334,8 @@ export function inboundFormFrom(
     statePath: mapping.statePath ?? '',
     downValues: (mapping.downValues ?? []).join(', '),
     upValues: (mapping.upValues ?? []).join(', '),
+    savedDownValues: mapping.downValues,
+    savedUpValues: mapping.upValues,
     messagePath: mapping.messagePath ?? '',
     alertIdPath: mapping.alertIdPath ?? '',
     staleMinutes: mapping.staleMinutes ?? DEFAULT_INBOUND_STALE_MINUTES,
@@ -323,8 +352,8 @@ export function inboundFormFrom(
 export function inboundMappingFromForm(values: InboundFormValues): InboundAlertMapping {
   const mapping: InboundAlertMapping = {
     statePath: values.statePath.trim(),
-    downValues: splitValues(values.downValues),
-    upValues: splitValues(values.upValues),
+    downValues: splitValues(values.downValues, values.savedDownValues),
+    upValues: splitValues(values.upValues, values.savedUpValues),
   }
   if (values.messagePath.trim()) mapping.messagePath = values.messagePath.trim()
   if (values.alertIdPath.trim()) mapping.alertIdPath = values.alertIdPath.trim()
@@ -354,6 +383,13 @@ export function alertRecipientsFromStored(stored: string[] | null | undefined): 
 export function alertRecipientsToStored(value: AlertRecipients): string[] | null {
   if (value.mode === 'everyone') return null
   return value.mode === 'off' ? [] : value.ids
+}
+
+export function sameRecipients(a: AlertRecipients, b: AlertRecipients): boolean {
+  if (a.mode !== b.mode) return false
+  if (a.mode !== 'chosen') return true
+  const ids = new Set(a.ids)
+  return ids.size === b.ids.length && b.ids.every((id) => ids.has(id))
 }
 
 export const DEFAULT_CERT_WARN_DAYS = [14, 3]
@@ -396,9 +432,9 @@ export function emptyMonitorForm(
     certWarn: true,
     downAlerts: { mode: 'everyone', ids: [] },
     upAlerts: { mode: 'everyone', ids: [] },
-    graceMinutes: null,
+    graceSeconds: null,
     inbound: inboundFormFrom(INBOUND_ALERT_PRESETS.status_up_down),
-    visibility: 'everyone',
+    visibility: 'hidden',
     segmentIds: [],
     publicName: '',
     description: '',
@@ -407,7 +443,10 @@ export function emptyMonitorForm(
     showResponseTime: false,
     downStatus: 'major_outage',
     publishMode: 'confirm_first',
-    escalationMinutes: 10,
+    escalationMinutes: Math.max(
+      10,
+      minimumEscalationMinutes(Math.max(60, floorSeconds), floorSeconds)
+    ),
     checkSources: null,
     downQuorum: null,
   }
@@ -431,13 +470,15 @@ export function formFromComponent(
     intervalSeconds: c.intervalSeconds ?? base.intervalSeconds,
     method: check?.method ?? 'GET',
     expectedStatus: expectedStatusText(check?.expectedStatus),
-    timeoutSeconds: check?.timeoutMs ? Math.round(check.timeoutMs / 1000) : DEFAULT_TIMEOUT_SECONDS,
+    timeoutSeconds: check?.timeoutMs ? check.timeoutMs / 1000 : DEFAULT_TIMEOUT_SECONDS,
     headers: check?.headers ?? [],
-    secretHeaders: (check?.secretHeaderNames ?? []).map((name) => ({
-      name,
-      value: '',
-      stored: true,
-    })),
+    secretHeaders: (check?.secretHeaderNames ?? c.retainedHttpAuth?.secretHeaderNames ?? []).map(
+      (name) => ({
+        name,
+        value: '',
+        stored: true,
+      })
+    ),
     keywordText: check?.keyword?.text ?? '',
     keywordMode: check?.keyword?.mode ?? 'present',
     host: check?.host ?? '',
@@ -450,7 +491,7 @@ export function formFromComponent(
     certWarn: check ? (check.certExpiryWarnDays?.length ?? 0) > 0 : true,
     downAlerts: alertRecipientsFromStored(c.downAlertRecipients),
     upAlerts: alertRecipientsFromStored(c.upAlertRecipients),
-    graceMinutes: c.graceSeconds ? Math.round(c.graceSeconds / 60) : null,
+    graceSeconds: c.automaticGrace ? null : c.graceSeconds,
     inbound: c.inboundAlert ? inboundFormFrom(c.inboundAlert) : base.inbound,
     visibility: c.visibility,
     segmentIds: c.segmentIds,
@@ -491,17 +532,28 @@ export type MonitorFormError =
   | { field: 'name'; code: 'required' }
   | { field: 'url'; code: 'required' | 'invalid' }
   | { field: 'keywordText'; code: 'required' }
-  | { field: 'host'; code: 'required' | 'invalid' }
+  | { field: 'host'; code: 'required' | 'invalid' | 'domain' }
   | { field: 'port'; code: 'invalid' }
   | { field: 'resolver'; code: 'invalid' }
   | { field: 'answerValue'; code: 'required' }
   | { field: 'expectedStatus'; code: 'invalid' }
+  | {
+      field: 'timeoutSeconds' | 'graceSeconds' | 'inboundStale' | 'escalationMinutes'
+      code: 'range'
+      min: number
+      max: number
+    }
   | { field: 'escalationMinutes'; code: 'too_short'; minimum: number }
   | { field: 'segmentIds'; code: 'required' }
   | { field: 'secretHeaders'; code: 'value_required'; name: string }
+  | { field: 'headers'; code: 'invalid' }
   | { field: 'downAlerts' | 'upAlerts'; code: 'required' }
   | { field: 'inboundStatePath'; code: 'required' }
-  | { field: 'inboundValues'; code: 'required' | 'overlap' }
+  | {
+      field: 'inboundMessagePath' | 'inboundAlertIdPath' | 'inboundTimestampHeader'
+      code: 'invalid'
+    }
+  | { field: 'inboundValues'; code: 'required' | 'overlap' | 'limit' }
   | { field: 'inboundSignatureHeader'; code: 'required' }
   | { field: 'inboundSecret'; code: 'required' | 'too_short' }
 
@@ -510,23 +562,58 @@ export function isProbed(type: MonitorType): boolean {
   return type === 'http' || type === 'keyword' || type === 'port' || type === 'dns'
 }
 
-/** Types whose check is an HTTP request: a URL, headers and the Advanced settings. */
+/** Both URL checks share a request. The content condition selects the stored type. */
 export function isHttpCheck(type: MonitorType): boolean {
   return type === 'http' || type === 'keyword'
 }
 
 /** Whether the check reads a certificate: HTTP(S), Keyword, and Port with TLS. */
-export function readsCertificate(values: Pick<MonitorFormValues, 'type' | 'tls'>): boolean {
-  return isHttpCheck(values.type) || (values.type === 'port' && values.tls)
+export function readsCertificate(values: Pick<MonitorFormValues, 'type' | 'tls' | 'url'>): boolean {
+  return (
+    (isHttpCheck(values.type) && /^https:\/\//i.test(values.url.trim())) ||
+    (values.type === 'port' && values.tls)
+  )
+}
+
+function httpTarget(value: string): URL | null {
+  if (value.trim().length > 2048 || !/^https?:\/\/[^\s/]+/i.test(value.trim())) return null
+  try {
+    const target = new URL(value)
+    return target.username || target.password ? null : target
+  } catch {
+    return null
+  }
+}
+
+export function suggestedMonitorName(values: MonitorFormValues): string {
+  const host = isHttpCheck(values.type)
+    ? httpTarget(values.url)?.hostname
+    : isProbed(values.type)
+      ? values.host.trim()
+      : ''
+  return host?.slice(0, 200) ?? ''
+}
+
+/** Never send a retained credential to a different origin, even for a draft test. */
+export function needsNewSecrets(
+  values: MonitorFormValues,
+  original: StatusComponentAdmin | null
+): boolean {
+  if (!isHttpCheck(values.type) || !original) return false
+  const target = httpTarget(values.url)
+  const prior =
+    httpTarget(original.checkConfig?.url ?? '')?.origin ?? original.retainedHttpAuth?.origin
+  return !!target && target.origin !== prior
 }
 
 const HOST_NAME = /^(?!-)[a-z0-9_-]{1,63}(?<!-)(\.(?!-)[a-z0-9_-]{1,63}(?<!-))*\.?$/i
-const IP_ADDRESS = /^(\d{1,3}(\.\d{1,3}){3}|\[?[0-9a-f:.]*:[0-9a-f:.]*\]?)$/i
+const IPV4_LITERAL = /^\d+(?:\.\d+){3}$/
 
 /** A host name or IP address as typed for a Port or DNS check, before the server checks it. */
 export function looksLikeHost(text: string): boolean {
   const host = text.trim()
-  return host.length > 0 && host.length <= 253 && (HOST_NAME.test(host) || IP_ADDRESS.test(host))
+  if (host.length > 253) return false
+  return host.includes(':') || IPV4_LITERAL.test(host) ? validIpAddress(host) : HOST_NAME.test(host)
 }
 
 /** A Port check's port as typed, or null when it is not a whole number from 1 to 65535. */
@@ -556,34 +643,81 @@ export function testInputFromStored(
     headers: check.headers,
     body: check.body,
     expectedStatus: check.expectedStatus,
-    keyword: check.keyword,
+    keyword: type === 'keyword' ? check.keyword : undefined,
     followRedirects: check.followRedirects,
     timeoutMs,
   }
 }
 
-/** Test now's input for the check the form describes, or null when it is not filled in yet. */
-export function testInputFromForm(values: MonitorFormValues): MonitorTestInput | null {
-  const timeoutMs = values.timeoutSeconds * 1000
-  if (values.type === 'port') {
-    const port = parsePort(values.port)
-    if (!looksLikeHost(values.host) || port === null) return null
-    return { type: 'port', host: values.host.trim(), port, tls: values.tls, timeoutMs }
-  }
-  if (values.type === 'dns') {
-    if (!looksLikeHost(values.host)) return null
-    const value = values.answerValue.trim()
+export type DraftTestInput = MonitorTestInput & {
+  monitorId?: string
+  retainedSecretHeaders?: string[]
+}
+
+/** Match the saved probe, including API-only options. No stored secret values go to the browser. */
+export function testInputFromForm(
+  values: MonitorFormValues,
+  original: StatusComponentAdmin | null = null
+): DraftTestInput | null {
+  if (!isProbed(values.type) || validateProbe(values, original).length) return null
+  const stored = original?.checkConfig ?? null
+  if (isHttpCheck(values.type)) {
+    const check = checkFromForm(values, stored)
+    const retained = values.secretHeaders.filter((h) => h.stored && !h.value)
     return {
-      type: 'dns',
-      host: values.host.trim(),
-      recordType: values.recordType,
-      resolver: values.resolver.trim() || null,
-      expectedAnswer:
-        values.answerMode !== 'any' && value ? { mode: values.answerMode, value } : null,
-      timeoutMs,
+      url: values.url.trim(),
+      method: values.method,
+      headers: [
+        ...(check.headers ?? []),
+        ...values.secretHeaders
+          .filter((h) => h.name.trim() && h.value)
+          .map((h) => ({ name: h.name.trim(), value: h.value, secret: true })),
+      ],
+      body: check.body,
+      followRedirects: check.followRedirects,
+      expectedStatus: check.expectedStatus,
+      keyword: check.keyword && {
+        ...check.keyword,
+        caseInsensitive: check.keyword.caseInsensitive ?? true,
+      },
+      timeoutMs: check.timeoutMs,
+      ...(original && retained.length
+        ? {
+            monitorId: original.id,
+            retainedSecretHeaders: retained.map((h) => h.name),
+          }
+        : {}),
     }
   }
-  return null
+  const timeoutMs = stored?.timeoutMs ?? DEFAULT_TIMEOUT_SECONDS * 1000
+  const host = values.host.trim()
+  if (values.type === 'port') {
+    return { type: 'port', host, port: Number(values.port), tls: values.tls, timeoutMs }
+  }
+  return {
+    type: 'dns',
+    host,
+    recordType: values.recordType,
+    resolver: values.resolver.trim() || null,
+    expectedAnswer:
+      values.answerMode === 'any'
+        ? null
+        : { mode: values.answerMode, value: values.answerValue.trim() },
+    timeoutMs,
+  }
+}
+
+/** A name, schedule, location, audience, webhook mapping or recipient edit keeps health. */
+export function checkChanges(
+  original: StatusComponentAdmin,
+  values: MonitorFormValues,
+  floor: number
+): boolean {
+  if (values.type !== original.checkType) return true
+  if (!isProbed(values.type)) return false
+  const before = testInputFromForm(formFromComponent(original, floor), original)
+  const after = testInputFromForm(values, original)
+  return after !== null && !sameJson(before, after)
 }
 
 /** The shortest escalation the server accepts: 2 monitoring intervals, in minutes. */
@@ -591,31 +725,63 @@ export function minimumEscalationMinutes(intervalSeconds: number, floorSeconds: 
   return Math.ceil((2 * Math.max(intervalSeconds, floorSeconds)) / 60)
 }
 
-/** Whether the form shows the escalation window: a probed monitor on the page that confirms first. */
 export function escalationShown(values: MonitorFormValues): boolean {
   return (
-    isProbed(values.type) &&
+    values.type !== 'manual' &&
     values.visibility !== 'hidden' &&
     values.publishMode === 'confirm_first'
   )
 }
 
-export function validateMonitorForm(
+export function minimumReviewMinutes(values: MonitorFormValues, floor: number): number {
+  return isProbed(values.type) ? minimumEscalationMinutes(values.intervalSeconds, floor) : 1
+}
+
+export function isCredentialHeader(name: string): boolean {
+  return ['authorization', 'cookie', 'proxy-authorization'].includes(name.trim().toLowerCase())
+}
+
+/** Non-minute API overrides are edited in seconds, without rounding. */
+export function graceUnit(original: StatusComponentAdmin | null): 1 | 60 {
+  return original?.graceSeconds && !original.automaticGrace && original.graceSeconds % 60 ? 1 : 60
+}
+
+function validIpAddress(value: string): boolean {
+  if (value.length > 64) return false
+  if (IPV4_LITERAL.test(value)) {
+    return value.split('.').every((part) => String(Number(part)) === part && Number(part) <= 255)
+  }
+  const address = value.startsWith('[') && value.endsWith(']') ? value.slice(1, -1) : value
+  if (!address.includes(':') || !/^[0-9a-f:.]+$/i.test(address)) return false
+  try {
+    return new URL('https://[' + address + ']/').hostname.length > 2
+  } catch {
+    return false
+  }
+}
+
+/** Test now validates only the check. Saving also validates the remaining settings. */
+export function validateProbe(
   values: MonitorFormValues,
-  floorSeconds: number
+  original: StatusComponentAdmin | null = null
 ): MonitorFormError[] {
   const errors: MonitorFormError[] = []
-  if (!values.name.trim()) errors.push({ field: 'name', code: 'required' })
   if (values.type === 'port' || values.type === 'dns') {
-    if (!values.host.trim()) errors.push({ field: 'host', code: 'required' })
-    else if (!looksLikeHost(values.host)) errors.push({ field: 'host', code: 'invalid' })
+    const host = values.host.trim()
+    if (!host) errors.push({ field: 'host', code: 'required' })
+    else if (
+      values.type === 'dns' &&
+      (!HOST_NAME.test(host) || IPV4_LITERAL.test(host.replace(/\.$/, '')) || host.length > 253)
+    )
+      errors.push({ field: 'host', code: 'domain' })
+    else if (!looksLikeHost(host)) errors.push({ field: 'host', code: 'invalid' })
   }
   if (values.type === 'port' && parsePort(values.port) === null) {
     errors.push({ field: 'port', code: 'invalid' })
   }
   if (values.type === 'dns') {
     const resolver = values.resolver.trim()
-    if (resolver && !IP_ADDRESS.test(resolver)) errors.push({ field: 'resolver', code: 'invalid' })
+    if (resolver && !validIpAddress(resolver)) errors.push({ field: 'resolver', code: 'invalid' })
     if (values.answerMode !== 'any' && !values.answerValue.trim()) {
       errors.push({ field: 'answerValue', code: 'required' })
     }
@@ -623,23 +789,90 @@ export function validateMonitorForm(
   if (isHttpCheck(values.type)) {
     const url = values.url.trim()
     if (!url) errors.push({ field: 'url', code: 'required' })
-    else if (!/^https?:\/\/[^\s/]+/i.test(url)) errors.push({ field: 'url', code: 'invalid' })
+    else if (!httpTarget(url)) errors.push({ field: 'url', code: 'invalid' })
     if (values.type === 'keyword' && !values.keywordText.trim()) {
       errors.push({ field: 'keywordText', code: 'required' })
     }
-    if (parseExpectedStatus(values.expectedStatus) === null) {
+    const codes = parseExpectedStatus(values.expectedStatus)
+    if (!codes?.length || codes.length > 20) {
       errors.push({ field: 'expectedStatus', code: 'invalid' })
     }
+    const timeout = values.timeoutSeconds
+    if (
+      !Number.isFinite(timeout) ||
+      timeout < 1 ||
+      timeout > 30 ||
+      Math.abs(Math.round(timeout * 1000) - timeout * 1000) > 1e-6
+    ) {
+      errors.push({ field: 'timeoutSeconds', code: 'range', min: 1, max: 30 })
+    }
+    const headers = [...values.headers, ...values.secretHeaders]
+    if (
+      headers.some((h) => !isProbeHeaderName(h.name.trim()) || hasBadHeaderValue(h.value)) ||
+      values.headers.some((h) => isCredentialHeader(h.name))
+    ) {
+      errors.push({ field: 'headers', code: 'invalid' })
+    }
+    const moved = needsNewSecrets(values, original)
     for (const header of values.secretHeaders) {
-      if (!header.stored && !header.value) {
+      if ((!header.stored || moved) && !header.value && header.name.trim()) {
         errors.push({ field: 'secretHeaders', code: 'value_required', name: header.name })
       }
     }
   }
-  if (values.type === 'inbound') errors.push(...validateInbound(values.inbound))
+  return errors
+}
+
+export function validateMonitorForm(
+  values: MonitorFormValues,
+  floorSeconds: number,
+  original: StatusComponentAdmin | null = null
+): MonitorFormError[] {
+  const errors: MonitorFormError[] = []
+  if (!values.name.trim()) errors.push({ field: 'name', code: 'required' })
+  errors.push(...validateProbe(values, original))
+  if (
+    values.type === 'heartbeat' &&
+    values.graceSeconds !== null &&
+    (!Number.isInteger(values.graceSeconds) ||
+      values.graceSeconds < 60 ||
+      values.graceSeconds > 86400)
+  ) {
+    const unit = graceUnit(original)
+    errors.push({ field: 'graceSeconds', code: 'range', min: 60 / unit, max: 86400 / unit })
+  }
+  if (values.type === 'inbound') {
+    errors.push(...validateInbound(values.inbound))
+    const minutes = values.inbound.staleMinutes
+    if (
+      values.visibility !== 'hidden' &&
+      (!Number.isInteger(minutes) ||
+        minutes < MIN_INBOUND_STALE_MINUTES ||
+        minutes > MAX_INBOUND_STALE_MINUTES)
+    ) {
+      errors.push({
+        field: 'inboundStale',
+        code: 'range',
+        min: MIN_INBOUND_STALE_MINUTES,
+        max: MAX_INBOUND_STALE_MINUTES,
+      })
+    }
+  }
   if (escalationShown(values)) {
-    const minimum = minimumEscalationMinutes(values.intervalSeconds, floorSeconds)
-    if (values.escalationMinutes < minimum) {
+    const minimum = minimumReviewMinutes(values, floorSeconds)
+    const unchanged =
+      original?.checkType === values.type &&
+      original.intervalSeconds === values.intervalSeconds &&
+      original.escalationMinutes === values.escalationMinutes &&
+      original.visibility !== 'hidden' &&
+      original.publishMode === 'confirm_first'
+    if (
+      !Number.isInteger(values.escalationMinutes) ||
+      values.escalationMinutes < 1 ||
+      values.escalationMinutes > 2880
+    ) {
+      errors.push({ field: 'escalationMinutes', code: 'range', min: minimum, max: 2880 })
+    } else if (!unchanged && values.escalationMinutes < minimum) {
       errors.push({ field: 'escalationMinutes', code: 'too_short', minimum })
     }
   }
@@ -656,19 +889,40 @@ export function validateMonitorForm(
   return errors
 }
 
-function validateInbound(inbound: InboundFormValues): MonitorFormError[] {
+export function validateInboundFields(inbound: InboundFormValues): MonitorFormError[] {
   const errors: MonitorFormError[] = []
-  if (!inbound.statePath.trim()) errors.push({ field: 'inboundStatePath', code: 'required' })
-  const down = splitValues(inbound.downValues)
-  const up = splitValues(inbound.upValues)
+  if (!parsePath(inbound.statePath)) errors.push({ field: 'inboundStatePath', code: 'required' })
+  if (inbound.messagePath.trim() && !parsePath(inbound.messagePath))
+    errors.push({ field: 'inboundMessagePath', code: 'invalid' })
+  if (inbound.alertIdPath.trim() && !parsePath(inbound.alertIdPath))
+    errors.push({ field: 'inboundAlertIdPath', code: 'invalid' })
+  const { downValues: down, upValues: up } = inboundMappingFromForm(inbound)
   if (down.length === 0 || up.length === 0) {
     errors.push({ field: 'inboundValues', code: 'required' })
+  } else if (
+    !inboundAlertMappingSchema.shape.downValues.safeParse(down).success ||
+    !inboundAlertMappingSchema.shape.upValues.safeParse(up).success
+  ) {
+    errors.push({ field: 'inboundValues', code: 'limit' })
   } else if (up.some((v) => down.some((d) => d.toLowerCase() === v.toLowerCase()))) {
     errors.push({ field: 'inboundValues', code: 'overlap' })
   }
+  return errors
+}
+
+function validateInbound(inbound: InboundFormValues): MonitorFormError[] {
+  const errors = validateInboundFields(inbound)
   if (inbound.signed) {
-    if (!inbound.signatureHeader.trim()) {
+    if (!isHttpHeaderName(inbound.signatureHeader.trim())) {
       errors.push({ field: 'inboundSignatureHeader', code: 'required' })
+    }
+    if (
+      inbound.timestamped &&
+      (!isHttpHeaderName(inbound.timestampHeader.trim()) ||
+        inbound.timestampHeader.trim().toLowerCase() ===
+          inbound.signatureHeader.trim().toLowerCase())
+    ) {
+      errors.push({ field: 'inboundTimestampHeader', code: 'invalid' })
     }
     const secret = inbound.signingSecret
     if (!secret && !inbound.hasStoredSecret) {
@@ -736,23 +990,25 @@ function checkFromForm(values: MonitorFormValues, stored: StoredCheck | null) {
     ),
     timeoutMs: unlessDefault(
       'timeoutMs',
-      values.timeoutSeconds * 1000,
+      Math.round(values.timeoutSeconds * 1000),
       values.timeoutSeconds === DEFAULT_TIMEOUT_SECONDS
     ),
-    headers: values.headers.filter((h) => h.name.trim()),
+    headers: values.headers
+      .filter((h) => h.name.trim())
+      .map((h) => ({ ...h, name: h.name.trim() })),
     keyword,
     certExpiryWarnDays: values.certWarn
       ? kept.certExpiryWarnDays && kept.certExpiryWarnDays.length > 0
         ? kept.certExpiryWarnDays
         : DEFAULT_CERT_WARN_DAYS
-      : null,
+      : undefined,
   }
   if ((check.headers as unknown[]).length === 0) delete check.headers
   for (const key of Object.keys(check)) if (check[key] === undefined) delete check[key]
   return check as NonNullable<MonitorSettingsInput['check']>
 }
 
-function sameJson(a: unknown, b: unknown): boolean {
+export function sameJson(a: unknown, b: unknown): boolean {
   const norm = (v: unknown) =>
     JSON.stringify(v, (_k, x) =>
       x && typeof x === 'object' && !Array.isArray(x)
@@ -769,6 +1025,32 @@ export interface MonitorSavePayload {
   showUptime: boolean
   segmentIds: string[]
   monitor: MonitorSettingsInput
+}
+
+/**
+ * An edit is relative to the snapshot the editor opened with. Omit unchanged
+ * settings so a rename cannot undo another teammate's restriction, posting
+ * policy or change of check type. Visibility and segments are one choice.
+ */
+export function monitorEdits(payload: MonitorSavePayload, original: StatusComponentAdmin) {
+  const { name, description, groupId, showUptime, segmentIds } = payload
+  const monitor = { ...payload.monitor }
+  const sameAudience =
+    monitor.visibility === original.visibility && sameJson(segmentIds, original.segmentIds)
+  if (sameAudience) delete monitor.visibility
+  if (monitor.checkType === original.checkType) delete monitor.checkType
+  if (monitor.publicName === original.publicName) delete monitor.publicName
+  if (monitor.downStatus === original.downStatus) delete monitor.downStatus
+  if (monitor.publishMode === original.publishMode) delete monitor.publishMode
+  return {
+    id: original.id,
+    ...(name !== original.name && { name }),
+    ...(description !== original.description && { description }),
+    ...(groupId !== original.groupId && { groupId }),
+    ...(showUptime !== original.showUptime && { showUptime }),
+    ...(!sameAudience && { segmentIds }),
+    monitor,
+  }
 }
 
 /**
@@ -799,13 +1081,19 @@ export function toSavePayload(
     }
     monitor.downStatus = values.downStatus
     monitor.publishMode = values.publishMode
+    const minimum = minimumReviewMinutes(values, floorSeconds)
     const escalation =
-      isProbed(values.type) && !escalationShown(values)
-        ? Math.max(
-            values.escalationMinutes,
-            minimumEscalationMinutes(values.intervalSeconds, floorSeconds)
+      escalationShown(values) ||
+      (same &&
+        monitor.intervalSeconds === undefined &&
+        same.escalationMinutes === values.escalationMinutes)
+        ? values.escalationMinutes
+        : Math.max(
+            minimum,
+            Number.isInteger(values.escalationMinutes) && values.escalationMinutes <= 2880
+              ? values.escalationMinutes
+              : (same?.escalationMinutes ?? 10)
           )
-        : values.escalationMinutes
     if (!same || monitor.intervalSeconds !== undefined || escalation !== same.escalationMinutes) {
       monitor.escalationMinutes = escalation
     }
@@ -843,6 +1131,14 @@ export function toSavePayload(
   }
   if (values.type === 'inbound') {
     const mapping = inboundMappingFromForm(values.inbound)
+    if (
+      values.visibility === 'hidden' &&
+      (!Number.isInteger(values.inbound.staleMinutes) ||
+        values.inbound.staleMinutes < MIN_INBOUND_STALE_MINUTES ||
+        values.inbound.staleMinutes > MAX_INBOUND_STALE_MINUTES)
+    ) {
+      mapping.staleMinutes = same?.inboundAlert?.staleMinutes ?? DEFAULT_INBOUND_STALE_MINUTES
+    }
     const { hasSigningSecret: _stored, ...storedMapping } = same?.inboundAlert ?? {}
     if (!same || !sameJson(mapping, storedMapping)) monitor.inbound = mapping
     if (values.inbound.signed && values.inbound.signingSecret) {
@@ -850,9 +1146,9 @@ export function toSavePayload(
     }
   }
   if (values.type === 'heartbeat') {
-    const storedMinutes = same?.graceSeconds ? Math.round(same.graceSeconds / 60) : null
-    if (!same || values.graceMinutes !== storedMinutes) {
-      monitor.graceSeconds = values.graceMinutes ? values.graceMinutes * 60 : null
+    const stored = same?.automaticGrace ? null : same?.graceSeconds
+    if (!same || values.graceSeconds !== stored) {
+      monitor.graceSeconds = values.graceSeconds
     }
   }
   return {

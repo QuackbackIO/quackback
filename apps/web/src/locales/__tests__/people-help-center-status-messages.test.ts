@@ -50,6 +50,8 @@ const VALUES = {
   permission: 'status_page.publish',
   publish: 'status_page.publish',
   manage: 'status_page.manage',
+  min: 1,
+  path: 'data.state',
   max: 2,
   minutes: 2,
   ms: 2,

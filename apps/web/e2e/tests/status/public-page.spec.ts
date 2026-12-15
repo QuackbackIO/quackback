@@ -3,7 +3,7 @@
  *
  * Journeys: STA-P-01, STA-P-02, STA-P-03, STA-P-04, STA-P-08, STA-P-10,
  * STA-P-11, STA-P-12, STA-P-13, STA-P-14, STA-P-15, STA-P-19, STA-P-28,
- * STA-P-29.
+ * STA-P-29, STA-M-16.
  *
  * The hero, the "No incidents" line and the feed cap are workspace-wide, so
  * these assert only on this test's own services and incidents.
@@ -465,7 +465,7 @@ test(
 )
 
 test(
-  'STA-P-29 a checked monitor shows its measured uptime under its Name on status page',
+  'STA-P-29 STA-M-16 a checked service shows measured uptime under its public name, with daily details and 30 days on a phone',
   { tag: '@core' },
   async ({ page, marker }) => {
     const friendly = `${marker} checkout health probe`
@@ -510,10 +510,21 @@ test(
     await page.goto('/status')
     await expect(serviceRowOn(page, publicName)).toBeVisible()
     await expect(page.getByText(friendly)).toHaveCount(0)
-    await expect(page.getByLabel(`${publicName} uptime, last 90 days`)).toBeVisible()
-    await expect(
-      page.getByLabel(new RegExp(`: 75% uptime, Partial outage, no incidents$`)).first()
-    ).toBeAttached()
-    await expect(page.getByLabel(/: No data$/).first()).toBeAttached()
+    const desktop = page.getByRole('group', { name: `${publicName} uptime, last 90 days` })
+    await expect(desktop.getByRole('button')).toHaveCount(90)
+    await expect(desktop.getByLabel(/: No data$/).first()).toBeVisible()
+    const outage = /: 75% uptime, Partial outage, no incidents$/
+    // The buttons have accessible names. Only the open tooltip renders the text.
+    const dayDetails = page.getByText(outage)
+    await desktop.getByRole('button', { name: outage }).hover()
+    await expect(dayDetails).toBeVisible()
+
+    await page.mouse.move(0, 0)
+    await expect(dayDetails).toBeHidden()
+    await page.setViewportSize({ width: 390, height: 844 })
+    const mobile = page.getByRole('group', { name: `${publicName} uptime, last 30 days` })
+    await expect(mobile.getByRole('button')).toHaveCount(30)
+    await mobile.getByRole('button', { name: outage }).click()
+    await expect(dayDetails).toBeVisible()
   }
 )

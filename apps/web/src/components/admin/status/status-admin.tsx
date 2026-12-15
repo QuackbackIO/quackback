@@ -134,9 +134,11 @@ function useActiveView(fallback: StatusAdminView, access: StatusAccess): StatusA
 function StatusFilterNav({
   fallback,
   access,
+  onSelect,
 }: {
   fallback: StatusAdminView
   access: StatusAccess
+  onSelect?: () => void
 }) {
   const intl = useIntl()
   const view = useActiveView(fallback, access)
@@ -155,6 +157,7 @@ function StatusFilterNav({
     : undefined
 
   function go(next: StatusAdminView) {
+    onSelect?.()
     if (next === 'monitors') void navigate({ to: '/admin/status/monitors' })
     else void navigate({ to: '/admin/status', search: { view: next } })
   }
@@ -282,6 +285,9 @@ export function StatusAdmin() {
         defaultMessage: 'Status',
       })}
       filters={<StatusFilterNav fallback={fallback} access={access} />}
+      mobileNavigation={(close) => (
+        <StatusFilterNav fallback={fallback} access={access} onSelect={close} />
+      )}
     >
       <Outlet />
     </AdminFilterLayout>
