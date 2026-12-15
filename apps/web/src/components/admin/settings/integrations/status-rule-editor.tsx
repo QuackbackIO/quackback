@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import {
@@ -18,6 +19,7 @@ import {
 import { adminQueries } from '@/lib/client/queries/admin'
 import { fetchStatusRuleBoardsFn } from '@/lib/server/functions/status-sync'
 import type { StatusRule } from '@/lib/shared/status-rules'
+import { SettingRow } from '../setting-row'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/shared/utils'
 
@@ -61,6 +63,7 @@ export function StatusRuleEditor({
   onSave,
 }: RuleEditorProps) {
   const intl = useIntl()
+  const editorId = useId()
   const { data: statuses } = useSuspenseQuery(adminQueries.statuses())
   const { data: boards } = useSuspenseQuery({
     queryKey: ['admin', 'status-rule-boards'],
@@ -159,6 +162,8 @@ export function StatusRuleEditor({
             const update = (patch: Partial<StatusRule>) =>
               onEdit(rules.map((row) => (row.id === rule.id ? { ...row, ...patch } : row)))
             const direction = directions[rule.direction]
+            const notifyId = `${editorId}-notify-${index}`
+            const notifyDisabled = disabled || reviewInbound || rule.direction === 'to_remote'
             return (
               <div
                 key={rule.id}
@@ -205,18 +210,25 @@ export function StatusRuleEditor({
                       }
                       disabled={disabled}
                     />
-                    <div className="flex items-center justify-center gap-1.5">
-                      <span className="max-w-24 [overflow-wrap:anywhere] text-xs leading-tight text-muted-foreground @xl:hidden">
-                        {notifyLabel}
-                      </span>
-                      <Switch
-                        aria-label={notifyLabel}
-                        title={notifyLabel}
-                        checked={!reviewInbound && rule.direction !== 'to_remote' && rule.notify}
-                        disabled={disabled || reviewInbound || rule.direction === 'to_remote'}
-                        onCheckedChange={(notify) => update({ notify })}
-                      />
-                    </div>
+                    <SettingRow
+                      htmlFor={notifyId}
+                      className="justify-center gap-1.5 py-0 @xl:[&>div:first-child]:sr-only"
+                      disabled={notifyDisabled}
+                      label={
+                        <span className="max-w-24 [overflow-wrap:anywhere] text-xs font-normal leading-tight text-muted-foreground">
+                          {notifyLabel}
+                        </span>
+                      }
+                      control={
+                        <Switch
+                          id={notifyId}
+                          title={notifyLabel}
+                          checked={!reviewInbound && rule.direction !== 'to_remote' && rule.notify}
+                          disabled={notifyDisabled}
+                          onCheckedChange={(notify) => update({ notify })}
+                        />
+                      }
+                    />
                     <Button
                       variant="ghost"
                       type="button"
