@@ -564,7 +564,7 @@ describe('dispatchWorkflowsForEvent', () => {
       })
       expect(interruptWaitingRuns).not.toHaveBeenCalled()
       expect(order).toEqual(['dispatch']) // the assistant.handed_off trigger itself still dispatches
-      // 'escalated' is a customer-driven engagement signal (Quinn escalating
+      // 'escalated' is a customer-driven engagement signal (Quackback AI escalating
       // mid-conversation) — logged.
       expect(logRunEvent).toHaveBeenCalledWith(
         'workflow_run_assistant',
@@ -599,7 +599,7 @@ describe('dispatchWorkflowsForEvent', () => {
         excludeRunId: 'workflow_run_assistant',
       })
       expect(order).toEqual(['interrupt', 'dispatch'])
-      // 'resolved' is Quinn/an agent ending the conversation, not the
+      // 'resolved' is Quackback AI/an agent ending the conversation, not the
       // customer answering anything — no funnel event.
       expect(logRunEvent).not.toHaveBeenCalled()
     })

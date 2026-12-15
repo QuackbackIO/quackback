@@ -19,6 +19,9 @@ permissions:
 
 env:
   DATABASE_URL: postgresql://postgres:password@localhost:5432/quackback_test
+  # The database the vitest suites run against. They use this and nothing
+  # else: DATABASE_URL never stands in for it.
+  TEST_DATABASE_URL: postgresql://postgres:password@localhost:5432/quackback_test
   BETTER_AUTH_SECRET: test-secret-for-ci-only-must-be-at-least-32-characters
   BASE_URL: http://localhost:3000
 
@@ -72,6 +75,13 @@ jobs:
       # Every import in a browser chunk must be another chunk: a Node built-in
       # or package name left in one makes the browser refuse the chunk.
       - run: bun run --cwd apps/web check:client-imports
+      # The time each step of the inbound email conversion takes must follow
+      # the length of the message, on the runtime the server runs on.
+      - run: bun run --cwd apps/web check:email-html-growth
+      # The time it takes to read markdown into a document, and to write it
+      # back, must follow its length and stay under a bound at the longest a
+      # writer may send, on the runtime the server runs on.
+      - run: bun run --cwd apps/web check:markdown-growth
       - run: bun run --filter @quackback/web typecheck
       - run: bun run --cwd packages/widget typecheck
       - run: bun run --cwd packages/widget test

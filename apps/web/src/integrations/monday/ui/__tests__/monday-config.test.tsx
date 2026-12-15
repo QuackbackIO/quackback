@@ -99,7 +99,7 @@ describe('<MondayConfig> in German', () => {
     await screen.findByText('Roadmap')
     expect(screen.getByText('Integration aktiviert')).toBeInTheDocument()
     expect(screen.getByText('Monday.com-Board')).toBeInTheDocument()
-    expect(screen.getByText('Neues Feedback eingegangen')).toBeInTheDocument()
+    expect(screen.getByText('Element automatisch erstellen')).toBeInTheDocument()
     expect(screen.queryByText('Integration enabled')).toBeNull()
     expect(screen.queryByText('Events')).toBeNull()
   })

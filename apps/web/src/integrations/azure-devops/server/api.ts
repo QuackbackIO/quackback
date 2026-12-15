@@ -9,7 +9,7 @@ function authHeader(pat: string): string {
   return `Basic ${encoded}`
 }
 
-async function azureDevOpsApi(
+export async function azureDevOpsApi(
   method: string,
   url: string,
   pat: string,
@@ -84,6 +84,8 @@ export interface WorkItemStatus {
   state?: string
   project?: string
   changedDate?: string
+  title?: string
+  assignee?: { name: string; avatarUrl?: string } | null
 }
 
 export async function getWorkItemStatus(
@@ -91,13 +93,27 @@ export async function getWorkItemStatus(
   organization: string,
   id: string
 ): Promise<WorkItemStatus> {
-  const fields = ['System.State', 'System.TeamProject', 'System.ChangedDate'].join(',')
+  const fields = [
+    'System.State',
+    'System.TeamProject',
+    'System.ChangedDate',
+    'System.Title',
+    'System.AssignedTo',
+  ].join(',')
   const url = `https://dev.azure.com/${encodeURIComponent(organization)}/_apis/wit/workitems/${encodeURIComponent(id)}?fields=${fields}&api-version=7.1`
   const response = await azureDevOpsApi('GET', url, pat)
   const data = (await response.json()) as { fields?: Record<string, unknown> }
   const field = (name: string) =>
     typeof data.fields?.[name] === 'string' ? (data.fields[name] as string) : undefined
+  const person = data.fields?.['System.AssignedTo'] as
+    { displayName: string; imageUrl?: string } | undefined
   return {
+    title: field('System.Title'),
+    assignee: person
+      ? { name: person.displayName, avatarUrl: person.imageUrl }
+      : data.fields?.['System.AssignedTo'] === null
+        ? null
+        : undefined,
     state: field('System.State'),
     project: field('System.TeamProject'),
     changedDate: field('System.ChangedDate'),

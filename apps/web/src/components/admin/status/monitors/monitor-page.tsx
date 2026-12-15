@@ -2,7 +2,7 @@
  * One monitor's page, top to bottom: the header (state and how long, one
  * summary line, Test now with its result opening under the button, Pause or
  * Resume, and Edit as the one primary action), the incident line, uptime
- * and last-check tiles, the response-time chart, the Downtimes table and a
+ * and last-check measurements, the response-time chart, the Downtimes table and a
  * summary of the settings. A Heartbeat monitor shows its ping URL masked,
  * with a way to issue a new one.
  */
@@ -30,27 +30,37 @@ import {
 import {
   useRotateHeartbeatPingUrl,
   useRotateInboundWebhookUrl,
-  useSetStatusMonitorPaused,
   useTestStatusMonitorNow,
 } from '@/lib/client/mutations/status'
 import { componentStatusLabel } from '../status-admin-colors'
 import { StatusNoAccess, useStatusAccess } from '../status-access'
+import { monitorReadError } from './monitor-load-error'
+import { useMonitorPause } from './monitor-pause'
 import { incidentWaitsOnSomeone, MonitorIncidentLine } from './monitor-incident-line'
 import {
+  MonitorAudience,
   MonitorStatePill,
   durationLabel,
+  exactDuration,
   failedLine,
   latencyLabel,
   percentLabel,
   typeLabel,
 } from './monitor-labels'
-import { downtimeOutcome, isHttpCheck, isProbed, testInputFromStored } from './monitor-model'
+import {
+  downtimeOutcome,
+  hiddenLine,
+  isHttpCheck,
+  isProbed,
+  monitorTarget,
+  testInputFromStored,
+} from './monitor-model'
 import { PingUrlDialog } from './monitor-ping-url'
 import { MonitorResponseChart } from './monitor-response-chart'
 import { MonitorLocationRows } from './monitor-location-rows'
 import { TestNowResult } from './monitor-test-now'
 import { alertRecipientsSummary, useAlertTeammates } from './monitor-alert-recipients'
-import { StatusCard as Card, StatusTile as Tile } from '../status-cards'
+import { StatusCard as Card } from '../status-cards'
 import { dotLine, writtenName } from '../written-parts'
 import { rootCauseText } from '../root-cause-text'
 
@@ -67,7 +77,7 @@ const WHEN: Intl.DateTimeFormatOptions = {
 export function MonitorPage({ monitorId }: { monitorId: string }) {
   const access = useStatusAccess()
   if (!access.canManage) return <StatusNoAccess view="monitors" />
-  return <MonitorPageBody monitorId={monitorId} />
+  return <MonitorPageBody key={monitorId} monitorId={monitorId} />
 }
 
 function findComponent(
@@ -90,9 +100,9 @@ function findComponent(
 function MonitorPageBody({ monitorId }: { monitorId: string }) {
   const intl = useIntl()
   const formatDate = useLocalDateFormatter()
-  const components = useQuery(statusComponentQueries.list())
+  // Keep the visitor-facing service status as fresh as the check alongside it.
+  const components = useQuery({ ...statusComponentQueries.list(), refetchInterval: 30_000 })
   const detailQuery = useQuery(statusMonitorQueries.detail(monitorId))
-  const setPaused = useSetStatusMonitorPaused()
   const testNow = useTestStatusMonitorNow()
   const rotatePing = useRotateHeartbeatPingUrl()
   const rotateWebhook = useRotateInboundWebhookUrl()
@@ -105,6 +115,10 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
   const { component, groupName } = findComponent(components.data, monitorId)
   const detail = detailQuery.data
 
+  const paused = detail?.health.state === 'paused'
+  const pause = useMonitorPause(component, paused)
+  const readError = monitorReadError(components, detailQuery)
+  if ((!component || !detail) && readError) return <div className="max-w-5xl p-4">{readError}</div>
   if (components.isLoading || detailQuery.isLoading) {
     return (
       <div className="max-w-5xl w-full p-6 space-y-3">
@@ -118,7 +132,9 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
 
   const now = Date.now()
   const { health } = detail
-  const paused = health.state === 'paused'
+  const planHidden = components.data?.planHidden
+  const outsidePlan = planHidden && planHidden.ids.includes(component.id)
+  const pending = health.state === 'pending'
   const probed = isProbed(component.checkType)
   const http = isHttpCheck(component.checkType)
   const check = component.checkConfig
@@ -143,13 +159,10 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
       }
     )
   }
-  const togglePause = () =>
-    setPaused
-      .mutateAsync({ id: component.id, paused: !paused })
-      .catch((error) => toastError(error, failedLine(intl)))
-
   return (
-    <div className="max-w-5xl w-full flex flex-col gap-4 px-6 pt-4 pb-10">
+    <div className="@container w-full min-w-0 max-w-5xl flex flex-col gap-4 px-3 pt-4 pb-10 [overflow-wrap:anywhere] sm:px-6">
+      {pause.dialog}
+      {readError}
       <PageHeader
         title={component.name}
         writtenTitle
@@ -164,7 +177,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
           ...(groupName ? [{ label: groupName, written: true }] : []),
         ]}
         badge={<MonitorStatePill state={health.state} since={health.since} now={now} />}
-        description={summaryLine(intl, formatDate, component, detail, groupName)}
+        description={summaryLine(intl, formatDate, component, detail)}
         actions={
           <>
             {probed && (
@@ -199,12 +212,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
                 </PopoverContent>
               </Popover>
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void togglePause()}
-              disabled={setPaused.isPending}
-            >
+            <Button variant="outline" size="sm" onClick={pause.toggle} disabled={pause.pending}>
               {paused
                 ? intl.formatMessage({
                     id: 'admin.status.monitors.resume',
@@ -230,6 +238,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
       {health.openDowntime && (
         <MonitorIncidentLine
           downtime={health.openDowntime}
+          stale={!!readError}
           hidden={component.visibility === 'hidden'}
           now={now}
           className={cn(
@@ -242,80 +251,103 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
         />
       )}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        <Tile
-          label={intl.formatMessage({
-            id: 'admin.status.monitors.page.uptime24h',
-            defaultMessage: 'Uptime, 24h',
-          })}
-          value={percentLabel(intl, detail.uptime.d1)}
-          sub={downIn24h(intl, detail, now)}
-        />
-        <Tile
-          label={intl.formatMessage({
-            id: 'admin.status.monitors.page.uptime7d',
-            defaultMessage: 'Uptime, 7 days',
-          })}
-          value={percentLabel(intl, detail.uptime.d7)}
-        />
-        <Tile
-          label={intl.formatMessage({
-            id: 'admin.status.monitors.page.uptime30d',
-            defaultMessage: 'Uptime, 30 days',
-          })}
-          value={percentLabel(intl, detail.uptime.d30)}
-        />
-        <Tile
-          label={intl.formatMessage({
-            id: 'admin.status.monitors.page.avgResponse',
-            defaultMessage: 'Avg response, 24h',
-          })}
-          value={probed ? latencyLabel(intl, detail.avgLatency24h) : ''}
-        />
-        {/* Five tiles: the last takes a whole row on two columns rather than half of one. */}
-        <div className="col-span-2 grid min-w-0 grid-cols-1 md:col-span-1">
-          {component.checkType === 'heartbeat' ? (
-            <Tile
-              label={intl.formatMessage({
-                id: 'admin.status.monitors.page.lastPing',
-                defaultMessage: 'Last ping',
-              })}
-              value={health.lastPingAt ? formatDate(new Date(health.lastPingAt), TIME) : ''}
-            />
-          ) : component.checkType === 'inbound' ? (
-            <Tile
-              label={intl.formatMessage({
-                id: 'admin.status.monitors.page.lastAlert',
-                defaultMessage: 'Last alert',
-              })}
-              value={health.lastAlertAt ? formatDate(new Date(health.lastAlertAt), TIME) : ''}
-            />
-          ) : (
-            <Tile
-              label={intl.formatMessage({
-                id: 'admin.status.monitors.page.lastCheck',
-                defaultMessage: 'Last check',
-              })}
-              value={health.lastCheckedAt ? formatDate(new Date(health.lastCheckedAt), TIME) : ''}
-              sub={
-                health.lastCheckedAt
-                  ? dotLine([
-                      health.state === 'down' && health.lastError
-                        ? rootCauseText(intl, health.lastError)
-                        : null,
-                      latencyLabel(intl, health.lastLatencyMs),
-                    ])
-                  : null
-              }
-              alert={health.state === 'down'}
-            />
-          )}
-        </div>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-monitor-audience="">
+        {outsidePlan ? (
+          <span className="text-xs text-muted-foreground">
+            {hiddenLine(intl, 1, planHidden.planName)}
+          </span>
+        ) : (
+          <MonitorAudience visibility={component.visibility} />
+        )}
+        {!outsidePlan && component.visibility !== 'hidden' && (
+          <>
+            {component.publicName && component.publicName !== component.name && (
+              <span>
+                {intl.formatMessage(
+                  { id: 'admin.status.monitors.row.shownAs', defaultMessage: 'Shown as {name}' },
+                  { name: writtenName(component.publicName) }
+                )}
+              </span>
+            )}
+            <span className="text-xs font-medium">
+              {componentStatusLabel(intl, component.status)}
+            </span>
+          </>
+        )}
+        {component.visibility === 'hidden' && health.state === 'down' && (
+          <span className="text-xs">
+            {dotLine([
+              intl.formatMessage({
+                id: 'admin.status.monitors.form.downAlerts',
+                defaultMessage: 'Down alerts',
+              }),
+              alertRecipientsSummary(intl, component.downAlertRecipients, teammates),
+            ])}
+          </span>
+        )}
       </div>
 
+      {pending && pushKind !== 'webhook' && (
+        <p className="text-sm text-muted-foreground">
+          {pushKind === 'ping'
+            ? intl.formatMessage({
+                id: 'admin.status.monitors.ping.pendingHelp',
+                defaultMessage:
+                  'Waiting for the first ping. Have your job call the ping URL when it succeeds.',
+              })
+            : intl.formatMessage({
+                id: 'admin.status.monitors.page.pendingHelp',
+                defaultMessage: 'Waiting for the first check.',
+              })}
+        </p>
+      )}
+      {pushKind === 'webhook' && !health.lastAlertAt && pending && (
+        <p className="text-sm text-muted-foreground">
+          {intl.formatMessage({
+            id: 'admin.status.monitors.inbound.pendingHelp',
+            defaultMessage:
+              'Waiting for the first matching webhook. Send an Up event from your monitoring tool to confirm the connection when the service is healthy.',
+          })}
+        </p>
+      )}
+      {pushKind && maskedPushUrl && (
+        <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-border/60 bg-card p-3 text-sm">
+          <span className="text-muted-foreground">
+            {pushKind === 'webhook'
+              ? intl.formatMessage({
+                  id: 'admin.status.monitors.inbound.webhookUrl',
+                  defaultMessage: 'Webhook URL',
+                })
+              : intl.formatMessage({
+                  id: 'admin.status.monitors.ping.title',
+                  defaultMessage: 'Ping URL',
+                })}
+          </span>
+          <code dir="ltr" className="max-w-full truncate rounded bg-muted px-1.5 py-0.5 text-xs">
+            {maskedPushUrl}
+          </code>
+          <Button
+            variant="outline"
+            size="sm"
+            className="ms-auto"
+            onClick={() => setConfirmRotate(true)}
+          >
+            {pushKind === 'webhook'
+              ? intl.formatMessage({
+                  id: 'admin.status.monitors.inbound.rotate',
+                  defaultMessage: 'New webhook URL',
+                })
+              : intl.formatMessage({
+                  id: 'admin.status.monitors.ping.rotate',
+                  defaultMessage: 'New ping URL',
+                })}
+          </Button>
+        </div>
+      )}
+      {!pending && <MonitorMeasurements component={component} detail={detail} now={now} />}
       {detail.locations && <MonitorLocationRows locations={detail.locations} />}
 
-      {probed && (
+      {probed && !pending && detail.avgLatency24h !== null && (
         <Card
           title={intl.formatMessage({
             id: 'admin.status.monitors.page.responseTime',
@@ -330,35 +362,37 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
         </Card>
       )}
 
-      <Card
-        title={intl.formatMessage({
-          id: 'admin.status.monitors.page.downtimes',
-          defaultMessage: 'Downtimes',
-        })}
-        aside={intl.formatMessage(
-          {
-            id: 'admin.status.monitors.page.downtimesAside',
-            defaultMessage: 'Last 30 days · {count}',
-          },
-          { count: detail.downtimes.length }
-        )}
-        flush
-      >
-        {detail.downtimes.length === 0 ? (
-          <p className="px-4 py-5 text-sm text-muted-foreground">
-            {intl.formatMessage({
-              id: 'admin.status.monitors.page.noDowntimes',
-              defaultMessage: 'No downtime in the last 30 days',
-            })}
-          </p>
-        ) : (
-          <ul className="divide-y divide-border/50">
-            {detail.downtimes.map((d) => (
-              <DowntimeRow key={d.id} downtime={d} now={now} formatDate={formatDate} />
-            ))}
-          </ul>
-        )}
-      </Card>
+      {(!pending || detail.downtimes.length > 0) && (
+        <Card
+          title={intl.formatMessage({
+            id: 'admin.status.monitors.page.downtimes',
+            defaultMessage: 'Downtimes',
+          })}
+          aside={intl.formatMessage(
+            {
+              id: 'admin.status.monitors.page.downtimesAside',
+              defaultMessage: 'Last 30 days · {count}',
+            },
+            { count: detail.downtimes.length }
+          )}
+          flush
+        >
+          {detail.downtimes.length === 0 ? (
+            <p className="px-4 py-5 text-sm text-muted-foreground">
+              {intl.formatMessage({
+                id: 'admin.status.monitors.page.noDowntimes',
+                defaultMessage: 'No downtime in the last 30 days',
+              })}
+            </p>
+          ) : (
+            <ul className="divide-y divide-border/50">
+              {detail.downtimes.map((d) => (
+                <DowntimeRow key={d.id} downtime={d} now={now} formatDate={formatDate} />
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
 
       <Card
         title={intl.formatMessage({
@@ -366,7 +400,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
           defaultMessage: 'Settings',
         })}
       >
-        <div className="grid gap-6 md:grid-cols-2">
+        <div className="grid gap-6 @2xl:grid-cols-2">
           <SettingsList
             heading={intl.formatMessage({
               id: 'admin.status.monitors.page.check',
@@ -429,10 +463,11 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
                       id: 'admin.status.monitors.form.timeout',
                       defaultMessage: 'Timeout',
                     }),
-                    durationLabel(intl, check?.timeoutMs ?? 10_000),
+                    exactDuration(intl, (check?.timeoutMs ?? 10_000) / 1000),
                   ]
                 : null,
-              http || (component.checkType === 'port' && check?.tls)
+              (http && check?.url?.toLowerCase().startsWith('https:')) ||
+              (component.checkType === 'port' && check?.tls)
                 ? [
                     intl.formatMessage({
                       id: 'admin.status.monitors.page.certificate',
@@ -472,7 +507,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
                       id: 'admin.status.monitors.form.grace',
                       defaultMessage: 'Grace period',
                     }),
-                    durationLabel(intl, component.graceSeconds * 1000),
+                    exactDuration(intl, component.graceSeconds),
                   ]
                 : null,
             ]}
@@ -566,38 +601,6 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
             }
           />
         </div>
-        {pushKind && maskedPushUrl && (
-          <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border/50 pt-4 text-sm">
-            <span className="text-muted-foreground">
-              {pushKind === 'webhook'
-                ? intl.formatMessage({
-                    id: 'admin.status.monitors.inbound.webhookUrl',
-                    defaultMessage: 'Webhook URL',
-                  })
-                : intl.formatMessage({
-                    id: 'admin.status.monitors.ping.title',
-                    defaultMessage: 'Ping URL',
-                  })}
-            </span>
-            <code className="truncate rounded bg-muted px-1.5 py-0.5 text-xs">{maskedPushUrl}</code>
-            <Button
-              variant="outline"
-              size="sm"
-              className="ms-auto"
-              onClick={() => setConfirmRotate(true)}
-            >
-              {pushKind === 'webhook'
-                ? intl.formatMessage({
-                    id: 'admin.status.monitors.inbound.rotate',
-                    defaultMessage: 'New webhook URL',
-                  })
-                : intl.formatMessage({
-                    id: 'admin.status.monitors.ping.rotate',
-                    defaultMessage: 'New ping URL',
-                  })}
-            </Button>
-          </div>
-        )}
       </Card>
 
       <ConfirmDialog
@@ -748,7 +751,7 @@ function targetRows(
 function intervalText(intl: IntlShape, seconds: number): string {
   return intl.formatMessage(
     { id: 'admin.status.monitors.form.every', defaultMessage: 'Every {duration}' },
-    { duration: durationLabel(intl, seconds * 1000) }
+    { duration: exactDuration(intl, seconds) }
   )
 }
 
@@ -761,66 +764,142 @@ function publishText(intl: IntlShape, c: StatusComponentAdmin): string {
   }
   return c.publishMode === 'post_automatically'
     ? intl.formatMessage({
-        id: 'admin.status.monitors.form.postAuto',
-        defaultMessage: 'Post automatically',
+        id: 'admin.status.monitors.form.immediate',
+        defaultMessage: 'As soon as verified',
       })
     : intl.formatMessage(
         {
           id: 'admin.status.monitors.page.confirmFirst',
-          defaultMessage: 'Confirm first, posts after {minutes} min',
+          defaultMessage: '{minutes} min for review before automatic posting',
         },
         { minutes: c.escalationMinutes }
       )
 }
 
-/** "HTTP 503 since 09:41 · Shown as Checkout API in Checkout · Confirm first". */
 function summaryLine(
   intl: IntlShape,
   formatDate: LocalDateFormatter,
   c: StatusComponentAdmin,
-  detail: StatusMonitorDetail,
-  groupName: string | null
+  detail: StatusMonitorDetail
 ): ReactNode {
   const { health } = detail
-  const cause =
-    health.state === 'down' ? (health.openDowntime?.rootCause ?? health.lastError) : null
-  const parts = [
-    cause && health.openDowntime
-      ? intl.formatMessage(
-          { id: 'admin.status.monitors.page.causeSince', defaultMessage: '{cause} since {time}' },
-          {
-            cause: rootCauseText(intl, cause),
-            time: formatDate(new Date(health.openDowntime.startedAt), TIME),
-          }
-        )
-      : null,
-    c.visibility === 'hidden'
-      ? intl.formatMessage({ id: 'admin.status.monitors.row.hidden', defaultMessage: 'Hidden' })
-      : groupName
-        ? intl.formatMessage(
-            {
-              id: 'admin.status.monitors.page.shownAsIn',
-              defaultMessage: 'Shown as {name} in {group}',
-            },
-            { name: writtenName(c.publicName ?? c.name), group: writtenName(groupName) }
+  const cause = health.state === 'down' ? health.openDowntime?.rootCause || health.lastError : null
+  const target = monitorTarget(c)
+  return dotLine([
+    cause && (
+      <span className="font-medium text-destructive">
+        {health.openDowntime
+          ? intl.formatMessage(
+              {
+                id: 'admin.status.monitors.page.causeSince',
+                defaultMessage: '{cause} since {time}',
+              },
+              {
+                cause: rootCauseText(intl, cause),
+                time: formatDate(new Date(health.openDowntime.startedAt), TIME),
+              }
+            )
+          : rootCauseText(intl, cause)}
+      </span>
+    ),
+    typeLabel(intl, c.checkType),
+    target && <bdi dir="ltr">{target}</bdi>,
+    c.intervalSeconds && intervalText(intl, c.intervalSeconds),
+  ])
+}
+
+function MonitorMeasurements({
+  component,
+  detail,
+  now,
+}: {
+  component: StatusComponentAdmin
+  detail: StatusMonitorDetail
+  now: number
+}) {
+  const intl = useIntl()
+  const formatDate = useLocalDateFormatter()
+  const { health, uptime } = detail
+  const probed = isProbed(component.checkType)
+  const last =
+    component.checkType === 'heartbeat'
+      ? health.lastPingAt
+      : component.checkType === 'inbound'
+        ? health.lastAlertAt
+        : health.lastCheckedAt
+  const measurements = [
+    last && {
+      label:
+        component.checkType === 'heartbeat'
+          ? intl.formatMessage({
+              id: 'admin.status.monitors.page.lastPing',
+              defaultMessage: 'Last ping',
+            })
+          : component.checkType === 'inbound'
+            ? intl.formatMessage({
+                id: 'admin.status.monitors.page.lastAlert',
+                defaultMessage: 'Last alert',
+              })
+            : intl.formatMessage({
+                id: 'admin.status.monitors.page.lastCheck',
+                defaultMessage: 'Last check',
+              }),
+      value: formatDate(new Date(last), WHEN),
+      sub: probed ? latencyLabel(intl, health.lastLatencyMs) : null,
+    },
+    uptime.d1 !== null && {
+      label: intl.formatMessage({
+        id: 'admin.status.monitors.page.uptime24h',
+        defaultMessage: 'Uptime, 24h',
+      }),
+      value: percentLabel(intl, uptime.d1),
+      sub: downIn24h(intl, detail, now),
+    },
+    uptime.d7 !== null && {
+      label: intl.formatMessage({
+        id: 'admin.status.monitors.page.uptime7d',
+        defaultMessage: 'Uptime, 7 days',
+      }),
+      value: percentLabel(intl, uptime.d7),
+    },
+    uptime.d30 !== null && {
+      label: intl.formatMessage({
+        id: 'admin.status.monitors.page.uptime30d',
+        defaultMessage: 'Uptime, 30 days',
+      }),
+      value: percentLabel(intl, uptime.d30),
+    },
+    probed &&
+      detail.avgLatency24h !== null && {
+        label: intl.formatMessage({
+          id: 'admin.status.monitors.page.avgResponse',
+          defaultMessage: 'Avg response, 24h',
+        }),
+        value: latencyLabel(intl, detail.avgLatency24h),
+      },
+  ].filter((m) => !!m)
+  if (!measurements.length) return null
+  return (
+    <dl
+      data-monitor-measurements=""
+      className="grid grid-cols-[repeat(auto-fit,minmax(min(8rem,100%),1fr))] gap-3 border-y border-border/60 py-3"
+    >
+      {measurements.map(
+        (m) =>
+          m && (
+            <div key={m.label} className="min-w-0">
+              <dt className="text-xs text-muted-foreground">{m.label}</dt>
+              <dd className="text-sm font-medium tabular-nums">
+                {m.value}
+                {'sub' in m && m.sub && (
+                  <span className="block text-xs font-normal text-muted-foreground">{m.sub}</span>
+                )}
+              </dd>
+            </div>
           )
-        : intl.formatMessage(
-            { id: 'admin.status.monitors.row.shownAs', defaultMessage: 'Shown as {name}' },
-            { name: writtenName(c.publicName ?? c.name) }
-          ),
-    c.visibility === 'hidden'
-      ? null
-      : c.publishMode === 'post_automatically'
-        ? intl.formatMessage({
-            id: 'admin.status.monitors.form.postAuto',
-            defaultMessage: 'Post automatically',
-          })
-        : intl.formatMessage({
-            id: 'admin.status.monitors.form.confirmFirst',
-            defaultMessage: 'Confirm first',
-          }),
-  ]
-  return dotLine(parts)
+      )}
+    </dl>
+  )
 }
 
 /** "23 min down" over the last 24 hours, or nothing. */
@@ -851,7 +930,7 @@ function SettingsList({
   return (
     <div>
       <h3 className="mb-2 text-xs font-medium">{heading}</h3>
-      <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5 text-sm">
+      <dl className="grid grid-cols-[min(7rem,40%)_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
         {rows
           .filter((r) => r !== null)
           .map(([k, v, written]) => (
@@ -877,6 +956,7 @@ function DowntimeRow({
   const intl = useIntl()
   const navigate = useNavigate()
   const outcome = downtimeOutcome(d)
+  const { canPublish } = useStatusAccess()
   const ongoing = d.endedAt === null
   const lasted = durationLabel(
     intl,
@@ -970,7 +1050,7 @@ function DowntimeRow({
         )}
       </span>
       <span className="col-span-2 md:col-span-1 text-end">
-        {d.incidentId && (
+        {canPublish && d.incidentId && (
           <button
             type="button"
             className="text-xs font-medium underline-offset-2 hover:underline"

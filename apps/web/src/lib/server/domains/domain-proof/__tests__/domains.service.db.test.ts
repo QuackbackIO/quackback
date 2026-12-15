@@ -5,6 +5,7 @@
  * and records every name it is asked about, so "proven with no lookup" is
  * observable. The rate limit is a fake that refuses once told to.
  */
+import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import type { TeamId } from '@quackback/ids'
@@ -220,8 +221,7 @@ describe.skipIf(!fixture.available)('domains added by name (real DB, rolled back
 
     it('waits for the lock on the name that issuing its token takes', async () => {
       const row = await addDomain('acme.com')
-      const url = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL
-      const side = postgres(url!, { max: 1, onnotice: () => {} })
+      const side = postgres(requireTestDatabaseUrl(), { max: 1, onnotice: () => {} })
       try {
         await side`SELECT pg_advisory_lock(hashtext(${'quackback:domain-token:acme.com'}))`
         let done = false

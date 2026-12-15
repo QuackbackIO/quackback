@@ -73,6 +73,23 @@ describe('logger', () => {
     expect(typeof rec.time).toBe('number') // epoch ms (Pino default)
   })
 
+  it('stamps the fleet label on every line of a pooled process that has one', () => {
+    vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
+    vi.stubEnv('QUACKBACK_FLEET_ID', 'fleet-a')
+    vi.stubEnv('QUACKBACK_FLEET_LABEL', 'North')
+    const sink = capture()
+    createLogger({ destination: sink.destination, level: 'info' }).info('hello')
+    expect(sink.last().fleet).toBe('North')
+  })
+
+  it('stamps no fleet field when there is no fleet', () => {
+    vi.stubEnv('QUACKBACK_TENANCY', undefined)
+    vi.stubEnv('QUACKBACK_FLEET_LABEL', 'North')
+    const sink = capture()
+    createLogger({ destination: sink.destination, level: 'info' }).info('hello')
+    expect(sink.last()).not.toHaveProperty('fleet')
+  })
+
   it('stamps quackback-worker when QUACKBACK_ROLE=worker', () => {
     vi.stubEnv('QUACKBACK_ROLE', 'worker')
     vi.stubEnv('OTEL_SERVICE_NAME', undefined)

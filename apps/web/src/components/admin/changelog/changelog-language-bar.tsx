@@ -60,48 +60,62 @@ export function ChangelogLanguageBar({
 }) {
   const intl = useIntl()
   const canOpenLanguages = useCanOpenSettingsPage('/admin/settings/languages')
+  const current = entries.find((e) => e.locale === active)
   return (
-    <LanguageTabs
-      id={id}
-      active={active}
-      onSelect={onSelect}
-      label={intl.formatMessage({
-        id: 'admin.changelog.languages.barLabel',
-        defaultMessage: 'Entry languages',
-      })}
-      className="border-b border-border/50 px-4 py-2 sm:px-6"
-      tabs={[
-        {
-          locale: ownLocale,
-          mark: (
-            <LanguageTag>
-              <FormattedMessage id="admin.changelog.languages.original" defaultMessage="Original" />
-            </LanguageTag>
-          ),
-        },
-        ...entries.map(({ locale, state }) => ({
-          locale,
-          title: intl.formatMessage(CHANGELOG_LANGUAGE_STATE[state]),
-          mark: (
-            <>
-              <LanguageDot state={state} />
-              <span className="sr-only">{intl.formatMessage(CHANGELOG_LANGUAGE_STATE[state])}</span>
-            </>
-          ),
-        })),
-      ]}
-    >
-      {canOpenLanguages && (
-        <Link
-          to="/admin/settings/languages"
-          className="ms-1 shrink-0 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <FormattedMessage
-            id="admin.changelog.languages.addInSettings"
-            defaultMessage="+ Add language in Settings"
-          />
-        </Link>
+    <>
+      <LanguageTabs
+        id={id}
+        active={active}
+        onSelect={onSelect}
+        label={intl.formatMessage({
+          id: 'admin.changelog.languages.barLabel',
+          defaultMessage: 'Entry languages',
+        })}
+        className="border-b border-border/50 px-4 py-2 sm:px-6"
+        tabs={[
+          {
+            locale: ownLocale,
+            mark: (
+              <LanguageTag>
+                <FormattedMessage
+                  id="admin.changelog.languages.original"
+                  defaultMessage="Original"
+                />
+              </LanguageTag>
+            ),
+          },
+          ...entries.map(({ locale, state }) => ({
+            locale,
+            title: intl.formatMessage(CHANGELOG_LANGUAGE_STATE[state]),
+            mark: (
+              <>
+                <LanguageDot state={state} />
+                <span className="sr-only">
+                  {intl.formatMessage(CHANGELOG_LANGUAGE_STATE[state])}
+                </span>
+              </>
+            ),
+          })),
+        ]}
+      >
+        {canOpenLanguages && (
+          <Link
+            to="/admin/settings/languages"
+            className="ms-1 shrink-0 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <FormattedMessage
+              id="admin.changelog.languages.addInSettings"
+              defaultMessage="+ Add language in Settings"
+            />
+          </Link>
+        )}
+      </LanguageTabs>
+      {active !== ownLocale && current && (
+        <p role="status" className="px-4 pt-1 text-xs text-muted-foreground sm:px-6">
+          <bdi>{intl.formatDisplayName(active, { type: 'language' }) ?? active}</bdi> ·{' '}
+          {intl.formatMessage(CHANGELOG_LANGUAGE_STATE[current.state])}
+        </p>
       )}
-    </LanguageTabs>
+    </>
   )
 }

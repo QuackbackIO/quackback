@@ -306,7 +306,7 @@ export async function createMaintenanceWindow(
  */
 export async function updateMaintenanceWindow(
   id: StatusMaintenanceWindowId,
-  patch: Partial<MaintenanceWindowInput>
+  patch: Partial<MaintenanceWindowInput> & { paused?: boolean }
 ): Promise<MaintenanceWindowView> {
   const [existing] = await db
     .select()
@@ -343,12 +343,21 @@ export async function updateMaintenanceWindow(
 
   const [row] = await db
     .update(statusMaintenanceWindows)
-    .set({ ...fields, ...occurrence, updatedAt: new Date() })
+    .set({
+      ...fields,
+      ...occurrence,
+      ...(patch.paused === undefined ? {} : { pausedAt: pauseTime(patch.paused) }),
+      updatedAt: new Date(),
+    })
     .where(eq(statusMaintenanceWindows.id, id))
     .returning()
   if (!row) throw notFound(id)
   await syncOccurrenceIncident(id)
   return getMaintenanceWindow(id)
+}
+
+function pauseTime(paused: boolean) {
+  return paused ? sql`COALESCE(${statusMaintenanceWindows.pausedAt}, now())` : null
 }
 
 /** Pause a window (it holds nothing and posts nothing) or resume it. */
@@ -360,7 +369,7 @@ export async function setMaintenanceWindowPaused(
   const [row] = await db
     .update(statusMaintenanceWindows)
     .set({
-      pausedAt: paused ? sql`COALESCE(${statusMaintenanceWindows.pausedAt}, now())` : null,
+      pausedAt: pauseTime(paused),
       updatedAt: now,
     })
     .where(eq(statusMaintenanceWindows.id, id))

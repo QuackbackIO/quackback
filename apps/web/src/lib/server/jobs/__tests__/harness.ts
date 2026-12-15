@@ -21,8 +21,7 @@ import postgres from 'postgres'
 // oxlint-disable-next-line no-restricted-imports
 import { createDbFromSql, type Database } from '@quackback/db/client'
 
-const URL =
-  process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
+const URL = process.env.DATABASE_URL!
 
 const MIGRATION = path.resolve(
   __dirname,

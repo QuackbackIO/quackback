@@ -42,8 +42,10 @@ import { NoteContent } from '@/components/admin/conversation/note-content'
 import { ViaApiBadge } from '@/components/admin/conversation/via-api-badge'
 import { isJumboEmojiMessage, JUMBO_EMOJI_CLASS } from '@/lib/shared/conversation/jumbo-emoji'
 import { RichTextContent } from '@/components/ui/rich-text-content'
+import { generateEmailContentHTML } from '@/lib/shared/email-content-html'
 import { EmbedHydration } from '@/components/shared/embed-hydration'
 import { MessageMarkdown } from '@/components/shared/conversation/message-markdown'
+import { PlainTextMessage } from '@/components/shared/conversation/plain-text-message'
 import type { EmbedOpenMode } from '@/components/shared/quackback-embed-card'
 import { LinkPreviews } from '@/components/shared/link-preview-card'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -280,9 +282,9 @@ export type BubbleSide = 'self' | 'peer'
  * this opacity, same as the flag/note tints this replaces.
  *
  * `opts.agentSelf` scopes the softer fill to the admin thread's own side
- * (human replies and Quinn's replies alike) so a full workday of reading it
+ * (human replies and Quackback AI's replies alike) so a full workday of reading it
  * isn't spent against the saturated brand-primary yellow — human replies get
- * a soft blue, `opts.assistant` (Quinn's own replies) get a soft purple so
+ * a soft blue, `opts.assistant` (Quackback AI's own replies) get a soft purple so
  * the two are visually distinct at a glance. Deliberately opt-in:
  * `VisitorMessageBubble` never passes it, so the customer-facing
  * widget/portal keeps the brand-primary bubble for the visitor's own
@@ -330,6 +332,13 @@ export function bubbleContentTextClass(
  */
 function visibleRichBody(contentJson: TiptapContent | null | undefined): TiptapContent | null {
   return contentJson && !isEmptyTiptapDoc(contentJson) ? contentJson : null
+}
+
+/** An email that came with no HTML part is stored as its text alone. That text
+ *  is what the sender typed, not Markdown, so it is shown character for
+ *  character; an email with a rich body renders from its document instead. */
+function isPlainTextEmail(viaEmail: boolean | undefined, richBody: TiptapContent | null): boolean {
+  return !!viaEmail && richBody === null
 }
 
 /**
@@ -439,6 +448,9 @@ interface VisitorMessageBubbleProps {
   /** Rich TipTap doc (inline images / post embeds). When present it renders in
    *  place of the plain-text `content`; messages without it keep the text path. */
   contentJson?: TiptapContent | null
+  /** The message arrived by email. One with no rich document is plain text and
+   *  is shown as typed instead of being read as Markdown. */
+  viaEmail?: boolean
   /** 'peer' = agent/assistant (left, muted bubble + attribution below);
    *  'self' = the visitor (right, brand bubble). */
   side?: 'peer' | 'self'
@@ -633,6 +645,10 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   // renderer (mention chips), matching the pre-restyle behavior.
   const jumbo = !isNote && isJumboEmojiMessage(message.content, message.contentJson)
   const richBody = visibleRichBody(message.contentJson)
+  const TextBody = isPlainTextEmail(message.viaEmail, richBody) ? PlainTextMessage : MessageMarkdown
+  // An email is translated from its plain text, whether or not it also has a
+  // rich body, so the translation of any email is plain text as well.
+  const TranslationBody = message.viaEmail ? PlainTextMessage : MessageMarkdown
   // An attachment-only message shows its attachments with no empty bubble.
   const hasBody = hasBubbleBody(message.content, richBody) || !!message.block
   // Shown instead of the message's own body: its translation, or its original.
@@ -669,7 +685,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   // entry into the convert dialog. Captured as a const so the click handler can
   // safely pass the narrowed (non-null) value into `onTrackSuggestion`.
   const suggestion = isNote ? message.postSuggestion : null
-  // Agent-only pointer to a Quinn write-tool proposal awaiting approval
+  // Agent-only pointer to a Quackback AI write-tool proposal awaiting approval
   // (populated only on the internal note that announced it); the card fetches
   // the live pending-action row itself, so this only needs to render once.
   const pendingAction = isNote ? message.assistantPendingAction : null
@@ -750,7 +766,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                     <div className={JUMBO_EMOJI_CLASS}>{message.content}</div>
                   ) : shownInstead !== null ? (
                     <>
-                      <MessageMarkdown text={shownInstead} />
+                      <TranslationBody text={shownInstead} />
                       {translationToggle}
                     </>
                   ) : richBody ? (
@@ -761,6 +777,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                       <EmbedHydration openMode="modal" onOpenInModal={onOpenPost}>
                         <RichTextContent
                           content={richBody}
+                          toHtml={generateEmailContentHTML}
                           className={cn(
                             'text-sm leading-relaxed',
                             bubbleContentTextClass(side, { agentSelf: true })
@@ -770,7 +787,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                       {translationToggle}
                     </>
                   ) : message.isAssistant ? (
-                    // Quinn's reply: render the same markdown + inline citations the
+                    // Quackback AI's reply: render the same markdown + inline citations the
                     // customer sees, so the agent has full context — uncited replies
                     // don't show raw markdown. No explicit text color: it inherits
                     // the bubble's `text-primary-foreground` from `bubbleClasses`.
@@ -781,7 +798,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                   ) : (
                     message.content && (
                       <>
-                        <MessageMarkdown text={message.content} />
+                        <TextBody text={message.content} />
                         {translationToggle}
                       </>
                     )
@@ -1017,6 +1034,26 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
           </div>
         )}
 
+        {/* An email longer than a message holds: say so, and where the rest is. */}
+        {message.emailBodyCut && (
+          <p className="mt-1 px-1 text-[11px] text-muted-foreground">
+            {message.emailBodyCut === 'attached'
+              ? intl.formatMessage({
+                  id: 'admin.inbox.messageBubble.emailCutAttached',
+                  defaultMessage: 'Too long to show in full. The whole email is attached.',
+                })
+              : message.emailBodyCut === 'html'
+                ? intl.formatMessage({
+                    id: 'admin.inbox.messageBubble.emailCutHtml',
+                    defaultMessage: 'Too long to show in full. The rest was left out.',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.inbox.messageBubble.emailCutDropped',
+                    defaultMessage: 'Too long to show in full. The rest was not kept.',
+                  })}
+          </p>
+        )}
+
         {/* Attribution below the bubble, matching VisitorMessageBubble: name
             (assistant messages get a subtle sparkle before it), Internal-note badge, via-email icon, time, and the
             flagged bookmark glyph — flag state is a meta-line glyph now, not
@@ -1081,17 +1118,18 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
             />
           ) : null}
           {isFlagged && (
-            <BookmarkSolidIcon
-              className="h-3.5 w-3.5 shrink-0 text-amber-500"
-              aria-label={intl.formatMessage({
-                id: 'admin.inbox.messageBubble.flagged',
-                defaultMessage: 'Flagged',
-              })}
+            <span
+              className="inline-flex items-center gap-1"
               title={intl.formatMessage({
                 id: 'admin.inbox.messageBubble.flagged',
                 defaultMessage: 'Flagged',
               })}
-            />
+            >
+              <img alt="" src="/illustrations/ribbon.svg" className="size-4" />
+              <span className="sr-only sm:not-sr-only">
+                {intl.formatMessage({ id: 'admin.inbox.bookmark.saved', defaultMessage: 'Saved' })}
+              </span>
+            </span>
           )}
         </div>
       </div>
@@ -1109,6 +1147,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
 export function VisitorMessageBubble({
   content,
   contentJson,
+  viaEmail = false,
   side = 'peer',
   authorName,
   selfLabel,
@@ -1129,7 +1168,7 @@ export function VisitorMessageBubble({
   const richBody = visibleRichBody(contentJson)
   // An attachment-only message shows its attachments with no empty bubble.
   const hasBody = hasBubbleBody(content, richBody)
-  // Quinn's turns render as Markdown, with
+  // Quackback AI's turns render as Markdown, with
   // inline citation dots + a sources trace only when the answer was grounded.
   const isAiReply = !self && isAssistant
   const cited = isAiReply && citations && citations.length > 0 ? citations : null
@@ -1154,6 +1193,7 @@ export function VisitorMessageBubble({
             <EmbedHydration openMode={embedOpenMode} getAuthHeaders={getAuthHeaders}>
               <RichTextContent
                 content={richBody}
+                toHtml={generateEmailContentHTML}
                 className={cn('text-sm leading-relaxed', bubbleContentTextClass(side))}
               />
             </EmbedHydration>
@@ -1161,6 +1201,8 @@ export function VisitorMessageBubble({
             content &&
             (isAiReply ? (
               <AssistantAnswer text={content} citations={cited ?? []} />
+            ) : isPlainTextEmail(viaEmail, richBody) ? (
+              <PlainTextMessage text={content} />
             ) : (
               <MessageMarkdown text={content} />
             ))

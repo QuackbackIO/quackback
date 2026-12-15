@@ -34,7 +34,7 @@ export const conversationPanelQueries = {
       queryFn: () => listConversationsForUserFn({ data: { principalId } }),
     }),
 
-  /** Quinn's activity on the conversation (null when Quinn never engaged). */
+  /** Quackback AI's activity on the conversation (null when Quackback AI never engaged). */
   assistantActivity: (conversationId: ConversationId) =>
     queryOptions({
       ...entries.assistantActivity(conversationId),

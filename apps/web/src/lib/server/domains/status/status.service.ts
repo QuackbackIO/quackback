@@ -245,7 +245,8 @@ async function lockIncident(id: StatusIncidentId, tx: Transaction) {
 
 export async function createIncident(
   input: CreateStatusIncidentInput,
-  author: { principalId: PrincipalId | null }
+  author: { principalId: PrincipalId | null },
+  claimOccurrence?: (tx: Transaction, incidentId: StatusIncidentId) => Promise<void>
 ): Promise<StatusIncidentWithDetails> {
   const title = validateTitle(input.title)
   // A repeating maintenance window's next occurrence is created by the
@@ -353,6 +354,8 @@ export async function createIncident(
         })
         .returning()
 
+      // A losing publisher must roll back before the publication event exists.
+      await claimOccurrence?.(tx, created.id)
       await tx.insert(statusIncidentComponents).values(
         input.affectedComponents.map((c) => ({
           incidentId: created.id,
@@ -552,7 +555,8 @@ export async function insertMonitorIncident(
 
 export async function updateIncident(
   id: StatusIncidentId,
-  input: UpdateStatusIncidentInput
+  input: UpdateStatusIncidentInput,
+  options: { rescheduleOccurrence?: boolean } = {}
 ): Promise<StatusIncidentWithDetails> {
   const title = input.title !== undefined ? validateTitle(input.title) : undefined
   if (input.affectedComponents !== undefined && input.affectedComponents.length === 0) {
@@ -595,11 +599,21 @@ export async function updateIncident(
         }
         assertWindowOrder(nextStart, nextEnd)
       }
-      // A window that hasn't started keeps its planned start in started_at, so a
-      // reschedule moves it along.
+      // A window moved into the future must release its services even if the
+      // scheduler started it between the window read and this incident lock.
+      const postponed =
+        options.rescheduleOccurrence &&
+        existing.kind === 'maintenance' &&
+        holdsComponents(existing.kind, existing.status) &&
+        input.scheduledStartAt &&
+        input.scheduledStartAt > new Date()
+      if (postponed) {
+        updateData.status = 'scheduled'
+        updateData.autoStart = true
+      }
       if (
         existing.kind === 'maintenance' &&
-        existing.status === 'scheduled' &&
+        (existing.status === 'scheduled' || postponed) &&
         input.scheduledStartAt
       ) {
         updateData.startedAt = input.scheduledStartAt
@@ -696,7 +710,18 @@ export async function updateIncident(
       await tx.update(statusIncidents).set(updateData).where(eq(statusIncidents.id, id))
       if (existing.kind === 'maintenance') await settleMaintenanceStart(id, tx)
 
-      if (nextComponents === undefined) return existing
+      if (nextComponents === undefined) {
+        if (postponed) {
+          const links = await tx.query.statusIncidentComponents.findMany({
+            where: eq(statusIncidentComponents.incidentId, id),
+          })
+          await recomputeComponents(new Set(links.map((link) => link.componentId)), tx, {
+            source: 'maintenance',
+            incidentId: id,
+          })
+        }
+        return existing
+      }
       const replaced = previousLinks
         .map((link) => link.componentId)
         .filter((componentId) => live.has(componentId))

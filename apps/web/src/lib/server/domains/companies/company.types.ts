@@ -23,6 +23,8 @@ export interface CreateCompanyInput {
 }
 
 export interface UpdateCompanyInput {
+  /** A provider sync explicitly records the origin of an existing account. */
+  source?: 'api'
   name?: string
   domain?: string | null
   externalId?: string | null

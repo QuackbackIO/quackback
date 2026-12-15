@@ -59,7 +59,7 @@ export {
 export {
   useEnableStatusSync,
   useDisableStatusSync,
-  useUpdateStatusMappings,
+  useUpdateStatusRules,
   useUpdateTicketStatusMappings,
 } from './status-sync'
 
