@@ -425,7 +425,12 @@ export const INTEGRATION_SETTINGS: Record<string, IntegrationSettingsEntry> = {
     ConnectionActions: IntercomConnectionActions,
     setup: intercomSetup,
     renderConfig: ({ integration, isConnected }) => (
-      <CustomerContextConfig integrationId={integration.id} enabled={isConnected} />
+      <CustomerContextConfig
+        provider="intercom"
+        settings={integration.config.fieldSync}
+        integrationId={integration.id}
+        enabled={isConnected}
+      />
     ),
   },
 
