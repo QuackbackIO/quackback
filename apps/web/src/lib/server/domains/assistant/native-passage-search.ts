@@ -29,7 +29,7 @@ export function nativePassageSearch(
   const hit = sql`${id} IN (
    SELECT c.${column} FROM assistant_native_passages c
    WHERE ${eligible} AND ${keywordMatch(search, words, text)} AND ${lexical} > 0
-   ${near}
+${near}
  )`
   const score = vector ? sql`0.4 * ${lexical} + 0.6 * ${semantic}` : lexical
   const own = sql`FROM assistant_native_passages c WHERE c.${column}=${id} AND c.ordinal>=0`
