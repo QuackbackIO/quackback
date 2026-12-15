@@ -34,6 +34,10 @@ export interface PostExternalLink {
   externalId: string
   externalDisplayId: string | null
   externalUrl: string | null
+  remoteTitle?: string | null
+  remoteState?: string | null
+  remoteAssigneeName?: string | null
+  remoteAssigneeAvatarUrl?: string | null
   integrationActive: boolean
   syncManaged: boolean
   onDeleteDefault: 'archive' | 'nothing'
@@ -69,6 +73,10 @@ export async function getPostExternalLinks(postId: PostId): Promise<PostExternal
       externalId: postExternalLinks.externalId,
       externalDisplayId: postExternalLinks.externalDisplayId,
       externalUrl: postExternalLinks.externalUrl,
+      remoteTitle: postExternalLinks.remoteTitle,
+      remoteState: postExternalLinks.remoteState,
+      remoteAssigneeName: postExternalLinks.remoteAssigneeName,
+      remoteAssigneeAvatarUrl: postExternalLinks.remoteAssigneeAvatarUrl,
       integrationStatus: integrations.status,
       integrationConfig: integrations.config,
       syncScope: postExternalLinks.syncScope,
@@ -85,6 +93,10 @@ export async function getPostExternalLinks(postId: PostId): Promise<PostExternal
       externalId: link.externalId,
       externalDisplayId: link.externalDisplayId,
       externalUrl: link.externalUrl,
+      remoteTitle: link.remoteTitle,
+      remoteState: link.remoteState,
+      remoteAssigneeName: link.remoteAssigneeName,
+      remoteAssigneeAvatarUrl: link.remoteAssigneeAvatarUrl,
       integrationActive: link.integrationStatus === 'active',
       syncManaged: !!link.syncScope,
       onDeleteDefault: (config.onDeleteAction as string) === 'archive' ? 'archive' : 'nothing',

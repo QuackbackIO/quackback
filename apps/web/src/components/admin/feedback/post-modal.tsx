@@ -57,6 +57,8 @@ import {
   DeletePostDialog,
   type CascadeChoice,
 } from '@/components/public/post-detail/delete-post-dialog'
+import { PostLinkedItems } from './post-linked-items'
+import { useMediaQuery } from '@/lib/client/hooks/use-media-query'
 import { usePostExternalLinks } from '@/lib/client/hooks/use-post-external-links-query'
 import { usePostDetailKeyboard } from '@/lib/client/hooks/use-post-detail-keyboard'
 import { retryPostIntegrationSyncFn, setPostEtaFn } from '@/lib/server/functions/posts'
@@ -252,17 +254,26 @@ export const PostModalContent = memo(function PostModalContent({
       ),
   })
 
-  // External links for cascade delete
-  const externalLinksQuery = usePostExternalLinks(
-    post.id as PostId,
-    showDeleteDialog || canManageIntegrations
-  )
+  // Reuse the panel query for the sidebar and the cascade delete dialog.
+  const hasSidebar = useMediaQuery('(min-width: 1024px)')
+  const canViewLinks = usePermission(PERMISSIONS.POST_VIEW_PRIVATE)
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false)
+  const externalLinksQuery = usePostExternalLinks(post.id as PostId, canViewLinks)
+  const linkedItems =
+    canViewLinks && externalLinksQuery.data ? (
+      <PostLinkedItems
+        postId={postId}
+        title={post.title}
+        links={externalLinksQuery.data}
+        onDialogChange={setLinkDialogOpen}
+      />
+    ) : null
 
   // Keyboard navigation
   usePostDetailKeyboard({
     // Off while the Change status dialog is open: its Escape must not close the
     // post, and j/k must not move to another post under it.
-    enabled: !statusChange.open,
+    enabled: !statusChange.open && !linkDialogOpen,
     onNextPost: () => {
       if (navigationContext.nextId) {
         onNavigateToPost(navigationContext.nextId)
@@ -612,6 +623,7 @@ export const PostModalContent = memo(function PostModalContent({
                 className="mt-1"
               />
 
+              {!hasSidebar && linkedItems}
               {/* AI section — summary + similar posts */}
               <div className="mt-8 space-y-3">
                 {post.summaryJson && (
@@ -748,6 +760,7 @@ export const PostModalContent = memo(function PostModalContent({
               hideSubscribe
               variant="card"
               manageActions={manageActions}
+              afterCard={hasSidebar ? linkedItems : null}
             />
           </Suspense>
 

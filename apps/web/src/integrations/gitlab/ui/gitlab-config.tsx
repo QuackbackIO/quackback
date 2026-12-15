@@ -1,3 +1,8 @@
+import {
+  IntegrationSection,
+  IntegrationFooter,
+} from '@/components/admin/settings/integrations/integration-section'
+import { automaticCreationLabel } from '@/components/admin/settings/integrations/provider-words'
 import { useState, useEffect, useCallback } from 'react'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
@@ -10,10 +15,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
-import {
-  IntegrationSection,
-  IntegrationFooter,
-} from '@/components/admin/settings/integrations/integration-section'
 import { useUpdateIntegration } from '@/lib/client/mutations'
 import { OnDeleteConfig } from '@/components/admin/settings/integrations/on-delete-config'
 import {
@@ -24,10 +25,7 @@ import { TicketStatusSyncConfig } from '@/components/admin/settings/integrations
 import { fetchExternalStatusesFn } from '@/lib/server/functions/external-statuses'
 import { fetchGitLabProjectsFn, type GitLabProject } from '@/integrations/gitlab/server/functions'
 import { useIntl, type MessageDescriptor } from 'react-intl'
-import {
-  FEEDBACK_CREATED_LABEL,
-  PROVIDER_WORDS,
-} from '@/components/admin/settings/integrations/provider-words'
+import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
 import { errorText } from '@/lib/client/error-text'
 
 interface EventMapping {
@@ -58,7 +56,6 @@ const WORDS = {
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: FEEDBACK_CREATED_LABEL,
     description: WORDS.eventDescription,
   },
 ]
@@ -190,7 +187,7 @@ export function GitLabConfig({
           <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
         </div>
       </IntegrationSection>
-      <IntegrationSection area="feedback" summary={intl.formatMessage(EVENT_CONFIG[0].label)}>
+      <IntegrationSection area="feedback" summary={automaticCreationLabel(intl, 'gitlab')}>
         <div className="space-y-3">
           <Label className="text-base font-medium">
             {intl.formatMessage(PROVIDER_WORDS.events)}
@@ -205,13 +202,15 @@ export function GitLabConfig({
                 className="flex items-center justify-between rounded-lg border border-border/50 p-3"
               >
                 <div>
-                  <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
+                  <div className="font-medium text-sm">
+                    {automaticCreationLabel(intl, 'gitlab')}
+                  </div>
                   <div className="text-xs text-muted-foreground">
                     {intl.formatMessage(event.description)}
                   </div>
                 </div>
                 <Switch
-                  aria-label={intl.formatMessage(event.label)}
+                  aria-label={automaticCreationLabel(intl, 'gitlab')}
                   checked={eventSettings[event.id] ?? false}
                   onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
                   disabled={saving || !integrationEnabled}
@@ -238,6 +237,7 @@ export function GitLabConfig({
         />
       </IntegrationSection>
       <TicketStatusSyncConfig
+        integrationType="gitlab"
         integrationId={integrationId}
         config={initialConfig}
         enabled={integrationEnabled}

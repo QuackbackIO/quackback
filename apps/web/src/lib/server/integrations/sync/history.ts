@@ -346,7 +346,11 @@ export async function actOnSync(
         externalUrl: verified.externalUrl,
         externalDisplayId: verified.externalDisplayId,
       }
-      await persistSyncLink(tx, { operation: current, token: randomUUID() }, result)
+      await persistSyncLink(
+        tx,
+        { operation: current, token: randomUUID() },
+        { ...result, title: verified.title, state: verified.state, assignee: verified.assignee }
+      )
       await tx.insert(attempts).values({
         operationId: current.id,
         number: current.attempts + 1,

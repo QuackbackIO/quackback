@@ -29,7 +29,14 @@ import { getBaseUrl } from '@/lib/server/config'
 import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import { getIntegrationAuth } from '../token-refresh'
 import { installationIdentity, syncDestination, syncHash, syncOperationKey } from './identity'
-import { queueSyncOperation, markSyncDispatched, type SyncTransaction } from './ledger'
+import { linkColumns } from '../tracker-items'
+import type { RemotePresentation } from '../types'
+import {
+  queueSyncOperation,
+  markSyncDispatched,
+  readSyncPayload,
+  type SyncTransaction,
+} from './ledger'
 import type { SyncClaim, SyncOutcome } from './types'
 import { withSyncTransport } from './transport'
 import { canDispatchSync } from './eligibility'
@@ -333,6 +340,11 @@ export async function persistSyncLink(
   if (op.kind !== 'create' || !getIntegration(op.provider)?.linkedItems) return
   const remoteUrl = typeof result.externalUrl === 'string' ? result.externalUrl : null
   const displayId = typeof result.externalDisplayId === 'string' ? result.externalDisplayId : null
+  // Read the requested title from the encrypted intent. The sync receipt only retains identifiers.
+  const payload = op.payload ? readSyncPayload(op) : null
+  const presentation = result as RemotePresentation
+  const title =
+    presentation.title ?? (typeof payload?.data.title === 'string' ? payload.data.title : undefined)
   if (op.sourceType === 'post') {
     // A missing/deleted source is not a successful association. Keep remote evidence for review.
     const post = await tx.query.posts.findFirst({ where: eq(posts.id, op.sourceId as PostId) })
@@ -347,7 +359,9 @@ export async function persistSyncLink(
         syncScope: `${op.installation}:${op.destinationKey}`,
         externalDisplayId: displayId,
         externalUrl: remoteUrl,
-        origin: 'event',
+        origin: payload?.executor === 'post-create' ? 'push' : 'event',
+        createdByPrincipalId: op.requestedBy,
+        ...linkColumns({ ...presentation, title: title ?? post.title }),
       })
       .onConflictDoNothing()
   } else if (op.sourceType === 'ticket' && op.kind === 'create') {
@@ -366,6 +380,8 @@ export async function persistSyncLink(
         externalUrl: remoteUrl,
         syncScope: `${op.installation}:${op.destinationKey}`,
         origin: 'push',
+        createdByPrincipalId: op.requestedBy,
+        ...linkColumns({ ...presentation, title: title ?? ticket.title }),
       })
       .onConflictDoNothing()
       .returning()

@@ -2,6 +2,7 @@ import {
   IntegrationSection,
   IntegrationFooter,
 } from '@/components/admin/settings/integrations/integration-section'
+import { automaticCreationLabel } from '@/components/admin/settings/integrations/provider-words'
 import { useState, useEffect, useCallback } from 'react'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
@@ -34,10 +35,7 @@ import {
 } from '@/integrations/trello/server/functions'
 import { useIntl, type MessageDescriptor } from 'react-intl'
 import { errorText } from '@/lib/client/error-text'
-import {
-  FEEDBACK_CREATED_LABEL,
-  PROVIDER_WORDS,
-} from '@/components/admin/settings/integrations/provider-words'
+import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
 
 interface EventMapping {
   id: string
@@ -97,7 +95,6 @@ const WORDS = {
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: FEEDBACK_CREATED_LABEL,
     description: WORDS.eventDescription,
   },
 ]
@@ -349,7 +346,7 @@ export function TrelloConfig({
           <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
         </div>
       </IntegrationSection>
-      <IntegrationSection area="feedback" summary={intl.formatMessage(EVENT_CONFIG[0].label)}>
+      <IntegrationSection area="feedback" summary={automaticCreationLabel(intl, 'trello')}>
         <div className="space-y-3">
           <Label className="text-base font-medium">
             {intl.formatMessage(PROVIDER_WORDS.events)}
@@ -362,13 +359,15 @@ export function TrelloConfig({
                 className="flex items-center justify-between rounded-lg border border-border/50 p-3"
               >
                 <div>
-                  <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
+                  <div className="font-medium text-sm">
+                    {automaticCreationLabel(intl, 'trello')}
+                  </div>
                   <div className="text-xs text-muted-foreground">
                     {intl.formatMessage(event.description)}
                   </div>
                 </div>
                 <Switch
-                  aria-label={intl.formatMessage(event.label)}
+                  aria-label={automaticCreationLabel(intl, 'trello')}
                   checked={eventSettings[event.id] ?? false}
                   onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
                   disabled={saving || !integrationEnabled}
@@ -405,6 +404,7 @@ export function TrelloConfig({
         />
       </IntegrationSection>
       <TicketStatusSyncConfig
+        integrationType="trello"
         integrationId={integrationId}
         config={initialConfig}
         enabled={integrationEnabled}

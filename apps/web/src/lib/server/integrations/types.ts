@@ -144,7 +144,14 @@ export interface IntegrationCatalogEntry {
 
 /** The stored fields for a ticket ↔ external issue link, produced by
  *  `IssueTrackerCapability.parseRef`. */
-export interface ParsedIssueRef {
+export interface RemotePresentation {
+  title?: string
+  state?: string
+  /** Missing means no assignee data in the event. Null explicitly clears it. */
+  assignee?: { name: string; avatarUrl?: string | null } | null
+}
+
+export interface ParsedIssueRef extends RemotePresentation {
   /**
    * MUST be in the same namespace the provider's inbound `parseStatusChange`
    * emits as `externalId` (GitHub: issue number; Jira: issue key; Azure
@@ -208,6 +215,10 @@ export interface DestinationItem {
   id: string
   name: string
 }
+
+export type TrackerSearch = NonNullable<
+  NonNullable<IntegrationDefinition['externalLinks']>['search']
+>
 
 /** A matching remote item returned by `externalLinks.search` (IF WO-15). */
 export interface RemoteItemMatch {

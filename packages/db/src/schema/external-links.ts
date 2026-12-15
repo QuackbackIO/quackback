@@ -28,6 +28,8 @@ export const postExternalLinks = pgTable(
     status: varchar('status', { length: 20 }).notNull().default('active'),
     /** Cached remote presentation (WO-14) — display only, refreshed by inbound webhooks. */
     remoteTitle: text('remote_title'),
+    remoteAssigneeName: text('remote_assignee_name'),
+    remoteAssigneeAvatarUrl: text('remote_assignee_avatar_url'),
     remoteState: varchar('remote_state', { length: 64 }),
     remoteStateAt: timestamp('remote_state_at', { withTimezone: true }),
     /** Provenance (WO-14): which seam created the link — 'event' | 'push' | 'reference' | 'sidebar'. */
@@ -95,6 +97,8 @@ export const ticketExternalLinks = pgTable(
     status: varchar('status', { length: 20 }).notNull().default('active'),
     /** Cached remote presentation (WO-14) — display only, refreshed by inbound webhooks. */
     remoteTitle: text('remote_title'),
+    remoteAssigneeName: text('remote_assignee_name'),
+    remoteAssigneeAvatarUrl: text('remote_assignee_avatar_url'),
     remoteState: varchar('remote_state', { length: 64 }),
     remoteStateAt: timestamp('remote_state_at', { withTimezone: true }),
     /** Provenance (WO-14): which seam created the link — 'event' | 'push' | 'reference' | 'sidebar'. */

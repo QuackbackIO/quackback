@@ -1,5 +1,10 @@
 'use client'
 
+import {
+  IntegrationSection,
+  IntegrationFooter,
+} from '@/components/admin/settings/integrations/integration-section'
+import { automaticCreationLabel } from '@/components/admin/settings/integrations/provider-words'
 import { useState, useEffect, useCallback } from 'react'
 import { ArrowPathIcon, FolderIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
@@ -12,10 +17,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
-import {
-  IntegrationSection,
-  IntegrationFooter,
-} from '@/components/admin/settings/integrations/integration-section'
 import { useUpdateIntegration } from '@/lib/client/mutations'
 import { fetchExternalStatusesFn } from '@/lib/server/functions/external-statuses'
 import {
@@ -65,7 +66,6 @@ const WORDS = {
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: PROVIDER_WORDS.createIssueEvent,
     description: WORDS.eventDescription,
   },
 ]
@@ -281,7 +281,7 @@ export function JiraConfig({
           <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.issueTypeHint)}</p>
         </div>
       </IntegrationSection>
-      <IntegrationSection area="feedback" summary={intl.formatMessage(EVENT_CONFIG[0].label)}>
+      <IntegrationSection area="feedback" summary={automaticCreationLabel(intl, 'jira')}>
         <div className="space-y-3">
           <Label className="text-base font-medium">
             {intl.formatMessage(PROVIDER_WORDS.events)}
@@ -296,13 +296,13 @@ export function JiraConfig({
                 className="flex items-center justify-between rounded-lg border border-border/50 p-3"
               >
                 <div>
-                  <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
+                  <div className="font-medium text-sm">{automaticCreationLabel(intl, 'jira')}</div>
                   <div className="text-xs text-muted-foreground">
                     {intl.formatMessage(event.description)}
                   </div>
                 </div>
                 <Switch
-                  aria-label={intl.formatMessage(event.label)}
+                  aria-label={automaticCreationLabel(intl, 'jira')}
                   checked={eventSettings[event.id] ?? false}
                   onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
                   disabled={saving || !integrationEnabled}
@@ -328,6 +328,7 @@ export function JiraConfig({
         />
       </IntegrationSection>
       <TicketStatusSyncConfig
+        integrationType="jira"
         integrationId={integrationId}
         config={initialConfig}
         enabled={integrationEnabled}

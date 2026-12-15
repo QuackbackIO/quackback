@@ -1,5 +1,7 @@
 'use client'
 
+import { trackerNoun } from '@/lib/shared/tracker-words'
+import { words, itemWords } from '@/components/admin/linked-items/words'
 import { IntegrationSection } from './integration-section'
 
 import { FormattedMessage, useIntl } from 'react-intl'
@@ -20,6 +22,7 @@ import type { ExternalStatus } from './status-sync-config'
 import { errorText } from '@/lib/client/error-text'
 
 interface TicketStatusSyncConfigProps {
+  integrationType: string
   embedded?: boolean
   integrationId: string
   config: Record<string, unknown>
@@ -38,6 +41,7 @@ const IGNORE_VALUE = '__ignore__'
  */
 export function TicketStatusSyncConfig({
   embedded,
+  integrationType,
   integrationId,
   config,
   enabled,
@@ -74,10 +78,9 @@ export function TicketStatusSyncConfig({
           />
         </Label>
         <p className="text-xs text-muted-foreground">
-          <FormattedMessage
-            id="admin.settings.integrations.ticketStatusSyncConfig.mapIssueStatesTo"
-            defaultMessage="Map issue states to ticket statuses for tickets linked to issues. Unmapped states are ignored."
-          />
+          {intl.formatMessage(words.mapping, {
+            item: itemWords(intl, trackerNoun(integrationType)).item,
+          })}
         </p>
       </div>
 

@@ -91,6 +91,15 @@ export const TICKETS_CASES: SliceCases = Object.fromEntries([
       ticketId: (await w.newTicket()).ticketId,
     }),
   }),
+  fn('searchTicketIssuesFn', {
+    input: async (w) => ({
+      ...(await ticket(w)),
+      integrationType: 'github',
+      scope: 'test',
+      query: 'login',
+    }),
+    allowed: 'passes-gate',
+  }),
   fn('linkTicketIssueFn', {
     input: async (w) => ({
       ...(await ticket(w)),

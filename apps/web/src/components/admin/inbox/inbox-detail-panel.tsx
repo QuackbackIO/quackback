@@ -1085,7 +1085,7 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
         {isTicketItem && ticket && (
           <div className="space-y-4 border-t border-border/30 pt-4">
             <TicketLinks ticket={ticket} onChanged={onChanged} />
-            <TicketTrackerLinks ticketId={ticket.id} onChanged={onChanged} />
+            <TicketTrackerLinks ticketId={ticket.id} title={ticket.title} onChanged={onChanged} />
           </div>
         )}
         {!isTicketItem && conversation && (

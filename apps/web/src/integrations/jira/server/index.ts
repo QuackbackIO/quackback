@@ -9,7 +9,7 @@ import {
 } from '@/integrations/jira/server/webhook-registration'
 import { jiraHook } from '@/integrations/jira/server/hook'
 import { jiraInboundHandler } from '@/integrations/jira/server/inbound'
-import { jiraIssues } from '@/integrations/jira/server/issues'
+import { jiraIssues, searchIssues } from '@/integrations/jira/server/issues'
 import { listJiraProjects, listJiraIssueTypes } from '@/integrations/jira/server/projects'
 import {
   getJiraOAuthUrl,
@@ -33,6 +33,7 @@ export const jiraIntegration: IntegrationDefinition = {
   hook: jiraHook,
   inbound: jiraInboundHandler,
   issues: jiraIssues,
+  externalLinks: { search: searchIssues },
   linkedItems: true,
   webhookRegistration: {
     register: async ({ accessToken, config, callbackUrl }) => {
