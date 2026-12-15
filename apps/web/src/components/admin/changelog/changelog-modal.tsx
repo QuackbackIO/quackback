@@ -48,7 +48,7 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
   const [contentJson, setContentJson] = useState<JSONContent | null>(null)
   const [linkedPostIds, setLinkedPostIds] = useState<PostId[]>([])
   const [categoryIds, setCategoryIds] = useState<ChangelogCategoryId[]>([])
-  const [notify, setNotify] = useState(true)
+  const [notifyChoice, setNotifyChoice] = useState<boolean>()
   const [segmentIds, setSegmentIds] = useState<SegmentId[]>([])
   const [segmentIdsTouched, setSegmentIdsTouched] = useState(false)
   const [publishState, setPublishState] = useState<PublishState>({ type: 'draft' })
@@ -68,6 +68,14 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
   const { data: entry, isLoading } = useQuery({
     ...changelogQueries.detail(entryId),
   })
+  const notificationState = entry?.notificationClaimed
+    ? 'claimed'
+    : entry?.notifyOnPublish === null
+      ? 'review'
+      : undefined
+  const notify = entry?.notificationClaimed
+    ? entry.notifyOnPublish
+    : (notifyChoice ?? entry?.notifyOnPublish ?? null)
   // The entry's languages; the bar shows once the changelog offers any.
   const { data: languages } = useQuery({
     queryKey: changelogVersionKeys.languages(entryId),
@@ -175,7 +183,8 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
         linkedPostIds,
         categoryIds,
         publishState,
-        notify,
+        // Never overwrite another editor's choice on an unrelated edit.
+        notify: notifyChoice,
         ...(displayDatePayload !== undefined && { displayDate: displayDatePayload }),
         // Only send when the admin changed it, so an untouched value isn't
         // round-tripped and a cleared one is (null clears).
@@ -306,7 +315,8 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
             categoryIds={categoryIds}
             onCategoriesChange={setCategoryIds}
             notify={notify}
-            onNotifyChange={setNotify}
+            notificationState={notificationState}
+            onNotifyChange={setNotifyChoice}
             segmentIds={segmentIds}
             onSegmentIdsChange={handleSegmentIdsChange}
             authorName={entry?.author?.name}
@@ -346,7 +356,7 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
                   />
                 </SheetTitle>
               </SheetHeader>
-              <div className="py-4 overflow-y-auto">
+              <div className="p-4 overflow-y-auto">
                 <ChangelogMetadataSidebarContent
                   publishState={publishState}
                   onPublishStateChange={setPublishState}
@@ -355,7 +365,8 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
                   categoryIds={categoryIds}
                   onCategoriesChange={setCategoryIds}
                   notify={notify}
-                  onNotifyChange={setNotify}
+                  notificationState={notificationState}
+                  onNotifyChange={setNotifyChoice}
                   segmentIds={segmentIds}
                   onSegmentIdsChange={handleSegmentIdsChange}
                   authorName={entry?.author?.name}

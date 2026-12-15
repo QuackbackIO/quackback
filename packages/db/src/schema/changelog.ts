@@ -42,7 +42,9 @@ export const changelogEntries = pgTable(
     }),
     publishedAt: timestamp('published_at', { withTimezone: true }),
     displayDate: timestamp('display_date', { withTimezone: true }),
-    // Timestamp the publish notification was sent; null until dispatched.
+    // Null on older entries without a recoverable choice. Never assume consent to send.
+    notifyOnPublish: boolean('notify_on_publish'),
+    // First publication claimed, including an intentional quiet publication.
     notifiedAt: timestamp('notified_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),

@@ -24,6 +24,7 @@ import {
   isNotNull,
   lte,
   inArray,
+  sql,
   type Transaction,
 } from '@/lib/server/db'
 import type { ChangelogId, PrincipalId, PostId } from '@quackback/ids'
@@ -96,6 +97,7 @@ export async function createChangelog(
 
   // Determine publishedAt based on publish state
   const publishedAt = getPublishedAtFromState(input.publishState)
+  const notify = input.notify ?? true
 
   if (input.displayDate != null) {
     if (input.publishState.type !== 'published') {
@@ -146,6 +148,7 @@ export async function createChangelog(
           principalId: author.principalId,
           locale,
           publishedAt,
+          notifyOnPublish: notify,
           ...(displayDate != null && { displayDate }),
           ...(input.featuredImageUrl != null && { featuredImageUrl: input.featuredImageUrl }),
           ...(input.segmentIds != null && { segmentIds: input.segmentIds }),
@@ -163,13 +166,11 @@ export async function createChangelog(
     })
   })
 
-  // Dispatch event or schedule delayed job based on publish state. `notify`
-  // defaults true; false stamps notifiedAt without dispatching (see
-  // notifyChangelogPublished).
-  const notify = input.notify ?? true
+  // Keep the payload flag for older workers during an upgrade. Current workers
+  // use the committed choice on the entry, even if this job never arrives.
   const actor = buildEventActor({ principalId: author.principalId })
   if (input.publishState.type === 'published') {
-    notifyChangelogPublished(entry.id, actor, notify).catch((err) =>
+    notifyChangelogPublished(entry.id, actor).catch((err) =>
       log.error({ err }, 'failed to dispatch changelog published event')
     )
   } else if (input.publishState.type === 'scheduled' && publishedAt) {
@@ -294,6 +295,12 @@ export async function updateChangelog(
     if (input.publishState !== undefined) {
       updateData.publishedAt = nextPublishedAt
     }
+    if (input.notify !== undefined) {
+      // A concurrent publisher may have claimed it since the editor loaded.
+      // Preserve the choice that actually governed that first publication.
+      updateData.notifyOnPublish = sql`CASE WHEN ${changelogEntries.notifiedAt} IS NULL
+        THEN ${input.notify} ELSE ${changelogEntries.notifyOnPublish} END`
+    }
 
     // featuredImageUrl: undefined leaves it, null clears it, a string replaces it.
     if (input.featuredImageUrl !== undefined) {
@@ -338,13 +345,12 @@ export async function updateChangelog(
     const actor = actorPrincipalId
       ? buildEventActor({ principalId: actorPrincipalId })
       : { type: 'service' as const, displayName: 'system' }
-    const notify = input.notify ?? true
 
     if (input.publishState.type === 'published') {
       // Cancel any pending scheduled job, then announce. The helper's atomic
       // claim makes this a no-op if the entry was already announced.
       cancelScheduledDispatch(jobId).catch(() => {})
-      notifyChangelogPublished(id, actor, notify).catch((err) =>
+      notifyChangelogPublished(id, actor).catch((err) =>
         log.error({ err }, 'failed to dispatch changelog published event')
       )
     } else if (input.publishState.type === 'scheduled') {
@@ -356,7 +362,11 @@ export async function updateChangelog(
             jobId,
             handler: '__changelog_publish__',
             delayMs,
-            payload: { changelogId: id, principalId: actorPrincipalId, notify },
+            payload: {
+              changelogId: id,
+              principalId: actorPrincipalId,
+              notify: input.notify ?? existing.notifyOnPublish ?? false,
+            },
             actor,
           }).catch((err) => log.error({ err }, 'failed to schedule changelog publish job'))
         }
@@ -506,6 +516,8 @@ export async function getChangelogById(id: ChangelogId): Promise<ChangelogEntryW
       : entry.featuredImageUrl,
     segmentIds: (entry.segmentIds ?? []) as ChangelogEntryWithDetails['segmentIds'],
     announceOnLauncher: entry.announceOnLauncher,
+    notifyOnPublish: entry.notifyOnPublish,
+    notificationClaimed: entry.notifiedAt !== null,
     locale: entry.locale,
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
@@ -531,6 +543,9 @@ export async function getChangelogById(id: ChangelogId): Promise<ChangelogEntryW
 function liveUnnotifiedConditions(now: Date) {
   return [
     isNull(changelogEntries.notifiedAt),
+    // Unresolved legacy schedules are public when due but need an explicit
+    // choice before either path can announce them. Exclude them before LIMIT.
+    isNotNull(changelogEntries.notifyOnPublish),
     isNotNull(changelogEntries.publishedAt),
     lte(changelogEntries.publishedAt, now),
     isNull(changelogEntries.deletedAt),
@@ -546,20 +561,17 @@ function liveUnnotifiedConditions(now: Date) {
  * concurrent publish paths and the reconciler never double-notify. If the
  * dispatch fails the claim is released so the reconciler retries later.
  *
- * `notify=false` (the publish-time "Send email to subscribers" checkbox,
- * unchecked) still performs the atomic claim — so the entry is marked
- * announced and the reconciler leaves it alone forever — but skips the
- * actual dispatch. This preserves the idempotence invariant: an entry is
- * claimed at most once, dispatched or not.
+ * Read the choice from UPDATE ... RETURNING. A quiet entry still takes the
+ * claim and queues indexing and translations. A stale job cannot override a
+ * later change, and recovery sees exactly the same choice as the job.
  *
- * Returns true when this call claimed the entry (dispatched or silently
- * claimed), false when another caller had already claimed it.
+ * Only a dispatched event counts as an announcement. Both successful
+ * outcomes finish the publication. A skipped or failed attempt returns null.
  */
 export async function notifyChangelogPublished(
   id: ChangelogId,
-  actor: EventActor,
-  notify: boolean = true
-): Promise<boolean> {
+  actor: EventActor
+): Promise<'announced' | 'quiet' | null> {
   const now = new Date()
   const [claimed] = await db
     .update(changelogEntries)
@@ -567,7 +579,7 @@ export async function notifyChangelogPublished(
     .where(and(eq(changelogEntries.id, id), ...liveUnnotifiedConditions(now)))
     .returning()
 
-  if (!claimed) return false
+  if (!claimed) return null
 
   // Embed the just-published entry for Quackback AI grounding.
   // Fire-and-forget + best-effort (the service swallows its own errors), off
@@ -578,7 +590,7 @@ export async function notifyChangelogPublished(
   void embedChangelogEntryOnPublish(id)
   void queueChangelogDrafts(id)
 
-  if (!notify) return true
+  if (!claimed.notifyOnPublish) return 'quiet'
 
   try {
     const linkedPosts = await db.query.changelogEntryPosts.findMany({
@@ -599,7 +611,7 @@ export async function notifyChangelogPublished(
       },
       { rethrow: true }
     )
-    return true
+    return 'announced'
   } catch (err) {
     // Release the claim so the reconciler retries; nothing went out.
     await db
@@ -608,7 +620,7 @@ export async function notifyChangelogPublished(
       .where(eq(changelogEntries.id, id))
       .catch(() => {})
     log.error({ err, changelog_id: id }, 'failed to dispatch changelog published event')
-    return false
+    return null
   }
 }
 
@@ -634,7 +646,7 @@ export async function reconcileChangelogNotifications(): Promise<number> {
     const actor = entry.principalId
       ? buildEventActor({ principalId: entry.principalId })
       : { type: 'service' as const, displayName: 'scheduler' }
-    if (await notifyChangelogPublished(entry.id, actor)) notified++
+    if ((await notifyChangelogPublished(entry.id, actor)) === 'announced') notified++
   }
   return notified
 }

@@ -289,6 +289,8 @@ export function ChangelogList() {
                       title={entry.title}
                       content={entry.content}
                       status={entry.status}
+                      notifyOnPublish={entry.notifyOnPublish}
+                      notificationClaimed={entry.notificationClaimed}
                       publishedAt={entry.publishedAt}
                       displayDate={entry.displayDate}
                       createdAt={entry.createdAt}

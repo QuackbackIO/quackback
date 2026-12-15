@@ -40,7 +40,7 @@ export const createChangelogSchema = z.object({
   /** Whether the widget's "What's new" card above the launcher may announce
    *  this entry; default true. */
   announceOnLauncher: z.boolean().optional(),
-  /** Publish-time "Send email to subscribers" checkbox; default true. */
+  /** Notify subscribers by email and in-app on first publication. Defaults to true. */
   notify: z.boolean().optional(),
 })
 
@@ -67,7 +67,7 @@ export const updateChangelogSchema = z.object({
   /** Whether the widget's "What's new" card above the launcher may announce
    *  this entry; default true. */
   announceOnLauncher: z.boolean().optional(),
-  /** Publish-time "Send email to subscribers" checkbox; default true. */
+  /** Omit to keep the saved publication choice. */
   notify: z.boolean().optional(),
 })
 

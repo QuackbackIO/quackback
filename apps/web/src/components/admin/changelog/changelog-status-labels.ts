@@ -9,6 +9,11 @@ export const CHANGELOG_STATUS_LABELS: Record<'draft' | 'scheduled' | 'published'
   published: { id: 'admin.changelog.status.published', defaultMessage: 'Published' },
 }
 
+export const CHANGELOG_NOTIFICATION_LABELS = {
+  quiet: { id: 'admin.changelog.status.publishedQuietly', defaultMessage: 'Published quietly' },
+  held: { id: 'admin.changelog.status.notificationsHeld', defaultMessage: 'Notifications on hold' },
+} satisfies Record<string, Descriptor>
+
 /** The editor's save button, by the publish state the save leads to. */
 export const CHANGELOG_SAVE_LABELS = {
   publishing: { id: 'admin.changelog.save.publishing', defaultMessage: 'Publishing…' },

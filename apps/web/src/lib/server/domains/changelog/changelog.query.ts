@@ -181,6 +181,8 @@ export async function listChangelogs(params: ListChangelogParams): Promise<Chang
         : entry.featuredImageUrl,
       segmentIds: (entry.segmentIds ?? []) as ChangelogEntryWithDetails['segmentIds'],
       announceOnLauncher: entry.announceOnLauncher,
+      notifyOnPublish: entry.notifyOnPublish,
+      notificationClaimed: entry.notifiedAt !== null,
       locale: entry.locale,
       createdAt: entry.createdAt,
       updatedAt: entry.updatedAt,

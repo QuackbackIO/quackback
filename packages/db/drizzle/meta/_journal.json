@@ -2423,6 +2423,13 @@
       "when": 1791010800000,
       "tag": "0368_tracker_link_assignees",
       "breakpoints": true
+    },
+    {
+      "idx": 346,
+      "version": "7",
+      "when": 1791010900000,
+      "tag": "0369_changelog_notify_on_publish",
+      "breakpoints": true
     }
   ]
 }

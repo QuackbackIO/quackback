@@ -82,7 +82,7 @@ export interface UpdateChangelogInput {
   segmentIds?: SegmentId[]
   /** See {@link CreateChangelogInput.announceOnLauncher}. */
   announceOnLauncher?: boolean
-  /** See {@link CreateChangelogInput.notify}. */
+  /** Omit to keep the saved choice, including when rescheduling. */
   notify?: boolean
 }
 
@@ -122,6 +122,10 @@ export interface ChangelogEntryWithDetails {
   segmentIds: SegmentId[]
   /** See {@link CreateChangelogInput.announceOnLauncher}. */
   announceOnLauncher: boolean
+  /** Null when an older publication has no recorded choice. */
+  notifyOnPublish: boolean | null
+  /** Includes a completed quiet publication, not proof of delivery. */
+  notificationClaimed: boolean
   createdAt: Date
   updatedAt: Date
   /** Author information - only shown in admin views */

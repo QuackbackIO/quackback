@@ -13,6 +13,7 @@ import type { APIRequestContext } from '@playwright/test'
 import { fromUuid, toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { pollFor, supportDb } from '../../support/db'
+import { bellsFor } from '../../support/bells'
 import { waitForMail } from '../../support/mailpit'
 import { callServerFn, personApi } from '../../support/server-fns'
 import { runSweep } from '../../support/sweeps'
@@ -48,6 +49,21 @@ async function runDue(request: APIRequestContext, entryId: string): Promise<void
   await makeJobDue(entryId)
   await runSweep(request, 'changelog-publish')
   await runSweep(request, 'changelog-notify')
+}
+
+// Promotion alone leaves a job pending. Wait for its worker to finish.
+async function waitForPublishJob(entryId: string): Promise<void> {
+  const ran = await pollFor(
+    `changelog-publish--${entryId} to finish`,
+    async () => {
+      const [row] = await supportDb()`SELECT status FROM job_queue
+          WHERE dedupe_key = ${`changelog-publish--${entryId}`}
+            AND status IN ('succeeded', 'failed')`
+      return row ?? null
+    },
+    { timeoutMs: 20_000 }
+  )
+  expect(ran.status).toBe('succeeded')
 }
 
 async function publicIds(request: APIRequestContext): Promise<string[]> {
@@ -90,6 +106,106 @@ test(
     await expect(admin.getByText('Scheduled', { exact: true }).first()).toBeVisible()
     await expect(admin.getByText(/Scheduled for/).first()).toBeVisible()
     expect(await publicIds(request)).not.toContain(id)
+  }
+)
+
+test(
+  'CHG-A-07 a quiet entry stays quiet when recovery runs before the scheduled job',
+  { tag: '@core' },
+  async ({ playwright, request, marker }) => {
+    const admin = await personApi(playwright, 'admin')
+    const sub = await changelogSubscriber(marker)
+    const entry = await createEntry(admin, {
+      title: `${marker} quiet recovery`,
+      state: { type: 'scheduled', publishAt: hoursFromNow(1) },
+      notify: false,
+    })
+    await expect.poll(() => publishJob(entry.id)).not.toBeNull()
+
+    // Leave the delayed job in the future until recovery has claimed the live entry.
+    await timeComes(entry.id)
+    await runSweep(request, 'changelog-notify')
+    expect((await entryRow(entry.id)).notified_at).not.toBeNull()
+    await runDue(request, entry.id)
+    await waitForPublishJob(entry.id)
+
+    expect(await publicIds(request)).toContain(entry.id)
+    expect(await announcementEvents(entry.id)).toBe(0)
+    expect(await announcementsTo(sub.email, entry.title)).toHaveLength(0)
+    expect(await bellsFor(sub.principalId, entry.id)).toHaveLength(0)
+    await admin.dispose()
+  }
+)
+
+test(
+  'CHG-A-07 an edit overrides a stale job in both directions, only before publication',
+  { tag: '@core' },
+  async ({ playwright, request, marker }) => {
+    const admin = await personApi(playwright, 'admin')
+    const sub = await changelogSubscriber(marker)
+    for (const notify of [false, true]) {
+      const entry = await createEntry(admin, {
+        title: `${marker} changed to ${notify}`,
+        state: { type: 'scheduled', publishAt: hoursFromNow(1) },
+        notify: !notify,
+      })
+      await expect.poll(() => publishJob(entry.id)).not.toBeNull()
+      // Only change the choice. The original job still carries the opposite flag.
+      expect((await updateEntry(admin, entry.id, { notify })).ok).toBe(true)
+      await timeComes(entry.id)
+      await makeJobDue(entry.id)
+      await runSweep(request, 'changelog-publish')
+      await waitForPublishJob(entry.id)
+      expect((await entryRow(entry.id)).notified_at).not.toBeNull()
+
+      // A stale editor saving after publication cannot rewrite the decision.
+      expect((await updateEntry(admin, entry.id, { notify: !notify })).ok).toBe(true)
+      expect((await entryRow(entry.id)).notify_on_publish).toBe(notify)
+      await runSweep(request, 'changelog-notify')
+      if (notify) {
+        await waitForMail({ to: sub.email, subject: entry.title })
+        await waitForAnnouncementHandled(entry.id)
+      }
+      expect(await announcementEvents(entry.id)).toBe(Number(notify))
+      expect(await announcementsTo(sub.email, entry.title)).toHaveLength(Number(notify))
+      expect(await bellsFor(sub.principalId, entry.id)).toHaveLength(Number(notify))
+    }
+    await admin.dispose()
+  }
+)
+
+test(
+  'CHG-A-07 an unknown legacy choice stays on hold until an editor decides',
+  { tag: '@core' },
+  async ({ asPerson, playwright, request, marker }) => {
+    const admin = await personApi(playwright, 'admin')
+    const entry = await createEntry(admin, {
+      title: `${marker} unknown`,
+      state: { type: 'scheduled', publishAt: hoursFromNow(1) },
+    })
+    await expect.poll(() => publishJob(entry.id)).not.toBeNull()
+    await supportDb()`UPDATE changelog_entries SET notify_on_publish = NULL
+      WHERE id = ${toUuid(entry.id as `changelog_${string}`)}`
+    await timeComes(entry.id)
+    await runDue(request, entry.id)
+    await waitForPublishJob(entry.id)
+    expect(await publicIds(request)).toContain(entry.id)
+    expect((await entryRow(entry.id)).notified_at).toBeNull()
+    expect(await announcementEvents(entry.id)).toBe(0)
+
+    const page = await asPerson('admin')
+    await page.goto(`/admin/changelog?entry=${entry.id}`)
+    const group = page.getByRole('radiogroup', { name: 'Notifications on hold' })
+    await expect(group).toBeVisible()
+    await expect(group.getByRole('radio', { checked: true })).toHaveCount(0)
+    await group.getByRole('radio', { name: "Don't notify" }).click()
+    await page.getByRole('button', { name: 'Update and publish', exact: true }).click()
+    await expect(page.getByText('Published quietly').first()).toBeVisible()
+    await runSweep(request, 'changelog-notify')
+    expect((await entryRow(entry.id)).notify_on_publish).toBe(false)
+    expect((await entryRow(entry.id)).notified_at).not.toBeNull()
+    expect(await announcementEvents(entry.id)).toBe(0)
+    await admin.dispose()
   }
 )
 
@@ -184,6 +300,7 @@ test(
     const entry = await createEntry(admin, {
       title: `${marker} rescheduled`,
       state: { type: 'scheduled', publishAt: hoursFromNow(1) },
+      notify: false,
     })
     const later = hoursFromNow(2)
     expect(
@@ -205,6 +322,7 @@ test(
     const [{ n }] = await supportDb()`SELECT count(*)::int AS n FROM job_queue
       WHERE dedupe_key = ${`changelog-publish--${entry.id}`} AND status = 'pending'`
     expect(n).toBe(1)
+    expect((await entryRow(entry.id)).notify_on_publish).toBe(false)
     await admin.dispose()
   }
 )
@@ -223,20 +341,7 @@ test(
     expect((await callServerFn(admin, 'deleteChangelogFn', { id: entry.id })).ok).toBe(true)
     await timeComes(entry.id)
     await runDue(request, entry.id)
-    // The job ran and claimed nothing. The sweep only makes it due; the worker
-    // runs it when it gets to it (pending, then running, then finished), so
-    // wait for a finished state rather than for "no longer pending".
-    const ran = await pollFor(
-      `changelog-publish--${entry.id} to finish`,
-      async () => {
-        const [row] = await supportDb()`SELECT status FROM job_queue
-          WHERE dedupe_key = ${`changelog-publish--${entry.id}`}
-            AND status IN ('succeeded', 'failed')`
-        return row ?? null
-      },
-      { timeoutMs: 20_000 }
-    )
-    expect(ran.status).toBe('succeeded')
+    await waitForPublishJob(entry.id)
 
     const control = await createEntry(admin, { title: `${marker} control`, state: 'published' })
     await waitForMail({ to: sub.email, subject: control.title })
