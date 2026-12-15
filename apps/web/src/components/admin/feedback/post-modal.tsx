@@ -1,7 +1,7 @@
 'use client'
 
 import { useIntl, FormattedMessage } from 'react-intl'
-import { Suspense, memo, useState, useCallback } from 'react'
+import { Suspense, memo, useState, useCallback, useSyncExternalStore } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { CustomerContextPanel } from '@/components/admin/feedback/customer-context-panel'
 import { ModalFooter } from '@/components/shared/modal-footer'
@@ -58,7 +58,6 @@ import {
   type CascadeChoice,
 } from '@/components/public/post-detail/delete-post-dialog'
 import { PostLinkedItems } from './post-linked-items'
-import { useMediaQuery } from '@/lib/client/hooks/use-media-query'
 import { usePostExternalLinks } from '@/lib/client/hooks/use-post-external-links-query'
 import { usePostDetailKeyboard } from '@/lib/client/hooks/use-post-detail-keyboard'
 import { retryPostIntegrationSyncFn, setPostEtaFn } from '@/lib/server/functions/posts'
@@ -93,6 +92,15 @@ interface PostModalContentProps {
   currentUser: CurrentUser
   onNavigateToPost: (postId: string) => void
   onClose: () => void
+}
+
+// Read the current breakpoint on the opening render. Deferring this until
+// an effect would render the entire editor and comments a second time.
+const sidebarQuery = '(min-width: 1024px)'
+function subscribeToSidebar(refresh: () => void) {
+  const media = window.matchMedia(sidebarQuery)
+  media.addEventListener('change', refresh)
+  return () => media.removeEventListener('change', refresh)
 }
 
 /**
@@ -255,17 +263,26 @@ export const PostModalContent = memo(function PostModalContent({
   })
 
   // Reuse the panel query for the sidebar and the cascade delete dialog.
-  const hasSidebar = useMediaQuery('(min-width: 1024px)')
+  const wide = useSyncExternalStore(
+    subscribeToSidebar,
+    () => window.matchMedia(sidebarQuery).matches,
+    () => false
+  )
+  // Keep an open dialog mounted through orientation changes.
+  const [dialogPlacement, setDialogPlacement] = useState<boolean | null>(null)
+  const hasSidebar = dialogPlacement ?? wide
   const canViewLinks = usePermission(PERMISSIONS.POST_VIEW_PRIVATE)
-  const [linkDialogOpen, setLinkDialogOpen] = useState(false)
-  const externalLinksQuery = usePostExternalLinks(post.id as PostId, canViewLinks)
+  const externalLinksQuery = usePostExternalLinks(
+    post.id as PostId,
+    canViewLinks || showDeleteDialog || canManageIntegrations
+  )
   const linkedItems =
     canViewLinks && externalLinksQuery.data ? (
       <PostLinkedItems
         postId={postId}
         title={post.title}
         links={externalLinksQuery.data}
-        onDialogChange={setLinkDialogOpen}
+        onDialogChange={(open) => setDialogPlacement(open ? hasSidebar : null)}
       />
     ) : null
 
@@ -273,7 +290,7 @@ export const PostModalContent = memo(function PostModalContent({
   usePostDetailKeyboard({
     // Off while the Change status dialog is open: its Escape must not close the
     // post, and j/k must not move to another post under it.
-    enabled: !statusChange.open && !linkDialogOpen,
+    enabled: !statusChange.open && dialogPlacement === null,
     onNextPost: () => {
       if (navigationContext.nextId) {
         onNavigateToPost(navigationContext.nextId)
