@@ -11,7 +11,7 @@ import {
   asSchema,
 } from '../openapi'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
-import { TimestampSchema } from './common'
+import { MarkdownBodySchema, TimestampSchema } from './common'
 import { errorResponses } from './errors'
 import { ArticleTranslationSummarySchema } from './help-center'
 
@@ -44,7 +44,7 @@ const localeParam = {
 const PutArticleTranslationBody = createRequestBodySchema({
   title: z.string().min(1).max(200),
   description: z.string().max(300).nullable().optional(),
-  content: z.string().min(1).meta({
+  content: MarkdownBodySchema.meta({
     description: 'The body as Markdown; the formatted body readers see is built from it',
   }),
   status: z.enum(['draft', 'published']).optional().meta({

@@ -24,12 +24,12 @@
  * even though they execute under the engine's service actor.
  *
  * Block-sending (`send_block`) posts an assistant-persona message through the
- * SAME write path Quinn's own replies use (conversation.service.ts's
+ * SAME write path Quackback AI's own replies use (conversation.service.ts's
  * appendAssistantReply) — reused, not duplicated — with the resolved rich body
  * (variables interpolated server-side; see workflow-variables.ts +
  * lib/shared/workflows/interpolate.ts) as contentJson and an honest plain-text
  * fallback as content, plus the metadata.block payload the DTO projects.
- * `let_assistant_answer` hands the turn to Quinn via the same out-of-band seam
+ * `let_assistant_answer` hands the turn to Quackback AI via the same out-of-band seam
  * sendVisitorMessage uses for an ordinary customer message
  * (assistant.orchestrator's runAssistantTurnForConversation) — see that case's
  * comment for why it's a dynamic import. `record_csat` writes through
@@ -365,7 +365,7 @@ export interface ActionResult {
    *  can stamp it onto the InputWaitCursor as blockMessageId when the plan
    *  parks right after. */
   blockMessageId?: ConversationMessageId
-  /** Set by `let_assistant_answer` when Quinn will not run (greet-only,
+  /** Set by `let_assistant_answer` when Quackback AI will not run (greet-only,
    *  unconfigured, token budget, silence). The engine resumes escalated. */
   assistantDeclined?: boolean
   /** Set by `send_block` when it posted nothing (a csat ask on a conversation
@@ -451,7 +451,7 @@ function buildBlockPayload(
 }
 
 /**
- * Post a block message through the same write path Quinn's own replies use
+ * Post a block message through the same write path Quackback AI's own replies use
  * (appendAssistantReply). Resolves variables server-side (a raw `{token}`
  * never reaches storage) and derives the honest content fallback. Returns the
  * posted message's id for the caller to stamp onto an InputWaitCursor.
@@ -546,7 +546,7 @@ async function sendBlock(
   const blockOpts = {
     // Our own turn just spoke; nobody is "waiting on us" until the customer
     // replies again (which sets waitingSince through the ordinary visitor
-    // send path) — same as Quinn's normal (non-handover) answer.
+    // send path) — same as Quackback AI's normal (non-handover) answer.
     waiting: false,
     contentJson: block.kind === 'replyTime' ? null : resolvedBody,
     metadata: {

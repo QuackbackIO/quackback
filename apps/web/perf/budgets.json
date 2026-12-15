@@ -542,7 +542,7 @@
       "serverRequests": 1,
       "requests": 124,
       "jsRequests": 119,
-      "jsKB": 438.1,
+      "jsKB": 439.4,
       "htmlTransferKB": 30.6,
       "componentRenders": 416
     },
@@ -757,7 +757,7 @@
       "serverRequests": 1,
       "requests": 125,
       "jsRequests": 120,
-      "jsKB": 439.1,
+      "jsKB": 440.3,
       "htmlTransferKB": 30.4,
       "componentRenders": 409
     },

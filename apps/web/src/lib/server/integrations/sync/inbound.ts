@@ -9,7 +9,7 @@ import {
 } from '@/lib/server/db'
 import type { PostId, TicketId } from '@quackback/ids'
 import {
-  resolveStatusMapping,
+  normaliseStatusRules,
   resolveTicketStatusMapping,
   type StatusMappings,
 } from '../status-mapping'
@@ -19,6 +19,7 @@ import { queueSyncOperation, type SyncTransaction } from './ledger'
 import type { SyncClaim, SyncOutcome } from './types'
 import { hasNewerInbound } from './ordering'
 import { getIntegration } from '../index'
+import { presentationColumns } from '../tracker-items'
 import { getIntegrationAuth } from '../token-refresh'
 
 /** Persist the authenticated body before any provider reads or enrichment. */
@@ -155,11 +156,16 @@ export async function applyInboundStatus(
   const remoteState = result.externalStatus.slice(0, 64)
   // Adapters that read the item back can be triggered by edits that leave its status
   // unchanged. Applying it again would undo a status changed in Quackback since.
-  if (link.remoteState === remoteState) return
+  const sameState = link.remoteState === remoteState
+  if (sameState && !result.presentation) return
   await tx
     .update(links)
-    .set({ remoteState, remoteStateAt: new Date() })
+    .set({
+      ...presentationColumns(result.presentation),
+      ...(!sameState ? { remoteState, remoteStateAt: new Date() } : {}),
+    })
     .where(eq(links.id, link.id))
+  if (sameState) return
   const external = {
     integrationType: op.provider,
     externalDisplayId: link.externalDisplayId,
@@ -173,13 +179,10 @@ export async function applyInboundStatus(
     await applySyncedPostStatus(
       tx,
       op.sourceId as PostId,
-      resolveStatusMapping(
-        result.externalStatus,
-        config.statusMappings as StatusMappings | undefined,
-        result.fallbackStatus
-      ),
+      normaliseStatusRules(config),
       integration.principalId,
-      external
+      external,
+      result.fallbackStatus
     )
   } else {
     const { applySyncedTicketStatus } =

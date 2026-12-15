@@ -62,6 +62,7 @@ import {
 } from '@/lib/server/domains/help-center/help-center.service'
 import { parseTypeId, parseOptionalTypeId } from '@/lib/server/domains/api/validation'
 import { ValidationError, ForbiddenError } from '@/lib/shared/errors'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 import { Route as ArticlesListRoute } from '../articles/index'
 import { Route as ArticleDetailRoute } from '../articles/$articleId'
@@ -286,6 +287,31 @@ describe('POST /api/v1/help-center/articles', () => {
     expect(json.error.message).toMatch(/author not found/i)
   })
 
+  it('refuses content longer than the limit, and says how long it may be', async () => {
+    const body = {
+      categoryId: 'kb_category_1',
+      title: 'How to Get Started',
+      content: 'a'.repeat(MAX_MARKDOWN_LENGTH + 1),
+    }
+    const request = createRequest('POST', 'http://localhost/api/v1/help-center/articles', body)
+    const response = await listHandlers.POST({ request })
+
+    expect(response.status).toBe(400)
+    expect(JSON.stringify(await response.json())).toContain(MARKDOWN_TOO_LONG)
+    expect(createArticle).not.toHaveBeenCalled()
+  })
+
+  it('takes content as long as the limit', async () => {
+    vi.mocked(createArticle).mockResolvedValue(mockArticle)
+    const body = {
+      categoryId: 'kb_category_1',
+      title: 'How to Get Started',
+      content: 'a'.repeat(MAX_MARKDOWN_LENGTH),
+    }
+    const request = createRequest('POST', 'http://localhost/api/v1/help-center/articles', body)
+    expect((await listHandlers.POST({ request })).status).toBe(201)
+  })
+
   it('returns 400 for missing required fields', async () => {
     const body = { title: 'No category or content' }
     const request = createRequest('POST', 'http://localhost/api/v1/help-center/articles', body)
@@ -393,6 +419,19 @@ describe('PATCH /api/v1/help-center/articles/:id', () => {
       undefined,
       'principal_1'
     )
+  })
+
+  it('refuses content longer than the limit', async () => {
+    const request = createRequest(
+      'PATCH',
+      'http://localhost/api/v1/help-center/articles/article_1',
+      { content: 'a'.repeat(MAX_MARKDOWN_LENGTH + 1) }
+    )
+    const response = await detailHandlers.PATCH({ request, params: { articleId: 'article_1' } })
+
+    expect(response.status).toBe(400)
+    expect(JSON.stringify(await response.json())).toContain(MARKDOWN_TOO_LONG)
+    expect(updateArticle).not.toHaveBeenCalled()
   })
 
   it('reassigns author when authorId is provided', async () => {

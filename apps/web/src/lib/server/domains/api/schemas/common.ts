@@ -7,6 +7,7 @@
 
 import 'zod-openapi' // TypeScript type augmentation for .meta()
 import { z } from 'zod'
+import { MAX_MARKDOWN_LENGTH } from '@/lib/shared/markdown-length'
 
 /**
  * How an internal note @mentions a teammate, for the note endpoints' docs.
@@ -17,6 +18,9 @@ export const NOTE_MENTION_DESCRIPTION =
   "teammate's principal id (from GET /principals). The teammate is notified as for a mention " +
   'written in the inbox, and the notice names the note author shown in the inbox. An id that ' +
   'is not a current teammate is kept as the plain text `@Name`.'
+
+/** A body written as markdown, up to the longest a writer may send. */
+export const MarkdownBodySchema = z.string().min(1).max(MAX_MARKDOWN_LENGTH)
 
 // Timestamp schema
 export const TimestampSchema = z.string().datetime().meta({

@@ -1,4 +1,4 @@
-/** Action metrics for the Quinn performance area. */
+/** Action metrics for the Quackback AI performance area. */
 import { db, and, gte, lt, sql, assistantToolCalls } from '@/lib/server/db'
 import { ratePctOrNull } from '@/lib/shared/percent'
 import { notTestConversation } from '@/lib/server/test-data'

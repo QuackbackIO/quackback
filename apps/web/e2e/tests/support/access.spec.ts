@@ -515,7 +515,7 @@ test.describe('removal, bells and mentions', () => {
       const admin = await asPerson('admin')
       await admin.goto(`/admin/inbox?i=${conv.id}`)
       await expect(admin.getByText(conv.messages[0]).first()).toBeVisible({ timeout: 15_000 })
-      await admin.getByRole('button', { name: 'Reply', exact: true }).click()
+      await admin.getByRole('button', { name: /^Reply(?: to .+)?$/ }).click()
       await admin.getByRole('menuitemradio', { name: 'Note' }).click()
       const composer = admin.locator('.ProseMirror[contenteditable="true"]')
       await composer.click()

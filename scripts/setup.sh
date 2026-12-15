@@ -21,6 +21,19 @@ check_command() {
   fi
 }
 
+# This script sets up the main checkout. In a linked git worktree it would
+# start from the example .env and migrate the development database with the
+# worktree's migrations, so it stops and points at the worktree bootstrap.
+if [ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" != \
+  "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]; then
+  echo -e "${RED}This checkout is a linked git worktree.${NC}"
+  echo "bun run setup is for the main checkout: here it would migrate the"
+  echo "development database. Run this instead, which gives the worktree its"
+  echo "own databases:"
+  echo -e "  ${YELLOW}bun run worktree:bootstrap${NC}"
+  exit 1
+fi
+
 echo "Checking prerequisites..."
 check_command bun
 check_command docker
@@ -97,6 +110,46 @@ bun run db:migrate
 echo -e "${GREEN}Database ready${NC}"
 echo ""
 
+# Test database. `bun run test` reads TEST_DATABASE_URL from .env and uses no
+# other database, so an .env from before that line existed gets it added.
+DEFAULT_TEST_DATABASE_URL="postgresql://postgres:password@localhost:5432/quackback_test"
+# Any form the test run accepts: an optional "export", spaces around "=".
+TEST_DATABASE_URL_LINE='^[[:space:]]*(export[[:space:]]+)?TEST_DATABASE_URL[[:space:]]*='
+# The value of the last such line, as the test run reads it: without quotes
+# and without a trailing comment.
+read_test_database_url() {
+  sed -n -E "s/${TEST_DATABASE_URL_LINE}[[:space:]]*(.*)\$/\\2/p" .env | tail -n 1 |
+    sed -E -e 's/[[:space:]]+$//' \
+      -e 's/^"([^"]*)"([[:space:]]+#.*)?$/\1/' \
+      -e "s/^'([^']*)'([[:space:]]+#.*)?\$/\\1/" \
+      -e 's/[[:space:]]+#.*$//'
+}
+if [ -z "$(read_test_database_url)" ]; then
+  if grep -q -E "$TEST_DATABASE_URL_LINE" .env 2>/dev/null; then
+    # An empty line is there, in whatever form: fill it in place. Appending
+    # would leave two lines for the next reader to choose between.
+    if [[ "$OSTYPE" == "darwin"* ]]; then
+      sed -i '' -E "s|${TEST_DATABASE_URL_LINE}.*|TEST_DATABASE_URL=$DEFAULT_TEST_DATABASE_URL|" .env
+    else
+      sed -i -E "s|${TEST_DATABASE_URL_LINE}.*|TEST_DATABASE_URL=$DEFAULT_TEST_DATABASE_URL|" .env
+    fi
+  else
+    printf '\nTEST_DATABASE_URL=%s\n' "$DEFAULT_TEST_DATABASE_URL" >> .env
+  fi
+  echo -e "${GREEN}Added TEST_DATABASE_URL to .env${NC}"
+fi
+TEST_DATABASE_URL_VALUE="$(read_test_database_url)"
+echo "Preparing the test database..."
+if [ "$TEST_DATABASE_URL_VALUE" = "$DEFAULT_TEST_DATABASE_URL" ]; then
+  if ! docker compose exec -T postgres psql -U postgres -tAc \
+    "SELECT 1 FROM pg_database WHERE datname = 'quackback_test'" | grep -q 1; then
+    docker compose exec -T postgres createdb -U postgres quackback_test
+  fi
+fi
+DATABASE_URL="$TEST_DATABASE_URL_VALUE" bun run db:migrate
+echo -e "${GREEN}Test database ready${NC}"
+echo ""
+
 # Done
 echo -e "${GREEN}Setup complete!${NC}"
 echo ""
@@ -109,4 +162,7 @@ echo -e "     ${YELLOW}http://localhost:3000${NC}"
 echo ""
 echo -e "  3. (Optional) Seed demo data:"
 echo -e "     ${YELLOW}bun run db:seed${NC}"
+echo ""
+echo -e "  4. Run the tests (they use TEST_DATABASE_URL from .env):"
+echo -e "     ${YELLOW}bun run test${NC}"
 echo ""

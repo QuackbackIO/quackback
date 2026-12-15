@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { MAX_ADDRESS_CHARS } from '../email-html-scan'
 import { sanitizeEmailHtml } from '../sanitize-email-html'
 
 describe('sanitizeEmailHtml', () => {
@@ -99,8 +100,28 @@ describe('sanitizeEmailHtml', () => {
   })
 
   it('drops a 2x2 tracking pixel too', () => {
-    const out = sanitizeEmailHtml('<img src="https://track.example.com/open.gif" width="2" height="2">')
+    const out = sanitizeEmailHtml(
+      '<img src="https://track.example.com/open.gif" width="2" height="2">'
+    )
     expect(out).toBe('')
+  })
+
+  it('keeps an image whose size is written but empty', () => {
+    const src = 'https://e.com/logo.png'
+    expect(sanitizeEmailHtml(`<img src="${src}" width="" height="">`)).toBe(`<img src="${src}" />`)
+    expect(sanitizeEmailHtml(`<img src="${src}" alt="Logo" width height>`)).toBe(
+      `<img src="${src}" alt="Logo" />`
+    )
+    expect(sanitizeEmailHtml(`<img src="${src}" width="" height="1">`)).toBe(
+      `<img src="${src}" height="1" />`
+    )
+  })
+
+  it('drops tracking pixels written after text, and keeps the text and a real image', () => {
+    const out = sanitizeEmailHtml(
+      '<p>Hello there</p><img src="a" width="1" height="1"><img src="https://e.com/real.png" width="1"><img src="b" width="0" height="2">'
+    )
+    expect(out).toBe('<p>Hello there</p><img src="https://e.com/real.png" width="1" />')
   })
 
   it('keeps an image missing one of width/height even if the other is small', () => {
@@ -160,5 +181,89 @@ describe('sanitizeEmailHtml', () => {
     expect(out.startsWith('<b><i><b><i>')).toBe(true)
     expect(out.endsWith('</i></b></i></b>')).toBe(true)
     expect(out).toContain('x')
+  })
+
+  // The scheme check takes a comment out of an address by copying the address,
+  // once for each comment, so an address is bounded before it gets there.
+  describe('addresses the scheme check is slow on', () => {
+    const comments = '<!---->'.repeat(10)
+
+    it('drops a link address that holds a comment and keeps the link text', () => {
+      expect(sanitizeEmailHtml(`<a href="http://e.com/${comments}">words</a>`)).toBe('<a>words</a>')
+      expect(sanitizeEmailHtml('<a href="http://e.com/<!--">words</a>')).toBe('<a>words</a>')
+    })
+
+    it('drops a link address whose comment is written with character references', () => {
+      expect(sanitizeEmailHtml('<a href="http://e.com/&lt;!----&gt;">words</a>')).toBe(
+        '<a>words</a>'
+      )
+      expect(sanitizeEmailHtml('<a href="http://e.com/&#60;&#x21;--x--&gt;">words</a>')).toBe(
+        '<a>words</a>'
+      )
+    })
+
+    // The scheme check takes spaces and control characters out first, so
+    // `<! --` is a comment to it.
+    it('drops an address whose comment is written with white space inside it', () => {
+      expect(sanitizeEmailHtml('<a href="http://e.com/<! ---->">words</a>')).toBe('<a>words</a>')
+      expect(sanitizeEmailHtml('<a href="http://e.com/<\n!\t-\r - x-->">words</a>')).toBe(
+        '<a>words</a>'
+      )
+      expect(sanitizeEmailHtml('<a href="http://e.com/<&#1;!&#31;-&#12;-">words</a>')).toBe(
+        '<a>words</a>'
+      )
+      expect(sanitizeEmailHtml('<img src="https://e.com/<<! - -a.png" alt="shot">')).toBe(
+        '<img alt="shot" />'
+      )
+    })
+
+    it('keeps an address that only looks like the start of a comment', () => {
+      const html = '<a href="https://e.com/a?b=%3C!-&amp;c=&lt;!x--&amp;d=&lt;-!--">x</a>'
+      expect(sanitizeEmailHtml(html)).toBe(html)
+    })
+
+    it('drops an image address that holds a comment', () => {
+      expect(sanitizeEmailHtml(`<img src="https://e.com/${comments}a.png" alt="shot">`)).toBe(
+        '<img alt="shot" />'
+      )
+    })
+
+    it('keeps an address of the longest length kept and drops a longer one', () => {
+      const longest = `https://e.com/${'a'.repeat(MAX_ADDRESS_CHARS - 14)}`
+      expect(longest).toHaveLength(MAX_ADDRESS_CHARS)
+      expect(sanitizeEmailHtml(`<a href="${longest}">x</a>`)).toBe(`<a href="${longest}">x</a>`)
+      expect(sanitizeEmailHtml(`<a href="${longest}a">x</a>`)).toBe('<a>x</a>')
+      expect(sanitizeEmailHtml(`<img src="${longest}">`)).toBe(`<img src="${longest}" />`)
+      expect(sanitizeEmailHtml(`<img src="${longest}a">`)).toBe('')
+    })
+
+    it('keeps the description of an image whatever it holds', () => {
+      const alt = `a ${comments} b ${'word '.repeat(4_000)}`.trim()
+      const out = sanitizeEmailHtml(`<img src="https://e.com/a.png" alt="${alt}">`)
+      expect(out).toContain('src="https://e.com/a.png"')
+      expect(out).toContain('word word')
+      expect(out).toContain('&lt;!----&gt;')
+    })
+
+    it('keeps an ordinary address as it was written', () => {
+      const html = '<a href="https://e.com/a?b=1&amp;c=--%3E#d">x</a>'
+      expect(sanitizeEmailHtml(html)).toBe(html)
+    })
+
+    it.each([
+      ['a link address', (fill: string) => `<a href="http://e.com/${fill}">a</a>`],
+      ['an image address', (fill: string) => `<img src="http://e.com/${fill}">`],
+      ['a link address in references', (fill: string) => `<a href="${fill}">a</a>`],
+    ])(
+      'reads a megabyte of comments in %s in time that follows its length',
+      (name, body) => {
+        const unit = name.endsWith('references') ? '&lt;!----&gt;' : '<!---->'
+        const html = body(unit.repeat(Math.floor(1_000_000 / unit.length)))
+        const started = performance.now()
+        sanitizeEmailHtml(html)
+        expect(performance.now() - started).toBeLessThan(2_000)
+      },
+      120_000
+    )
   })
 })

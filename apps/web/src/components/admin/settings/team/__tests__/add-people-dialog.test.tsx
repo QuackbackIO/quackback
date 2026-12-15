@@ -42,6 +42,10 @@ vi.mock('@/lib/client/hooks/use-users-queries', () => ({ usersKeys: { all: ['use
 vi.mock('sonner', () => ({
   toast: Object.assign(fns.toast, { success: fns.toastSuccess, error: fns.toastError }),
 }))
+const billing = vi.hoisted(() => ({ canChangePlan: true }))
+vi.mock('@/lib/client/hooks/use-permission', () => ({
+  useCanChangePlan: () => billing.canChangePlan,
+}))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, className }: { children: ReactNode; to: string; className?: string }) => (
     <a href={to} className={className}>
@@ -397,6 +401,22 @@ describe('AddPeopleDialog', () => {
     expect(screen.getByRole('option', { name: /^Member - / })).not.toBeDisabled()
   })
 
+  it('names the plan without a link for someone who cannot open Plan & billing', async () => {
+    billing.canChangePlan = false
+    try {
+      fns.getTeamSeatsFn.mockResolvedValue({ used: 10, limit: 10 })
+      renderDialog()
+      expect(await screen.findByText('10 / 10')).toBeInTheDocument()
+      fireEvent.focus(field())
+      await pick(/Maya Chen/)
+      const alert = screen.getByRole('alert')
+      expect(alert).toHaveTextContent('upgrade your plan')
+      expect(within(alert).queryByRole('link')).toBeNull()
+    } finally {
+      billing.canChangePlan = true
+    }
+  })
+
   it('stops at the seat limit: amber message, billing link, primary disabled', async () => {
     fns.getTeamSeatsFn.mockResolvedValue({ used: 9, limit: 10 })
     renderDialog()
@@ -411,11 +431,12 @@ describe('AddPeopleDialog', () => {
     await pick(/Omar Haddad/)
     const alert = screen.getByRole('alert')
     expect(alert).toHaveTextContent(
-      'Adding 2 people needs 11 seats and the plan has 10. Remove 1, or add seats in Plan & billing.'
+      'Adding 2 people needs 11 seats and the plan has 10. Remove 1, or upgrade your plan.'
     )
-    expect(
-      within(alert).getByRole('link', { name: 'add seats in Plan & billing' })
-    ).toHaveAttribute('href', '/admin/settings/billing')
+    expect(within(alert).getByRole('link', { name: 'upgrade your plan' })).toHaveAttribute(
+      'href',
+      '/admin/settings/billing'
+    )
     expect(primary()).toBeDisabled()
     // Nothing would happen, so nothing is summarised.
     expect(screen.queryByRole('list', { name: 'What happens' })).toBeNull()
@@ -541,7 +562,7 @@ describe('AddPeopleDialog', () => {
     fireEvent.click(primary())
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Adding 1 person needs 1 seat, and 0 are free. Remove 1, or add seats in Plan & billing.'
+      'Adding 1 person needs 1 seat, and 0 are free. Remove 1, or upgrade your plan.'
     )
     expect(fns.toastSuccess).not.toHaveBeenCalled()
   })

@@ -146,14 +146,15 @@ describe('maintenance windows over REST', () => {
     expect(past.status).toBe(400)
   })
 
-  it('PATCH edits the fields given, then pauses', async () => {
+  it('PATCH edits and pauses before reconciling the incident', async () => {
+    domain.update.mockResolvedValueOnce({ ...view, pausedAt: new Date(), state: 'paused' })
     const res = await updateMaintenanceWindowHandler(
       req('PATCH', { title: 'Patching', paused: true }),
       WINDOW
     )
     expect(res.status).toBe(200)
-    expect(domain.update).toHaveBeenCalledWith(WINDOW, { title: 'Patching' })
-    expect(domain.pause).toHaveBeenCalledWith(WINDOW, true)
+    expect(domain.update).toHaveBeenCalledWith(WINDOW, { title: 'Patching', paused: true })
+    expect(domain.pause).not.toHaveBeenCalled()
     expect((await res.json()).data.paused).toBe(true)
   })
 

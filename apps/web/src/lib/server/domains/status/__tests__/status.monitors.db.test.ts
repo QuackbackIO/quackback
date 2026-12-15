@@ -207,6 +207,23 @@ describe.skipIf(!fixture.available)('monitor writes (real Postgres)', () => {
       expect(mine?.fingerprint).not.toContain('s3cret')
     })
 
+    it('exposes only the origin and header names of a request retained on a heartbeat', async () => {
+      const row = await createStatusComponent({ name: 'API', monitor: HTTP }, deps())
+      const push = await updateStatusComponent(
+        row.id,
+        { monitor: { checkType: 'heartbeat' } },
+        deps()
+      )
+      expect(push.checkConfig).toBeNull()
+      expect(push.retainedHttpAuth).toEqual({
+        origin: 'https://example.com',
+        secretHeaderNames: ['Authorization'],
+      })
+      expect(push.automaticGrace).toBe(true)
+      expect(JSON.stringify(push)).not.toContain('s3cret')
+      expect(JSON.stringify(push)).not.toContain('/health')
+    })
+
     it('a manual monitor is created as before and reads no limits', async () => {
       const row = await createStatusComponent(
         { name: 'Acme Website', status: 'degraded_performance' },

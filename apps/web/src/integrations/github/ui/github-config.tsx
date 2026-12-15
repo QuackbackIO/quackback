@@ -1,5 +1,10 @@
 'use client'
 
+import {
+  IntegrationSection,
+  IntegrationFooter,
+} from '@/components/admin/settings/integrations/integration-section'
+import { automaticCreationLabel } from '@/components/admin/settings/integrations/provider-words'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -7,7 +12,6 @@ import { ArrowPathIcon, ChevronRightIcon, ChatBubbleLeftRightIcon } from '@heroi
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
-import { MENU_LABEL } from '@/components/ui/menu'
 import { useUpdateIntegration } from '@/lib/client/mutations'
 import { useCanOpenSettingsPage } from '@/lib/client/hooks/use-permission'
 import { getGitHubChannelStatusFn } from '@/integrations/github/server/functions'
@@ -42,6 +46,10 @@ const WORDS = {
   on: { id: 'admin.integrationProviders.github.on', defaultMessage: 'On' },
   off: { id: 'admin.integrationProviders.github.off', defaultMessage: 'Off' },
   connection: { id: 'admin.integrationProviders.github.connection', defaultMessage: 'Connection' },
+  selectRepository: {
+    id: 'admin.integrationProviders.github.selectRepository',
+    defaultMessage: 'Select a repository',
+  },
   listHelp: {
     id: 'admin.githubRepository.listHelp',
     defaultMessage:
@@ -73,7 +81,6 @@ const WORDS = {
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: PROVIDER_WORDS.createIssueEvent,
     description: WORDS.eventDescription,
   },
 ]
@@ -110,6 +117,7 @@ export function GitHubConfig({
     staleTime: 60_000,
   })
 
+
   const handleEnabledChange = (checked: boolean) => {
     setIntegrationEnabled(checked)
     updateMutation.mutate({ id: integrationId, enabled: checked })
@@ -140,132 +148,127 @@ export function GitHubConfig({
         : { label: intl.formatMessage(WORDS.off), variant: 'secondary' as const }
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-xl border border-border/50 bg-card shadow-sm overflow-hidden">
-        <div className="border-b border-border/50 px-6 py-4">
-          <h2 className="text-base font-semibold">{intl.formatMessage(WORDS.connection)}</h2>
+    <div className="space-y-4">
+      <IntegrationSection
+        area="destination"
+        summary={
+          (initialConfig.channelId as string | undefined) ||
+          intl.formatMessage(WORDS.selectRepository)
+        }
+      >
+        <div className="space-y-2">
+          <GitHubRepositoryList
+            disabled={!integrationEnabled}
+            inboxOff={!!inbox && !inbox.inboxEnabled}
+          />
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.listHelp)}</p>
         </div>
-        <div className="space-y-6 p-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <Label htmlFor="enabled-toggle" className="text-base font-medium">
-                {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                {intl.formatMessage(PROVIDER_WORDS.pauseIssueSyncing, { name: 'GitHub' })}
+      </IntegrationSection>
+      <IntegrationSection area="feedback" summary={automaticCreationLabel(intl, 'github')}>
+        {EVENT_CONFIG.map((event, i) => (
+          <div
+            key={event.id}
+            className={`flex items-center justify-between gap-3 px-4 py-3 ${
+              i > 0 ? 'border-t border-border' : ''
+            }`}
+          >
+            <div className="pe-4">
+              <p className="text-sm font-medium">{automaticCreationLabel(intl, 'github')}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {intl.formatMessage(event.description)}
               </p>
             </div>
             <Switch
-              id="enabled-toggle"
-              checked={integrationEnabled}
-              onCheckedChange={handleEnabledChange}
-              disabled={saving}
+              checked={eventSettings[event.id] ?? false}
+              onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
+              disabled={saving || !integrationEnabled}
             />
           </div>
-
-          <div className="space-y-2">
-            <GitHubRepositoryList
-              disabled={!integrationEnabled}
-              inboxOff={!!inbox && !inbox.inboxEnabled}
-            />
-            <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.listHelp)}</p>
-          </div>
-
-          {saving && (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <ArrowPathIcon className="h-4 w-4 animate-spin" />
-              <span>{intl.formatMessage(PROVIDER_WORDS.saving)}</span>
-            </div>
-          )}
-
-          {saveError && (
-            <div className="text-sm text-destructive">
-              {errorText(saveError, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
-            </div>
-          )}
+        ))}
+        <div className="border-t border-border px-4 py-4">
+          <StatusSyncConfig
+            integrationId={integrationId}
+            integrationType="github"
+            config={initialConfig}
+            enabled={integrationEnabled}
+            externalStatuses={githubStatuses}
+          />
+          <OnDeleteConfig
+            integrationId={integrationId}
+            integrationType="github"
+            config={initialConfig}
+            enabled={integrationEnabled}
+          />
         </div>
-      </section>
-
-      <div className="space-y-2">
-        <span className={MENU_LABEL}>{intl.formatMessage(WORDS.feedback)}</span>
-        <section className="overflow-hidden rounded-xl border border-border/60 bg-card">
-          {EVENT_CONFIG.map((event, i) => (
-            <div
-              key={event.id}
-              className={`flex items-center justify-between gap-3 px-4 py-3 ${
-                i > 0 ? 'border-t border-border' : ''
-              }`}
-            >
-              <div className="pe-4">
-                <p className="text-sm font-medium">{intl.formatMessage(event.label)}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {intl.formatMessage(event.description)}
+      </IntegrationSection>
+      {canOpenInboxChannel && (
+        <IntegrationSection area="support" summary={intl.formatMessage(WORDS.inbox)}>
+          <Link
+            to="/admin/settings/channels/github"
+            className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/40"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <ChatBubbleLeftRightIcon className="size-4 shrink-0 text-muted-foreground" />
+              <div className="min-w-0">
+                <p className="text-sm font-medium">{intl.formatMessage(WORDS.inbox)}</p>
+                <p className="text-xs text-muted-foreground">
+                  {intl.formatMessage(WORDS.inboxDescription)}
                 </p>
               </div>
-              <Switch
-                checked={eventSettings[event.id] ?? false}
-                onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
-                disabled={saving || !integrationEnabled}
-              />
             </div>
-          ))}
+            <div className="flex items-center gap-2 shrink-0">
+              <Badge size="sm" variant={inboxBadge.variant}>
+                {inboxBadge.label}
+              </Badge>
+              <ChevronRightIcon className="rtl:-scale-x-100 size-3.5 text-muted-foreground" />
+            </div>
+          </Link>
           <div className="border-t border-border px-4 py-4">
-            <StatusSyncConfig
-              integrationId={integrationId}
+            <p className="mb-3 text-sm font-medium">{intl.formatMessage(WORDS.ticketSync)}</p>
+            <p className="mb-3 text-xs text-muted-foreground">
+              {intl.formatMessage(WORDS.ticketSyncDescription)}
+            </p>
+            <TicketStatusSyncConfig
               integrationType="github"
+              embedded
+              integrationId={integrationId}
               config={initialConfig}
               enabled={integrationEnabled}
               externalStatuses={githubStatuses}
             />
-            <OnDeleteConfig
-              integrationId={integrationId}
-              integrationType="github"
-              config={initialConfig}
-              enabled={integrationEnabled}
-            />
           </div>
-        </section>
-      </div>
-
-      {canOpenInboxChannel && (
-        <div className="space-y-2">
-          <span className={MENU_LABEL}>{intl.formatMessage(WORDS.support)}</span>
-          <section className="overflow-hidden rounded-xl border border-border/60 bg-card">
-            <Link
-              to="/admin/settings/channels/github"
-              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/40"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <ChatBubbleLeftRightIcon className="size-4 shrink-0 text-muted-foreground" />
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">{intl.formatMessage(WORDS.inbox)}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {intl.formatMessage(WORDS.inboxDescription)}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <Badge size="sm" variant={inboxBadge.variant}>
-                  {inboxBadge.label}
-                </Badge>
-                <ChevronRightIcon className="rtl:-scale-x-100 size-3.5 text-muted-foreground" />
-              </div>
-            </Link>
-            <div className="border-t border-border px-4 py-4">
-              <p className="mb-3 text-sm font-medium">{intl.formatMessage(WORDS.ticketSync)}</p>
-              <p className="mb-3 text-xs text-muted-foreground">
-                {intl.formatMessage(WORDS.ticketSyncDescription)}
-              </p>
-              <TicketStatusSyncConfig
-                integrationId={integrationId}
-                config={initialConfig}
-                enabled={integrationEnabled}
-                externalStatuses={githubStatuses}
-              />
-            </div>
-          </section>
+        </IntegrationSection>
+      )}
+      {saving && (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <ArrowPathIcon className="h-4 w-4 animate-spin" />
+          <span>{intl.formatMessage(PROVIDER_WORDS.saving)}</span>
         </div>
       )}
+
+      {saveError && (
+        <div className="text-sm text-destructive">
+          {errorText(saveError, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
+        </div>
+      )}
+      <IntegrationFooter>
+        <div className="flex items-center justify-between">
+          <div>
+            <Label htmlFor="enabled-toggle" className="text-base font-medium">
+              {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              {intl.formatMessage(PROVIDER_WORDS.pauseIssueSyncing, { name: 'GitHub' })}
+            </p>
+          </div>
+          <Switch
+            id="enabled-toggle"
+            checked={integrationEnabled}
+            onCheckedChange={handleEnabledChange}
+            disabled={saving}
+          />
+        </div>
+      </IntegrationFooter>
     </div>
   )
 }
