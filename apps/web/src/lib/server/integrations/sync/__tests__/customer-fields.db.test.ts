@@ -10,6 +10,8 @@ import {
   integrations,
   integrationSyncOperations as operations,
 } from '@/lib/server/db'
+import { fieldDefaults } from '@/lib/shared/customer-fields'
+import { queueDueCustomers } from '../../customer-field-queue'
 import { encryptSecrets } from '../../encryption'
 import {
   configureCustomerFields,
@@ -37,7 +39,7 @@ const fields = [
   { external: 'id', target: 'user' as const, attributeKey: 'stripe_id', enabled: true },
   { external: 'metadata.plan', target: 'company' as const, attributeKey: 'plan', enabled: true },
 ]
-async function seed(provider = 'stripe') {
+async function seed(provider = 'stripe', config: Record<string, string> = {}) {
   const domain = randomUUID() + '.test'
   const email = 'person@' + domain
   const [company] = await testDb
@@ -70,7 +72,7 @@ async function seed(provider = 'stripe') {
       integrationType: provider,
       status: 'active',
       secrets: encryptSecrets({ accessToken: 'test' }),
-      config: { workspaceName: 'Demo' },
+      config: { workspaceName: 'Demo', ...config },
     })
     .returning()
   return { company, person, actor, integration, email }
@@ -270,6 +272,94 @@ describe.skipIf(!fixture.available)('customer field sync', () => {
       metadata: person.metadata,
     })
   })
+  it.each([
+    {
+      provider: 'salesforce',
+      record: (email: string) => ({
+        done: true,
+        records: [{ Id: 'user_42', Email: email, Account: { Industry: 'Software' } }],
+      }),
+      userPatch: { salesforce_id: 'user_42' },
+      companyPatch: { industry: 'Software' },
+    },
+    {
+      provider: 'intercom',
+      record: (email: string) => ({
+        data: [{ id: 'user_42', email, custom_attributes: { plan: 'Business' } }],
+      }),
+      userPatch: { intercom_id: 'user_42' },
+      companyPatch: { plan: 'Business' },
+    },
+    {
+      provider: 'zendesk',
+      record: (email: string) => ({
+        users: [{ id: 42, role: 'end-user', email, organization_id: 11 }],
+        meta: { has_more: false },
+      }),
+      userPatch: { zendesk_id: '42' },
+      companyPatch: {
+        customAttributes: {
+          zendesk_organization_id: '11',
+          _fieldSources: { zendesk_organization_id: 'zendesk' },
+        },
+      },
+    },
+    {
+      provider: 'freshdesk',
+      record: (email: string) => [{ id: 42, email, company_id: 11 }],
+      userPatch: { freshdesk_id: '42' },
+      companyPatch: {
+        customAttributes: {
+          freshdesk_company_id: '11',
+          _fieldSources: { freshdesk_company_id: 'freshdesk' },
+        },
+      },
+    },
+  ])(
+    'uses the shared save, worker and attribute definitions for $provider',
+    async ({ provider, record, userPatch, companyPatch }) => {
+      const { integration, person, company, email } = await seed(provider, {
+        subdomain: 'demo',
+        instanceUrl: 'https://demo.my.salesforce.com',
+      })
+      const input = fieldDefaults(provider)
+      for (const field of input.fields) field.enabled = true
+      expect(await configureCustomerFields(integration.id, input)).toEqual({ ok: true })
+      fetchPage.mockResolvedValueOnce(Response.json(record(email)))
+      const op = await next()
+      await runIntegrationSync(syncTestJob(op.id))
+      expect(fetchPage).toHaveBeenCalledTimes(1)
+      expect(fetchPage.mock.calls[0][1]?.method).toBe('GET')
+      const stored = await testDb.query.user.findFirst({ where: eq(user.id, person.id) })
+      expect(JSON.parse(stored!.metadata!)).toMatchObject(userPatch)
+      const account = await testDb.query.companies.findFirst({
+        where: eq(companies.id, company.id),
+      })
+      expect(account).toMatchObject(companyPatch)
+      const saved = await testDb.query.integrations.findFirst({
+        where: eq(integrations.id, integration.id),
+      })
+      expect(saved!.config.fieldSync).toMatchObject({ ...input, lastSyncedAt: expect.any(String) })
+    }
+  )
+
+  it('queues a due installation just once across repeated scheduler passes', async () => {
+    const { integration } = await seed()
+    const config = {
+      workspaceName: 'Demo',
+      fieldSync: { matchBy: 'email', fields, lastStartedAt: '2020-01-01T00:00:00.000Z' },
+    }
+    await testDb.update(integrations).set({ config }).where(eq(integrations.id, integration.id))
+    await queueDueCustomers()
+    await queueDueCustomers()
+    const jobs = await testDb.query.integrationSyncOperations.findMany({
+      where: eq(operations.integrationId, integration.id),
+    })
+    expect(jobs).toHaveLength(1)
+    expect(jobs[0]).toMatchObject({ kind: 'customer-fields', state: 'queued' })
+    expect(fetchPage).not.toHaveBeenCalled()
+  })
+
   it('rejects invalid fields before creating definitions or queueing a job', async () => {
     const { integration } = await seed()
     const bad = { ...fields[1], external: 'metadata.private' }
