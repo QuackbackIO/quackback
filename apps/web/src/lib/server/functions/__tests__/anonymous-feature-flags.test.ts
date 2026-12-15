@@ -131,6 +131,21 @@ vi.mock('@/lib/server/domains/posts/post.service', () => ({
   createPost: (...args: unknown[]) => mockCreatePost(...args),
 }))
 
+// Reporter snapshot: no snapshot keys unless a test sets them; the merge is real.
+const snapshot = vi.hoisted(() => ({
+  targets: [] as { key: string; fieldType: string; options: null }[],
+  userMetadata: null as string | null,
+}))
+vi.mock('@/lib/server/domains/users/reporter-snapshot', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/server/domains/users/reporter-snapshot')>()
+  return {
+    ...actual,
+    loadSnapshotTargets: async () => snapshot.targets,
+    loadPrincipalMetadata: async () => snapshot.userMetadata,
+  }
+})
+
 vi.mock('@/lib/server/sanitize-tiptap', () => ({
   sanitizeTiptapContent: (v: unknown) => v,
 }))
@@ -377,6 +392,34 @@ describe('createPublicPostFn anonymous feature flag', () => {
 
     expect(result).toHaveProperty('id', 'post_new')
     expect(mockReserveAnonPostSlot).not.toHaveBeenCalled()
+  })
+
+  it("snapshots the author's attributes into widget metadata; client copies cannot forge them", async () => {
+    mockRequireAuth.mockResolvedValue(USER_AUTH)
+    setupPostMocks({ features: { allowAnonymous: false } })
+    mockGetMemberByUser.mockResolvedValue({ id: USER_PRINCIPAL.id })
+    snapshot.targets = [
+      { key: 'ipc_station', fieldType: 'text', options: null },
+      { key: 'ipc_cafe_name', fieldType: 'text', options: null },
+    ]
+    snapshot.userMetadata = JSON.stringify({ ipc_station: 'PC-07' })
+    try {
+      await createPublicPostHandler({
+        data: {
+          ...POST_DATA,
+          metadata: { ipc_station: 'PC-99', ipc_cafe_name: 'Forged Branch', page: '/help' },
+        },
+      })
+      expect(mockCreatePost.mock.calls.at(-1)![0]).toMatchObject({
+        widgetMetadata: { ipc_station: 'PC-07', page: '/help' },
+      })
+      expect(mockCreatePost.mock.calls.at(-1)![0].widgetMetadata).not.toHaveProperty(
+        'ipc_cafe_name'
+      )
+    } finally {
+      snapshot.targets = []
+      snapshot.userMetadata = null
+    }
   })
 
   it('tells the author when their new post is held for review', async () => {

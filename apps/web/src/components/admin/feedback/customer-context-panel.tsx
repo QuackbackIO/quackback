@@ -5,26 +5,171 @@
  * enabled) — never eagerly per post row. Renders nothing when there's no
  * email or no connected provider returns a match. When no connected provider
  * could answer, the post detail request already says so and seeds the query.
+ *
+ * Above the CRM cards it shows the post's reporter snapshot ("When posted")
+ * beside the author's current custom attributes ("Now", from user.metadata)
+ * when the viewer has permission to read them.
  */
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
+import type { PrincipalId } from '@quackback/ids'
 import type { EnrichmentCard } from '@/lib/server/functions/customer-context'
 import { customerContextQuery } from '@/lib/client/queries/customer-context'
+import { adminQueries } from '@/lib/client/queries/admin'
+import { conversationPanelQueries } from '@/lib/client/queries/conversation-panels'
+import { usePermission } from '@/lib/client/hooks/use-permission'
+import { PERMISSIONS } from '@/lib/shared/permissions'
+import type { UserAttributeType } from '@/lib/shared/db-types'
+import { LocalDate } from '@/components/ui/local-date'
 import { getIntegrationIcon } from '@/components/admin/settings/integrations/integration-ui'
 import { ArrowTopRightOnSquareIcon } from '@heroicons/react/16/solid'
 
 interface CustomerContextPanelProps {
   /** Real author email (already sanitized — synthetic anon emails are null). */
   email: string | null | undefined
+  /** The author's principal, for their current custom attributes (null for none). */
+  principalId?: string | null
+  /** Where the author was when posting (reporter snapshot of the post). */
+  reporterSnapshot?: Record<string, string> | null
 }
 
-export function CustomerContextPanel({ email }: CustomerContextPanelProps) {
+interface AttributeDefinitionLike {
+  key: string
+  label: string
+  type: UserAttributeType
+  currencyCode?: string | null
+}
+
+interface AttributeRow {
+  key: string
+  label: string
+  type: UserAttributeType | null
+  value: string
+}
+
+const ATTRIBUTE_DATE_TIME: Intl.DateTimeFormatOptions = {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+}
+
+function parseMetadata(metadata: string | null | undefined): Record<string, unknown> {
+  if (!metadata) return {}
+  try {
+    const parsed = JSON.parse(metadata) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!key.startsWith('_')) out[key] = value
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function formatAttributeValue(
+  value: unknown,
+  def: AttributeDefinitionLike | undefined
+): string | null {
+  if (value === null || value === undefined || value === '') return null
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  if (def?.type === 'boolean' && (value === 'true' || value === 'false')) {
+    return value === 'true' ? 'Yes' : 'No'
+  }
+  if (def?.type === 'currency' && def.currencyCode) {
+    const n = Number(value)
+    if (!Number.isNaN(n)) {
+      try {
+        return new Intl.NumberFormat('en-US', {
+          style: 'currency',
+          currency: def.currencyCode,
+        }).format(n)
+      } catch {
+        // Unknown currency code: fall through to plain text.
+      }
+    }
+  }
+  return typeof value === 'object' ? JSON.stringify(value) : String(value)
+}
+
+function buildAttributeRows(
+  values: Record<string, unknown>,
+  definitions: readonly AttributeDefinitionLike[]
+): AttributeRow[] {
+  const rows: AttributeRow[] = []
+  const seen = new Set<string>()
+  for (const def of definitions) {
+    if (!Object.prototype.hasOwnProperty.call(values, def.key)) continue
+    seen.add(def.key)
+    const value = formatAttributeValue(values[def.key], def)
+    if (value === null) continue
+    rows.push({ key: def.key, label: def.label || def.key, type: def.type, value })
+  }
+  for (const [key, raw] of Object.entries(values)) {
+    if (seen.has(key) || key.startsWith('_')) continue
+    const value = formatAttributeValue(raw, undefined)
+    if (value === null) continue
+    rows.push({ key, label: key, type: null, value })
+  }
+  return rows
+}
+
+function AttributeRowList({ rows }: { rows: AttributeRow[] }) {
+  return (
+    <div className="space-y-1 text-xs" data-testid="user-custom-attributes">
+      {rows.map((row) => (
+        <div key={row.key} className="flex items-center justify-between gap-3">
+          <span className="min-w-0 truncate text-muted-foreground" title={row.key}>
+            {row.label}
+          </span>
+          <span
+            className="min-w-0 truncate text-right font-medium text-foreground"
+            title={row.value}
+          >
+            {row.type === 'date' ? (
+              <LocalDate date={row.value} options={ATTRIBUTE_DATE_TIME} />
+            ) : (
+              row.value
+            )}
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function CustomerContextPanel({
+  email,
+  principalId,
+  reporterSnapshot,
+}: CustomerContextPanelProps) {
   const { data: cards = [] } = useQuery({
     ...customerContextQuery(email ?? ''),
     enabled: !!email,
   })
+  const canViewPeople = usePermission(PERMISSIONS.PEOPLE_VIEW)
+  const canViewDefinitions = usePermission(PERMISSIONS.USER_ATTRIBUTE_VIEW)
+  const { data: author } = useQuery({
+    ...conversationPanelQueries.contact(principalId as PrincipalId),
+    enabled: canViewPeople && !!principalId,
+  })
+  const hasSnapshot = !!reporterSnapshot && Object.keys(reporterSnapshot).length > 0
+  const hasAuthorMetadata = !!author?.metadata
+  const { data: definitions = [] } = useQuery({
+    ...adminQueries.userAttributes(),
+    enabled: canViewDefinitions && (hasSnapshot || hasAuthorMetadata),
+  })
+  const activeDefinitions = canViewDefinitions ? definitions : []
+  const postedRows = hasSnapshot ? buildAttributeRows(reporterSnapshot!, activeDefinitions) : []
+  const attributeRows = hasAuthorMetadata
+    ? buildAttributeRows(parseMetadata(author?.metadata), activeDefinitions)
+    : []
+  const showCards = !!email && cards.length > 0
 
-  if (!email || cards.length === 0) return null
+  if (!showCards && attributeRows.length === 0 && postedRows.length === 0) return null
 
   return (
     <div className="space-y-2">
@@ -35,9 +180,21 @@ export function CustomerContextPanel({ email }: CustomerContextPanelProps) {
         />
       </h3>
       <div className="space-y-2">
-        {cards.map((card) => (
-          <ContextCard key={card.provider} card={card} />
-        ))}
+        {postedRows.length > 0 && (
+          <div className="space-y-1.5 rounded-lg border border-border/50 bg-card p-3">
+            <p className="text-[11px] font-medium text-muted-foreground">When posted</p>
+            <AttributeRowList rows={postedRows} />
+          </div>
+        )}
+        {attributeRows.length > 0 && (
+          <div className="space-y-1.5 rounded-lg border border-border/50 bg-card p-3">
+            {postedRows.length > 0 && (
+              <p className="text-[11px] font-medium text-muted-foreground">Now</p>
+            )}
+            <AttributeRowList rows={attributeRows} />
+          </div>
+        )}
+        {showCards && cards.map((card) => <ContextCard key={card.provider} card={card} />)}
       </div>
     </div>
   )

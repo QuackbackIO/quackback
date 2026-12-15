@@ -52,6 +52,9 @@ function held<T>(name: string, value: T) {
   }
 }
 const post = { canonicalPostId: null as PostId | null }
+vi.mock('@/lib/server/domains/users/reporter-snapshot', () => ({
+  loadPostSnapshot: held('snapshot', { ipc_station: 'PC-07' }),
+}))
 vi.mock('@/lib/server/domains/plan-limits/plan-limits.board-guard', () => ({
   isBoardOpenFor: vi.fn(async () => true),
 }))
@@ -111,8 +114,15 @@ describe('fetchPostWithDetails', () => {
     const call = fetchPostWithDetails({ data: { id: 'post_1' } })
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(started.sort()).toEqual(['comments', 'merged', 'post', 'voted'])
+    expect(started.sort()).toEqual(['comments', 'merged', 'post', 'snapshot', 'voted'])
     await settle(call)
+  })
+
+  it("returns the post's reporter snapshot to the admin modal", async () => {
+    const result = (await settle(fetchPostWithDetails({ data: { id: 'post_1' } }))) as {
+      reporterSnapshot: Record<string, string> | null
+    }
+    expect(result.reporterSnapshot).toEqual({ ipc_station: 'PC-07' })
   })
 
   it('skips the policy actor for a post not merged into another', async () => {

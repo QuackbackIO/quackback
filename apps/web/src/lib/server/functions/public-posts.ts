@@ -518,6 +518,23 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
     actor,
   }
 
+  // Where the author was when posting (reporter-snapshot): snapshot keys come
+  // from the server, never from the client's metadata. If the author's values
+  // cannot be read, the client's copies of those keys are still dropped. (If
+  // the definitions cannot be read the database is down and createPost below
+  // fails too.)
+  const widgetMetadata = await import('@/lib/server/domains/users/reporter-snapshot').then(
+    async (m) => {
+      const targets = await m.loadSnapshotTargets().catch((err: unknown) => {
+        log.warn({ err }, 'reporter snapshot targets unavailable')
+        return []
+      })
+      if (targets.length === 0) return metadata
+      const userMetadata = await m.loadPrincipalMetadata(author.principalId).catch(() => null)
+      return m.postSnapshotMetadata(metadata, userMetadata, targets)
+    }
+  )
+
   // Create the post (events dispatched by service layer)
   // Visitors get the neutral line at the posts cap; the upgrade wording is for admins.
   const created = await withAttachmentRefusals(() =>
@@ -531,7 +548,7 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
             ? sanitizeTiptapContent(contentJson, { keepPipelineMedia: true })
             : undefined,
           statusId: defaultStatus?.id,
-          widgetMetadata: metadata,
+          widgetMetadata,
           customFields,
           attachments,
         },

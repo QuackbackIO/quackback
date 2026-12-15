@@ -782,7 +782,11 @@ export const PostModalContent = memo(function PostModalContent({
           </Suspense>
 
           {/* Customer context from connected CRM integrations (WO-9), on demand. */}
-          <CustomerContextPanel email={post.authorEmail} />
+          <CustomerContextPanel
+            email={post.authorEmail}
+            principalId={post.principalId}
+            reporterSnapshot={post.reporterSnapshot}
+          />
         </div>
       </ScrollArea>
 

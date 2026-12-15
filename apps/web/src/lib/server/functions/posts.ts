@@ -342,7 +342,7 @@ export const fetchPostWithDetails = createServerFn({ method: 'GET' })
 
     const postId = data.id as PostId
 
-    const [result, commentsPage, voted, panels, mergedPosts] = await Promise.all([
+    const [result, commentsPage, voted, panels, mergedPosts, reporterSnapshot] = await Promise.all([
       getPostWithDetails(postId),
       getPaginatedCommentsWithReplies(postId, {
         principalId: auth.principal.id,
@@ -360,6 +360,11 @@ export const fetchPostWithDetails = createServerFn({ method: 'GET' })
           createdAt: toIsoString(p.createdAt),
           mergedAt: toIsoString(p.mergedAt),
         }))
+      ),
+      // Where the author was when posting (reporter snapshot keys of the
+      // widget metadata; admin modal only, not part of the shared post detail).
+      import('@/lib/server/domains/users/reporter-snapshot').then((m) =>
+        m.loadPostSnapshot(postId)
       ),
     ])
     const comments = commentsPage.comments
@@ -422,6 +427,7 @@ export const fetchPostWithDetails = createServerFn({ method: 'GET' })
       mergedPosts: mergedPosts.length > 0 ? mergedPosts : undefined,
       mergeInfo,
       panels,
+      reporterSnapshot,
     }
   })
 

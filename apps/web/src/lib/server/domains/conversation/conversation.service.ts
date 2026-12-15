@@ -410,6 +410,17 @@ export async function sendVisitorMessage(
           author.principalId
         )
       )
+  // A new conversation keeps where its reporter was when it started (user
+  // attributes snapshotted onto it, see reporter-snapshot). Loaded outside the
+  // transaction and fail-open: a missing snapshot never blocks a message.
+  const reporterSnapshot = input.conversationId
+    ? {}
+    : await import('@/lib/server/domains/users/reporter-snapshot')
+        .then((m) => m.loadConversationSnapshot(author.principalId))
+        .catch((err: unknown) => {
+          log.warn({ err }, 'reporter snapshot failed; conversation starts without it')
+          return {}
+        })
 
   let created = false
   // The conversation's status BEFORE this message, so the assistant trigger can
@@ -473,6 +484,9 @@ export async function sendVisitorMessage(
           subject: preview(singleLineSubject(content) || fallbackLabel, attachments),
           // In the insert, so a workflow the creation fires already sees it.
           visitorLocale: input.visitorLocale ? normalizeLocale(input.visitorLocale) : null,
+          ...(Object.keys(reporterSnapshot).length > 0
+            ? { customAttributes: reporterSnapshot }
+            : {}),
           ...(testOwner ? { assignedAgentPrincipalId: testOwner } : {}),
           // The Spam-view shape autoFileConversationAsSpam writes, in the
           // insert so the thread is never open.
