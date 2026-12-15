@@ -55,21 +55,6 @@ export async function saveStatusRules(
   const destination = (row: typeof integration) =>
     syncHash(syncDestination({ channelId: row.config.channelId }, row.config, provider))
   return db.transaction(async (tx) => {
-    const [current] = await tx
-      .select()
-      .from(integrations)
-      .where(eq(integrations.id, integrationId))
-      .for('update')
-    if (
-      !current ||
-      current.status !== 'active' ||
-      !current.config.statusSyncEnabled ||
-      current.integrationType !== integration.integrationType ||
-      installationIdentity(current) !== installationIdentity(integration) ||
-      destination(current) !== destination(integration)
-    )
-      return unavailable
-
     // Lock only the referenced rows, ignoring malformed ids before building
     // typed SQL parameters. Missing choices get a refusal on the affected row.
     const boardIds = rules
@@ -92,6 +77,22 @@ export async function saveStatusRules(
       external,
     })
     if (error) return error
+    // Take board locks before the integration, as for inbound post creation.
+    const [current] = await tx
+      .select()
+      .from(integrations)
+      .where(eq(integrations.id, integrationId))
+      .for('update')
+    if (
+      !current ||
+      current.status !== 'active' ||
+      !current.config.statusSyncEnabled ||
+      current.integrationType !== integration.integrationType ||
+      installationIdentity(current) !== installationIdentity(integration) ||
+      destination(current) !== destination(integration)
+    )
+      return unavailable
+
     await tx
       .update(integrations)
       .set({
