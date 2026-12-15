@@ -1367,7 +1367,7 @@ export async function getTicketAssignedTargets(event: EventData): Promise<HookTa
  * `{ conversationId, reason }`, so this re-reads the conversation for its
  * current team assignment — the assigned team's members when one is set,
  * else every admin/member principal (the whole agent team), each kept only
- * while their own scope holds the conversation. The actor (Quinn's service
+ * while their own scope holds the conversation. The actor (Quackback AI's service
  * principal) is always excluded.
  */
 export async function getAssistantHandedOffTargets(event: EventData): Promise<HookTarget | null> {

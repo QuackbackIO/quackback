@@ -678,7 +678,7 @@ export interface AgentTicketMessagePage {
  * (`TicketMessagePage`, bare `ConversationMessageDTO[]`) is also used by the
  * requester portal and the transcript export, neither of which may ever see
  * agent-only reaction/flag data — keeping them as two functions makes that
- * split a type-level guarantee instead of a runtime opt.  Quinn post-
+ * split a type-level guarantee instead of a runtime opt.  Quackback AI post-
  * suggestions and pending-action pointers don't exist on ticket threads yet,
  * hence the empty map.
  */

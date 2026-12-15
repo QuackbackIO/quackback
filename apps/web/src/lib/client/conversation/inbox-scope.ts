@@ -73,7 +73,7 @@ const INBOX_VIEWS: Record<InboxView, true> = {
 
 /**
  * URL-safe guard: is `v` one of the canonical inbox views (conversation scopes,
- * Quinn AI, or a Tickets-section scope)? The inbox route's `?view=` allowlist.
+ * Quackback AI, or a Tickets-section scope)? The inbox route's `?view=` allowlist.
  * Lives here, not in the nav sidebar, because the route's validateSearch runs
  * from the route module, which every page loads eagerly.
  */
@@ -106,7 +106,7 @@ export function ticketTypeForView(view: TypedTicketInboxView): TicketType {
   return TICKET_VIEW_TYPE[view]
 }
 
-/** Quinn-inbox sub-filter by involvement outcome. */
+/** Quackback AI inbox sub-filter by involvement outcome. */
 export type AiBucket = 'resolved' | 'escalated' | 'pending'
 
 /**
@@ -164,7 +164,7 @@ export interface InboxSearch {
   /** Deep-link target message within the open item — scrolled to + flashed on open. */
   m?: string
   view?: InboxView
-  /** Quinn-view sub-filter by involvement outcome; omitted = any Quinn-engaged. */
+  /** Quackback AI view sub-filter by involvement outcome; omitted = any AI-engaged. */
   ai?: AiBucket
   tag?: string
   segment?: string

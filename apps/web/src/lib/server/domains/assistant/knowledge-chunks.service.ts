@@ -1,5 +1,5 @@
 /**
- * Writing and embedding the passages (`assistant_knowledge_chunks`) Quinn
+ * Writing and embedding the passages (`assistant_knowledge_chunks`) Quackback AI
  * retrieves from uploaded documents and crawled web pages.
  *
  * Ingest writes a parent's chunks in the same transaction as the parent row,

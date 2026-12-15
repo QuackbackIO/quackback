@@ -43,7 +43,7 @@ export interface AgentConversationPanels {
   teamMembers?: TeamMember[]
 }
 
-/** Quinn's latest involvement in a conversation, as `getConversationAssistantActivityFn` returns it. */
+/** Quackback AI's latest involvement in a conversation, as `getConversationAssistantActivityFn` returns it. */
 export async function loadConversationAssistantActivity(
   conversationId: ConversationId
 ): Promise<ConversationAssistantActivity | null> {

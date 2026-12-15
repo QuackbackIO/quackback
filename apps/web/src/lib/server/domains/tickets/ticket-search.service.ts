@@ -2,7 +2,7 @@
  * Ticket full-text search (support platform §4.2, "one primitive, every
  * surface"). One `searchTickets(actor, {query, audience})` over the ticket title
  * and its messages' generated `search_vector` (0151), consumed by the portal, the
- * admin, and later the REST/MCP/Quinn surfaces. Audience scoping lives IN the
+ * admin, and later the REST/MCP/Quackback AI surfaces. Audience scoping lives IN the
  * primitive: an agent sees per `ticketFilter`; a requester sees only their own
  * customer tickets, and only customer-visible (non-internal) message matches.
  */
