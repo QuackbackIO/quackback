@@ -32,8 +32,7 @@ export const Route = createFileRoute('/admin/settings/integrations/')({
         context.personLocale,
         'adminIntegrationConnect',
         'adminIntegrationSettings',
-        'adminIntegrationCatalog',
-        'adminIntegrationProviders'
+        'adminIntegrationCatalog'
       )),
     }
   },

@@ -1,7 +1,7 @@
 import { lazy, useState } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { Link } from '@tanstack/react-router'
-import { ChevronRightIcon, KeyIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline'
+import { MagnifyingGlassIcon } from '@heroicons/react/24/outline'
 import { useDebouncedSearch } from '@/components/shared/search-input'
 import { StateBadge } from '@/components/shared/state-badge'
 import { Input } from '@/components/ui/input'
@@ -260,11 +260,7 @@ function IntegrationTile({
           entry,
           canManage && account?.status === 'active' ? account.summary : undefined
         )
-  const className = cn(
-    'flex min-w-0 items-center gap-3 rounded-panel border border-border bg-card p-3 text-start transition-colors',
-    interactive &&
-      'hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
-  )
+  const className = 'integration-tile'
   const body = (
     <>
       <span
@@ -278,7 +274,7 @@ function IntegrationTile({
         )}
       </span>
       <span className="min-w-0 flex-1 space-y-1">
-        <span className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1">
+        <span className="tile-heading">
           <span className="text-sm font-medium text-foreground">{entry.name}</span>
           {unavailable ? (
             <span className="text-xs text-muted-foreground">
@@ -290,17 +286,18 @@ function IntegrationTile({
           ) : account ? (
             <ConnectionBadge status={account.status} />
           ) : credentials ? (
-            <KeyIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+            <svg aria-hidden="true" className="size-4 text-muted-foreground">
+              <use href="/integration-icons.svg#key" />
+            </svg>
           ) : (
             interactive && (
-              <ChevronRightIcon
-                aria-hidden="true"
-                className="size-3.5 text-muted-foreground rtl:-scale-x-100"
-              />
+              <svg aria-hidden="true" className="size-3.5 text-muted-foreground rtl:-scale-x-100">
+                <use href="/integration-icons.svg#next" />
+              </svg>
             )
           )}
         </span>
-        <span title={description} className="line-clamp-2 text-xs leading-4 text-muted-foreground">
+        <span title={description} className="tile-description">
           {description}
         </span>
       </span>

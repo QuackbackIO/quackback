@@ -4,8 +4,6 @@ import type {
   IntegrationDirectorySummary,
 } from '@/lib/shared/integration-types'
 import { categoryWord } from './catalogue-words'
-import { PROVIDER_WORDS, routedEvents } from './provider-words'
-import { MONITOR_ALERT_ROWS, STATUS_EVENT_ROWS } from './shared/status-events'
 
 const AREAS = {
   feedback: { id: 'admin.nav.feedback', defaultMessage: 'Feedback' },
@@ -36,22 +34,51 @@ function areasFor({ id, category }: IntegrationCatalogEntry): Area[] {
   }
 }
 
+// Tile copy travels with the directory so the full provider forms and
+// instructions only load when opening an app.
+const TILE_WORDS = {
+  createIssueEvent: {
+    id: 'admin.integrationCatalog.directory.common.createIssueEvent',
+    defaultMessage: 'Create issue from new feedback',
+  },
+  createTaskEvent: {
+    id: 'admin.integrationCatalog.directory.common.createTaskEvent',
+    defaultMessage: 'Create task from new feedback',
+  },
+  events: { id: 'admin.integrationCatalog.directory.common.events', defaultMessage: 'Events' },
+  selectBoard: {
+    id: 'admin.integrationCatalog.directory.common.selectBoard',
+    defaultMessage: 'Select a board',
+  },
+  selectChannel: {
+    id: 'admin.integrationCatalog.directory.common.selectChannel',
+    defaultMessage: 'Select a channel',
+  },
+  selectProject: {
+    id: 'admin.integrationCatalog.directory.common.selectProject',
+    defaultMessage: 'Select a project',
+  },
+  selectTeam: {
+    id: 'admin.integrationCatalog.directory.common.selectTeam',
+    defaultMessage: 'Select a team',
+  },
+}
 const SHORT_TASKS: Record<string, MessageDescriptor> = {
-  github: PROVIDER_WORDS.createIssueEvent,
-  gitlab: PROVIDER_WORDS.createIssueEvent,
-  linear: PROVIDER_WORDS.createIssueEvent,
-  asana: PROVIDER_WORDS.createTaskEvent,
-  clickup: PROVIDER_WORDS.createTaskEvent,
+  github: TILE_WORDS.createIssueEvent,
+  gitlab: TILE_WORDS.createIssueEvent,
+  linear: TILE_WORDS.createIssueEvent,
+  asana: TILE_WORDS.createTaskEvent,
+  clickup: TILE_WORDS.createTaskEvent,
   azure_devops: {
-    id: 'admin.integrationProviders.azureDevOps.eventLabel',
+    id: 'admin.integrationCatalog.directory.azureDevOps.eventLabel',
     defaultMessage: 'Create work item from new feedback',
   },
   shortcut: {
-    id: 'admin.integrationProviders.shortcut.eventLabel',
+    id: 'admin.integrationCatalog.directory.shortcut.eventLabel',
     defaultMessage: 'Create story from new feedback',
   },
   trello: {
-    id: 'admin.integrationProviders.trello.eventDescription',
+    id: 'admin.integrationCatalog.directory.trello.eventDescription',
     defaultMessage: 'Create a Trello card when a user submits new feedback',
   },
   segment: {
@@ -80,7 +107,7 @@ export function directoryTask(intl: IntlShape, entry: IntegrationCatalogEntry) {
   }
   return intl.formatMessage(
     SHORT_TASKS[entry.id] ?? {
-      id: `admin.integrationProviders.${entry.id}.setup.summary`,
+      id: `admin.integrationCatalog.directory.${entry.id}.setup.summary`,
       defaultMessage: entry.description,
     }
   )
@@ -107,13 +134,27 @@ export function searchDirectory(
   // Search synonyms supplement the translated names even when the user's
   // language differs from the workspace language.
   const keywords: Record<Area, string[]> = {
-    feedback: ['posts', 'requests', ...routedEvents(intl, ['post']).map((event) => event.label)],
+    feedback: [
+      'posts',
+      'requests',
+      intl.formatMessage({
+        id: 'admin.integrationCatalog.directory.event.post',
+        defaultMessage: 'New post submitted',
+      }),
+    ],
     support: [
       'tickets',
       'inbox',
       'conversations',
       'messages',
-      ...routedEvents(intl, ['conversation', 'message']).map((event) => event.label),
+      intl.formatMessage({
+        id: 'admin.integrationCatalog.directory.event.conversation',
+        defaultMessage: 'New conversation',
+      }),
+      intl.formatMessage({
+        id: 'admin.integrationCatalog.directory.event.message',
+        defaultMessage: 'Customer message',
+      }),
     ],
     status: [
       'incidents',
@@ -124,13 +165,22 @@ export function searchDirectory(
       'monitors',
       'alerts',
       'downtime',
-      ...[...STATUS_EVENT_ROWS, ...MONITOR_ALERT_ROWS].map((row) => intl.formatMessage(row.label)),
+      ...Object.entries(intl.messages).flatMap(([key, value]) =>
+        key.startsWith('admin.integrations.statusEvents.') &&
+        key.endsWith('.label') &&
+        typeof value === 'string'
+          ? [value]
+          : []
+      ),
     ],
     changelog: [
       'publish',
       'releases',
       'announcements',
-      ...routedEvents(intl, ['changelog']).map((event) => event.label),
+      intl.formatMessage({
+        id: 'admin.integrationCatalog.directory.event.changelog',
+        defaultMessage: 'Changelog published',
+      }),
     ],
     users: ['customer', 'profiles', 'contact', 'details'],
   }
@@ -163,34 +213,43 @@ function missingDestination(id: string, hasParent: boolean): MessageDescriptor {
   switch (id) {
     case 'github':
       return {
-        id: 'admin.integrationProviders.github.selectRepository',
+        id: 'admin.integrationCatalog.directory.github.selectRepository',
         defaultMessage: 'Select a repository',
       }
     case 'linear':
     case 'shortcut':
-      return PROVIDER_WORDS.selectTeam
+      return TILE_WORDS.selectTeam
     case 'trello':
       return hasParent
-        ? { id: 'admin.integrationProviders.trello.selectList', defaultMessage: 'Select a list' }
-        : PROVIDER_WORDS.selectBoard
+        ? {
+            id: 'admin.integrationCatalog.directory.trello.selectList',
+            defaultMessage: 'Select a list',
+          }
+        : TILE_WORDS.selectBoard
     case 'monday':
-      return PROVIDER_WORDS.selectBoard
+      return TILE_WORDS.selectBoard
     case 'notion':
       return {
-        id: 'admin.integrationProviders.notion.selectDatabase',
+        id: 'admin.integrationCatalog.directory.notion.selectDatabase',
         defaultMessage: 'Select a database',
       }
     case 'clickup':
       return hasParent
-        ? { id: 'admin.integrationProviders.clickup.selectList', defaultMessage: 'Select a list' }
-        : { id: 'admin.integrationProviders.clickup.selectSpace', defaultMessage: 'Select a space' }
+        ? {
+            id: 'admin.integrationCatalog.directory.clickup.selectList',
+            defaultMessage: 'Select a list',
+          }
+        : {
+            id: 'admin.integrationCatalog.directory.clickup.selectSpace',
+            defaultMessage: 'Select a space',
+          }
     case 'teams':
-      return hasParent ? PROVIDER_WORDS.selectChannel : PROVIDER_WORDS.selectTeam
+      return hasParent ? TILE_WORDS.selectChannel : TILE_WORDS.selectTeam
     case 'discord':
     case 'slack':
-      return PROVIDER_WORDS.selectChannel
+      return TILE_WORDS.selectChannel
     default:
-      return PROVIDER_WORDS.selectProject
+      return TILE_WORDS.selectProject
   }
 }
 
@@ -216,7 +275,7 @@ export function directoryDescription(
       defaultMessage: 'Choose events to send',
     })
   }
-  const events = `${intl.formatMessage(PROVIDER_WORDS.events)} ${intl.formatNumber(summary.eventCount)}`
+  const events = `${intl.formatMessage(TILE_WORDS.events)} ${intl.formatNumber(summary.eventCount)}`
   if (!channelBased) return events
   const channels = intl.formatMessage({
     id: 'admin.shell.settingsNav.channels',

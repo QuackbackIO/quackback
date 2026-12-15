@@ -1,8 +1,6 @@
+import { directoryFilters } from '@/lib/shared/integration-filters'
 import { createFileRoute, Outlet, retainSearchParams } from '@tanstack/react-router'
-import {
-  directoryFilters,
-  IntegrationDirectoryProvider,
-} from '@/components/admin/settings/integrations/directory-state'
+import { IntegrationDirectoryProvider } from '@/components/admin/settings/integrations/directory-state'
 
 export const Route = createFileRoute('/admin/settings/integrations')({
   validateSearch: directoryFilters,

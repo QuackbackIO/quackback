@@ -6,23 +6,8 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { INTEGRATION_CATEGORIES, type IntegrationCategory } from '@/lib/shared/integration-types'
-
-export interface DirectoryFilters {
-  appSearch?: string
-  appCategory?: IntegrationCategory
-}
-
-export function directoryFilters(raw: Record<string, unknown>): DirectoryFilters {
-  const { appSearch, appCategory } = raw
-  return {
-    appSearch: typeof appSearch === 'string' ? appSearch : undefined,
-    appCategory:
-      typeof appCategory === 'string' && Object.hasOwn(INTEGRATION_CATEGORIES, appCategory)
-        ? (appCategory as IntegrationCategory)
-        : undefined,
-  }
-}
+import type { DirectoryFilters } from '@/lib/shared/integration-filters'
+export { directoryFilters, type DirectoryFilters } from '@/lib/shared/integration-filters'
 
 type ReturnPosition = { id: string; scrollTop: number }
 type DirectoryProps = {

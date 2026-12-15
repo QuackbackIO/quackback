@@ -115,7 +115,6 @@ const PAGES: Record<string, Expected> = {
     'adminIntegrationConnect',
     'adminIntegrationSettings',
     'adminIntegrationCatalog',
-    'adminIntegrationProviders',
   ],
   'settings/integrations/$type.tsx': [
     'adminIntegrationConnect',
