@@ -41,7 +41,10 @@ echo ""
 #    worktree gets its own PORT and Postgres database so it doesn't collide
 #    with other worktrees' dev servers/tests.
 # ---------------------------------------------------------------------------
+# Only a pre-existing worktree file can contain a choice made for this branch.
+copied_env=false
 if [ ! -f .env ]; then
+  copied_env=true
   if [ -f "$MAIN_ROOT/.env" ]; then
     cp "$MAIN_ROOT/.env" .env
     echo "Created .env from the canonical checkout's .env"
@@ -64,7 +67,7 @@ set_env() {
 }
 
 read_env() {
-  sed -n -E "s/^$1=[\"']?([^\"']*)[\"']?.*/\1/p" .env | head -1
+  sed -n -E "s/^$1=[\"']?([^\"']*)[\"']?.*/\1/p" "${2:-.env}" | head -1
 }
 
 port_in_use() {
@@ -81,6 +84,11 @@ slug="$(basename "$WORKTREE_ROOT" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z
 slug="${slug:0:40}"
 # The cut can land on a separator; a name must not end in one.
 slug="${slug%_}"
+# An all-non-ASCII directory name otherwise leaves an empty suffix and
+# selects the main checkout's test database.
+if [ -z "$slug" ]; then
+  slug="worktree_$(printf '%s' "$WORKTREE_ROOT" | cksum | awk '{print $1}')"
+fi
 
 # Reuse the worktree's own PORT on a re-run, but not one it merely inherited
 # by copying the main checkout's .env — that would collide with the main dev
@@ -115,12 +123,37 @@ else
   }
 fi
 
+# Compare the local target, independent of credentials, scheme or query.
+# The script always writes development URLs using localhost:5432, so an
+# older bootstrap may have already changed the spelling of a copied URL.
+local_database_name() {
+  local target='^postgres(ql)?://([^/?]*@)?(localhost\.?|127\.0\.0\.1|\[::1\])?(:5432)?/([A-Za-z0-9_-]+)([?].*)?$'
+  if [[ "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" =~ $target ]]; then
+    local path="${1%%\?*}"
+    printf '%s' "${path##*/}"
+  fi
+}
+
 existing_database_url="$(read_env DATABASE_URL)"
-if [[ "$existing_database_url" =~ /([A-Za-z0-9_]+)$ ]] && [ "${BASH_REMATCH[1]}" != "quackback" ]; then
+main_database_url=""
+[ -f "$MAIN_ROOT/.env" ] && main_database_url="$(read_env DATABASE_URL "$MAIN_ROOT/.env")"
+main_local_db="$(local_database_name "$main_database_url")"
+if [ "$copied_env" = false ] && [ "$existing_database_url" != "$main_database_url" ] &&
+  [[ "$existing_database_url" =~ /([A-Za-z0-9_]+)$ ]] &&
+  [ "${BASH_REMATCH[1]}" != "quackback" ] && [ "${BASH_REMATCH[1]}" != "$main_local_db" ]; then
   db_name="${BASH_REMATCH[1]}"
 else
   db_name="quackback_${slug}"
 fi
+
+# Keep development names out of the shared and per-worktree test
+# namespace, including a worktree literally called "test".
+case "$db_name" in
+  quackback_test|quackback_test_*)
+    echo "Reserving ${db_name} for tests. Using quackback_dev_${slug} for development." >&2
+    db_name="quackback_dev_${slug}"
+    ;;
+esac
 
 set_env PORT "$port"
 set_env BASE_URL "http://localhost:${port}"
@@ -133,7 +166,6 @@ set_env DATABASE_URL "postgresql://postgres:password@localhost:5432/${db_name}"
 # however the line is written. One it merely inherited by copying the main
 # checkout's .env is not: that is the main checkout's test database.
 TEST_DATABASE_URL_LINE='^[[:space:]]*(export[[:space:]]+)?TEST_DATABASE_URL[[:space:]]*='
-SHARED_TEST_DATABASE_URL="postgresql://postgres:password@localhost:5432/quackback_test"
 # The value of the last such line in a file, as the test run reads it: without
 # quotes and without a trailing comment.
 read_test_database_url() {
@@ -146,9 +178,12 @@ read_test_database_url() {
 }
 existing_test_database_url="$(read_test_database_url .env)"
 inherited_test_database_url="$(read_test_database_url "$MAIN_ROOT/.env")"
-if [ -n "$existing_test_database_url" ] &&
+local_test_db="$(local_database_name "$existing_test_database_url")"
+main_local_test_db="$(local_database_name "$inherited_test_database_url")"
+if [ "$copied_env" = false ] && [ -n "$existing_test_database_url" ] &&
   [ "$existing_test_database_url" != "$inherited_test_database_url" ] &&
-  [ "$existing_test_database_url" != "$SHARED_TEST_DATABASE_URL" ]; then
+  [ "$local_test_db" != "quackback_test" ] &&
+  { [ -z "$local_test_db" ] || [ "$local_test_db" != "$main_local_test_db" ]; }; then
   # Kept: the line in .env is left exactly as it is.
   test_database_url="$existing_test_database_url"
   test_db_name="${test_database_url%%\?*}"
@@ -164,12 +199,22 @@ if [ -n "$existing_test_database_url" ] &&
 else
   # No doubled or trailing "_": the test run refuses such a name.
   test_db_suffix="$(printf '%s' "${db_name#quackback_}" | sed -E 's/_+/_/g; s/^_+|_+$//g')"
-  test_db_name="quackback_test${test_db_suffix:+_}${test_db_suffix}"
+  test_db_name="quackback_test_${test_db_suffix:-$slug}"
   test_database_url="postgresql://postgres:password@localhost:5432/${test_db_name}"
   # Every form of the line is replaced, so one is left for the test run to read.
   sed -E "/${TEST_DATABASE_URL_LINE}/d" .env >.env.next
   printf 'TEST_DATABASE_URL=%s\n' "$test_database_url" >>.env.next
   mv .env.next .env
+fi
+
+# Even the generated name can clash with a custom name in the main checkout.
+is_main_database() {
+  [ -n "$1" ] && { [ "$1" = "$main_local_db" ] || [ "$1" = "$main_local_test_db" ]; }
+}
+local_test_db="$(local_database_name "$test_database_url")"
+if is_main_database "$db_name" || is_main_database "$local_test_db" || [ "$db_name" = "$local_test_db" ]; then
+  echo "Database name collision. Choose a distinct worktree name or set dedicated URLs in .env." >&2
+  exit 1
 fi
 
 echo "Worktree config: PORT=$port  DATABASE_URL=.../${db_name}  TEST_DATABASE_URL=.../${test_db_name}"
