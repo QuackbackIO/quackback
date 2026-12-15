@@ -1,5 +1,5 @@
 /**
- * Past-conversation-summaries grounding source for Quinn (P2-A.4).
+ * Past-conversation-summaries grounding source for Quackback AI (P2-A.4).
  *
  * A fourth `KnowledgeSource` (see `./retrieval-sources`) alongside the
  * knowledge base, feedback posts, and admin-curated snippets: retrieval over
@@ -34,7 +34,7 @@
  * same customer can have conversations owned by teams the asking teammate
  * cannot open. So every query also joins the parent conversation through
  * `conversationFilter(viewer)`, the same visibility the inbox applies. The
- * viewer is the asking teammate, never Quinn's own service actor (which
+ * viewer is the asking teammate, never Quackback AI's own service actor (which
  * `conversationFilter` treats as workspace-wide), so a missing or
  * unscoped-service viewer returns nothing, like the closed-tickets source.
  */
@@ -218,7 +218,7 @@ async function keywordQuery(
  * even when it belongs to the same customer, so a public turn returns nothing.
  * Also returns `[]` without querying when `customerPrincipalId` is absent, or
  * when there is no viewer or the viewer is an unscoped service principal
- * (Quinn's own actor must never stand in for the teammate).
+ * (Quackback AI's own actor must never stand in for the teammate).
  */
 export async function retrieveConversationSummaries(
   query: string,

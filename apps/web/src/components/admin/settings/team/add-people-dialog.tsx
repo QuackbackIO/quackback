@@ -59,6 +59,7 @@ import {
 } from '@/components/admin/settings/team/add-people'
 import { RoleNotes, RoleSelect, useRoleChoice } from '@/components/admin/settings/team/role-select'
 import { toastError } from '@/lib/client/error-notice'
+import { useCanChangePlan } from '@/lib/client/hooks/use-permission'
 import { addRefusalText, type AddRefusalShown } from './add-refusal-words'
 
 const SEARCH_DEBOUNCE_MS = 250
@@ -442,6 +443,8 @@ function SeatMeter({
   serverRefused: { needed?: number; free?: number } | null
 }) {
   const intl = useIntl()
+  // Plan & billing opens only for billing.manage: others read the words, no link.
+  const link = useCanChangePlan() ? billingLink : plainChunks
   const over = check.over
   const percent =
     check.limit != null && check.limit > 0 ? Math.min(100, (check.needed / check.limit) * 100) : 0
@@ -493,27 +496,31 @@ function SeatMeter({
       </div>
       {over ? (
         <p role="alert" className="text-[13px] leading-snug text-warning">
-          {seatOverMessage(intl, adding, check, { link: billingLink })}
+          {seatOverMessage(intl, adding, check, { link })}
         </p>
       ) : serverRefused ? (
         <p role="alert" className="text-[13px] leading-snug text-warning">
           {serverRefused.needed != null && serverRefused.free != null ? (
             seatRefusalMessage(intl, serverRefused.needed, serverRefused.free, {
-              link: billingLink,
+              link,
             })
           ) : (
             <FormattedMessage
               id="admin.settings.workspace.addPeopleDialog.noSeatsLeft"
               defaultMessage={
-                'The plan has no seats left for {people}. Remove someone, or <link>add seats in Plan & billing</link>.'
+                'The plan has no seats left for {people}. Remove someone, or <link>upgrade your plan</link>.'
               }
-              values={{ people: peopleCount(adding, intl), link: billingLink }}
+              values={{ people: peopleCount(adding, intl), link }}
             />
           )}
         </p>
       ) : null}
     </div>
   )
+}
+
+function plainChunks(chunks: ReactNode[]) {
+  return <>{chunks}</>
 }
 
 function billingLink(chunks: ReactNode[]) {

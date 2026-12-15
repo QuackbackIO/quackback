@@ -61,8 +61,8 @@
  * PHASE 2 — assistant-turn flagging. `isAssistant` resolves here exactly the
  * way the conversation view does (`listMessages`): the shared memoized
  * assistant-principal lookup (messages/assistant-principal) is passed to
- * `toMessageDTO`, so Quinn's turns carry the AI flag on BOTH parents of the
- * pair — a Quinn reply read through the ticket-side union renders identically
+ * `toMessageDTO`, so Quackback AI's turns carry the AI flag on BOTH parents of the
+ * pair — a Quackback AI reply read through the ticket-side union renders identically
  * to the same row in the conversation view (agent pair view, and the
  * requester surfaces that already render the flag).
  */
@@ -267,7 +267,7 @@ function compareNewestFirst(a: ConversationMessage, b: ConversationMessage): num
   return a.id > b.id ? -1 : a.id < b.id ? 1 : 0
 }
 
-/** Map merged rows to DTOs, tagging each with its parent's provenance. Quinn's
+/** Map merged rows to DTOs, tagging each with its parent's provenance. Quackback AI's
  *  turns are flagged (`isAssistant`) via the shared memoized assistant id —
  *  the same resolution `listMessages` applies on the conversation side. */
 async function toPairDtos(

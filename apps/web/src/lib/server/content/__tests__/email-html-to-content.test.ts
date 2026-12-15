@@ -1,7 +1,7 @@
 /**
  * Inbound email HTML -> contentJson conversion. Exercises the full pipeline
- * (quote-trim -> line-boundary pre-pass -> sanitize -> turndown ->
- * markdownToTiptapJson -> sanitizeTiptapContent) end to end: trailing quoted
+ * (quote-trim -> line-boundary pre-pass -> sanitize -> emailHtmlToDoc ->
+ * sanitizeTiptapContent) end to end: trailing quoted
  * history is dropped while a sender's own mid-reply quote survives, line
  * structure survives sanitization, benign formatting maps onto the right nodes,
  * and hostile markup is neutralized.

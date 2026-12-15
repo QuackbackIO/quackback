@@ -107,6 +107,19 @@ vi.mock('@quackback/email', async (importOriginal) => ({
   getReceivedEmail: (...a: unknown[]) => getReceivedEmail(...a),
 }))
 
+// The real conversion, with a record of each body it was given.
+const convertedHtml = vi.fn<(html: string) => void>()
+vi.mock('@/lib/server/content/email-html-to-content', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/server/content/email-html-to-content')>()
+  return {
+    ...real,
+    emailHtmlToContent: (html: string) => {
+      convertedHtml(html)
+      return real.emailHtmlToContent(html)
+    },
+  }
+})
+
 // No importOriginal spread: this factory REPLACES the module, so every export
 // the ingest path calls has to be listed here or it is undefined at call time.
 vi.mock('../conversation.ratelimit', () => ({
@@ -1841,6 +1854,8 @@ describe('an HTML body longer than the conversion limit', () => {
   const underLimit = bodyOf(20_000, para(LAST))
 
   const limitLines = () => logLines.filter((line) => 'htmlChars' in line.fields)
+  /** Words the server once wrote into a cut message. None may be stored now. */
+  const NOTICE_WORDS = /too long to show|left out|not kept/i
 
   beforeEach(() => {
     logLines.length = 0
@@ -1866,6 +1881,7 @@ describe('an HTML body longer than the conversion limit', () => {
     expect(content).toContain(FIRST)
     expect(content).toContain(LAST)
     expect(JSON.stringify(contentJson)).toContain(LAST)
+    expect((input as { metadata: object }).metadata).not.toHaveProperty('emailBodyCut')
     expect(limitLines()).toEqual([])
   })
 
@@ -1882,6 +1898,11 @@ describe('an HTML body longer than the conversion limit', () => {
     const json = JSON.stringify(contentJson)
     expect(json).toContain(FIRST)
     expect(json).not.toContain(LAST)
+    // The reader is told that the message goes on past what is shown, by a
+    // mark the inbox words and not by words written into the message.
+    expect((input as { metadata: object }).metadata).toMatchObject({ emailBodyCut: 'html' })
+    expect(content).not.toMatch(NOTICE_WORDS)
+    expect(json).not.toMatch(NOTICE_WORDS)
   })
 
   it('logs the size of the body once, and none of its content', async () => {
@@ -1913,6 +1934,8 @@ describe('an HTML body longer than the conversion limit', () => {
     const json = JSON.stringify(contentJson)
     expect(json).toContain(FIRST)
     expect(json).not.toContain(LAST)
+    expect((input as { metadata: object }).metadata).toMatchObject({ emailBodyCut: 'html' })
+    expect(json).not.toMatch(NOTICE_WORDS)
   })
 
   it('stores the converted start of a longer body on a new conversation', async () => {
@@ -1934,9 +1957,13 @@ describe('an HTML body longer than the conversion limit', () => {
     const created = createEmailConversation.mock.calls[0][0] as {
       content: string
       contentJson: unknown
+      htmlCut?: string
     }
     expect(created.content).toContain(FIRST)
     expect(created.content).not.toContain(LAST)
+    // The write is told, so it can mark the message: the text came from the cut HTML.
+    expect(created.htmlCut).toBe('text')
+    expect(created.content).not.toMatch(NOTICE_WORDS)
     expect(JSON.stringify(created.contentJson)).not.toContain(LAST)
     expect(limitLines()).toHaveLength(1)
   })
@@ -1973,6 +2000,8 @@ describe('an HTML body longer than the conversion limit', () => {
     expect(input.content).toContain(FIRST)
     expect(input.content).not.toContain(LAST)
     expect(JSON.stringify(appendInboundTicketReply.mock.calls[0])).not.toContain(LAST)
+    expect(appendInboundTicketReply.mock.calls[0][4]).toBe('text')
+    expect(input.content).not.toMatch(NOTICE_WORDS)
     expect(limitLines()).toHaveLength(1)
   })
 
@@ -2024,5 +2053,83 @@ describe('an HTML body longer than the conversion limit', () => {
     expect(JSON.stringify(contentJson)).toContain('/api/storage/chat-images')
     expect(input.attachments).toHaveLength(1)
     expect(input.attachments![0]).toMatchObject({ name: 'late@x.png' })
+  })
+})
+
+// Converting a body is the costly step of taking a message in, so a sender who
+// is over their limit must be turned away before it, on every path in.
+describe('a sender over their limit', () => {
+  const HTML = '<p>Hello <b>there</b></p>'
+  const TICKET_ID = 'ticket_01h455vb4pex5vsknk084sn02q'
+  const event = (to: string, id: string) => ({
+    type: 'email.received',
+    data: {
+      to: [to],
+      from: 'jane@example.com',
+      subject: 'Re: ticket',
+      text: 'Hello there',
+      html: HTML,
+      headers: [{ name: 'Message-ID', value: `<${id}@x>` }],
+    },
+  })
+  const PATHS: Array<[string, string, typeof assertConversationSendRate]> = [
+    ['a reply to a conversation', REPLY_TO, assertConversationSendRate],
+    [
+      'a reply to a ticket',
+      inboundTicketReplyToAddress(TICKET_ID, SLUG)!,
+      assertConversationSendRate,
+    ],
+    ['a first message', `${SLUG}@tenaevexeo.resend.app`, assertColdInboundRate],
+  ]
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    dupeRowsByKey = new Map()
+    dedupeKeysQueried = []
+    principalRow = { id: 'principal_req', contactEmail: 'jane@example.com', blockedAt: null }
+    ensurePlatformInboundRoute.mockResolvedValue({ id: 'channel_account_1', role: 'inbound' })
+  })
+
+  it.each(PATHS)('has the body of %s converted when within the limit', async (_name, to) => {
+    const result = await ingestInboundEmail(event(to, 'within'))
+
+    expect(result.status).not.toBe('rate_limited')
+    expect(convertedHtml).toHaveBeenCalledWith(HTML)
+  })
+
+  it.each(PATHS)('is turned away before the body of %s is converted', async (_name, to, limit) => {
+    const { ConversationRateLimitError } = await import('../conversation.ratelimit')
+    limit.mockRejectedValueOnce(new ConversationRateLimitError(5))
+
+    const result = await ingestInboundEmail(event(to, 'over'))
+
+    expect(result).toEqual({ status: 'rate_limited' })
+    expect(convertedHtml).not.toHaveBeenCalled()
+    expect(uploadImageBuffer).not.toHaveBeenCalled()
+  })
+})
+
+// The log row goes into the same database as the message, which refuses a NUL.
+describe('the log of a message that holds a NUL', () => {
+  it('records the sender, subject and message id as they were stored', async () => {
+    vi.clearAllMocks()
+    recordInboundEmailLog.mockResolvedValue()
+
+    await ingestInboundEmail({
+      type: 'email.received',
+      data: {
+        to: [REPLY_TO],
+        from: 'Ja\u0000ne <jane@example.com>',
+        subject: 'Re:\u0000 ticket',
+        text: 'This is my reply.',
+        headers: [{ name: 'Message-ID', value: '<m-\u0000nul@x>' }],
+      },
+    })
+
+    await vi.waitFor(() => expect(recordInboundEmailLog).toHaveBeenCalledTimes(1))
+    const entry = recordInboundEmailLog.mock.calls[0][0]
+    expect(JSON.stringify(entry)).not.toContain('\\u0000')
+    expect(entry.subject).toBe('Re: ticket')
+    expect(entry.address).toBe('Ja\ufffdne <jane@example.com>')
   })
 })

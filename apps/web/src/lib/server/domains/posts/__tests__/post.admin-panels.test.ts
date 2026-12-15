@@ -52,7 +52,10 @@ beforeEach(() => {
   mockGetPendingSuggestions.mockResolvedValue([
     { id: 'suggestion_1', sourcePostId: POST, createdAt: SUGGESTED_AT },
   ])
-  mockGetPostExternalLinks.mockResolvedValue([{ id: 'link_1', integrationType: 'linear' }])
+  mockGetPostExternalLinks.mockResolvedValue({
+    links: [{ id: 'link_1', integrationType: 'linear' }],
+    trackers: [],
+  })
   mockHasCustomerContextProvider.mockResolvedValue(false)
   mockListTeamMembers.mockResolvedValue([
     { id: 'principal_a' as PrincipalId, name: 'Ada', email: 'ada@x.io', image: 'https://x/a.png' },
@@ -91,7 +94,7 @@ describe('loadAdminPostPanels', () => {
       mergeSuggestions: [
         { id: 'suggestion_1', sourcePostId: POST, createdAt: '2026-02-03T04:05:06.000Z' },
       ],
-      externalLinks: [{ id: 'link_1', integrationType: 'linear' }],
+      externalLinks: { links: [{ id: 'link_1', integrationType: 'linear' }], trackers: [] },
       ownerCandidates: [
         { principalId: 'principal_a', name: 'Ada', avatarUrl: 'https://x/a.png' },
         { principalId: 'principal_b', name: 'b@x.io', avatarUrl: null },

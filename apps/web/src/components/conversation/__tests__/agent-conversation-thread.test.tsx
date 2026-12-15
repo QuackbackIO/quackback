@@ -628,7 +628,7 @@ describe('AgentConversationThread — ticket capability wiring', () => {
         />
       </QueryClientProvider>
     )
-    const trigger = await screen.findByRole('button', { name: 'Reply' })
+    const trigger = await screen.findByRole('button', { name: /^Reply( to Vic Visitor)?$/ })
     fireEvent.click(trigger)
     expect(await screen.findByRole('menuitemradio', { name: 'Note' })).toBeInTheDocument()
   })
@@ -723,7 +723,7 @@ describe('AgentConversationThread — tracker Reply all mode', () => {
   }
 
   async function chooseReplyAll() {
-    fireEvent.click(await screen.findByRole('button', { name: 'Note' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Internal note' }))
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Reply all' }))
     await waitFor(() =>
       expect(screen.getByTestId('editor')).not.toHaveAttribute(
@@ -742,7 +742,7 @@ describe('AgentConversationThread — tracker Reply all mode', () => {
     renderTracker()
     const editor = await screen.findByTestId('editor')
     expect(editor).toHaveAttribute('placeholder', 'Add an internal note for your team…')
-    fireEvent.click(await screen.findByRole('button', { name: 'Note' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Internal note' }))
     expect(await screen.findByRole('menuitemradio', { name: 'Reply all' })).toBeInTheDocument()
     expect(screen.getByRole('menuitemradio', { name: 'Note' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitemradio', { name: 'Reply' })).not.toBeInTheDocument()
@@ -752,7 +752,7 @@ describe('AgentConversationThread — tracker Reply all mode', () => {
     routeContextState.permissions = ['ticket.view', 'ticket.note']
     renderTracker()
     await screen.findByTestId('editor')
-    expect(screen.queryByRole('button', { name: 'Note' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Internal note' })).not.toBeInTheDocument()
   })
 
   it('asks for a reply to every linked ticket, not to a requester the tracker lacks', async () => {
@@ -796,7 +796,7 @@ describe('AgentConversationThread — tracker Reply all mode', () => {
     staged.items = [{ id: 'f1', name: 'acme.png', status: 'done' }]
     const composerRef = createRef<ThreadComposerHandle>()
     renderTracker(composerRef)
-    await screen.findByRole('button', { name: 'Note' })
+    await screen.findByRole('button', { name: 'Internal note' })
     act(() => composerRef.current?.focusComposer('reply'))
     expect(toastSpy.error).toHaveBeenCalledWith(
       "Reply all can't include files. Remove them to switch."
@@ -811,7 +811,7 @@ describe('AgentConversationThread — tracker Reply all mode', () => {
     routeContextState.permissions = ['ticket.view', 'ticket.reply']
     staged.items = [{ id: 'f1', name: 'acme.png', status: 'done' }]
     renderTracker()
-    fireEvent.click(await screen.findByRole('button', { name: 'Note' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Internal note' }))
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Reply all' }))
     expect(toastSpy.error).toHaveBeenCalledWith(
       "Reply all can't include files. Remove them to switch."
@@ -863,7 +863,7 @@ describe('AgentConversationThread — tracker Reply all mode', () => {
 describe('AgentConversationThread — conversation kind unaffected', () => {
   it('still renders the conversation detail panel and the Reply/Note switcher', async () => {
     renderThread({ kind: 'conversation', id: 'conversation_1' })
-    const trigger = await screen.findByRole('button', { name: 'Reply' })
+    const trigger = await screen.findByRole('button', { name: /^Reply( to Vic Visitor)?$/ })
     fireEvent.click(trigger)
     expect(await screen.findByRole('menuitemradio', { name: 'Note' })).toBeInTheDocument()
     expect(screen.getByTestId('inbox-detail-panel')).toBeInTheDocument()
@@ -880,7 +880,9 @@ describe('AgentConversationThread — a conversation the server answers NotFound
     renderThread({ kind: 'conversation', id: 'conversation_hidden' })
     expect(await screen.findByTestId('empty-state')).toHaveTextContent('Conversation not found')
     expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Reply' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /^Reply( to Vic Visitor)?$/ })
+    ).not.toBeInTheDocument()
   })
 
   it('does not show the not-found state for any other failure', async () => {
@@ -889,7 +891,7 @@ describe('AgentConversationThread — a conversation the server answers NotFound
     })
     renderThread({ kind: 'conversation', id: 'conversation_broken' })
     // Wait for the read to settle, then check the pane did not claim NotFound.
-    await screen.findByRole('button', { name: 'Reply' })
+    await screen.findByRole('button', { name: /^Reply( to Vic Visitor)?$/ })
     expect(screen.queryByText('Conversation not found')).not.toBeInTheDocument()
   })
 })
@@ -1077,7 +1079,7 @@ describe('AgentConversationThread — B24 ticket-permission gating', () => {
     mockTicketLink.value = openLink
     renderThread({ kind: 'conversation', id: 'conversation_1' })
     // The thread itself renders fine — only the ticket affordance is gone.
-    await screen.findByRole('button', { name: 'Reply' })
+    await screen.findByRole('button', { name: /^Reply( to Vic Visitor)?$/ })
     expect(screen.queryByTestId('ticket-status-control')).not.toBeInTheDocument()
     expect(screen.queryByTestId('ticket-status-chip')).not.toBeInTheDocument()
   })
@@ -1315,6 +1317,18 @@ describe('AgentConversationThread: typing signal', () => {
     act(() => composerProbe.onChange?.(docWith('H'), '<p>H</p>', 'H'))
 
     expect(sendTyping).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the other draft inline and jumps back to it', async () => {
+    renderThread({ kind: 'conversation', id: 'conversation_1' })
+    const trigger = await screen.findByRole('button', { name: 'Reply to Vic Visitor' })
+    await waitFor(() => expect(composerProbe.onChange).not.toBeNull())
+    act(() => composerProbe.onChange?.(docWith('Hi'), '<p>Hi</p>', 'Hi'))
+    fireEvent.click(trigger)
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Note' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Reply draft' }))
+    expect(await screen.findByRole('button', { name: 'Send reply' })).not.toBeDisabled()
+    expect(screen.queryByText('Note draft')).toBeNull()
   })
 
   it('clearing a typed reply back to blank updates the draft', async () => {

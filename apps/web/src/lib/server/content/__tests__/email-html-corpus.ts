@@ -323,6 +323,41 @@ const PLAIN_PARAGRAPHS = lines(
   '</body></html>'
 )
 
+// Thunderbird writes a plain-text signature in a `pre`.
+const THUNDERBIRD_NEW_MESSAGE = lines(
+  '<html><head><meta http-equiv="content-type" content="text/html; charset=UTF-8"></head><body>',
+  '<p>Could you add an export for the roadmap?</p>',
+  '<p>Thanks.<br></p>',
+  '<pre class="moz-signature" cols="72">-- ',
+  'Jo Park',
+  'Example Ltd, 1 High Street',
+  'https://example.com/jo</pre>',
+  '</body></html>'
+)
+
+// A plain-text message sent as HTML: the whole body in one `pre`.
+const PLAIN_TEXT_IN_PRE = [
+  '<html><body><pre style="white-space: pre-wrap; word-wrap: break-word">Hello,',
+  '',
+  'The export finished but two columns are missing:',
+  '  - status',
+  '  - owner',
+  '',
+  'See https://en.wikipedia.org/wiki/Comma-separated_values_(disambiguation) for the format,',
+  'or HTTPS://EXAMPLE.COM/Docs.',
+  '',
+  'Bye',
+  'Sam',
+  '</pre></body></html>',
+].join('\n')
+
+// The way a code host writes a commit in a notification: a link around code.
+const NOTIFICATION_WITH_LINKED_CODE = lines(
+  '<p>Merged <a href="https://git.example.com/o/r/pull/1">#1</a> into <code>main</code>.</p>',
+  '<p><a href="https://git.example.com/o/r/commit/abc1234"><code>abc1234</code></a> fix the export</p>',
+  '<pre><code>diff --git a/x b/x\n+added\n-removed</code></pre>'
+)
+
 const PLAIN_TABLE_MESSAGE = lines(
   '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">',
   '<table role="presentation" width="600" style="border-top:4px solid #2255aa"><tr><td style="padding:16px">',
@@ -424,6 +459,9 @@ export const EMAIL_HTML_SAMPLES: readonly EmailHtmlSample[] = [
   { name: 'proton reply', html: PROTON_REPLY },
   { name: 'plain paragraphs, heading and code', html: PLAIN_PARAGRAPHS },
   { name: 'plain table message', html: PLAIN_TABLE_MESSAGE },
+  { name: 'thunderbird new message with a plain-text signature', html: THUNDERBIRD_NEW_MESSAGE },
+  { name: 'plain-text message in a pre', html: PLAIN_TEXT_IN_PRE },
+  { name: 'notification with a link around code', html: NOTIFICATION_WITH_LINKED_CODE },
   { name: 'prose that mentions who wrote what', html: PROSE_WITH_ATTRIBUTION_WORDS },
   { name: 'prose that uses separator words in a sentence', html: PROSE_WITH_SEPARATOR_WORDS },
   { name: 'blockquote in the middle of a reply', html: MID_REPLY_BLOCKQUOTE },

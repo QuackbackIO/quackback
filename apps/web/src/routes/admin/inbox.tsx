@@ -204,7 +204,7 @@ function validateInboxSearch(search: Record<string, unknown>): InboxSearch {
     ttype: coerceTicketTypeId(typeof search.ttype === 'string' ? search.ttype : undefined),
     // The ticket Due date filter; only the canonical values are accepted.
     due: isTicketDueFilter(search.due) ? search.due : undefined,
-    // Quinn-view sub-filter by involvement outcome; only the canonical buckets.
+    // Quackback AI view sub-filter by involvement outcome; only the canonical buckets.
     ai:
       search.ai === 'resolved' || search.ai === 'escalated' || search.ai === 'pending'
         ? search.ai
@@ -999,7 +999,7 @@ function InboxPage() {
     due: dueFilter,
   })
 
-  // Quinn-view sub-filter counts (only fetched while that view is open).
+  // Quackback AI view sub-filter counts (only fetched while that view is open).
   const isQuinnView = nav.kind === 'view' && nav.view === 'quinn'
   const isTestView = nav.kind === 'view' && nav.view === 'test'
   const { data: assistantCounts } = useQuery({
@@ -1821,7 +1821,7 @@ function InboxPage() {
     onOpenHelp: () => setHelpOpen(true),
   })
 
-  // The list header's slot: the Quinn view's outcome sub-filter chips
+  // The list header's slot: the Quackback AI view's outcome sub-filter chips
   // (Resolved/Escalated/Pending). Memoized so opening an item leaves the
   // (memoized) list header as it was.
   const listHeaderSlot = useMemo(
@@ -1895,6 +1895,7 @@ function InboxPage() {
           scopeLabel={scopeLabel}
           showRefinements={showRefinements}
           headerSlot={listHeaderSlot}
+          onMove={hasSelection ? undefined : moveSelection}
           companyFilter={companyFilter}
           searchInput={searchInput}
           onSearchInput={setSearchInput}

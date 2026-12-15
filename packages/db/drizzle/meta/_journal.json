@@ -2407,14 +2407,35 @@
       "idx": 343,
       "version": "7",
       "when": 1791010600000,
-      "tag": "0366_ticket_due_dates",
+      "tag": "0366_status_legacy_manual_writes",
       "breakpoints": true
     },
     {
       "idx": 344,
       "version": "7",
       "when": 1791010700000,
-      "tag": "0367_ticket_sharing",
+      "tag": "0367_native_knowledge_passages",
+      "breakpoints": true
+    },
+    {
+      "idx": 345,
+      "version": "7",
+      "when": 1791010800000,
+      "tag": "0368_tracker_link_assignees",
+      "breakpoints": true
+    },
+    {
+      "idx": 346,
+      "version": "7",
+      "when": 1791010900000,
+      "tag": "0369_ticket_due_dates",
+      "breakpoints": true
+    },
+    {
+      "idx": 347,
+      "version": "7",
+      "when": 1791011000000,
+      "tag": "0370_ticket_sharing",
       "breakpoints": true
     }
   ]

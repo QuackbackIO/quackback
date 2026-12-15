@@ -46,7 +46,7 @@ import { ForbiddenError } from '@/lib/shared/errors'
 import { enqueueMembershipSync } from './membership-sync'
 import { publishInboxScopeChanged } from '@/lib/server/realtime/inbox-scope-invalidate'
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
-import { reevaluateSegmentsForNewcomer } from '@/lib/server/domains/segments/segment-person-change'
+import { reevaluateSegmentsForAudience } from '@/lib/server/domains/segments/segment-person-change'
 
 /** The live db or an open transaction — both expose insert/update/query. */
 export type Executor = Database | Transaction
@@ -203,6 +203,9 @@ export async function ensurePrincipalForUser(
     // need a second connection while the caller's transaction holds one.
     await afterCommit(() => cacheDel(CACHE_KEYS.PRINCIPAL_BY_USER(input.userId)))
     if (isTeamSeat(inserted.type, inserted.role)) await noteSeatAdded(exec)
+    // In the segment audience from here: new, or back after an admin removed
+    // them (the user row stays, the principal goes). Runs after the commit.
+    await reevaluateSegmentsForAudience(inserted, 'principal_created')
     return { principal: inserted, created: true }
   }
 
@@ -413,10 +416,8 @@ export async function setPrincipalRole(
     await invalidateRecoveryCodesOfFormerHolder(exec, userId)
   }
   // Joining or leaving the team moves a person into or out of every segment's
-  // audience. Runs after the caller's commit.
-  if (target && isTeamMember(target.role) !== isTeamMember(role)) {
-    await reevaluateSegmentsForNewcomer({ principalId: target.id }, 'role_change')
-  }
+  // audience (never a service principal). Runs after the caller's commit.
+  if (target) await reevaluateSegmentsForAudience({ ...target, role }, 'role_change', target.role)
   const type = target?.type ?? current?.type
   const fromRole = target?.role ?? current?.role
   if (roleMoved && shouldSyncMembership({ type, fromRole, toRole: role })) {
