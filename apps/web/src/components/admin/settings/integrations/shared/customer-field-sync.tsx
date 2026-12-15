@@ -3,6 +3,7 @@ import { useIntl } from 'react-intl'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRightIcon } from '@heroicons/react/24/outline'
 import { toast } from 'sonner'
+import { SettingRow } from '@/components/admin/settings/setting-row'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -201,46 +202,54 @@ function MappingForm({
               .map((a) => [a.key, a.label] as const),
           ])
           const label = target + ' · ' + f.external
+          const switchId = 'customer-field-' + integrationId + '-' + index
           return (
-            <div
+            <SettingRow
               key={f.external}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto]"
-            >
-              <div className="min-w-0">
-                <span className="block text-xs text-muted-foreground">{target}</span>
-                <span className="block truncate text-sm" title={f.external}>
-                  {f.external}
+              htmlFor={switchId}
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] [&>[data-slot=setting-row-control]]:contents [&_label]:max-w-full"
+              label={
+                <span className="min-w-0 font-normal">
+                  <span className="block text-xs text-muted-foreground">{target}</span>
+                  <span className="block truncate text-sm" title={f.external}>
+                    {f.external}
+                  </span>
                 </span>
-              </div>
-              <ArrowRightIcon
-                aria-hidden
-                className="hidden size-4 text-muted-foreground sm:block rtl:-scale-x-100"
-              />
-              <div className="col-start-1 row-start-2 min-w-0 sm:col-start-auto sm:row-start-auto">
-                <Select
-                  value={f.attributeKey}
-                  disabled={disabled}
-                  onValueChange={(attributeKey) => choose(index, { attributeKey })}
-                >
-                  <SelectTrigger aria-label={label} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {[...choices].map(([key, name]) => (
-                      <SelectItem key={key} value={key}>
-                        {name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <Switch
-                checked={f.enabled}
-                disabled={disabled}
-                aria-label={label}
-                onCheckedChange={(checked) => choose(index, { enabled: checked })}
-              />
-            </div>
+              }
+              control={
+                <>
+                  <ArrowRightIcon
+                    aria-hidden
+                    className="hidden size-4 text-muted-foreground sm:block rtl:-scale-x-100"
+                  />
+                  <div className="col-start-1 row-start-2 min-w-0 sm:col-start-auto sm:row-start-auto">
+                    <Select
+                      value={f.attributeKey}
+                      disabled={disabled}
+                      onValueChange={(attributeKey) => choose(index, { attributeKey })}
+                    >
+                      <SelectTrigger aria-label={label} className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {[...choices].map(([key, name]) => (
+                          <SelectItem key={key} value={key}>
+                            {name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Switch
+                    id={switchId}
+                    checked={f.enabled}
+                    disabled={disabled}
+                    aria-label={label}
+                    onCheckedChange={(checked) => choose(index, { enabled: checked })}
+                  />
+                </>
+              }
+            />
           )
         })}
       </div>
