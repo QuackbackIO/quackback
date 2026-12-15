@@ -14,6 +14,7 @@ import {
   eq,
   isNull,
   asc,
+  desc,
   inArray,
 } from '@/lib/server/db'
 import { realEmail } from '@/lib/shared/anonymous-email'
@@ -21,10 +22,19 @@ import type { ConversationExportRow } from '@/lib/server/domains/conversation/co
 import type { EntityExporter } from '../types'
 
 async function fetchConversations(offset: number, limit: number): Promise<ConversationExportRow[]> {
+  // Select a narrow page first. A top-level OFFSET makes the lateral
+  // relation build the message JSON for every skipped conversation too.
+  // Both orders follow the existing (created_at DESC, id ASC) index backwards.
+  const order = [asc(conversations.createdAt), desc(conversations.id)]
+  const page = db
+    .select({ id: conversations.id })
+    .from(conversations)
+    .orderBy(...order)
+    .offset(offset)
+    .limit(limit)
   const rows = await db.query.conversations.findMany({
-    orderBy: asc(conversations.createdAt),
-    offset,
-    limit,
+    where: inArray(conversations.id, page),
+    orderBy: order,
     columns: {
       id: true,
       status: true,
