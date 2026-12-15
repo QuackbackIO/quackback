@@ -19,7 +19,10 @@ test(
     const key = repo + '#' + number
     const url = 'https://github.com/' + repo + '/issues/' + number
     const path = '/repos/' + repo + '/issues/' + number
-    await connectIntegration(request, {
+    // This serial scenario needs the fake provider to serve this exact repository.
+    // Reusing an installation can leave the picker scoped to another repository.
+    const { integrationId } = await connectIntegration(request, {
+      reuseExisting: false,
       type: 'github',
       config: { channelId: repo, channelName: repo },
     })
@@ -73,6 +76,7 @@ test(
       await expect(row).toBeHidden()
     } finally {
       await fakeProvider.clear(path)
+      await sql`DELETE FROM integrations WHERE id=${uuid(integrationId)} AND integration_type='github'`
     }
   }
 )
