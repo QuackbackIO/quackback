@@ -102,10 +102,11 @@ describe.skipIf(!fixture.available)('listVisitorUnreadReplies (real DB)', () => 
     const agent = await seedPrincipal('member')
     const readAt = new Date('2026-11-20T10:00:00Z')
     const read = await seedConversation(visitor, readAt)
+    const caughtUp = await seedConversation(visitor, new Date('2026-11-20T10:01:00Z'))
     const fresh = await seedConversation(visitor)
     const empty = await seedConversation(visitor)
     await testDb.insert(conversations).values(
-      Array.from({ length: 47 }, () => ({
+      Array.from({ length: 46 }, () => ({
         visitorPrincipalId: visitor,
         channel: 'messenger' as const,
       }))
@@ -123,7 +124,7 @@ describe.skipIf(!fixture.available)('listVisitorUnreadReplies (real DB)', () => 
     await testDb
       .insert(conversationTagAssignments)
       .values({ conversationId: read, conversationTagId: tag.id })
-    for (const c of [read, fresh]) {
+    for (const c of [read, caughtUp, fresh]) {
       await addMessage(c, 'At the mark', readAt.toISOString())
       await addMessage(c, 'New reply', '2026-11-20T10:01:00Z')
       await addMessage(c, 'Note', '2026-11-20T10:02:00Z', { isInternal: true })
@@ -144,6 +145,7 @@ describe.skipIf(!fixture.available)('listVisitorUnreadReplies (real DB)', () => 
       const byId = new Map(page.map((row) => [row.id, row]))
       expect(byId.has(hidden)).toBe(false)
       expect(byId.get(empty)?.unreadCount).toBe(0)
+      expect(byId.get(caughtUp)?.unreadCount).toBe(0)
       expect(byId.get(fresh)?.unreadCount).toBe(2)
       expect(byId.get(read)).toMatchObject({
         unreadCount: 1,
