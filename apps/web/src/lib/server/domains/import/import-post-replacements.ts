@@ -1,6 +1,17 @@
 /** Set-based replacements for existing posts matched by a CSV source ID. */
 import { createId, toUuid, type PostId, type PrincipalId, type PostTagId } from '@quackback/ids'
-import { db, eq, inArray, and, sql, postVotes, postTagAssignments, posts } from '@/lib/server/db'
+import {
+  db,
+  eq,
+  inArray,
+  and,
+  sql,
+  postVotes,
+  postTagAssignments,
+  posts,
+  type Transaction,
+} from '@/lib/server/db'
+import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { retryOnDeadlock } from '@/lib/server/utils/pg-error'
 import type { ProcessedRow } from './import-row-resolver'
 
@@ -13,9 +24,52 @@ export interface ResolvedVoter {
 }
 
 export interface PostReplacement {
-  row: ProcessedRow
+  row: Pick<
+    ProcessedRow,
+    'title' | 'content' | 'statusGiven' | 'statusId' | 'voteCount' | 'createdAt'
+  >
   tagIds: PostTagId[]
   voters?: ResolvedVoter[]
+}
+
+class BusyPosts extends Error {
+  constructor(readonly ids: string[]) {
+    super('Import targets are still in use')
+  }
+}
+
+// A delete locks the canonical post first, an unmerge locks the source first,
+// and user removal can update many posts in either order. Never wait for one
+// of these writers while holding other posts it may still need.
+async function lockTargets(tx: Transaction, ids: PostId[], action: 'vote' | 'update') {
+  const lock = action === 'vote' ? sql`FOR KEY SHARE` : sql`FOR NO KEY UPDATE`
+  const target = inArray(posts.id, ids)
+  const result = await tx.execute(sql`
+    WITH locked AS (
+      SELECT id FROM ${posts} WHERE ${target}
+      ORDER BY id ${lock} SKIP LOCKED
+    )
+    SELECT id FROM ${posts} WHERE ${target}
+    EXCEPT SELECT id FROM locked
+  `)
+  const busy = getExecuteRows<{ id: string }>(result)
+  // A missing row is absent from both sides. A locked row must be retried.
+  if (busy.length) throw new BusyPosts(busy.map((row) => row.id))
+}
+
+async function replaceWhenReady(write: () => Promise<void>) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await retryOnDeadlock(write)
+    } catch (err) {
+      if (!(err instanceof BusyPosts) || attempt >= 3) throw err
+      // The entire group has rolled back, including any vote changes. Each
+      // wait is its own statement, releasing the row before the next wait.
+      for (const id of err.ids) {
+        await db.execute(sql`SELECT id FROM ${posts} WHERE id = ${id}::uuid FOR NO KEY UPDATE`)
+      }
+    }
+  }
 }
 
 /** Replace one batch atomically. Each post ID may occur only once. */
@@ -47,7 +101,7 @@ export async function replaceImportedPosts(updates: Map<PostId, PostReplacement>
   )
 
   // Retry only the aborted group. New CSV rows were inserted before it began.
-  await retryOnDeadlock(() =>
+  await replaceWhenReady(() =>
     db.transaction(async (tx) => {
       // mergePost locks the TypeIDs in string order before changing either
       // post. Take the same locks, also serializing overlapping vote lists
@@ -74,18 +128,10 @@ export async function replaceImportedPosts(updates: Map<PostId, PostReplacement>
           )
       }
 
-      // Unmerging or commenting on a merged post locks the source before
-      // the canonical. Do that before a vote insert can lock the canonical
-      // through its foreign key, even if it comes first in the CSV.
-      if (postIds.length > 1) {
-        await tx.execute(sql`
-          SELECT ${posts.id} FROM ${posts}
-          WHERE ${inArray(posts.id, postIds)} AND ${posts.canonicalPostId} IS NOT NULL
-          ORDER BY ${posts.id} FOR NO KEY UPDATE
-        `)
-      }
-
       if (votes.length) {
+        // A multi-row insert takes KEY SHARE on each referenced post in turn.
+        // Check them together first, before it can wait halfway through.
+        if (postIds.length > 1) await lockTargets(tx, postIds, 'vote')
         // A batch is limited to 100 posts, but each can have many voters.
         const chunkSize = 1000
         for (let i = 0; i < votes.length; i += chunkSize) {
@@ -95,6 +141,8 @@ export async function replaceImportedPosts(updates: Map<PostId, PostReplacement>
             .onConflictDoNothing()
         }
       }
+      // Even one post can be contended if the vote insert took a foreign-key lock.
+      if (postIds.length > 1 || replaceVotes.length) await lockTargets(tx, postIds, 'update')
       await tx.execute(sql`
         UPDATE ${posts} AS p
         SET title = v.title, content = v.content, content_language = NULL,

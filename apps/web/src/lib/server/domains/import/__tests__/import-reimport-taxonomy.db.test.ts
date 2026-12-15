@@ -206,17 +206,17 @@ describe.skipIf(!fixture.available)('CSV import (real DB)', () => {
       queries.length = 0
       const result = await processImport({ ...update, voters: { [a]: [newVoter, newVoter] } })
       expect(result).toMatchObject({ updated: 2, errors: [] })
-      // Serialize with post merges before replacing votes. Lock merged sources
-      // before the insert can take a foreign-key lock on their canonical post.
+      // Coordinate with merges, take votes before posts like a portal vote,
+      // then check the whole group before updating any post.
       const lock = queries.findIndex((q) => /pg_advisory_xact_lock/i.test(q))
       const voteDelete = queries.findIndex((q) => /delete from "post_votes"/i.test(q))
-      const sources = queries.findIndex((q) => /for no key update/i.test(q))
+      const targets = queries.findIndex((q) => /for no key update skip locked/i.test(q))
       const voteInsert = queries.findIndex((q) => /insert into "post_votes"/i.test(q))
       expect(lock).toBeGreaterThanOrEqual(0)
       expect(voteDelete).toBeGreaterThan(lock)
-      expect(sources).toBeGreaterThan(voteDelete)
-      expect(voteInsert).toBeGreaterThan(sources)
-      expect(queries.findIndex((q) => /update "posts" /i.test(q))).toBeGreaterThan(voteInsert)
+      expect(voteInsert).toBeGreaterThan(voteDelete)
+      expect(targets).toBeGreaterThan(voteInsert)
+      expect(queries.findIndex((q) => /update "posts" /i.test(q))).toBeGreaterThan(targets)
       const afterA = await votes(first.id)
       expect(afterA).toHaveLength(2)
       expect(afterA).toContainEqual(beforeA.find((v) => v.sourceType === 'portal'))
