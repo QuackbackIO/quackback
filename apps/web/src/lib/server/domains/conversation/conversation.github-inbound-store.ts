@@ -391,11 +391,36 @@ async function resolveGitHubSender(
   return { principalId: lead.id, unverified: true }
 }
 
+/**
+ * The longest body GitHub takes for an issue or a comment, in characters.
+ * It counts a character outside the basic plane once, where a string here
+ * counts it twice.
+ */
+export const GITHUB_BODY_LIMIT = 65_536
+
+/** `text` up to its first `count` characters, as GitHub counts them. */
+function firstCharacters(text: string, count: number): string {
+  if (text.length <= count) return text
+  let end = 0
+  for (let taken = 0; taken < count && end < text.length; taken++) {
+    end += text.codePointAt(end)! > 0xffff ? 2 : 1
+  }
+  return text.slice(0, end)
+}
+
+/**
+ * The body of an issue or a comment as a message. A body longer than GitHub
+ * takes did not come from it as written, and is read up to that length:
+ * the parser's time follows the length of what it is given.
+ */
 export function markdownBody(raw: string | null | undefined): {
   content: string
   contentJson: TiptapContent | null
 } {
-  const markdown = stripQuackbackFooter((raw ?? '').trim()).trim()
+  const markdown = firstCharacters(
+    stripQuackbackFooter((raw ?? '').trim()).trim(),
+    GITHUB_BODY_LIMIT
+  )
   if (!markdown) return { content: '', contentJson: null }
   const contentJson = sanitizeTiptapContent(githubMarkdownToTiptapJson(markdown), {
     restrictImagesToTrustedOrigins: true,

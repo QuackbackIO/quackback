@@ -28,8 +28,10 @@ export {
   acquireScopeForWorkspaceId,
   acquireWorkspaceScope,
   invalidateWorkspaceCache,
+  listServedWorkspaces,
   lookupWorkspaceById,
   lookupWorkspaceByHost,
+  readWorkspaceById,
   type WorkspaceAcquisition,
 } from './resolver'
 

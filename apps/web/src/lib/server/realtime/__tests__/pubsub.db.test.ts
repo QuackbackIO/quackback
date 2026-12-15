@@ -16,10 +16,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 // `directConnection()` reads config.databaseUrl in single-workspace mode. The real
 // config schema needs these to load at all; this is the same DSN vitest.config
 // already points every suite at.
-vi.stubEnv(
-  'DATABASE_URL',
-  process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
-)
+vi.stubEnv('DATABASE_URL', process.env.DATABASE_URL!)
 vi.stubEnv('BASE_URL', 'http://localhost:3000')
 vi.stubEnv('SECRET_KEY', 'test-secret-key-0123456789abcdef0123456789abcdef')
 

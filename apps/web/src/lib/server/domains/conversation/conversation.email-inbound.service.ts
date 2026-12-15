@@ -46,7 +46,11 @@ import { currentMailSlug } from './conversation.mail-slug'
 import { loadTicketOr404 } from '@/lib/server/domains/tickets/ticket.service'
 import { appendInboundTicketReply } from '@/lib/server/domains/tickets/requester.service'
 import { capEmailHtml } from '@/lib/server/content/cap-email-html'
-import { emailHtmlToContent } from '@/lib/server/content/email-html-to-content'
+import {
+  emailHtmlToContent,
+  type EmailHtmlToContentResult,
+} from '@/lib/server/content/email-html-to-content'
+import { storableText } from '@/lib/server/content/email-html-scan'
 import { isS3Usable, uploadImageBuffer, MAX_FILE_SIZE } from '@/lib/server/storage/s3'
 import {
   storeFile,
@@ -64,8 +68,12 @@ import {
   assertColdInboundRate,
   ConversationRateLimitError,
 } from './conversation.ratelimit'
-import { sendVisitorMessage } from './conversation.service'
 import { findThreadAccessParticipantBySender } from './conversation-participant.service'
+import {
+  InboundEmailRefusedError,
+  sendEmailVisitorMessage,
+  type EmailHtmlCut,
+} from './conversation.email-body'
 import {
   addressesPlatformInbox,
   ensurePlatformInboundRoute,
@@ -96,6 +104,9 @@ export type IngestInboundResult =
   // address never creates a ticket/conversation and never reaches cold inbound.
   | { status: 'no_ticket' }
   | { status: 'empty' }
+  /** The write refused this message for a reason no retry changes. Acked so
+   *  the delivery stops, logged, and recorded in the email log. */
+  | { status: 'unstorable'; reason: string }
   | { status: 'from_mismatch' }
   | { status: 'rate_limited' }
   | { status: 'suppressed' }
@@ -209,12 +220,27 @@ interface RehostedInboundMedia {
   /** The HTML body with `cid:` references rewritten to rehosted URLs, or the
    *  original html when nothing was rewritten. */
   html: string | undefined
+  /** True when `html` is the start of a body longer than is converted. */
+  cut: boolean
   /** Discrete (non-inline) attachments to carry on the stored message. */
   attachments: ConversationAttachment[]
 }
 
-/** Does the HTML reference this Content-ID via a `cid:<id>` URL? */
+/**
+ * The longest Content-ID that is matched against the HTML. An id is one header
+ * value, in practice well under a hundred characters. `rewriteCidReferences`
+ * builds a pattern from each id it is given, and the runtime refuses to build
+ * one from a very long id, so the bound is applied before an id gets there.
+ * The search for `cid:<id>` also slows sharply on near misses once the needle
+ * passes about 250 characters, so the bound stays well below that.
+ */
+const MAX_CONTENT_ID_LENGTH = 100
+
+/** Does the HTML reference this Content-ID via a `cid:<id>` URL? An id over
+ *  `MAX_CONTENT_ID_LENGTH` is never a reference: its part is carried as an
+ *  ordinary attachment instead. */
 function htmlReferencesCid(html: string, cid: string): boolean {
+  if (cid.length > MAX_CONTENT_ID_LENGTH) return false
   return html.toLowerCase().includes(`cid:${cid.toLowerCase()}`)
 }
 
@@ -240,8 +266,8 @@ function rewriteCidReferences(html: string, cidMap: Map<string, string>): string
  * holds for all of them. An inline image referenced only past the cut is
  * carried as a discrete attachment. The log line records sizes, never content.
  */
-function convertibleHtml(parsed: ParsedInboundEmail): string | undefined {
-  if (!parsed.html) return parsed.html
+function convertibleHtml(parsed: ParsedInboundEmail): { html: string | undefined; cut: boolean } {
+  if (!parsed.html) return { html: parsed.html, cut: false }
   const capped = capEmailHtml(parsed.html)
   if (capped.truncated) {
     log.info(
@@ -249,7 +275,7 @@ function convertibleHtml(parsed: ParsedInboundEmail): string | undefined {
       'inbound email html is over the conversion limit; converting the start of it'
     )
   }
-  return capped.html
+  return { html: capped.html, cut: capped.truncated }
 }
 
 /**
@@ -270,12 +296,12 @@ async function rehostInboundMedia(
   parsed: ParsedInboundEmail,
   senderPrincipalId: PrincipalId | null
 ): Promise<RehostedInboundMedia> {
-  const sourceHtml = convertibleHtml(parsed)
+  const { html: sourceHtml, cut } = convertibleHtml(parsed)
   const parts = parsed.attachments ?? []
-  if (parts.length === 0) return { html: sourceHtml, attachments: [] }
+  if (parts.length === 0) return { html: sourceHtml, cut, attachments: [] }
   if (!isS3Usable()) {
     log.warn({ count: parts.length }, 'inbound email media dropped: storage not configured')
-    return { html: sourceHtml, attachments: [] }
+    return { html: sourceHtml, cut, attachments: [] }
   }
 
   let html = sourceHtml
@@ -323,7 +349,7 @@ async function rehostInboundMedia(
 
     // Every other part is a discrete attachment, stored through the file
     // pipeline: typed from its bytes, capped per type, and refused when it is
-    // an executable or script (an email sender is not a verified identity).
+    // an executable, script, shortcut or package (an email sender is a customer).
     if (attachments.length >= MAX_CONVERSATION_ATTACHMENTS) {
       log.warn({ name: part.filename }, 'inbound email attachment dropped: over count cap')
       continue
@@ -335,7 +361,6 @@ async function rehostInboundMedia(
         declaredType: declared || null,
         source: 'email',
         uploadedById: senderPrincipalId,
-        unverifiedSender: true,
       })
       uploads++
       attachments.push(attachmentFromFile(row))
@@ -349,7 +374,23 @@ async function rehostInboundMedia(
   }
 
   if (cidMap.size > 0 && html) html = rewriteCidReferences(html, cidMap)
-  return { html, attachments }
+  return { html, cut, attachments }
+}
+
+/**
+ * How the conversion limit cut this email's HTML, when it did: at the cap
+ * every path starts from, or at the one the conversion applies again once
+ * inline image references have been rewritten to longer addresses. With a text
+ * part the text is still whole and only the formatted body is its start;
+ * without one the text was read from the cut HTML too.
+ */
+function htmlCutOf(
+  plainText: string,
+  media: RehostedInboundMedia,
+  converted: EmailHtmlToContentResult | null
+): EmailHtmlCut | undefined {
+  if (!media.cut && !converted?.cut) return undefined
+  return plainText ? 'document' : 'text'
 }
 
 /** Find the conversation id carried by any recipient plus-address. */
@@ -400,10 +441,74 @@ function allRecipients(parsed: ParsedInboundEmail): string[] {
 }
 
 /**
+ * `parsed` with every string that is stored in a form Postgres takes: no NUL
+ * characters, which it refuses in text and in JSON, and no half of a
+ * surrogate pair. One such character, anywhere in a message, would fail its
+ * insert and lose the message. Words lose the NUL. Addresses and ids have it
+ * replaced instead, so that removing a character can never turn one address
+ * into another that somebody owns. The HTML body is left as it is: it is
+ * cleaned where it is converted, after it has been cut to length.
+ */
+function storableEmail(parsed: ParsedInboundEmail): ParsedInboundEmail {
+  const words = (value: string | null): string | null =>
+    value === null ? null : storableText(value)
+  const id = (value: string): string => storableText(value.replaceAll('\u0000', '\ufffd'))
+  const idOrNull = <T extends null | undefined>(value: string | T): string | T =>
+    typeof value === 'string' ? id(value) : value
+  return {
+    ...parsed,
+    toAddresses: parsed.toAddresses.map(id),
+    ccAddresses: parsed.ccAddresses.map(id),
+    replyToAddresses: parsed.replyToAddresses.map(id),
+    from: idOrNull(parsed.from),
+    subject: words(parsed.subject),
+    text: words(parsed.text),
+    messageId: idOrNull(parsed.messageId),
+    transportMessageId: idOrNull(parsed.transportMessageId),
+    emailId: idOrNull(parsed.emailId),
+    inReplyTo: idOrNull(parsed.inReplyTo),
+    references: parsed.references.map(id),
+    attachments: parsed.attachments?.map((attachment) => ({
+      ...attachment,
+      contentType: storableText(attachment.contentType),
+      filename: words(attachment.filename),
+      contentId: idOrNull(attachment.contentId),
+    })),
+  }
+}
+
+/**
  * Route + append a parsed inbound email. Provider-neutral core shared by the
  * webhook and the IMAP poller.
  */
-export async function ingestParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInboundResult> {
+export async function ingestParsedEmail(
+  received: ParsedInboundEmail
+): Promise<IngestInboundResult> {
+  // Cleaned before anything else, so the refusal below logs what would be stored too.
+  const parsed = storableEmail(received)
+  try {
+    return await routeParsedEmail(parsed)
+  } catch (err) {
+    // The one failure that is not worth a retry: the message write refused
+    // this message and will refuse it again (see InboundEmailRefusedError).
+    // Everything else is still thrown, so the front doors still retry it.
+    if (!(err instanceof InboundEmailRefusedError)) throw err
+    log.error({ reason: err.code }, 'inbound email could not be stored; not retried')
+    void import('@/lib/server/email/email-log.sink').then(({ recordInboundEmailLog }) =>
+      recordInboundEmailLog({
+        emailType: 'rejected',
+        address: parsed.from ?? '',
+        subject: parsed.subject,
+        status: 'rejected',
+        error: `unstorable: ${err.code}`,
+        messageId: parsed.messageId,
+      })
+    )
+    return { status: 'unstorable', reason: err.code }
+  }
+}
+
+async function routeParsedEmail(parsed: ParsedInboundEmail): Promise<IngestInboundResult> {
   // Loop / auto-mail suppression before any routing. A loop, a ticket-bound
   // auto-reply, or any auto mail carrying threading context is never appended
   // — never let an autoresponder or one of our own mails looping back fan out
@@ -614,7 +719,7 @@ export async function ingestParsedEmail(parsed: ParsedInboundEmail): Promise<Ing
     plainText || converted?.text || (media.attachments.length > 0 ? '' : '(no plain-text body)')
   const contentJson = converted?.contentJson ?? null
 
-  await sendVisitorMessage(
+  await sendEmailVisitorMessage(
     {
       conversationId,
       content,
@@ -623,7 +728,8 @@ export async function ingestParsedEmail(parsed: ParsedInboundEmail): Promise<Ing
     },
     { principalId: authorPrincipalId, displayName: author.displayName },
     actor,
-    contentJson
+    contentJson,
+    htmlCutOf(plainText, media, converted)
   )
 
   return { status: 'ingested', conversationId }
@@ -821,6 +927,7 @@ async function ingestColdInbound(
       content,
       contentJson: converted?.contentJson ?? null,
       attachments: media.attachments,
+      htmlCut: htmlCutOf(plainText, media, converted),
       // Filed in the insert, so there is no instant at which refused mail is
       // in the open queue. The free-text note is the MTA's own wording, or ours
       // for a refusal we decided ourselves, kept as a supplement to the
@@ -890,6 +997,23 @@ async function ingestTestAliasMail(
 ): Promise<IngestInboundResult> {
   const { getOrCreateTestCustomer } = await import('@/lib/server/test-customer')
   const customer = await getOrCreateTestCustomer(ownerPrincipalId, DEFAULT_LOCALE)
+
+  // The sender has passed the cold limit, which is kept by sender address. The
+  // alias, not the sender, decides whose mail this is, so a sender who changes
+  // address for each message has a new budget every time, and all of it lands
+  // on one test customer. That customer is the key here: the same throttle the
+  // reply paths keep by principal, ahead of the route, the uploads and the
+  // conversion of the body.
+  try {
+    await assertConversationSendRate(customer.id)
+  } catch (err) {
+    if (err instanceof ConversationRateLimitError) {
+      logRefusal('rate_limited', false)
+      return { status: 'rate_limited' }
+    }
+    throw err
+  }
+
   const channelAccount = opts.inboundRoute ?? (await ensurePlatformInboundRoute(opts.recipients))
   if (!channelAccount) {
     log.warn({ reason: 'no_inbound_route' }, 'test alias mail dropped')
@@ -910,6 +1034,7 @@ async function ingestTestAliasMail(
     content,
     contentJson: converted?.contentJson ?? null,
     attachments: media.attachments,
+    htmlCut: htmlCutOf(opts.plainText, media, converted),
     quarantine: quarantine
       ? {
           cause: quarantine,
@@ -1074,7 +1199,8 @@ async function ingestTicketReply(
       ...(media.attachments.length > 0 ? { attachments: media.attachments } : {}),
       metadata: { source: 'email', emailMessageId: dedupeKey ?? undefined },
     },
-    normalizePrincipalType(requester.type)
+    normalizePrincipalType(requester.type),
+    htmlCutOf(plainText, media, converted)
   )
 
   return { status: 'ingested_ticket', ticketId }
@@ -1105,6 +1231,10 @@ export async function ingestInboundEmail(event: unknown): Promise<IngestInboundR
   }
 
   const result = await ingestParsedEmail(parsed)
+  // Already in the email log, with its reason.
+  if (result.status === 'unstorable') return result
+  // The log row is stored too, so it takes the same cleaned strings the message did.
+  const logged = storableEmail(parsed)
   void import('@/lib/server/email/email-log.sink').then(({ recordInboundEmailLog }) =>
     recordInboundEmailLog({
       emailType:
@@ -1117,8 +1247,8 @@ export async function ingestInboundEmail(event: unknown): Promise<IngestInboundR
               : result.status === 'no_conversation'
                 ? 'cold_inbound'
                 : 'rejected',
-      address: parsed.from ?? '',
-      subject: parsed.subject,
+      address: logged.from ?? '',
+      subject: logged.subject,
       conversationId: 'conversationId' in result ? result.conversationId : null,
       ticketId: 'ticketId' in result ? result.ticketId : null,
       status:
@@ -1126,7 +1256,7 @@ export async function ingestInboundEmail(event: unknown): Promise<IngestInboundR
           ? 'received'
           : 'rejected',
       error: result.status,
-      messageId: parsed.messageId,
+      messageId: logged.messageId,
     })
   )
   return result
@@ -1176,7 +1306,7 @@ async function ingestParticipantTicketReply(
     principalType: normalizePrincipalType(participant.type),
     segmentIds: new Set(),
   }
-  await sendVisitorMessage(
+  await sendEmailVisitorMessage(
     {
       conversationId,
       content,

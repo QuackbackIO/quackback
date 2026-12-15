@@ -138,7 +138,22 @@ describe('monitor server functions', () => {
     expect(runTestNow).toHaveBeenCalledWith(
       { url: 'https://example.com/health' },
       'principal_1',
-      ID
+      ID,
+      undefined
+    )
+  })
+
+  it('keeps the selected stored headers separate from the draft probe request', async () => {
+    await call(testStatusMonitorNowFn, {
+      url: 'https://example.com/health',
+      monitorId: ID,
+      retainedSecretHeaders: ['Authorization'],
+    })
+    expect(runTestNow).toHaveBeenCalledWith(
+      { url: 'https://example.com/health' },
+      'principal_1',
+      ID,
+      ['Authorization']
     )
   })
 
@@ -147,12 +162,14 @@ describe('monitor server functions', () => {
     expect(runTestNow).toHaveBeenLastCalledWith(
       { type: 'port', host: 'db.example.com', port: 5432 },
       'principal_1',
+      undefined,
       undefined
     )
     await call(testStatusMonitorNowFn, { type: 'dns', host: 'example.com', recordType: 'MX' })
     expect(runTestNow).toHaveBeenLastCalledWith(
       { type: 'dns', host: 'example.com', recordType: 'MX' },
       'principal_1',
+      undefined,
       undefined
     )
   })

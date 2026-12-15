@@ -339,6 +339,53 @@ describe('the signed wire contract', () => {
     expect(ingestParsedEmail.mock.calls[0][0].text.trim()).toBe('It is broken.')
   })
 
+  it('reads each part in its own character set, from the bytes that arrived', async () => {
+    // An 8bit KOI8-R text part and a base64 GB18030 HTML part (bytes from
+    // iconv). Neither is valid UTF-8, so decoding the message as a whole before
+    // parsing it loses both.
+    const body = Buffer.concat([
+      Buffer.from(
+        [
+          'From: =?ISO-8859-1?Q?J=F6rg_M=FC=DFig?= <visitor@example.com>',
+          `To: ${SLUG}@${DOMAIN}`,
+          'Subject: =?ISO-8859-1?Q?Rechnung_f=FCr_Dezember?=',
+          'Message-ID: <m-charset@example.com>',
+          'Content-Type: multipart/alternative; boundary="alt"',
+          '',
+          '--alt',
+          'Content-Type: text/plain; charset="KOI8-R"',
+          'Content-Transfer-Encoding: 8bit',
+          '',
+          '',
+        ].join('\r\n'),
+        'latin1'
+      ),
+      Buffer.from('f0d2c9d7c5d42c20d3dea3d420cec5d7c5d2ced9ca', 'hex'),
+      Buffer.from(
+        [
+          '',
+          '--alt',
+          'Content-Type: text/html; charset=gb18030',
+          'Content-Transfer-Encoding: base64',
+          '',
+          Buffer.from('bbe1bbb0d2d1b9fdc6daa3accdf5b7bc', 'hex').toString('base64'),
+          '--alt--',
+          '',
+        ].join('\r\n'),
+        'latin1'
+      ),
+    ])
+
+    const res = await post(inboundRequest({ body: Uint8Array.from(body) }))
+
+    expect(res.status).toBe(200)
+    const parsed = ingestParsedEmail.mock.calls[0][0]
+    expect(parsed.from).toBe('Jörg Müßig <visitor@example.com>')
+    expect(parsed.subject).toBe('Rechnung für Dezember')
+    expect(parsed.text.trim()).toBe('Привет, счёт неверный')
+    expect(parsed.html.trim()).toBe('会话已过期，王芳')
+  })
+
   it('agrees with the edge sender byte for byte, on the shared vector', () => {
     // See {@link VECTOR}: this constant lives in the control-plane repo too, and
     // it only earns that duplication if both sides assert it.

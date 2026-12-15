@@ -21,7 +21,6 @@ import { realEmail } from '@/lib/shared/anonymous-email'
 import { PortalUserPicker } from '@/components/shared/portal-user-picker'
 import { LazyRichTextEditor } from '@/components/ui/lazy-rich-text-editor'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useFormatNumber } from '@/components/ui/format-number'
 import { CONVERSATION_EDITOR_FEATURES } from '@/components/conversation/conversation-editor-features'
 import { ComposerAttachmentTray } from '@/components/shared/composer-attachment-tray'
 import { isEmptyTiptapDoc } from '@/lib/shared/utils/is-empty-tiptap-doc'
@@ -65,7 +64,6 @@ export function NewConversationDialog({
 }: NewConversationDialogProps) {
   const intl = useOptionalIntl()
   const navigate = useNavigate()
-  const formatNumber = useFormatNumber()
   const [target, setTarget] = useState<NewConversationTarget | null>(initialTarget ?? null)
   const [messageJson, setMessageJson] = useState<JSONContent | undefined>(undefined)
   const [messageMarkdown, setMessageMarkdown] = useState('')
@@ -162,9 +160,9 @@ export function NewConversationDialog({
         intl.formatMessage(
           {
             id: 'admin.shell.newConversationDialog.messageTooLong',
-            defaultMessage: 'Message must be {max} characters or less',
+            defaultMessage: 'Message must be {max, number} characters or less',
           },
-          { max: formatNumber(MAX_CONVERSATION_MESSAGE_LENGTH) }
+          { max: MAX_CONVERSATION_MESSAGE_LENGTH }
         )
       )
       return

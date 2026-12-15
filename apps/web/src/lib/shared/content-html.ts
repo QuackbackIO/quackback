@@ -24,9 +24,38 @@ import {
 } from '@/lib/shared/utils/sanitize'
 import { collectHeadings, createHeadingIds } from './heading-ids'
 
+/**
+ * The language of a code block that holds text, not code: the part of a long
+ * email that is kept without its formatting. It is shown as text that wraps.
+ */
+export const EMAIL_TEXT_LANGUAGE = 'email-text'
+
+/**
+ * The language of a code block that holds the preformatted text of an email
+ * that is not code: a signature, a table drawn with spaces, a log. Every
+ * character is kept, and it is shown as body text in a fixed-width font, so
+ * what was lined up stays lined up, with long lines wrapped. The wrapping is
+ * also written as a style, for the mail clients that read no class. The web
+ * and email addresses in it are linked where a message is shown or sent (see
+ * `generateEmailContentHTML`), the only places such a block is stored.
+ */
+export const EMAIL_PRE_LANGUAGE = 'email-pre'
+
 // Emoji nodes carry their Unicode character; reading never needs the dataset.
 
-export function generateContentHTML(content: JSONContent): string {
+function escapeText(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+/**
+ * `emailPreText` writes the text of an `EMAIL_PRE_LANGUAGE` block as HTML. It
+ * is called once for each such block of the document, in order. Without it the
+ * text is written escaped, with nothing linked.
+ */
+export function generateContentHTML(
+  content: JSONContent,
+  emailPreText: (text: string) => string = escapeText
+): string {
   const headingIds = createHeadingIds(collectHeadings(content))
 
   function renderNode(node: JSONContent): string {
@@ -51,9 +80,8 @@ export function generateContentHTML(content: JSONContent): string {
       }
 
       case 'text': {
-        let text = node.text ?? ''
         // Escape HTML entities
-        text = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        let text = escapeText(node.text ?? '')
         // Apply marks
         if (node.marks) {
           for (const mark of node.marks) {
@@ -136,9 +164,16 @@ export function generateContentHTML(content: JSONContent): string {
         return `<td class="border border-border p-2">${node.content?.map(renderNode).join('') ?? ''}</td>`
 
       case 'codeBlock': {
+        if (node.attrs?.language === EMAIL_PRE_LANGUAGE) {
+          const written = node.content?.map((child) => child.text ?? '').join('') ?? ''
+          return `<pre class="not-prose my-[1.25em] whitespace-pre-wrap font-mono text-[0.875em] first:mt-0 last:mb-0" style="white-space:pre-wrap">${emailPreText(written)}</pre>`
+        }
         const language = escapeHtmlAttr(String(node.attrs?.language ?? ''))
         const codeContent = node.content?.map(renderNode).join('') ?? ''
-        return `<pre class="not-prose rounded-lg bg-muted p-4 overflow-x-auto"><code class="language-${language}">${codeContent}</code></pre>`
+        const wraps = node.attrs?.language === EMAIL_TEXT_LANGUAGE
+        const preClass = wraps ? ' whitespace-pre-wrap font-sans' : ''
+        const codeClass = wraps ? ' font-sans' : ''
+        return `<pre class="not-prose rounded-lg bg-muted p-4 overflow-x-auto${preClass}"><code class="language-${language}${codeClass}">${codeContent}</code></pre>`
       }
 
       case 'image':
@@ -209,7 +244,7 @@ export function generateContentHTML(content: JSONContent): string {
         const rawName = String(node.attrs?.name ?? '')
         const rawChar = String(node.attrs?.emoji ?? '')
         if (!rawChar) return ''
-        const escaped = rawChar.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        const escaped = escapeText(rawChar)
         const name = escapeHtmlAttr(rawName)
         const dataNameAttr = name ? ` data-name="${name}"` : ''
         return `<span data-type="emoji"${dataNameAttr}>${escaped}</span>`

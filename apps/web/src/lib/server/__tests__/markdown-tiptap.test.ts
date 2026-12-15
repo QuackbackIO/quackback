@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vitest'
+import { describe, test, expect, vi } from 'vitest'
 import {
   markdownToTiptapJson,
   tiptapJsonToMarkdown,
@@ -14,7 +14,15 @@ import {
   commentPlainText,
   noteMarkdownToTiptapJson,
   mentionNodesToText,
+  markdownToEmailText,
+  tiptapJsonToEmailText,
 } from '../markdown-tiptap'
+import { failOnParserFault } from './markdown-fault-log'
+
+vi.mock('@/lib/server/logger', async () => (await import('./markdown-fault-log')).loggerModule())
+
+// Plain text is expected here of a limit, never of a fault in the code.
+failOnParserFault()
 
 describe('markdownToTiptapJson', () => {
   test('converts a simple paragraph', () => {
@@ -1239,5 +1247,153 @@ describe('mentionNodesToText', () => {
       content: [{ type: 'paragraph', content: [{ type: 'mention', attrs: { id: ID } }] }],
     })
     expect(out.content?.[0].content).toEqual([{ type: 'text', text: '@someone' }])
+  })
+})
+
+describe('markdownToEmailText', () => {
+  test('reads emphasis, code and headings as their words', () => {
+    expect(markdownToEmailText('## Title\n\nA **bold**, _soft_ and `coded` ~~old~~ word.')).toBe(
+      'Title\n\nA bold, soft and coded old word.'
+    )
+  })
+
+  test('separates paragraphs and list items with a blank line and keeps list markers', () => {
+    expect(markdownToEmailText('Intro\n\n- one\n- two\n\n3. three\n4. four\n\n- [ ] todo')).toBe(
+      ['Intro', '- one', '- two', '3. three', '4. four', '- todo'].join('\n\n')
+    )
+  })
+
+  test('keeps the address of a link whose text is not the address', () => {
+    expect(markdownToEmailText('See [the guide](https://example.com/guide).')).toBe(
+      'See the guide (https://example.com/guide).'
+    )
+    expect(markdownToEmailText('See https://example.com/guide now')).toBe(
+      'See https://example.com/guide now'
+    )
+  })
+
+  test('leaves plain words with markdown-looking characters alone', () => {
+    const plain = 'price is 3 * 4 * 5 for snake_case_name, 1 < 2'
+    expect(markdownToEmailText(plain)).toBe(plain)
+  })
+
+  test('keeps words written inside angle brackets, escaped or not', () => {
+    expect(markdownToEmailText('Replace <your-api-key> with **the** key')).toBe(
+      'Replace <your-api-key> with the key'
+    )
+    expect(markdownToEmailText('Replace &lt;your-api-key&gt; with the key, 1 &lt; 2')).toBe(
+      'Replace <your-api-key> with the key, 1 < 2'
+    )
+    expect(markdownToEmailText('Wrap it in `<div>` then <script>alert(1)</script>')).toBe(
+      'Wrap it in <div> then <script>alert(1)</script>'
+    )
+    expect(markdownToEmailText('Mail <https://example.com/a> today')).toBe(
+      'Mail https://example.com/a today'
+    )
+  })
+
+  test.each([
+    ['a bare email address', 'Email me at jane@example.com.'],
+    ['bare web addresses', 'See https://example.com and www.example.com ok'],
+    ['an address with a trailing slash', 'See https://example.com/ now'],
+    ['an address with a letter outside ASCII', 'https://example.com/ü?q=a'],
+    ['an email address in angle brackets', 'Write to <a@b.c> today'],
+    ['a mention whose label is an email address', 'Thanks @a@b.com for this'],
+  ])('reads %s as it was written', (_name, written) => {
+    expect(markdownToEmailText(written)).toBe(written)
+  })
+
+  // A stored doc went through the sanitizer, which rewrites an address (a
+  // trailing slash, an added scheme, percent-encoding, a lower-cased host).
+  test.each([
+    ['a bare email address', 'Email me at jane@example.com.'],
+    ['bare web addresses', 'See https://example.com and www.example.com ok'],
+    ['an address with a letter outside ASCII', 'https://example.com/ü?q=a'],
+    ['an address with capitals in its host', 'See https://Example.com/Path and Example.com'],
+    ['a link written with its own address', '[support@example.com](mailto:support@example.com)'],
+  ])('reads %s in a stored doc without repeating the address', (_name, written) => {
+    const words = tiptapJsonToEmailText(commentMarkdownToTiptapJson(written))
+    expect(words).not.toContain('(')
+    expect(words).not.toContain('mailto:')
+  })
+
+  test('adds the address once after a formatted link in a stored doc', () => {
+    expect(
+      tiptapJsonToEmailText(
+        commentMarkdownToTiptapJson('Open [the **reset** page](https://example.com/reset) now')
+      )
+    ).toBe('Open the reset page (https://example.com/reset) now')
+  })
+
+  test('adds the address once after a link that breaks across lines', () => {
+    const link = [{ type: 'link', attrs: { href: 'https://example.com/reset' } }]
+    expect(
+      tiptapJsonToEmailText({
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'the reset', marks: link },
+              { type: 'hardBreak', marks: link },
+              { type: 'text', text: 'page', marks: link },
+            ],
+          },
+        ],
+      })
+    ).toBe('the reset\npage (https://example.com/reset)')
+  })
+
+  test('writes out only a web address for an image', () => {
+    const image = (attrs: Record<string, string>) => ({ type: 'resizableImage', attrs })
+    expect(
+      tiptapJsonToEmailText({
+        type: 'doc',
+        content: [
+          image({ src: 'data:image/png;base64,AAAA', alt: 'the error' }),
+          image({ src: '/api/storage/a.png', alt: '' }),
+          image({ src: 'https://x.test/a.png', alt: '' }),
+        ],
+      })
+    ).toBe('[image: the error]\n\n[image]\n\n[image: https://x.test/a.png]')
+  })
+
+  test('adds no address to a link whose text already is the address', () => {
+    expect(markdownToEmailText('[support@example.com](mailto:support@example.com)')).toBe(
+      'support@example.com'
+    )
+    expect(markdownToEmailText('[example.com/a](https://example.com/a/)')).toBe('example.com/a')
+  })
+
+  test('adds the address once after a link that holds formatted words', () => {
+    expect(markdownToEmailText('Open [the **reset** page](https://example.com/reset) now')).toBe(
+      'Open the reset page (https://example.com/reset) now'
+    )
+  })
+
+  test('keeps the address of an image, with its description when it has one', () => {
+    expect(
+      markdownToEmailText('![the error](https://x.test/a.png) and ![](https://x.test/b.png)')
+    ).toBe('[image: the error https://x.test/a.png] and [image: https://x.test/b.png]')
+  })
+
+  test('keeps a reference definition line and the words that point at it', () => {
+    expect(markdownToEmailText('See [the guide][g] here\n\n[g]: https://example.com/guide')).toBe(
+      'See [the guide][g] here\n\n[g]: https://example.com/guide'
+    )
+    expect(markdownToEmailText('Intro\n\n[1]: https://example.com/unused')).toBe(
+      'Intro\n\n[1]: https://example.com/unused'
+    )
+  })
+
+  test('keeps every level of a deeply nested list', () => {
+    const levels = Array.from({ length: 14 }, (_, i) => `level ${i + 1}`)
+    const text = markdownToEmailText(levels.map((l, i) => `${'  '.repeat(i)}- ${l}`).join('\n'))
+    for (const level of levels) expect(text).toContain(level)
+  })
+
+  test('returns empty for blank input and the input itself when nothing reads as text', () => {
+    expect(markdownToEmailText('  \n ')).toBe('')
+    expect(markdownToEmailText('**')).toBe('**')
   })
 })

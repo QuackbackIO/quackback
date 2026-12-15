@@ -63,12 +63,22 @@ function mergeIncidentDetail(queryClient: ReturnType<typeof useQueryClient>, dat
 
 // ─── Components / Groups ──────────────────────────────────────────────
 
+/** A service change can also close an unpublished incident or change what visitors see. */
+function refreshServiceViews(client: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: statusKeys.components() }),
+    client.invalidateQueries({ queryKey: statusKeys.overview() }),
+    client.invalidateQueries({ queryKey: statusKeys.incidents() }),
+    client.invalidateQueries({ queryKey: statusKeys.publicPage() }),
+  ])
+}
+
 export function useCreateStatusComponent() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input: Parameters<typeof createStatusComponentFn>[0]['data']) =>
       createStatusComponentFn({ data: input }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: statusKeys.components() }),
+    onSuccess: () => refreshServiceViews(queryClient),
   })
 }
 
@@ -77,7 +87,7 @@ export function useUpdateStatusComponent() {
   return useMutation({
     mutationFn: (input: Parameters<typeof updateStatusComponentFn>[0]['data']) =>
       updateStatusComponentFn({ data: input }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: statusKeys.components() }),
+    onSuccess: () => refreshServiceViews(queryClient),
   })
 }
 
@@ -85,7 +95,7 @@ export function useDeleteStatusComponent() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => deleteStatusComponentFn({ data: { id } }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: statusKeys.components() }),
+    onSuccess: () => refreshServiceViews(queryClient),
   })
 }
 
@@ -102,10 +112,7 @@ export function useSetStatusComponentStatus() {
   return useMutation({
     mutationFn: (input: Parameters<typeof setStatusComponentStatusFn>[0]['data']) =>
       setStatusComponentStatusFn({ data: input }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: statusKeys.components() })
-      queryClient.invalidateQueries({ queryKey: statusKeys.overview() })
-    },
+    onSuccess: () => refreshServiceViews(queryClient),
   })
 }
 
@@ -114,10 +121,7 @@ export function useSetStatusMonitorPaused() {
   return useMutation({
     mutationFn: (input: { id: string; paused: boolean }) =>
       setStatusMonitorPausedFn({ data: input }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: statusKeys.components() })
-      queryClient.invalidateQueries({ queryKey: statusKeys.overview() })
-    },
+    onSuccess: () => refreshServiceViews(queryClient),
   })
 }
 

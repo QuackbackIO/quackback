@@ -1,74 +1,70 @@
 // @vitest-environment happy-dom
 /**
- * The ticket panel's tracker section: with several repositories, creating an
- * issue asks which one; with one, it creates in it directly.
+ * The ticket panel's tracker choice: a GitHub connection syncing several
+ * repositories offers each one, and creating an issue goes to the repository
+ * picked (by its scope).
  */
-import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
-import { IntlProvider } from 'react-intl'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderInEnglish } from '@/test/english-intl'
 import type { TicketId } from '@quackback/ids'
+import { TicketTrackerLinks } from '@/components/admin/inbox/ticket-tracker-links'
 
-const create = vi.hoisted(() => vi.fn())
-// ticketQueries imports the whole ticket fn module; stub it so no server code loads.
-vi.mock('@/lib/server/functions/tickets', () => ({
-  fetchTicketExternalLinksFn: vi.fn(),
-  createTicketIssueFn: create,
-  linkTicketIssueFn: vi.fn(),
-  unlinkTicketIssueFn: vi.fn(),
+const create = vi.hoisted(() => vi.fn().mockResolvedValue({ state: 'queued' }))
+vi.mock('@/lib/client/hooks/use-permission', () => ({ usePermission: () => true }))
+vi.mock('@/lib/server/functions/tickets', () => ({ createTicketIssueFn: create }))
+const tracker = (destination: string, scope: string) => ({
+  integrationType: 'github',
+  name: 'GitHub',
+  destination,
+  scope,
+  canCreate: true,
+  canLink: true,
+})
+vi.mock('@/lib/client/queries/inbox', () => ({
+  ticketKeys: { externalLinks: (id: string) => ['links', id] },
+  ticketQueries: {
+    links: (id: string) => ({
+      queryKey: ['context', id],
+      queryFn: async () => ({ hasExternalTrackers: true }),
+    }),
+    externalLinks: (id: string) => ({
+      queryKey: ['links', id],
+      queryFn: async () => ({
+        links: [],
+        trackers: [tracker('acme/app', 'scope-app'), tracker('acme/api', 'scope-api')],
+      }),
+    }),
+  },
 }))
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), message: vi.fn() } }))
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
 
-import { TicketTrackerLinks } from '../ticket-tracker-links'
-import { ticketKeys } from '@/lib/client/queries/inbox'
-
-const ticketId = 'ticket_1' as TicketId
-
-function renderSection(destinations: { id: string; name: string }[]) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
-  qc.setQueryData(ticketKeys.externalLinks(ticketId), {
-    links: [],
-    trackers: [
-      { integrationType: 'github', name: 'GitHub', canLink: false, canCreate: true, destinations },
-    ],
-  })
-  render(
-    <QueryClientProvider client={qc}>
-      <IntlProvider locale="en" messages={{}}>
-        <TicketTrackerLinks ticketId={ticketId} onChanged={vi.fn()} />
-      </IntlProvider>
+it('offers each repository and creates the issue in the one picked', async () => {
+  renderInEnglish(
+    <QueryClientProvider client={new QueryClient()}>
+      <TicketTrackerLinks
+        ticketId={'ticket_1' as TicketId}
+        title="Ticket subject"
+        onChanged={() => {}}
+      />
     </QueryClientProvider>
   )
-}
-
-beforeEach(() => {
-  create.mockReset()
-  create.mockResolvedValue({ operationId: 'op', state: 'queued' })
-})
-afterEach(cleanup)
-
-describe('TicketTrackerLinks', () => {
-  it('asks which repository to create the issue in when there are several', async () => {
-    renderSection([
-      { id: 'dest_app', name: 'acme/app' },
-      { id: 'dest_api', name: 'acme/api' },
-    ])
-    fireEvent.click(screen.getByRole('button', { name: /Add issue/ }))
-    fireEvent.click(await screen.findByText('Create issue in acme/api'))
-    await waitFor(() =>
-      expect(create).toHaveBeenCalledWith({
-        data: { ticketId, integrationType: 'github', destinationId: 'dest_api' },
-      })
-    )
-  })
-
-  it('creates directly when there is only one repository', async () => {
-    renderSection([{ id: 'dest_app', name: 'acme/app' }])
-    fireEvent.click(screen.getByRole('button', { name: /Create issue/ }))
-    await waitFor(() =>
-      expect(create).toHaveBeenCalledWith({
-        data: { ticketId, integrationType: 'github', destinationId: undefined },
-      })
-    )
-  })
+  fireEvent.click(await screen.findByRole('button', { name: 'Create or link issue' }))
+  expect(await screen.findByRole('button', { name: 'acme/app' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'acme/api' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Create issue' }))
+  await waitFor(() =>
+    expect(create).toHaveBeenCalledWith({
+      data: {
+        integrationType: 'github',
+        ticketId: 'ticket_1',
+        title: 'Ticket subject',
+        scope: 'scope-api',
+      },
+    })
+  )
 })

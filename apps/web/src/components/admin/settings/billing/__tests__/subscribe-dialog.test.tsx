@@ -28,7 +28,7 @@ describe('SubscribeDialog', () => {
     expect(screen.getByText(/Billing starts today and your trial ends/)).toBeInTheDocument()
     expect(screen.queryByText(/checkout page/)).not.toBeInTheDocument()
     const form = document.querySelector('form')
-    expect(form?.querySelector('input[name="quantity"]')).toHaveValue('1')
+    expect(form?.querySelector('input[name="quantity"]')).toBeNull()
     expect(form?.querySelector('input[name="billingPeriod"]')).toHaveValue('annual')
   })
 

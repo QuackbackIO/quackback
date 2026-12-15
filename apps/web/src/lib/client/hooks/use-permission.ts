@@ -5,6 +5,7 @@ import {
   type PermissionKey,
 } from '@/lib/shared/permissions'
 import { canOpenSettingsPage, type GatedSettingsPage } from '@/lib/shared/settings-page-access'
+import { useBillingEnabled } from '@/lib/client/hooks/use-root-context'
 
 /**
  * Pure resolution: does the legacy `principal.role` (admin/member/...) carry
@@ -70,4 +71,16 @@ function permissionFromRouteContext(context: unknown, key: PermissionKey): boole
   }
   if (permissions) return permissions.includes(key)
   return resolvePermission(principal?.role, key)
+}
+
+/**
+ * Whether the viewer can change the plan from here: this deployment sells
+ * plans (billingEnabled already folds in the billing projection's flags) and the
+ * viewer holds billing.manage. The client half of canChangePlan, so a link to
+ * Plan & billing shows only to someone that page opens for.
+ */
+export function useCanChangePlan(): boolean {
+  const billingEnabled = useBillingEnabled()
+  const canOpenBilling = useCanOpenSettingsPage('/admin/settings/billing')
+  return billingEnabled && canOpenBilling
 }

@@ -18,11 +18,12 @@ import {
   writeArticleTranslation,
 } from '@/lib/server/domains/help-center/help-center-translation-api'
 import type { KbArticleId } from '@quackback/ids'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 const putBody = z.object({
   title: z.string().trim().min(1).max(200),
   description: z.string().max(300).nullable().optional(),
-  content: z.string().min(1),
+  content: z.string().min(1).max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG),
   status: z.enum(['draft', 'published']).optional(),
 })
 
