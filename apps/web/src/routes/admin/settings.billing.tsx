@@ -1,5 +1,5 @@
 import { FormattedMessage, useIntl } from 'react-intl'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { XMarkIcon } from '@heroicons/react/24/solid'
@@ -13,6 +13,7 @@ import {
   checkoutSuccessText,
 } from '@/components/admin/settings/billing/billing-words'
 import { cn } from '@/lib/shared/utils'
+import { useResumedFlash } from '@/components/admin/settings/billing/use-resumed-flash'
 import { useBillingEnabled } from '@/lib/client/hooks/use-root-context'
 import { adminPageHead } from '@/lib/client/admin-head'
 import { seedAdminAreas } from '@/lib/shared/i18n'
@@ -29,7 +30,9 @@ export const Route = createFileRoute('/admin/settings/billing')({
   head: adminPageHead('Billing settings'),
   validateSearch: (search: Record<string, unknown>) => ({
     checkout:
-      search.checkout === 'success' || search.checkout === 'cancelled'
+      search.checkout === 'success' ||
+      search.checkout === 'resumed' ||
+      search.checkout === 'cancelled'
         ? search.checkout
         : undefined,
     billing_error: typeof search.billing_error === 'string' ? search.billing_error : undefined,
@@ -37,7 +40,7 @@ export const Route = createFileRoute('/admin/settings/billing')({
   loaderDeps: ({ search }) => ({ checkout: search.checkout }),
   loader: async ({ context, deps }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/billing')
-    if (deps.checkout === 'success') {
+    if (deps.checkout === 'success' || deps.checkout === 'resumed') {
       await context.queryClient.invalidateQueries({ queryKey: billingQueries.all })
     }
     await Promise.all([
@@ -67,11 +70,30 @@ function BillingPage() {
     }
   }, [search.checkout, navigate])
 
+  const clearSearch = useCallback(() => {
+    void navigate({ search: clearBillingFlash, replace: true })
+  }, [navigate])
+  const resumedFlash = useResumedFlash(search.checkout, clearSearch)
+
   return (
     <SettingsPage page="/admin/settings/billing" width="wide">
       {search.checkout === 'success' ? (
         <CheckoutSuccessFlash
           onDismiss={() => navigate({ search: clearBillingFlash, replace: true })}
+        />
+      ) : null}
+      {resumedFlash.resumed ? (
+        <BillingFlash
+          tone="success"
+          title={intl.formatMessage({
+            id: 'admin.settings.workspace.billing.resumedTitle',
+            defaultMessage: 'Plan resumed',
+          })}
+          body={intl.formatMessage({
+            id: 'admin.settings.workspace.billing.resumedBody',
+            defaultMessage: 'Your plan no longer ends. It renews as usual.',
+          })}
+          onDismiss={resumedFlash.dismiss}
         />
       ) : null}
       {search.billing_error ? (
@@ -86,7 +108,10 @@ function BillingPage() {
         />
       ) : null}
       {billingEnabled ? (
-        <BillingSettings />
+        <BillingSettings
+          justResumed={resumedFlash.returned}
+          onResumeUnconfirmed={resumedFlash.dismiss}
+        />
       ) : (
         <p className="text-sm text-muted-foreground">
           <FormattedMessage

@@ -110,6 +110,7 @@ const PAGES: Record<string, Expected> = {
   'settings.sla.tsx': ['adminSupportHours'],
   'settings.office-hours.tsx': ['adminSupportHours'],
 
+  'settings.integrations.tsx': 'shell',
   'settings.integrations.index.tsx': [
     'adminIntegrationConnect',
     'adminIntegrationSettings',

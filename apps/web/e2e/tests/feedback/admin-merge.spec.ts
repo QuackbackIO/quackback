@@ -372,7 +372,7 @@ test(
       expect((await suggestionRow(first)).status).toBe('pending')
 
       await cardRow(other.title).locator('button[aria-label="Merge"]').click()
-      await admin.getByRole('menuitem', { name: 'Merge into this' }).click()
+      await admin.getByRole('menuitem', { name: `Keep “${open.title}” (this post)` }).click()
       await expect(admin.getByText('Posts merged')).toBeVisible()
       await expect
         .poll(async () => (await postRow(other.id))?.canonical_post_id)
@@ -386,7 +386,7 @@ test(
       const fourthRow = cardRow(fourth.title)
       await waitForHydration(fourthRow.locator('button[aria-label="Merge"]'))
       await fourthRow.locator('button[aria-label="Merge"]').click()
-      await admin.getByRole('menuitem', { name: 'Merge into that' }).click()
+      await admin.getByRole('menuitem', { name: `Keep “${fourth.title}” (similar post)` }).click()
       await expect(admin.getByText('Posts merged')).toBeVisible()
       await expect
         .poll(async () => (await postRow(third.id))?.canonical_post_id)

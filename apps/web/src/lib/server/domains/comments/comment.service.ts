@@ -88,6 +88,8 @@ export async function createComment(
 }
 
 interface CreateCommentOptions {
+  /** Other post edits submitted with this status comment. */
+  writeFields?: (tx: Transaction) => Promise<string>
   skipDispatch?: boolean
   headers?: Headers
   /**
@@ -326,6 +328,7 @@ async function writeComment(
 
       // Atomic transaction: insert comment + update post status + conditionally increment comment count
       const result = await db.transaction(async (tx) => {
+        if (options?.writeFields) post.title = await options.writeFields(tx)
         // The post lock comes first, before the insert and counter update, so
         // it never waits behind a vote while holding them.
         if (takesHold) await lockPostForHold(tx, post.id)
@@ -397,6 +400,7 @@ async function writeComment(
     } else {
       // Atomic transaction: insert comment + conditionally increment comment count
       const result = await db.transaction(async (tx) => {
+        if (options?.writeFields) post.title = await options.writeFields(tx)
         // The post lock comes first, before the insert and counter update, so
         // it never waits behind a vote while holding them.
         if (takesHold) await lockPostForHold(tx, post.id)

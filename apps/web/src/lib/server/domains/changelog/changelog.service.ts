@@ -256,7 +256,9 @@ export async function updateChangelog(
       updateData.contentJson = contentJson
       updateData.content = projectContentJsonToMarkdown(
         contentJson,
-        (input.content ?? existing.content).trim()
+        // Blank when the edit sent no markdown: the previous version's is not this document's.
+        (input.content ?? '').trim(),
+        existing.content
       )
     }
 
@@ -364,7 +366,7 @@ export async function updateChangelog(
     }
   }
 
-  // Re-embed on a content/title edit (Quinn Phase 4). The publish-transition
+  // Re-embed on a content/title edit. The publish-transition
   // paths above already re-embed via `notifyChangelogPublished`; this covers an
   // edit to an ALREADY-published entry whose `publishState` didn't change (that
   // helper isn't called then). The embed service no-ops for drafts/scheduled
@@ -567,7 +569,7 @@ export async function notifyChangelogPublished(
 
   if (!claimed) return false
 
-  // Embed the just-published entry for Quinn grounding (Quinn Phase 4).
+  // Embed the just-published entry for Quackback AI grounding.
   // Fire-and-forget + best-effort (the service swallows its own errors), off
   // the exact publish moment: this helper is the single funnel every publish
   // path (create, update-to-published, scheduled job, reconciler) reaches, so

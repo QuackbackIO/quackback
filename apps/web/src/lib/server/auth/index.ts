@@ -565,7 +565,8 @@ async function createAuth() {
             await import('@/lib/server/domains/segments/segment-person-change')
           await reevaluateSegmentsForPerson(
             { userId: user.id as UserId },
-            ['email_verified'],
+            // The provider links just removed change the sign-up source.
+            ['email_verified', 'signup_source'],
             'password_reset'
           )
         }
@@ -686,15 +687,9 @@ async function createAuth() {
                 ensureAutoSubscribed(createdPrincipal.id as PrincipalId).catch((err) =>
                   logSettingsReadError(log, err, 'failed to auto-subscribe to changelog on signup')
                 )
-                // A new person may already match a dynamic segment (an email
-                // domain, a sign-up source); waiting for the schedule would
-                // shut them out of a portal that segment opens.
-                const { reevaluateSegmentsForNewcomer } =
-                  await import('@/lib/server/domains/segments/segment-person-change')
-                await reevaluateSegmentsForNewcomer(
-                  { principalId: createdPrincipal.id as PrincipalId },
-                  'signup'
-                )
+                // `ensurePrincipalForUser` has already re-evaluated the new
+                // person's dynamic segments (an email domain, say), so a
+                // portal one of them opens is open on this first visit.
               }
             }
           },
@@ -714,6 +709,32 @@ async function createAuth() {
               { userId: updated.id as UserId },
               ['email', 'email_verified', 'name'],
               'auth_update'
+            )
+          },
+        },
+      },
+      account: {
+        // A sign-up source rule reads a person's earliest account, so linking
+        // or unlinking a provider can change what they match.
+        create: {
+          after: async (linked) => {
+            const { reevaluateSegmentsForPerson } =
+              await import('@/lib/server/domains/segments/segment-person-change')
+            await reevaluateSegmentsForPerson(
+              { userId: linked.userId as UserId },
+              ['signup_source'],
+              'account_link'
+            )
+          },
+        },
+        delete: {
+          after: async (unlinked) => {
+            const { reevaluateSegmentsForPerson } =
+              await import('@/lib/server/domains/segments/segment-person-change')
+            await reevaluateSegmentsForPerson(
+              { userId: unlinked.userId as UserId },
+              ['signup_source'],
+              'account_unlink'
             )
           },
         },

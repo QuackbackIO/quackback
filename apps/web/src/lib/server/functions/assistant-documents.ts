@@ -1,6 +1,6 @@
 /**
  * Knowledge-document server fns: start and confirm an upload, rename, set
- * availability, list and delete the PDFs and Word documents Quinn grounds
+ * availability, list and delete the PDFs and Word documents Quackback AI grounds
  * answers on. Listing opens to either AI permission. Everything else takes
  * the AI permission of every assistant the document is on now and every
  * assistant it is put on (`assertCanChangeAiItem`): a new upload is checked

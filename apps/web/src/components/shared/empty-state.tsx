@@ -3,6 +3,7 @@ import { cn } from '@/lib/shared/utils'
 
 interface EmptyStateProps {
   icon: ComponentType<{ className?: string }>
+  illustration?: React.ReactNode
   title: string
   description?: string
   action?: React.ReactNode
@@ -13,6 +14,7 @@ interface EmptyStateProps {
 
 export function EmptyState({
   icon: Icon,
+  illustration,
   title,
   description,
   action,
@@ -28,14 +30,16 @@ export function EmptyState({
         className
       )}
     >
-      <div
-        className={cn(
-          'shrink-0 rounded-full bg-muted flex items-center justify-center',
-          compact ? 'size-10 mb-3' : 'h-12 w-12 mb-4'
-        )}
-      >
-        <Icon className={cn('text-muted-foreground', compact ? 'size-5' : 'h-6 w-6')} />
-      </div>
+      {illustration ?? (
+        <div
+          className={cn(
+            'shrink-0 rounded-full bg-muted flex items-center justify-center',
+            compact ? 'size-10 mb-3' : 'h-12 w-12 mb-4'
+          )}
+        >
+          <Icon className={cn('text-muted-foreground', compact ? 'size-5' : 'h-6 w-6')} />
+        </div>
+      )}
       <h3 className={compact ? 'text-[15px] font-semibold' : 'text-lg font-medium mb-1'}>
         {title}
       </h3>

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   CalendarIcon,
+  ChevronDownIcon,
   DocumentTextIcon,
   EnvelopeIcon,
   ExclamationTriangleIcon,
@@ -11,6 +12,7 @@ import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { useIntl } from 'react-intl'
 import { AdminFilterLayout } from '@/components/admin/admin-filter-layout'
 import { FilterSection } from '@/components/shared/filter-section'
+import { Button } from '@/components/ui/button'
 import { MENU_ICON, MENU_ROW } from '@/components/ui/menu'
 import { cn } from '@/lib/shared/utils'
 import { Route } from '@/routes/admin/status'
@@ -134,9 +136,11 @@ function useActiveView(fallback: StatusAdminView, access: StatusAccess): StatusA
 function StatusFilterNav({
   fallback,
   access,
+  onSelect,
 }: {
   fallback: StatusAdminView
   access: StatusAccess
+  onSelect?: () => void
 }) {
   const intl = useIntl()
   const view = useActiveView(fallback, access)
@@ -155,6 +159,7 @@ function StatusFilterNav({
     : undefined
 
   function go(next: StatusAdminView) {
+    onSelect?.()
     if (next === 'monitors') void navigate({ to: '/admin/status/monitors' })
     else void navigate({ to: '/admin/status', search: { view: next } })
   }
@@ -275,13 +280,25 @@ export function StatusAdmin() {
     )
   }
 
+  const title = intl.formatMessage({
+    id: 'admin.status.admin.headerTitle',
+    defaultMessage: 'Status',
+  })
   return (
     <AdminFilterLayout
-      headerTitle={intl.formatMessage({
-        id: 'admin.status.admin.headerTitle',
-        defaultMessage: 'Status',
-      })}
+      headerTitle={title}
       filters={<StatusFilterNav fallback={fallback} access={access} />}
+      mobileNavigation={{
+        trigger: (
+          <Button size="sm" variant="ghost" className="max-w-full gap-1.5">
+            {title}
+            <ChevronDownIcon aria-hidden="true" className="size-4" />
+          </Button>
+        ),
+        content: (close) => (
+          <StatusFilterNav fallback={fallback} access={access} onSelect={close} />
+        ),
+      }}
     >
       <Outlet />
     </AdminFilterLayout>

@@ -1,8 +1,8 @@
 /**
- * Real-DB coverage for the Quinn CSAT slice of the performance report: only
- * rated conversations that Quinn was actually involved in count — a rated
+ * Real-DB coverage for the Quackback AI CSAT slice of the performance report: only
+ * rated conversations that Quackback AI was actually involved in count — a rated
  * conversation with no assistant involvement is excluded, and unrated
- * Quinn-handled conversations don't drag the average down.
+ * AI-handled conversations don't drag the average down.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 
@@ -74,7 +74,7 @@ describe.skipIf(!fixture.available)('getQuinnPerformance csat (real DB, rolled b
       csatSubmittedAt: new Date('2026-06-13T09:00:00Z'),
     })
     await seedInvolvement(quinnRatedLow)
-    // Rated, but Quinn never touched it: must not enter the Quinn average.
+    // Rated, but Quackback AI never touched it: must not enter the Quackback AI average.
     await seedConversation({ csatRating: 1, csatSubmittedAt: new Date('2026-06-12T10:00:00Z') })
 
     const report = await getQuinnPerformance(FROM, TO)

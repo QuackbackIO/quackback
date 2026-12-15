@@ -2402,6 +2402,27 @@
       "when": 1791010500000,
       "tag": "0365_status_notified_recipient_count",
       "breakpoints": true
+    },
+    {
+      "idx": 343,
+      "version": "7",
+      "when": 1791010600000,
+      "tag": "0366_status_legacy_manual_writes",
+      "breakpoints": true
+    },
+    {
+      "idx": 344,
+      "version": "7",
+      "when": 1791010700000,
+      "tag": "0367_native_knowledge_passages",
+      "breakpoints": true
+    },
+    {
+      "idx": 345,
+      "version": "7",
+      "when": 1791010800000,
+      "tag": "0368_tracker_link_assignees",
+      "breakpoints": true
     }
   ]
 }

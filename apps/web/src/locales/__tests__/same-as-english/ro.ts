@@ -1,6 +1,7 @@
 // The English Romanian keeps as written: product words and loanwords its
 // interface uses, technical names, and examples.
 export const RO: readonly string[] = [
+  'card',
   'Feedback',
   'Portal',
   'Agent',
