@@ -332,26 +332,26 @@ export async function listPortalUsers(
     // An unfiltered activity sort has to score everyone before LIMIT.
     // Aggregate each relevant source once instead of probing per person.
     // Keep indexed probes for selective filters, leads and ordinary pages.
-    let rankActivity: SQL | undefined
+    let rankingSources: SQL[] | undefined
     let orderBy: SQL
     switch (sort) {
       case 'oldest':
         orderBy = asc(principal.createdAt)
         break
       case 'most_active':
-        rankActivity = sql`${postActivity} UNION ALL ${commentActivity} UNION ALL ${voteActivity}`
+        rankingSources = [postActivity, commentActivity, voteActivity]
         orderBy = desc(sql`${postCountExpr} + ${commentCountExpr} + ${voteCountExpr}`)
         break
       case 'most_posts':
-        rankActivity = postActivity
+        rankingSources = [postActivity]
         orderBy = desc(postCountExpr)
         break
       case 'most_comments':
-        rankActivity = commentActivity
+        rankingSources = [commentActivity]
         orderBy = desc(commentCountExpr)
         break
       case 'most_votes':
-        rankActivity = voteActivity
+        rankingSources = [voteActivity]
         orderBy = desc(voteCountExpr)
         break
       case 'last_active':
@@ -388,13 +388,22 @@ export async function listPortalUsers(
       })
       .from(principal)
       .innerJoin(user, eq(principal.userId, user.id))
-    if (rankActivity && lifecycle === 'users' && !conditions.length) {
+    if (rankingSources && lifecycle === 'users' && !conditions.length) {
+      // Join each source before grouping. With many anonymous votes and few
+      // customers, Postgres can look up just those customers' activity by ID.
+      const sources = rankingSources.map(
+        (source) => sql`
+          SELECT activity.principal_id
+          FROM (${source}) activity
+          INNER JOIN eligible ON eligible.id = activity.principal_id`
+      )
       pageQuery.leftJoin(
         sql`(
-        SELECT principal_id, count(*) AS score
-        FROM (${rankActivity}) activity
-        GROUP BY principal_id
-      ) totals`,
+          WITH eligible AS (SELECT ${principal.id} FROM ${principal} WHERE ${directory})
+          SELECT principal_id, count(*) AS score
+          FROM (${sql.join(sources, sql` UNION ALL `)}) activity
+          GROUP BY principal_id
+        ) totals`,
         sql`totals.principal_id = ${principal.id}`
       )
       orderBy = desc(sql`COALESCE(totals.score, 0)`)

@@ -122,12 +122,15 @@ describe('test activity stays outside people and public profiles', () => {
 
   it('ranks all people by real activity, retaining customers with no activity', async () => {
     const inactive = await person()
+    const lead = await person('anonymous')
     const popular = await post(other)
     await post(other)
     await post(other)
     await post(owner)
     await commentAndVote(owner, popular)
     await commentAndVote(owner, await post(other))
+    // A more active anonymous visitor belongs in Leads, even without a search filter.
+    for (let i = 0; i < 4; i++) await commentAndVote(lead, await post(lead))
     // More interactions with test content must not put the inactive user on top.
     for (let i = 0; i < 4; i++) await commentAndVote(inactive, await post(testCustomer))
 
@@ -143,6 +146,12 @@ describe('test activity stays outside people and public profiles', () => {
       })
       const filtered = await listPortalUsers({ sort, search: label })
       expect(filtered.items[0].principalId).toBe(people[0].principalId)
+      const leads = await listPortalUsers({ sort, lifecycle: 'leads', limit: 100 })
+      expect(leads.items.find((row) => row.principalId === lead)).toMatchObject({
+        postCount: 4,
+        commentCount: 4,
+        voteCount: 4,
+      })
     }
   })
 
