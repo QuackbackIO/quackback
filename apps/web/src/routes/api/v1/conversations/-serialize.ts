@@ -18,7 +18,10 @@ export function serializeConversation(dto: ConversationDTO) {
   }
 }
 
-/** Public, stable message shape for the read API. */
+/** Public, stable message shape for the read API. `attachments` are the DTO's
+ *  client form (`attachmentForClient`): each `url` carries a current read
+ *  capability, as on the ticket read API (`serializeTicketMessage`). Without
+ *  them an attachment-only message reads as an empty `content`. */
 export function serializeMessage(dto: ConversationMessageDTO) {
   return {
     id: dto.id,
@@ -28,6 +31,7 @@ export function serializeMessage(dto: ConversationMessageDTO) {
     authorPrincipalId: dto.author?.principalId ?? null,
     authorName: dto.author?.displayName ?? null,
     content: dto.content,
+    attachments: dto.attachments?.length ? dto.attachments : null,
     createdAt: dto.createdAt,
     editedAt: dto.editedAt ?? null,
   }

@@ -58,6 +58,18 @@ export const ConversationSchema = z.object({
   createdAt: TimestampSchema,
 })
 
+// An image/file attached to a message (same shape as a ticket message's).
+const MessageAttachmentSchema = z.object({
+  url: z.string().meta({
+    description:
+      'Link to the file. A private file carries a read capability in the query string, minted when the message is read; a file-pipeline link stays valid for 30 to 31 days.',
+    example: '/api/storage/files/2026/06/screenshot.png?read=…&exp=…',
+  }),
+  name: z.string().meta({ example: 'screenshot.png' }),
+  contentType: z.string().meta({ example: 'image/png' }),
+  size: z.number().meta({ description: 'Size in bytes', example: 48213 }),
+})
+
 // Message schema (GET /conversations/:id/messages)
 export const MessageSchema = z.object({
   id: TypeIdSchema.meta({ example: 'conversation_msg_01h455vb4pex5vsknk084sn02q' }),
@@ -79,6 +91,10 @@ export const MessageSchema = z.object({
     example: 'Jane Doe',
   }),
   content: z.string().meta({ example: 'Hello, I need help with my account.' }),
+  attachments: z
+    .array(MessageAttachmentSchema)
+    .nullable()
+    .meta({ description: 'Image/file attachments, null if none' }),
   createdAt: TimestampSchema,
   editedAt: NullableTimestampSchema.meta({
     description: 'When the author last edited the message, null if never edited',
