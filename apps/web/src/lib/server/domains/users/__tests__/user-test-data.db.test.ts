@@ -120,6 +120,32 @@ describe('test activity stays outside people and public profiles', () => {
     expect(after.items.find((item) => item.principalId === owner)?.postCount).toBe(2)
   })
 
+  it('ranks all people by real activity, retaining customers with no activity', async () => {
+    const inactive = await person()
+    const popular = await post(other)
+    await post(other)
+    await post(other)
+    await post(owner)
+    await commentAndVote(owner, popular)
+    await commentAndVote(owner, await post(other))
+    // More interactions with test content must not put the inactive user on top.
+    for (let i = 0; i < 4; i++) await commentAndVote(inactive, await post(testCustomer))
+
+    for (const sort of ['most_active', 'most_posts', 'most_comments', 'most_votes'] as const) {
+      const page = await listPortalUsers({ sort, limit: 100 })
+      const people = page.items.filter((row) => row.name === label)
+      expect(people).toHaveLength(3)
+      expect(people[0].principalId).toBe(sort === 'most_posts' ? other : owner)
+      expect(people.find((row) => row.principalId === inactive)).toMatchObject({
+        postCount: 0,
+        commentCount: 0,
+        voteCount: 0,
+      })
+      const filtered = await listPortalUsers({ sort, search: label })
+      expect(filtered.items[0].principalId).toBe(people[0].principalId)
+    }
+  })
+
   it('keeps user detail activity and per-post comments on real content', async () => {
     await testActivity()
     const real = await realActivity()

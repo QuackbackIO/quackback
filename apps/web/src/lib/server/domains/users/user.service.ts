@@ -36,6 +36,7 @@ import {
   userTagAssignments,
   visitorDevices,
 } from '@/lib/server/db'
+import type { SQL } from 'drizzle-orm'
 import type { PrincipalId, SegmentId, UserTagId } from '@quackback/ids'
 import {
   DELETED_USER_PRINCIPAL_ID,
@@ -157,8 +158,8 @@ function buildCountCondition(countExpr: ReturnType<typeof sql>, op: string, valu
  * List portal users for an organization with activity counts
  *
  * Queries principal table for role='user'.
- * Activity counts use indexed correlated probes so a page does not aggregate
- * the complete posts, comments, votes, sessions, and devices tables.
+ * Fetch page counts with indexed probes. For an unfiltered activity sort,
+ * score the directory with one grouped pass over the relevant activity.
  *
  * Supports optional filtering by segment IDs (OR logic — users in ANY selected segment).
  */
@@ -185,28 +186,26 @@ export async function listPortalUsers(
       lifecycle = 'users',
     } = params
 
-    // Correlated index probes keep the common page query bounded to the
-    // filtered principals instead of grouping every row in five whole tables.
-    // The listed principal is never a test customer (filtered below), so its
-    // own posts are real; comments and votes on a test customer's idea are not.
-    const postCountExpr = sql<number>`(
-      SELECT count(*)::int FROM ${posts} activity_posts
-      WHERE activity_posts.principal_id = ${principal.id}
-        AND activity_posts.deleted_at IS NULL
-    )`
-    const commentCountExpr = sql<number>`(
-      SELECT count(*)::int FROM ${postComments} activity_comments
+    // The same eligibility rules feed both the counts on a page and
+    // the grouped sort. Activity on a test customer's post never counts.
+    const postActivity = sql`
+      SELECT activity_posts.principal_id FROM ${posts} activity_posts
+      WHERE activity_posts.deleted_at IS NULL`
+    const commentActivity = sql`
+      SELECT activity_comments.principal_id FROM ${postComments} activity_comments
       INNER JOIN ${posts} activity_posts ON activity_posts.id = activity_comments.post_id
-      WHERE activity_comments.principal_id = ${principal.id}
-        AND activity_comments.deleted_at IS NULL
-        AND ${notTestPrincipal(sql`activity_posts.principal_id`)}
-    )`
-    const voteCountExpr = sql<number>`(
-      SELECT count(*)::int FROM ${postVotes} activity_votes
+      WHERE activity_comments.deleted_at IS NULL
+        AND ${notTestPrincipal(sql`activity_posts.principal_id`)}`
+    const voteActivity = sql`
+      SELECT activity_votes.principal_id FROM ${postVotes} activity_votes
       INNER JOIN ${posts} activity_posts ON activity_posts.id = activity_votes.post_id
-      WHERE activity_votes.principal_id = ${principal.id}
-        AND ${notTestPrincipal(sql`activity_posts.principal_id`)}
+      WHERE ${notTestPrincipal(sql`activity_posts.principal_id`)}`
+    const countForPerson = (activity: SQL) => sql<number>`(
+      SELECT count(*)::int FROM (${activity}) a WHERE a.principal_id = ${principal.id}
     )`
+    const postCountExpr = countForPerson(postActivity)
+    const commentCountExpr = countForPerson(commentActivity)
+    const voteCountExpr = countForPerson(voteActivity)
     const lastSeenExpr = sql<Date | null>`greatest(
       (SELECT max(activity_sessions.updated_at) FROM ${session} activity_sessions
        WHERE activity_sessions.user_id = ${user.id}),
@@ -214,17 +213,14 @@ export async function listPortalUsers(
        WHERE activity_devices.principal_id = ${principal.id})
     )`
 
-    // Build conditions array - filter for role='user' (portal users only)
-    const conditions = [eq(principal.role, 'user'), notTestPrincipal(principal.id)]
-
-    // Lifecycle view: identified users by default, engaged anonymous
-    // principals (leads) on request. The two views never mix.
-    conditions.push(eq(principal.type, lifecycle === 'leads' ? 'anonymous' : 'user'))
-
-    if (lifecycle === 'leads') {
-      conditions.push(leadEngagementWhere())
-    }
-
+    // Identified users and engaged anonymous leads never mix.
+    const directory = and(
+      eq(principal.role, 'user'),
+      notTestPrincipal(principal.id),
+      eq(principal.type, lifecycle === 'leads' ? 'anonymous' : 'user'),
+      lifecycle === 'leads' ? leadEngagementWhere() : undefined
+    )
+    const conditions: SQL[] = []
     if (search) {
       conditions.push(
         or(
@@ -331,24 +327,31 @@ export async function listPortalUsers(
       )
     }
 
-    const whereClause = and(...conditions)
+    const whereClause = and(directory, ...conditions)
 
-    // Build sort order
-    let orderBy
+    // An unfiltered activity sort has to score everyone before LIMIT.
+    // Aggregate each relevant source once instead of probing per person.
+    // Keep indexed probes for selective filters, leads and ordinary pages.
+    let rankActivity: SQL | undefined
+    let orderBy: SQL
     switch (sort) {
       case 'oldest':
         orderBy = asc(principal.createdAt)
         break
       case 'most_active':
+        rankActivity = sql`${postActivity} UNION ALL ${commentActivity} UNION ALL ${voteActivity}`
         orderBy = desc(sql`${postCountExpr} + ${commentCountExpr} + ${voteCountExpr}`)
         break
       case 'most_posts':
+        rankActivity = postActivity
         orderBy = desc(postCountExpr)
         break
       case 'most_comments':
+        rankActivity = commentActivity
         orderBy = desc(commentCountExpr)
         break
       case 'most_votes':
+        rankActivity = voteActivity
         orderBy = desc(voteCountExpr)
         break
       case 'last_active':
@@ -363,33 +366,41 @@ export async function listPortalUsers(
     }
 
     // Main query plus a matching filtered count.
+    const pageQuery = db
+      .select({
+        principalId: principal.id,
+        userId: user.id,
+        name: user.name,
+        email: user.email,
+        image: user.image,
+        imageKey: user.imageKey,
+        emailVerified: user.emailVerified,
+        metadata: user.metadata,
+        principalType: principal.type,
+        contactEmail: principal.contactEmail,
+        country: user.country,
+        language: personLanguageColumns(),
+        joinedAt: principal.createdAt,
+        postCount: postCountExpr,
+        commentCount: commentCountExpr,
+        voteCount: voteCountExpr,
+        lastSeenAt: lastSeenExpr,
+      })
+      .from(principal)
+      .innerJoin(user, eq(principal.userId, user.id))
+    if (rankActivity && lifecycle === 'users' && !conditions.length) {
+      pageQuery.leftJoin(
+        sql`(
+        SELECT principal_id, count(*) AS score
+        FROM (${rankActivity}) activity
+        GROUP BY principal_id
+      ) totals`,
+        sql`totals.principal_id = ${principal.id}`
+      )
+      orderBy = desc(sql`COALESCE(totals.score, 0)`)
+    }
     const [usersResult, countResult] = await Promise.all([
-      db
-        .select({
-          principalId: principal.id,
-          userId: user.id,
-          name: user.name,
-          email: user.email,
-          image: user.image,
-          imageKey: user.imageKey,
-          emailVerified: user.emailVerified,
-          metadata: user.metadata,
-          principalType: principal.type,
-          contactEmail: principal.contactEmail,
-          country: user.country,
-          language: personLanguageColumns(),
-          joinedAt: principal.createdAt,
-          postCount: postCountExpr,
-          commentCount: commentCountExpr,
-          voteCount: voteCountExpr,
-          lastSeenAt: lastSeenExpr,
-        })
-        .from(principal)
-        .innerJoin(user, eq(principal.userId, user.id))
-        .where(whereClause)
-        .orderBy(orderBy)
-        .limit(limit)
-        .offset(offset),
+      pageQuery.where(whereClause).orderBy(orderBy).limit(limit).offset(offset),
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(principal)
