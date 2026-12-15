@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { billingPlanAction, isPlanDowngrade, type CataloguePlanId } from '../plan-action'
+import {
+  billingPlanAction,
+  isPlanDowngrade,
+  resumePeriod,
+  type CataloguePlanId,
+} from '../plan-action'
 import type { BillingProjectionOverview } from '@/lib/server/domains/billing/projection-overview'
 
 const unpaidFree: BillingProjectionOverview = {
@@ -17,7 +22,7 @@ const unpaidFree: BillingProjectionOverview = {
     { id: 'business', name: 'Business' },
     { id: 'enterprise', name: 'Enterprise' },
   ],
-  seats: { used: 1, pending: 0, members: 1, purchased: null },
+  seats: { used: 1, pending: 0, members: 1 },
   ai: null,
   hideBranding: false,
 }
@@ -130,5 +135,84 @@ describe('billingPlanAction', () => {
     expect(billingPlanAction('scale', unpaidFree)).toEqual(
       billingPlanAction('enterprise', unpaidFree)
     )
+  })
+  describe('a paid plan set to end', () => {
+    const ending: BillingProjectionOverview = {
+      ...unpaidFree,
+      plan: 'pro',
+      planName: 'Pro',
+      status: 'active',
+      canUpgrade: false,
+      canManageBilling: true,
+      renewalAt: null,
+      cancellationAt: '2026-09-14T00:00:00.000Z',
+    }
+
+    it('resumes the current plan on its current billing period', () => {
+      expect(billingPlanAction('pro', ending, [], 'monthly')).toEqual({
+        kind: 'resume',
+        planId: 'pro',
+        period: 'monthly',
+        endsAt: '2026-09-14T00:00:00.000Z',
+      })
+      expect(billingPlanAction('growth', ending, [], 'annual')).toEqual({
+        kind: 'resume',
+        planId: 'pro',
+        period: 'annual',
+        endsAt: '2026-09-14T00:00:00.000Z',
+      })
+    })
+
+    it('keeps the other plans as they were', () => {
+      expect(billingPlanAction('business', ending, [], 'monthly')).toEqual({
+        kind: 'switch',
+        planId: 'business',
+      })
+      expect(billingPlanAction('free', ending, [], 'monthly')).toEqual({
+        kind: 'downgrade',
+        planId: 'free',
+      })
+    })
+
+    it('stays the current plan without a known billing period', () => {
+      expect(billingPlanAction('pro', ending).kind).toBe('current')
+      expect(billingPlanAction('pro', ending, [], null).kind).toBe('current')
+    })
+
+    it('stays the current plan when nothing is set to end', () => {
+      expect(
+        billingPlanAction('pro', { ...ending, cancellationAt: null }, [], 'monthly').kind
+      ).toBe('current')
+    })
+
+    it('stays the current plan for a viewer the workspace cannot act for', () => {
+      const locked = { ...ending, canUpgrade: false, canManageBilling: false }
+      expect(billingPlanAction('pro', locked, [], 'monthly').kind).toBe('current')
+    })
+
+    it('never resumes a trial, a grant or an ended subscription', () => {
+      // A live status, so the trial guard alone refuses.
+      const trial = {
+        ...ending,
+        status: 'active',
+        trialActive: true,
+        trialExpiresAt: ending.cancellationAt,
+      }
+      expect(billingPlanAction('pro', trial, [], 'monthly').kind).toBe('current')
+      const grant = { ...ending, status: null }
+      expect(billingPlanAction('pro', grant, [], 'monthly').kind).toBe('current')
+      const ended = { ...ending, status: 'canceled' }
+      expect(billingPlanAction('pro', ended, [], 'monthly').kind).toBe('current')
+    })
+  })
+
+  describe('resumePeriod', () => {
+    it('reads the period only for a viewer who can change the plan', () => {
+      expect(resumePeriod({ currentBillingPeriod: 'annual' }, true)).toBe('annual')
+      expect(resumePeriod({ currentBillingPeriod: 'annual' }, false)).toBeNull()
+      expect(resumePeriod({ currentBillingPeriod: 'weekly' } as never, true)).toBeNull()
+      expect(resumePeriod({}, true)).toBeNull()
+      expect(resumePeriod(null, true)).toBeNull()
+    })
   })
 })

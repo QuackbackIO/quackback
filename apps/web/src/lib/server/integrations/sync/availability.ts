@@ -23,6 +23,7 @@ export function writesLedger(definition: IntegrationDefinition | undefined): boo
     definition.hook ||
     definition.inbound ||
     definition.userSync ||
+    definition.readCustomerPage ||
     definition.appHooks ||
     definition.linkedItems
   )
@@ -30,6 +31,7 @@ export function writesLedger(definition: IntegrationDefinition | undefined): boo
 
 /** Segment's connection is the destination. A tracker that also syncs users is not. */
 export function connectionIsDestination(definition: IntegrationDefinition | undefined): boolean {
+  if (definition?.readCustomerPage) return true
   if (!definition?.userSync) return false
   return !definition.hook && !definition.inbound && !definition.appHooks && !definition.linkedItems
 }
@@ -49,6 +51,14 @@ function jiraDestinationSelected(channelId: string): boolean {
 function azureDestinationSelected(channelId: string): boolean {
   const sep = channelId.indexOf(':')
   return sep > 0 && sep < channelId.length - 1
+}
+
+export function hasSelectedDestination(provider: string, value: unknown): boolean {
+  const channelId = selectedChannel(value)
+  if (!channelId) return false
+  if (provider === 'jira') return jiraDestinationSelected(channelId)
+  if (provider === 'azure_devops') return azureDestinationSelected(channelId)
+  return true
 }
 
 export function syncHistoryAvailable(input: {
@@ -74,10 +84,7 @@ export function syncHistoryAvailable(input: {
       ? { available: true, reason: 'ok' }
       : { available: false, reason: 'no_destination' }
   }
-  if (!channelId) return { available: false, reason: 'no_destination' }
-  if (input.provider === 'jira' && !jiraDestinationSelected(channelId))
-    return { available: false, reason: 'no_destination' }
-  if (input.provider === 'azure_devops' && !azureDestinationSelected(channelId))
+  if (!hasSelectedDestination(input.provider, channelId))
     return { available: false, reason: 'no_destination' }
   return { available: true, reason: 'ok' }
 }

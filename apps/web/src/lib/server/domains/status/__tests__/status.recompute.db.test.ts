@@ -267,6 +267,42 @@ describe('status recompute (Postgres)', () => {
     })
   })
 
+  describe('rolling upgrade from v0.16.1', () => {
+    it.each(['manual', 'api', 'incident', 'maintenance'] as const)(
+      'recomputes after a legacy %s write',
+      async (source) => {
+        // The row as it stands after v0.16.1 changes status, just before
+        // it inserts the history row that identifies the cause.
+        const [component] = await testDb
+          .insert(statusComponents)
+          .values({ name: 'Legacy API', status: 'partial_outage', manualStatus: 'operational' })
+          .returning()
+        await testDb.insert(statusComponentEvents).values({
+          componentId: component.id,
+          status: 'partial_outage',
+          source,
+        })
+        await testDb.transaction((tx) => recompute(component.id, tx, { source: 'incident' }))
+        const manual = source === 'manual' || source === 'api'
+        expect(await statusOf(component.id)).toBe(manual ? 'partial_outage' : 'operational')
+      }
+    )
+
+    it('does not save an incident as the manual choice when a new replica recomputes', async () => {
+      const [component] = await testDb
+        .insert(statusComponents)
+        .values({ name: 'New API', manualStatus: 'operational' })
+        .returning()
+      await link(component.id, { kind: 'incident', status: 'investigating' }, 'major_outage')
+      await setManualStatus(component.id, 'partial_outage', 'api')
+      expect(await statusOf(component.id)).toBe('major_outage')
+      const row = await testDb.query.statusComponents.findFirst({
+        where: (table, { eq }) => eq(table.id, component.id),
+      })
+      expect(row?.manualStatus).toBe('partial_outage')
+    })
+  })
+
   describe('what a change records', () => {
     it('writes one history row tagged with its cause, and nothing when the status holds', async () => {
       const [component] = await testDb

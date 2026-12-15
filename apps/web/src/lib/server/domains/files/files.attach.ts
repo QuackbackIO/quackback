@@ -253,12 +253,15 @@ async function copyToOwnedPrefix(row: FileRecord, made: string[]): Promise<Map<s
     const key = row.meta?.[field]
     if (key) moved.set(key, derivedKeyFor(key, row.storageKey, toKey, field))
   }
-  await Promise.all(
+  const copies = await Promise.allSettled(
     [...moved].map(async ([from, to]) => {
       await copyObject(from, to)
       made.push(to)
     })
   )
+  // Cleanup needs the complete list, including copies that finished after a failure.
+  const failed = copies.find((copy) => copy.status === 'rejected')
+  if (failed) throw failed.reason
   return moved
 }
 

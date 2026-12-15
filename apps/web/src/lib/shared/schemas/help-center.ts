@@ -9,6 +9,7 @@ import { isValidTypeId } from '@quackback/ids'
 import { Int4Schema, PageLimitSchema, PositionSchema } from './taxonomy'
 import { tiptapContentSchema } from './posts'
 import { SUPPORTED_LOCALES } from '../i18n'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '../markdown-length'
 
 // ============================================================================
 // Category Schemas
@@ -57,7 +58,7 @@ export const createArticleSchema = z.object({
   /** Optional: an article saved without one is filed under General. */
   categoryId: z.string().optional(),
   title: z.string().min(1, 'Title is required').max(200),
-  content: z.string().min(1, 'Content is required'),
+  content: z.string().min(1, 'Content is required').max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG),
   contentJson: tiptapContentSchema.nullable().optional(),
   slug: z.string().max(200).optional(),
   position: Int4Schema.optional(),
@@ -69,7 +70,7 @@ export const updateArticleSchema = z.object({
   id: z.string().min(1),
   categoryId: z.string().optional(),
   title: z.string().trim().min(1).max(200).optional(),
-  content: z.string().min(1).optional(),
+  content: z.string().min(1).max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG).optional(),
   contentJson: tiptapContentSchema.nullable().optional(),
   slug: z.string().max(200).optional(),
   position: Int4Schema.optional(),
@@ -196,7 +197,7 @@ export const upsertArticleTranslationSchema = z.object({
   locale: supportedLocaleSchema,
   title: z.string().max(200),
   description: z.string().max(300).optional(),
-  content: z.string(),
+  content: z.string().max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG),
   contentJson: tiptapContentSchema.nullable().optional(),
   status: z.enum(['draft', 'published']).optional(),
 })

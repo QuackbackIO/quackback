@@ -298,7 +298,10 @@ export const ComposerAttachmentTray = memo(function ComposerAttachmentTray({
   onRetry: (localId: string) => void
 }) {
   const { open } = useFileViewer()
+  const intl = useIntl()
   if (items.length === 0) return null
+  const files = items.filter((it) => it.errorReason !== 'cap')
+  const ready = files.filter((it) => it.status === 'ready').length
 
   // Only computed on open (not on every render, which an upload progress
   // tick triggers for every tile in the tray) since nothing else needs it.
@@ -314,6 +317,14 @@ export const ComposerAttachmentTray = memo(function ComposerAttachmentTray({
 
   return (
     <div className="flex flex-wrap gap-2 pt-2">
+      {files.length > 1 && (
+        <div role="status" className="w-full text-xs text-muted-foreground">
+          {intl.formatMessage(
+            { id: 'files.uploads.ready', defaultMessage: '{ready} of {total} files ready' },
+            { ready, total: files.length }
+          )}
+        </div>
+      )}
       {items.map((item) =>
         item.errorReason === 'cap' ? (
           <CapNoticeLine key={item.localId} item={item} onRemove={onRemove} />

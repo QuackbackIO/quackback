@@ -131,7 +131,7 @@ test(
     const choose = boardsRow.getByRole('button', { name: 'Choose which board stays open' })
     await waitForHydration(choose)
     await choose.click()
-    const dialog = page.getByRole('dialog')
+    const dialog = page.getByRole('dialog', { name: 'Choose which board stays open' })
     await dialog.getByRole('radio', { name: kept.name }).click()
     await dialog.getByRole('button', { name: `Keep ${kept.name} open` }).click()
     await expect(dialog).toBeHidden({ timeout: 10_000 })

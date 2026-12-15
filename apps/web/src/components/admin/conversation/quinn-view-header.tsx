@@ -7,7 +7,7 @@ import { cn } from '@/lib/shared/utils'
 
 type QuinnBucket = 'resolved' | 'escalated' | 'pending'
 
-/** Quinn-view outcome sub-filter. */
+/** Quackback AI view outcome sub-filter. */
 const QUINN_BUCKETS: { value: QuinnBucket | undefined; label: MessageDescriptor }[] = [
   { value: undefined, label: { id: 'admin.inbox.quinnViewHeader.all', defaultMessage: 'All' } },
   {
@@ -25,7 +25,7 @@ const QUINN_BUCKETS: { value: QuinnBucket | undefined; label: MessageDescriptor 
 ]
 
 /**
- * The header of the Quinn activity view: the outcome sub-filter, and for
+ * The header of the Quackback AI activity view: the outcome sub-filter, and for
  * assistant managers a link to the Agent settings.
  */
 export function QuinnViewHeader({

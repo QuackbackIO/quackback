@@ -19,7 +19,23 @@ const log = logger.child({ component: 'integrations' })
 const updateIntegrationSchema = z.object({
   id: z.string(),
   enabled: z.boolean().optional(),
-  config: z.record(z.string(), z.unknown()).optional(),
+  // These settings require a validated rule set or a verified webhook.
+  config: z
+    .record(z.string(), z.unknown())
+    .refine(
+      (config) =>
+        ![
+          'fieldSync',
+          'labelToPost',
+          'webhookSecret',
+          'externalWebhookId',
+          'statusRules',
+          'statusMappings',
+          'pushStatusMappings',
+          'statusSyncEnabled',
+        ].some((key) => Object.hasOwn(config, key))
+    )
+    .optional(),
   eventMappings: z
     .array(
       z.object({
@@ -60,7 +76,11 @@ export const updateIntegrationFn = createServerFn({ method: 'POST' })
       throw new NotFoundError('INTEGRATION_NOT_FOUND', 'Integration not found')
     }
 
-    const updates: Partial<typeof integrations.$inferInsert> = {
+    const updates: {
+      updatedAt: Date
+      status?: 'active' | 'paused'
+      config?: ReturnType<typeof sql>
+    } = {
       updatedAt: new Date(),
     }
 
@@ -69,8 +89,8 @@ export const updateIntegrationFn = createServerFn({ method: 'POST' })
     }
 
     if (data.config) {
-      const existingConfig = (integration.config as Record<string, unknown>) || {}
-      updates.config = { ...existingConfig, ...data.config }
+      // Preserve concurrent changes to other integration settings.
+      updates.config = sql`coalesce(${integrations.config},'{}'::jsonb) || ${JSON.stringify(data.config)}::jsonb`
     }
 
     await db.update(integrations).set(updates).where(eq(integrations.id, integrationId))

@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 
 let component: Record<string, unknown>
 let detail: Record<string, unknown>
+let failed = false
+const retry = vi.fn()
 
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ setQueryData: vi.fn(), invalidateQueries: vi.fn() }),
@@ -16,6 +18,9 @@ vi.mock('@tanstack/react-query', () => ({
           ? detail
           : undefined,
     isLoading: false,
+    isError: opts.queryKey[0] === 'detail' && failed,
+    dataUpdatedAt: detail ? Date.now() : 0,
+    refetch: retry,
   }),
 }))
 vi.mock('@tanstack/react-router', () => ({
@@ -38,7 +43,7 @@ vi.mock('@/lib/client/mutations/status', () => {
   }
 })
 vi.mock('../../status-access', () => ({
-  useStatusAccess: () => ({ canManage: true }),
+  useStatusAccess: () => ({ canManage: true, canPublish: true }),
   StatusNoAccess: () => null,
 }))
 vi.mock('../monitor-alert-recipients', () => ({
@@ -49,6 +54,7 @@ vi.mock('../monitor-alert-recipients', () => ({
 import { MonitorPage } from '../monitor-page'
 
 function setUp(visibility: 'everyone' | 'hidden') {
+  failed = false
   component = {
     id: 'm1',
     groupId: null,
@@ -116,11 +122,34 @@ const incidentBox = () => screen.getByText('Incident not posted.').closest('.rou
 afterEach(cleanup)
 
 describe('MonitorPage incident line', () => {
-  it('a visible monitor with an unposted incident: amber box and Open incident', () => {
+  it('shows both certificate warning thresholds on a Polish monitor page', async () => {
+    const { default: messages } = await import('@/locales/pl.json')
+    setUp('everyone')
+    component.checkType = 'port'
+    component.intervalSeconds = 300
+    detail.series = []
+    component.checkConfig = {
+      host: 'example.org',
+      port: 443,
+      tls: true,
+      certExpiryWarnDays: [14, 3],
+    }
+
+    render(
+      <IntlProvider locale="pl" defaultLocale="en" messages={messages}>
+        <MonitorPage monitorId="m1" />
+      </IntlProvider>
+    )
+
+    expect(screen.queryByText(/NaN/)).toBeNull()
+    expect(screen.getByText(/14 i 3/)).toBeTruthy()
+  })
+
+  it('a visible monitor with an unposted incident: amber box and Review incident', () => {
     setUp('everyone')
     renderPage()
     expect(incidentBox()?.className).toContain('border-warning/40')
-    expect(screen.getByText('Open incident')).toBeTruthy()
+    expect(screen.getByText('Review incident')).toBeTruthy()
   })
 
   it('a hidden monitor with an unposted incident: neutral box and no Open incident', () => {
@@ -128,6 +157,50 @@ describe('MonitorPage incident line', () => {
     renderPage()
     expect(incidentBox()?.className).toContain('border-border/60')
     expect(incidentBox()?.className).not.toContain('border-warning/40')
+    expect(screen.queryByText('Review incident')).toBeNull()
     expect(screen.queryByText('Open incident')).toBeNull()
   })
+})
+
+it('guides a new webhook to its first event without a latency tile', () => {
+  setUp('everyone')
+  detail.health = { ...(detail.health as object), state: 'pending', openDowntime: null }
+  renderPage()
+  expect(screen.getByText(/waiting for the first matching webhook/i)).toBeTruthy()
+  expect(screen.queryByText('Uptime, 24h')).toBeNull()
+  expect(screen.queryByText('Avg response, 24h')).toBeNull()
+})
+
+it('shows a failed read with a retry and keeps not found for a successful empty read', () => {
+  setUp('everyone')
+  failed = true
+  detail = null as unknown as Record<string, unknown>
+  renderPage()
+  expect(screen.getByRole('alert').textContent).toContain('Could not load monitor data.')
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(retry).toHaveBeenCalledTimes(1)
+  cleanup()
+  failed = false
+  renderPage()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByText('This monitor does not exist')).toBeTruthy()
+})
+it('explains a pending heartbeat, without empty metrics or the wrong incident action', () => {
+  setUp('hidden')
+  component.checkType = 'heartbeat'
+  detail.health = { ...(detail.health as object), state: 'pending', openDowntime: null }
+  const { container } = renderPage()
+  expect(screen.getByText(/Waiting for the first ping/)).toBeTruthy()
+  expect(container.querySelector('[data-monitor-measurements]')).toBeNull()
+  expect(screen.queryByText('Review incident')).toBeNull()
+})
+it('distinguishes the observed failure from what the service shows visitors', () => {
+  setUp('everyone')
+  component.publicName = 'Payments'
+  component.status = 'operational'
+  const { container } = renderPage()
+  const audience = container.querySelector('[data-monitor-audience]')
+  expect(audience?.textContent).toContain('Shown as Payments')
+  expect(audience?.textContent).toContain('Operational')
+  expect(container.querySelector('[data-monitor-state="down"]')).toBeTruthy()
 })

@@ -440,9 +440,12 @@ describe('replayGateVerdict', () => {
       '0363_post_comment_attachments',
       '0364_status_downtime_group',
       '0365_status_notified_recipient_count',
-      '0366_ticket_due_dates',
-      '0367_ticket_sharing',
-      '0368_integration_destinations',
+      '0366_status_legacy_manual_writes',
+      '0367_native_knowledge_passages',
+      '0368_tracker_link_assignees',
+      '0369_ticket_due_dates',
+      '0370_ticket_sharing',
+      '0371_integration_destinations',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)
