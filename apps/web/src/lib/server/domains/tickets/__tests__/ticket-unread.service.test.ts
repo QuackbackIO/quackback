@@ -2,7 +2,7 @@
  * Real-DB coverage for the ticket unread-receipt service (unified inbox §3.3).
  * Runs inside the db-test-fixture rollback transaction; the global `db` is
  * mocked to the fixture transaction so the service writes land in the
- * rolled-back tx. Mirrors conversation.query.ts's unreadCountFor / the batched
+ * rolled-back tx. Mirrors conversation.query.ts's unreadCountsFor / the batched
  * list-unread query, and conversation.service.ts's markConversationRead, but
  * against tickets + conversation_messages WHERE ticket_id = X.
  */

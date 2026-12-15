@@ -21,7 +21,10 @@ const { mockIlike, mockEq, mockInArray, mockSql, mockOr, mockAnd, selectCallCoun
     mockIlike: vi.fn(() => 'ilike_result'),
     mockEq: vi.fn(() => 'eq_result'),
     mockInArray: vi.fn(() => 'inArray_result'),
-    mockSql: vi.fn(() => ({ as: vi.fn().mockReturnValue('mock_sql_result') })),
+    mockSql: Object.assign(
+      vi.fn(() => ({ as: vi.fn().mockReturnValue('mock_sql_result') })),
+      { join: vi.fn(() => ({ kind: 'joined' })) }
+    ),
     mockOr: vi.fn((...args: unknown[]) => args),
     mockAnd: vi.fn((...args: unknown[]) => args),
     selectCallCount: { count: 0 },
