@@ -56,46 +56,51 @@ const CM_CUSTOMER_VISIBLE = customerVisibleMessageSql({
   metadata: sql`cm.metadata`,
 })
 
-/**
- * A message's pair-parent match predicate (CONVERGENCE PHASE 0): the message
- * belongs to the ticket when it hangs off the ticket directly OR off the
- * conversation the ticket is paired with (1:1 on the customer side, 0150 +
- * 0214) — the FTS twin of the pair-thread union read. The customer strip
- * (internal rows and team-only system notices, see customer-audience.ts)
- * applies to both parents alike. Shared
- * by `ticketFtsMatch`'s EXISTS and `searchTickets`' best-message-rank
- * subquery so the two can't drift.
- */
-function pairMessageParentSql(tsq: SQL, stripInternal: boolean): SQL {
-  return sql`cm.deleted_at IS NULL
-      AND (cm.ticket_id = ${tickets.id} OR cm.conversation_id IN (
-        SELECT tc.conversation_id FROM ticket_conversations tc
-        WHERE tc.ticket_id = ${tickets.id} AND tc.ticket_type = 'customer'
-      ))
-      AND cm.search_vector @@ ${tsq} ${stripInternal ? sql`AND ${CM_CUSTOMER_VISIBLE}` : sql``}`
+interface TicketMatchOptions {
+  stripInternal: boolean
+  excludeConversationLinked?: boolean
 }
 
 /**
- * The `websearch_to_tsquery` + title/message match predicate shared by every
- * ticket FTS entry point: this primitive's `searchTickets`, and the ticket
- * list's `search` filter (`ticket.service.ts` `listTickets`). Audience scoping
- * beyond the internal-note strip (e.g. restricting to the requester's own
- * tickets) is the caller's concern — see `audienceScope` below.
- *
- * CONVERGENCE PHASE 0: a message matches when it hangs off either parent of
- * the pair (see `pairMessageParentSql`).
+ * Search direct messages and paired customer conversations independently.
+ * Correlating both parents with an OR can make Postgres rescan every text
+ * match once per ticket. Both branches must apply the same visibility rules.
+ * Tracker and back-office links are context only and share no messages.
  */
+function ticketSearchParts(query: string, opts: TicketMatchOptions) {
+  const tsq = sql`websearch_to_tsquery('english', ${query})`
+  const titleMatch = sql`to_tsvector('english', ${tickets.title}) @@ ${tsq}`
+  const liveMatch = sql`cm.deleted_at IS NULL AND cm.search_vector @@ ${tsq}
+    ${opts.stripInternal ? sql`AND ${CM_CUSTOMER_VISIBLE}` : sql``}`
+  const direct = sql`
+    SELECT cm.ticket_id, cm.search_vector
+    FROM ${conversationMessages} cm
+    WHERE cm.ticket_id IS NOT NULL AND ${liveMatch}`
+
+  // The inbox already lists a paired customer ticket as a conversation.
+  // Its ticket branch excludes these tickets, so skip searching those threads.
+  if (opts.excludeConversationLinked) return { tsq, titleMatch, messages: direct }
+
+  const messages = sql`${direct}
+    UNION ALL
+    SELECT tc.ticket_id, cm.search_vector
+    FROM ${conversationMessages} cm
+    JOIN ${ticketConversations} tc ON tc.conversation_id = cm.conversation_id
+      AND tc.ticket_type = 'customer'
+    WHERE ${liveMatch}`
+  return { tsq, titleMatch, messages }
+}
+
 export function ticketFtsMatch(
   query: string,
-  opts: { stripInternal: boolean } = { stripInternal: false }
+  opts: TicketMatchOptions = { stripInternal: false }
 ): { tsq: SQL; condition: SQL } {
-  const tsq = sql`websearch_to_tsquery('english', ${query})`
-  // A message match must respect the internal-note strip for a requester.
-  const msgMatch = sql`EXISTS (
-    SELECT 1 FROM conversation_messages cm
-    WHERE ${pairMessageParentSql(tsq, opts.stripInternal)}
-  )`
-  const titleMatch = sql`to_tsvector('english', ${tickets.title}) @@ ${tsq}`
+  const { tsq, titleMatch, messages } = ticketSearchParts(query, opts)
+  // An uncorrelated array lets Postgres combine the title and primary-key
+  // indexes, or stop at a page of title hits without reading messages at all.
+  const msgMatch = sql`${tickets.id} = ANY(ARRAY(
+    SELECT DISTINCT ticket_id FROM (${messages}) hit
+  ))`
   return { tsq, condition: sql`(${titleMatch} OR ${msgMatch})` }
 }
 
@@ -116,16 +121,7 @@ export async function searchTickets(
   const limit = Math.min(opts.limit ?? DEFAULT_LIMIT, MAX_LIMIT)
   const requester = opts.audience === 'requester'
 
-  const { tsq, condition: match } = ticketFtsMatch(q, { stripInternal: requester })
-  const titleRank = sql<number>`ts_rank(to_tsvector('english', ${tickets.title}), ${tsq})`
-  // Best message rank across BOTH parents of the pair (see ticketFtsMatch).
-  const bestMsgRank = sql<number>`coalesce((
-    SELECT max(ts_rank(cm.search_vector, ${tsq}))
-    FROM conversation_messages cm
-    WHERE ${pairMessageParentSql(tsq, requester)}
-  ), 0)`
-  const rank = sql<number>`greatest(${titleRank}, ${bestMsgRank})`
-
+  const { tsq, titleMatch, messages } = ticketSearchParts(q, { stripInternal: requester })
   const audienceScope: SQL = requester
     ? and(
         eq(tickets.type, 'customer'),
@@ -134,12 +130,28 @@ export async function searchTickets(
       )!
     : ticketFilter(actor)
 
-  // Step 1: the matching tickets, ranked (title OR any visible message).
+  // Step 1: agents rank the matching IDs once across the workspace. For a
+  // requester, push their few ticket IDs into each branch of the lateral
+  // join so a common term only searches messages on their own threads.
+  // In both cases the outer query applies visibility before the page limit.
+  const best = sql`LATERAL (
+    SELECT ticket_id, coalesce(max(ts_rank(search_vector, ${tsq})), 0) AS message_rank
+    FROM (
+      SELECT ${tickets.id} AS ticket_id, NULL::tsvector AS search_vector
+      FROM ${tickets} WHERE ${titleMatch}
+      UNION ALL
+      ${messages}
+    ) hit
+    ${requester ? sql`WHERE hit.ticket_id = ${tickets.id}` : sql``}
+    GROUP BY ticket_id
+  ) best`
+  const titleRank = sql`ts_rank(to_tsvector('english', ${tickets.title}), ${tsq})`
   const rows = await db
     .select({ row: tickets })
     .from(tickets)
-    .where(and(audienceScope, match))
-    .orderBy(sql`${rank} DESC`, tickets.id)
+    .innerJoin(best, sql`best.ticket_id = ${tickets.id}`)
+    .where(audienceScope)
+    .orderBy(sql`greatest(${titleRank}, best.message_rank) DESC`, tickets.id)
     .limit(limit)
   if (rows.length === 0) return []
 
