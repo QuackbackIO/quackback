@@ -1,3 +1,7 @@
+import {
+  IntegrationSection,
+  IntegrationFooter,
+} from '@/components/admin/settings/integrations/integration-section'
 import { useState, useEffect, useCallback } from 'react'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
@@ -255,129 +259,157 @@ export function TrelloConfig({
   const saving = updateMutation.isPending || enableSync.isPending || disableSync.isPending
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
-          </Label>
-          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.pause)}</p>
-        </div>
-        <Switch
-          id="enabled-toggle"
-          checked={integrationEnabled}
-          onCheckedChange={handleEnabledChange}
-          disabled={saving}
-        />
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="board-select">{intl.formatMessage(WORDS.board)}</Label>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={fetchBoards}
-            disabled={loadingBoards}
-            className="h-8 gap-1.5 text-xs"
-          >
-            <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingBoards ? 'animate-spin' : ''}`} />
-            {intl.formatMessage(PROVIDER_WORDS.refresh)}
-          </Button>
-        </div>
-        {boardError ? (
-          <p className="text-sm text-destructive">{boardError}</p>
-        ) : (
-          <Select
-            value={selectedBoard}
-            onValueChange={handleBoardChange}
-            disabled={loadingBoards || saving || !integrationEnabled}
-          >
-            <SelectTrigger id="board-select" className="w-full">
-              {loadingBoards ? (
-                <div className="flex items-center gap-2">
-                  <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>{intl.formatMessage(PROVIDER_WORDS.loadingBoards)}</span>
-                </div>
-              ) : (
-                <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectBoard)} />
-              )}
-            </SelectTrigger>
-            <SelectContent>
-              {boards.map((board) => (
-                <SelectItem key={board.id} value={board.id}>
-                  {board.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.boardHint)}</p>
-      </div>
-
-      <div className="space-y-2">
-        <Label htmlFor="list-select">{intl.formatMessage(WORDS.list)}</Label>
-        {listError ? (
-          <p className="text-sm text-destructive">{listError}</p>
-        ) : (
-          <Select
-            value={selectedList}
-            onValueChange={handleListChange}
-            disabled={loadingLists || saving || !integrationEnabled || !selectedBoard}
-          >
-            <SelectTrigger id="list-select" className="w-full">
-              {loadingLists ? (
-                <div className="flex items-center gap-2">
-                  <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>{intl.formatMessage(WORDS.loadingLists)}</span>
-                </div>
-              ) : (
-                <SelectValue
-                  placeholder={
-                    selectedBoard
-                      ? intl.formatMessage(WORDS.selectList)
-                      : intl.formatMessage(PROVIDER_WORDS.selectBoardFirst)
-                  }
-                />
-              )}
-            </SelectTrigger>
-            <SelectContent>
-              {lists.map((list) => (
-                <SelectItem key={list.id} value={list.id}>
-                  {list.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
-      </div>
-
-      <div className="space-y-3">
-        <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
-        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.chooseEvents)}</p>
-        <div className="space-y-3 pt-2">
-          {EVENT_CONFIG.map((event) => (
-            <div
-              key={event.id}
-              className="flex items-center justify-between rounded-lg border border-border/50 p-3"
+    <div className="space-y-4">
+      <IntegrationSection
+        area="destination"
+        summary={
+          lists.find((l) => l.id === selectedList)?.name ||
+          intl.formatMessage(PROVIDER_WORDS.selectBoard)
+        }
+      >
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="board-select">{intl.formatMessage(WORDS.board)}</Label>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={fetchBoards}
+              disabled={loadingBoards}
+              className="h-8 gap-1.5 text-xs"
             >
-              <div>
-                <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
-                <div className="text-xs text-muted-foreground">
-                  {intl.formatMessage(event.description)}
-                </div>
-              </div>
-              <Switch
-                checked={eventSettings[event.id] ?? false}
-                onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
-                disabled={saving || !integrationEnabled}
-              />
-            </div>
-          ))}
+              <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingBoards ? 'animate-spin' : ''}`} />
+              {intl.formatMessage(PROVIDER_WORDS.refresh)}
+            </Button>
+          </div>
+          {boardError ? (
+            <p className="text-sm text-destructive">{boardError}</p>
+          ) : (
+            <Select
+              value={selectedBoard}
+              onValueChange={handleBoardChange}
+              disabled={loadingBoards || saving || !integrationEnabled}
+            >
+              <SelectTrigger id="board-select" className="w-full">
+                {loadingBoards ? (
+                  <div className="flex items-center gap-2">
+                    <ArrowPathIcon className="h-4 w-4 animate-spin" />
+                    <span>{intl.formatMessage(PROVIDER_WORDS.loadingBoards)}</span>
+                  </div>
+                ) : (
+                  <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectBoard)} />
+                )}
+              </SelectTrigger>
+              <SelectContent>
+                {boards.map((board) => (
+                  <SelectItem key={board.id} value={board.id}>
+                    {board.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.boardHint)}</p>
         </div>
-      </div>
 
+        <div className="space-y-2">
+          <Label htmlFor="list-select">{intl.formatMessage(WORDS.list)}</Label>
+          {listError ? (
+            <p className="text-sm text-destructive">{listError}</p>
+          ) : (
+            <Select
+              value={selectedList}
+              onValueChange={handleListChange}
+              disabled={loadingLists || saving || !integrationEnabled || !selectedBoard}
+            >
+              <SelectTrigger id="list-select" className="w-full">
+                {loadingLists ? (
+                  <div className="flex items-center gap-2">
+                    <ArrowPathIcon className="h-4 w-4 animate-spin" />
+                    <span>{intl.formatMessage(WORDS.loadingLists)}</span>
+                  </div>
+                ) : (
+                  <SelectValue
+                    placeholder={
+                      selectedBoard
+                        ? intl.formatMessage(WORDS.selectList)
+                        : intl.formatMessage(PROVIDER_WORDS.selectBoardFirst)
+                    }
+                  />
+                )}
+              </SelectTrigger>
+              <SelectContent>
+                {lists.map((list) => (
+                  <SelectItem key={list.id} value={list.id}>
+                    {list.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
+        </div>
+      </IntegrationSection>
+      <IntegrationSection area="feedback" summary={intl.formatMessage(EVENT_CONFIG[0].label)}>
+        <div className="space-y-3">
+          <Label className="text-base font-medium">
+            {intl.formatMessage(PROVIDER_WORDS.events)}
+          </Label>
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.chooseEvents)}</p>
+          <div className="space-y-3 pt-2">
+            {EVENT_CONFIG.map((event) => (
+              <div
+                key={event.id}
+                className="flex items-center justify-between rounded-lg border border-border/50 p-3"
+              >
+                <div>
+                  <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {intl.formatMessage(event.description)}
+                  </div>
+                </div>
+                <Switch
+                  aria-label={intl.formatMessage(event.label)}
+                  checked={eventSettings[event.id] ?? false}
+                  onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
+                  disabled={saving || !integrationEnabled}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {resyncError && <div className="text-sm text-destructive">{resyncError}</div>}
+
+        {statusSyncEnabled && !initialConfig.externalWebhookId && (
+          <p className="text-xs text-muted-foreground">
+            {intl.formatMessage({
+              id: 'admin.integrationProviders.trello.finishSetup',
+              defaultMessage: 'Turn status sync off and on to finish setup.',
+            })}
+          </p>
+        )}
+
+        <StatusSyncConfig
+          integrationId={integrationId}
+          integrationType="trello"
+          config={initialConfig}
+          enabled={integrationEnabled}
+          externalStatuses={externalStatuses}
+        />
+
+        <OnDeleteConfig
+          integrationId={integrationId}
+          integrationType="trello"
+          config={initialConfig}
+          enabled={integrationEnabled}
+        />
+      </IntegrationSection>
+      <TicketStatusSyncConfig
+        integrationId={integrationId}
+        config={initialConfig}
+        enabled={integrationEnabled}
+        externalStatuses={externalStatuses}
+      />
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
@@ -390,39 +422,22 @@ export function TrelloConfig({
           {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
-
-      {resyncError && <div className="text-sm text-destructive">{resyncError}</div>}
-
-      {statusSyncEnabled && !initialConfig.externalWebhookId && (
-        <p className="text-xs text-muted-foreground">
-          {intl.formatMessage({
-            id: 'admin.integrationProviders.trello.finishSetup',
-            defaultMessage: 'Turn status sync off and on to finish setup.',
-          })}
-        </p>
-      )}
-
-      <StatusSyncConfig
-        integrationId={integrationId}
-        integrationType="trello"
-        config={initialConfig}
-        enabled={integrationEnabled}
-        externalStatuses={externalStatuses}
-      />
-
-      <TicketStatusSyncConfig
-        integrationId={integrationId}
-        config={initialConfig}
-        enabled={integrationEnabled}
-        externalStatuses={externalStatuses}
-      />
-
-      <OnDeleteConfig
-        integrationId={integrationId}
-        integrationType="trello"
-        config={initialConfig}
-        enabled={integrationEnabled}
-      />
+      <IntegrationFooter>
+        <div className="flex items-center justify-between">
+          <div>
+            <Label htmlFor="enabled-toggle" className="text-base font-medium">
+              {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
+            </Label>
+            <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.pause)}</p>
+          </div>
+          <Switch
+            id="enabled-toggle"
+            checked={integrationEnabled}
+            onCheckedChange={handleEnabledChange}
+            disabled={saving}
+          />
+        </div>
+      </IntegrationFooter>
     </div>
   )
 }

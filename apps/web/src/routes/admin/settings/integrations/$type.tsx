@@ -68,7 +68,7 @@ function IntegrationSettingsPage() {
   if (!entry) throw notFound()
 
   const { data } = useSuspenseQuery(adminQueries.integrationByType(type))
-  const { tab } = Route.useSearch()
+  const { tab, appSearch } = Route.useSearch()
   const navigate = Route.useNavigate()
   const clearTab = useCallback(
     () => void navigate({ search: (previous) => ({ ...previous, tab: undefined }), replace: true }),
@@ -80,6 +80,7 @@ function IntegrationSettingsPage() {
       type={type}
       entry={entry}
       data={data}
+      appSearch={appSearch}
       historyRequested={tab === 'history'}
       onHistoryHandled={clearTab}
     />

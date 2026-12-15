@@ -100,6 +100,12 @@ test.describe("a provider's page in the teammate language", () => {
           // A connected tracker: health, its panel, status mapping, and the
           // sync history dialog.
           await openAdminIn(page, '/admin/settings/integrations/linear', locale)
+          await page
+            .getByRole('button', {
+              name: w('admin.settings.integrations.area.connection'),
+              exact: true,
+            })
+            .click()
           await expectShownOnce(
             page.getByText(w('admin.integrationProviders.common.integrationEnabled'), {
               exact: true,
@@ -130,8 +136,14 @@ test.describe("a provider's page in the teammate language", () => {
           // A connected chat provider: the channel router, then the disconnect
           // confirmation, cancelled.
           await openAdminIn(page, '/admin/settings/integrations/discord', locale)
+          await page
+            .getByRole('button', {
+              name: w('admin.settings.integrations.area.connection'),
+              exact: true,
+            })
+            .click()
           await expectShownOnce(
-            page.getByText(w('admin.integrationProviders.common.notificationRouting'), {
+            page.getByText(w('admin.settings.integrations.area.destination'), {
               exact: true,
             })
           )

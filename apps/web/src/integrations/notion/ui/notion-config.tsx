@@ -10,6 +10,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
+import {
+  IntegrationSection,
+  IntegrationFooter,
+} from '@/components/admin/settings/integrations/integration-section'
 import { useUpdateIntegration } from '@/lib/client/mutations'
 import { OnDeleteConfig } from '@/components/admin/settings/integrations/on-delete-config'
 import { fetchNotionDatabasesFn, type NotionDatabase } from '@/integrations/notion/server/functions'
@@ -138,91 +142,94 @@ export function NotionConfig({
   const saving = updateMutation.isPending
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
-          </Label>
-          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.pause)}</p>
-        </div>
-        <Switch
-          id="enabled-toggle"
-          checked={integrationEnabled}
-          onCheckedChange={handleEnabledChange}
-          disabled={saving}
-        />
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="database-select">{intl.formatMessage(WORDS.database)}</Label>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={fetchDatabases}
-            disabled={loadingDatabases}
-            className="h-8 gap-1.5 text-xs"
-          >
-            <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingDatabases ? 'animate-spin' : ''}`} />
-            {intl.formatMessage(PROVIDER_WORDS.refresh)}
-          </Button>
-        </div>
-        {databaseError ? (
-          <p className="text-sm text-destructive">{databaseError}</p>
-        ) : (
-          <Select
-            value={selectedDatabase}
-            onValueChange={handleDatabaseChange}
-            disabled={loadingDatabases || saving || !integrationEnabled}
-          >
-            <SelectTrigger id="database-select" className="w-full">
-              {loadingDatabases ? (
-                <div className="flex items-center gap-2">
-                  <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>{intl.formatMessage(WORDS.loadingDatabases)}</span>
-                </div>
-              ) : (
-                <SelectValue placeholder={intl.formatMessage(WORDS.selectDatabase)} />
-              )}
-            </SelectTrigger>
-            <SelectContent>
-              {databases.map((database) => (
-                <SelectItem key={database.id} value={database.id}>
-                  {database.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
-      </div>
-
-      <div className="space-y-3">
-        <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
-        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.chooseEvents)}</p>
-        <div className="space-y-3 pt-2">
-          {EVENT_CONFIG.map((event) => (
-            <div
-              key={event.id}
-              className="flex items-center justify-between rounded-lg border border-border/50 p-3"
+    <div className="space-y-4">
+      <IntegrationSection
+        area="destination"
+        summary={
+          databases.find((d) => d.id === selectedDatabase)?.name ||
+          intl.formatMessage(WORDS.selectDatabase)
+        }
+      >
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="database-select">{intl.formatMessage(WORDS.database)}</Label>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={fetchDatabases}
+              disabled={loadingDatabases}
+              className="h-8 gap-1.5 text-xs"
             >
-              <div>
-                <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
-                <div className="text-xs text-muted-foreground">
-                  {intl.formatMessage(event.description)}
-                </div>
-              </div>
-              <Switch
-                checked={eventSettings[event.id] ?? false}
-                onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
-                disabled={saving || !integrationEnabled}
-              />
-            </div>
-          ))}
+              <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingDatabases ? 'animate-spin' : ''}`} />
+              {intl.formatMessage(PROVIDER_WORDS.refresh)}
+            </Button>
+          </div>
+          {databaseError ? (
+            <p className="text-sm text-destructive">{databaseError}</p>
+          ) : (
+            <Select
+              value={selectedDatabase}
+              onValueChange={handleDatabaseChange}
+              disabled={loadingDatabases || saving || !integrationEnabled}
+            >
+              <SelectTrigger id="database-select" className="w-full">
+                {loadingDatabases ? (
+                  <div className="flex items-center gap-2">
+                    <ArrowPathIcon className="h-4 w-4 animate-spin" />
+                    <span>{intl.formatMessage(WORDS.loadingDatabases)}</span>
+                  </div>
+                ) : (
+                  <SelectValue placeholder={intl.formatMessage(WORDS.selectDatabase)} />
+                )}
+              </SelectTrigger>
+              <SelectContent>
+                {databases.map((database) => (
+                  <SelectItem key={database.id} value={database.id}>
+                    {database.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
         </div>
-      </div>
+      </IntegrationSection>
+      <IntegrationSection area="feedback" summary={intl.formatMessage(EVENT_CONFIG[0].label)}>
+        <div className="space-y-3">
+          <Label className="text-base font-medium">
+            {intl.formatMessage(PROVIDER_WORDS.events)}
+          </Label>
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.chooseEvents)}</p>
+          <div className="space-y-3 pt-2">
+            {EVENT_CONFIG.map((event) => (
+              <div
+                key={event.id}
+                className="flex items-center justify-between rounded-lg border border-border/50 p-3"
+              >
+                <div>
+                  <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {intl.formatMessage(event.description)}
+                  </div>
+                </div>
+                <Switch
+                  aria-label={intl.formatMessage(event.label)}
+                  checked={eventSettings[event.id] ?? false}
+                  onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
+                  disabled={saving || !integrationEnabled}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
 
+        <OnDeleteConfig
+          integrationId={integrationId}
+          integrationType="notion"
+          config={initialConfig}
+          enabled={integrationEnabled}
+        />
+      </IntegrationSection>
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
@@ -235,13 +242,22 @@ export function NotionConfig({
           {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
-
-      <OnDeleteConfig
-        integrationId={integrationId}
-        integrationType="notion"
-        config={initialConfig}
-        enabled={integrationEnabled}
-      />
+      <IntegrationFooter>
+        <div className="flex items-center justify-between">
+          <div>
+            <Label htmlFor="enabled-toggle" className="text-base font-medium">
+              {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
+            </Label>
+            <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.pause)}</p>
+          </div>
+          <Switch
+            id="enabled-toggle"
+            checked={integrationEnabled}
+            onCheckedChange={handleEnabledChange}
+            disabled={saving}
+          />
+        </div>
+      </IntegrationFooter>
     </div>
   )
 }
