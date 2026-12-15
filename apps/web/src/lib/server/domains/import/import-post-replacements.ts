@@ -1,6 +1,7 @@
 /** Set-based replacements for existing posts matched by a CSV source ID. */
 import { createId, toUuid, type PostId, type PrincipalId, type PostTagId } from '@quackback/ids'
 import { db, eq, inArray, and, sql, postVotes, postTagAssignments, posts } from '@/lib/server/db'
+import { retryOnDeadlock } from '@/lib/server/utils/pg-error'
 import type { ProcessedRow } from './import-row-resolver'
 
 /** Source of votes created by the CSV pipeline, on insert and on re-import. */
@@ -44,35 +45,39 @@ export async function replaceImportedPosts(updates: Map<PostId, PostReplacement>
     }))
   )
 
-  await db.transaction(async (tx) => {
-    // Use the same lock order as voteOnPost and removeVote. Updating posts
-    // first can deadlock when a voter removes an imported vote mid-replacement.
-    if (replaceVotes.length) {
-      await tx
-        .delete(postVotes)
-        .where(
-          and(inArray(postVotes.postId, replaceVotes), eq(postVotes.sourceType, VOTE_SOURCE_TYPE))
-        )
-      // A batch is limited to 100 posts, but each can have many voters.
-      const chunkSize = 1000
-      for (let i = 0; i < votes.length; i += chunkSize) {
+  // Overlapping imports or a post merge can lock two posts in opposite orders.
+  // Retry only this transaction. New CSV rows were inserted before it began.
+  await retryOnDeadlock(() =>
+    db.transaction(async (tx) => {
+      // Use the same lock order as voteOnPost and removeVote. Updating posts
+      // first can deadlock when a voter removes an imported vote mid-replacement.
+      if (replaceVotes.length) {
         await tx
-          .insert(postVotes)
-          .values(votes.slice(i, i + chunkSize))
-          .onConflictDoNothing()
+          .delete(postVotes)
+          .where(
+            and(inArray(postVotes.postId, replaceVotes), eq(postVotes.sourceType, VOTE_SOURCE_TYPE))
+          )
+        // A batch is limited to 100 posts, but each can have many voters.
+        const chunkSize = 1000
+        for (let i = 0; i < votes.length; i += chunkSize) {
+          await tx
+            .insert(postVotes)
+            .values(votes.slice(i, i + chunkSize))
+            .onConflictDoNothing()
+        }
       }
-    }
-    await tx.execute(sql`
-      UPDATE ${posts} AS p
-      SET title = v.title, content = v.content, content_language = NULL,
-          status_id = CASE WHEN v.status_given THEN v.status_id ELSE p.status_id END,
-          vote_count = COALESCE(v.vote_count, p.vote_count), updated_at = statement_timestamp()
-      FROM (VALUES ${values}) AS v(id, title, content, status_given, status_id, vote_count)
-      WHERE p.id = v.id
-    `)
-    await tx
-      .delete(postTagAssignments)
-      .where(inArray(postTagAssignments.postId, [...updates.keys()]))
-    if (tags.length) await tx.insert(postTagAssignments).values(tags).onConflictDoNothing()
-  })
+      await tx.execute(sql`
+        UPDATE ${posts} AS p
+        SET title = v.title, content = v.content, content_language = NULL,
+            status_id = CASE WHEN v.status_given THEN v.status_id ELSE p.status_id END,
+            vote_count = COALESCE(v.vote_count, p.vote_count), updated_at = statement_timestamp()
+        FROM (VALUES ${values}) AS v(id, title, content, status_given, status_id, vote_count)
+        WHERE p.id = v.id
+      `)
+      await tx
+        .delete(postTagAssignments)
+        .where(inArray(postTagAssignments.postId, [...updates.keys()]))
+      if (tags.length) await tx.insert(postTagAssignments).values(tags).onConflictDoNothing()
+    })
+  )
 }
