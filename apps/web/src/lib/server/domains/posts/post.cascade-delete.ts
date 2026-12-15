@@ -128,6 +128,17 @@ export async function getPostExternalLinks(postId: PostId, permissions: readonly
       onDeleteDefault: integration.config?.onDeleteAction === 'archive' ? 'archive' : 'nothing',
     })
   }
+  // Only available destinations need eligibility checks. Search and writes
+  // still recheck full post access against the current actor.
+  if (trackers.size) {
+    const { isTestEvent } = await import('@/lib/server/events/test-event')
+    const { isFeaturePaused } = await import('@/lib/server/domains/plan-limits/plan-limits.service')
+    if (
+      (await isTestEvent({ entityId: postId, payload: {} })) ||
+      (await isFeaturePaused('integrations'))
+    )
+      trackers.clear()
+  }
   return { links, trackers: [...trackers.values()] }
 }
 
