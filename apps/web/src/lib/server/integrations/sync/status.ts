@@ -5,15 +5,17 @@ import {
   sql,
   integrations,
   integrationDestinations,
+  posts,
   postExternalLinks,
   ticketExternalLinks,
 } from '@/lib/server/db'
-import type { IntegrationId } from '@quackback/ids'
+import { fromUuid, type IntegrationId, type PostId } from '@quackback/ids'
 import type { HookJobData } from '@/lib/server/events/hook-job'
 import type { JobSqlExecutor } from '@/lib/server/jobs/job-queue'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { queueSyncOperation } from './ledger'
 import { installationIdentity, linkTarget, reviewDestination, syncOperationKey } from './identity'
+import { postReviewStatus } from '../status-mapping'
 import { hookSource } from './hooks'
 
 /** Status is a remote edit too. No adapter currently declares verified conditional writes. */
@@ -56,6 +58,22 @@ export async function queueStatusSync(data: HookJobData, tx: JobSqlExecutor) {
   )
   if (!link) throw new Error('Status sync link is no longer available')
   if (!link.sync_scope) return null
+  if (source.sourceType === 'post') {
+    // A move or a rules edit after resolution invalidates a stale proposal.
+    const [post] = getExecuteRows<{ status_id: string | null; board_id: string }>(
+      await tx.execute(sql`SELECT status_id, board_id FROM posts
+        WHERE ${eq(posts.id, source.sourceId as PostId)} AND deleted_at IS NULL`)
+    )
+    if (!post?.status_id) return null
+    const statusId = fromUuid('post_status', post.status_id)
+    const proposed = postReviewStatus(config, statusId, fromUuid('board', post.board_id))
+    if (
+      !proposed ||
+      statusId !== data.config.sourceStatusId ||
+      proposed !== data.config.remoteStatus
+    )
+      return null
+  }
   const reviewed = { id: target.linkId, syncScope: link.sync_scope }
   const connection = {
     id: integrationId,

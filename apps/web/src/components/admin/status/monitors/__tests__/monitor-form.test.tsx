@@ -4,6 +4,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 
 const createMutate = vi.fn()
+const updateMutate = vi.fn()
+const testMutate = vi.fn()
+const segmentList = vi.fn<() => { id: string; name: string }[]>(() => [])
 
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
@@ -13,11 +16,11 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 vi.mock('@/lib/client/mutations/status', () => ({
   useCreateStatusComponent: () => ({ mutateAsync: createMutate, isPending: false }),
-  useUpdateStatusComponent: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useTestStatusMonitorNow: () => ({ mutate: vi.fn(), isPending: false, data: undefined }),
+  useUpdateStatusComponent: () => ({ mutateAsync: updateMutate, isPending: false }),
+  useTestStatusMonitorNow: () => ({ mutate: testMutate, isPending: false, data: undefined }),
 }))
 vi.mock('@/lib/client/hooks/use-segments-queries', () => ({
-  useSegments: () => ({ data: [], isLoading: false }),
+  useAdminSegments: () => ({ data: segmentList(), isLoading: false }),
 }))
 vi.mock('@/lib/client/hooks/use-team-members', () => ({
   useAdminTeamMembers: () => ({
@@ -56,11 +59,12 @@ function health(
 
 function renderForm(
   h: StatusMonitorHealthList = health(),
-  original: StatusComponentAdmin | null = null
+  original: StatusComponentAdmin | null = null,
+  groups: Array<{ id: string; name: string; shareIncident?: boolean }> = []
 ) {
   return render(
     <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>
-      <MonitorForm original={original} groups={[]} health={h} defaultGroupId={null} />
+      <MonitorForm original={original} groups={groups} health={h} defaultGroupId={null} />
     </IntlProvider>
   )
 }
@@ -68,19 +72,39 @@ function renderForm(
 const tile = (container: HTMLElement, type: string) =>
   container.querySelector(`[data-type-tile="${type}"]`) as HTMLElement
 
-beforeEach(() => createMutate.mockReset())
+beforeEach(() => {
+  createMutate.mockReset().mockResolvedValue({ id: 'new', checkType: 'http' })
+  updateMutate.mockReset().mockResolvedValue({ id: 'saved', checkType: 'http' })
+  testMutate.mockReset()
+  segmentList.mockReset()
+})
+function clickButton(name: RegExp | string) {
+  fireEvent.click(screen.getByRole('button', { name }))
+}
+function toggleSharing() {
+  fireEvent.click(screen.getByRole('switch', { name: 'Show on status page' }))
+}
+const fill = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } })
 afterEach(cleanup)
 
 describe('<MonitorForm>', () => {
-  it('starts on HTTP(S) with a URL, Test now and the publish choice', () => {
+  it('starts new URL checks privately, with team alerts but without public settings', () => {
     renderForm()
     expect(screen.getByLabelText('URL')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Test now' })).toBeTruthy()
-    expect(screen.getByText('When it goes Down')).toBeTruthy()
+    expect(screen.getByText('Team only')).toBeTruthy()
+    expect(screen.getByText('Team alerts')).toBeTruthy()
+    expect(screen.queryByLabelText('Minutes before it posts')).toBeNull()
+    expect(screen.queryByText('Certificate expiry warning')).toBeNull()
+    expect(screen.queryByText('Group')).toBeNull()
   })
 
   it("lets the workspace's own words keep their direction", () => {
     const { container } = renderForm()
+    toggleSharing()
+    clickButton('Use a different public name')
+    clickButton(/Public display/)
     for (const id of ['monitor-name', 'monitor-public-name', 'monitor-description']) {
       expect(container.querySelector(`#${id}`)?.getAttribute('dir'), id).toBe('auto')
     }
@@ -91,6 +115,9 @@ describe('<MonitorForm>', () => {
     fireEvent.click(tile(container, 'heartbeat'))
     expect(screen.queryByLabelText('URL')).toBeNull()
     expect(screen.getByText('Your ping URL is shown when you save.')).toBeTruthy()
+    expect(screen.getByText('Automatic · 1 min')).toBeTruthy()
+    expect(screen.queryByLabelText('Grace period')).toBeNull()
+    clickButton(/Grace period/)
     expect(screen.getByLabelText('Grace period')).toBeTruthy()
   })
 
@@ -142,6 +169,7 @@ describe('<MonitorForm>', () => {
     renderForm(health(), original)
     expect((screen.getByLabelText('Host') as HTMLInputElement).value).toBe('mail.example.com')
     expect((screen.getByRole('textbox', { name: 'Port' }) as HTMLInputElement).value).toBe('994')
+    clickButton(/Team alerts/)
     expect(screen.getByText('Certificate expiry warning')).toBeTruthy()
   })
 
@@ -151,6 +179,8 @@ describe('<MonitorForm>', () => {
     expect(screen.queryByLabelText('URL')).toBeNull()
     expect(screen.getByLabelText('Domain name')).toBeTruthy()
     expect(screen.getByLabelText('Record type')).toBeTruthy()
+    expect(screen.queryByLabelText('DNS server')).toBeNull()
+    clickButton(/DNS server/)
     expect(screen.getByLabelText('DNS server')).toBeTruthy()
     expect(screen.queryByText('Certificate expiry warning')).toBeNull()
     expect(screen.getByLabelText('Monitoring interval')).toBeTruthy()
@@ -164,47 +194,87 @@ describe('<MonitorForm>', () => {
     expect(screen.queryByText('Alerts')).toBeNull()
     expect(screen.queryByText('When it goes Down')).toBeNull()
     expect(screen.getByLabelText('Friendly name')).toBeTruthy()
+    expect(
+      screen.getByRole('switch', { name: 'Show on status page' }).getAttribute('aria-checked')
+    ).toBe('true')
+    clickButton('Use a different public name')
     expect(screen.getByLabelText('Name on status page')).toBeTruthy()
   })
 
-  it("shows the chosen type's hint once, under the type picker", () => {
+  it('offers one Website / API choice and preserves the keyword payload', () => {
     const { container } = renderForm()
-    expect(screen.getByText('Checks the status code')).toBeTruthy()
-    expect(screen.queryByText('Checks a name resolves')).toBeNull()
-    fireEvent.click(tile(container, 'dns'))
-    expect(screen.getByText('Checks a name resolves')).toBeTruthy()
-    expect(screen.queryByText('Checks the status code')).toBeNull()
+    expect(container.querySelectorAll('[data-type-tile]')).toHaveLength(6)
+    expect(tile(container, 'keyword')).toBeNull()
+    fill('URL', 'https://example.com/health')
+    expect(screen.getByLabelText('Friendly name')).toHaveProperty('value', 'example.com')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Check for text on the page' }))
+    clickButton('Test now')
+    expect(testMutate).not.toHaveBeenCalled()
+    expect(screen.getByText('Enter the text to look for.')).toBeTruthy()
+    fill('Keyword', 'Healthy')
+    clickButton('Test now')
+    expect(testMutate.mock.calls[0][0]).toMatchObject({
+      keyword: { text: 'Healthy', mode: 'present', caseInsensitive: true },
+    })
+    fireEvent.submit(container.querySelector('form')!)
+    expect(createMutate.mock.calls[0][0]).toMatchObject({
+      name: 'example.com',
+      monitor: {
+        checkType: 'keyword',
+        visibility: 'hidden',
+        check: { keyword: { text: 'Healthy', mode: 'present' } },
+      },
+    })
   })
-
-  it('gives Manual a whole row when the type picker is two columns wide', () => {
-    const { container } = renderForm()
-    expect(tile(container, 'manual').className).toContain('col-span-2')
-    expect(tile(container, 'http').className).not.toContain('col-span-2')
+  it('preserves a typed name when the target changes, and allows grouping a private check', () => {
+    const { container } = renderForm(health(), null, [{ id: 'group', name: 'Core' }])
+    expect(screen.getByLabelText('Group')).toBeTruthy()
+    fill('URL', 'https://demo.example.com')
+    fill('Friendly name', 'Checkout')
+    fill('URL', 'https://example.com/health')
+    expect(screen.getByLabelText('Friendly name')).toHaveProperty('value', 'Checkout')
+    fireEvent.submit(container.querySelector('form')!)
+    expect(createMutate.mock.calls[0][0].monitor.visibility).toBe('hidden')
   })
-
-  it('locks the checked types with a lock when the plan has no room left', () => {
+  it('offers only Manual at capacity and explains why', () => {
     const { container } = renderForm(health({ maxMonitors: 3, usedMonitors: 3 }))
-    expect(tile(container, 'http').querySelector('svg')).toBeTruthy()
-    expect(
-      tile(container, 'http').querySelector('[role="radio"]')!.hasAttribute('data-disabled')
-    ).toBe(true)
-    expect(tile(container, 'manual').querySelector('svg')).toBeNull()
+    expect(tile(container, 'http')).toBeNull()
+    expect(screen.queryByLabelText('URL')).toBeNull()
+    expect(screen.getByText(/Paused and team-only/)).toBeTruthy()
+    fill('Friendly name', 'Support')
+    fireEvent.submit(container.querySelector('form')!)
+    expect(createMutate.mock.calls[0][0].monitor).toMatchObject({
+      checkType: 'manual',
+      visibility: 'everyone',
+    })
   })
-
-  it('asks how it shows when Down in the When it goes Down card, not the status page card', () => {
+  it('shows impact and the posting window alongside the audience when shared', () => {
     const { container } = renderForm()
-    const statusCard = container.querySelector('[data-status-page-card]') as HTMLElement
-    const whenDown = container.querySelector('[data-when-down-card]') as HTMLElement
-    expect(statusCard.textContent).not.toContain('When down, show as')
-    expect(whenDown.textContent).toContain('When down, show as')
-    expect(whenDown.textContent).toContain('Confirm first')
-    expect(whenDown.textContent).toContain('Post automatically')
+    toggleSharing()
+    const card = container.querySelector('[data-status-page-card]')!
+    expect(card.textContent).toContain('When down, show as')
+    expect(card.textContent).toContain('After a review window')
+    expect(card.textContent).toContain('post after 10 min and email subscribers')
+    expect(screen.queryByText('Segments')).toBeNull()
+    expect(screen.queryByLabelText('Name on status page')).toBeNull()
   })
-
-  it('folds Advanced into the Check card', () => {
+  it('reveals an invalid HTTP request, focuses the problem and refuses to probe or save', () => {
     const { container } = renderForm()
-    const check = container.querySelector('[data-check-card]') as HTMLElement
-    expect(check.textContent).toContain('Advanced')
+    fill('URL', 'https://example.com')
+    const check = container.querySelector('[data-check-card]')!
+    expect(check.textContent).toContain('HTTP request')
+    expect(check.textContent).not.toContain('no headers')
+    clickButton(/HTTP request/)
+    fill('Expected codes', 'oops')
+    clickButton(/HTTP request/)
+    expect(screen.queryByLabelText('Expected codes')).toBeNull()
+    clickButton('Test now')
+    expect(testMutate).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(screen.getByLabelText('Expected codes'))
+    fireEvent.submit(container.querySelector('form')!)
+    expect(createMutate).not.toHaveBeenCalled()
+    fill('Expected codes', '200')
+    expect(screen.getByLabelText('Expected codes')).toBeTruthy()
   })
 
   it('says what is missing on save and sends nothing', () => {
@@ -218,15 +288,69 @@ describe('<MonitorForm>', () => {
     expect(screen.getByText('Enter a full http:// or https:// URL.')).toBeTruthy()
   })
 
-  it('folds the status page card to one line when Hidden', () => {
-    const { container } = renderForm()
-    const card = container.querySelector('[data-status-page-card]') as HTMLElement
-    fireEvent.click(
-      Array.from(card.querySelectorAll('label')).find((l) => l.textContent === 'Hidden')!
-    )
-    expect(screen.getByText('Hidden: alerts only, never on the status page')).toBeTruthy()
+  it('preserves the POST method even for an explicitly empty API request body', () => {
+    const original = {
+      id: 'm',
+      checkType: 'http',
+      name: 'Health',
+      visibility: 'hidden',
+      segmentIds: [],
+      checkConfig: { url: 'https://example.com', method: 'POST', body: '', secretHeaderNames: [] },
+    } as unknown as StatusComponentAdmin
+    renderForm(health(), original)
+    clickButton(/HTTP request/)
+    expect(screen.getByRole('combobox', { name: 'Method' })).toBeDisabled()
+    clickButton('Test now')
+    expect(testMutate.mock.calls[0][0]).toMatchObject({ method: 'POST', body: '' })
+  })
+
+  it('keeps an alias and custom window while sharing is temporarily off', () => {
+    renderForm()
+    toggleSharing()
+    clickButton('Use a different public name')
+    fill('Name on status page', 'Store')
+    fill('Minutes before it posts', '15')
+    toggleSharing()
+    expect(screen.getByText('No public service or subscriber emails.')).toBeTruthy()
     expect(screen.queryByLabelText('Name on status page')).toBeNull()
-    expect(screen.queryByText('When it goes Down')).toBeNull()
+    expect(screen.queryByLabelText('Minutes before it posts')).toBeNull()
+    toggleSharing()
+    expect(screen.getByLabelText('Name on status page')).toHaveProperty('value', 'Store')
+    expect(screen.getByLabelText('Minutes before it posts')).toHaveProperty('value', '15')
+  })
+  it('preserves a hidden segment list when the viewer cannot list segments', () => {
+    const original = {
+      id: 'm',
+      checkType: 'manual',
+      name: 'Orders',
+      visibility: 'hidden',
+      segmentIds: ['kept'],
+      showUptime: true,
+    } as unknown as StatusComponentAdmin
+    const { container } = renderForm(health(), original)
+    toggleSharing()
+    expect(screen.getByText(/Existing restrictions are kept/)).toBeTruthy()
+    fireEvent.submit(container.querySelector('form')!)
+    expect(updateMutate.mock.calls[0][0]).toMatchObject({
+      segmentIds: ['kept'],
+      monitor: { visibility: 'segments' },
+    })
+  })
+  it('puts freshness with publication and surfaces an invalid nested webhook mapping', () => {
+    const { container } = renderForm()
+    fireEvent.click(tile(container, 'inbound'))
+    expect(screen.queryByText('Alert freshness')).toBeNull()
+    toggleSharing()
+    fill('Minutes before it posts', '60')
+    expect(screen.getByText('Alert freshness')).toBeTruthy()
+    expect(screen.getByText(/Another Down alert/)).toBeTruthy()
+    clickButton(/JSON fields/)
+    fill('Friendly name', 'Payments')
+    fill('State field', 'data..state')
+    clickButton(/JSON fields/)
+    fireEvent.submit(container.querySelector('form')!)
+    expect(createMutate).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(screen.getByLabelText('State field'))
   })
 
   it('shows the checked monitors left on the plan', () => {
@@ -238,8 +362,8 @@ describe('<MonitorForm>', () => {
     const { container } = renderForm(
       health({ maxMonitors: 0 }, { planName: 'Pro', canUpgrade: true })
     )
-    expect(tile(container, 'http').textContent).toContain('Pro')
-    expect(tile(container, 'manual').querySelector('[data-checked]')).toBeTruthy()
+    expect(tile(container, 'http')).toBeNull()
+    expect(screen.getByText('You set the status')).toBeTruthy()
     expect(screen.getByText(/Checked monitors come with the Pro plan\./)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Upgrade' })).toBeTruthy()
   })
@@ -249,13 +373,19 @@ describe('<MonitorForm>', () => {
     expect(container.querySelector('[data-plan-line]')).toBeNull()
   })
 
-  it('offers Down and Up alert recipients for a Heartbeat, without the certificate warning', () => {
+  it('links recipients until split, and shows certificate reminders only for TLS', () => {
     const { container } = renderForm()
-    expect(container.querySelector('[data-alert-recipients="down-alerts"]')).toBeTruthy()
-    expect(screen.getByText('Certificate expiry warning')).toBeTruthy()
-    fireEvent.click(tile(container, 'heartbeat'))
+    clickButton(/Team alerts/)
     expect(screen.getByText('Down alerts')).toBeTruthy()
+    expect(screen.queryByText('Up alerts')).toBeNull()
+    expect(screen.queryByText('Certificate expiry warning')).toBeNull()
+    fill('URL', 'http://example.com')
+    expect(screen.queryByText('Certificate expiry warning')).toBeNull()
+    fill('URL', 'https://example.com')
+    expect(screen.getByText('Certificate expiry warning')).toBeTruthy()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Same recipients for recovery' }))
     expect(screen.getByText('Up alerts')).toBeTruthy()
+    fireEvent.click(tile(container, 'heartbeat'))
     expect(screen.queryByText('Certificate expiry warning')).toBeNull()
   })
 
@@ -283,6 +413,9 @@ describe('<MonitorForm>', () => {
       upAlertRecipients: null,
     } as unknown as StatusComponentAdmin
     const { container } = renderForm(health(), original)
+    expect(screen.getByText(/Down alerts → Ada/)).toBeTruthy()
+    clickButton(/Team alerts/)
+    expect(screen.getByText('Up alerts')).toBeTruthy()
     const down = container.querySelector('[data-alert-recipients="down-alerts"]') as HTMLElement
     const ada = down.querySelector('[data-teammate="principal_ada"]') as HTMLElement
     expect(ada.textContent).toBe('Ada')
@@ -321,7 +454,8 @@ describe('<MonitorForm>', () => {
 
     it('checks from every location by default, Down when a majority fail', () => {
       const { container } = renderForm(withLocations([NL, VA, SG]))
-      expect(screen.getByText('Checked from')).toBeTruthy()
+      clickButton(/Checked from/)
+      expect(screen.getByText('Down when 2 of 3 locations fail')).toBeTruthy()
       for (const name of ['Netherlands', 'Virginia', 'Singapore']) {
         expect(box(container, name).getAttribute('aria-checked')).toBe('true')
       }
@@ -339,11 +473,38 @@ describe('<MonitorForm>', () => {
 
     it('starts with the locations the plan allows and holds the rest back', () => {
       const { container } = renderForm(withLocations([NL, VA, SG], 2))
+      clickButton(/Checked from/)
       expect(box(container, 'Netherlands').getAttribute('aria-checked')).toBe('true')
       expect(box(container, 'Virginia').getAttribute('aria-checked')).toBe('true')
       expect(box(container, 'Singapore').getAttribute('aria-checked')).toBe('false')
       expect(box(container, 'Singapore').getAttribute('data-disabled')).not.toBeNull()
       expect(screen.getByText('Your plan checks each monitor from up to 2 locations.')).toBeTruthy()
+      fill('URL', 'https://example.org/health')
+      clickButton('Create monitor')
+      expect(createMutate.mock.calls[0][0].monitor).not.toHaveProperty('checkSources')
+    })
+
+    it('keeps automatic locations on a rename, even when the plan caps the selection', () => {
+      const original = {
+        id: 'status_comp_api',
+        name: 'API',
+        checkType: 'http',
+        checkConfig: { url: 'https://example.org' },
+        intervalSeconds: 60,
+        escalationMinutes: 10,
+        checkSources: null,
+        downQuorum: null,
+        visibility: 'hidden',
+        segmentIds: [],
+      } as unknown as StatusComponentAdmin
+      const { container } = renderForm(withLocations([NL, VA, SG], 2), original)
+      fill('Friendly name', 'Checkout')
+      clickButton('Save changes')
+      expect(updateMutate.mock.calls[0][0].monitor).not.toHaveProperty('checkSources')
+      clickButton(/Checked from/)
+      fireEvent.click(box(container, 'Virginia'))
+      clickButton('Save changes')
+      expect(updateMutate.mock.calls[1][0].monitor.checkSources).toEqual(['builtin'])
     })
   })
 })

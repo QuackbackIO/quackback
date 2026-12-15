@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { publishedAtToPublishState, toPublishState } from '../changelog'
+import {
+  createChangelogSchema,
+  publishedAtToPublishState,
+  toPublishState,
+  updateChangelogSchema,
+} from '../changelog'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '../../markdown-length'
 
 describe('publishedAtToPublishState', () => {
   afterEach(() => {
@@ -82,6 +88,29 @@ describe('toPublishState', () => {
     expect(result.type).toBe('scheduled')
     if (result.type === 'scheduled') {
       expect(result.publishAt).toBeInstanceOf(Date)
+    }
+  })
+})
+
+describe('how long an entry may be', () => {
+  const longest = 'a'.repeat(MAX_MARKDOWN_LENGTH)
+  const entry = { title: 'Title', publishState: { type: 'draft' } }
+
+  it('takes an entry and an edit as long as the limit', () => {
+    expect(createChangelogSchema.safeParse({ ...entry, content: longest }).success).toBe(true)
+    expect(updateChangelogSchema.safeParse({ id: 'changelog_1', content: longest }).success).toBe(
+      true
+    )
+  })
+
+  it('refuses one character more, and says how long it may be', () => {
+    const tooLong = `${longest}a`
+    for (const parsed of [
+      createChangelogSchema.safeParse({ ...entry, content: tooLong }),
+      updateChangelogSchema.safeParse({ id: 'changelog_1', content: tooLong }),
+    ]) {
+      expect(parsed.success).toBe(false)
+      expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([MARKDOWN_TOO_LONG])
     }
   })
 })

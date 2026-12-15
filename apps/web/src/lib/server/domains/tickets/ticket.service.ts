@@ -21,7 +21,6 @@ import {
   isNull,
   inArray,
   lt,
-  gt,
   sql,
   asc,
   desc,
@@ -243,6 +242,14 @@ function orderByForTicketSort(sort: TicketSort): SQL[] {
   }
 }
 
+// Timestamps must keep PostgreSQL's microseconds. Rounding a cursor to
+// a JS Date can repeat the last row ascending or skip its neighbours descending.
+type TicketCursor = Pick<Ticket, 'id' | 'priority' | 'slaApplied'> & {
+  createdAt: string
+  updatedAt: string
+  dueAt: string | null
+}
+
 /**
  * Keyset cursor comparison for a sort: rows strictly after the cursor row in
  * the sort's order, assembled by the shared `buildKeysetCondition` (a
@@ -253,7 +260,7 @@ function orderByForTicketSort(sort: TicketSort): SQL[] {
  * conversation.query.ts's `cursorConditionForSort`, which uses the same
  * builder.
  */
-function cursorConditionForTicketSort(sort: TicketSort, t: Ticket): SQL {
+function cursorConditionForTicketSort(sort: TicketSort, t: TicketCursor): SQL {
   const d = ticketSortDescriptorFor(sort)
   const idTie = d.direction === 'asc' ? ascColumn(tickets.id, t.id) : descColumn(tickets.id, t.id)
   switch (d.primary) {
@@ -287,28 +294,22 @@ function cursorConditionForTicketSort(sort: TicketSort, t: Ticket): SQL {
       // due_at ASC NULLS LAST, id ASC — the same NULLS-LAST boundary shape as
       // conversation.query.ts's waiting sort: a cursor in the NULL tail only
       // precedes later NULL rows (by id); otherwise later dates OR the whole
-      // NULL tail.
-      const dueCol: KeysetColumn = t.dueAt
+      // NULL tail. The cursor's due date is compared at full precision, as
+      // for the created and updated sorts.
+      const dueAt = t.dueAt === null ? null : sql`${t.dueAt}::timestamptz`
+      const dueCol: KeysetColumn = dueAt
         ? {
-            equal: eq(tickets.dueAt, t.dueAt),
-            strict: or(gt(tickets.dueAt, t.dueAt), isNull(tickets.dueAt))!,
+            equal: sql`${tickets.dueAt} = ${dueAt}`,
+            strict: or(sql`${tickets.dueAt} > ${dueAt}`, isNull(tickets.dueAt))!,
           }
         : { equal: isNull(tickets.dueAt), strict: undefined }
       return buildKeysetCondition([dueCol, idTie])
     }
-    case 'createdAt': {
-      const col =
-        d.direction === 'asc'
-          ? ascColumn(tickets.createdAt, t.createdAt)
-          : descColumn(tickets.createdAt, t.createdAt)
-      return buildKeysetCondition([col, idTie])
-    }
-    case 'updatedAt':
-    default: {
-      const col =
-        d.direction === 'asc'
-          ? ascColumn(tickets.updatedAt, t.updatedAt)
-          : descColumn(tickets.updatedAt, t.updatedAt)
+    case 'createdAt':
+    case 'updatedAt': {
+      const column = tickets[d.primary]
+      const time = sql`${t[d.primary]}::timestamptz`
+      const col = d.direction === 'asc' ? ascColumn(column, time) : descColumn(column, time)
       return buildKeysetCondition([col, idTie])
     }
   }
@@ -355,10 +356,21 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
   const mentioned = filter.mentionedPrincipalId
   const mentionTimes = mentioned && filter.mentionOrder ? ticketMentionTimesSql(mentioned) : null
 
-  let cursor: Ticket | null = null
+  let cursor: TicketCursor | null = null
   // The mention order's cursor carries its own position (afterMention).
   if (filter.cursor && !mentionTimes) {
-    const [row] = await db.select().from(tickets).where(eq(tickets.id, filter.cursor)).limit(1)
+    const [row] = await db
+      .select({
+        id: tickets.id,
+        priority: tickets.priority,
+        slaApplied: tickets.slaApplied,
+        createdAt: sql<string>`${tickets.createdAt}::text`,
+        updatedAt: sql<string>`${tickets.updatedAt}::text`,
+        dueAt: sql<string | null>`${tickets.dueAt}::text`,
+      })
+      .from(tickets)
+      .where(eq(tickets.id, filter.cursor))
+      .limit(1)
     if (row) cursor = row
   }
 
@@ -378,7 +390,10 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
   // onto the FTS match — "42" finds ticket #42 as well as any FTS hit on "42".
   const searchCondition = search
     ? (() => {
-        const { condition } = ticketFtsMatch(search)
+        const { condition } = ticketFtsMatch(search, {
+          stripInternal: false,
+          excludeConversationLinked: filter.excludeConversationLinked,
+        })
         const numMatch = /^#?(\d+)$/.exec(search)
         return numMatch ? or(condition, eq(tickets.number, Number(numMatch[1])))! : condition
       })()

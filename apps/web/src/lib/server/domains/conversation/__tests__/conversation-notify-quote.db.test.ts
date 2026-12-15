@@ -7,6 +7,7 @@
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { principal, conversations, conversationMessages } from '@/lib/server/db'
+import type { TiptapContent } from '@/lib/shared/db-types'
 
 const sendEmail = vi.hoisted(() =>
   vi.fn<(options: Record<string, unknown>) => Promise<{ sent: boolean }>>()
@@ -34,7 +35,11 @@ afterEach(fixture.rollback)
 afterAll(fixture.close)
 
 async function replyAfter(
-  previous: Array<{ senderType: 'visitor' | 'agent' | 'system'; content: string }>
+  previous: Array<{
+    senderType: 'visitor' | 'agent' | 'system'
+    content: string
+    contentJson?: TiptapContent
+  }>
 ) {
   const [visitor] = await testDb
     .insert(principal)
@@ -51,6 +56,7 @@ async function replyAfter(
       conversationId: conversation.id,
       senderType: row.senderType,
       content: row.content,
+      contentJson: ('contentJson' in row && row.contentJson) || null,
       principalId: row.senderType === 'visitor' ? visitor.id : null,
       createdAt: new Date(start + i * 60_000),
     }))
@@ -99,4 +105,28 @@ it('quotes a teammate mention as @Label, never its principal id', async () => {
     },
   ])
   expect(quoted?.text).toBe('Asking @Quinn Johnson')
+})
+
+it('quotes a formatted message as its words, never its markdown', async () => {
+  const quoted = await replyAfter([
+    { senderType: 'visitor', content: 'The question' },
+    {
+      senderType: 'agent',
+      content: 'Try the **reset** page',
+      contentJson: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'Try the ' },
+              { type: 'text', text: 'reset', marks: [{ type: 'bold' }] },
+              { type: 'text', text: ' page' },
+            ],
+          },
+        ],
+      },
+    },
+  ])
+  expect(quoted?.text).toBe('Try the reset page')
 })

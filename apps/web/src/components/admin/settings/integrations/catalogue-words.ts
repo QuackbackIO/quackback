@@ -14,7 +14,7 @@ const CATEGORY: Record<IntegrationCategory, MessageDescriptor> = defineMessages(
   },
   issue_tracking: {
     id: 'admin.integrationCatalog.category.issueTracking',
-    defaultMessage: 'Issue tracking',
+    defaultMessage: 'Work tracking',
   },
   support_crm: {
     id: 'admin.integrationCatalog.category.supportCrm',

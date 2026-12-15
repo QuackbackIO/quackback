@@ -1,6 +1,10 @@
 import { defineConfig } from 'vitest/config'
 import path from 'path'
 import { serverWorkers } from './apps/web/src/lib/build/server-workers'
+import {
+  testDatabaseEnv,
+  testRunEnvironment,
+} from './apps/web/src/lib/server/__tests__/test-database'
 
 export default defineConfig({
   // Server code imports its worker-thread scripts with `?server-worker`.
@@ -23,6 +27,10 @@ export default defineConfig({
     testTimeout: 20000,
     include: ['**/*.test.ts', '**/*.test.tsx'],
     setupFiles: [path.resolve(__dirname, './vitest.setup.ts')],
+    // Checks the test database once, before any file runs.
+    globalSetup: [
+      path.resolve(__dirname, './apps/web/src/lib/server/__tests__/test-database-preflight.ts'),
+    ],
     exclude: [
       '**/node_modules/**',
       '**/.next/**',
@@ -42,11 +50,12 @@ export default defineConfig({
     typecheck: {
       enabled: false,
     },
-    env: {
-      DATABASE_URL:
-        process.env.TEST_DATABASE_URL ??
-        'postgresql://postgres:password@localhost:5432/quackback_test',
-    },
+    // Database tests use TEST_DATABASE_URL (from the environment, or else
+    // from .env) and nothing else. The workers' DATABASE_URL is always
+    // replaced: with that database, or with a closed port when none was
+    // chosen, so the shell's or .env's DATABASE_URL (the development
+    // database) never reaches a test.
+    env: testDatabaseEnv(testRunEnvironment(__dirname).env),
     // Run the CIMD fetch transport through Vite so its tests can stand in for
     // DNS and the address classifier (cimd-transport.test.ts).
     server: { deps: { inline: ['@better-auth/cimd'] } },

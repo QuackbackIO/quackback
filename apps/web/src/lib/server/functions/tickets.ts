@@ -438,17 +438,22 @@ export const getTicketLinksFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_VIEW })
     const actor = await policyActorFromAuth(ctx)
-    const { getTicketForActor } = await import('@/lib/server/domains/tickets/ticket.service')
-    const { getTrackerForTicket, listLinkedTickets } =
+    const { getTrackerForTicket, listLinkedTickets, ticketLinkContext } =
       await import('@/lib/server/domains/tickets/ticket-links.service')
     const ticketId = data.ticketId as TicketId
-    const ticket = await getTicketForActor(ticketId, actor)
-    if (ticket.type === 'tracker') {
+    const { type, hasExternalTrackers } = await ticketLinkContext(ticketId, actor)
+    if (type === 'tracker') {
       const { items, hiddenCount } = await listLinkedTickets(ticketId, actor)
-      return { tracker: null, trackerHidden: false, linked: items, hiddenCount }
+      return {
+        hasExternalTrackers,
+        tracker: null,
+        trackerHidden: false,
+        linked: items,
+        hiddenCount,
+      }
     }
     const { tracker, hidden } = await getTrackerForTicket(ticketId, actor)
-    return { tracker, trackerHidden: hidden, linked: [], hiddenCount: 0 }
+    return { hasExternalTrackers, tracker, trackerHidden: hidden, linked: [], hiddenCount: 0 }
   })
 
 export const linkTicketToTrackerFn = createServerFn({ method: 'POST' })
@@ -491,7 +496,8 @@ export const fetchTicketExternalLinksFn = createServerFn({ method: 'GET' })
     const actor = await policyActorFromAuth(ctx)
     const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
     await assertTicketVisible(data.ticketId as TicketId, actor)
-    const { listTicketExternalLinks, listLinkableTrackers } =
+    const { listLinkableTrackers } = await import('@/lib/server/integrations/manual-links')
+    const { listTicketExternalLinks } =
       await import('@/lib/server/domains/tickets/ticket-external-links.service')
     const [links, trackers] = await Promise.all([
       listTicketExternalLinks(data.ticketId as TicketId),
@@ -507,6 +513,7 @@ export const linkTicketIssueFn = createServerFn({ method: 'POST' })
     z.object({
       ticketId: z.string(),
       issue: z.string().trim().min(1).max(500),
+      scope: z.string().max(200).optional(),
       integrationType: z.string().min(1).max(50).default('github'),
       /** For a tracker serving several repositories: the one the issue must belong to. */
       destinationId: z.string().max(100).optional(),
@@ -522,6 +529,7 @@ export const linkTicketIssueFn = createServerFn({ method: 'POST' })
       data.issue,
       actor,
       data.integrationType,
+      data.scope,
       data.destinationId
     )
   })
@@ -534,6 +542,8 @@ export const createTicketIssueFn = createServerFn({ method: 'POST' })
     z.object({
       ticketId: z.string(),
       integrationType: z.string().min(1).max(50),
+      title: z.string().trim().min(1).max(200).optional(),
+      scope: z.string().max(200).optional(),
       /** For a tracker serving several repositories: where to create it (default: the default one). */
       destinationId: z.string().max(100).optional(),
     })
@@ -543,12 +553,7 @@ export const createTicketIssueFn = createServerFn({ method: 'POST' })
     const actor = await policyActorFromAuth(ctx)
     const { createIssueForTicket } =
       await import('@/lib/server/domains/tickets/ticket-external-links.service')
-    return createIssueForTicket(
-      data.ticketId as TicketId,
-      data.integrationType,
-      actor,
-      data.destinationId
-    )
+    return createIssueForTicket(data.ticketId as TicketId, data.integrationType, actor, data)
   })
 
 /** Resync a ticket with its linked issues: replies with no comment yet go
@@ -1385,4 +1390,29 @@ export const removeTicketParticipantFn = createServerFn({ method: 'POST' })
         actorDisplayName: ctx.user.name,
       }
     )
+  })
+
+export const searchTicketIssuesFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      ticketId: z.string(),
+      integrationType: z.string().min(1).max(50),
+      query: z.string().trim().min(1).max(160),
+      scope: z.string().max(200),
+    })
+  )
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_ASSIGN })
+    const actor = await policyActorFromAuth(ctx)
+    const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
+    await assertTicketVisible(data.ticketId as TicketId, actor)
+    const { syncSourceForActor } = await import('@/lib/server/integrations/sync/eligibility')
+    const { isFeaturePaused } = await import('@/lib/server/domains/plan-limits/plan-limits.service')
+    if (
+      (await isFeaturePaused('integrations')) ||
+      !(await syncSourceForActor({ sourceType: 'ticket', sourceId: data.ticketId }, actor))
+    )
+      return []
+    const { searchTracker } = await import('@/lib/server/integrations/manual-links')
+    return searchTracker(data.integrationType, data.query, data.scope)
   })

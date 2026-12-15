@@ -15,7 +15,7 @@ import {
 } from '../openapi'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 import { INT4_MAX } from '@/lib/shared/schemas/taxonomy'
-import { TimestampSchema, NullableTimestampSchema } from './common'
+import { MarkdownBodySchema, TimestampSchema, NullableTimestampSchema } from './common'
 import { errorResponses } from './errors'
 
 const CategorySchema = z.object({
@@ -112,7 +112,7 @@ const UpdateCategoryBodySchema = createRequestBodySchema({
 const CreateArticleBodySchema = createRequestBodySchema({
   categoryId: TypeIdSchema.meta({ description: 'Category the article belongs to' }),
   title: z.string().min(1).max(200),
-  content: z.string().min(1).meta({ description: 'Article body as markdown' }),
+  content: MarkdownBodySchema.meta({ description: 'Article body as markdown' }),
   slug: z
     .string()
     .max(200)
@@ -128,7 +128,7 @@ const CreateArticleBodySchema = createRequestBodySchema({
 const UpdateArticleBodySchema = createRequestBodySchema({
   categoryId: TypeIdSchema.optional(),
   title: z.string().min(1).max(200).optional(),
-  content: z.string().min(1).optional().meta({ description: 'Article body as markdown' }),
+  content: MarkdownBodySchema.optional().meta({ description: 'Article body as markdown' }),
   slug: z.string().max(200).optional(),
   description: z.string().max(300).optional(),
   publishedAt: z.string().datetime().nullable().optional().meta({

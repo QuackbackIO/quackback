@@ -38,11 +38,14 @@ import {
 import { recomputeTicketFirstResponse } from '../ticket-first-response'
 
 const titles: string[] = []
+const people: PrincipalId[] = []
 afterAll(async () => {
   for (const title of titles) {
     await testSql()`DELETE FROM conversation_messages WHERE ticket_id IN (SELECT id FROM tickets WHERE title = ${title})`
     await testSql()`DELETE FROM tickets WHERE title = ${title}`
   }
+  // The teammate would otherwise hold a seat in every later suite's count.
+  await testSql()`DELETE FROM principal WHERE id = ANY(${people.map((id) => toUuid(id))}::uuid[])`
   await closeHarness()
 })
 
@@ -55,6 +58,7 @@ describe('a recompute that races a reply', () => {
     `
     const customer = createId('principal') as PrincipalId
     const teammate = createId('principal') as PrincipalId
+    people.push(customer, teammate)
     await testDb()
       .insert(principal)
       .values([

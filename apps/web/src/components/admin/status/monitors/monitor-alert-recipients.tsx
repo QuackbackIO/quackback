@@ -98,7 +98,11 @@ export function AlertRecipientsField({
           onChange({ mode: mode as AlertRecipients['mode'], ids: value.ids })
         }
       >
-        <SelectTrigger className="w-full" aria-labelledby={`${id}-label`}>
+        <SelectTrigger
+          className="w-full min-w-0"
+          aria-invalid={invalid}
+          aria-labelledby={`${id}-label`}
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

@@ -1,3 +1,4 @@
+import { readIntercomCustomers } from './customer-page'
 import type { IntegrationDefinition } from '@/lib/server/integrations/types'
 import { getIntercomOAuthUrl, exchangeIntercomCode } from '@/integrations/intercom/server/oauth'
 import { intercomCatalog } from '@/integrations/intercom/server/catalog'
@@ -15,6 +16,7 @@ export const intercomIntegration: IntegrationDefinition = {
     exchangeCode: exchangeIntercomCode,
   },
   // No hook — Intercom is inbound (enrichment), not outbound (notifications)
+  readCustomerPage: readIntercomCustomers,
   context: intercomContext,
   platformCredentials: [
     {

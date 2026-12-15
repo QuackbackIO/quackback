@@ -14,7 +14,10 @@ import {
   consentPageLocation,
   consentQueryFields,
   consentQueryFromSearch,
+  consentRestartLocation,
 } from '@/lib/shared/oauth-consent-query'
+import { MCP_AS_SCOPES } from '@/lib/shared/api-key-scopes'
+import { shapeMcpAuthorizeParams } from '@/lib/shared/mcp-consent-scopes'
 
 const SECRET = 'consent-query-test-secret-at-least-32-chars'
 
@@ -99,5 +102,65 @@ describe('consent signed query', () => {
       new URLSearchParams(raw).getAll('ba_param')
     )
     expect(await verifyOAuthQueryParams(rebuilt, SECRET)).toBe(true)
+  })
+})
+
+describe('consent restart', () => {
+  const CATALOGUE = MCP_AS_SCOPES.join(' ')
+
+  it('sends a query signed with less than the catalogue back through authorize', async () => {
+    const raw = await signedQuery('12345678901234567890')
+    const location = consentRestartLocation(`?${raw}`)
+    expect(location?.startsWith('/api/auth/oauth2/authorize?')).toBe(true)
+    const params = new URL(location!, 'http://localhost:3000').searchParams
+
+    // The request as the client made it, with the page asked for.
+    expect(params.get('prompt')).toBe('consent')
+    expect(params.get('scope')).toBe('openid read:feedback write:feedback')
+    expect(params.get('state')).toBe('12345678901234567890')
+    expect(params.get('client_id')).toBe('client-1')
+    expect(params.get('redirect_uri')).toBe('http://127.0.0.1:47819/callback')
+    expect(params.get('code_challenge')).toBe('E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM')
+    expect(params.getAll('resource')).toEqual([
+      'http://localhost:3000/api/mcp',
+      'http://localhost:3000/api/other',
+    ])
+    // Nothing of the old signature rides along.
+    for (const name of ['sig', 'exp', 'ba_iat', 'ba_pl', 'ba_param']) {
+      expect(params.has(name), name).toBe(false)
+    }
+  })
+
+  it('keeps the other prompt values the request had', async () => {
+    const raw = new URLSearchParams(await signedQuery('s'))
+    raw.set('prompt', 'login')
+    const location = consentRestartLocation(raw.toString())
+    expect(new URL(location!, 'http://localhost:3000').searchParams.get('prompt')).toBe(
+      'login consent'
+    )
+  })
+
+  it('comes back from authorize with the catalogue, so it is not sent round again', async () => {
+    const location = consentRestartLocation(await signedQuery('s'))
+    const params = new URL(location!, 'http://localhost:3000').searchParams
+    shapeMcpAuthorizeParams(params)
+    expect(params.get('scope')).toBe(CATALOGUE)
+    expect(params.get('qb_requested_scope')).toBe('openid read:feedback write:feedback')
+    expect(consentRestartLocation(params.toString())).toBeNull()
+  })
+
+  it('lets a query that already carries the catalogue go on to the page', () => {
+    expect(consentRestartLocation(`?client_id=c&scope=${encodeURIComponent(CATALOGUE)}`)).toBeNull()
+    const reordered = [...MCP_AS_SCOPES].reverse().join(' ')
+    expect(consentRestartLocation(new URLSearchParams({ scope: reordered }).toString())).toBeNull()
+  })
+
+  it("only ever points at this server's own authorize path", () => {
+    const hostile = new URLSearchParams({
+      scope: 'read:feedback',
+      redirect_uri: 'https://elsewhere.example/cb',
+      callbackUrl: '//elsewhere.example',
+    })
+    expect(consentRestartLocation(hostile.toString())).toMatch(/^\/api\/auth\/oauth2\/authorize\?/)
   })
 })

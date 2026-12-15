@@ -128,6 +128,12 @@ describe('registerJiraWebhook', () => {
     expect(result).toEqual({ webhookId: '42' })
     const body = JSON.parse(fetchMock.mock.calls[0][1].body)
     expect(body.webhooks[0].jqlFilter).toBe('project = PROJ')
+    expect(body.webhooks[0].events).toEqual(['jira:issue_updated'])
+    await registerJiraWebhook('tok', 'cloud-1', 'https://app.example.com/hook', 'PROJ', true)
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).webhooks[0].events).toEqual([
+      'jira:issue_updated',
+      'jira:issue_created',
+    ])
     expect(body).not.toHaveProperty('secret')
     expect(JSON.stringify(body)).not.toContain('EMPTY')
   })
