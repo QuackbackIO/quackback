@@ -351,7 +351,10 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
   // onto the FTS match — "42" finds ticket #42 as well as any FTS hit on "42".
   const searchCondition = search
     ? (() => {
-        const { condition } = ticketFtsMatch(search)
+        const { condition } = ticketFtsMatch(search, {
+          stripInternal: false,
+          excludeConversationLinked: filter.excludeConversationLinked,
+        })
         const numMatch = /^#?(\d+)$/.exec(search)
         return numMatch ? or(condition, eq(tickets.number, Number(numMatch[1])))! : condition
       })()
