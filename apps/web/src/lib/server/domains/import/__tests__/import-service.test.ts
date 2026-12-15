@@ -5,7 +5,8 @@
  * duplicating).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { PrincipalId } from '@quackback/ids'
+import { createId, type PrincipalId } from '@quackback/ids'
+import { PgDialect } from 'drizzle-orm/pg-core'
 
 const hoisted = vi.hoisted(() => ({
   findFirstPostStatuses: vi.fn(),
@@ -15,12 +16,12 @@ const hoisted = vi.hoisted(() => ({
   findManyPostExternalLinks: vi.fn(),
   insertValues: vi.fn(),
   onConflictDoNothing: vi.fn(),
-  updateSet: vi.fn(),
-  updateWhere: vi.fn(),
+  execute: vi.fn(),
   deleteWhere: vi.fn(),
 }))
 
-vi.mock('@/lib/server/db', () => ({
+vi.mock('@/lib/server/db', async () => ({
+  sql: (await import('drizzle-orm')).sql,
   db: {
     query: {
       postStatuses: {
@@ -43,12 +44,9 @@ vi.mock('@/lib/server/db', () => ({
         return { onConflictDoNothing: hoisted.onConflictDoNothing }
       },
     }),
-    update: (_table: unknown) => ({
-      set: (...args: unknown[]) => {
-        hoisted.updateSet(...args)
-        return { where: hoisted.updateWhere }
-      },
-    }),
+    transaction(fn: (tx: unknown) => Promise<void>) {
+      return fn({ ...this, execute: hoisted.execute })
+    },
     delete: (_table: unknown) => ({
       where: hoisted.deleteWhere,
     }),
@@ -71,6 +69,7 @@ import type { ImportUserResolver } from '../user-resolver'
 
 function fakeResolver(principalId: PrincipalId): ImportUserResolver {
   return {
+    preload: vi.fn(),
     resolve: vi.fn().mockResolvedValue(principalId),
     flushPendingCreates: vi.fn().mockResolvedValue(0),
     get pendingCount() {
@@ -83,6 +82,7 @@ function fakeResolver(principalId: PrincipalId): ImportUserResolver {
 function emailKeyedResolver(fallback: PrincipalId): ImportUserResolver {
   const byEmail = new Map<string, PrincipalId>()
   return {
+    preload: vi.fn(),
     resolve: vi.fn(async (email: string | null) => {
       if (!email) return fallback
       if (!byEmail.has(email)) byEmail.set(email, `principal_${email}` as PrincipalId)
@@ -99,6 +99,7 @@ function emailKeyedResolver(fallback: PrincipalId): ImportUserResolver {
 function nameKeyedResolver(fallback: PrincipalId): ImportUserResolver {
   const byName = new Map<string, PrincipalId>()
   return {
+    preload: vi.fn(),
     resolve: vi.fn(async (email: string | null, name: string | null) => {
       if (email) return fallback
       const trimmed = name?.trim()
@@ -123,7 +124,7 @@ describe('processBatch', () => {
     hoisted.findManyBoards.mockResolvedValue([])
     hoisted.findManyPostExternalLinks.mockResolvedValue([])
     hoisted.onConflictDoNothing.mockResolvedValue(undefined)
-    hoisted.updateWhere.mockResolvedValue(undefined)
+    hoisted.execute.mockResolvedValue(undefined)
     hoisted.deleteWhere.mockResolvedValue(undefined)
   })
 
@@ -293,7 +294,7 @@ describe('processBatch', () => {
 
     it('updates the existing post instead of creating a duplicate when source_id matches', async () => {
       hoisted.findManyPostExternalLinks.mockResolvedValue([
-        { externalId: 'ext-1', postId: 'post_existing' },
+        { externalId: 'ext-1', postId: createId('post') },
       ])
       const rows = [
         {
@@ -313,9 +314,8 @@ describe('processBatch', () => {
 
       expect(result.imported).toBe(0)
       expect(result.updated).toBe(1)
-      expect(hoisted.updateSet).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Updated title', content: 'Updated body' })
-      )
+      const query = new PgDialect().sqlToQuery(hoisted.execute.mock.calls[0][0])
+      expect(query.params).toEqual(expect.arrayContaining(['Updated title', 'Updated body']))
       expect(hoisted.deleteWhere).toHaveBeenCalled()
     })
   })
@@ -396,7 +396,7 @@ describe('processBatch', () => {
 
     it('replaces prior import-sourced votes when updating a matched row', async () => {
       hoisted.findManyPostExternalLinks.mockResolvedValue([
-        { externalId: 'idea-1', postId: 'post_existing' },
+        { externalId: 'idea-1', postId: createId('post') },
       ])
       const rows = [
         { title: 'Dark mode v2', content: 'Please', source_id: 'idea-1', author_name: 'Jane' },
@@ -413,7 +413,8 @@ describe('processBatch', () => {
       )
 
       expect(result.updated).toBe(1)
-      expect(hoisted.updateSet).toHaveBeenCalledWith(expect.objectContaining({ voteCount: 1 }))
+      const query = new PgDialect().sqlToQuery(hoisted.execute.mock.calls[0][0])
+      expect(query.params).toContain(1)
       expect(hoisted.deleteWhere).toHaveBeenCalled()
       const voteInsertCall = hoisted.insertValues.mock.calls.find((call) => {
         const arg = call[0] as { sourceType?: string }[]
