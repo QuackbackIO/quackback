@@ -14,6 +14,7 @@ import { test, expect } from '../../support/fixtures'
 import { callServerFn, personApi } from '../../support/server-fns'
 import { supportDb } from '../../support/db'
 import { supportEnv } from '../../support/env'
+import { waitForHydration } from '../../utils/helpers'
 import {
   createIncident,
   createSegment,
@@ -516,7 +517,10 @@ test(
     const outage = /: 75% uptime, Partial outage, no incidents$/
     // The buttons have accessible names. Only the open tooltip renders the text.
     const dayDetails = page.getByText(outage)
-    await desktop.getByRole('button', { name: outage }).hover()
+    const day = desktop.getByRole('button', { name: outage })
+    // A long service list can render before the pointer handlers are attached.
+    await waitForHydration(day)
+    await day.hover()
     await expect(dayDetails).toBeVisible()
 
     await page.mouse.move(0, 0)
