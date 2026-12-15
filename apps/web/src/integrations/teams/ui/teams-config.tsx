@@ -10,7 +10,12 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
+import {
+  IntegrationSection,
+  IntegrationFooter,
+} from '@/components/admin/settings/integrations/integration-section'
 import { useUpdateIntegration } from '@/lib/client/mutations'
+import { EventSections } from '@/components/admin/settings/integrations/shared/event-sections'
 import { useStatusEventConfigs } from '@/components/admin/settings/integrations/shared/status-events'
 import {
   fetchTeamsTeamsFn,
@@ -162,146 +167,123 @@ export function TeamsConfig({
   const saving = updateMutation.isPending
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            {intl.formatMessage(PROVIDER_WORDS.notificationsEnabled)}
-          </Label>
-          <p className="text-xs text-muted-foreground">
-            {intl.formatMessage(PROVIDER_WORDS.pauseNotifications, { name: 'Teams' })}
-          </p>
-        </div>
-        <Switch
-          id="enabled-toggle"
-          checked={integrationEnabled}
-          onCheckedChange={handleEnabledChange}
-          disabled={saving}
-        />
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="team-select">{intl.formatMessage(PROVIDER_WORDS.team)}</Label>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={fetchTeams}
-            disabled={loadingTeams}
-            className="h-8 gap-1.5 text-xs"
-          >
-            <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingTeams ? 'animate-spin' : ''}`} />
-            {intl.formatMessage(PROVIDER_WORDS.refresh)}
-          </Button>
-        </div>
-        {teamError ? (
-          <p className="text-sm text-destructive">{teamError}</p>
-        ) : (
-          <Select
-            value={selectedTeam}
-            onValueChange={handleTeamChange}
-            disabled={loadingTeams || saving || !integrationEnabled}
-          >
-            <SelectTrigger id="team-select" className="w-full">
-              {loadingTeams ? (
-                <div className="flex items-center gap-2">
-                  <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>{intl.formatMessage(PROVIDER_WORDS.loadingTeams)}</span>
-                </div>
-              ) : (
-                <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectTeam)} />
-              )}
-            </SelectTrigger>
-            <SelectContent>
-              {teams.map((team) => (
-                <SelectItem key={team.id} value={team.id}>
-                  <span>{team.name}</span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.teamHint)}</p>
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="channel-select">{intl.formatMessage(PROVIDER_WORDS.channel)}</Label>
-          {selectedTeam && (
+    <div className="space-y-4">
+      <IntegrationSection
+        area="destination"
+        summary={
+          channels.find((c) => c.id === selectedChannel)?.name ||
+          intl.formatMessage(PROVIDER_WORDS.selectTeam)
+        }
+      >
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="team-select">{intl.formatMessage(PROVIDER_WORDS.team)}</Label>
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => fetchChannels(selectedTeam)}
-              disabled={loadingChannels}
+              onClick={fetchTeams}
+              disabled={loadingTeams}
               className="h-8 gap-1.5 text-xs"
             >
-              <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingChannels ? 'animate-spin' : ''}`} />
+              <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingTeams ? 'animate-spin' : ''}`} />
               {intl.formatMessage(PROVIDER_WORDS.refresh)}
             </Button>
-          )}
-        </div>
-        {channelError ? (
-          <p className="text-sm text-destructive">{channelError}</p>
-        ) : (
-          <Select
-            value={selectedChannel}
-            onValueChange={handleChannelChange}
-            disabled={!selectedTeam || loadingChannels || saving || !integrationEnabled}
-          >
-            <SelectTrigger id="channel-select" className="w-full">
-              {loadingChannels ? (
-                <div className="flex items-center gap-2">
-                  <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>{intl.formatMessage(PROVIDER_WORDS.loadingChannels)}</span>
-                </div>
-              ) : (
-                <SelectValue
-                  placeholder={intl.formatMessage(
-                    selectedTeam ? PROVIDER_WORDS.selectChannel : PROVIDER_WORDS.selectTeamFirst
-                  )}
-                />
-              )}
-            </SelectTrigger>
-            <SelectContent>
-              {channels.map((channel) => (
-                <SelectItem key={channel.id} value={channel.id}>
-                  <div className="flex items-center gap-2">
-                    <HashtagIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span>{channel.name}</span>
-                  </div>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.channelHint)}</p>
-      </div>
-
-      <div className="space-y-3">
-        <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
-        <p className="text-xs text-muted-foreground">
-          {intl.formatMessage(PROVIDER_WORDS.chooseNotificationEvents)}
-        </p>
-        <div className="space-y-3 pt-2">
-          {events.map((event) => (
-            <div
-              key={event.id}
-              className="flex items-center justify-between rounded-lg border border-border/50 p-3"
+          </div>
+          {teamError ? (
+            <p className="text-sm text-destructive">{teamError}</p>
+          ) : (
+            <Select
+              value={selectedTeam}
+              onValueChange={handleTeamChange}
+              disabled={loadingTeams || saving || !integrationEnabled}
             >
-              <div>
-                <div className="font-medium text-sm">{event.label}</div>
-                <div className="text-xs text-muted-foreground">{event.description}</div>
-              </div>
-              <Switch
-                checked={eventSettings[event.id] ?? false}
-                onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
-                disabled={saving || !integrationEnabled}
-              />
-            </div>
-          ))}
+              <SelectTrigger id="team-select" className="w-full">
+                {loadingTeams ? (
+                  <div className="flex items-center gap-2">
+                    <ArrowPathIcon className="h-4 w-4 animate-spin" />
+                    <span>{intl.formatMessage(PROVIDER_WORDS.loadingTeams)}</span>
+                  </div>
+                ) : (
+                  <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectTeam)} />
+                )}
+              </SelectTrigger>
+              <SelectContent>
+                {teams.map((team) => (
+                  <SelectItem key={team.id} value={team.id}>
+                    <span>{team.name}</span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.teamHint)}</p>
         </div>
-      </div>
 
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="channel-select">{intl.formatMessage(PROVIDER_WORDS.channel)}</Label>
+            {selectedTeam && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => fetchChannels(selectedTeam)}
+                disabled={loadingChannels}
+                className="h-8 gap-1.5 text-xs"
+              >
+                <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingChannels ? 'animate-spin' : ''}`} />
+                {intl.formatMessage(PROVIDER_WORDS.refresh)}
+              </Button>
+            )}
+          </div>
+          {channelError ? (
+            <p className="text-sm text-destructive">{channelError}</p>
+          ) : (
+            <Select
+              value={selectedChannel}
+              onValueChange={handleChannelChange}
+              disabled={!selectedTeam || loadingChannels || saving || !integrationEnabled}
+            >
+              <SelectTrigger id="channel-select" className="w-full">
+                {loadingChannels ? (
+                  <div className="flex items-center gap-2">
+                    <ArrowPathIcon className="h-4 w-4 animate-spin" />
+                    <span>{intl.formatMessage(PROVIDER_WORDS.loadingChannels)}</span>
+                  </div>
+                ) : (
+                  <SelectValue
+                    placeholder={intl.formatMessage(
+                      selectedTeam ? PROVIDER_WORDS.selectChannel : PROVIDER_WORDS.selectTeamFirst
+                    )}
+                  />
+                )}
+              </SelectTrigger>
+              <SelectContent>
+                {channels.map((channel) => (
+                  <SelectItem key={channel.id} value={channel.id}>
+                    <div className="flex items-center gap-2">
+                      <HashtagIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>{channel.name}</span>
+                    </div>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.channelHint)}</p>
+        </div>
+      </IntegrationSection>
+      <EventSections
+        events={events}
+        active={(event) => !!eventSettings[event.id]}
+        renderControl={(event) => (
+          <Switch
+            aria-label={event.label}
+            checked={eventSettings[event.id] ?? false}
+            onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
+            disabled={saving || !integrationEnabled}
+          />
+        )}
+      />
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
@@ -314,6 +296,24 @@ export function TeamsConfig({
           {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
+      <IntegrationFooter>
+        <div className="flex items-center justify-between">
+          <div>
+            <Label htmlFor="enabled-toggle" className="text-base font-medium">
+              {intl.formatMessage(PROVIDER_WORDS.notificationsEnabled)}
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              {intl.formatMessage(PROVIDER_WORDS.pauseNotifications, { name: 'Teams' })}
+            </p>
+          </div>
+          <Switch
+            id="enabled-toggle"
+            checked={integrationEnabled}
+            onCheckedChange={handleEnabledChange}
+            disabled={saving}
+          />
+        </div>
+      </IntegrationFooter>
     </div>
   )
 }

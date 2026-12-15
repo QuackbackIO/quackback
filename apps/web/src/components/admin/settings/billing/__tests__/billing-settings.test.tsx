@@ -81,9 +81,18 @@ const paidOverview: BillingProjectionOverview = {
     { id: 'business', name: 'Business' },
     { id: 'enterprise', name: 'Enterprise' },
   ],
-  seats: { used: 7, pending: 1, members: 6, purchased: null, limit: 20 },
-  ai: { includedCents: 3000, usedCents: 2520, extraCents: 1000, resetsAt: null },
+  seats: { used: 7, pending: 1, members: 6, limit: 20 },
+  ai: { includedCents: 3000, usedCents: 2520, resetsAt: null },
   hideBranding: false,
+}
+
+/** A date as the viewer's own zone shows it, as the page formats it. */
+function localDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  })
 }
 
 /** The plan card at the top of the page, found by the plan name in its heading. */
@@ -101,6 +110,8 @@ function renderView(
     locale?: string
     messages?: Record<string, string>
     limits?: PlanLimitsPage | null
+    canChangePlan?: boolean
+    justResumed?: boolean
   } = {}
 ) {
   return render(
@@ -123,6 +134,8 @@ function renderView(
         invoicesError={null}
         usage={overrides.usage}
         limits={overrides.limits}
+        canChangePlan={overrides.canChangePlan}
+        justResumed={overrides.justResumed}
       />
     </IntlProvider>
   )
@@ -157,14 +170,6 @@ describe('BillingPlansView', () => {
     expect(screen.getByText(/Wird am .*zurückgesetzt/)).toBeInTheDocument()
   })
 
-  it('calls the seat meter Team seats, as every other surface does', () => {
-    renderView({
-      overview: { ...paidOverview, seats: { ...paidOverview.seats!, purchased: 10 } },
-    })
-    expect(screen.getByText('Team seats', { selector: 'div' })).toBeInTheDocument()
-    expect(screen.queryByText('Seats', { selector: 'div' })).toBeNull()
-  })
-
   it('keeps only the monthly reset copy outside a trial', () => {
     renderView()
     expect(screen.queryByText(/Resets /)).not.toBeInTheDocument()
@@ -197,7 +202,7 @@ describe('BillingPlansView', () => {
     })
     expect(screen.getByText('AI usage')).toBeInTheDocument()
     expect(screen.getByText('84% used this period')).toBeInTheDocument()
-    expect(screen.getByText('Included usage is used first, then extra credit.')).toBeInTheDocument()
+    expect(screen.getByText('Included usage this period.')).toBeInTheDocument()
     expect(screen.queryByText(/\$25\.20/)).not.toBeInTheDocument()
     expect(screen.queryByText(/\$30\/mo included/)).not.toBeInTheDocument()
     expect(screen.getByText('Emails')).toBeInTheDocument()
@@ -230,7 +235,7 @@ describe('BillingPlansView', () => {
     expect(screen.queryByText(/per-seat pricing/)).not.toBeInTheDocument()
   })
 
-  it('shows leftover AI extra credit on Free', () => {
+  it('shows no AI meter on Free without included usage', () => {
     renderView({
       overview: {
         ...paidOverview,
@@ -240,14 +245,11 @@ describe('BillingPlansView', () => {
         canUpgrade: true,
         canManageBilling: true,
         renewalAt: null,
-        seats: { used: 1, pending: 0, members: 1, purchased: null },
-        ai: { includedCents: 0, usedCents: 0, extraCents: 1000, resetsAt: null },
+        seats: { used: 1, pending: 0, members: 1 },
+        ai: { includedCents: 0, usedCents: 0, resetsAt: null },
       },
     })
-    expect(screen.getByText('AI usage')).toBeInTheDocument()
-    expect(screen.getByText('0% used this period')).toBeInTheDocument()
-    expect(screen.getByText('Included usage is used first, then extra credit.')).toBeInTheDocument()
-    expect(screen.queryByText(/\$0\.00 of \$0\.00/)).not.toBeInTheDocument()
+    expect(screen.queryByText('AI usage')).not.toBeInTheDocument()
   })
 
   it('hides the seat meter on Free and offers trials', () => {
@@ -260,8 +262,8 @@ describe('BillingPlansView', () => {
         canUpgrade: true,
         canManageBilling: false,
         renewalAt: null,
-        seats: { used: 1, pending: 0, members: 1, purchased: null },
-        ai: { includedCents: 0, usedCents: 0, extraCents: 0, resetsAt: null },
+        seats: { used: 1, pending: 0, members: 1 },
+        ai: { includedCents: 0, usedCents: 0, resetsAt: null },
       },
     })
     expect(screen.queryByRole('button', { name: 'Add seats' })).not.toBeInTheDocument()
@@ -284,7 +286,7 @@ describe('BillingPlansView', () => {
         trialExpiresAt: '2026-09-01T00:00:00.000Z',
         canUpgrade: true,
         canManageBilling: false,
-        seats: { used: 3, pending: 0, members: 3, purchased: null, limit: 5 },
+        seats: { used: 3, pending: 0, members: 3, limit: 5 },
       },
     })
     expect(screen.getAllByText('Trial').length).toBeGreaterThan(0)
@@ -310,7 +312,7 @@ describe('BillingPlansView', () => {
         trialExpiresAt: '2026-08-18T00:00:00.000Z',
         canUpgrade: true,
         canManageBilling: false,
-        seats: { used: 3, pending: 0, members: 3, purchased: null },
+        seats: { used: 3, pending: 0, members: 3 },
       },
     })
     expect(screen.getByText('Order summary')).toBeInTheDocument()
@@ -333,7 +335,7 @@ describe('BillingPlansView', () => {
         trialExpiresAt: '2026-08-18T00:00:00.000Z',
         canUpgrade: true,
         canManageBilling: false,
-        seats: { used: 3, pending: 0, members: 3, purchased: null },
+        seats: { used: 3, pending: 0, members: 3 },
       },
     })
     expect(screen.getByText('Order summary')).toBeInTheDocument()
@@ -355,7 +357,7 @@ describe('BillingPlansView', () => {
         trialExpiresAt: '2026-09-01T00:00:00.000Z',
         canUpgrade: true,
         canManageBilling: false,
-        seats: { used: 4, pending: 1, members: 3, purchased: null },
+        seats: { used: 4, pending: 1, members: 3 },
       },
     })
     expect(within(currentPlanCard('Pro')).queryByRole('button', { name: /Upgrade to/ })).toBeNull()
@@ -398,7 +400,7 @@ describe('BillingPlansView', () => {
         canUpgrade: true,
         canManageBilling: false,
         renewalAt: null,
-        seats: { used: 3, pending: 0, members: 3, purchased: null },
+        seats: { used: 3, pending: 0, members: 3 },
       },
     })
     expect(screen.getByRole('radio', { name: /Save \$192\/yr/ })).toBeInTheDocument()
@@ -426,7 +428,7 @@ describe('BillingPlansView', () => {
         canUpgrade: true,
         canManageBilling: false,
         renewalAt: null,
-        seats: { used: 3, pending: 0, members: 3, purchased: null },
+        seats: { used: 3, pending: 0, members: 3 },
       },
     })
     fireEvent.click(screen.getByRole('radio', { name: 'Monthly' }))
@@ -453,15 +455,16 @@ describe('BillingPlansView', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('still shows purchased AI extra credit on the AI usage meter', () => {
+  it('meters AI against the included usage alone', () => {
     renderView({
       overview: {
         ...paidOverview,
-        ai: { includedCents: 3000, usedCents: 3000, extraCents: 1000, resetsAt: null },
+        ai: { includedCents: 3000, usedCents: 3000, resetsAt: null },
       },
     })
-    expect(screen.getByText('Included usage is used first, then extra credit.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Top up' })).not.toBeInTheDocument()
+    expect(screen.getByText('Included usage this period.')).toBeInTheDocument()
+    expect(screen.getByText('100% used this period')).toBeInTheDocument()
+    expect(screen.queryByText(/extra credit/)).not.toBeInTheDocument()
   })
 
   it('shows API requests and finite plan limits for the current subscription', () => {
@@ -637,5 +640,107 @@ describe('BillingPlansView with plan limits', () => {
       expect(screen.queryByRole('button', { name: /Subscribe to/ })).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled()
     })
+  })
+})
+
+describe('BillingPlansView with a plan set to end', () => {
+  const ending: BillingProjectionOverview = {
+    ...paidOverview,
+    renewalAt: null,
+    cancellationAt: '2026-09-12T12:00:00.000Z',
+  }
+  const monthlyCatalogue: BillingCatalogue = { ...catalogue, currentBillingPeriod: 'monthly' }
+
+  it('offers Resume plan on the current plan, posting it on its current period', () => {
+    renderView({ overview: ending, catalogue: monthlyCatalogue, canChangePlan: true })
+    // The page toggle starts on annual; the resume keeps the plan's own period.
+    const resume = screen.getByRole('button', { name: 'Resume plan' })
+    const form = resume.closest('form')
+    expect(form).toHaveAttribute('action', '/api/billing/session')
+    expect(form).toHaveAttribute('method', 'post')
+    expect(form?.querySelector('input[name="action"]')).toHaveValue('checkout')
+    expect(form?.querySelector('input[name="planId"]')).toHaveValue('business')
+    expect(form?.querySelector('input[name="billingPeriod"]')).toHaveValue('monthly')
+    expect(form?.querySelector('input[name="intent"]')).toHaveValue('resume')
+    expect(form?.querySelector('input[name="endsAt"]')).toHaveValue(ending.cancellationAt)
+    expect(screen.queryByRole('button', { name: 'Current plan' })).not.toBeInTheDocument()
+    expect(screen.getByText(`Ends ${localDay(ending.cancellationAt!)}`)).toBeInTheDocument()
+  })
+
+  it('prices the plan being resumed on its own period, whatever the toggle shows', () => {
+    renderView({ overview: ending, catalogue: monthlyCatalogue, canChangePlan: true })
+    const card = screen.getByRole('button', { name: 'Resume plan' }).closest('article')!
+    expect(within(card).getByText('$75')).toBeInTheDocument()
+    expect(within(card).getByText('billed monthly')).toBeInTheDocument()
+    expect(within(card).queryByText('$708 billed yearly')).toBeNull()
+  })
+
+  it('shows no Resume to a viewer who cannot change the plan', () => {
+    renderView({ overview: ending, catalogue: monthlyCatalogue, canChangePlan: false })
+    expect(screen.queryByRole('button', { name: 'Resume plan' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled()
+  })
+
+  it('shows the current plan, not Resume, while the resumed notice waits for new billing state', () => {
+    renderView({
+      overview: ending,
+      catalogue: monthlyCatalogue,
+      canChangePlan: true,
+      justResumed: true,
+    })
+    expect(screen.queryByRole('button', { name: 'Resume plan' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled()
+  })
+
+  it('shows no Resume when the plan is not set to end', () => {
+    renderView({ overview: paidOverview, catalogue: monthlyCatalogue, canChangePlan: true })
+    expect(screen.queryByRole('button', { name: 'Resume plan' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled()
+  })
+
+  it('says invoices are listed on this page', () => {
+    render(
+      <IntlProvider locale="en" messages={{}}>
+        <BillingPlansView
+          overview={paidOverview}
+          catalogue={catalogue}
+          catalogueError={null}
+          invoices={[]}
+          invoicesError={null}
+        />
+      </IntlProvider>
+    )
+    expect(screen.getByText('No invoices yet.')).toBeInTheDocument()
+    expect(screen.queryByText(/Manage billing\./)).not.toBeInTheDocument()
+  })
+})
+
+describe('BillingPlansView billing account actions', () => {
+  function portalForm(name: string): HTMLFormElement | null {
+    return screen.getByRole('button', { name }).closest('form')
+  }
+
+  it('offers the payment method and the billing details as separate actions', () => {
+    renderView({ canChangePlan: true })
+    const card = portalForm('Update payment method')
+    expect(card).toHaveAttribute('action', '/api/billing/session')
+    expect(card?.querySelector('input[name="action"]')).toHaveValue('portal')
+    expect(card?.querySelector('input[name="flow"]')).toHaveValue('card')
+    const details = portalForm('Update billing details')
+    expect(details?.querySelector('input[name="action"]')).toHaveValue('portal')
+    expect(details?.querySelector('input[name="flow"]')).toHaveValue('details')
+    expect(screen.queryByRole('button', { name: /Manage billing/ })).not.toBeInTheDocument()
+  })
+
+  it('shows neither to a viewer who cannot change the plan', () => {
+    renderView({ canChangePlan: false })
+    expect(screen.queryByRole('button', { name: /Update payment method/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Update billing details/ })).toBeNull()
+  })
+
+  it('shows neither without a billing account', () => {
+    renderView({ overview: { ...paidOverview, canManageBilling: false }, canChangePlan: true })
+    expect(screen.queryByRole('button', { name: /Update payment method/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Update billing details/ })).toBeNull()
   })
 })

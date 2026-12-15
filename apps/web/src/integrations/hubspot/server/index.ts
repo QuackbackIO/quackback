@@ -1,3 +1,4 @@
+import { readHubSpotCustomers } from './customer-page'
 import type { IntegrationDefinition } from '@/lib/server/integrations/types'
 import {
   getHubSpotOAuthUrl,
@@ -18,6 +19,7 @@ export const hubspotIntegration: IntegrationDefinition = {
   },
   // No hook — HubSpot is inbound (enrichment), not outbound (notifications)
   refreshToken: refreshHubSpotToken,
+  readCustomerPage: readHubSpotCustomers,
   context: hubspotContext,
   platformCredentials: [
     {

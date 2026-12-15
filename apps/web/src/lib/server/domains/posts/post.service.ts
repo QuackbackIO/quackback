@@ -70,6 +70,8 @@ import { isTestCustomer, notTestPrincipal } from '@/lib/server/test-data'
 import { resolveTestFeedbackActor } from '@/lib/server/test-customer-feedback'
 import { getSectionOrigins } from '@/lib/server/domains/settings/section-links'
 import { assertBoardOpen } from '@/lib/server/domains/plan-limits/plan-limits.board-guard'
+import type { StatusChangeCommentInput } from './post.status'
+import { afterCommit } from '@/lib/server/workspaces/after-commit'
 import { takeOverHeldStatusNotice } from './post.status-hold'
 import { queuePostLanguageNaming } from './post-language.queue'
 import {
@@ -134,6 +136,8 @@ export async function createPost(
     actor?: Actor
   },
   options?: {
+    /** Establish a reference atomically, before any post.created events. */
+    afterInsert?: (tx: Transaction, postId: PostId) => Promise<void>
     skipDispatch?: boolean
     headers?: Headers
     /**
@@ -400,6 +404,7 @@ export async function createPost(
           principalId: author.principalId,
         })
 
+        await options?.afterInsert?.(tx, newPost.id)
         if (!preparedAttachments) return newPost
         await options?.confirmAttachments?.(tx)
         const attachments = await attachFilesToPost(tx, preparedAttachments, newPost.id)
@@ -586,7 +591,7 @@ async function checkPostUpdate(id: PostId, input: UpdatePostInput) {
 /**
  * Check and copy the files an update names, before anything is written. The
  * post's own files pass through. Whoever calls this discards the set if the
- * update it hands it to (`updatePost`'s `preparedAttachments`) fails.
+ * update fails.
  */
 export function preparePostAttachments(
   id: PostId,
@@ -623,12 +628,8 @@ export async function updatePost(
     notifySubscribers?: boolean
     /** Who is attaching `input.attachments`. Defaults to the actor's own uploads. */
     attachmentSender?: AttachmentSender
-    /**
-     * `input.attachments` already checked and copied (`preparePostAttachments`),
-     * by a caller that had to know they were good before writing something
-     * else. That caller discards the set if this update fails.
-     */
-    preparedAttachments?: PreparedAttachments
+    /** A teammate's note accompanying the status in this edit. */
+    statusComment?: StatusChangeCommentInput
   } = {}
 ): Promise<Post> {
   log.info({ post_id: id }, 'update post')
@@ -667,10 +668,12 @@ export async function updatePost(
       updateData.contentJson = contentJson
       updateData.content = projectContentJsonToMarkdown(
         contentJson,
-        (input.content ?? existingPost.content).trim()
+        // Blank when the edit sent no markdown: the previous version's is not this document's.
+        (input.content ?? '').trim(),
+        existingPost.content
       )
     }
-    if (input.statusId !== undefined) updateData.statusId = input.statusId
+    if (!options.statusComment && input.statusId !== undefined) updateData.statusId = input.statusId
     if (input.ownerPrincipalId !== undefined) updateData.ownerPrincipalId = input.ownerPrincipalId
     if (input.eta !== undefined) {
       // ETAs are month-granular; truncate to the first of the UTC month here so
@@ -682,43 +685,58 @@ export async function updatePost(
     }
 
     // Prepared here, so discarded here if the write fails.
-    const ownPrepared =
-      !options.preparedAttachments && input.attachments !== undefined
+    const preparedAttachments =
+      input.attachments !== undefined
         ? await preparePostAttachments(id, input.attachments, sender)
         : null
-    const preparedAttachments = options.preparedAttachments ?? ownPrepared
 
-    // Update the post row and replace its tags together: a failed tag insert
-    // must never leave the post with its old tags deleted.
-    return db
-      .transaction(async (tx) => {
-        let row = existingPost
-        if (Object.keys(updateData).length > 0) {
-          const [result] = await tx
-            .update(posts)
-            .set(updateData)
-            .where(and(eq(posts.id, id), isNull(posts.deletedAt)))
-            .returning()
-          if (!result) {
-            throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${id} not found`)
-          }
-          row = result
+    const writeFields = async (tx: Transaction) => {
+      let row = existingPost
+      if (Object.keys(updateData).length > 0) {
+        const [result] = await tx
+          .update(posts)
+          .set(updateData)
+          .where(and(eq(posts.id, id), isNull(posts.deletedAt)))
+          .returning()
+        if (!result) {
+          throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${id} not found`)
         }
-        if (input.tagIds !== undefined) {
-          await tx.delete(postTagAssignments).where(eq(postTagAssignments.postId, id))
-          if (input.tagIds.length > 0) {
-            await tx
-              .insert(postTagAssignments)
-              .values(input.tagIds.map((tagId) => ({ postId: id, tagId })))
-          }
+        row = result
+      }
+      if (input.tagIds !== undefined) {
+        await tx.delete(postTagAssignments).where(eq(postTagAssignments.postId, id))
+        if (input.tagIds.length > 0) {
+          await tx
+            .insert(postTagAssignments)
+            .values(input.tagIds.map((tagId) => ({ postId: id, tagId })))
         }
-        if (preparedAttachments) {
-          const attachments = await attachFilesToPost(tx, preparedAttachments, id)
-          row = { ...row, attachments: attachments.length > 0 ? attachments : null }
-        }
-        // A status change inside a held notice's window (a roadmap drag moments
-        // ago) takes it over in this transaction, under the row lock the update
-        // took, so followers are told once (post.status-hold.ts).
+      }
+      if (preparedAttachments) {
+        const attachments = await attachFilesToPost(tx, preparedAttachments, id)
+        row = { ...row, attachments: attachments.length > 0 ? attachments : null }
+      }
+      return row
+    }
+    try {
+      if (options.statusComment && input.statusId) {
+        // The comment writer owns the transaction and the single status notice.
+        const { changeStatus } = await import('./post.status')
+        const row = await changeStatus(id, input.statusId, actor, {
+          notifySubscribers: options.notifySubscribers,
+          comment: {
+            ...options.statusComment,
+            async writeFields(tx) {
+              const edited = await writeFields(tx)
+              // A failure dispatching the comment after commit must keep these copies.
+              await afterCommit(() => promoted.committed())
+              return edited.title
+            },
+          },
+        })
+        return { row, tookOver: false }
+      }
+      return await db.transaction(async (tx) => {
+        const row = await writeFields(tx)
         const tookOver =
           statusChanged && newStatus
             ? await takeOverHeldStatusNotice(
@@ -730,10 +748,10 @@ export async function updatePost(
             : false
         return { row, tookOver }
       })
-      .catch(async (err) => {
-        await ownPrepared?.discard()
-        throw err
-      })
+    } catch (err) {
+      await preparedAttachments?.discard()
+      throw err
+    }
   })
   const updatedPost = updated.row
 
@@ -747,7 +765,7 @@ export async function updatePost(
       .catch((err) => log.error({ err, post_id: id }, 'embedding regen failed'))
   }
 
-  if (statusChanged && newStatus) {
+  if (!options.statusComment && statusChanged && newStatus) {
     const previousStatusName = previousStatus?.name ?? 'Open'
     const notify = options.notifySubscribers !== false
     const tookOver = updated.tookOver
@@ -890,8 +908,7 @@ export async function updatePost(
   )
     changedFields.push('owner')
   // The set was sent, so it was rewritten; re-sending the same set says so too.
-  if (options.preparedAttachments || input.attachments !== undefined)
-    changedFields.push('attachments')
+  if (input.attachments !== undefined) changedFields.push('attachments')
 
   if (changedFields.length > 0) {
     dispatchPostUpdated(

@@ -765,12 +765,25 @@ export const getStatusUptimeAdminFn = createServerFn({ method: 'GET' })
  * limit) come back as values; see `domains/status/monitor/test-now.ts`.
  */
 export const testStatusMonitorNowFn = createServerFn({ method: 'POST' })
-  .validator(monitorTestInputSchema.and(z.object({ monitorId: z.string().optional() })))
+  .validator(
+    monitorTestInputSchema.and(
+      z.object({
+        monitorId: z.string().optional(),
+        // Edits can remove one saved header while retaining the others.
+        retainedSecretHeaders: z.array(z.string().min(1).max(128)).max(20).optional(),
+      })
+    )
+  )
   .handler(async ({ data }) => {
     const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
     const { runTestNow } = await import('@/lib/server/domains/status/monitor/test-now')
-    const { monitorId, ...request } = data
-    return await runTestNow(request, auth.principal.id, monitorId as StatusComponentId | undefined)
+    const { monitorId, retainedSecretHeaders, ...request } = data
+    return await runTestNow(
+      request,
+      auth.principal.id,
+      monitorId as StatusComponentId | undefined,
+      retainedSecretHeaders
+    )
   })
 
 // ============================================================================

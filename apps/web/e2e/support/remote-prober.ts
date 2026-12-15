@@ -17,6 +17,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import postgres from 'postgres'
 import { pollFor, supportDb } from './db'
 import { SUPPORT_RUN_DIR, supportEnv } from './env'
 
@@ -32,6 +33,25 @@ export interface RemoteProber {
   stop(): Promise<void>
 }
 
+/**
+ * A pooled server with a fleet id keeps this source's breaker per fleet in the
+ * registry database, not on the source row: close that one too. Without a
+ * fleet id (or pooled tenancy) there is none.
+ */
+async function resetFleetBreaker(app: Record<string, string>): Promise<void> {
+  const fleet = app.QUACKBACK_FLEET_ID?.trim()
+  const controlUrl = app.QUACKBACK_CONTROL_DATABASE_URL
+  if (app.QUACKBACK_TENANCY !== 'pooled' || !fleet || !controlUrl) return
+  const control = postgres(controlUrl, { max: 1, onnotice: () => {} })
+  try {
+    await control`
+      DELETE FROM cp_monitor_fleet_breakers
+      WHERE source_id = ${REMOTE_SOURCE} AND fleet_id = ${fleet}`
+  } finally {
+    await control.end({ timeout: 5 })
+  }
+}
+
 export async function startRemoteProber(): Promise<RemoteProber> {
   const env = supportEnv()
   const port = Number(env.app.E2E_REMOTE_PROBER_PORT)
@@ -43,6 +63,7 @@ export async function startRemoteProber(): Promise<RemoteProber> {
     ON CONFLICT (id) DO UPDATE
       SET enabled = true, label = excluded.label, key_hash = excluded.key_hash,
           breaker_open_until = NULL`
+  await resetFleetBreaker(env.app)
 
   // Everything the server gets (the harness gate, the fake target, the short
   // clocks, the stand-ins' CA) but its database and its secret key.

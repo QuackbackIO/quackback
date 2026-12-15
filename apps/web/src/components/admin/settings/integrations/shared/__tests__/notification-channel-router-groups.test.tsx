@@ -143,9 +143,9 @@ describe('NotificationChannelRouter with grouped events', () => {
 
   it('hides the board filter on a support-only channel', () => {
     renderRouter([routed('c1', ['conversation.created']), routed('c2', ['post.created'])])
-    fireEvent.click(screen.getByText('support-alerts'))
+    fireEvent.click(screen.getByRole('button', { name: 'support-alerts' }))
     expect(screen.queryByRole('combobox', { name: 'Board filter' })).toBeNull()
-    fireEvent.click(screen.getByText('feedback'))
+    fireEvent.click(screen.getByRole('button', { name: 'feedback' }))
     expect(screen.getByRole('combobox', { name: 'Board filter' })).toBeTruthy()
   })
 })

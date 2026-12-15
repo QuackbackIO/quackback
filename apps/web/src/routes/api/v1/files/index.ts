@@ -43,7 +43,6 @@ export const Route = createFileRoute('/api/v1/files/')({
           const uploadResponse = await handleFileUploadRequest(request, {
             source: 'api',
             uploadedById: auth.principalId,
-            unverifiedSender: false,
           })
 
           const body = (await uploadResponse.json().catch(() => null)) as

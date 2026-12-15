@@ -168,7 +168,7 @@ export const listAssistantToolsFn = createServerFn({ method: 'GET' }).handler(as
   const { resolveToolSpecs } = await import('@/lib/server/domains/assistant/assistant.toolspec')
   const specs = await resolveToolSpecs()
   // Core control tools (handoff/inability) are protocol primitives, not
-  // workspace-listed capabilities. They stay in Quinn's catalogue but do not
+  // workspace-listed capabilities. They stay in Quackback AI's catalogue but do not
   // appear in the admin surface.
   return specs
     .filter((spec) => spec.risk !== 'control')

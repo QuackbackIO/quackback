@@ -33,7 +33,7 @@ describe('getJiraIssueStatus', () => {
     })
     const [url, init] = vi.mocked(integrationFetch).mock.calls[0]
     expect(url).toBe(
-      'https://api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/10042?fields=status,project,updated'
+      'https://api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/10042?fields=status,project,updated,summary,assignee'
     )
     expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer jira-token')
   })

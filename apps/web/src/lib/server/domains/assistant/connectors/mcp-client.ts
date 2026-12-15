@@ -2,7 +2,7 @@
  * Outbound MCP client for one connector.
  *
  * Transport is streamable HTTP with DNS-pinned fetch. Discovery and tool
- * calls go through the official MCP client; Quinn never spreads raw
+ * calls go through the official MCP client; Quackback AI never spreads raw
  * discovered tools into the agent loop — those become AssistantToolSpecs
  * in connector-tools.ts.
  */

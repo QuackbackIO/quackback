@@ -43,7 +43,6 @@
     "admin.settings.workspace.billing.featurePauses.webhooks",
     "admin.settings.workspace.billing.featurePauses.workflows",
     "admin.settings.workspace.billing.removeAction",
-    "admin.settings.workspace.billingSettings.seatBreakdown",
     "admin.settings.workspace.billingSettings.trialEnds",
     "admin.settings.workspace.billingSettings.trialSeatsIncluded",
     "admin.settings.workspace.memberActions.signedOut",

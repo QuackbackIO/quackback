@@ -1,3 +1,4 @@
+import { trackerSearch } from '@/lib/server/integrations/tracker-items'
 import { integrationFetch } from '@/lib/server/integrations/sync/transport'
 /**
  * Jira issue-tracker capability: manual ref parsing for ticket linking.
@@ -5,7 +6,11 @@ import { integrationFetch } from '@/lib/server/integrations/sync/transport'
  * `jiraInboundHandler.parseStatusChange` emits (`payload.issue.key`) for
  * reverse lookup.
  */
-import type { IssueTrackerCapability, ParsedIssueRef } from '@/lib/server/integrations/types'
+import type {
+  IssueTrackerCapability,
+  ParsedIssueRef,
+  TrackerSearch,
+} from '@/lib/server/integrations/types'
 import { issueError } from '@/lib/server/integrations/message-utils'
 import { ValidationError, withRefusalValues } from '@/lib/shared/errors'
 
@@ -28,12 +33,26 @@ function markdownToAdf(markdown: string): Record<string, unknown> {
 const BROWSE_URL_RE = /^https?:\/\/([^/\s]+)\/browse\/([A-Za-z][A-Za-z0-9_]*-\d+)\/?(?:[?#].*)?$/
 const KEY_RE = /^([A-Za-z][A-Za-z0-9_]*-\d+)$/
 
+function jiraText(node: unknown, depth = 0): string {
+  if (depth > 32 || !node || typeof node !== 'object') return ''
+  const { text, content, type } = node as { text?: unknown; content?: unknown; type?: string }
+  if (typeof text === 'string') return text
+  if (type === 'hardBreak') return ' '
+  return Array.isArray(content)
+    ? content.map((x) => jiraText(x, depth + 1)).join(type === 'paragraph' ? '' : ' ')
+    : ''
+}
+
 export interface JiraIssueStatus {
+  labels?: string[]
+  content?: string
   /** The current key, which differs from the requested one after a project move. */
   key?: string
   status?: string
   projectId?: string
   projectKey?: string
+  title?: string
+  assignee?: { name: string; avatarUrl?: string } | null
   /** Jira's own format, e.g. `2026-11-24T13:07:35.977+0000`. */
   updated?: string
 }
@@ -56,10 +75,11 @@ function jiraFailure(status: number, detail: string): Error {
 export async function getJiraIssueStatus(
   accessToken: string,
   cloudId: string,
-  issueIdOrKey: string
+  issueIdOrKey: string,
+  includeLabels = false
 ): Promise<JiraIssueStatus | null> {
   const response = await integrationFetch(
-    `https://api.atlassian.com/ex/jira/${encodeURIComponent(cloudId)}/rest/api/3/issue/${encodeURIComponent(issueIdOrKey)}?fields=status,project,updated`,
+    `https://api.atlassian.com/ex/jira/${encodeURIComponent(cloudId)}/rest/api/3/issue/${encodeURIComponent(issueIdOrKey)}?fields=status,project,updated,summary,assignee${includeLabels ? ',labels,description' : ''}`,
     {
       headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
     }
@@ -71,6 +91,10 @@ export async function getJiraIssueStatus(
     key?: unknown
     fields?: {
       status?: { name?: unknown }
+      summary?: string
+      labels?: string[]
+      description?: unknown
+      assignee?: { displayName: string; avatarUrls?: Record<string, string> } | null
       project?: { id?: unknown; key?: unknown }
       updated?: unknown
     }
@@ -79,13 +103,56 @@ export async function getJiraIssueStatus(
   return {
     key: text(data.key),
     status: text(data.fields?.status?.name),
+    title: text(data.fields?.summary),
+    ...(includeLabels
+      ? { labels: data.fields?.labels ?? [], content: jiraText(data.fields?.description) }
+      : {}),
+    assignee: data.fields?.assignee
+      ? {
+          name: data.fields.assignee.displayName,
+          avatarUrl: data.fields.assignee.avatarUrls?.['48x48'],
+        }
+      : data.fields?.assignee === null
+        ? null
+        : undefined,
     projectId: text(data.fields?.project?.id),
     projectKey: text(data.fields?.project?.key),
     updated: text(data.fields?.updated),
   }
 }
 
+function sameProject(project: string, id?: string, key?: string) {
+  return Boolean(
+    project &&
+    (/^\d+$/.test(project) ? project === id : project.toUpperCase() === key?.toUpperCase())
+  )
+}
 export const jiraIssues: IssueTrackerCapability = {
+  async inspect({ auth, reference, includeLabels }) {
+    const ref = jiraIssues.parseRef!(reference, auth)
+    if (!ref || !auth.cloudId || !auth.channelId) throw issueError('INVALID_ISSUE_REF')
+    const data = await getJiraIssueStatus(
+      String(auth.accessToken),
+      String(auth.cloudId),
+      ref.externalId,
+      includeLabels
+    )
+    if (
+      !data?.title ||
+      data.key !== ref.externalId ||
+      !sameProject(String(auth.channelId).split(':')[0], data.projectId, data.projectKey)
+    )
+      throw issueError('TRACKER_REF_UNAVAILABLE')
+    return {
+      ...jiraIssues.parseRef!(data.key, auth)!,
+      title: data.title,
+      content: data.content ?? '',
+      ...(includeLabels ? { labels: data.labels } : {}),
+      state: data.status,
+      assignee: data.assignee,
+      version: data.updated,
+    }
+  },
   parseRef(input: string, config: Record<string, unknown>): ParsedIssueRef | null {
     const trimmed = input.trim()
     const urlMatch = BROWSE_URL_RE.exec(trimmed)
@@ -166,3 +233,36 @@ export const jiraIssues: IssueTrackerCapability = {
     }
   },
 }
+
+export const searchIssues: TrackerSearch = trackerSearch(
+  jiraIssues,
+  /^[\w]+-\d+$|^https?:\/\//,
+  async ({ accessToken, config, query }) => {
+    const project = String(config.channelId).split(':')[0]
+    const title = query.replace(/[^\p{L}\p{N} _]/gu, ' ').trim()
+    if (!config.cloudId || !title || !/^\w+$/.test(project)) return []
+    const response = await integrationFetch(
+      `https://api.atlassian.com/ex/jira/${encodeURIComponent(String(config.cloudId))}/rest/api/3/search/jql`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          jql: String.raw`project = "${project}" AND summary ~ "${title}" ORDER BY updated DESC`,
+          fields: ['summary', 'project'],
+          maxResults: 10,
+        }),
+      }
+    )
+    if (!response.ok) throw jiraFailure(response.status, 'TRACKER_SEARCH_FAILED')
+    const data = (await response.json()) as {
+      issues: { key: string; fields: { summary: string; project: { id: string; key: string } } }[]
+    }
+    return data.issues
+      .filter((x) => sameProject(project, x.fields.project.id, x.fields.project.key))
+      .map((x) => ({ externalId: x.key, title: x.fields.summary }))
+  }
+)

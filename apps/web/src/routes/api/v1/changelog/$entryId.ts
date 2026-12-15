@@ -24,11 +24,12 @@ import {
   parseChangelogLocale,
 } from '@/lib/server/domains/changelog/changelog-translation-api'
 import { readJsonBody } from '@/lib/server/domains/api/request'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 // Input validation schema
 const updateChangelogSchema = z.object({
   title: z.string().min(1).max(200).optional(),
-  content: z.string().min(1).optional(),
+  content: z.string().min(1).max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG).optional(),
   publishedAt: apiDateTime().nullable().optional(),
   displayDate: apiDateTime().nullable().optional(),
   linkedPostIds: z.array(z.string()).optional(),

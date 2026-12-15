@@ -132,7 +132,7 @@ function StatusConfirmPage() {
 
   if (outcome === 'confirmed') {
     return (
-      <Result icon="done">
+      <Result icon="confirmed">
         <h1 className="text-xl font-semibold">
           <FormattedMessage
             id="portal.status.subscribeConfirm.doneTitle"
@@ -140,10 +140,20 @@ function StatusConfirmPage() {
           />
         </h1>
         <p role="status" className="text-sm text-muted-foreground">
-          <FormattedMessage
-            id="portal.status.subscribeConfirm.doneBody"
-            defaultMessage="We'll email you when there's news. Every email has a link to unsubscribe."
-          />
+          {preview.state === 'confirm' ? (
+            <>
+              <ConfirmedScope preview={preview} />{' '}
+              <FormattedMessage
+                id="portal.status.confirmedScope.leave"
+                defaultMessage="Every email has a link to unsubscribe."
+              />
+            </>
+          ) : (
+            <FormattedMessage
+              id="portal.status.subscribeConfirm.doneBody"
+              defaultMessage="We'll email you when there's news. Every email has a link to unsubscribe."
+            />
+          )}
         </p>
         <BackToStatus />
       </Result>
@@ -234,11 +244,59 @@ function ScopeLine({ preview }: { preview: Extract<Preview, { state: 'confirm' }
   )
 }
 
-function Result({ icon, children }: { icon: 'ask' | 'done' | 'error'; children: React.ReactNode }) {
+function ConfirmedScope({ preview }: { preview: Extract<Preview, { state: 'confirm' }> }) {
+  if (preview.scope === 'incident')
+    return (
+      <FormattedMessage
+        id="portal.status.confirmedScope.incident"
+        defaultMessage="You’ll get updates about {incident}."
+        values={{ incident: <bdi>{preview.incidentTitle}</bdi> }}
+      />
+    )
+  if (preview.scope === 'components')
+    return (
+      <FormattedMessage
+        id="portal.status.confirmedScope.services"
+        defaultMessage="You’ll get incident and maintenance emails for {services}."
+        values={{ services: preview.componentNames.join(', ') }}
+      />
+    )
+  return (
+    <FormattedMessage
+      id="portal.status.confirmedScope.all"
+      defaultMessage="You’ll get every incident and scheduled maintenance email."
+    />
+  )
+}
+function Result({
+  icon,
+  children,
+}: {
+  icon: 'confirmed' | 'ask' | 'done' | 'error'
+  children: React.ReactNode
+}) {
   const Icon = icon === 'done' ? CheckCircleIcon : icon === 'error' ? XCircleIcon : EnvelopeIcon
   return (
     <div className="flex flex-col items-center gap-3">
-      <Icon className="h-10 w-10 text-muted-foreground" aria-hidden />
+      {icon === 'confirmed' ? (
+        <svg
+          className="w-16"
+          aria-hidden="true"
+          viewBox="0 0 96 78"
+          fill="none"
+          stroke="#141414"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="9" y="16" width="70" height="48" rx="6" fill="#fffdf5" />
+          <path d="M12 20 44 44 76 20M12 61l23-22m41 22L53 39" />
+          <circle cx="71" cy="51" r="19" fill="var(--primary)" />
+          <path stroke="var(--primary-foreground)" d="m61 51 7 7 13-14" />
+        </svg>
+      ) : (
+        <Icon className="h-10 w-10 text-muted-foreground" aria-hidden />
+      )}
       {children}
     </div>
   )

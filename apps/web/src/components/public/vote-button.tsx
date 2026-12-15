@@ -59,11 +59,23 @@ export function VoteButton({
       })
     )
   }
+  const arrow = useRef<SVGSVGElement>(null)
   const { voteCount, hasVoted, isPending, handleVote } = usePostVote({
     postId,
     voteCount: initialVoteCount,
     enabled: !readonly && !closed,
     onError: sayIfBlocked,
+    onVoteConfirmed: () => {
+      if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+        arrow.current?.animate?.(
+          [
+            { transform: 'translateY(0)' },
+            { transform: 'translateY(-3px)' },
+            { transform: 'translateY(0)' },
+          ],
+          { duration: 260, easing: 'ease-out' }
+        )
+    },
   })
 
   const displayCount = readonly || closed ? initialVoteCount : voteCount
@@ -115,6 +127,7 @@ export function VoteButton({
 
   const chevron = (
     <ChevronUpIcon
+      ref={arrow}
       className={cn(
         compact || pill ? 'h-3.5 w-3.5' : 'h-4 w-4',
         isInteractive && 'transition-transform duration-200',

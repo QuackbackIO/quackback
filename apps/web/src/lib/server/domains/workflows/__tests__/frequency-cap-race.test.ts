@@ -22,6 +22,7 @@
  * real close/set_priority side effect (which would itself emit further
  * events) doesn't muddy this test.
  */
+import { testDatabaseUnusable } from '@/lib/server/__tests__/test-database'
 import { describe, it, expect, afterAll, vi } from 'vitest'
 import {
   createId,
@@ -51,7 +52,8 @@ vi.mock('@/lib/server/domains/settings/settings.office-hours', () => ({
 vi.mock('@/lib/server/db', async (importOriginal) => {
   // oxlint-disable-next-line no-restricted-imports -- sanctioned test fixture, same as db-test-fixture.ts
   const { createDb } = await import('@quackback/db/client')
-  const url = process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback'
+  const { requireTestDatabaseUrl } = await import('@/lib/server/__tests__/test-database')
+  const url = requireTestDatabaseUrl()
   return {
     ...(await importOriginal<typeof import('@/lib/server/db')>()),
     db: createDb(url, { max: 5, prepare: false }),
@@ -78,8 +80,9 @@ try {
   await db.execute(sql`select 1`)
   await db.execute(sql`select id from ${workflows} limit 0`)
   dbAvailable = true
-} catch {
-  dbAvailable = false
+} catch (error) {
+  // A test database that cannot be used fails this file. It never skips.
+  throw testDatabaseUnusable(error)
 }
 
 const suffix = () => `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`

@@ -13,13 +13,14 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import type { TiptapContent } from '@/lib/shared/db-types'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 const locale = z.enum(SUPPORTED_LOCALES)
 const versionKey = z.object({ entryId: changelogIdSchema, locale })
 
 export const saveChangelogTranslationSchema = versionKey.extend({
   title: z.string().min(1).max(200),
-  content: z.string().max(100_000).optional(),
+  content: z.string().max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG).optional(),
   contentJson: z.unknown().optional(),
   status: z.enum(['draft', 'published']).optional(),
 })
