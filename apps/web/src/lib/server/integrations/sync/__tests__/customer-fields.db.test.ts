@@ -12,6 +12,7 @@ import {
 } from '@/lib/server/db'
 import { fieldDefaults } from '@/lib/shared/customer-fields'
 import { queueDueCustomers } from '../../customer-field-queue'
+import { saveIntegration } from '../../save'
 import { encryptSecrets } from '../../encryption'
 import {
   configureCustomerFields,
@@ -26,6 +27,7 @@ vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
 }))
+vi.mock('../../install-registry', () => ({ registerInstall: vi.fn() }))
 vi.mock('@/lib/server/secret-key', () => ({
   activeSecretKey: () => 'integration-sync-test-key-32-characters-only',
 }))
@@ -33,7 +35,10 @@ vi.mock('../transport', async (original) => ({
   ...(await original<typeof import('../transport')>()),
   integrationFetch: vi.fn(),
 }))
-const fixture = await createDbTestFixture()
+const statements: string[] = []
+const fixture = await createDbTestFixture({
+  logger: { logQuery: (query) => statements.push(query) },
+})
 const fetchPage = vi.mocked(integrationFetch)
 const fields = [
   { external: 'id', target: 'user' as const, attributeKey: 'stripe_id', enabled: true },
@@ -357,6 +362,33 @@ describe.skipIf(!fixture.available)('customer field sync', () => {
     })
     expect(jobs).toHaveLength(1)
     expect(jobs[0]).toMatchObject({ kind: 'customer-fields', state: 'queued' })
+    expect(fetchPage).not.toHaveBeenCalled()
+  })
+
+  it('locks the configuration before a reconnect reads enabled mappings and queues a fresh import', async () => {
+    const { integration, actor } = await seed()
+    await configureCustomerFields(integration.id, { matchBy: 'email', fields })
+    const first = await next()
+    statements.length = 0
+    await saveIntegration('stripe', {
+      principalId: actor.id,
+      accessToken: 'new-key',
+      config: { workspaceName: 'Reconnected' },
+    })
+    // A plain read could see old mappings while another transaction disables
+    // them, then replace the newly committed settings when the upsert resumes.
+    const priorRead = statements.find((q) => /select .*from "integrations"/i.test(q))
+    expect(priorRead).toMatch(/for update/i)
+    const current = await testDb.query.integrations.findFirst({
+      where: eq(integrations.id, integration.id),
+    })
+    expect(current!.config).toMatchObject({ workspaceName: 'Reconnected', fieldSync: { fields } })
+    const jobs = await testDb.query.integrationSyncOperations.findMany({
+      where: eq(operations.integrationId, integration.id),
+    })
+    expect(jobs).toHaveLength(2)
+    expect(jobs.find((job) => job.id !== first.id)?.installation).not.toBe(first.installation)
+    await runIntegrationSync(syncTestJob(first.id))
     expect(fetchPage).not.toHaveBeenCalled()
   })
 
