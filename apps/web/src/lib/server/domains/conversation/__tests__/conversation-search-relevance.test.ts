@@ -49,7 +49,13 @@ describe('escapePosixRegex', () => {
   })
 })
 
+let matchQueries = 0
 const fixture = await createDbTestFixture({
+  logger: {
+    logQuery(query) {
+      if (/\bilike\b/i.test(query)) matchQueries++
+    },
+  },
   probe: async (db) => {
     await db.select({ id: conversations.id }).from(conversations).limit(0)
     await db.select({ v: conversationMessages.searchVector }).from(conversationMessages).limit(0)
@@ -122,6 +128,26 @@ describe.skipIf(!fixture.available)('relevance-ranked inbox search (real DB, rol
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('keeps searches without a word trigram scoped to the visitor', async () => {
+    const id = await seedConversation({
+      name: 'Dana',
+      at: new Date(),
+      messages: ['C++ ... résumé'],
+    })
+    const [{ visitorPrincipalId }] = await testDb
+      .select({ visitorPrincipalId: conversations.visitorPrincipalId })
+      .from(conversations)
+      .where(eq(conversations.id, id))
+
+    for (const search of ['C++', '...', 'résumé']) {
+      matchQueries = 0
+      const page = await listConversationsForAgent({ search, visitorPrincipalId }, AGENT)
+      expect(page.conversations.map((row) => row.id)).toEqual([id])
+      // Only an indexable term should add a workspace-wide candidate query.
+      expect(matchQueries, search).toBe(search === 'résumé' ? 2 : 1)
+    }
+  })
 
   it('returns a thread once across name and message hits, still applying scope and deletion', async () => {
     const term = 'weft' + suffix()

@@ -1842,8 +1842,9 @@ async function conversationSearchCondition(search: string, sort: ConversationSor
     )
   )`
   // A pinned order can use its own index and stop at a page of matches.
-  // Short terms cannot narrow a trigram lookup.
-  if (sort !== 'relevance' || search.length < 3) return matches
+  // Terms like "C++" have no three-letter run. A workspace-wide ILIKE
+  // probe can scan every message even when the inbox is narrowly scoped.
+  if (sort !== 'relevance' || !/[\p{L}\p{N}]{3}/u.test(search)) return matches
 
   const maxHits = 256
   const hits = await db
