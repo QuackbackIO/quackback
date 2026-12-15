@@ -1,12 +1,12 @@
 /**
  * Deterministic AI attribute classification (AI-ATTRIBUTES-PARITY-SPEC.md
- * Phase 1). Unlike Quinn's `set_attribute` tool (best-effort, only fires when
+ * Phase 1). Unlike Quackback AI's `set_attribute` tool (best-effort, only fires when
  * the model elects to call it mid-turn), this is a dedicated classification
  * pass: ONE structured-output chat call classifies every `ai_detect=true`
  * select definition against the conversation transcript, at defined "job
  * done" moments (handoff, assistant close, inactivity close, teammate close)
  * rather than depending on tool-call luck. Phase 2 adds a fifth moment,
- * `live_recheck` — every inbound customer message, while Quinn is
+ * `live_recheck` — every inbound customer message, while Quackback AI is
  * participating, when a LIVE workflow condition references an AI attribute
  * (the assistant orchestrator's cost gate) — narrowed via `restrictToKeys` to
  * just the attributes that gate actually references, never the full
@@ -23,7 +23,7 @@
  * per classification run (mirrors `appendAssistantHandoffNote` /
  * `appendAssistantPendingActionNote` in conversation.service.ts — an
  * agent-authored, inbox-only `conversation_messages` row — the established
- * durable-timeline mechanism for Quinn's automated actions). Authored under
+ * durable-timeline mechanism for Quackback AI's automated actions). Authored under
  * `ensureAssistantPrincipal()` + `quinnActor`'s bounded identity, never a raw
  * service principal.
  *
@@ -142,12 +142,12 @@ async function recordClassificationNote(
   applied: readonly AppliedChange[]
 ): Promise<void> {
   try {
-    // Bounded Quinn identity (never a raw, role-inheriting service
+    // Bounded Quackback AI identity (never a raw, role-inheriting service
     // principal) — mirrors the workflow engine's boundedServiceActor
     // pattern. Nothing in this flow is permission-checked (setConversationAttribute
     // takes no actor, and this note insert is the same unchecked shape
     // appendAssistantHandoffNote already uses), but the AUTHOR identity is
-    // still Quinn's bounded actor, not an ambient admin-equivalent principal.
+    // still Quackback AI's bounded actor, not an ambient admin-equivalent principal.
     const assistantPrincipal = await ensureAssistantPrincipal()
     const actor = quinnActor(assistantPrincipal.id)
     const author = { principalId: actor.principalId!, displayName: 'Quackback AI' }

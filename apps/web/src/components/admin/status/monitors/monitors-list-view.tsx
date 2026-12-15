@@ -71,7 +71,6 @@ import {
   useReorderStatusComponents,
   useReorderStatusGroups,
   useSetStatusComponentStatus,
-  useSetStatusMonitorPaused,
   useUpdateStatusComponent,
 } from '@/lib/client/mutations/status'
 import { componentStatusOptions, type StatusComponentStatus } from '../status-admin-colors'
@@ -88,10 +87,14 @@ import {
   StatusTableSection,
 } from '../status-table'
 import { GroupNameDialog } from './monitor-group-dialog'
+import { monitorReadError } from './monitor-load-error'
+import { useMonitorPause } from './monitor-pause'
 import { MonitorIncidentLine } from './monitor-incident-line'
 import {
+  MonitorAudience,
   MonitorStatePill,
   durationLabel,
+  exactDuration,
   failedLine,
   latencyLabel,
   percentLabel,
@@ -102,6 +105,7 @@ import {
   hiddenLine,
   isChecked,
   meanUptime,
+  monitorTarget,
   moveInContainer,
   rowState,
   type MonitorRow,
@@ -112,13 +116,13 @@ type Group = { id: string; name: string; shareIncident?: boolean }
 
 /**
  * The table's columns after the gutter: Monitor, Status, Response, Uptime and
- * the menu; below `md`, Monitor, Status and the menu.
+ * the menu; in a narrow pane, Monitor, Status and the menu.
  */
 const MONITOR_GRID =
-  'grid-cols-[2.25rem_minmax(0,1fr)_fit-content(45%)_2rem] md:grid-cols-[2.25rem_minmax(0,1fr)_10rem_7rem_9.5rem_2rem]'
+  'grid-cols-[2.25rem_minmax(0,1fr)_fit-content(37%)_2rem] @3xl:grid-cols-[2.25rem_minmax(0,1fr)_9.5rem_7.5rem_9rem_2rem]'
 /** The same without Response and Uptime, when every monitor is manual. */
 const MANUAL_MONITOR_GRID =
-  'grid-cols-[2.25rem_minmax(0,1fr)_fit-content(45%)_2rem] md:grid-cols-[2.25rem_minmax(0,1fr)_10rem_2rem]'
+  'grid-cols-[2.25rem_minmax(0,1fr)_fit-content(37%)_2rem] @3xl:grid-cols-[2.25rem_minmax(0,1fr)_10rem_2rem]'
 
 /** The drop target id of the "Not in a group" header. */
 const UNGROUPED = '__ungrouped__'
@@ -176,7 +180,9 @@ function MonitorsList() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   )
 
-  if (components.isLoading || !components.data) {
+  const readError = monitorReadError(components, health)
+  if (!components.data || !health.data) {
+    if (readError) return <div className="max-w-5xl p-4">{readError}</div>
     return (
       <div className="max-w-5xl w-full p-6 space-y-3">
         <Skeleton className="h-8 w-48" />
@@ -188,7 +194,7 @@ function MonitorsList() {
   }
 
   const data = components.data
-  const model = buildMonitorList(data, health.data?.monitors ?? [], search)
+  const model = buildMonitorList(data, health.data.monitors, search)
   const groups: Group[] = data.groups.map((g) => ({
     id: g.id,
     name: g.name,
@@ -274,8 +280,8 @@ function MonitorsList() {
   ] as const
 
   return (
-    <div className="max-w-5xl w-full flex flex-col flex-1 min-h-0">
-      <div className="px-6 pt-4 pb-3 space-y-3">
+    <div className="@container max-w-5xl w-full min-w-0 flex flex-col flex-1 min-h-0">
+      <div className="px-3 pt-4 pb-3 @xl:px-6 space-y-3">
         <PageHeader
           title={intl.formatMessage({
             id: 'admin.status.monitors.title',
@@ -297,7 +303,7 @@ function MonitorsList() {
           }
           actions={
             <>
-              <div className="w-56">
+              <div className="w-full @xl:w-56">
                 <SearchInput
                   value={search}
                   onChange={setSearch}
@@ -307,34 +313,37 @@ function MonitorsList() {
                   })}
                 />
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setImporting(true)}
-                data-import-monitors=""
-              >
-                {intl.formatMessage({
-                  id: 'admin.status.monitors.import.open',
-                  defaultMessage: 'Import',
-                })}
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setRenaming('new')}>
-                {intl.formatMessage({
-                  id: 'admin.status.monitors.newGroup',
-                  defaultMessage: 'New group',
-                })}
-              </Button>
-              <NewButton noun="monitor" asChild>
-                <Link to="/admin/status/monitors/new">
+              <div className="flex min-w-0 flex-wrap gap-1 @xl:gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setImporting(true)}
+                  data-import-monitors=""
+                >
                   {intl.formatMessage({
-                    id: 'admin.status.monitors.new',
-                    defaultMessage: 'New monitor',
+                    id: 'admin.status.monitors.import.open',
+                    defaultMessage: 'Import',
                   })}
-                </Link>
-              </NewButton>
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setRenaming('new')}>
+                  {intl.formatMessage({
+                    id: 'admin.status.monitors.newGroup',
+                    defaultMessage: 'New group',
+                  })}
+                </Button>
+                <NewButton noun="monitor" asChild>
+                  <Link to="/admin/status/monitors/new">
+                    {intl.formatMessage({
+                      id: 'admin.status.monitors.new',
+                      defaultMessage: 'New monitor',
+                    })}
+                  </Link>
+                </NewButton>
+              </div>
             </>
           }
         />
+        {readError}
         <PlanLine health={health.data} />
         {importing && (
           <Suspense fallback={null}>
@@ -348,7 +357,7 @@ function MonitorsList() {
         )}
       </div>
 
-      <div className="px-6 pb-8 space-y-4">
+      <div className="px-3 pb-8 space-y-4 @xl:px-6">
         {model.pinned.map((row) => (
           <StatusTable
             key={row.component.id}
@@ -366,9 +375,10 @@ function MonitorsList() {
             {row.health?.openDowntime && (
               <MonitorIncidentLine
                 downtime={row.health.openDowntime}
+                stale={!!readError}
                 hidden={row.component.visibility === 'hidden'}
                 now={now}
-                className="border-t border-border/50 bg-muted/30 py-2 ps-14 pe-4"
+                className="border-t border-border/50 bg-muted/30 py-2 px-3 @xl:ps-14 @xl:pe-4"
               />
             )}
           </StatusTable>
@@ -410,13 +420,13 @@ function MonitorsList() {
               </span>
               {metrics && (
                 <>
-                  <span className="hidden text-end md:block">
+                  <span className="hidden text-end @3xl:block">
                     {intl.formatMessage({
                       id: 'admin.status.monitors.col.response',
-                      defaultMessage: 'Response, 24h',
+                      defaultMessage: 'Last result',
                     })}
                   </span>
-                  <span className="hidden text-end md:block">
+                  <span className="hidden text-end @3xl:block">
                     {intl.formatMessage({
                       id: 'admin.status.monitors.col.uptime',
                       defaultMessage: 'Uptime, 24h',
@@ -704,7 +714,8 @@ function SectionHeader({
     pinnedCount > 0 ? (
       <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-destructive">
         <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
-        <span className="truncate">
+        <span className="truncate @sm:hidden">{countLabel(intl, 'down', pinnedCount)}</span>
+        <span className="hidden truncate @sm:inline">
           {intl.formatMessage(
             {
               id: 'admin.status.monitors.group.downPinned',
@@ -739,7 +750,9 @@ function SectionHeader({
       className={cn(sortable.isOver && !sortable.isDragging && 'bg-muted')}
       label={
         group ? (
-          <Written>{group.name}</Written>
+          <span dir="auto" className="block truncate" title={group.name}>
+            {group.name}
+          </span>
         ) : (
           intl.formatMessage({
             id: 'admin.status.monitors.group.none',
@@ -762,11 +775,11 @@ function SectionHeader({
       }
       summary={
         <>
-          <span className="flex min-w-0 justify-end md:justify-start">{rollup}</span>
+          <span className="flex min-w-0 justify-end @3xl:justify-start">{rollup}</span>
           {metrics && (
             <>
-              <span className="hidden md:block" />
-              <span className="hidden text-end text-xs tabular-nums text-muted-foreground md:block">
+              <span className="hidden @3xl:block" />
+              <span className="hidden text-end text-xs tabular-nums text-muted-foreground @3xl:block">
                 {folded ? percentLabel(intl, meanUptime(section.rows)) : ''}
               </span>
             </>
@@ -880,7 +893,6 @@ function MonitorRowView({
   const formatDate = useLocalDateFormatter()
   const navigate = useNavigate()
   const setStatus = useSetStatusComponentStatus()
-  const setPaused = useSetStatusMonitorPaused()
   const update = useUpdateStatusComponent()
   const reorder = useReorderStatusComponents()
   const { component, health } = row
@@ -889,6 +901,7 @@ function MonitorRowView({
     disabled: !inTable || dragDisabled,
   })
   const state = rowState(row)
+  const pause = useMonitorPause(component, state === 'paused')
   const checked = isChecked(component)
   const href = checked
     ? { to: '/admin/status/monitors/$monitorId' as const, params: { monitorId: component.id } }
@@ -896,9 +909,7 @@ function MonitorRowView({
 
   const kind = dotLine([
     typeLabel(intl, component.checkType),
-    checked && component.intervalSeconds
-      ? durationLabel(intl, component.intervalSeconds * 1000)
-      : null,
+    checked && component.intervalSeconds ? exactDuration(intl, component.intervalSeconds) : null,
   ])
 
   const index = siblings?.findIndex((c) => c.id === component.id) ?? -1
@@ -913,14 +924,14 @@ function MonitorRowView({
       toastError(error, failedLine(intl))
     }
   }
-  const togglePause = async () => {
-    try {
-      await setPaused.mutateAsync({ id: component.id, paused: state !== 'paused' })
-    } catch (error) {
-      toastError(error, failedLine(intl))
-    }
-  }
-
+  const target = monitorTarget(component)
+  const cause = state === 'down' ? health?.openDowntime?.rootCause || health?.lastError : null
+  const alias =
+    component.visibility !== 'hidden' &&
+    component.publicName &&
+    component.publicName !== component.name
+      ? component.publicName
+      : null
   const time = (iso: string) => formatDate(new Date(iso), { hour: '2-digit', minute: '2-digit' })
   // A manual monitor has no checks to measure, so its metric cells are empty.
   const response = !checked ? (
@@ -943,8 +954,6 @@ function MonitorRowView({
     ) : (
       ''
     )
-  ) : state === 'down' && health?.lastError ? (
-    rootCauseText(intl, health.lastError)
   ) : (
     latencyLabel(intl, health?.lastLatencyMs ?? null)
   )
@@ -963,6 +972,10 @@ function MonitorRowView({
           : undefined
       }
       data-monitor-row={component.name}
+      className={cn(
+        'gap-x-1 pe-1 py-2 @xl:gap-x-3 @xl:pe-4',
+        !inTable && '@max-xl:grid-cols-[0_minmax(0,1fr)_fit-content(36%)_2rem]'
+      )}
       handle={
         inTable && !dragDisabled ? (
           <StatusTableDragHandle
@@ -991,7 +1004,7 @@ function MonitorRowView({
             {intl.formatMessage({ id: 'admin.status.monitors.edit', defaultMessage: 'Edit' })}
           </DropdownMenuItem>
           {checked && (
-            <DropdownMenuItem onClick={() => void togglePause()}>
+            <DropdownMenuItem onClick={pause.toggle} disabled={pause.pending}>
               {state === 'paused'
                 ? intl.formatMessage({
                     id: 'admin.status.monitors.resume',
@@ -1064,60 +1077,64 @@ function MonitorRowView({
         </StatusTableMenu>
       }
     >
-      {/*
-        The name truncates last: it keeps its width (up to the cell, less the
-        Hidden badge), the type gives way first, and "Shown as" only takes the
-        room left over.
-      */}
-      <div data-name-cell="" className="flex min-w-0 items-baseline gap-2">
-        <Link
-          {...href}
-          dir="auto"
-          className={cn(
-            'shrink-0 truncate text-sm font-medium hover:underline',
-            component.visibility === 'hidden' ? 'max-w-[calc(100%-4rem)]' : 'max-w-full'
+      <div data-name-cell="" className="min-w-0 space-y-0.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+          <Link
+            {...href}
+            dir="auto"
+            title={component.name}
+            className="max-w-full truncate text-sm font-medium hover:underline"
+          >
+            {component.name}
+          </Link>
+          {component.visibility !== 'everyone' && (
+            <MonitorAudience visibility={component.visibility} />
           )}
-        >
-          {component.name}
-        </Link>
-        {component.visibility === 'hidden' && (
-          <span className="shrink-0 self-center rounded-full border border-border/60 px-1.5 text-[11px] text-muted-foreground">
-            {intl.formatMessage({
-              id: 'admin.status.monitors.row.hidden',
-              defaultMessage: 'Hidden',
-            })}
-          </span>
-        )}
-        <span className="hidden min-w-0 truncate text-xs text-muted-foreground sm:inline">
-          {kind}
-        </span>
-        {component.publicName && component.visibility !== 'hidden' && (
-          <span className="hidden min-w-0 flex-1 basis-0 truncate text-xs text-muted-foreground md:inline">
+        </div>
+        {alias && (
+          <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
             {intl.formatMessage(
               { id: 'admin.status.monitors.row.shownAs', defaultMessage: 'Shown as {name}' },
-              { name: writtenName(component.publicName) }
+              { name: writtenName(alias) }
             )}
-          </span>
+          </div>
+        )}
+        {cause ? (
+          <div className="text-xs text-destructive [overflow-wrap:anywhere]">
+            {rootCauseText(intl, cause)}
+          </div>
+        ) : (
+          <div className="truncate text-xs text-muted-foreground" title={target ?? undefined}>
+            {dotLine([kind, target ? <bdi dir="ltr">{target}</bdi> : null])}
+          </div>
         )}
       </div>
 
-      <div data-status-cell="" className="flex min-w-0 items-center gap-2">
+      <div
+        data-status-cell=""
+        className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]"
+      >
+        {pause.dialog}
         {state === 'paused' ? (
           <>
             <span className="inline-flex shrink-0 items-center gap-1 text-xs">
               <MonitorStatePill state="paused" />
               {component.pausedAt && (
-                <span className="hidden text-muted-foreground tabular-nums sm:inline">
+                <span className="hidden text-muted-foreground tabular-nums @xl:inline">
                   {durationLabel(intl, now - new Date(component.pausedAt).getTime())}
                 </span>
               )}
             </span>
             <button
               type="button"
-              onClick={() => void togglePause()}
+              onClick={pause.toggle}
+              disabled={pause.pending}
               className="shrink-0 text-xs font-medium text-foreground underline-offset-2 hover:underline"
             >
-              {intl.formatMessage({ id: 'admin.status.monitors.resume', defaultMessage: 'Resume' })}
+              {intl.formatMessage({
+                id: 'admin.status.monitors.resume',
+                defaultMessage: 'Resume',
+              })}
             </button>
           </>
         ) : state ? (
@@ -1142,8 +1159,8 @@ function MonitorRowView({
             data-response-cell=""
             title={typeof response === 'string' ? response : undefined}
             className={cn(
-              'hidden min-w-0 truncate text-end text-xs tabular-nums md:block',
-              state === 'down' ? 'text-destructive' : 'text-muted-foreground'
+              'hidden min-w-0 truncate text-end text-xs tabular-nums @3xl:block',
+              'text-muted-foreground'
             )}
           >
             {response}
@@ -1151,13 +1168,13 @@ function MonitorRowView({
           <div
             data-uptime-cell=""
             className={cn(
-              'hidden items-center justify-end gap-2 text-xs tabular-nums md:flex',
+              'hidden items-center justify-end gap-2 text-xs tabular-nums @3xl:flex',
               !checked && 'text-muted-foreground'
             )}
           >
-            {checked ? (
+            {checked && health && health.hours24h.some((hour) => hour !== null) ? (
               <>
-                {health && <HourStrip hours={health.hours24h} />}
+                <HourStrip hours={health.hours24h} />
                 <span>{percentLabel(intl, health?.uptime24h ?? null)}</span>
               </>
             ) : (

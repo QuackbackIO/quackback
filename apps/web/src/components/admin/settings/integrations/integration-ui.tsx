@@ -46,6 +46,8 @@ export interface IntegrationUiManifest {
   icon: ComponentType<IconProps>
   /** Human-readable display name. */
   displayName: string
+  /** Incoming status changes require manual review, even on verified hooks. */
+  reviewInboundStatus?: boolean
   /** Verb for the linked-item cleanup action, when this provider is a tracker. */
   actionVerb?: 'Close' | 'Archive'
   /** Noun for the linked external item (issue/task/story/…), when a tracker. */
@@ -61,6 +63,7 @@ export const INTEGRATION_UI: Record<string, IntegrationUiManifest> = {
   asana: {
     icon: AsanaIcon,
     displayName: 'Asana',
+    reviewInboundStatus: true,
     actionVerb: 'Archive',
     itemNoun: 'task',
     badge: 'bg-rose-100 dark:bg-rose-900/80 text-[#F06A6A] dark:text-[#F5A3A3]',
