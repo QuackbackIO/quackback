@@ -107,6 +107,17 @@ beforeEach(() => {
 })
 
 describe('integration audit rows', () => {
+  it.each(['statusRules', 'statusMappings', 'pushStatusMappings', 'statusSyncEnabled'])(
+    'prevents bypassing status sync validation through a general %s patch',
+    async (key) => {
+      await expect(
+        updateIntegrationFn({ data: { id: 'integration_1', config: { [key]: {} } } })
+      ).rejects.toThrow()
+      expect(mocks.write).not.toHaveBeenCalled()
+      expect(mocks.record).not.toHaveBeenCalled()
+    }
+  )
+
   it('records an update by the fields and config keys it set, never config values', async () => {
     await updateIntegrationFn({
       data: {
