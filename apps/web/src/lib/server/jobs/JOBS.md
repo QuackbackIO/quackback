@@ -468,7 +468,7 @@ went stale the moment a queue moved.
 | `domain-ownership-watch`          | `50 6 * * *`   | 1           | 3        | 60s   |
 | `section-domains-watch`           | `55 6 * * *`   | 1           | 3        | 60s   |
 | `ses-tenant-reconcile`            | `41 * * * *`   | 1           | 3        | 60s   |
-| `analytics`                       | `0 * * * *`    | 1           | 3        | 60s   |
+| `analytics`                       | `0 * * * *`    | 1           | 3        | 120s  |
 | `startup-backfill`                | `15 * * * *`   | 1           | 20       | 60s   |
 | `ticket-frt-reconcile`            | —              | 1           | 20       | 60s   |
 | `deferred-index-build`            | `35 * * * *`   | 1           | 5        | 60s   |
