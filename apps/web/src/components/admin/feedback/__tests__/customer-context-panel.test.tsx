@@ -12,6 +12,8 @@ afterEach(cleanup)
 
 vi.mock('@/lib/server/functions/admin', () => ({
   getPortalUserFn: vi.fn().mockResolvedValue(null),
+}))
+vi.mock('@/lib/server/functions/user-attributes', () => ({
   listUserAttributesFn: vi.fn().mockResolvedValue([]),
 }))
 vi.mock('@/lib/server/functions/customer-context', () => ({
@@ -33,7 +35,8 @@ vi.mock('@tanstack/react-router', () => ({
     opts?.select ? opts.select(routeContextState) : routeContextState,
 }))
 
-import { getPortalUserFn, listUserAttributesFn } from '@/lib/server/functions/admin'
+import { getPortalUserFn } from '@/lib/server/functions/admin'
+import { listUserAttributesFn } from '@/lib/server/functions/user-attributes'
 import { CustomerContextPanel } from '../customer-context-panel'
 
 function renderPanel(props: {

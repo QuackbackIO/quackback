@@ -15,8 +15,6 @@ import { useQuery } from '@tanstack/react-query'
 import type { PrincipalId } from '@quackback/ids'
 import type { EnrichmentCard } from '@/lib/server/functions/customer-context'
 import { customerContextQuery } from '@/lib/client/queries/customer-context'
-import { adminQueries } from '@/lib/client/queries/admin'
-import { conversationPanelQueries } from '@/lib/client/queries/conversation-panels'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { UserAttributeType } from '@/lib/shared/db-types'
@@ -152,15 +150,22 @@ export function CustomerContextPanel({
   })
   const canViewPeople = usePermission(PERMISSIONS.PEOPLE_VIEW)
   const canViewDefinitions = usePermission(PERMISSIONS.USER_ATTRIBUTE_VIEW)
-  const { data: author } = useQuery({
-    ...conversationPanelQueries.contact(principalId as PrincipalId),
-    enabled: canViewPeople && !!principalId,
-  })
   const hasSnapshot = !!reporterSnapshot && Object.keys(reporterSnapshot).length > 0
+  const { data: author } = useQuery({
+    queryKey: ['conversation-panels', 'contact', principalId],
+    queryFn: async () =>
+      (await import('@/lib/server/functions/admin')).getPortalUserFn({
+        data: { principalId: principalId as PrincipalId },
+      }),
+    enabled: hasSnapshot && canViewPeople && !!principalId,
+  })
   const hasAuthorMetadata = !!author?.metadata
   const { data: definitions = [] } = useQuery({
-    ...adminQueries.userAttributes(),
+    queryKey: ['admin', 'userAttributes'],
+    queryFn: async () =>
+      (await import('@/lib/server/functions/user-attributes')).listUserAttributesFn(),
     enabled: canViewDefinitions && (hasSnapshot || hasAuthorMetadata),
+    staleTime: 60_000,
   })
   const activeDefinitions = canViewDefinitions ? definitions : []
   const postedRows = hasSnapshot ? buildAttributeRows(reporterSnapshot!, activeDefinitions) : []
