@@ -9,7 +9,7 @@ import {
 } from '@/integrations/jira/server/webhook-registration'
 import { jiraHook } from '@/integrations/jira/server/hook'
 import { jiraInboundHandler } from '@/integrations/jira/server/inbound'
-import { jiraIssues } from '@/integrations/jira/server/issues'
+import { jiraIssues, searchIssues } from '@/integrations/jira/server/issues'
 import { listJiraProjects, listJiraIssueTypes } from '@/integrations/jira/server/projects'
 import {
   getJiraOAuthUrl,
@@ -33,6 +33,7 @@ export const jiraIntegration: IntegrationDefinition = {
   hook: jiraHook,
   inbound: jiraInboundHandler,
   issues: jiraIssues,
+  externalLinks: { search: searchIssues },
   linkedItems: true,
   webhookRegistration: {
     register: async ({ accessToken, config, callbackUrl }) => {
@@ -41,7 +42,13 @@ export const jiraIntegration: IntegrationDefinition = {
       const projectRef = jiraProjectRef(config.channelId)
       if (!projectRef)
         throw new ValidationError('INTEGRATION_TARGET_REQUIRED', 'No Jira project configured')
-      const result = await registerJiraWebhook(accessToken, cloudId, callbackUrl, projectRef)
+      const result = await registerJiraWebhook(
+        accessToken,
+        cloudId,
+        callbackUrl,
+        projectRef,
+        (config.labelToPost as { enabled?: boolean } | undefined)?.enabled
+      )
       return { externalWebhookId: result.webhookId }
     },
     unregister: async ({ accessToken, config, externalWebhookId }) => {

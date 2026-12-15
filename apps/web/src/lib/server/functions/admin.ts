@@ -416,9 +416,14 @@ export const setLaunchTaskResolutionFn = createServerFn({ method: 'POST' })
  */
 export const fetchIntegrationsList = createServerFn({ method: 'GET' }).handler(async () => {
   log.debug('fetch integrations list')
-  await requireAuth({ permission: PERMISSIONS.INTEGRATION_VIEW })
+  const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_VIEW })
+  const canManage = auth.permissions.includes(PERMISSIONS.INTEGRATION_MANAGE)
+  const { directorySummary } = await import('@/lib/server/integrations/directory')
 
-  const results = await db.query.integrations.findMany()
+  const results = await db.query.integrations.findMany({
+    columns: { id: true, integrationType: true, status: true, config: true, connectedAt: true },
+    with: { eventMappings: { columns: { eventType: true, actionConfig: true, enabled: true } } },
+  })
   log.debug({ count: results.length }, 'fetch integrations list')
   return results.map((i) => ({
     id: i.id,
@@ -426,6 +431,7 @@ export const fetchIntegrationsList = createServerFn({ method: 'GET' }).handler(a
     status: i.status,
     workspaceName: (i.config as Record<string, unknown>)?.workspaceName as string | undefined,
     connectedAt: i.connectedAt,
+    summary: canManage ? directorySummary(i) : undefined,
   }))
 })
 

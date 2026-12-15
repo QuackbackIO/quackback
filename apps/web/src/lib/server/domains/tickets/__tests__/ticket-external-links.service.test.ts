@@ -53,6 +53,7 @@ vi.mock(
       .planLimitsServiceDouble
 )
 
+import { ticketLinkContext } from '../ticket-links.service'
 import { createTicket } from '../ticket.service'
 import { setFeatureState } from '@/lib/server/domains/plan-limits/__tests__/feature-states'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
@@ -280,6 +281,27 @@ describe.skipIf(!fixture.available)('ticket-external-links.service (real DB, rol
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
 
+  it('loads external rows only for visible tickets with trackers or outstanding links', async () => {
+    await seedSettings()
+    await seedDefaultStatus()
+    const actor = await seedActor()
+    const ticketId = await makeTicket(actor)
+    await expect(ticketLinkContext(ticketId, await seedActor('user'))).rejects.toThrow(
+      'Ticket not found'
+    )
+    expect(await ticketLinkContext(ticketId, actor)).toEqual({
+      type: 'customer',
+      hasExternalTrackers: false,
+    })
+    const integration = await seedGitHubIntegration()
+    expect((await ticketLinkContext(ticketId, actor)).hasExternalTrackers).toBe(true)
+    await linkTicketToIssue(ticketId, 'acme/widgets#5', actor)
+    await testDb
+      .update(integrations)
+      .set({ status: 'disconnected' })
+      .where(eq(integrations.id, integration.id))
+    expect((await ticketLinkContext(ticketId, actor)).hasExternalTrackers).toBe(true)
+  })
   it('links a ticket to an existing issue and records a team-only note', async () => {
     await seedSettings()
     await seedDefaultStatus()

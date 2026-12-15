@@ -35,7 +35,12 @@ export const githubInboundHandler: InboundWebhookHandler = {
   async parseStatusChange(body: string): Promise<InboundWebhookResult | null> {
     let payload: {
       action?: string
-      issue?: { number?: number; updated_at?: string }
+      issue?: {
+        number?: number
+        updated_at?: string
+        title?: string
+        assignee?: { login: string; avatar_url?: string } | null
+      }
       repository?: { full_name?: string }
     }
     try {
@@ -55,6 +60,19 @@ export const githubInboundHandler: InboundWebhookHandler = {
     const externalStatus = payload.action === 'closed' ? 'Closed' : 'Open'
 
     return {
+      ...(payload.issue.title || payload.issue.assignee !== undefined
+        ? {
+            presentation: {
+              title: payload.issue.title,
+              assignee: payload.issue.assignee
+                ? {
+                    name: payload.issue.assignee.login,
+                    avatarUrl: payload.issue.assignee.avatar_url,
+                  }
+                : payload.issue.assignee,
+            },
+          }
+        : {}),
       destinationId: payload.repository?.full_name,
       occurredAt: payload.issue.updated_at,
       externalId: String(payload.issue.number),

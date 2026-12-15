@@ -148,6 +148,9 @@ export const jiraInboundHandler: InboundWebhookHandler = {
       // Links store the key the issue had when linked; a moved issue keeps its old key there.
       externalId: issueKey,
       externalStatus: current.status,
+      ...(current.title || current.assignee !== undefined
+        ? { presentation: { title: current.title, assignee: current.assignee } }
+        : {}),
       eventType,
       destinationId: projectMatch && sameIssue ? channelId : undefined,
       occurredAt: isoTimestamp(current.updated),

@@ -19,8 +19,11 @@ export async function listUserAttributes(): Promise<UserAttribute[]> {
   return (await service.list()) as UserAttribute[]
 }
 
-export async function createUserAttribute(input: CreateUserAttributeInput): Promise<UserAttribute> {
-  return (await service.create(input)) as UserAttribute
+export async function createUserAttribute(
+  input: CreateUserAttributeInput,
+  tx?: import('@/lib/server/db').Transaction
+): Promise<UserAttribute> {
+  return (await service.create(input, tx)) as UserAttribute
 }
 
 export async function updateUserAttribute(
