@@ -229,6 +229,13 @@ function orderByForTicketSort(sort: TicketSort): SQL[] {
   }
 }
 
+// Timestamps must keep PostgreSQL's microseconds. Rounding a cursor to
+// a JS Date can repeat the last row ascending or skip its neighbours descending.
+type TicketCursor = Pick<Ticket, 'id' | 'priority' | 'slaApplied'> & {
+  createdAt: string
+  updatedAt: string
+}
+
 /**
  * Keyset cursor comparison for a sort: rows strictly after the cursor row in
  * the sort's order, assembled by the shared `buildKeysetCondition` (a
@@ -239,7 +246,7 @@ function orderByForTicketSort(sort: TicketSort): SQL[] {
  * conversation.query.ts's `cursorConditionForSort`, which uses the same
  * builder.
  */
-function cursorConditionForTicketSort(sort: TicketSort, t: Ticket): SQL {
+function cursorConditionForTicketSort(sort: TicketSort, t: TicketCursor): SQL {
   const d = ticketSortDescriptorFor(sort)
   const idTie = d.direction === 'asc' ? ascColumn(tickets.id, t.id) : descColumn(tickets.id, t.id)
   switch (d.primary) {
@@ -269,19 +276,11 @@ function cursorConditionForTicketSort(sort: TicketSort, t: Ticket): SQL {
     }
     case 'id':
       return buildKeysetCondition([idTie])
-    case 'createdAt': {
-      const col =
-        d.direction === 'asc'
-          ? ascColumn(tickets.createdAt, t.createdAt)
-          : descColumn(tickets.createdAt, t.createdAt)
-      return buildKeysetCondition([col, idTie])
-    }
-    case 'updatedAt':
-    default: {
-      const col =
-        d.direction === 'asc'
-          ? ascColumn(tickets.updatedAt, t.updatedAt)
-          : descColumn(tickets.updatedAt, t.updatedAt)
+    case 'createdAt':
+    case 'updatedAt': {
+      const column = tickets[d.primary]
+      const time = sql`${t[d.primary]}::timestamptz`
+      const col = d.direction === 'asc' ? ascColumn(column, time) : descColumn(column, time)
       return buildKeysetCondition([col, idTie])
     }
   }
@@ -328,10 +327,20 @@ export async function listTickets(filter: TicketListFilter, actor: Actor): Promi
   const mentioned = filter.mentionedPrincipalId
   const mentionTimes = mentioned && filter.mentionOrder ? ticketMentionTimesSql(mentioned) : null
 
-  let cursor: Ticket | null = null
+  let cursor: TicketCursor | null = null
   // The mention order's cursor carries its own position (afterMention).
   if (filter.cursor && !mentionTimes) {
-    const [row] = await db.select().from(tickets).where(eq(tickets.id, filter.cursor)).limit(1)
+    const [row] = await db
+      .select({
+        id: tickets.id,
+        priority: tickets.priority,
+        slaApplied: tickets.slaApplied,
+        createdAt: sql<string>`${tickets.createdAt}::text`,
+        updatedAt: sql<string>`${tickets.updatedAt}::text`,
+      })
+      .from(tickets)
+      .where(eq(tickets.id, filter.cursor))
+      .limit(1)
     if (row) cursor = row
   }
 
