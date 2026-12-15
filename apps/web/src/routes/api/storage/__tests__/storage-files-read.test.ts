@@ -112,24 +112,15 @@ describe('GET /api/storage/files/… read links', () => {
     expect(res.headers.get('Cache-Control')).toBe('private, max-age=600, immutable')
   })
 
-  it('presigns the redirect for no longer than the link has left', async () => {
+  it('serves a files/ key from this origin without ?proxy, never redirecting to the bucket', async () => {
     const url = getPublicUrlOrNull(FILE_KEY)!
     const exp = Number(new URL(url, 'https://x.invalid').searchParams.get('exp'))
     vi.setSystemTime(exp - 3_600_500)
     const res = await get(url)
-    expect(res.status).toBe(302)
-    expect(generatePresignedGetUrl.mock.calls[0]![1]).toBe(3600)
-  })
-
-  it('presigns for 48 hours while the link has longer left', async () => {
-    await get(getPublicUrlOrNull(FILE_KEY)!)
-    expect(generatePresignedGetUrl.mock.calls[0]![1]).toBe(172_800)
-  })
-
-  it('keeps the redirect uncached', async () => {
-    const res = await get(getPublicUrlOrNull(FILE_KEY)!)
-    expect(res.status).toBe(302)
-    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Location')).toBeNull()
+    expect(generatePresignedGetUrl).not.toHaveBeenCalled()
+    expect(res.headers.get('Cache-Control')).toBe('private, max-age=3600, immutable')
   })
 })
 
