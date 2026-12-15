@@ -254,6 +254,7 @@ export function WidgetHelp({
                 state={askAiState}
                 onDismiss={dismissAnswer}
                 onSourceClick={(source) => onArticleSelect?.(source.slug)}
+                locale={intl.locale}
               />
             </div>
           )}

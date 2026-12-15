@@ -77,3 +77,12 @@ it('gives text in a known language that language and its direction, whatever the
   expect(contentLangProps('pt-br')).toEqual({ lang: 'pt-BR', dir: 'ltr' })
   expect(contentLangProps(undefined)).toEqual({})
 })
+
+it('uses the configured default locale in collection links instead of hardcoding en', () => {
+  render(
+    <IntlProvider locale="th">
+      <HelpCenterCategoryGrid categories={[category(2)]} locale="th" />
+    </IntlProvider>
+  )
+  expect(screen.getByRole('link')).toHaveAttribute('href', '/hc/th/collections/1-general')
+})

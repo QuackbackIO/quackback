@@ -20,6 +20,7 @@ import {
   openHelpCenterLocales,
   resolveHcLandingLocale,
 } from '@/lib/shared/help-center-url'
+import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
 import type { HelpCenterConfig } from '@/lib/shared/types/settings'
 import { landingCopy } from '@/components/help-center/help-center-landing-copy'
 import { useHelpCenterLandingCopy } from '@/components/help-center/use-help-center-landing-copy'
@@ -125,6 +126,7 @@ function HelpCenterLandingPage() {
   const { categories, popularArticles, helpCenterConfig } = Route.useLoaderData()
   const settings = useWorkspaceSettings()
   const askAiEnabled = !!settings?.featureFlags?.helpCenter
+  const defaultLocale = helpCenterConfig?.locales?.default ?? DEFAULT_LOCALE
 
   const { title, description } = useHelpCenterLandingCopy(helpCenterConfig)
   const collectionCount = getTopLevelCategories(categories).length
@@ -132,7 +134,7 @@ function HelpCenterLandingPage() {
   return (
     <>
       <HelpCenterHero variant="home" title={title} description={description}>
-        <HelpCenterHeroSearch askAiEnabled={askAiEnabled} />
+        <HelpCenterHeroSearch askAiEnabled={askAiEnabled} locale={defaultLocale} />
       </HelpCenterHero>
 
       <section
@@ -154,10 +156,10 @@ function HelpCenterLandingPage() {
             </span>
           )}
         </div>
-        <HelpCenterCategoryGrid categories={categories} />
+        <HelpCenterCategoryGrid categories={categories} locale={defaultLocale} />
       </section>
 
-      <HelpCenterPopularArticles articles={popularArticles} />
+      <HelpCenterPopularArticles articles={popularArticles} locale={defaultLocale} />
     </>
   )
 }
