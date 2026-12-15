@@ -1,4 +1,6 @@
 import { getIntegration } from '@/lib/server/integrations'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
+import { trackerOption, type LinkableTrackerDTO } from '@/lib/server/integrations/manual-links'
 import { ConflictError } from '@/lib/shared/errors'
 /**
  * Cascade delete service for post external links.
@@ -13,6 +15,8 @@ import {
   eq,
   and,
   inArray,
+  or,
+  isNotNull,
   postExternalLinks,
   integrations,
   type Transaction,
@@ -65,43 +69,66 @@ export interface CascadeResult {
 /**
  * Get active external links for a post, joined with integration metadata.
  */
-export async function getPostExternalLinks(postId: PostId): Promise<PostExternalLink[]> {
-  const links = await db
+export async function getPostExternalLinks(postId: PostId, permissions: readonly PermissionKey[]) {
+  const canEdit =
+    permissions.includes(PERMISSIONS.POST_VIEW_PRIVATE) &&
+    permissions.includes(PERMISSIONS.POST_SET_STATUS) &&
+    permissions.includes(PERMISSIONS.INTEGRATION_VIEW)
+  // Keep disconnected links visible, and include available destinations even
+  // before the first issue is linked. Both panels share this single read.
+  const rows = await db
     .select({
-      id: postExternalLinks.id,
-      integrationType: postExternalLinks.integrationType,
-      externalId: postExternalLinks.externalId,
-      externalDisplayId: postExternalLinks.externalDisplayId,
-      externalUrl: postExternalLinks.externalUrl,
-      remoteTitle: postExternalLinks.remoteTitle,
-      remoteState: postExternalLinks.remoteState,
-      remoteAssigneeName: postExternalLinks.remoteAssigneeName,
-      remoteAssigneeAvatarUrl: postExternalLinks.remoteAssigneeAvatarUrl,
-      integrationStatus: integrations.status,
-      integrationConfig: integrations.config,
-      syncScope: postExternalLinks.syncScope,
+      integration: {
+        id: integrations.id,
+        integrationType: integrations.integrationType,
+        connectedAt: integrations.connectedAt,
+        status: integrations.status,
+        config: integrations.config,
+      },
+      link: {
+        id: postExternalLinks.id,
+        integrationType: postExternalLinks.integrationType,
+        externalId: postExternalLinks.externalId,
+        externalDisplayId: postExternalLinks.externalDisplayId,
+        externalUrl: postExternalLinks.externalUrl,
+        remoteTitle: postExternalLinks.remoteTitle,
+        remoteState: postExternalLinks.remoteState,
+        remoteAssigneeName: postExternalLinks.remoteAssigneeName,
+        remoteAssigneeAvatarUrl: postExternalLinks.remoteAssigneeAvatarUrl,
+        syncScope: postExternalLinks.syncScope,
+      },
     })
-    .from(postExternalLinks)
-    .innerJoin(integrations, eq(postExternalLinks.integrationId, integrations.id))
-    .where(and(eq(postExternalLinks.postId, postId), eq(postExternalLinks.status, 'active')))
+    .from(integrations)
+    .leftJoin(
+      postExternalLinks,
+      and(
+        eq(postExternalLinks.integrationId, integrations.id),
+        eq(postExternalLinks.postId, postId),
+        eq(postExternalLinks.status, 'active')
+      )
+    )
+    .where(
+      or(isNotNull(postExternalLinks.id), canEdit ? eq(integrations.status, 'active') : undefined)
+    )
 
-  return links.map((link) => {
-    const config = (link.integrationConfig ?? {}) as Record<string, unknown>
-    return {
-      id: link.id,
-      integrationType: link.integrationType,
-      externalId: link.externalId,
-      externalDisplayId: link.externalDisplayId,
-      externalUrl: link.externalUrl,
-      remoteTitle: link.remoteTitle,
-      remoteState: link.remoteState,
-      remoteAssigneeName: link.remoteAssigneeName,
-      remoteAssigneeAvatarUrl: link.remoteAssigneeAvatarUrl,
-      integrationActive: link.integrationStatus === 'active',
-      syncManaged: !!link.syncScope,
-      onDeleteDefault: (config.onDeleteAction as string) === 'archive' ? 'archive' : 'nothing',
+  const links: PostExternalLink[] = []
+  const trackers = new Map<string, LinkableTrackerDTO>()
+  for (const { integration, link } of rows) {
+    if (canEdit && integration.status === 'active' && !trackers.has(integration.integrationType)) {
+      const option = trackerOption(integration)
+      if (option && (option.canLink || option.canCreate))
+        trackers.set(integration.integrationType, option)
     }
-  })
+    if (!link) continue
+    const { syncScope, ...fields } = link
+    links.push({
+      ...fields,
+      integrationActive: integration.status === 'active',
+      syncManaged: !!syncScope,
+      onDeleteDefault: integration.config?.onDeleteAction === 'archive' ? 'archive' : 'nothing',
+    })
+  }
+  return { links, trackers: [...trackers.values()] }
 }
 
 // ============================================================================

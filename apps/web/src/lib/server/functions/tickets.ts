@@ -391,17 +391,22 @@ export const getTicketLinksFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_VIEW })
     const actor = await policyActorFromAuth(ctx)
-    const { getTicketForActor } = await import('@/lib/server/domains/tickets/ticket.service')
-    const { getTrackerForTicket, listLinkedTickets } =
+    const { getTrackerForTicket, listLinkedTickets, ticketLinkContext } =
       await import('@/lib/server/domains/tickets/ticket-links.service')
     const ticketId = data.ticketId as TicketId
-    const ticket = await getTicketForActor(ticketId, actor)
-    if (ticket.type === 'tracker') {
+    const { type, hasExternalTrackers } = await ticketLinkContext(ticketId, actor)
+    if (type === 'tracker') {
       const { items, hiddenCount } = await listLinkedTickets(ticketId, actor)
-      return { tracker: null, trackerHidden: false, linked: items, hiddenCount }
+      return {
+        hasExternalTrackers,
+        tracker: null,
+        trackerHidden: false,
+        linked: items,
+        hiddenCount,
+      }
     }
     const { tracker, hidden } = await getTrackerForTicket(ticketId, actor)
-    return { tracker, trackerHidden: hidden, linked: [], hiddenCount: 0 }
+    return { hasExternalTrackers, tracker, trackerHidden: hidden, linked: [], hiddenCount: 0 }
   })
 
 export const linkTicketToTrackerFn = createServerFn({ method: 'POST' })

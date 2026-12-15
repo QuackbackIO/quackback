@@ -8,6 +8,8 @@ import { TicketTrackerLinks } from '@/components/admin/inbox/ticket-tracker-link
 
 const fixture = vi.hoisted(() => ({
   canAssign: false,
+  hasTrackers: true,
+  externalRead: vi.fn(),
   create: vi.fn().mockResolvedValue({ state: 'queued' }),
 }))
 vi.mock('@/lib/client/hooks/use-permission', () => ({ usePermission: () => fixture.canAssign }))
@@ -15,31 +17,38 @@ vi.mock('@/lib/server/functions/tickets', () => ({ createTicketIssueFn: fixture.
 vi.mock('@/lib/client/queries/inbox', () => ({
   ticketKeys: { externalLinks: (id: string) => ['links', id] },
   ticketQueries: {
+    links: (id: string) => ({
+      queryKey: ['context', id],
+      queryFn: async () => ({ hasExternalTrackers: fixture.hasTrackers }),
+    }),
     externalLinks: (id: string) => ({
       queryKey: ['links', id],
-      queryFn: async () => ({
-        links: [
-          {
-            id: 'link',
-            integrationType: 'github',
-            externalId: '9',
-            externalDisplayId: 'qb/web#9',
-            externalUrl: 'https://github.com/qb/web/issues/9',
-            remoteTitle: 'Resolve retries',
-            remoteState: 'Open',
-          },
-        ],
-        trackers: [
-          {
-            integrationType: 'github',
-            scope: 'current',
-            name: 'GitHub',
-            destination: 'qb/web',
-            canCreate: true,
-            canLink: true,
-          },
-        ],
-      }),
+      queryFn: async () => {
+        fixture.externalRead()
+        return {
+          links: [
+            {
+              id: 'link',
+              integrationType: 'github',
+              externalId: '9',
+              externalDisplayId: 'qb/web#9',
+              externalUrl: 'https://github.com/qb/web/issues/9',
+              remoteTitle: 'Resolve retries',
+              remoteState: 'Open',
+            },
+          ],
+          trackers: [
+            {
+              integrationType: 'github',
+              scope: 'current',
+              name: 'GitHub',
+              destination: 'qb/web',
+              canCreate: true,
+              canLink: true,
+            },
+          ],
+        }
+      },
     }),
   },
 }))
@@ -47,10 +56,12 @@ afterEach(() => {
   cleanup()
   vi.clearAllMocks()
 })
-function show(canAssign: boolean) {
+function show(canAssign: boolean, hasTrackers = true) {
+  fixture.hasTrackers = hasTrackers
+  const client = new QueryClient()
   fixture.canAssign = canAssign
   renderInEnglish(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <TicketTrackerLinks
         ticketId={'ticket_1' as TicketId}
         title="Ticket subject"
@@ -58,7 +69,14 @@ function show(canAssign: boolean) {
       />
     </QueryClientProvider>
   )
+  return client
 }
+it('skips the additional request when there are no trackers or outstanding links', async () => {
+  const client = show(true, false)
+  await waitFor(() => expect(client.isFetching()).toBe(0))
+  expect(fixture.externalRead).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button')).toBeNull()
+})
 it('renders ticket rows without exposing link controls to a viewer', async () => {
   show(false)
   expect((await screen.findByRole('link')).textContent).toContain('Resolve retries')
@@ -67,7 +85,7 @@ it('renders ticket rows without exposing link controls to a viewer', async () =>
 it('prefills the ticket subject for teammates who may assign', async () => {
   show(true)
   fireEvent.click(await screen.findByRole('button', { name: 'Create or link issue' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Create issue' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Create issue' }))
   await waitFor(() =>
     expect(fixture.create).toHaveBeenCalledWith({
       data: {

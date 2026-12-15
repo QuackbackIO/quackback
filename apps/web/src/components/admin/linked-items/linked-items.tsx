@@ -1,14 +1,18 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { PlusIcon } from '@heroicons/react/24/outline'
 import { toast } from 'sonner'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { toastError } from '@/lib/client/error-notice'
 import { linkedNoun, trackerNoun } from '@/lib/shared/tracker-words'
-import { LinkedItemDialog, type LinkedItemActions } from './linked-item-dialog'
+import type { LinkedItemActions } from './linked-item-dialog'
 import { LinkedItemRow, type LinkedItem } from './linked-item-row'
 import { words, itemWords } from './words'
+
+const LinkedItemDialog = lazy(() =>
+  import('./linked-item-dialog').then(({ LinkedItemDialog }) => ({ default: LinkedItemDialog }))
+)
 
 interface Props extends LinkedItemActions {
   links: LinkedItem[]
@@ -132,21 +136,23 @@ export function LinkedItems({
         </button>
       )}
       {open && canEdit && (
-        <LinkedItemDialog
-          {...actions}
-          heading={heading}
-          onClose={() => toggle(false)}
-          onAdded={(tracker) => {
-            if (tracker)
-              setPending({
-                tracker,
-                ids: new Set(links.map((l) => l.id)),
-                until: Date.now() + 60000,
-              })
-            toggle(false)
-            changed()
-          }}
-        />
+        <Suspense fallback={null}>
+          <LinkedItemDialog
+            {...actions}
+            heading={heading}
+            onClose={() => toggle(false)}
+            onAdded={(tracker) => {
+              if (tracker)
+                setPending({
+                  tracker,
+                  ids: new Set(links.map((l) => l.id)),
+                  until: Date.now() + 60000,
+                })
+              toggle(false)
+              changed()
+            }}
+          />
+        </Suspense>
       )}
     </section>
   )

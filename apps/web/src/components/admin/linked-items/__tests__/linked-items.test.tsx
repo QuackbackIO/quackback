@@ -57,7 +57,7 @@ function show(trackers = [azure], canEdit = true) {
   )
   return props
 }
-const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }))
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
@@ -65,13 +65,13 @@ afterEach(() => {
 describe('linked items', () => {
   it('uses the selected tracker noun and keeps the chosen destination bound to create', async () => {
     const props = show([github, azure])
-    click('Create or link item')
-    click('Azure DevOps')
+    await click('Create or link item')
+    await click('Azure DevOps')
     const title = screen.getByRole('textbox', { name: 'Work item title' })
     expect((title as HTMLInputElement).value).toBe('Export calendar')
     expect(screen.getByText(/Web:Bug/)).toBeTruthy()
     fireEvent.change(title, { target: { value: 'Release planning' } })
-    click('Create work item')
+    await click('Create work item')
     await waitFor(() =>
       expect(props.onCreate).toHaveBeenCalledWith({
         integrationType: 'azure_devops',
@@ -83,13 +83,13 @@ describe('linked items', () => {
   })
   it('selects a single tracker and uses a stable remote ID from search', async () => {
     const props = show()
-    click('Create or link work item')
-    click('Existing work item')
+    await click('Create or link work item')
+    await click('Existing work item')
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search Azure DevOps work items' }), {
       target: { value: 'calendar' },
     })
     fireEvent.click(await screen.findByText('Search result'))
-    click('Link work item')
+    await click('Link work item')
     await waitFor(() =>
       expect(props.onLink).toHaveBeenCalledWith({
         integrationType: 'azure_devops',
@@ -101,21 +101,21 @@ describe('linked items', () => {
   it('allows a typed key when search is temporarily unavailable', async () => {
     const props = show()
     props.onSearch.mockRejectedValueOnce(new Error('offline'))
-    click('Create or link work item')
-    click('Existing work item')
+    await click('Create or link work item')
+    await click('Existing work item')
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'AB#523' } })
     await waitFor(() => expect(props.onSearch).toHaveBeenCalledOnce())
-    click('Link work item')
+    await click('Link work item')
     await waitFor(() =>
       expect(props.onLink).toHaveBeenCalledWith(expect.objectContaining({ issue: 'AB#523' }))
     )
   })
   it('accepts a pasted URL without waiting for search', async () => {
     const props = show()
-    click('Create or link work item')
-    click('Existing work item')
+    await click('Create or link work item')
+    await click('Existing work item')
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: link.externalUrl } })
-    click('Link work item')
+    await click('Link work item')
     await waitFor(() =>
       expect(props.onLink).toHaveBeenCalledWith(
         expect.objectContaining({ issue: link.externalUrl })
@@ -132,14 +132,14 @@ describe('linked items', () => {
   })
   it('lets Undo cancel a removal, including after a tracker disconnects', async () => {
     const props = show([])
-    click('Unlink AB#523')
+    await click('Unlink AB#523')
     expect(screen.queryByRole('link')).toBeNull()
     const { action, onAutoClose } = toast.mock.calls[0][1]
     action.onClick()
     onAutoClose()
     await screen.findByRole('link')
     expect(props.onUnlink).not.toHaveBeenCalled()
-    click('Unlink AB#523')
+    await click('Unlink AB#523')
     toast.mock.calls[1][1].onAutoClose()
     expect(props.onUnlink).toHaveBeenCalledWith('link')
   })

@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, afterAll, describe, it, expect, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { createId } from '@quackback/ids'
+import { getPostExternalLinks } from '../post.cascade-delete'
 import { queueHookSync } from '@/lib/server/integrations/sync/hooks'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
@@ -82,6 +83,30 @@ describe.skipIf(!fixture.available)('post tracker links', () => {
     await fixture.rollback()
   })
   afterAll(fixture.close)
+  it('shares links and permitted tracker destinations in one panel, retaining disconnected links', async () => {
+    const { post, actor, integration } = await seed()
+    const permissions = [...permissionsForLegacyRole('admin')]
+    const viewer = [PERMISSIONS.POST_VIEW_PRIVATE]
+    expect(await getPostExternalLinks(post.id, viewer)).toEqual({ links: [], trackers: [] })
+    expect(await getPostExternalLinks(post.id, permissions)).toMatchObject({
+      links: [],
+      trackers: [{ integrationType: 'github', destination: 'qb/web' }],
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(read))
+    const issue = await linkPostToIssue(post.id, 'github', '7', actor)
+    expect(await getPostExternalLinks(post.id, viewer)).toMatchObject({
+      links: [{ id: issue.id, integrationActive: true }],
+      trackers: [],
+    })
+    await testDb
+      .update(integrations)
+      .set({ status: 'disconnected' })
+      .where(eq(integrations.id, integration.id))
+    expect(await getPostExternalLinks(post.id, permissions)).toMatchObject({
+      links: [{ id: issue.id, integrationActive: false }],
+      trackers: [],
+    })
+  })
   it('checks the reader and the reference before storing any link', async () => {
     const { post, actor } = await seed()
     const api = vi

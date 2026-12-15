@@ -636,10 +636,10 @@ export const fetchPostExternalLinksFn = createServerFn({ method: 'GET' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
     log.debug({ post_id: data.id }, 'fetch post external links')
-    await requireAuth({ permission: PERMISSIONS.POST_VIEW_PRIVATE })
-    const links = await getPostExternalLinks(data.id as PostId)
-    log.debug({ count: links.length }, 'fetch post external links result')
-    return links
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_VIEW_PRIVATE })
+    const panel = await getPostExternalLinks(data.id as PostId, auth.permissions)
+    log.debug({ count: panel.links.length }, 'fetch post external links result')
+    return panel
   })
 
 /**
@@ -872,18 +872,6 @@ const postTrackerSchema = z.object({
   integrationType: z.string().min(1).max(50),
   scope: z.string().max(200),
 })
-
-export const fetchPostTrackersFn = createServerFn({ method: 'GET' })
-  .validator(z.object({ postId: postIdSchema }))
-  .handler(async ({ data }) => {
-    const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
-    const actor = await policyActorFromAuth(auth)
-    const { assertPostLinkAccess } =
-      await import('@/lib/server/domains/posts/post-external-links.service')
-    await assertPostLinkAccess(data.postId, actor)
-    const { listLinkableTrackers } = await import('@/lib/server/integrations/manual-links')
-    return listLinkableTrackers()
-  })
 
 export const searchPostIssuesFn = createServerFn({ method: 'POST' })
   .validator(postTrackerSchema.extend({ query: z.string().trim().min(1).max(160) }))
