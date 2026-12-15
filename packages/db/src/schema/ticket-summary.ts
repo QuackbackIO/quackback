@@ -14,7 +14,7 @@ const vector = customType<{ data: number[] }>({
 })
 
 /**
- * One AI-generated resolution summary per closed ticket (Quinn Phase 4:
+ * One AI-generated resolution summary per closed ticket (Quackback AI Phase 4:
  * ticket grounding), produced by `ticket-summary.service.ts` on close from the
  * ticket's customer-visible thread — `listTicketMessages({ includeInternal:
  * false })` excludes internal notes, so a note never enters a summary — and

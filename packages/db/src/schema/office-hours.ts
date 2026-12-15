@@ -3,7 +3,7 @@
  * weekly open windows in a timezone, resolved DST-safe at read. An empty
  * `intervals` array means 24/7 (the default), so a fresh workspace is always
  * open until an admin restricts it. Consumed by Messenger reply-expectations,
- * the workflows office-hours condition, Quinn handover copy, and SLA clocks.
+ * the workflows office-hours condition, Quackback AI handover copy, and SLA clocks.
  */
 import { pgTable, text, jsonb, timestamp, boolean, uniqueIndex } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'

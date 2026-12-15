@@ -1,5 +1,5 @@
 /**
- * Changelog grounding source for Quinn (Quinn Phase 4).
+ * Changelog grounding source for Quackback AI.
  *
  * A `KnowledgeSource` (see `./retrieval-sources`) over `changelog_entries`:
  * retrieval with the same audience-scoped hybrid shape as `posts-retrieval.ts`

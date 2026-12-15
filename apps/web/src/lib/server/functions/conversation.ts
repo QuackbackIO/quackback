@@ -131,14 +131,14 @@ const listConversationsSchema = z.object({
   companyId: z.string().optional(),
   // 'mentions' = only conversations whose internal notes @-mention the
   // requesting agent (the principal is resolved server-side from auth).
-  // 'quinn' = only conversations Quinn engaged (see the `ai` bucket).
+  // 'quinn' = only conversations Quackback AI engaged (see the `ai` bucket).
   // 'spam' = the Spam view: only spam-ended conversations (every other scope
   // excludes them).
   // 'created_by_me' = only conversations the requesting agent started (their
   // first message is agent-authored by them).
   // 'test' = only test conversations.
   view: z.enum(['all', 'mentions', 'quinn', 'spam', 'created_by_me', 'test']).optional(),
-  // Quinn-inbox sub-filter by involvement outcome; omitted = any Quinn-engaged.
+  // Quackback AI inbox sub-filter by involvement outcome; omitted = any AI-engaged.
   ai: z.enum(['resolved', 'escalated', 'pending']).optional(),
   before: z.string().optional(),
   // Custom-attribute view rules (§C2.7): each ANDs a jsonb predicate against
@@ -1137,7 +1137,7 @@ export const listConversationsFn = createServerFn({ method: 'GET' })
         // Spam view: the only scope that lists spam-ended conversations.
         spamOnly: data.view === 'spam',
         testOnly: data.view === 'test',
-        // Quinn view: a chosen bucket narrows to its statuses; none = any Quinn
+        // Quackback AI view: a chosen bucket narrows to its statuses; none = any Quackback AI
         // involvement (every bucket).
         assistantStatuses:
           data.view === 'quinn'
@@ -1165,7 +1165,7 @@ export const listConversationsFn = createServerFn({ method: 'GET' })
     return { ...page, searchSnippets }
   })
 
-/** Conversation counts per Quinn-inbox bucket (Resolved / Escalated / Pending),
+/** Conversation counts per Quackback AI inbox bucket (Resolved / Escalated / Pending),
  *  for the inbox nav badges. */
 export const fetchAssistantInboxCountsFn = createServerFn({ method: 'GET' }).handler(async () => {
   await requireAuth({ permission: PERMISSIONS.CONVERSATION_VIEW })
@@ -1174,8 +1174,8 @@ export const fetchAssistantInboxCountsFn = createServerFn({ method: 'GET' }).han
   return countAssistantInboxBuckets()
 })
 
-/** Quinn's activity on one conversation for the agent details panel: outcome,
- *  KB sources cited, escalation reason, CSAT. Null when Quinn never engaged. */
+/** Quackback AI's activity on one conversation for the agent details panel: outcome,
+ *  KB sources cited, escalation reason, CSAT. Null when Quackback AI never engaged. */
 export const getConversationAssistantActivityFn = createServerFn({ method: 'GET' })
   .validator(z.object({ conversationId: z.string() }))
   .handler(async ({ data }): Promise<ConversationAssistantActivity | null> => {

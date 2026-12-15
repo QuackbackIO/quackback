@@ -69,7 +69,7 @@ export interface CreateTicketInput {
    *  transaction (see createTicketCore's doc for the contract). Deliberately
    *  NOT derived from (type, requester) alone: agent-shaped flows that create
    *  a customer ticket WITH a requester — the admin create dialog, the
-   *  create-from-a-conversation flow, `convert_to_ticket`, Quinn's own
+   *  create-from-a-conversation flow, `convert_to_ticket`, Quackback AI's own
    *  create_ticket tool — leave this unset and stay standalone/explicitly
    *  linked exactly as before. */
   withBackingConversation?: boolean
