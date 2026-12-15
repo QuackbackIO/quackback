@@ -5,6 +5,13 @@
  */
 import { type IntlShape, type MessageDescriptor } from 'react-intl'
 import type { EventConfig } from './shared/notification-channel-router'
+import { trackerNoun } from '@/lib/shared/tracker-words'
+import { itemWords, words } from '@/components/admin/linked-items/words'
+
+export function automaticCreationLabel(intl: IntlShape, integrationType: string) {
+  const { item } = itemWords(intl, trackerNoun(integrationType))
+  return intl.formatMessage(words.automatic, { item })
+}
 
 export const PROVIDER_WORDS = {
   integrationEnabled: {

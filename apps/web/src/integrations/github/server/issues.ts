@@ -1,10 +1,15 @@
+import { trackerSearch } from '@/lib/server/integrations/tracker-items'
 import { integrationFetch } from '@/lib/server/integrations/sync/transport'
 /**
  * GitHub issue-tracker capability: manual ref parsing for ticket linking.
  * The externalId namespace is the bare issue number — matching what
  * `githubInboundHandler.parseStatusChange` emits for reverse lookup.
  */
-import type { IssueTrackerCapability, ParsedIssueRef } from '@/lib/server/integrations/types'
+import type {
+  IssueTrackerCapability,
+  ParsedIssueRef,
+  TrackerSearch,
+} from '@/lib/server/integrations/types'
 import { issueError } from '@/lib/server/integrations/message-utils'
 import { ValidationError, withRefusalValues } from '@/lib/shared/errors'
 import { buildGitHubTicketIssue } from '@/integrations/github/server/ticket-issue'
@@ -20,6 +25,7 @@ const ISSUE_SHORTHAND_RE = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#(\d+)$/
 
 export const githubIssues: IssueTrackerCapability = {
   async inspect({ auth, reference }) {
+    reference = reference.replace(/^#(?=\d+$)/, '')
     const parsed = /^\d+$/.test(reference)
       ? { externalId: reference }
       : githubIssues.parseRef!(reference, auth)
@@ -45,14 +51,25 @@ export const githubIssues: IssueTrackerCapability = {
       html_url: string
       updated_at: string
       pull_request?: unknown
+      state?: string
+      assignee?: { login: string; avatar_url?: string } | null
     }
-    if (issue.pull_request || String(issue.number) !== parsed.externalId)
+    if (
+      issue.pull_request ||
+      String(issue.number) !== parsed.externalId ||
+      issue.html_url.toLowerCase() !==
+        `https://github.com/${String(auth.channelId).toLowerCase()}/issues/${issue.number}`
+    )
       throw new Error('Expected an issue')
     return {
       externalId: String(issue.number),
       externalDisplayId: `${auth.channelId}#${issue.number}`,
       externalUrl: issue.html_url,
       title: issue.title,
+      state: issue.state === 'closed' ? 'Closed' : issue.state === 'open' ? 'Open' : undefined,
+      assignee: issue.assignee
+        ? { name: issue.assignee.login, avatarUrl: issue.assignee.avatar_url }
+        : null,
       content: issue.body ?? '',
       version: issue.updated_at,
     }
@@ -162,3 +179,43 @@ export const githubIssues: IssueTrackerCapability = {
     }
   },
 }
+
+export const searchIssues: TrackerSearch = trackerSearch(
+  githubIssues,
+  /^#?\d+$|^https?:\/\/|^\S+\/\S+#\d+$/,
+  async ({ accessToken, config, query }) => {
+    const repo = String(config.channelId)
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return []
+    const title = query.replace(/[^\p{L}\p{N} _-]/gu, ' ').trim()
+    if (!title) return []
+    const params = new URLSearchParams({
+      q: `repo:${repo} is:issue in:title "${title}"`,
+      per_page: '10',
+    })
+    const response = await integrationFetch(`${GITHUB_API}/search/issues?${params}`, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'quackback',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    })
+    if (!response.ok) throw issueError('TRACKER_SEARCH_FAILED', { status: response.status })
+    const { items } = (await response.json()) as {
+      items: { title: string; number: number; html_url: string; pull_request?: unknown }[]
+    }
+    return items
+      .filter(
+        (item) =>
+          !item.pull_request &&
+          item.html_url.toLowerCase() ===
+            `https://github.com/${repo.toLowerCase()}/issues/${item.number}`
+      )
+      .map((item) => ({
+        externalId: String(item.number),
+        displayId: `${repo}#${item.number}`,
+        title: item.title,
+        url: item.html_url,
+      }))
+  }
+)

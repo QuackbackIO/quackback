@@ -1,6 +1,5 @@
 import { fromUuid, type IntegrationId, type TicketId } from '@quackback/ids'
 import {
-  db,
   sql,
   eq,
   and,
@@ -15,14 +14,10 @@ import type { HookJobData } from '@/lib/server/events/hook-job'
 import type { JobSqlExecutor } from '@/lib/server/jobs/job-queue'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { getIntegration } from '../index'
-import { getIntegrationAuth } from '../token-refresh'
-import { destinationSends, outboundAllowed } from '../destinations'
+import { destinationSends } from '../destinations'
 import { ticketMatchesFilters } from '../ticket-issues'
 import { installationIdentity, syncDestination, syncHash, syncOperationKey } from './identity'
-import { markSyncDispatched, queueSyncOperation, readSyncPayload } from './ledger'
-import { withSyncTransport } from './transport'
-import type { SyncClaim, SyncOutcome } from './types'
-import { canDispatchSync } from './eligibility'
+import { queueSyncOperation } from './ledger'
 
 type IntegrationRow = typeof integrations.$inferSelect
 
@@ -210,57 +205,4 @@ export async function queueTicketIssueSync(
     },
     executor
   )
-}
-
-export async function executeTicketCreate(
-  claim: SyncClaim,
-  integration: IntegrationRow
-): Promise<SyncOutcome> {
-  const issues = getIntegration(integration.integrationType)?.issues
-  if (!issues?.create) return { state: 'cancelled', errorCode: 'installation_changed' }
-  const config = (integration.config ?? {}) as Record<string, unknown>
-  const data = readSyncPayload(claim.operation).data
-  // The repository chosen at request time; requests queued before targets
-  // were recorded went to the connection's own repository.
-  const target = (data.target as { channelId: unknown } | undefined) ?? {
-    channelId: config.channelId,
-  }
-  if (
-    syncHash(syncDestination(target, config, getIntegration(integration.integrationType))) !==
-    claim.operation.destinationKey
-  )
-    return { state: 'cancelled', errorCode: 'installation_changed' }
-  // An automatic create asks again against the current ticket, opt-in and
-  // destination. One that no longer qualifies is set aside as unavailable,
-  // which a later qualifying change or a teammate's create resumes, rather
-  // than closing that ticket's create in the destination for good.
-  if (typeof data.eventType === 'string') {
-    const allowed = await ticketIssueAllowed(db, {
-      integration,
-      target,
-      ticketId: claim.operation.sourceId,
-      eventType: data.eventType,
-    })
-    if (!allowed) return { state: 'cancelled', errorCode: 'source_unavailable' }
-  } else if (!(await outboundAllowed(integration, target.channelId)))
-    return { state: 'cancelled', errorCode: 'installation_changed' }
-  const { buildTicketIssueData } = await import('@/lib/server/domains/tickets/ticket-issue-source')
-  const ticket = await buildTicketIssueData(claim.operation.sourceId as TicketId)
-  const content = issues.formatTicketIssue?.(ticket.ticket, { integrationId: integration.id }) ?? {
-    title: ticket.title,
-    bodyMarkdown: ticket.bodyMarkdown,
-  }
-  const credentials = await getIntegrationAuth(integration.id)
-  const auth = {
-    ...credentials.config,
-    ...credentials.secrets,
-    accessToken: credentials.accessToken,
-    channelId: target.channelId,
-  }
-  if (!(await canDispatchSync(claim.operation, integration)) || !(await markSyncDispatched(claim)))
-    return { state: 'cancelled' }
-  return withSyncTransport(async () => ({
-    state: 'succeeded',
-    result: { ...(await issues.create!({ auth, ...content })) },
-  }))
 }

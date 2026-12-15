@@ -1,5 +1,10 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 import { consumeOpenHandoff, ottVerifyRequest } from '../origin-transfer'
+import {
+  CUSTOMER_HOST_HEADER,
+  CUSTOMER_HOST_SIG_HEADER,
+  signCustomerHost,
+} from '@/lib/server/workspaces/saas-edge-host'
 
 const hoisted = vi.hoisted(() => {
   const snapshotRows: { value: string; expiresAt: Date }[][] = []
@@ -61,6 +66,42 @@ describe('ottVerifyRequest', () => {
     expect(request.headers.get('origin')).toBe('https://ws-abc.quackback.io')
     expect(request.headers.get('referer')).toBeNull()
     expect(request.headers.get('cookie')).toBe('cf_clearance=x')
+  })
+
+  describe('a custom domain served through the edge', () => {
+    const secret = 'edge-secret'
+    const edgeHeaders = (signature: string) =>
+      new Headers({
+        host: 'origin.up.railway.app',
+        'x-forwarded-proto': 'https',
+        [CUSTOMER_HOST_HEADER]: 'support.example.com',
+        [CUSTOMER_HOST_SIG_HEADER]: signature,
+      })
+
+    beforeEach(() => {
+      vi.stubEnv('QUACKBACK_SAAS_RAILWAY_ORIGIN', 'origin.up.railway.app')
+      vi.stubEnv('QUACKBACK_SAAS_EDGE_SECRET', secret)
+    })
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it('verifies as the customer domain the edge signed, not the origin host', () => {
+      const request = ottVerifyRequest(
+        'token-1',
+        edgeHeaders(signCustomerHost(secret, 'support.example.com'))
+      )
+      expect(request.url).toBe('https://support.example.com/api/auth/one-time-token/verify')
+      expect(request.headers.get('origin')).toBe('https://support.example.com')
+    })
+
+    it('ignores a customer domain whose signature does not verify', () => {
+      const request = ottVerifyRequest(
+        'token-1',
+        edgeHeaders(signCustomerHost('wrong-secret', 'support.example.com'))
+      )
+      expect(request.headers.get('origin')).toBe('https://origin.up.railway.app')
+    })
   })
 })
 

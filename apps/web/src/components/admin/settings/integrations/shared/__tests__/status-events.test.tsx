@@ -86,8 +86,9 @@ describe('status events in the chat integrations', () => {
       expect(screen.getByText(label)).toBeInTheDocument()
     }
 
-    const row = screen.getByText('Incident posted').closest('div.rounded-lg') as HTMLElement
-    fireEvent.click(row.querySelector('button[role="switch"]')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Status' }))
+    expect(mutate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('switch', { name: 'Incident posted' }))
 
     const { eventMappings } = mutate.mock.calls[0][0] as {
       eventMappings: { eventType: string; enabled: boolean }[]

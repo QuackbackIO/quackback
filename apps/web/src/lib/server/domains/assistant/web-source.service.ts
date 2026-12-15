@@ -1,5 +1,5 @@
 /**
- * Web sources — public pages an admin adds by URL for Quinn to ground
+ * Web sources — public pages an admin adds by URL for Quackback AI to ground
  * answers on, alongside the knowledge base and snippets (see
  * `./web-sources-retrieval` for the retrieval half). An admin adds a website
  * (`assistant_websites`): a seed address, read alone or with its same-origin

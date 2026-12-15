@@ -115,7 +115,7 @@ function seededClient() {
   client.setQueryData(adminQueries.boards().queryKey, [])
   client.setQueryData(postOwnerQueries.candidates().queryKey, [])
   client.setQueryData(mergeSuggestionQueries.forPost(POST).queryKey, [])
-  client.setQueryData(postExternalLinksQuery(POST).queryKey, [])
+  client.setQueryData(postExternalLinksQuery(POST).queryKey, { links: [], trackers: [] })
   client.setQueryData(adminQueries.postSubscribers(POST).queryKey, [])
   client.setQueryData(adminQueries.postSubscription(POST).queryKey, {
     subscribed: false,

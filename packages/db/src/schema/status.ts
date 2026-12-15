@@ -213,6 +213,8 @@ export const statusComponentEvents = pgTable(
       .references(() => statusComponents.id, { onDelete: 'cascade' }),
     status: text('status').$type<StatusComponentStatus>().notNull(),
     source: text('source').$type<StatusComponentEventSource>().notNull(),
+    // Legacy replicas omit this flag. See migration 0366.
+    recomputed: boolean('recomputed').default(false).notNull(),
     incidentId: typeIdColumnNullable('status_incident')('incident_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },

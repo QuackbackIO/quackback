@@ -7,6 +7,7 @@
 import { z } from 'zod'
 import { PageLimitSchema } from './taxonomy'
 import { tiptapContentSchema } from './posts'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '../markdown-length'
 
 /**
  * Publish state schema
@@ -22,7 +23,7 @@ export const publishStateSchema = z.discriminatedUnion('type', [
  */
 export const createChangelogSchema = z.object({
   title: z.string().min(1).max(200),
-  content: z.string(),
+  content: z.string().max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG),
   contentJson: tiptapContentSchema.nullable().optional(),
   linkedPostIds: z.array(z.string()).optional(),
   categoryIds: z.array(z.string()).optional(),
@@ -49,7 +50,7 @@ export const createChangelogSchema = z.object({
 export const updateChangelogSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1).max(200).optional(),
-  content: z.string().optional(),
+  content: z.string().max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG).optional(),
   contentJson: tiptapContentSchema.nullable().optional(),
   linkedPostIds: z.array(z.string()).optional(),
   categoryIds: z.array(z.string()).optional(),

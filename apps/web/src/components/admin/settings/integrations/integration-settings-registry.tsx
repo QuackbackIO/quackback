@@ -81,11 +81,6 @@ export interface IntegrationSettingsEntry {
   /** Override the "Connected to X" workspace label (e.g. azure_devops → organizationName). */
   getWorkspaceName?: (integration: IntegrationSettingsData) => string | null | undefined
   /**
-   * When true, the route skips the wrapping card and the shared health panel
-   * so this config can own Connection / Health / product sections.
-   */
-  bareConfig?: boolean
-  /**
    * The connect step needs typed input (a URL, key or token), so it renders in
    * the setup card rather than as a single header button.
    */
@@ -371,7 +366,12 @@ export const INTEGRATION_SETTINGS: Record<string, IntegrationSettingsEntry> = {
     ConnectionActions: FreshdeskConnectionActions,
     setup: freshdeskSetup,
     renderConfig: ({ integration, isConnected }) => (
-      <CustomerContextConfig integrationId={integration.id} enabled={isConnected} />
+      <CustomerContextConfig
+        provider="freshdesk"
+        settings={integration.config.fieldSync}
+        integrationId={integration.id}
+        enabled={isConnected}
+      />
     ),
   },
 
@@ -381,7 +381,6 @@ export const INTEGRATION_SETTINGS: Record<string, IntegrationSettingsEntry> = {
     Icon: getIntegrationIcon('github')!,
     ConnectionActions: GitHubConnectionActions,
     setup: githubSetup,
-    bareConfig: true,
     renderConfig: ({ integration, isConnected }) => (
       <GitHubConfig
         integrationId={integration.id}
@@ -415,7 +414,12 @@ export const INTEGRATION_SETTINGS: Record<string, IntegrationSettingsEntry> = {
     ConnectionActions: HubSpotConnectionActions,
     setup: hubspotSetup,
     renderConfig: ({ integration, isConnected }) => (
-      <CustomerContextConfig integrationId={integration.id} enabled={isConnected} />
+      <CustomerContextConfig
+        provider="hubspot"
+        settings={integration.config.fieldSync}
+        integrationId={integration.id}
+        enabled={isConnected}
+      />
     ),
   },
 
@@ -426,7 +430,12 @@ export const INTEGRATION_SETTINGS: Record<string, IntegrationSettingsEntry> = {
     ConnectionActions: IntercomConnectionActions,
     setup: intercomSetup,
     renderConfig: ({ integration, isConnected }) => (
-      <CustomerContextConfig integrationId={integration.id} enabled={isConnected} />
+      <CustomerContextConfig
+        provider="intercom"
+        settings={integration.config.fieldSync}
+        integrationId={integration.id}
+        enabled={isConnected}
+      />
     ),
   },
 
@@ -549,7 +558,12 @@ export const INTEGRATION_SETTINGS: Record<string, IntegrationSettingsEntry> = {
     ConnectionActions: SalesforceConnectionActions,
     setup: salesforceSetup,
     renderConfig: ({ integration, isConnected }) => (
-      <CustomerContextConfig integrationId={integration.id} enabled={isConnected} />
+      <CustomerContextConfig
+        provider="salesforce"
+        settings={integration.config.fieldSync}
+        integrationId={integration.id}
+        enabled={isConnected}
+      />
     ),
   },
 
@@ -613,7 +627,12 @@ export const INTEGRATION_SETTINGS: Record<string, IntegrationSettingsEntry> = {
     ConnectionActions: StripeConnectionActions,
     setup: stripeSetup,
     renderConfig: ({ integration, isConnected }) => (
-      <CustomerContextConfig integrationId={integration.id} enabled={isConnected} />
+      <CustomerContextConfig
+        provider="stripe"
+        settings={integration.config.fieldSync}
+        integrationId={integration.id}
+        enabled={isConnected}
+      />
     ),
   },
 
@@ -673,7 +692,12 @@ export const INTEGRATION_SETTINGS: Record<string, IntegrationSettingsEntry> = {
     ConnectionActions: ZendeskConnectionActions,
     setup: zendeskSetup,
     renderConfig: ({ integration, isConnected }) => (
-      <CustomerContextConfig integrationId={integration.id} enabled={isConnected} />
+      <CustomerContextConfig
+        provider="zendesk"
+        settings={integration.config.fieldSync}
+        integrationId={integration.id}
+        enabled={isConnected}
+      />
     ),
   },
 }

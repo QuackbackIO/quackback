@@ -77,7 +77,7 @@ import { OwnDirection } from '@/components/ui/own-direction'
 
 // Start with the broad conversation queue, then progressively narrow to the
 // teammate's own work and secondary personal feeds.
-// Status is no longer a view; it's a list filter. Quinn AI and the Tickets
+// Status is no longer a view; it's a list filter. Quackback AI and the Tickets
 // section (below) render as their own nav groups, in that order (§2.3).
 export const CONVERSATION_VIEWS = [
   {

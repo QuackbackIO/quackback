@@ -384,7 +384,7 @@ describe('POST /api/admin/assistant/copilot', () => {
     expect(mockAssertConversationViewable).toHaveBeenCalledWith(CONVERSATION_ID, resolvedActor)
     expect(turnInput()).not.toHaveProperty('askerActor')
     // Team-scoped knowledge (closed-ticket summaries) is bounded by the asking
-    // teammate; Quinn still executes as its own bounded actor.
+    // teammate; Quackback AI still executes as its own bounded actor.
     expect(turnInput().viewer).toBe(resolvedActor)
     expect(turnInput()).not.toHaveProperty('actor')
   })

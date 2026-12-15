@@ -86,7 +86,7 @@ export function isValidTimeZone(tz: string): boolean {
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
 
 /** Max windows across the whole week — a generous cap on a bounded editor. */
-const MAX_INTERVALS = 50
+export const MAX_INTERVALS = 50
 
 /**
  * Write-time validation for one interval. Zod-only (no server imports) so the
@@ -108,7 +108,7 @@ export const officeHoursIntervalSchema = z
 const YYYYMMDD = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
 
 /** Max closed dates on a schedule — a generous cap on a bounded editor. */
-const MAX_HOLIDAYS = 100
+export const MAX_HOLIDAYS = 100
 
 /**
  * Write-time validation for one closed date. `recurringAnnual` fills to false

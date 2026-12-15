@@ -12,7 +12,6 @@ export function billingErrorCode(error: unknown): string {
   if (message === 'already_subscribed') return 'already_subscribed'
   if (message === 'workspace_changed') return 'workspace_changed'
   if (message === 'not_on_addon') return 'not_on_addon'
-  if (message === 'seats_below_usage') return 'seats_below_usage'
   if (message === 'seat_cap_exceeded') return 'seat_cap_exceeded'
   if (message === 'over_free_limits') return 'over_free_limits'
   if (message === 'over_plan_limits') return 'over_plan_limits'
@@ -45,13 +44,17 @@ export function billingDowngradeAlreadyOnPlanResponse(error: unknown): Response 
 }
 
 const actionSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('portal') }),
+  z.object({ action: z.literal('portal'), flow: z.enum(['card', 'details']).optional() }),
   z.object({
     action: z.literal('checkout'),
     planId: z.enum(PAID_PLAN_IDS),
     billingPeriod: z.enum(['monthly', 'annual']),
     // A checked checkbox posts "true"; an unchecked one posts nothing.
     brandingRemoval: z.enum(['true']).optional(),
+    // Posted by Resume: the plan and period shown must still be the live ones.
+    intent: z.enum(['resume']).optional(),
+    // The end date the resume form showed.
+    endsAt: z.string().optional(),
   }),
   z.object({
     action: z.literal('downgrade'),
@@ -95,6 +98,14 @@ export const Route = createFileRoute('/api/billing/session')({
             const { assertFitsPlan } = await import('@/lib/server/domains/billing/usage-counts')
             await assertFitsPlan(parsed.data.planId)
           }
+          if (parsed.data.action === 'checkout' && parsed.data.intent === 'resume') {
+            if (!parsed.data.endsAt) return billingFormErrorResponse(null, 'invalid')
+            const stillResumable = await resumeStillMatches(cloud, {
+              ...parsed.data,
+              endsAt: parsed.data.endsAt,
+            })
+            if (!stillResumable) return billingFormErrorResponse(null, 'workspace_changed')
+          }
           if (parsed.data.action === 'checkout' && cloud.plan) {
             const { isPlanDowngrade } = await import('@/lib/shared/billing/plan-action')
             if (isPlanDowngrade(cloud.plan, parsed.data.planId)) {
@@ -106,14 +117,27 @@ export const Route = createFileRoute('/api/billing/session')({
           const session =
             parsed.data.action === 'checkout'
               ? await createCheckoutSession(parsed.data)
-              : await createHostedBillingSession(parsed.data)
+              : await createHostedBillingSession(sessionInput(parsed.data))
           const flashSuccess =
             parsed.data.action === 'checkout' || parsed.data.action === 'branding'
+          // Choosing the current plan while it is set to end keeps it.
+          const { isResumable } = await import('@/lib/shared/billing/plan-action')
+          const resumed =
+            parsed.data.action === 'checkout' &&
+            isResumable(
+              {
+                plan: cloud.plan,
+                status: cloud.subscriptionStatus,
+                trialActive: cloud.trialActive,
+                cancellationAt: cloud.cancellationAt,
+              },
+              parsed.data.planId
+            )
           const location =
             typeof session.url === 'string' && session.url.startsWith('https://')
               ? session.url
               : flashSuccess && session.status
-                ? '/admin/settings/billing?checkout=success'
+                ? `/admin/settings/billing?checkout=${resumed ? 'resumed' : 'success'}`
                 : '/admin/settings/billing'
           return new Response(null, { status: 303, headers: { location } })
         } catch (error) {
@@ -128,10 +152,59 @@ export const Route = createFileRoute('/api/billing/session')({
   },
 })
 
+/**
+ * A resume is checkout on the plan and period the page showed. When another
+ * change landed since (a different plan, the end cleared, another period),
+ * the same post would be a plan change nobody confirmed, so it is refused.
+ */
+async function resumeStillMatches(
+  live: {
+    plan: string | null
+    subscriptionStatus: string | null
+    trialActive: boolean
+    cancellationAt: string | null
+  },
+  input: { planId: string; billingPeriod: 'monthly' | 'annual'; endsAt: string }
+): Promise<boolean> {
+  const { isResumable } = await import('@/lib/shared/billing/plan-action')
+  const resumable = isResumable(
+    {
+      plan: live.plan,
+      status: live.subscriptionStatus,
+      trialActive: live.trialActive,
+      cancellationAt: live.cancellationAt,
+    },
+    input.planId
+  )
+  if (!resumable || !sameInstant(live.cancellationAt, input.endsAt)) return false
+  // A catalogue that cannot be read is an outage, not a change: it throws.
+  const { fetchBillingCatalogue } = await import('@/lib/server/control-plane/client')
+  const catalogue = await fetchBillingCatalogue()
+  return catalogue.currentBillingPeriod === input.billingPeriod
+}
+
+function sameInstant(a: string | null, b: string): boolean {
+  if (!a) return false
+  const left = Date.parse(a)
+  return Number.isFinite(left) && left === Date.parse(b)
+}
+
+/**
+ * The card update is the portal's default, so only `details` is sent: a
+ * billing backend that refuses fields it does not know still opens the card.
+ */
+function sessionInput<T extends { action: string; flow?: 'card' | 'details' }>(input: T): T {
+  if (input.action !== 'portal' || input.flow === 'details') return input
+  const { flow: _flow, ...rest } = input
+  return rest as T
+}
+
 async function createCheckoutSession(input: {
   planId: (typeof PAID_PLAN_IDS)[number]
   billingPeriod: 'monthly' | 'annual'
   brandingRemoval?: 'true'
+  intent?: 'resume'
+  endsAt?: string
 }) {
   const planId = parsePaidPlanId(input.planId)
   if (!planId) throw new Error('invalid')
@@ -140,7 +213,10 @@ async function createCheckoutSession(input: {
     action: 'checkout',
     planId,
     billingPeriod: input.billingPeriod,
-    quantity: 1,
     ...(input.brandingRemoval === 'true' ? { brandingRemoval: true } : {}),
+    // The backend checks this again in the same step as the change.
+    ...(input.intent === 'resume' && input.endsAt
+      ? { resume: { planId, billingPeriod: input.billingPeriod, cancelAt: input.endsAt } }
+      : {}),
   })
 }
