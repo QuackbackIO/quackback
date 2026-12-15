@@ -288,6 +288,22 @@ describe('<MonitorForm>', () => {
     expect(screen.getByText('Enter a full http:// or https:// URL.')).toBeTruthy()
   })
 
+  it('preserves the POST method even for an explicitly empty API request body', () => {
+    const original = {
+      id: 'm',
+      checkType: 'http',
+      name: 'Health',
+      visibility: 'hidden',
+      segmentIds: [],
+      checkConfig: { url: 'https://example.com', method: 'POST', body: '', secretHeaderNames: [] },
+    } as unknown as StatusComponentAdmin
+    renderForm(health(), original)
+    clickButton(/HTTP request/)
+    expect(screen.getByRole('combobox', { name: 'Method' })).toBeDisabled()
+    clickButton('Test now')
+    expect(testMutate.mock.calls[0][0]).toMatchObject({ method: 'POST', body: '' })
+  })
+
   it('keeps an alias and custom window while sharing is temporarily off', () => {
     renderForm()
     toggleSharing()

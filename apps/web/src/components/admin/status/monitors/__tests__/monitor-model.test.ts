@@ -427,6 +427,38 @@ describe('the monitor form', () => {
     })
   })
 
+  it('keeps literal keyword spacing and explicit API defaults on test and rename', () => {
+    const stored = component('api', {
+      checkType: 'keyword',
+      checkConfig: {
+        url: 'https://shop.example.org/health',
+        keyword: { mode: 'present', text: ' OK ', caseInsensitive: false },
+        headers: [],
+        expectedStatus: [],
+        secretHeaderNames: [],
+      },
+    })
+    const values = { ...formFromComponent(stored, 60), name: 'Health' }
+    expect(testInputFromForm(values, stored)).toMatchObject({ keyword: { text: ' OK ' } })
+    expect(toSavePayload(values, stored, 60).monitor.check).toBeUndefined()
+    const changed = { ...values, keywordText: 'OK' }
+    expect(checkChanges(stored, changed, 60)).toBe(true)
+    expect(toSavePayload(changed, stored, 60).monitor.check).toMatchObject({
+      keyword: { text: 'OK' },
+      expectedStatus: [],
+    })
+  })
+
+  it('does not overwrite recovery recipients when linked teams differ only in order', () => {
+    const stored = component('api', {
+      downAlertRecipients: ['principal_a', 'principal_b'],
+      upAlertRecipients: ['principal_b', 'principal_a'],
+    })
+    const values = formFromComponent(stored, 60)
+    const linked = { ...values, upAlerts: values.downAlerts }
+    expect(toSavePayload(linked, stored, 60).monitor.upAlertRecipients).toBeUndefined()
+  })
+
   it('does not republish a service or overwrite policy when only its name changed', () => {
     const original = component('checkout', { visibility: 'everyone', publicName: 'Payment' })
     const values = { ...formFromComponent(original, 60), name: 'Payment API' }

@@ -41,6 +41,8 @@ export function HttpRequestFields({
 }) {
   const intl = useIntl()
   const stored = original?.checkConfig
+  // The probe only permits a body on POST, even when the API supplied an empty string.
+  const hasBody = stored?.body !== undefined
   const count = values.headers.length + values.secretHeaders.length
   const methods =
     values.type === 'keyword' ? (['GET', 'POST'] as const) : (['GET', 'HEAD', 'POST'] as const)
@@ -60,7 +62,7 @@ export function HttpRequestFields({
         },
         { count }
       ),
-    stored?.body &&
+    hasBody &&
       intl.formatMessage({
         id: 'admin.status.monitors.form.bodyKept',
         defaultMessage: 'Saved request body',
@@ -100,7 +102,7 @@ export function HttpRequestFields({
         <div className="min-w-0 space-y-1.5">
           <Label htmlFor="monitor-method">{methodLabel}</Label>
           <Select
-            disabled={!!stored?.body}
+            disabled={hasBody}
             value={values.method}
             onValueChange={(v) => set('method', v as MonitorFormValues['method'])}
           >

@@ -790,7 +790,11 @@ export function validateProbe(
     const url = values.url.trim()
     if (!url) errors.push({ field: 'url', code: 'required' })
     else if (!httpTarget(url)) errors.push({ field: 'url', code: 'invalid' })
-    if (values.type === 'keyword' && !values.keywordText.trim()) {
+    if (
+      values.type === 'keyword' &&
+      !values.keywordText.trim() &&
+      values.keywordText !== original?.checkConfig?.keyword?.text
+    ) {
       errors.push({ field: 'keywordText', code: 'required' })
     }
     const codes = parseExpectedStatus(values.expectedStatus)
@@ -972,9 +976,13 @@ function checkFromForm(values: MonitorFormValues, stored: StoredCheck | null) {
   if (!isHttpCheck(values.type)) return hostCheckFromForm(values, stored)
   const { secretHeaderNames: _names, ...kept } = stored ?? ({} as Partial<StoredCheck>)
   const expected = parseExpectedStatus(values.expectedStatus) ?? []
+  const headers = values.headers
+    .filter((h) => h.name.trim())
+    .map((h) => ({ ...h, name: h.name.trim() }))
+  // The prober matches literal text, including spaces around a word.
   const keyword =
     values.type === 'keyword'
-      ? { ...kept.keyword, text: values.keywordText.trim(), mode: values.keywordMode }
+      ? { ...kept.keyword, text: values.keywordText, mode: values.keywordMode }
       : undefined
   // A default the stored check leaves unset stays unset, so an untouched form changes nothing.
   const unlessDefault = <T>(key: keyof StoredCheck, value: T, isDefault: boolean) =>
@@ -983,19 +991,16 @@ function checkFromForm(values: MonitorFormValues, stored: StoredCheck | null) {
     ...kept,
     url: values.url.trim(),
     method: unlessDefault('method', values.method, values.method === 'GET'),
-    expectedStatus: unlessDefault(
-      'expectedStatus',
-      expected.length > 0 ? expected : undefined,
-      expected.length === 1 && expected[0] === '2xx'
-    ),
+    expectedStatus:
+      values.expectedStatus === expectedStatusText(kept.expectedStatus)
+        ? kept.expectedStatus
+        : expected,
     timeoutMs: unlessDefault(
       'timeoutMs',
       Math.round(values.timeoutSeconds * 1000),
       values.timeoutSeconds === DEFAULT_TIMEOUT_SECONDS
     ),
-    headers: values.headers
-      .filter((h) => h.name.trim())
-      .map((h) => ({ ...h, name: h.name.trim() })),
+    headers: headers.length || kept.headers ? headers : undefined,
     keyword,
     certExpiryWarnDays: values.certWarn
       ? kept.certExpiryWarnDays && kept.certExpiryWarnDays.length > 0
@@ -1003,7 +1008,6 @@ function checkFromForm(values: MonitorFormValues, stored: StoredCheck | null) {
         : DEFAULT_CERT_WARN_DAYS
       : undefined,
   }
-  if ((check.headers as unknown[]).length === 0) delete check.headers
   for (const key of Object.keys(check)) if (check[key] === undefined) delete check[key]
   return check as NonNullable<MonitorSettingsInput['check']>
 }
@@ -1098,10 +1102,14 @@ export function toSavePayload(
       monitor.escalationMinutes = escalation
     }
     // Sent only when it differs from what is stored (null, the default, on create).
-    const down = alertRecipientsToStored(values.downAlerts)
-    if (!sameJson(down, original?.downAlertRecipients ?? null)) monitor.downAlertRecipients = down
-    const up = alertRecipientsToStored(values.upAlerts)
-    if (!sameJson(up, original?.upAlertRecipients ?? null)) monitor.upAlertRecipients = up
+    if (
+      !sameRecipients(values.downAlerts, alertRecipientsFromStored(original?.downAlertRecipients))
+    ) {
+      monitor.downAlertRecipients = alertRecipientsToStored(values.downAlerts)
+    }
+    if (!sameRecipients(values.upAlerts, alertRecipientsFromStored(original?.upAlertRecipients))) {
+      monitor.upAlertRecipients = alertRecipientsToStored(values.upAlerts)
+    }
   }
   // Only a probed check measures a response time to chart.
   const showResponseTime = isProbed(values.type) && values.showResponseTime
