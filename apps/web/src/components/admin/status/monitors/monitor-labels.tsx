@@ -3,7 +3,7 @@
  * state (Up, Down, Paused, Pending), its type, an interval and a duration.
  */
 import { useIntl, type IntlShape } from 'react-intl'
-import { EyeIcon, LockClosedIcon } from '@heroicons/react/20/solid'
+import { EyeIcon, LockClosedIcon } from '@heroicons/react/24/solid'
 import { cn } from '@/lib/shared/utils'
 import { COMPONENT_STATUS_COLORS } from '../status-admin-colors'
 import {

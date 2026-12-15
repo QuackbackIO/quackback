@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label'
 import { InboundPreview } from './inbound-preview'
 import { MonitorDisclosure } from './monitor-disclosure'
 import type { MonitorFields } from './monitor-form-types'
-import { ArrowDownTrayIcon, ArrowRightIcon } from '@heroicons/react/20/solid'
+import { ArrowDownTrayIcon, ArrowRightIcon } from '@heroicons/react/24/solid'
 import { dotLine } from '../written-parts'
 import { cn } from '@/lib/shared/utils'
 import {

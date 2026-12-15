@@ -1,6 +1,6 @@
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { useState } from 'react'
-import { ChevronDownIcon, FunnelIcon } from '@heroicons/react/24/solid'
+import { FunnelIcon } from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -18,7 +18,10 @@ interface AdminFilterLayoutProps {
   children: React.ReactNode
   hasActiveFilters?: boolean
   /** A navigation pane uses an inline menu on small screens, and closes on selection. */
-  mobileNavigation?: (close: () => void) => React.ReactNode
+  mobileNavigation?: {
+    trigger: React.ReactElement
+    content: (close: () => void) => React.ReactNode
+  }
   /** Whether main content area scrolls internally (default true). Set false for pages that manage their own scrolling. */
   scrollContent?: boolean
   /** Optional title heading at the top of the filter pane, matching the
@@ -47,12 +50,7 @@ export function AdminFilterLayout({
   const mobileMenu = (
     <Sheet open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
       <SheetTrigger asChild>
-        {mobileNavigation ? (
-          <Button size="sm" variant="ghost" className="max-w-full gap-1.5">
-            {label}
-            <ChevronDownIcon aria-hidden="true" className="size-4" />
-          </Button>
-        ) : (
+        {mobileNavigation?.trigger ?? (
           <Button size="lg">
             <FunnelIcon className="h-4 w-4 me-2" />
             {label}
@@ -68,7 +66,9 @@ export function AdminFilterLayout({
         </SheetHeader>
         <ScrollArea className="h-[calc(100vh-60px)]">
           <div className="p-2.5">
-            {mobileNavigation ? mobileNavigation(() => setMobileFiltersOpen(false)) : filters}
+            {mobileNavigation
+              ? mobileNavigation.content(() => setMobileFiltersOpen(false))
+              : filters}
           </div>
         </ScrollArea>
       </SheetContent>

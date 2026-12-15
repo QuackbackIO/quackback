@@ -2,13 +2,13 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import {
   GlobeAltIcon,
-  ServerStackIcon,
-  ServerIcon,
   HeartIcon,
+  ServerIcon,
+  ServerStackIcon,
   ArrowDownTrayIcon,
   HandRaisedIcon,
   ClockIcon,
-} from '@heroicons/react/20/solid'
+} from '@heroicons/react/24/solid'
 import { MonitorDisclosure } from './monitor-disclosure'
 import type { MonitorFields, MonitorGroupOption } from './monitor-form-types'
 import { MonitorSharing, GroupPicker } from './monitor-sharing'

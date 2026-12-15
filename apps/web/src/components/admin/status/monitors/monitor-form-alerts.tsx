@@ -1,4 +1,4 @@
-import { BellIcon } from '@heroicons/react/20/solid'
+import { BellIcon } from '@heroicons/react/24/solid'
 import { useIntl } from 'react-intl'
 import { Checkbox } from '@/components/ui/checkbox'
 import { isRtlLocale } from '@/lib/shared/i18n'
