@@ -79,7 +79,14 @@ export function ColoursSection({
 
   return (
     <div className="space-y-3">
-      <ThemeModeTiles value={themeMode} onChange={setThemeMode} />
+      <ThemeModeTiles
+        accents={{
+          light: pickedHex(light, 'primary') ?? undefined,
+          dark: pickedHex(dark, 'primary') ?? undefined,
+        }}
+        value={themeMode}
+        onChange={setThemeMode}
+      />
       {modes.map((mode) => (
         <ColourRows
           key={mode}

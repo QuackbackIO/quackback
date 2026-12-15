@@ -1,5 +1,5 @@
 /**
- * Quinn performance server fn: gates on analytics.view and delegates to the
+ * Quackback AI performance server fn: gates on analytics.view and delegates to the
  * domain query with parsed dates. Domain math is covered directly in
  * domains/analytics/__tests__/quinn-performance.test.ts; this only exercises
  * the fn's own wiring.

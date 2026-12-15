@@ -691,11 +691,6 @@ export function keepEverythingText(
 /** A billing refusal the checkout hands back by code, in the teammate's language. */
 export function billingErrorText(intl: IntlShape, code: string): string {
   switch (code) {
-    case 'seats_below_usage':
-      return intl.formatMessage({
-        id: 'admin.settings.workspace.billing.error.seatsBelowUsage',
-        defaultMessage: 'Pick at least as many seats as people you already have.',
-      })
     case 'seat_cap_exceeded':
       return intl.formatMessage({
         id: 'admin.settings.workspace.billing.error.seatCapExceeded',

@@ -57,6 +57,36 @@ describe('useQuackbackInit', () => {
     unmount()
   })
 
+  it('logs out after an initialization option changes with the same identity', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const init = vi.spyOn(Quackback, 'init')
+    const logout = vi.spyOn(Quackback, 'logout')
+    function C({ signedIn, delay }: { signedIn: boolean; delay?: number }) {
+      useQuackbackInit({
+        instanceUrl: ORIGIN,
+        initializeDelay: delay,
+        identity: signedIn ? { ssoToken: 'token-a' } : undefined,
+      })
+      return null
+    }
+    const { rerender, unmount } = render(<C signedIn />)
+    try {
+      act(() => rerender(<C signedIn delay={500} />))
+      act(() => {
+        vi.advanceTimersByTime(500)
+      })
+      expect(init).toHaveBeenCalledTimes(2)
+      expect(init).toHaveBeenLastCalledWith(
+        expect.objectContaining({ identity: { ssoToken: 'token-a' } })
+      )
+      act(() => rerender(<C signedIn={false} delay={500} />))
+      expect(logout).toHaveBeenCalledTimes(1)
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('logs out when the identity goes back to undefined', () => {
     const logout = vi.spyOn(Quackback, 'logout')
     function C({ token }: { token: string | null }) {

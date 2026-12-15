@@ -112,6 +112,21 @@ describe('runTestNow', () => {
     })
   })
 
+  it('leaves out a removed secret when testing an edit and never forwards the selection', async () => {
+    incrementBuckets.mockResolvedValue([1, 1, 1, 1])
+    findStatusMonitorSecrets.mockResolvedValue([
+      { name: 'Authorization', value: 'Bearer stored' },
+      { name: 'X-Api-Key', value: 'stored-key' },
+    ])
+    const id = 'status_component_01h455vb4pex5vsknk084sn02q' as never
+    await runTestNow(PROBE, PRINCIPAL, id, ['x-api-key', 'Absent'])
+    expect(findStatusMonitorSecrets).toHaveBeenCalledWith(id, PROBE.url)
+    expect(runMonitorProbe).toHaveBeenCalledWith({
+      type: 'http',
+      request: { ...PROBE, headers: [{ name: 'X-Api-Key', value: 'stored-key', secret: true }] },
+    })
+  })
+
   it('reads no stored secrets without a monitor id', async () => {
     incrementBuckets.mockResolvedValue([1, 1, 1, 1])
     await runTestNow(PROBE, PRINCIPAL)

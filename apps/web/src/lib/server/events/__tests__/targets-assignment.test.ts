@@ -363,7 +363,7 @@ describe('getAssistantHandedOffTargets', () => {
     const target = await getAssistantHandedOffTargets(event)
     expect(listTeamMemberPrincipalIds).toHaveBeenCalledWith('team_1')
     expect(listAssignableTeammates).not.toHaveBeenCalled()
-    // Quinn (the actor) is excluded.
+    // Quackback AI (the actor) is excluded.
     expect(target).toEqual({
       type: 'notification',
       target: { principalIds: ['principal_a'] },
