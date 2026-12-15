@@ -14,6 +14,8 @@ import { seedAdminAreas } from '@/lib/shared/i18n'
 
 export const Route = createFileRoute('/admin/settings/integrations/')({
   head: adminPageHead('Integrations settings'),
+  // Keep provider setup and its data dependencies outside the public entry bundle.
+  codeSplitGroupings: [['loader', 'component']],
   loader: async ({ context }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/integrations')
     const { queryClient } = context
