@@ -6,7 +6,10 @@ import { installationIdentity, syncDestination, syncHash } from './sync/identity
 import { hasSelectedDestination } from './sync/availability'
 import { safeDestinationLabel } from './destination'
 
-type Row = typeof integrations.$inferSelect
+type Row = Pick<
+  typeof integrations.$inferSelect,
+  'id' | 'connectedAt' | 'config' | 'integrationType'
+>
 
 export function trackerIdentity(row: Row) {
   const config = row.config as Record<string, unknown>

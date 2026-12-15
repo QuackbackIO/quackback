@@ -23,7 +23,7 @@ describe('linked tracker items', () => {
         connectedAt: null,
         integrationType,
         config: { channelId },
-      } as Parameters<typeof trackerOption>[0])
+      })
     expect(option('notion', 'database')).toBeNull()
     expect(option('azure_devops', '東京:Bug')?.destination).toBe('東京:Bug')
     expect(option('github', 'https://example.org/secret')?.destination).toBeNull()

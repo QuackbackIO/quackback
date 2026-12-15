@@ -61,7 +61,10 @@ test(
       const remove = admin.getByRole('button', { name: 'Unlink ' + key })
       await remove.click()
       await expect(row).toBeHidden()
-      await admin.getByRole('button', { name: 'Undo', exact: true }).click()
+      await admin
+        .locator('[data-sonner-toast]')
+        .getByRole('button', { name: 'Undo', exact: true })
+        .click()
       await expect(row).toBeVisible()
       await remove.click()
       await expect.poll(count, { timeout: 15000 }).toBe(0)
