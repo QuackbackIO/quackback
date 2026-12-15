@@ -287,7 +287,7 @@ test.describe('the changelog in more than one language', () => {
   test(
     'LANG-CL-4 publish with notify: the German subscriber gets a German subject and body; the French one gets French words with the English entry; the count matches the mails',
     { tag: ['@core', '@isolated'] },
-    async ({ asPerson, marker }) => {
+    async ({ asPerson, playwright, marker }) => {
       try {
         await withSettings(CHANGELOG_LANGUAGES, async () => {
           const segment = await seedSegment(marker)
@@ -295,11 +295,15 @@ test.describe('the changelog in more than one language', () => {
           const french = await subscriberIn(marker, segment, 'fr')
           const english = `Dark mode ${marker}`
           const germanTitle = `Dunkelmodus ${marker}`
-          const entryId = generateId('changelog')
-          await supportDb()`INSERT INTO changelog_entries (id, title, content, locale, segment_ids)
-            VALUES (${toUuid(entryId)}, ${english}, 'Dark mode is here.', 'en',
-                    ${supportDb().json([segment])})`
-          trackEntry(entryId)
+          // Use the editor's draft default. A missing stored choice is a legacy hold.
+          const api = await personApi(playwright, 'admin')
+          const { id: entryId } = await createEntry(api, {
+            title: english,
+            content: 'Dark mode is here.',
+            state: 'draft',
+            segmentIds: [segment],
+          })
+          await api.dispose()
           await seedVersion(entryId, 'de', {
             title: germanTitle,
             body: 'Der Dunkelmodus ist da.',
@@ -314,7 +318,13 @@ test.describe('the changelog in more than one language', () => {
           await waitForHydration(status)
           await status.click()
           await admin.getByRole('button', { name: 'Published', exact: true }).last().click()
+          const notify = admin.getByRole('checkbox', { name: 'Notify subscribers', exact: true })
+          await expect(notify).toBeChecked()
           const audience = admin.getByTestId('changelog-email-audience').locator('visible=true')
+          await expect(audience).toBeVisible()
+          await notify.uncheck()
+          await expect(audience).toHaveCount(0)
+          await notify.check()
           await expect(audience).toHaveText(
             'Email to 2 subscribers: Deutsch 1, Français 1 (no version yet, gets English)'
           )
