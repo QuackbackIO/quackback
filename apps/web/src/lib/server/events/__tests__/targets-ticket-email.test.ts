@@ -75,7 +75,13 @@ const requesterWantsReplyEmail = vi.fn<(...args: unknown[]) => Promise<boolean>>
 // event's name.
 const replyAuthorNameForRequester =
   vi.fn<(messageId: unknown, fallback: string | null) => Promise<string | undefined>>()
+// The reply as it is stored, which runs over real rows in
+// domains/tickets/__tests__/ticket-reply-stored-content.db.test.ts. Default:
+// no stored row, so the body is read from the event's markdown.
+const storedReplyContent =
+  vi.fn<(messageId: unknown) => Promise<{ content: string; contentJson: unknown } | null>>()
 vi.mock('@/lib/server/domains/tickets/ticket-reply-email', () => ({
+  storedReplyContent: (messageId: unknown) => storedReplyContent(messageId),
   conversationEmailCarriesReplies: (...args: unknown[]) => conversationEmailCarriesReplies(...args),
   requesterWantsReplyEmail: (...args: unknown[]) => requesterWantsReplyEmail(...args),
   replyAuthorNameForRequester: (messageId: unknown, fallback: string | null) =>
@@ -155,6 +161,7 @@ beforeEach(() => {
   isSupportTicketsEnabled.mockReset().mockResolvedValue(true)
   getTicketNotifiableWatchers.mockReset().mockResolvedValue([])
   conversationEmailCarriesReplies.mockReset().mockResolvedValue(false)
+  storedReplyContent.mockReset().mockResolvedValue(null)
   requesterWantsReplyEmail.mockReset().mockResolvedValue(true)
   replyAuthorNameForRequester
     .mockReset()
@@ -397,6 +404,130 @@ describe('getTicketRepliedEmailTargets', () => {
         'Thanks @Quinn Johnson for this'
       )
     }
+  })
+
+  it('shows a formatted reply as plain words, never its markdown', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_requester', 'principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ id: 'principal_requester', email: 'req@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({ content: 'RC-SMOKE reply with **bold words** from the inbox UI.' }),
+      context
+    )
+    expect(targets).toHaveLength(2)
+    for (const t of targets) {
+      expect((t.config as { messageBody: string }).messageBody).toBe(
+        'RC-SMOKE reply with bold words from the inbox UI.'
+      )
+    }
+  })
+
+  it('keeps paragraphs, list items and link addresses of a formatted reply readable', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({
+        content: [
+          '## Next steps',
+          '',
+          'Please _try_ the [reset page](https://example.com/reset) and tell us:',
+          '',
+          '- which `browser` you use',
+          '- the **exact** error',
+          '',
+          'See https://example.com/help for more.',
+        ].join('\n'),
+      }),
+      context
+    )
+    expect(targets).toHaveLength(1)
+    expect((targets[0].config as { messageBody: string }).messageBody).toBe(
+      [
+        'Next steps',
+        'Please try the reset page (https://example.com/reset) and tell us:',
+        '- which browser you use',
+        '- the exact error',
+        'See https://example.com/help for more.',
+      ].join('\n\n')
+    )
+  })
+
+  it('shows a reply stored as plain text exactly as it was written', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    const written = 'Rename __init__ to *args*\n# not a heading [x](y)'
+    storedReplyContent.mockResolvedValue({ content: written, contentJson: null })
+    const targets = await getTicketRepliedEmailTargets(repliedEvent({ content: written }), context)
+    expect(storedReplyContent).toHaveBeenCalledWith('conversation_message_1')
+    expect((targets[0].config as { messageBody: string }).messageBody).toBe(written)
+  })
+
+  it('takes the words of a formatted reply from its stored doc', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    const paragraph = (content: unknown[]) => ({ type: 'paragraph', content })
+    storedReplyContent.mockResolvedValue({
+      content: 'Call \\_\\_init\\_\\_ **first**\n\nThanks [@ id="principal_1" label="Quinn"]',
+      contentJson: {
+        type: 'doc',
+        content: [
+          paragraph([
+            { type: 'text', text: 'Call __init__ ' },
+            { type: 'text', text: 'first', marks: [{ type: 'bold' }] },
+          ]),
+          paragraph([
+            { type: 'text', text: 'Thanks ' },
+            { type: 'mention', attrs: { id: 'principal_1', label: 'Quinn' } },
+          ]),
+        ],
+      },
+    })
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({ content: 'Call \\_\\_init\\_\\_ **first**\n\nThanks @Quinn' }),
+      context
+    )
+    expect((targets[0].config as { messageBody: string }).messageBody).toBe(
+      'Call __init__ first\n\nThanks @Quinn'
+    )
+  })
+
+  it.each([
+    ['content that is not a list', { type: 'doc', content: 'oops' }],
+    ['a null child', { type: 'doc', content: [null] }],
+    [
+      'marks that are not a list',
+      {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x', marks: 'bold' }] }],
+      },
+    ],
+  ])('still sends, from the event markdown, when the stored doc has %s', async (_name, doc) => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    storedReplyContent.mockResolvedValue({ content: 'A **bold** reply', contentJson: doc })
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({ content: 'A **bold** reply' }),
+      context
+    )
+    expect(targets).toHaveLength(1)
+    expect((targets[0].config as { messageBody: string }).messageBody).toBe('A bold reply')
+  })
+
+  it('still reads the event markdown when the stored reply cannot be read', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    storedReplyContent.mockRejectedValue(new Error('connection lost'))
+    const targets = await getTicketRepliedEmailTargets(
+      repliedEvent({ content: 'A **bold** reply' }),
+      context
+    )
+    expect((targets[0].config as { messageBody: string }).messageBody).toBe('A bold reply')
   })
 
   it.each([

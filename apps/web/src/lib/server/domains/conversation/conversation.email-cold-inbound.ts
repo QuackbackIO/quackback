@@ -58,7 +58,7 @@ import {
   type ParsedInboundEmail,
 } from './conversation.email-inbound'
 import type { ConversationAuthorInput } from './conversation.types'
-import { fitEmailBody, refusedForGood } from './conversation.email-body'
+import { fitEmailBody, refusedForGood, type EmailHtmlCut } from './conversation.email-body'
 import { activeTestOwnerOf, isTestCustomer } from '@/lib/server/test-data'
 import { emitConversationCreated, emitMessageCreated } from './conversation.webhooks'
 import { singleLineSubject } from '@quackback/email/subject'
@@ -193,6 +193,8 @@ export async function createEmailConversation(input: {
   contentJson?: TiptapContent | null
   /** Discrete files rehosted from the inbound MIME parts, or none. */
   attachments?: ConversationAttachment[]
+  /** Set when the email's HTML was longer than is converted (see `fitEmailBody`). */
+  htmlCut?: EmailHtmlCut
   /** Refused mail, or mail a fixed spam rule filed: file to Spam in the
    *  insert and raise no signals. The cause is the enumerated one the Spam
    *  view badges the row with. */
@@ -201,7 +203,7 @@ export async function createEmailConversation(input: {
   const { parsed, channelAccountId, principalId, unverified, contentJson } = input
   // A first email had no length limit at all, so a body past what the message
   // table can index failed its insert on every delivery. Same fit as a reply.
-  const fitted = await fitEmailBody(input.content, input.attachments, principalId)
+  const fitted = await fitEmailBody(input.content, input.attachments, principalId, input.htmlCut)
   const content = fitted.content
   const quarantine = input.quarantine ?? null
   // Direct insert bypasses sendVisitorMessage, so mirror its guards here: an

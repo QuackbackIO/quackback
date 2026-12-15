@@ -1,8 +1,8 @@
 /**
- * The Home checklist offers "Set up Quinn" only where Quinn can answer. The
+ * The Home checklist offers "Set up Quackback AI" only where Quackback AI can answer. The
  * status reports that as `features.assistant`: the plan includes the AI
  * assistant and an AI model is configured. Without it the step would read done
- * from the deployment defaults while Quinn cannot reply.
+ * from the deployment defaults while Quackback AI cannot reply.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 

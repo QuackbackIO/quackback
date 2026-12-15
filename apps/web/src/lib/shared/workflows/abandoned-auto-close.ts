@@ -38,7 +38,7 @@ export const DEFAULT_WORKFLOW_ABANDONED_AUTO_CLOSE: WorkflowAbandonedAutoCloseSe
  *  abandoned auto-close is off. */
 export const ASSISTANT_WAIT_MINUTES_WHEN_AUTO_CLOSE_OFF = 10
 
-/** Minutes until a silent Quinn park escalates — the number the canvas chip
+/** Minutes until a silent Quackback AI park escalates — the number the canvas chip
  *  and inspector must phrase. */
 export function assistantWaitMinutes(
   settings: WorkflowAbandonedAutoCloseSettings | null | undefined

@@ -35,6 +35,7 @@ interface UsePostVoteOptions {
    */
   getAuthHeaders?: () => Record<string, string>
   /** Called after a refused vote is rolled back, so the caller can say why. */
+  onVoteConfirmed?: () => void
   onError?: (error: Error) => void
 }
 
@@ -61,6 +62,7 @@ export function usePostVote({
   voteCount,
   enabled = true,
   getAuthHeaders,
+  onVoteConfirmed,
   onError,
 }: UsePostVoteOptions): UsePostVoteReturn {
   const queryClient = useQueryClient()
@@ -113,6 +115,7 @@ export function usePostVote({
         onError?.(error)
       },
       onSuccess: (data) => {
+        if (data.voted) onVoteConfirmed?.()
         // Sync with server truth
         queryClient.setQueryData<number>(voteCountKeys.byPost(postId), data.voteCount)
       },

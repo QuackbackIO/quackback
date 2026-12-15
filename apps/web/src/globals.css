@@ -486,6 +486,21 @@
    reads as one link, and every other control in it sits above that layer.
    One rule here instead of positioning classes repeated on every card. */
 @layer components {
+  /* The server renders every app in the directory. Share the repeated tile
+     styles instead of transmitting the full utility list per app. */
+  .integration-tile {
+    @apply flex min-w-0 items-center gap-3 rounded-panel border border-border bg-card p-3 text-start transition-colors;
+  }
+  :is(a, button).integration-tile {
+    @apply hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring;
+  }
+  .integration-tile .tile-heading {
+    @apply flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1;
+  }
+  .integration-tile .tile-description {
+    @apply line-clamp-2 text-xs leading-4 text-muted-foreground;
+  }
+
   /* The feedback inbox row: hovering fills the whole row out to the edges of
      the list pane (the page's 16/24px inset), the support inbox's row fill,
      in place of the card's own fainter hover. One short class per row keeps

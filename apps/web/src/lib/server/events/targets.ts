@@ -62,7 +62,12 @@ import { currentOwnerOf, currentOwnerSql } from '@/lib/server/policy/current-own
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
 import type { HookTarget, EmailTarget, NoteMentionEmailConfig } from './hook-types'
 import { truncate } from './hook-utils'
-import { commentPlainText, mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
+import {
+  commentPlainText,
+  markdownToEmailText,
+  mentionDirectivesToText,
+  tiptapJsonToEmailText,
+} from '@/lib/server/markdown-tiptap'
 import { type HookContext } from './hook-context'
 import { hookOrigins } from './hook-origins'
 import {
@@ -84,6 +89,7 @@ import {
   type StatusIncidentUpdatedPayload,
 } from './types'
 import { logger } from '@/lib/server/logger'
+import type { TiptapContent } from '@/lib/shared/db-types'
 import { isProductEnabled, type ProductId } from '@/lib/shared/types/settings'
 import { NotFoundError } from '@/lib/shared/errors'
 import { isTestEvent } from './test-event'
@@ -1379,7 +1385,7 @@ export async function getTicketAssignedTargets(event: EventData): Promise<HookTa
  * `{ conversationId, reason }`, so this re-reads the conversation for its
  * current team assignment — the assigned team's members when one is set,
  * else every admin/member principal (the whole agent team), each kept only
- * while their own scope holds the conversation. The actor (Quinn's service
+ * while their own scope holds the conversation. The actor (Quackback AI's service
  * principal) is always excluded.
  */
 export async function getAssistantHandedOffTargets(event: EventData): Promise<HookTarget | null> {
@@ -2236,6 +2242,41 @@ export async function getTicketCreatedEmailTargets(
 }
 
 /**
+ * The plain-text body of the ticket reply email. The event carries the reply
+ * as markdown, but a reply is not always written as markdown, so the stored
+ * message decides how it reads:
+ * - a reply with a doc (the rich composer) shows the doc's words;
+ * - a reply with no doc was written as plain text, and shows exactly that
+ *   (`__init__` stays `__init__`);
+ * - when the message cannot be read, the event's markdown is read as words.
+ * One read by primary key per email-bound reply. A mention is `@Label` on
+ * every path, cleaned before a parse and after it.
+ */
+async function ticketReplyEmailBody(
+  eventMarkdown: string,
+  messageId: ConversationMessageId,
+  loadStored: () => Promise<{ content: string; contentJson: TiptapContent | null } | null>
+): Promise<string> {
+  // The read and the doc walk are both guarded: a lost connection or a stored
+  // doc of an unexpected shape must not cost every recipient their email.
+  try {
+    const stored = await loadStored()
+    if (stored?.contentJson) {
+      const words = tiptapJsonToEmailText(stored.contentJson)
+      if (words) return mentionDirectivesToText(words)
+    } else if (stored?.content.trim()) {
+      return mentionDirectivesToText(stored.content)
+    }
+  } catch (error) {
+    log.warn(
+      { err: error, messageId },
+      'ticket reply email: stored reply unreadable, using the event content'
+    )
+  }
+  return mentionDirectivesToText(markdownToEmailText(mentionDirectivesToText(eventMarkdown)))
+}
+
+/**
  * `ticket.replied` (agent reply only) → the ticket's team-member watchers plus
  * the emailable (customer-ticket) requester while they watch, minus the actor,
  * filtered by email preference. Each recipient gets kind `reply` with the
@@ -2281,8 +2322,8 @@ export async function getTicketRepliedEmailTargets(
   // the reply: on a ticket's conversation the conversation email is their one
   // copy (see domains/tickets/ticket-reply-email.ts). A reply is not a
   // notification, so "Pause all email" does not stop it here either.
+  const ticketEmail = await import('@/lib/server/domains/tickets/ticket-reply-email')
   if (requester && watchers.includes(requester)) {
-    const ticketEmail = await import('@/lib/server/domains/tickets/ticket-reply-email')
     const sendsHere =
       !(await ticketEmail.conversationEmailCarriesReplies(ticketId, requester)) &&
       (await ticketEmail.requesterWantsReplyEmail(ticketId, requester))
@@ -2313,7 +2354,9 @@ export async function getTicketRepliedEmailTargets(
     title,
     assignedTeamId,
     context,
-    messageBody: mentionDirectivesToText(content),
+    messageBody: await ticketReplyEmailBody(content, messageId as ConversationMessageId, () =>
+      ticketEmail.storedReplyContent(messageId as ConversationMessageId)
+    ),
     authorName: authorName ?? undefined,
     requesterAuthorName,
   })

@@ -91,3 +91,32 @@ describe('the monitoring index sync', () => {
     expect(retryTimes(() => 0).at(-1)).toBeGreaterThanOrEqual(6 * 60 * 60_000)
   })
 })
+
+describe("a person's deferred segment evaluation", () => {
+  // The delay is how long after a full evaluation ends a person who changed
+  // during it is settled, and the attempts are how long a full evaluation the
+  // job outlasts. Both are promises made elsewhere, so both are pinned here.
+  const def = findJobDefinition('segment-person-evaluation')
+
+  it('retries after half a second, doubling to a flat five seconds', () => {
+    expect(def).toBeDefined()
+    const delays = [1, 2, 3, 4, 5, 6, 30, 59].map((n) => retryBackoffMs(def!, n, () => 0))
+    expect(delays).toEqual([500, 1_000, 2_000, 4_000, 5_000, 5_000, 5_000, 5_000])
+  })
+
+  it('never waits more than half as long again', () => {
+    for (const attempt of [1, 4, 5, 59]) {
+      const curve = retryBackoffMs(def!, attempt, () => 0)
+      expect(retryBackoffMs(def!, attempt, () => 0.999)).toBeLessThan(curve * 1.5)
+    }
+  })
+
+  it('keeps trying for at least four minutes', () => {
+    expect(def!.maxAttempts).toBe(60)
+    let total = 0
+    for (let attempt = 1; attempt < def!.maxAttempts!; attempt++) {
+      total += retryBackoffMs(def!, attempt, () => 0)
+    }
+    expect(total).toBeGreaterThanOrEqual(4 * 60_000)
+  })
+})
