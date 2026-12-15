@@ -42,7 +42,13 @@ export const jiraIntegration: IntegrationDefinition = {
       const projectRef = jiraProjectRef(config.channelId)
       if (!projectRef)
         throw new ValidationError('INTEGRATION_TARGET_REQUIRED', 'No Jira project configured')
-      const result = await registerJiraWebhook(accessToken, cloudId, callbackUrl, projectRef)
+      const result = await registerJiraWebhook(
+        accessToken,
+        cloudId,
+        callbackUrl,
+        projectRef,
+        (config.labelToPost as { enabled?: boolean } | undefined)?.enabled
+      )
       return { externalWebhookId: result.webhookId }
     },
     unregister: async ({ accessToken, config, externalWebhookId }) => {

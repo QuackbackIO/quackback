@@ -54,7 +54,7 @@ async function linearGraphql(
 }
 
 export const linearIssues: IssueTrackerCapability = {
-  async inspect({ auth, reference }) {
+  async inspect({ auth, reference, includeLabels }) {
     reference =
       /^https?:\/\/linear\.app\/[^/]+\/issue\/([a-zA-Z][a-zA-Z0-9]*-\d+)(?:[/?#]|$)/i.exec(
         reference
@@ -63,7 +63,7 @@ export const linearIssues: IssueTrackerCapability = {
       throw new Error('Use the Linear issue identifier or model UUID')
     const result = await linearGraphql(
       String(auth.accessToken),
-      'query SyncIssue($id: String!) { issue(id: $id) { id identifier url title description updatedAt team { id } assignee { name avatarUrl } state { name } } }',
+      `query SyncIssue($id: String!) { issue(id: $id) { id identifier url title description updatedAt team { id } assignee { name avatarUrl } state { name } ${includeLabels ? 'labels(first: 250) { nodes { name } }' : ''} } }`,
       { id: reference }
     )
     const issue = result.data?.issue as
@@ -72,6 +72,7 @@ export const linearIssues: IssueTrackerCapability = {
           identifier: string
           url: string
           title: string
+          labels?: { nodes: { name: string }[] }
           description: string | null
           updatedAt: string
           team: { id: string }
@@ -86,6 +87,7 @@ export const linearIssues: IssueTrackerCapability = {
       externalDisplayId: issue.identifier,
       externalUrl: issue.url,
       title: issue.title,
+      ...(includeLabels ? { labels: issue.labels?.nodes.map((x) => x.name) ?? [] } : {}),
       state: issue.state?.name,
       assignee: issue.assignee,
       content: issue.description ?? '',

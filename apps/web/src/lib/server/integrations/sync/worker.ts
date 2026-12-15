@@ -24,6 +24,7 @@ import {
   enqueueSyncJob,
 } from './ledger'
 import { currentSyncIntegration, validateSyncSource } from './eligibility'
+import { prepareLabelPost, applyLabelPost } from './label-post'
 import { executeHookSync, persistSyncLink } from './hooks'
 import { syncErrorOutcome } from './outcomes'
 import type { SyncOutcome } from './types'
@@ -203,8 +204,10 @@ export async function runIntegrationSync(job: ClaimedJob): Promise<void> {
           }
         } else if (payload.executor === 'inbound-webhook') {
           const results = await parseInboundWebhook(integration, payload.data)
+          const queuePost = await prepareLabelPost(integration, payload.data.body)
           outcome = { state: 'succeeded', result: { received: results.length } }
           localWrite = async (tx) => {
+            if (queuePost) await queuePost(tx)
             for (const [index, result] of results.entries())
               await queueInboundStatus(
                 integration,
@@ -213,6 +216,8 @@ export async function runIntegrationSync(job: ClaimedJob): Promise<void> {
                 tx
               )
           }
+        } else if (payload.executor === 'label-post') {
+          outcome = await applyLabelPost(claim, integration, payload.data)
         } else if (payload.executor === 'inbound-status') {
           outcome = { state: 'succeeded' }
           localWrite = (tx) =>

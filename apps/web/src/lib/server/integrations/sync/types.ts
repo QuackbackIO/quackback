@@ -9,6 +9,7 @@ export type SyncExecutor =
   | 'post-create'
   | 'inbound-status'
   | 'inbound-webhook'
+  | 'label-post'
   | 'customer-fields'
   | 'identify'
   | 'segment'

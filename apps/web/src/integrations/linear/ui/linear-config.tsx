@@ -24,6 +24,7 @@ import {
   StatusSyncConfig,
   type ExternalStatus,
 } from '@/components/admin/settings/integrations/status-sync-config'
+import { LabelToPost } from '@/components/admin/settings/integrations/label-to-post'
 import { TicketStatusSyncConfig } from '@/components/admin/settings/integrations/ticket-status-sync-config'
 import { OnDeleteConfig } from '@/components/admin/settings/integrations/on-delete-config'
 import { useIntl, type MessageDescriptor } from 'react-intl'
@@ -193,7 +194,19 @@ export function LinearConfig({
           <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
         </div>
       </IntegrationSection>
-      <IntegrationSection area="feedback" summary={automaticCreationLabel(intl, 'linear')}>
+      <IntegrationSection
+        area="feedback"
+        summary={[
+          automaticCreationLabel(intl, 'linear'),
+          (initialConfig.labelToPost as { enabled?: boolean } | undefined)?.enabled &&
+            intl.formatMessage({
+              id: 'admin.settings.integrations.label.summary',
+              defaultMessage: 'Posts from label',
+            }),
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      >
         <div className="space-y-3">
           <Label className="text-base font-medium">
             {intl.formatMessage(PROVIDER_WORDS.events)}
@@ -226,6 +239,12 @@ export function LinearConfig({
           </div>
         </div>
 
+        <LabelToPost
+          provider="linear"
+          integrationId={integrationId}
+          config={initialConfig}
+          enabled={integrationEnabled}
+        />
         <StatusSyncConfig
           integrationId={integrationId}
           integrationType="linear"

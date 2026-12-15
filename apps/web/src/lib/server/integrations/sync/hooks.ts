@@ -120,6 +120,19 @@ export async function queueHookSync(
   const destination = syncDestination(data.target, row?.config ?? {}, getIntegration(data.hookType))
   const source = hookSource(data)
   const kind = data.event.type === 'post.created' ? 'create' : 'notify'
+  // A labelled issue already owns its reference. Still fan out to every
+  // other configured destination, including notifications and webhooks.
+  if (
+    kind === 'create' &&
+    source.sourceType === 'post' &&
+    ['jira', 'linear'].includes(data.hookType) &&
+    getExecuteRows(
+      await executor.execute(
+        sql`SELECT 1 FROM post_external_links WHERE ${eq(postExternalLinks.integrationId, integrationId as IntegrationId)} AND ${eq(postExternalLinks.postId, source.sourceId as PostId)} AND origin='reference' LIMIT 1`
+      )
+    ).length
+  )
+    return null
   const operationKey = syncOperationKey({
     installation,
     kind,

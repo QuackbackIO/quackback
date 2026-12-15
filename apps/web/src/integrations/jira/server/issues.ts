@@ -33,7 +33,19 @@ function markdownToAdf(markdown: string): Record<string, unknown> {
 const BROWSE_URL_RE = /^https?:\/\/([^/\s]+)\/browse\/([A-Za-z][A-Za-z0-9_]*-\d+)\/?(?:[?#].*)?$/
 const KEY_RE = /^([A-Za-z][A-Za-z0-9_]*-\d+)$/
 
+function jiraText(node: unknown, depth = 0): string {
+  if (depth > 32 || !node || typeof node !== 'object') return ''
+  const { text, content, type } = node as { text?: unknown; content?: unknown; type?: string }
+  if (typeof text === 'string') return text
+  if (type === 'hardBreak') return ' '
+  return Array.isArray(content)
+    ? content.map((x) => jiraText(x, depth + 1)).join(type === 'paragraph' ? '' : ' ')
+    : ''
+}
+
 export interface JiraIssueStatus {
+  labels?: string[]
+  content?: string
   /** The current key, which differs from the requested one after a project move. */
   key?: string
   status?: string
@@ -63,10 +75,11 @@ function jiraFailure(status: number, detail: string): Error {
 export async function getJiraIssueStatus(
   accessToken: string,
   cloudId: string,
-  issueIdOrKey: string
+  issueIdOrKey: string,
+  includeLabels = false
 ): Promise<JiraIssueStatus | null> {
   const response = await integrationFetch(
-    `https://api.atlassian.com/ex/jira/${encodeURIComponent(cloudId)}/rest/api/3/issue/${encodeURIComponent(issueIdOrKey)}?fields=status,project,updated,summary,assignee`,
+    `https://api.atlassian.com/ex/jira/${encodeURIComponent(cloudId)}/rest/api/3/issue/${encodeURIComponent(issueIdOrKey)}?fields=status,project,updated,summary,assignee${includeLabels ? ',labels,description' : ''}`,
     {
       headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
     }
@@ -79,6 +92,8 @@ export async function getJiraIssueStatus(
     fields?: {
       status?: { name?: unknown }
       summary?: string
+      labels?: string[]
+      description?: unknown
       assignee?: { displayName: string; avatarUrls?: Record<string, string> } | null
       project?: { id?: unknown; key?: unknown }
       updated?: unknown
@@ -89,6 +104,9 @@ export async function getJiraIssueStatus(
     key: text(data.key),
     status: text(data.fields?.status?.name),
     title: text(data.fields?.summary),
+    ...(includeLabels
+      ? { labels: data.fields?.labels ?? [], content: jiraText(data.fields?.description) }
+      : {}),
     assignee: data.fields?.assignee
       ? {
           name: data.fields.assignee.displayName,
@@ -110,13 +128,14 @@ function sameProject(project: string, id?: string, key?: string) {
   )
 }
 export const jiraIssues: IssueTrackerCapability = {
-  async inspect({ auth, reference }) {
+  async inspect({ auth, reference, includeLabels }) {
     const ref = jiraIssues.parseRef!(reference, auth)
     if (!ref || !auth.cloudId || !auth.channelId) throw issueError('INVALID_ISSUE_REF')
     const data = await getJiraIssueStatus(
       String(auth.accessToken),
       String(auth.cloudId),
-      ref.externalId
+      ref.externalId,
+      includeLabels
     )
     if (
       !data?.title ||
@@ -127,7 +146,8 @@ export const jiraIssues: IssueTrackerCapability = {
     return {
       ...jiraIssues.parseRef!(data.key, auth)!,
       title: data.title,
-      content: '',
+      content: data.content ?? '',
+      ...(includeLabels ? { labels: data.labels } : {}),
       state: data.status,
       assignee: data.assignee,
       version: data.updated,

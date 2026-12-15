@@ -92,7 +92,11 @@ function parseTime(value: unknown): number | null {
  * or there is no webhook id to refresh.
  */
 export function jiraWebhookRefreshDueAt(config: Record<string, unknown>): Date | null {
-  if (config.statusSyncEnabled !== true) return null
+  if (
+    config.statusSyncEnabled !== true &&
+    !(config.labelToPost as { enabled?: boolean } | undefined)?.enabled
+  )
+    return null
   const retryAt = parseTime(config.externalWebhookRetryAt) ?? 0
   if (nonEmpty(config.externalWebhookId) === null) return new Date(retryAt)
   const expiresAt = parseTime(config.externalWebhookExpiresAt)
@@ -204,7 +208,8 @@ async function refreshJiraWebhook(row: JiraStatusSyncRow, now: Date): Promise<Re
     auth.accessToken,
     cloudId,
     buildWebhookCallbackUrl('jira'),
-    jiraProjectRef(auth.config.channelId)
+    jiraProjectRef(auth.config.channelId),
+    (auth.config.labelToPost as { enabled?: boolean } | undefined)?.enabled
   )
   // Jira caps an app's dynamic webhooks, so a replacement that is not stored, whether
   // a newer write won or the save failed, is deleted rather than left registered.
@@ -309,7 +314,11 @@ async function writeWebhookState(
       .for('update')
     if (!current) return false
     const config = (current.config ?? {}) as Record<string, unknown>
-    if (config.statusSyncEnabled !== true) return false
+    if (
+      config.statusSyncEnabled !== true &&
+      !(config.labelToPost as { enabled?: boolean } | undefined)?.enabled
+    )
+      return false
     if (nonEmpty(config.externalWebhookId) !== expected.webhookId) return false
     if (nonEmpty(config.cloudId) !== expected.cloudId) return false
     if (jiraProjectRef(config.channelId) !== expected.projectRef) return false
