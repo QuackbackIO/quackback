@@ -18,7 +18,7 @@ import { db, integrations, eq } from '@/lib/server/db'
 import { DESTINATION_DIRECTIONS, ensureDestinations } from '@/lib/server/integrations/destinations'
 import { githubHook } from '@/integrations/github/server/hook'
 import { githubInboundHandler } from '@/integrations/github/server/inbound'
-import { githubIssues } from '@/integrations/github/server/issues'
+import { githubIssues, searchIssues } from '@/integrations/github/server/issues'
 import {
   getGitHubOAuthUrl,
   exchangeGitHubCode,
@@ -61,6 +61,7 @@ export const githubIntegration: IntegrationDefinition = {
   hook: githubHook,
   inbound: githubInboundHandler,
   issues: githubIssues,
+  externalLinks: { search: searchIssues },
   linkedItems: true,
   webhookRegistration: {
     register: async ({ accessToken, config, callbackUrl, secret }) => {

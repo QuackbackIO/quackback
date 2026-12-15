@@ -1,0 +1,17 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  aria-hidden="true"
+  viewBox="0 0 96 78"
+  fill="none"
+  stroke="#141414"
+  stroke-width="3"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <g transform="rotate(-6 48 40)">
+    <path d="M9 21q0-7 7-7h23l9 9h31q7 0 7 7v30q0 7-7 7H16q-7 0-7-7Z" fill="#f7cc29" />
+    <path d="M9 33h77v27q0 7-7 7H16q-7 0-7-7Z" fill="#ffe88b" />
+    <path d="M47 34v25m-5-21h5m0 5h5m-10 5h5m0 5h5" />
+    <rect x="42" y="55" width="10" height="15" rx="4" fill="#c1b2ff" />
+  </g>
+</svg>

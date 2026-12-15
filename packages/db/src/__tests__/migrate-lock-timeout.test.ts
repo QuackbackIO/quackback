@@ -18,8 +18,7 @@ import postgres from 'postgres'
 import { DEFAULT_MIGRATE_LOCK_TIMEOUT_MS, upgradeDatabase } from '../upgrade'
 import { BUNDLED_MIGRATIONS, readAppliedLedger, truncateAppliedLedger } from '../schema-version'
 
-const ADMIN_URL =
-  process.env.DRIFT_CHECK_DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/postgres'
+const ADMIN_URL = process.env.DRIFT_CHECK_DATABASE_URL!
 const DB = `qb_lock_timeout_${randomUUID().replace(/-/g, '').slice(0, 10)}`
 const dsn = ADMIN_URL.replace(/\/[^/]+$/, `/${DB}`)
 const PACKAGE_DIR = path.resolve(__dirname, '../..')

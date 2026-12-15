@@ -237,7 +237,15 @@ export function IntegrationSyncHistory({ provider }: { provider: string }) {
                       />
                     )}
                     <span className="truncate" title={item.sourceTitle ?? undefined}>
-                      {item.sourceTitle ? (
+                      {item.fieldCounts ? (
+                        intl.formatMessage(
+                          {
+                            id: 'admin.settings.integrations.customerFields.counts',
+                            defaultMessage: 'Synced {synced} · Skipped {skipped}',
+                          },
+                          item.fieldCounts
+                        )
+                      ) : item.sourceTitle ? (
                         <bdi>{item.sourceTitle}</bdi>
                       ) : (
                         intl.formatMessage({

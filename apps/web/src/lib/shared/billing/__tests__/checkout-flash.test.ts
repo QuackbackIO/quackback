@@ -24,7 +24,7 @@ const overview = {
   planName: 'Pro',
   status: 'active',
   trialActive: false,
-  seats: { used: 3, pending: 0, members: 3, purchased: null },
+  seats: { used: 3, pending: 0, members: 3 },
 } as BillingProjectionOverview
 
 describe('checkoutSuccessCopy', () => {

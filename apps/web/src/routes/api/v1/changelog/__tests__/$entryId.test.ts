@@ -27,6 +27,7 @@ vi.mock('@/lib/server/domains/changelog/changelog.service', () => ({
 // real contentJson -> markdown serialization, including image nodes.
 
 import { Route } from '../$entryId'
+import { MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG } from '@/lib/shared/markdown-length'
 
 type Handlers = {
   GET: (args: { request: Request; params: { entryId: string } }) => Promise<Response>
@@ -240,5 +241,32 @@ describe('PATCH /api/v1/changelog/:entryId — announceOnLauncher', () => {
     })
     expect(res.status).toBe(400)
     expect(mockUpdateChangelog).not.toHaveBeenCalled()
+  })
+})
+
+describe('PATCH /api/v1/changelog/:entryId: content length', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockWithApiKeyAuth.mockResolvedValue({ principalId: 'principal_x', role: 'team' })
+    mockUpdateChangelog.mockResolvedValue(baseEntry())
+  })
+
+  it('refuses content longer than the limit, and says how long it may be', async () => {
+    const res = await PATCH({
+      request: patchRequest({ content: 'a'.repeat(MAX_MARKDOWN_LENGTH + 1) }),
+      params: { entryId: ENTRY_ID },
+    })
+
+    expect(res.status).toBe(400)
+    expect(JSON.stringify(await res.json())).toContain(MARKDOWN_TOO_LONG)
+    expect(mockUpdateChangelog).not.toHaveBeenCalled()
+  })
+
+  it('takes content as long as the limit', async () => {
+    const content = 'a'.repeat(MAX_MARKDOWN_LENGTH)
+    const res = await PATCH({ request: patchRequest({ content }), params: { entryId: ENTRY_ID } })
+
+    expect(res.status).toBe(200)
+    expect(mockUpdateChangelog.mock.calls[0][1]).toMatchObject({ content })
   })
 })

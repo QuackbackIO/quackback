@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * Live Quinn-vision smoke test: a customer screenshot reaches a real
- * vision-capable, OpenAI-compatible endpoint and Quinn describes its contents.
+ * Live Quackback AI vision smoke test: a customer screenshot reaches a real
+ * vision-capable, OpenAI-compatible endpoint and Quackback AI describes its contents.
  *
  * Opt-in like assistant.live.ollama.test.ts: runs only when OPENAI_BASE_URL,
  * OPENAI_API_KEY and AI_CHAT_MODEL are set, the endpoint is reachable, AND

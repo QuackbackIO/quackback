@@ -7,8 +7,8 @@ import { handleFileUploadRequest } from '@/lib/server/domains/files/files.upload
 /**
  * POST /api/widget/files?name=<file name> — a widget visitor attaching a file.
  *
- * Any widget session may upload, identified or anonymous. An anonymous
- * visitor's identity is unverified, so executables and scripts are refused.
+ * Any widget session may upload, identified or anonymous. Either way the
+ * sender is a customer, so executables, scripts and the like are refused.
  */
 export async function handleWidgetFileUpload({ request }: { request: Request }): Promise<Response> {
   const session = await getWidgetSession()
@@ -28,7 +28,6 @@ export async function handleWidgetFileUpload({ request }: { request: Request }):
   return handleFileUploadRequest(request, {
     source: 'visitor',
     uploadedById: session.principal.id,
-    unverifiedSender: session.principal.type !== 'user',
   })
 }
 

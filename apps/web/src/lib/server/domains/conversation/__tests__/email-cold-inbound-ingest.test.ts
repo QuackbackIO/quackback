@@ -223,6 +223,77 @@ describe.skipIf(!fixture.available)('cold-inbound ingest (real DB, rolled back)'
     expect(isFirstMessage).toBe(true)
   })
 
+  // Postgres takes no NUL in text or JSON and no half of a surrogate pair in
+  // JSON, so a message that kept either would fail its insert and be lost.
+  it('stores an HTML-only message that holds a NUL and half a character', async () => {
+    await seedInboundRoute('support@quackback.io')
+    const res = await ingestParsedEmail(
+      coldEmail({
+        text: '',
+        html: '<p>Hel\u0000lo <b>bo\ud83dld</b> <a href="https://acme.com/\u0000x">link</a></p>',
+      })
+    )
+
+    expect(res.status).toBe('ingested')
+    if (res.status !== 'ingested') return
+    const [msg] = await testDb
+      .select({
+        content: conversationMessages.content,
+        contentJson: conversationMessages.contentJson,
+      })
+      .from(conversationMessages)
+      .where(eq(conversationMessages.conversationId, res.conversationId))
+    expect(msg.content).toBe('Hello bo\ufffdld link')
+    expect(JSON.stringify(msg.contentJson)).toContain('"bold"')
+  })
+
+  it('stores a message whose plain-text part, subject and sender name hold a NUL', async () => {
+    await seedInboundRoute('support@quackback.io')
+    const res = await ingestParsedEmail(
+      coldEmail({
+        from: 'Cus\u0000tomer <customer@acme.com>',
+        subject: 'Help with\u0000 billing',
+        text: 'My in\u0000voice looks wrong.',
+        attachments: [
+          {
+            bytes: Buffer.from('%PDF-1.4 x'),
+            contentType: 'application/pdf',
+            filename: 'in\u0000voice.pdf',
+            contentId: null,
+            disposition: 'attachment',
+          },
+        ],
+      })
+    )
+
+    expect(res.status).toBe('ingested')
+    if (res.status !== 'ingested') return
+    const [conversation] = await testDb
+      .select({ subject: conversations.subject })
+      .from(conversations)
+      .where(eq(conversations.id, res.conversationId))
+    expect(conversation.subject).toBe('Help with billing')
+    const [msg] = await testDb
+      .select({ content: conversationMessages.content })
+      .from(conversationMessages)
+      .where(eq(conversationMessages.conversationId, res.conversationId))
+    expect(msg.content).toBe('My invoice looks wrong.')
+  })
+
+  // Taking a character out of an address could make it another person's
+  // address, one the sender's authentication was never checked against.
+  it('never reads an address with a NUL in it as the address without one', async () => {
+    await seedInboundRoute('support@quackback.io')
+    const res = await ingestParsedEmail(coldEmail({ from: 'customer@acme.co\u0000m' }))
+
+    const contacts = await testDb
+      .select({ contactEmail: principal.contactEmail })
+      .from(principal)
+      .where(eq(principal.contactEmail, 'customer@acme.com'))
+    expect(contacts).toHaveLength(0)
+    expect(['from_mismatch', 'ingested']).toContain(res.status)
+  })
+
   it('stores converted content + contentJson for an HTML-only cold inbound', async () => {
     await seedInboundRoute('support@quackback.io')
 

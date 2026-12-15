@@ -19,11 +19,8 @@ import { config } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
 import { runWithLogContext } from '@/lib/server/log-context'
 import { shouldRunWorkers } from '@/lib/server/process-role'
-import {
-  listActiveWorkspaces,
-  resolveWorkspaceById,
-  type WorkspaceDescriptor,
-} from '@/lib/server/workspaces/registry'
+import { type WorkspaceDescriptor } from '@/lib/server/workspaces/registry'
+import { listServedWorkspaces, readWorkspaceById } from '@/lib/server/workspaces/resolver'
 import { onDurableWorkCommitted, type DurableWork } from '@/lib/server/workspaces/after-commit'
 import { withWorkspaceScopeById } from '@/lib/server/workspaces/fleet'
 import {
@@ -583,7 +580,7 @@ function wakeForClockWork(
  * starts; the old loop will not claim again.
  */
 async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
-  const { workspaces, refused } = await listActiveWorkspaces()
+  const { workspaces, refused } = await listServedWorkspaces()
   if (refused.length > 0) {
     log.error({ refused }, 'job worker skipping workspaces with invalid registry records')
   }
@@ -809,7 +806,7 @@ export async function wakeWorkspace(
   })
 
   if ((!loop || loop.isStopped()) && config.isPooledTenancy) {
-    const lookup = await resolveWorkspaceById(workspaceKey)
+    const lookup = await readWorkspaceById(workspaceKey)
     if (lookup.kind !== 'ok') {
       log.warn({ workspace_key: workspaceKey }, 'job-wake for unknown workspace')
       return

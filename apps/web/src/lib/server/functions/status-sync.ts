@@ -4,7 +4,9 @@
 
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import { requireAuth } from './auth-helpers'
+import { integrationIdSchema, boardIdSchema } from '@quackback/ids/zod'
+import { statusRuleSchema } from '@/lib/shared/status-rules'
+import { policyActorFromAuth, requireAuth, assertPermission } from './auth-helpers'
 import { db, integrations, eq, sql } from '@/lib/server/db'
 import { getIntegrationAuth } from '@/lib/server/integrations/token-refresh'
 import {
@@ -37,9 +39,9 @@ const disableStatusSyncSchema = z.object({
   integrationType: z.string(),
 })
 
-const updateStatusMappingsSchema = z.object({
-  integrationId: z.string(),
-  statusMappings: z.record(z.string(), z.string().nullable()),
+const updateStatusRulesSchema = z.object({
+  integrationId: integrationIdSchema,
+  rules: z.array(statusRuleSchema.extend({ id: z.uuid() })).max(500),
 })
 
 const updateTicketStatusMappingsSchema = z.object({
@@ -47,13 +49,10 @@ const updateTicketStatusMappingsSchema = z.object({
   ticketStatusMappings: z.record(z.string(), z.string().nullable()),
 })
 
-// Outbound (IF WO-15): Quackback statusId -> remote status name to push. Keyed
-// by Quackback status id (stable) rather than name; unmapped statuses (value
-// omitted) simply don't push.
+// Ticket mappings remain independent of post rules.
 const updatePushStatusMappingsSchema = z.object({
   integrationId: z.string(),
-  /** posts: `pushStatusMappings`; tickets: `ticketPushStatusMappings`. */
-  target: z.enum(['post', 'ticket']),
+  target: z.literal('ticket'),
   pushStatusMappings: z.record(z.string(), z.string()),
 })
 
@@ -80,6 +79,24 @@ export const enableStatusSyncFn = createServerFn({ method: 'POST' })
       throw new ConflictError('INTEGRATION_NOT_ACTIVE', 'Integration must be active')
 
     const { getIntegration } = await import('@/lib/server/integrations')
+    if (
+      (integration.config.labelToPost as { enabled?: boolean } | undefined)?.enabled &&
+      integration.config.webhookSecret &&
+      integration.config.externalWebhookId
+    ) {
+      await db
+        .update(integrations)
+        .set({
+          config: sql`${integrations.config} || '{"statusSyncEnabled":true}'::jsonb`,
+          updatedAt: new Date(),
+        })
+        .where(eq(integrations.id, integrationId))
+      return {
+        success: true,
+        callbackUrl: buildWebhookCallbackUrl(data.integrationType),
+        isManual: false,
+      }
+    }
     const definition = getIntegration(data.integrationType)
     const registration = definition?.webhookRegistration
     if (!registration)
@@ -229,6 +246,16 @@ export const disableStatusSyncFn = createServerFn({ method: 'POST' })
 
     const credentials = await getIntegrationAuth(integration.id)
     const config = credentials.config
+    if ((integration.config.labelToPost as { enabled?: boolean } | undefined)?.enabled) {
+      await db
+        .update(integrations)
+        .set({
+          config: sql`${integrations.config} || '{"statusSyncEnabled":false}'::jsonb`,
+          updatedAt: new Date(),
+        })
+        .where(eq(integrations.id, integrationId))
+      return { success: true }
+    }
     if (data.integrationType === 'github') {
       const { getLiveGitHubConnectionAccount } =
         await import('@/lib/server/domains/channel-accounts/github-connection')
@@ -287,46 +314,44 @@ export const disableStatusSyncFn = createServerFn({ method: 'POST' })
     return { success: true }
   })
 
-/**
- * Update status mappings for an integration.
- */
-export const updateStatusMappingsFn = createServerFn({ method: 'POST' })
-  .validator(updateStatusMappingsSchema)
+const labelBase = z.object({
+  integrationId: integrationIdSchema,
+  integrationType: z.enum(['linear', 'jira']),
+})
+export const saveLabelToPostFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.discriminatedUnion('enabled', [
+      labelBase.extend({ enabled: z.literal(false) }),
+      labelBase.extend({
+        enabled: z.literal(true),
+        label: z.string().trim().min(1).max(80),
+        boardId: boardIdSchema,
+      }),
+    ])
+  )
   .handler(async ({ data }) => {
-    log.debug(
-      {
-        integration_id: data.integrationId,
-        mapping_count: Object.keys(data.statusMappings).length,
-      },
-      'update status mappings'
-    )
-    await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
-
-    const integrationId = data.integrationId as IntegrationId
-    const integration = await db.query.integrations.findFirst({
-      where: eq(integrations.id, integrationId),
-      columns: { config: true },
-    })
-
-    if (!integration) throw new NotFoundError('INTEGRATION_NOT_FOUND', 'Integration not found')
-
-    const existingConfig = (integration.config ?? {}) as Record<string, unknown>
-    await db
-      .update(integrations)
-      .set({
-        config: { ...existingConfig, statusMappings: data.statusMappings },
-        updatedAt: new Date(),
-      })
-      .where(eq(integrations.id, integrationId))
-
-    return { success: true }
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    if (data.enabled) assertPermission(auth, PERMISSIONS.POST_CREATE)
+    const { saveLabelSettings } = await import('@/lib/server/integrations/label-settings')
+    return saveLabelSettings(data, await policyActorFromAuth(auth))
   })
 
-/**
- * Update ticket status mappings for an integration — the ticket-side sibling
- * of updateStatusMappingsFn (external status name -> ticket_statuses id),
- * consumed by the inbound webhook handler's ticket branch.
- */
+export const fetchStatusRuleBoardsFn = createServerFn({ method: 'GET' }).handler(async () => {
+  const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+  const { statusRuleBoards } = await import('@/lib/server/integrations/status-rules.service')
+  return statusRuleBoards(await policyActorFromAuth(auth))
+})
+
+/** A single save replaces both post mapping directions together. */
+export const updateStatusRulesFn = createServerFn({ method: 'POST' })
+  .validator(updateStatusRulesSchema)
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    const { saveStatusRules } = await import('@/lib/server/integrations/status-rules.service')
+    return saveStatusRules(data.integrationId, data.rules, await policyActorFromAuth(auth))
+  })
+
+/** Ticket statuses use the original mapping format. */
 export const updateTicketStatusMappingsFn = createServerFn({ method: 'POST' })
   .validator(updateTicketStatusMappingsSchema)
   .handler(async ({ data }) => {
@@ -359,12 +384,7 @@ export const updateTicketStatusMappingsFn = createServerFn({ method: 'POST' })
     return { success: true }
   })
 
-/**
- * Update the OUTBOUND push mappings for an integration (IF WO-15, two-way
- * status sync). Stores the per-Quackback-status → remote-status map under
- * `pushStatusMappings` (posts) or `ticketPushStatusMappings` (tickets); the
- * remote-status-push resolver reads it when an entity status changes.
- */
+// Ticket review proposals still use their existing, separate map.
 export const updatePushStatusMappingsFn = createServerFn({ method: 'POST' })
   .validator(updatePushStatusMappingsSchema)
   .handler(async ({ data }) => {
@@ -381,12 +401,11 @@ export const updatePushStatusMappingsFn = createServerFn({ method: 'POST' })
     })
     if (!integration) throw new NotFoundError('INTEGRATION_NOT_FOUND', 'Integration not found')
 
-    const key = data.target === 'ticket' ? 'ticketPushStatusMappings' : 'pushStatusMappings'
     const existingConfig = (integration.config ?? {}) as Record<string, unknown>
     await db
       .update(integrations)
       .set({
-        config: { ...existingConfig, [key]: data.pushStatusMappings },
+        config: { ...existingConfig, ticketPushStatusMappings: data.pushStatusMappings },
         updatedAt: new Date(),
       })
       .where(eq(integrations.id, integrationId))
