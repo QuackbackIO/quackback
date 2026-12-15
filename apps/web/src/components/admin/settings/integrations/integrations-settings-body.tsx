@@ -1,6 +1,10 @@
 import { IntegrationList } from '@/components/admin/settings/integrations/integration-list'
-import { UpgradeScreen } from '@/components/admin/upgrade'
+import { lazy, Suspense } from 'react'
 import { describePlanUpgrade } from '@/lib/shared/describe-upgrade'
+
+const UpgradeScreen = lazy(() =>
+  import('@/components/admin/upgrade').then((m) => ({ default: m.UpgradeScreen }))
+)
 
 export function IntegrationsSettingsBody(props: {
   enabled: boolean
@@ -10,8 +14,10 @@ export function IntegrationsSettingsBody(props: {
   return props.enabled ? (
     <IntegrationList catalog={props.catalog} integrations={props.integrations} />
   ) : (
-    <UpgradeScreen
-      description={describePlanUpgrade('Integrations', 'business', { plural: true })}
-    />
+    <Suspense fallback={null}>
+      <UpgradeScreen
+        description={describePlanUpgrade('Integrations', 'business', { plural: true })}
+      />
+    </Suspense>
   )
 }

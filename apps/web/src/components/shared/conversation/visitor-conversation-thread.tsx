@@ -78,7 +78,7 @@ import type {
   ConversationMessageDTO,
   ConversationStreamEvent,
 } from '@/lib/shared/conversation/types'
-import { CSAT_FACES } from '@/lib/shared/db-types'
+import { CSAT_FACES, CSAT_RATING_MESSAGES } from '@/lib/shared/db-types'
 import type { BlockReplyMetadata } from '@/lib/shared/db-types'
 import { useVisitorSurfaceRpc } from '@/lib/client/visitor-surface-rpc'
 import { getWidgetCapabilitiesFn } from '@/lib/server/functions/widget-capabilities'
@@ -1207,6 +1207,7 @@ export function VisitorConversationThread({
             isAssistant={m.isAssistant}
             content={m.content}
             contentJson={m.contentJson}
+            viaEmail={m.viaEmail}
             attachments={m.attachments}
             messageId={m.id}
             sentAt={m.createdAt}
@@ -1320,10 +1321,10 @@ export function VisitorConversationThread({
           </div>
         )
       case 'assistant-activity':
-        // Quinn's live working trace (thinking → searching the knowledge base).
+        // Quackback AI's live working trace (thinking → searching the knowledge base).
         return <AssistantWorkingTrace status={row.status} />
       case 'assistant-stream':
-        // Quinn's answer as it streams, before the persisted message lands.
+        // Quackback AI's answer as it streams, before the persisted message lands.
         return <AssistantStreamingBubble text={row.text} />
 
       case 'csat':
@@ -1339,12 +1340,24 @@ export function VisitorConversationThread({
                   />
                 </p>
                 {/* The same faces and words as the rating emails and page. */}
+                <p className="text-xs text-muted-foreground">
+                  <FormattedMessage
+                    id="widget.ratingFeedback.tap"
+                    defaultMessage="Choose a face to submit your rating."
+                  />
+                </p>
                 <CsatFacePicker onPick={submitRating} />
               </>
             ) : csatJustRated && !csatCommentDone ? (
               // Step 2: rating recorded — offer an optional comment.
               <div className="flex flex-col gap-2">
                 <p className="text-xs text-muted-foreground">
+                  <span className="mb-1 block font-medium">
+                    <span aria-hidden="true" className="me-1 text-lg">
+                      {CSAT_FACES[csatRating - 1]}
+                    </span>
+                    {intl.formatMessage(CSAT_RATING_MESSAGES[csatRating - 1]!)}
+                  </span>
                   <FormattedMessage
                     id="widget.messenger.csat.commentPrompt"
                     defaultMessage="Thanks! Anything we could improve?"
@@ -1378,6 +1391,15 @@ export function VisitorConversationThread({
                     defaultMessage="Send feedback"
                   />
                 </button>
+                {!csatComment.trim() && (
+                  <button
+                    type="button"
+                    className="self-center text-xs text-muted-foreground hover:underline"
+                    onClick={() => setCsatCommentDone(true)}
+                  >
+                    <FormattedMessage id="widget.ratingFeedback.done" defaultMessage="Done" />
+                  </button>
+                )}
               </div>
             ) : (
               // Final state: commented, or a returning already-rated visitor.

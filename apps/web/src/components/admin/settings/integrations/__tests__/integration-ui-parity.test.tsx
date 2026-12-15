@@ -35,6 +35,16 @@ describe('integration UI manifest parity', () => {
     }
   })
 
+  it('only offers automatic inbound rules for trackers that can apply them', () => {
+    for (const type of listIntegrationTypes()) {
+      const inbound = getIntegration(type)?.inbound
+      if (inbound)
+        expect(!!INTEGRATION_UI[type].reviewInboundStatus, type).toBe(
+          inbound.statusMode === 'review'
+        )
+    }
+  })
+
   it('gives every tracker (archive-capable provider) a verb and noun', () => {
     for (const type of listIntegrationTypes()) {
       if (!getIntegration(type)?.linkedItems) continue

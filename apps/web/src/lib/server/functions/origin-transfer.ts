@@ -1,4 +1,5 @@
 import { isSafeCallbackUrl } from '@/lib/shared/routing'
+import { hostnameOnly, verifiedCustomerHost } from '@/lib/server/workspaces/saas-edge-host'
 
 export type OriginTransferResult =
   | { kind: 'redirect'; to: string; cookies: string[] }
@@ -45,7 +46,11 @@ export function ottVerifyRequest(ott: string, headers?: Headers): Request {
   requestHeaders.delete('origin')
   requestHeaders.set('content-type', 'application/json')
 
-  const host = headers?.get('host')?.trim()
+  // A custom domain reaches us through the edge with the origin's Host and the
+  // customer's name in a signed header; the allowlist only knows the customer's.
+  const rawHost = headers?.get('host')?.trim()
+  const customerHost = headers ? verifiedCustomerHost(hostnameOnly(rawHost), headers) : null
+  const host = customerHost ?? rawHost
   const proto = (headers?.get('x-forwarded-proto') ?? 'https').split(',')[0]?.trim() || 'https'
   const origin = host ? `${proto}://${host}` : 'http://auth.local'
   requestHeaders.set('origin', origin)
@@ -276,7 +281,12 @@ export async function consumeOriginTransfer(input: {
     await import('@/lib/server/domains/settings/cloud/identity-projection')
   const [row] = await db.select({ identity: settings.cloudIdentity }).from(settings).limit(1)
   const identity = parseIdentityProjection(row?.identity)
-  if (!identity || !isCanonicalIdentityHost(input.host, identity.canonicalOrigin)) {
+  // A custom domain arrives from the edge with the origin's Host; the signed
+  // customer host is the one the canonical origin names.
+  const host =
+    (input.headers ? verifiedCustomerHost(hostnameOnly(input.host), input.headers) : null) ??
+    input.host
+  if (!identity || !isCanonicalIdentityHost(host, identity.canonicalOrigin)) {
     return { kind: 'error', status: 'invalid' }
   }
 

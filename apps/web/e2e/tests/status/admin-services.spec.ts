@@ -62,6 +62,34 @@ async function serviceByName(name: string) {
 }
 
 test(
+  'Monitor setup on a narrow screen keeps navigation clear of the controls',
+  { tag: '@core' },
+  async ({ asPerson }) => {
+    const ui = await asPerson('admin')
+    await ui.setViewportSize({ width: 320, height: 740 })
+    await openAdmin(ui, '/admin/status/monitors/new')
+    const form = ui.locator('form').filter({ has: ui.locator('[data-check-card]') })
+    await expect(form.getByRole('radio')).toHaveCount(6)
+    for (const type of ['http', 'port', 'dns', 'heartbeat', 'inbound', 'manual']) {
+      await form.locator(`[data-type-tile="${type}"]`).click()
+      await expect(form.locator(`[data-type-tile="${type}"] [role="radio"]`)).toBeChecked()
+      expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
+    await form.locator('[data-type-tile="inbound"]').click()
+    await form.getByRole('checkbox', { name: /Require a signature/ }).click()
+    await expect(form.getByLabel('Signature header')).toBeVisible()
+    await form.getByRole('switch', { name: 'Show on status page' }).click()
+    await expect(form.getByRole('button', { name: /Alert freshness/ })).toBeVisible()
+    await ui.getByRole('button', { name: 'Status', exact: true }).click()
+    const menu = ui.getByRole('dialog', { name: 'Status', exact: true })
+    await menu.getByRole('button', { name: /Monitors/ }).click()
+    await expect(menu).toBeHidden()
+    await expect(ui).toHaveURL(/\/admin\/status\/monitors$/)
+    await expect(ui.getByRole('link', { name: 'New monitor' }).first()).toBeVisible()
+  }
+)
+
+test(
   'STA-A-06 create a manual monitor from the Monitors page',
   { tag: '@core' },
   async ({ asPerson, marker }) => {
@@ -71,6 +99,8 @@ test(
     await ui.getByRole('link', { name: 'New monitor' }).first().click()
     await ui.locator('[data-type-tile="manual"]').click()
     await ui.getByLabel('Friendly name').fill(`${marker} API`)
+    await expect(ui.getByRole('switch', { name: 'Show on status page' })).toBeChecked()
+    await ui.getByRole('button', { name: /Public display/ }).click()
     await ui.getByLabel('Description').fill('The public API')
     await ui.getByRole('button', { name: 'Create monitor' }).click()
     await expect(ui).toHaveURL(/\/admin\/status\/monitors$/)
@@ -133,8 +163,9 @@ test('STA-A-08 edit a manual monitor', { tag: '@nightly' }, async ({ asPerson, m
   await ui.getByRole('menuitem', { name: 'Edit' }).click()
   await expect(ui.getByRole('heading', { name: 'Edit monitor' })).toBeVisible()
   await ui.getByLabel('Friendly name').fill(`${marker} New`)
+  await ui.getByRole('button', { name: /Public display/ }).click()
   await ui.getByLabel('Description').fill('Renamed')
-  await ui.getByRole('switch').click()
+  await ui.getByRole('switch', { name: 'Show uptime bar' }).click()
   await ui.getByRole('button', { name: 'Save changes' }).click()
   await expect(ui).toHaveURL(/\/admin\/status\/monitors$/)
 

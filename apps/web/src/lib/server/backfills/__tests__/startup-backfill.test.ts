@@ -10,20 +10,33 @@
  *
  * Real Postgres, real commits, unique names. The ledger check is the one seam:
  * a test decides which migrations "this workspace" has applied.
+ *
+ * On a database of this suite's own: its drains claim whatever is due on the
+ * `startup-backfill` and `ticket-frt-reconcile` queues, which on the shared
+ * test database could be another suite's row.
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeHarness, rowsFor } from '@/lib/server/jobs/__tests__/harness'
+import {
+  OWN_DATABASE_TIMEOUT_MS,
+  createOwnDatabase,
+  dropOwnDatabase,
+} from '@/lib/server/jobs/__tests__/own-database'
+
+// The suite's own database (see own-database). Claimed first: the block below
+// adds its search path to the address this one sets.
+const own = await vi.hoisted(async () => {
+  const { claimOwnDatabase } = await import('@/lib/server/jobs/__tests__/own-database')
+  return claimOwnDatabase('startup_backfill')
+})
 
 // The walks run over a scratch table in a schema of this suite's own, put first
-// on the search path of every connection the harness opens. Other suites copy
-// every table in `public`, and a table dropped there mid-copy breaks them.
+// on the search path of every connection the harness opens.
 const scratch = vi.hoisted(() => {
   const schema = `t_backfill_${process.pid}_${Date.now().toString(36)}`
-  const url = new URL(
-    process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
-  )
+  const url = new URL(process.env.DATABASE_URL!)
   url.searchParams.set('search_path', `${schema},public`)
   process.env.DATABASE_URL = url.toString()
   return { schema }
@@ -212,9 +225,10 @@ function slotDedupeKey(queue: string, at: Date): string {
 }
 
 beforeAll(async () => {
+  await createOwnDatabase(own)
   await testSql().unsafe(`CREATE SCHEMA ${scratch.schema}`)
   await createScratchTable(TABLE)
-})
+}, OWN_DATABASE_TIMEOUT_MS)
 
 beforeEach(async () => {
   ledger.applied = new Set([TAG])
@@ -233,9 +247,9 @@ afterEach(async () => {
 })
 
 afterAll(async () => {
-  await testSql().unsafe(`DROP SCHEMA IF EXISTS ${scratch.schema} CASCADE`)
   await closeHarness()
-})
+  await dropOwnDatabase(own)
+}, OWN_DATABASE_TIMEOUT_MS)
 
 describe('the enqueue pass (startup and every schedule pass)', () => {
   it('enqueues one row per backfill and walks nothing; a second pass enqueues none', async () => {

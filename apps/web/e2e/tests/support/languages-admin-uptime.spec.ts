@@ -251,6 +251,11 @@ test.describe(
             await expectReads(page, locale, allow, 'monitor page')
             await snap(page, `uptime-${locale}-monitor-page`)
             await page.getByRole('button', { name: w['admin.status.monitors.pause'] }).click()
+            const pauseDialog = page.getByRole('alertdialog')
+            await expectReads(page, locale, allow, 'pause confirmation', '[role="alertdialog"]')
+            await pauseDialog
+              .getByRole('button', { name: w['admin.status.monitors.pause'] })
+              .click()
             await expect(
               page.getByRole('button', { name: w['admin.status.monitors.resume'] })
             ).toBeVisible({ timeout: 20_000 })
@@ -266,6 +271,11 @@ test.describe(
               'auto'
             )
             // The names typed into the form keep their own direction too.
+            if (!(await page.locator('#monitor-public-name').isVisible())) {
+              await page
+                .getByRole('button', { name: w['admin.status.monitors.form.differentName'] })
+                .click()
+            }
             for (const field of ['#monitor-name', '#monitor-public-name']) {
               await expect(page.locator(field)).toHaveAttribute('dir', 'auto')
             }

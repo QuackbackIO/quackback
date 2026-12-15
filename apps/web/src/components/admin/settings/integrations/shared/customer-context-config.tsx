@@ -1,15 +1,24 @@
+import { lazy, Suspense } from 'react'
 import { useIntl } from 'react-intl'
 import { SettingRow } from '@/components/admin/settings/setting-row'
 import { Switch } from '@/components/ui/switch'
 import { useUpdateIntegration } from '@/lib/client/mutations'
 import { errorText } from '@/lib/client/error-text'
 
+const CustomerFieldSync = lazy(() =>
+  import('./customer-field-sync').then((m) => ({ default: m.CustomerFieldSync }))
+)
+
 export function CustomerContextConfig({
   integrationId,
   enabled,
+  provider,
+  settings,
 }: {
   integrationId: string
   enabled: boolean
+  provider?: string
+  settings?: unknown
 }) {
   const intl = useIntl()
   const update = useUpdateIntegration()
@@ -44,6 +53,11 @@ export function CustomerContextConfig({
             })
           )}
         </p>
+      )}
+      {provider && (
+        <Suspense fallback={null}>
+          <CustomerFieldSync {...{ integrationId, provider, enabled, settings }} />
+        </Suspense>
       )}
     </div>
   )

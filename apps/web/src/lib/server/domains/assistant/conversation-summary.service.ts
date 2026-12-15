@@ -1,5 +1,5 @@
 /**
- * Conversation summary service (Quinn P2-A.4: past-conversation grounding).
+ * Conversation summary service (Quackback AI P2-A.4: past-conversation grounding).
  *
  * Generates a short AI summary of a conversation's customer-visible
  * transcript when it closes, so a later conversation with the SAME customer

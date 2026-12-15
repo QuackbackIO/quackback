@@ -52,7 +52,7 @@ export type IconKey = 'trigger' | 'condition' | 'branch' | 'wait' | ActionType |
 export interface ChipData {
   label: string
   tone?: Tone
-  /** Long warn chips (Let Quinn escalate) wrap inside the card. */
+  /** Long warn chips (Let Quackback AI escalate) wrap inside the card. */
   wrap?: boolean
 }
 
@@ -89,7 +89,7 @@ export interface StepContentContext {
   labels: EntityLabels
   stepIssues: ReadonlyMap<string, unknown>
   selectedId: string | null
-  /** Minutes until a silent Quinn park escalates (engine: 10, or auto-close waitMinutes). */
+  /** Minutes until a silent Quackback AI park escalates (engine: 10, or auto-close waitMinutes). */
   assistantEscalateMinutes?: number
 }
 

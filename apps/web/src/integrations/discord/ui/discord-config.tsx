@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { ArrowPathIcon, HashtagIcon, LockClosedIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { IntegrationFooter } from '@/components/admin/settings/integrations/integration-section'
 import { useUpdateIntegration } from '@/lib/client/mutations'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -111,53 +112,22 @@ export function DiscordConfig({
   const saving = updateMutation.isPending
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            {intl.formatMessage(PROVIDER_WORDS.notificationsEnabled)}
-          </Label>
-          <p className="text-xs text-muted-foreground">
-            {intl.formatMessage(PROVIDER_WORDS.pauseNotifications, { name: 'Discord' })}
-          </p>
-        </div>
-        <Switch
-          id="enabled-toggle"
-          checked={integrationEnabled}
-          onCheckedChange={handleEnabledChange}
-          disabled={saving}
-        />
-      </div>
-
-      <div className="border-t border-border/30" />
-
-      <div className="space-y-3">
-        <div>
-          <Label className="text-base font-medium">
-            {intl.formatMessage(PROVIDER_WORDS.notificationRouting)}
-          </Label>
-          <p className="text-xs text-muted-foreground">
-            {intl.formatMessage(PROVIDER_WORDS.routeEvents, { name: 'Discord' })}
-          </p>
-        </div>
-
-        <NotificationChannelRouter<DiscordChannel>
-          integrationId={integrationId}
-          enabled={integrationEnabled}
-          events={events}
-          channels={channels}
-          notificationChannels={notificationChannels}
-          boards={boards}
-          loadingChannels={loadingChannels}
-          channelError={channelError}
-          onRefreshChannels={refreshChannels}
-          renderChannelIcon={(channel) => {
-            const Icon = channel?.isPrivate ? LockClosedIcon : HashtagIcon
-            return <Icon className="h-3.5 w-3.5 text-muted-foreground" />
-          }}
-        />
-      </div>
-
+    <div className="space-y-4">
+      <NotificationChannelRouter<DiscordChannel>
+        integrationId={integrationId}
+        enabled={integrationEnabled}
+        events={events}
+        channels={channels}
+        notificationChannels={notificationChannels}
+        boards={boards}
+        loadingChannels={loadingChannels}
+        channelError={channelError}
+        onRefreshChannels={refreshChannels}
+        renderChannelIcon={(channel) => {
+          const Icon = channel?.isPrivate ? LockClosedIcon : HashtagIcon
+          return <Icon className="h-3.5 w-3.5 text-muted-foreground" />
+        }}
+      />
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
@@ -170,6 +140,24 @@ export function DiscordConfig({
           {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
+      <IntegrationFooter>
+        <div className="flex items-center justify-between">
+          <div>
+            <Label htmlFor="enabled-toggle" className="text-base font-medium">
+              {intl.formatMessage(PROVIDER_WORDS.notificationsEnabled)}
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              {intl.formatMessage(PROVIDER_WORDS.pauseNotifications, { name: 'Discord' })}
+            </p>
+          </div>
+          <Switch
+            id="enabled-toggle"
+            checked={integrationEnabled}
+            onCheckedChange={handleEnabledChange}
+            disabled={saving}
+          />
+        </div>
+      </IntegrationFooter>
     </div>
   )
 }

@@ -41,10 +41,37 @@ function isExtraTrustedImageHost(rawSrc: string, extraHosts: string[] | undefine
 }
 import { ARTICLE_SLUG_RE } from '@/lib/shared/embeds/parse-embed-url'
 import type { TiptapContent } from '@/lib/shared/schemas/posts'
+import { EMAIL_PRE_LANGUAGE, EMAIL_TEXT_LANGUAGE } from '@/lib/shared/content-html'
 
 // A flat width cap (paired with the depth cap) so a tampered client can't
 // doc-bomb thousands of sibling nodes — generous enough for any real document.
-const MAX_NODES = 5000
+export const MAX_TIPTAP_NODES = 5000
+const MAX_NODES = MAX_TIPTAP_NODES
+
+// Nodes nested deeper than this, counting the document as depth 0, are dropped.
+const MAX_DEPTH = 20
+
+/**
+ * True when `content` is within the node and depth limits, so sanitizing it
+ * drops none of its nodes for size. A caller that can build the same content
+ * smaller, as plain paragraphs say, checks this first: past the limits the
+ * sanitizer drops the rest of the document, text included.
+ */
+export function tiptapContentFitsLimits(content: { content?: unknown[] }): boolean {
+  let nodes = 0
+  const pending: Array<{ node: { content?: unknown[] }; depth: number }> = [
+    { node: content, depth: 0 },
+  ]
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    if (next.depth > MAX_DEPTH || ++nodes > MAX_NODES) return false
+    const children = next.node?.content
+    if (!Array.isArray(children)) continue
+    for (const child of children) {
+      pending.push({ node: child as { content?: unknown[] }, depth: next.depth + 1 })
+    }
+  }
+  return true
+}
 
 // Node types that match the TipTap editor extensions
 const ALLOWED_NODE_TYPES = new Set([
@@ -82,6 +109,34 @@ const VALID_HEADING_LEVELS = new Set([1, 2, 3, 4, 5, 6])
 
 // Max 50 chars, only alphanumeric, hyphens, underscores, dots, plus
 const LANGUAGE_PATTERN = /^[\w.+-]{0,50}$/
+
+/**
+ * The code-block languages the email conversion writes. A block in one of
+ * them is shown as text, not code, and one has its addresses linked, so only
+ * the conversion may write them: in any other document they become plain code.
+ */
+const EMAIL_LANGUAGES = new Set<string>([EMAIL_PRE_LANGUAGE, EMAIL_TEXT_LANGUAGE])
+
+/**
+ * Marks a document as written by the email conversion. The mark is a symbol
+ * on the document object in this process: it is not part of the JSON, so no
+ * request can carry it and nothing stored holds it, and a copy of the
+ * document does not have it.
+ */
+const EMAIL_DOCUMENT = Symbol('emailDocument')
+
+/**
+ * Say that `doc` was written by the email conversion, so sanitizing it keeps
+ * the email languages of its code blocks. Only for a document the server
+ * built from an email: never for one that came from a request.
+ */
+export function markEmailDocument(doc: object): void {
+  Object.defineProperty(doc, EMAIL_DOCUMENT, { value: true, enumerable: false })
+}
+
+function isEmailDocument(doc: object): boolean {
+  return (doc as { [EMAIL_DOCUMENT]?: unknown })[EMAIL_DOCUMENT] === true
+}
 
 interface TiptapNode {
   type: string
@@ -142,6 +197,11 @@ export interface SanitizeTiptapOptions {
   keepPipelineMedia?: boolean
 }
 
+/** The options of one run. `emailDocument` is never a caller's to set: see `markEmailDocument`. */
+interface SanitizeRun extends SanitizeTiptapOptions {
+  emailDocument?: boolean
+}
+
 /** An own-host uploaded-file src the caller's write will promote or refuse. */
 function keptPipelineSrc(rawSrc: string, opts: SanitizeTiptapOptions | undefined): boolean {
   return !!opts?.keepPipelineMedia && namesPipelineFile(rawSrc) && isTrustedAttachmentUrl(rawSrc)
@@ -154,7 +214,7 @@ function keptPipelineSrc(rawSrc: string, opts: SanitizeTiptapOptions | undefined
 function sanitizeAttrs(
   type: string,
   attrs: Record<string, unknown> | undefined,
-  opts?: SanitizeTiptapOptions
+  opts?: SanitizeRun
 ): Record<string, unknown> | undefined {
   if (!attrs) return undefined
 
@@ -167,7 +227,8 @@ function sanitizeAttrs(
 
     case 'codeBlock': {
       const rawLang = String(attrs.language ?? '')
-      const language = LANGUAGE_PATTERN.test(rawLang) ? rawLang : ''
+      const kept = LANGUAGE_PATTERN.test(rawLang) ? rawLang : ''
+      const language = EMAIL_LANGUAGES.has(kept) && !opts?.emailDocument ? '' : kept
       return { language }
     }
 
@@ -334,7 +395,7 @@ function sanitizeNode(
   opts?: SanitizeTiptapOptions
 ): TiptapNode | null {
   // Prevent deeply nested content (potential DoS or stack overflow)
-  if (depth > 20) return null
+  if (depth > MAX_DEPTH) return null
   // Prevent a flat doc-bomb of thousands of sibling nodes.
   if (++budget.count > MAX_NODES) return null
 
@@ -394,9 +455,13 @@ export function sanitizeTiptapContent(
   },
   opts?: SanitizeTiptapOptions
 ): TiptapContent {
-  const sanitized = sanitizeNode(content as TiptapNode, 0, { count: 0 }, opts)
+  const emailDocument = content !== null && typeof content === 'object' && isEmailDocument(content)
+  const run: SanitizeRun | undefined = emailDocument ? { ...opts, emailDocument } : opts
+  const sanitized = sanitizeNode(content as TiptapNode, 0, { count: 0 }, run)
   if (!sanitized || sanitized.type !== 'doc') {
     return { type: 'doc' } as TiptapContent
   }
+  // The result is the same document, so it is sanitized the same way next time.
+  if (emailDocument) markEmailDocument(sanitized)
   return sanitized as TiptapContent
 }

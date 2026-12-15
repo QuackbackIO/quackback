@@ -208,6 +208,7 @@ export function RoadmapAdmin() {
               postId,
               statusName: statuses.find((s) => s.id === targetStatusId)?.name ?? result.newStatus,
               followers: held?.followers ?? 0,
+              notifyAt: held?.notifyAt,
               onAddComment: () =>
                 // Opens once the hold's clock is stopped (use-held-notice-add-comment.ts).
                 addComment.open(
@@ -402,6 +403,12 @@ export function RoadmapAdmin() {
             {roadmaps?.length === 0 ? (
               <EmptyState
                 icon={MapIcon}
+                illustration={<img alt="" src="/illustrations/map.svg" className="mb-3 w-20" />}
+                description={intl.formatMessage({
+                  id: 'admin.roadmap.firstMap.hint',
+                  defaultMessage:
+                    'Group customer requests into what’s planned, in progress and complete.',
+                })}
                 title={intl.formatMessage({
                   id: 'admin.empty.roadmap.none',
                   defaultMessage: 'No roadmaps yet',

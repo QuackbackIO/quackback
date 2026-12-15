@@ -13,6 +13,7 @@ import { useLocalDateFormatter } from '@/components/ui/local-date'
 import { cn } from '@/lib/shared/utils'
 import type { StatusMonitorHealth } from '@/lib/client/queries/status'
 import { deadlineLine } from '../incidents/incident-labels'
+import { useStatusAccess } from '../status-access'
 
 /**
  * Whether the open incident still waits on someone: not posted, not dismissed,
@@ -28,16 +29,19 @@ export function incidentWaitsOnSomeone(
 export function MonitorIncidentLine({
   downtime,
   hidden = false,
+  stale = false,
   now = Date.now(),
   className,
 }: {
   downtime: StatusMonitorHealth['openDowntime']
   /** The monitor is hidden from the status page. */
   hidden?: boolean
+  stale?: boolean
   now?: number
   className?: string
 }) {
   const intl = useIntl()
+  const { canPublish } = useStatusAccess()
   const formatDate = useLocalDateFormatter()
   const navigate = useNavigate()
   if (!downtime) return null
@@ -46,7 +50,8 @@ export function MonitorIncidentLine({
   const dismissed = downtime.state === 'dismissed'
   // One wording with the Incidents page: the deadline, why it is held back, or
   // nothing for an incident that is dismissed or never posts by itself.
-  const deadline = posted || dismissed ? null : deadlineLine(intl, formatDate, downtime, now)
+  const review = incidentWaitsOnSomeone(downtime, hidden)
+  const deadline = !review || stale ? null : deadlineLine(intl, formatDate, downtime, now)
   return (
     <div
       data-monitor-incident-line=""
@@ -69,17 +74,22 @@ export function MonitorIncidentLine({
               })}
       </span>
       {deadline !== null && <span className="text-warning">{deadline}</span>}
-      {!downtime.incidentId && !hidden && (
-        <Button variant="outline" size="sm" className="ms-auto h-7" asChild>
+      {canPublish && !downtime.incidentId && !hidden && (
+        <Button variant={review ? 'default' : 'outline'} size="sm" className="ms-auto h-7" asChild>
           <Link to="/admin/status/incidents/$incidentId" params={{ incidentId: downtime.id }}>
-            {intl.formatMessage({
-              id: 'admin.status.monitors.incident.open',
-              defaultMessage: 'Open incident',
-            })}
+            {review
+              ? intl.formatMessage({
+                  id: 'admin.status.monitors.incident.review',
+                  defaultMessage: 'Review incident',
+                })
+              : intl.formatMessage({
+                  id: 'admin.status.monitors.incident.open',
+                  defaultMessage: 'Open incident',
+                })}
           </Link>
         </Button>
       )}
-      {downtime.incidentId && (
+      {canPublish && downtime.incidentId && (
         <Button
           variant="outline"
           size="sm"

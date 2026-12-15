@@ -1,7 +1,7 @@
 /**
- * The assistant's workspace identity (Quinn).
+ * The assistant's workspace identity (Quackback AI).
  *
- * Quinn is a single workspace-scoped service principal (`principalType='service'`,
+ * Quackback AI is a single workspace-scoped service principal (`principalType='service'`,
  * userId null) that authors its replies as ordinary conversation messages, so
  * attribution, CSAT-by-last-handler, and webhooks fall out for free. The display
  * identity (name/avatar) lives in messenger settings and is layered on at render
@@ -48,7 +48,7 @@ export async function getAssistantPrincipal(exec: Executor = db): Promise<Princi
  *
  * Read-first; provisioned lazily once per workspace (single writer in practice,
  * so a duplicate is harmless — `getAssistantPrincipal` returns the first).
- * Role `member`: Quinn operates as a team actor and, per RBAC, service principals
+ * Role `member`: Quackback AI operates as a team actor and, per RBAC, service principals
  * resolve permissions workspace-wide.
  */
 export async function ensureAssistantPrincipal(exec: Executor = db): Promise<Principal> {

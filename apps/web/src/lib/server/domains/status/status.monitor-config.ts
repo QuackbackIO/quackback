@@ -210,7 +210,7 @@ function normalizeCheck(type: StatusCheckType, check: CheckEdit) {
   return out
 }
 
-function originOf(config: Record<string, unknown> | null): string | null {
+export function monitorHttpOrigin(config: Record<string, unknown> | null): string | null {
   const url = config?.url
   if (typeof url !== 'string') return null
   try {
@@ -406,7 +406,7 @@ export function resolveMonitorSettings(
   if (!sendsHeaders && (edit.secretHeaders?.length ?? 0) > 0) {
     throw invalid('Only an HTTP(S) or Keyword check sends headers.')
   }
-  const sameOrigin = originOf(checkConfig) === originOf(current.checkConfig)
+  const sameOrigin = monitorHttpOrigin(checkConfig) === monitorHttpOrigin(current.checkConfig)
   const resolvedSecrets = sendsHeaders
     ? resolveSecrets(edit, ctx.storedSecrets, sameOrigin)
     : ctx.storedSecrets

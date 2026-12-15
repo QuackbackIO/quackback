@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { ArrowPathIcon, HashtagIcon, LockClosedIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { IntegrationFooter } from '@/components/admin/settings/integrations/integration-section'
 import { useUpdateIntegration } from '@/lib/client/mutations'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -139,64 +140,38 @@ export function SlackConfig({
   const saving = updateMutation.isPending
 
   return (
-    <div className="space-y-6">
-      {missingSlackScopes(initialConfig.scopes).length > 0 && (
-        <div className="rounded-lg border p-4 text-sm">
-          <p className="font-medium">{intl.formatMessage(WORDS.reconnectTitle)}</p>
-          <p className="text-muted-foreground">{intl.formatMessage(WORDS.reconnectDescription)}</p>
-          <a className="underline" href="/oauth/slack/connect">
-            {intl.formatMessage(WORDS.reconnect)}
-          </a>
-        </div>
-      )}
-      <SlackAgentCard />
-      {/* Enable/Disable Toggle */}
-      <div className="flex items-center justify-between">
-        <div>
-          <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
-          </Label>
-          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.pause)}</p>
-        </div>
-        <Switch
-          id="enabled-toggle"
-          checked={integrationEnabled}
-          onCheckedChange={handleEnabledChange}
-          disabled={saving}
-        />
-      </div>
-
-      <div className="border-t border-border/30" />
-
-      {/* Notification Routing */}
-      <div className="space-y-3">
-        <div>
-          <Label className="text-base font-medium">
-            {intl.formatMessage(PROVIDER_WORDS.notificationRouting)}
-          </Label>
-          <p className="text-xs text-muted-foreground">
-            {intl.formatMessage(PROVIDER_WORDS.routeEvents, { name: 'Slack' })}
-          </p>
-        </div>
-
-        <NotificationChannelRouter<SlackChannel>
-          integrationId={integrationId}
-          enabled={integrationEnabled}
-          events={events}
-          channels={channels}
-          notificationChannels={notificationChannels}
-          boards={boards}
-          loadingChannels={loadingChannels}
-          channelError={channelError}
-          onRefreshChannels={refreshChannels}
-          renderChannelIcon={(channel) => {
-            const Icon = channel?.isPrivate ? LockClosedIcon : HashtagIcon
-            return <Icon className="h-3.5 w-3.5 text-muted-foreground" />
-          }}
-        />
-      </div>
-
-      {/* Saving indicator (for enable/disable toggle) */}
+    <div className="space-y-4">
+      <NotificationChannelRouter<SlackChannel>
+        feedback={
+          <>
+            {missingSlackScopes(initialConfig.scopes).length > 0 && (
+              <div className="rounded-lg border p-4 text-sm">
+                <p className="font-medium">{intl.formatMessage(WORDS.reconnectTitle)}</p>
+                <p className="text-muted-foreground">
+                  {intl.formatMessage(WORDS.reconnectDescription)}
+                </p>
+                <a className="underline" href="/oauth/slack/connect">
+                  {intl.formatMessage(WORDS.reconnect)}
+                </a>
+              </div>
+            )}
+            <SlackAgentCard />
+          </>
+        }
+        integrationId={integrationId}
+        enabled={integrationEnabled}
+        events={events}
+        channels={channels}
+        notificationChannels={notificationChannels}
+        boards={boards}
+        loadingChannels={loadingChannels}
+        channelError={channelError}
+        onRefreshChannels={refreshChannels}
+        renderChannelIcon={(channel) => {
+          const Icon = channel?.isPrivate ? LockClosedIcon : HashtagIcon
+          return <Icon className="h-3.5 w-3.5 text-muted-foreground" />
+        }}
+      />
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
@@ -210,6 +185,22 @@ export function SlackConfig({
           {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
+      <IntegrationFooter>
+        <div className="flex items-center justify-between">
+          <div>
+            <Label htmlFor="enabled-toggle" className="text-base font-medium">
+              {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
+            </Label>
+            <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.pause)}</p>
+          </div>
+          <Switch
+            id="enabled-toggle"
+            checked={integrationEnabled}
+            onCheckedChange={handleEnabledChange}
+            disabled={saving}
+          />
+        </div>
+      </IntegrationFooter>
     </div>
   )
 }

@@ -20,9 +20,10 @@ export async function listCompanyAttributes(): Promise<CompanyAttribute[]> {
 }
 
 export async function createCompanyAttribute(
-  input: CreateCompanyAttributeInput
+  input: CreateCompanyAttributeInput,
+  tx?: import('@/lib/server/db').Transaction
 ): Promise<CompanyAttribute> {
-  return (await service.create(input)) as CompanyAttribute
+  return (await service.create(input, tx)) as CompanyAttribute
 }
 
 export async function updateCompanyAttribute(
