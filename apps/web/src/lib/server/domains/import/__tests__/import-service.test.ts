@@ -69,6 +69,13 @@ vi.mock('@/lib/server/db', async () => ({
 import { processBatch } from '../import-service'
 import type { ImportUserResolver } from '../user-resolver'
 
+function postUpdates() {
+  const dialect = new PgDialect()
+  return hoisted.execute.mock.calls
+    .map(([statement]) => dialect.sqlToQuery(statement))
+    .filter((query) => /^\s*update\b/i.test(query.sql))
+}
+
 function fakeResolver(principalId: PrincipalId): ImportUserResolver {
   return {
     preload: vi.fn(),
@@ -316,7 +323,7 @@ describe('processBatch', () => {
       expect(result).toMatchObject({ imported: 1, updated: 2, errors: [] })
       expect(hoisted.insertValues).toHaveBeenCalledTimes(1)
       expect(hoisted.transaction).toHaveBeenCalledTimes(2)
-      expect(hoisted.execute).toHaveBeenCalledTimes(2)
+      expect(postUpdates()).toHaveLength(2)
       expect(hoisted.deleteWhere).toHaveBeenCalledTimes(2)
     })
 
@@ -342,7 +349,7 @@ describe('processBatch', () => {
 
       expect(result.imported).toBe(0)
       expect(result.updated).toBe(1)
-      const query = new PgDialect().sqlToQuery(hoisted.execute.mock.calls[0][0])
+      const [query] = postUpdates()
       expect(query.params).toEqual(expect.arrayContaining(['Updated title', 'Updated body']))
       expect(hoisted.deleteWhere).toHaveBeenCalled()
     })
@@ -441,7 +448,7 @@ describe('processBatch', () => {
       )
 
       expect(result.updated).toBe(1)
-      const query = new PgDialect().sqlToQuery(hoisted.execute.mock.calls[0][0])
+      const [query] = postUpdates()
       expect(query.params).toContain(1)
       expect(hoisted.deleteWhere).toHaveBeenCalled()
       const voteInsertCall = hoisted.insertValues.mock.calls.find((call) => {

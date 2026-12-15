@@ -206,9 +206,16 @@ describe.skipIf(!fixture.available)('CSV import (real DB)', () => {
       queries.length = 0
       const result = await processImport({ ...update, voters: { [a]: [newVoter, newVoter] } })
       expect(result).toMatchObject({ updated: 2, errors: [] })
-      // Acquire vote rows before the post, as a concurrent portal toggle does.
+      // Serialize with post merges before replacing votes. Lock merged sources
+      // before the insert can take a foreign-key lock on their canonical post.
+      const lock = queries.findIndex((q) => /pg_advisory_xact_lock/i.test(q))
+      const voteDelete = queries.findIndex((q) => /delete from "post_votes"/i.test(q))
+      const sources = queries.findIndex((q) => /for no key update/i.test(q))
       const voteInsert = queries.findIndex((q) => /insert into "post_votes"/i.test(q))
-      expect(voteInsert).toBeGreaterThanOrEqual(0)
+      expect(lock).toBeGreaterThanOrEqual(0)
+      expect(voteDelete).toBeGreaterThan(lock)
+      expect(sources).toBeGreaterThan(voteDelete)
+      expect(voteInsert).toBeGreaterThan(sources)
       expect(queries.findIndex((q) => /update "posts" /i.test(q))).toBeGreaterThan(voteInsert)
       const afterA = await votes(first.id)
       expect(afterA).toHaveLength(2)

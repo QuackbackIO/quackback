@@ -21,6 +21,7 @@ export interface PostReplacement {
 /** Replace one batch atomically. Each post ID may occur only once. */
 export async function replaceImportedPosts(updates: Map<PostId, PostReplacement>) {
   const entries = [...updates]
+  const postIds = [...updates.keys()]
   const values = sql.join(
     entries.map(
       ([postId, { row, voters }]) => sql`(
@@ -45,10 +46,24 @@ export async function replaceImportedPosts(updates: Map<PostId, PostReplacement>
     }))
   )
 
-  // Overlapping imports or a post merge can lock two posts in opposite orders.
-  // Retry only this transaction. New CSV rows were inserted before it began.
+  // Retry only the aborted group. New CSV rows were inserted before it began.
   await retryOnDeadlock(() =>
     db.transaction(async (tx) => {
+      // mergePost locks the TypeIDs in string order before changing either
+      // post. Take the same locks, also serializing overlapping vote lists
+      // before either DELETE takes its snapshot.
+      if (postIds.length > 1 || replaceVotes.length) {
+        const keys = sql.join(
+          postIds.map((id) => sql`(${id}::text)`),
+          sql`, `
+        )
+        await tx.execute(sql`
+          SELECT pg_advisory_xact_lock(hashtext(post_key))
+          FROM (VALUES ${keys}) AS targets(post_key)
+          ORDER BY post_key COLLATE "C"
+        `)
+      }
+
       // Use the same lock order as voteOnPost and removeVote. Updating posts
       // first can deadlock when a voter removes an imported vote mid-replacement.
       if (replaceVotes.length) {
@@ -57,6 +72,20 @@ export async function replaceImportedPosts(updates: Map<PostId, PostReplacement>
           .where(
             and(inArray(postVotes.postId, replaceVotes), eq(postVotes.sourceType, VOTE_SOURCE_TYPE))
           )
+      }
+
+      // Unmerging or commenting on a merged post locks the source before
+      // the canonical. Do that before a vote insert can lock the canonical
+      // through its foreign key, even if it comes first in the CSV.
+      if (postIds.length > 1) {
+        await tx.execute(sql`
+          SELECT ${posts.id} FROM ${posts}
+          WHERE ${inArray(posts.id, postIds)} AND ${posts.canonicalPostId} IS NOT NULL
+          ORDER BY ${posts.id} FOR NO KEY UPDATE
+        `)
+      }
+
+      if (votes.length) {
         // A batch is limited to 100 posts, but each can have many voters.
         const chunkSize = 1000
         for (let i = 0; i < votes.length; i += chunkSize) {
@@ -74,9 +103,7 @@ export async function replaceImportedPosts(updates: Map<PostId, PostReplacement>
         FROM (VALUES ${values}) AS v(id, title, content, status_given, status_id, vote_count)
         WHERE p.id = v.id
       `)
-      await tx
-        .delete(postTagAssignments)
-        .where(inArray(postTagAssignments.postId, [...updates.keys()]))
+      await tx.delete(postTagAssignments).where(inArray(postTagAssignments.postId, postIds))
       if (tags.length) await tx.insert(postTagAssignments).values(tags).onConflictDoNothing()
     })
   )
