@@ -551,6 +551,7 @@ export {
   assistantWebsites,
   // Schema tables - assistant knowledge chunks (document and web page passages)
   assistantKnowledgeChunks,
+  assistantNativePassages,
   // Schema tables - assistant pending actions
   assistantPendingActions,
   ASSISTANT_PENDING_ACTION_STATUSES,

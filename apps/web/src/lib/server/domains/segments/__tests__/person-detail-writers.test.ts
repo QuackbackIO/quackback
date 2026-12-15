@@ -110,6 +110,9 @@ const LEDGER: Record<string, Entry> = {
   'lib/server/domains/assistant/assistant.principal.ts': exempt(
     "the assistant's own service principal"
   ),
+  'lib/server/domains/assistant/native-passages.backfill.ts': exempt(
+    'a fixture principal with no user row, in no audience'
+  ),
   'lib/server/domains/conversation/conversation.github-inbound-store.ts':
     exempt("a principal's avatar"),
   'lib/server/domains/conversation/conversation.service.ts': exempt(CONTACT_EMAIL, CONTACT_EMAIL),
