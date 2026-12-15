@@ -96,7 +96,7 @@ export function LinkedItemDialog({
         const { state } = await onCreate({ ...target, title: draft.trim() })
         const queued = ['queued', 'running', 'retry_wait'].includes(state)
         if (queued) toast.message(intl.formatMessage(words.queued, { item: capital }))
-        else if (state !== 'succeeded') toast.message(intl.formatMessage(words.review))
+        else toast.message(intl.formatMessage(words.review))
         onAdded(queued ? target.integrationType : undefined)
       }
     },

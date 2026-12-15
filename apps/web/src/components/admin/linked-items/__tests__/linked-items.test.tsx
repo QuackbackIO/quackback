@@ -98,6 +98,18 @@ describe('linked items', () => {
       })
     )
   })
+  it('allows a typed key when search is temporarily unavailable', async () => {
+    const props = show()
+    props.onSearch.mockRejectedValueOnce(new Error('offline'))
+    click('Create or link work item')
+    click('Existing work item')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'AB#523' } })
+    await waitFor(() => expect(props.onSearch).toHaveBeenCalledOnce())
+    click('Link work item')
+    await waitFor(() =>
+      expect(props.onLink).toHaveBeenCalledWith(expect.objectContaining({ issue: 'AB#523' }))
+    )
+  })
   it('accepts a pasted URL without waiting for search', async () => {
     const props = show()
     click('Create or link work item')

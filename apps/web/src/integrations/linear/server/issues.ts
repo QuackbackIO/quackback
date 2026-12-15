@@ -121,12 +121,12 @@ export const searchIssues: TrackerSearch = trackerSearch(
   async ({ accessToken, config, query }) => {
     const result = await linearGraphql(
       accessToken,
-      String.raw`query LinkedIssues($team:ID!, $title:String!) {
-  issues(first:10,filter:{team:{id:{eq:$team}},title:{containsIgnoreCase:$title}}){
-    nodes {id identifier title url team{id}}
-  }
- }`,
-      { team: config.channelId, title: query }
+      String.raw`query LinkedIssues($filter: IssueFilter!) {
+        issues(first: 10, filter: $filter) {
+          nodes { id identifier title url team { id } }
+        }
+      }`,
+      { filter: { team: { id: { eq: config.channelId } }, title: { containsIgnoreCase: query } } }
     )
     if (result.errors?.length) throw issueError('TRACKER_SEARCH_FAILED', {})
     const issues = result.data?.issues as {

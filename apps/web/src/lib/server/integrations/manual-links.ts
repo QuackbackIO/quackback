@@ -22,7 +22,15 @@ export function trackerOption(row: Row) {
   if (!provider?.issues) return null
   const config = row.config as Record<string, unknown>
   const selected = hasSelectedDestination(type, config.channelId)
-  const label = safeDestinationLabel(config.channelName) ?? safeDestinationLabel(config.channelId)
+  // Project names can contain non-Latin text. Keep URLs and credentials out
+  // of the picker without disabling a valid destination in that case.
+  const label =
+    safeDestinationLabel(config.channelName) ??
+    safeDestinationLabel(config.channelId) ??
+    (typeof config.channelId === 'string' &&
+    /^[\p{L}\p{M}\p{N} ._:-]{1,150}$/u.test(config.channelId)
+      ? config.channelId
+      : null)
   return {
     integrationType: type,
     name: provider.catalog.name,
@@ -57,7 +65,7 @@ export async function activeTracker(type: string, expectedScope?: string) {
   )
     throw new ValidationError('NOT_CONFIGURED', 'Choose a tracker destination first')
   const { scope } = trackerIdentity(integration)
-  if (expectedScope && scope !== expectedScope)
+  if (expectedScope !== undefined && scope !== expectedScope)
     throw new ConflictError('CONNECTION_CHANGED', 'The tracker destination changed')
   return integration
 }
