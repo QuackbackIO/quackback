@@ -197,8 +197,8 @@ export async function retrieveSnippets(
  */
 export const snippetsKnowledgeSource: KnowledgeSource = {
   sourceType: 'snippet',
-  async retrieve(query, ceiling) {
-    const rows = await retrieveSnippets(query, ceiling)
+  async retrieve(query, ceiling, opts) {
+    const rows = await retrieveSnippets(query, ceiling, { topK: opts.topK })
     return rows.map((s): RetrievedItem => ({
       id: s.id,
       sourceType: 'snippet' as const,

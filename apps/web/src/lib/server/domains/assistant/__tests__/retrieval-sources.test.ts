@@ -192,7 +192,10 @@ describe('kbKnowledgeSource', () => {
       topK: 5,
     })
 
-    expect(mockRetrieveKbArticles).toHaveBeenCalledWith('reset password', { audience: 'public' })
+    expect(mockRetrieveKbArticles).toHaveBeenCalledWith('reset password', {
+      audience: 'public',
+      topK: 5,
+    })
     expect(items).toHaveLength(1)
     expect(items[0]).toEqual({
       id: 'article_1',
@@ -227,13 +230,16 @@ describe('kbKnowledgeSource', () => {
   it('maps the team ceiling to the team HelpCenterAudience', async () => {
     mockRetrieveKbArticles.mockResolvedValue([])
     await kbKnowledgeSource.retrieve('escalation policy', 'team', { topK: 5 })
-    expect(mockRetrieveKbArticles).toHaveBeenCalledWith('escalation policy', { audience: 'team' })
+    expect(mockRetrieveKbArticles).toHaveBeenCalledWith('escalation policy', {
+      audience: 'team',
+      topK: 5,
+    })
   })
 
   it('maps the internal ceiling to the team HelpCenterAudience (no internal KB tier)', async () => {
     mockRetrieveKbArticles.mockResolvedValue([])
     await kbKnowledgeSource.retrieve('q', 'internal', { topK: 5 })
-    expect(mockRetrieveKbArticles).toHaveBeenCalledWith('q', { audience: 'team' })
+    expect(mockRetrieveKbArticles).toHaveBeenCalledWith('q', { audience: 'team', topK: 5 })
   })
 
   it('flags a team-only article as internal (isPublic: false)', async () => {
@@ -483,7 +489,7 @@ describe('retrieveKnowledge', () => {
       summary('conversation_e', 1),
     ])
 
-    const items = await retrieveKnowledge('q', 'public', { topK: 5, enabledSources: ALL_SOURCES })
+    const items = await retrieveKnowledge('q', 'team', { topK: 5, enabledSources: ALL_SOURCES })
 
     // Tier by tier: each source's #1 first (summary wins its tier on raw
     // score), then each #2, then each #3 — the KB survives into the budget
@@ -527,7 +533,7 @@ describe('retrieveKnowledge', () => {
       summary('conversation_e', 0),
     ])
 
-    const items = await retrieveKnowledge('q', 'public', { topK: 5, enabledSources: ALL_SOURCES })
+    const items = await retrieveKnowledge('q', 'team', { topK: 5, enabledSources: ALL_SOURCES })
 
     expect(items.map((i) => i.id)).toEqual([
       'kb_best',

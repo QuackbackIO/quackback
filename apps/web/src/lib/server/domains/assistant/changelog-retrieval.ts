@@ -264,8 +264,8 @@ export async function retrieveChangelogEntries(
  */
 export const changelogKnowledgeSource: KnowledgeSource = {
   sourceType: 'changelog',
-  async retrieve(query, ceiling) {
-    const rows = await retrieveChangelogEntries(query, ceiling)
+  async retrieve(query, ceiling, opts) {
+    const rows = await retrieveChangelogEntries(query, ceiling, { topK: opts.topK })
     return rows.map((e): RetrievedItem => ({
       id: e.id,
       sourceType: 'changelog' as const,

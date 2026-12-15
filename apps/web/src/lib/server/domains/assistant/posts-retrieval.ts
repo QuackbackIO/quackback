@@ -266,8 +266,8 @@ export async function retrievePosts(
  */
 export const postsKnowledgeSource: KnowledgeSource = {
   sourceType: 'post',
-  async retrieve(query, ceiling) {
-    const rows = await retrievePosts(query, ceiling)
+  async retrieve(query, ceiling, opts) {
+    const rows = await retrievePosts(query, ceiling, { topK: opts.topK })
     return rows.map((p): RetrievedItem => ({
       id: p.id,
       sourceType: 'post' as const,
