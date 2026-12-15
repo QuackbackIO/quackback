@@ -75,6 +75,12 @@ const sources: Record<string, SourceField[]> = {
     person('last_seen_at', 'intercom_last_seen'),
     company('custom_attributes.plan', 'plan'),
   ],
+  zendesk: [
+    person('id', 'zendesk_id'),
+    person('locale', 'zendesk_locale'),
+    person('tags', 'zendesk_tags'),
+    company('organization_id', 'zendesk_organization_id'),
+  ],
 }
 
 export function customerFields(provider: string): readonly SourceField[] {

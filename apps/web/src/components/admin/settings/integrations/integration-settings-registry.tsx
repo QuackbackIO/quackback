@@ -687,7 +687,12 @@ export const INTEGRATION_SETTINGS: Record<string, IntegrationSettingsEntry> = {
     ConnectionActions: ZendeskConnectionActions,
     setup: zendeskSetup,
     renderConfig: ({ integration, isConnected }) => (
-      <CustomerContextConfig integrationId={integration.id} enabled={isConnected} />
+      <CustomerContextConfig
+        provider="zendesk"
+        settings={integration.config.fieldSync}
+        integrationId={integration.id}
+        enabled={isConnected}
+      />
     ),
   },
 }
