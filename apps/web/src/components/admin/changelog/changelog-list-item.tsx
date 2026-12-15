@@ -96,7 +96,7 @@ export function ChangelogListItem({
             color={STATUS_COLORS[status]}
           />
           {status !== 'draft' && !notificationClaimed && notifyOnPublish === null && (
-            <span className="text-xs text-amber-700 dark:text-amber-400">
+            <span className="text-xs text-warning">
               <FormattedMessage {...CHANGELOG_NOTIFICATION_LABELS.held} />
             </span>
           )}

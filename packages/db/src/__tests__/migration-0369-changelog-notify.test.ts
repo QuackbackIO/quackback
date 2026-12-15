@@ -8,7 +8,7 @@ import { expect, it } from 'vitest'
 const migration = readFileSync(
   join(__dirname, '../../drizzle/0369_changelog_notify_on_publish.sql'),
   'utf8'
-).split('--> statement-breakpoint')
+)
 
 it('recovers only explicit choices from matching active schedules, once', async () => {
   const sql = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} })
@@ -56,10 +56,7 @@ it('recovers only explicit choices from matching active schedules, once', async 
                   now() + ${name === 'stale' ? 2 : 1} * interval '1 day')`
       }
 
-      const migrate = async () => {
-        for (const statement of migration) await tx.unsafe(statement)
-      }
-      await migrate()
+      await tx.unsafe(migration)
       const rows = await tx`SELECT title, notify_on_publish FROM changelog_entries`
       expect(Object.fromEntries(rows.map((r) => [r.title, r.notify_on_publish]))).toEqual({
         draft: true,
@@ -77,10 +74,17 @@ it('recovers only explicit choices from matching active schedules, once', async 
       })
 
       await tx`UPDATE changelog_entries SET notify_on_publish = false WHERE title = 'normal'`
-      await migrate()
-      const [edited] =
-        await tx`SELECT notify_on_publish FROM changelog_entries WHERE title = 'normal'`
-      expect(edited.notify_on_publish).toBe(false)
+      // A late job may now look valid. Replaying the migration must never turn
+      // an unresolved release into an automatic send or undo a publisher's edit.
+      await tx`UPDATE job_queue SET payload = jsonb_set(payload, '{config,notify}', 'true')
+        WHERE payload #> '{config,notify}' IS NULL`
+      await tx.unsafe(migration)
+      const after = await tx`SELECT title, notify_on_publish FROM changelog_entries
+        WHERE title IN ('normal', 'noFlag')`
+      expect(Object.fromEntries(after.map((r) => [r.title, r.notify_on_publish]))).toEqual({
+        normal: false,
+        noFlag: null,
+      })
     })
   } finally {
     await sql.end()

@@ -352,6 +352,8 @@ describe('the real corpus', () => {
     // 0358 adds changelog_entries.locale and labels existing entries with the
     // main language only while the column is absent, so a second run never
     // relabels an entry written in another language since.
+    // 0369 reads old job payloads only when adding notify_on_publish. A later
+    // job cannot turn a held announcement into a send during ledger repair.
     const vouching = files.filter(
       (f) => assessReplaySafety(f, readFileSync(join(MIGRATIONS_DIR, f), 'utf8')).vouched.length > 0
     )
@@ -388,6 +390,7 @@ describe('the real corpus', () => {
       '0327_kb_categories_locale.sql',
       '0338_status_monitoring_schema.sql',
       '0359_changelog_translations.sql',
+      '0369_changelog_notify_on_publish.sql',
     ])
   })
 

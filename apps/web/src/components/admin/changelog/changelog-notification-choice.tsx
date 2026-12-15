@@ -47,7 +47,7 @@ export function ChangelogNotificationChoice({ notify, review, emailsDisabled, on
         value={notify === null ? null : notify ? 'send' : 'quiet'}
         onValueChange={(choice) => onChange(choice === 'send')}
       >
-        <span id={`${labelId}-held`} className="text-sm text-amber-700 dark:text-amber-400">
+        <span id={`${labelId}-held`} className="text-sm text-warning">
           <FormattedMessage {...CHANGELOG_NOTIFICATION_LABELS.held} />
         </span>
         <label className="flex cursor-pointer items-center justify-between gap-2 text-sm text-muted-foreground">
