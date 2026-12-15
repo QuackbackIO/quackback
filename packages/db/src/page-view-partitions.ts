@@ -11,12 +11,37 @@
  * The window is a forecast, not a guarantee: a workspace whose maintenance did
  * not run for longer than the window has no partition for today. insertPageView
  * covers that at the point of use by creating the missing day and retrying.
+ *
+ * Split roles: where the application connects as a runtime role that does not
+ * own page_views, Postgres refuses direct partition DDL. The table owner can
+ * install the optional SECURITY DEFINER helpers in
+ * packages/db/scripts/page-view-partition-definers.sql and grant EXECUTE to the
+ * runtime role; each path below calls them when present and falls back to the
+ * direct DDL statements otherwise.
  */
 import { sql } from 'drizzle-orm'
 import type { Database } from './client'
 import { pageViews } from './schema/visitor-analytics'
 
 const PARTITION_NAME = /^page_views_(\d{8})$/
+
+/** Owner-installed SECURITY DEFINER helpers, by exact regprocedure signature. */
+export const PAGE_VIEW_PARTITION_DEFINERS = {
+  ensure: 'public.qb_page_view_partitions_ensure(integer,integer)',
+  ensureDay: 'public.qb_page_view_partition_ensure_day(date)',
+  dropBefore: 'public.qb_page_view_partitions_drop_before(integer)',
+} as const
+
+/**
+ * Checks whether an owner-installed helper function is present.
+ * `to_regprocedure` returns NULL for a missing function instead of raising,
+ * so the check never aborts the caller's transaction.
+ */
+async function hasDefiner(db: Database, signature: string): Promise<boolean> {
+  const result = await db.execute(sql`SELECT to_regprocedure(${signature}) IS NOT NULL AS present`)
+  const [row] = Array.from(result as Iterable<{ present: boolean }>)
+  return row?.present === true
+}
 
 /**
  * Serialises partition creation on one database. `CREATE TABLE IF NOT EXISTS`
@@ -44,6 +69,10 @@ export async function ensurePageViewPartitions(
   opts?: { daysAhead?: number }
 ): Promise<void> {
   const daysAhead = clampInt(opts?.daysAhead ?? 7, 1, 60)
+  if (await hasDefiner(db, PAGE_VIEW_PARTITION_DEFINERS.ensure)) {
+    await db.execute(sql`SELECT public.qb_page_view_partitions_ensure(-1, ${daysAhead}::int)`)
+    return
+  }
   await db.execute(
     sql.raw(`DO $$
 DECLARE
@@ -66,6 +95,14 @@ END $$;`)
  * bounds always line up with partitions created there.
  */
 export async function ensurePageViewPartitionFor(db: Database, occurredAt?: Date): Promise<void> {
+  if (await hasDefiner(db, PAGE_VIEW_PARTITION_DEFINERS.ensureDay)) {
+    const dayExpr =
+      occurredAt === undefined
+        ? sql`current_date`
+        : sql`(${occurredAt.toISOString()}::timestamptz)::date`
+    await db.execute(sql`SELECT public.qb_page_view_partition_ensure_day(${dayExpr})`)
+    return
+  }
   const day =
     occurredAt === undefined ? 'current_date' : `('${occurredAt.toISOString()}'::timestamptz)::date`
   await db.execute(
@@ -126,6 +163,13 @@ export async function dropExpiredPageViewPartitions(
   opts?: { retentionDays?: number }
 ): Promise<string[]> {
   const retentionDays = clampInt(opts?.retentionDays ?? 90, 1, 3650)
+
+  if (await hasDefiner(db, PAGE_VIEW_PARTITION_DEFINERS.dropBefore)) {
+    const droppedResult = await db.execute(
+      sql`SELECT dropped FROM public.qb_page_view_partitions_drop_before(${retentionDays}::int) AS dropped`
+    )
+    return Array.from(droppedResult as Iterable<{ dropped: string }>).map((r) => r.dropped)
+  }
 
   const cutoffResult = await db.execute(
     sql`SELECT to_char(current_date - ${retentionDays}::int, 'YYYYMMDD') AS cutoff`
