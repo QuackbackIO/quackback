@@ -6,6 +6,7 @@ export type SyncExecutor =
   | 'hook'
   | 'refresh'
   | 'ticket-create'
+  | 'post-create'
   | 'inbound-status'
   | 'inbound-webhook'
   | 'identify'

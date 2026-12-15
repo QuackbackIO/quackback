@@ -1,5 +1,10 @@
 'use client'
 
+import {
+  IntegrationSection,
+  IntegrationFooter,
+} from '@/components/admin/settings/integrations/integration-section'
+import { automaticCreationLabel } from '@/components/admin/settings/integrations/provider-words'
 import { useState, useEffect, useCallback } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -20,10 +25,6 @@ import {
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import {
-  IntegrationSection,
-  IntegrationFooter,
-} from '@/components/admin/settings/integrations/integration-section'
 import { useUpdateIntegration } from '@/lib/client/mutations'
 import { useCanOpenSettingsPage } from '@/lib/client/hooks/use-permission'
 import {
@@ -100,7 +101,6 @@ const WORDS = {
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: PROVIDER_WORDS.createIssueEvent,
     description: WORDS.eventDescription,
   },
 ]
@@ -242,7 +242,7 @@ export function GitHubConfig({
           <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
         </div>
       </IntegrationSection>
-      <IntegrationSection area="feedback" summary={intl.formatMessage(EVENT_CONFIG[0].label)}>
+      <IntegrationSection area="feedback" summary={automaticCreationLabel(intl, 'github')}>
         {EVENT_CONFIG.map((event, i) => (
           <div
             key={event.id}
@@ -251,7 +251,7 @@ export function GitHubConfig({
             }`}
           >
             <div className="pe-4">
-              <p className="text-sm font-medium">{intl.formatMessage(event.label)}</p>
+              <p className="text-sm font-medium">{automaticCreationLabel(intl, 'github')}</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {intl.formatMessage(event.description)}
               </p>
@@ -307,6 +307,7 @@ export function GitHubConfig({
               {intl.formatMessage(WORDS.ticketSyncDescription)}
             </p>
             <TicketStatusSyncConfig
+              integrationType="github"
               embedded
               integrationId={integrationId}
               config={initialConfig}

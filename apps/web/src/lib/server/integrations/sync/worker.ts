@@ -27,7 +27,7 @@ import { currentSyncIntegration, validateSyncSource } from './eligibility'
 import { executeHookSync, persistSyncLink } from './hooks'
 import { syncErrorOutcome } from './outcomes'
 import type { SyncOutcome } from './types'
-import { executeTicketCreate } from './tickets'
+import { executeManualCreate } from './manual-create'
 import { applyIdentifySync } from './identify'
 import {
   fanOutInboundStatus,
@@ -224,8 +224,8 @@ export async function runIntegrationSync(job: ClaimedJob): Promise<void> {
           localWrite = (tx) => applyIdentifySync(tx, claim, payload.data)
         } else if (payload.executor === 'hook')
           outcome = await executeHookSync(claim, payload.data, integration)
-        else if (payload.executor === 'ticket-create')
-          outcome = await executeTicketCreate(claim, integration)
+        else if (payload.executor === 'ticket-create' || payload.executor === 'post-create')
+          outcome = await executeManualCreate(claim, integration, payload.data)
         else if (payload.executor === 'segment')
           outcome = await executeSegmentSync(claim, payload.data, integration)
         else if (payload.executor === 'refresh' || payload.executor === 'archive')

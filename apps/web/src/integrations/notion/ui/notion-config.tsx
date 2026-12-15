@@ -1,3 +1,8 @@
+import {
+  IntegrationSection,
+  IntegrationFooter,
+} from '@/components/admin/settings/integrations/integration-section'
+import { automaticCreationLabel } from '@/components/admin/settings/integrations/provider-words'
 import { useState, useEffect, useCallback } from 'react'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
@@ -10,18 +15,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
-import {
-  IntegrationSection,
-  IntegrationFooter,
-} from '@/components/admin/settings/integrations/integration-section'
 import { useUpdateIntegration } from '@/lib/client/mutations'
 import { OnDeleteConfig } from '@/components/admin/settings/integrations/on-delete-config'
 import { fetchNotionDatabasesFn, type NotionDatabase } from '@/integrations/notion/server/functions'
 import { useIntl, type MessageDescriptor } from 'react-intl'
-import {
-  FEEDBACK_CREATED_LABEL,
-  PROVIDER_WORDS,
-} from '@/components/admin/settings/integrations/provider-words'
+import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
 import { errorText } from '@/lib/client/error-text'
 
 interface EventMapping {
@@ -40,7 +38,7 @@ interface NotionConfigProps {
 const WORDS = {
   eventDescription: {
     id: 'admin.integrationProviders.notion.eventDescription',
-    defaultMessage: 'Create a database item when a user submits new feedback',
+    defaultMessage: 'Create a page when a user submits new feedback',
   },
   databasesFailed: {
     id: 'admin.integrationProviders.notion.databasesFailed',
@@ -48,7 +46,7 @@ const WORDS = {
   },
   pause: {
     id: 'admin.integrationProviders.notion.pause',
-    defaultMessage: 'Turn off to pause creating Notion items from feedback',
+    defaultMessage: 'Turn off to pause creating Notion pages from feedback',
   },
   database: { id: 'admin.integrationProviders.notion.database', defaultMessage: 'Target database' },
   loadingDatabases: {
@@ -62,18 +60,17 @@ const WORDS = {
   destination: {
     id: 'admin.integrationProviders.notion.destination',
     defaultMessage:
-      'New feedback will be added as items in this database. The database must have a Title property.',
+      'New feedback will be added as pages in this database. The database must have a Title property.',
   },
   chooseEvents: {
     id: 'admin.integrationProviders.notion.chooseEvents',
-    defaultMessage: 'Choose which events create database items',
+    defaultMessage: 'Choose which events create pages',
   },
 } satisfies Record<string, MessageDescriptor>
 
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: FEEDBACK_CREATED_LABEL,
     description: WORDS.eventDescription,
   },
 ]
@@ -194,7 +191,7 @@ export function NotionConfig({
           <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
         </div>
       </IntegrationSection>
-      <IntegrationSection area="feedback" summary={intl.formatMessage(EVENT_CONFIG[0].label)}>
+      <IntegrationSection area="feedback" summary={automaticCreationLabel(intl, 'notion')}>
         <div className="space-y-3">
           <Label className="text-base font-medium">
             {intl.formatMessage(PROVIDER_WORDS.events)}
@@ -207,13 +204,15 @@ export function NotionConfig({
                 className="flex items-center justify-between rounded-lg border border-border/50 p-3"
               >
                 <div>
-                  <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
+                  <div className="font-medium text-sm">
+                    {automaticCreationLabel(intl, 'notion')}
+                  </div>
                   <div className="text-xs text-muted-foreground">
                     {intl.formatMessage(event.description)}
                   </div>
                 </div>
                 <Switch
-                  aria-label={intl.formatMessage(event.label)}
+                  aria-label={automaticCreationLabel(intl, 'notion')}
                   checked={eventSettings[event.id] ?? false}
                   onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
                   disabled={saving || !integrationEnabled}
