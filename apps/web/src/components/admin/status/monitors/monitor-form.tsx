@@ -1,40 +1,27 @@
-/**
- * New monitor and Edit monitor, one card per question, like the Maintenance
- * editor:
- *
- * - **Check**: the type (HTTP(S), Keyword, Port, DNS, Heartbeat, Inbound
- *   alert, Manual) as a segmented grid with the chosen type's hint below. On
- *   a plan without checked monitors the checked types carry the plan that has
- *   them (or a lock) and cannot be chosen. Then the URL with Test now beside
- *   it and the result inline; Port swaps the URL for a host and port, DNS for
- *   a name and record type (`monitor-check-fields.tsx`), Heartbeat for its
- *   ping URL (issued on save, shown once) and a grace period, Inbound alert
- *   for its webhook URL and the payload shape (`monitor-inbound-fields.tsx`).
- *   Then the name and the interval, with where checks run from beneath it.
- *   **Advanced** (HTTP(S) and Keyword) is the card's folded footer row.
- * - **Alerts**: who gets Down alerts and Up alerts (everyone who manages the
- *   status page, chosen teammates, or off), and the certificate expiry
- *   warning for a check that reads a certificate.
- * - **On the status page**: Visibility in the card's title row. Hidden folds
- *   the card to one line.
- * - **When it goes Down**: the status shown, and Confirm first or Post
- *   automatically.
- *
- * Manual keeps only the Check card's names and the status page card.
- */
-import { useEffect, useMemo, useState } from 'react'
+/** Monitor setup. Keep the active check and its consequences visible. */
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
+import {
+  GlobeAltIcon,
+  HeartIcon,
+  ServerIcon,
+  ServerStackIcon,
+  ArrowDownTrayIcon,
+  HandRaisedIcon,
+  ClockIcon,
+} from '@heroicons/react/24/solid'
+import { MonitorDisclosure } from './monitor-disclosure'
+import type { MonitorFields, MonitorGroupOption } from './monitor-form-types'
+import { MonitorSharing, GroupPicker } from './monitor-sharing'
+import { monitorReadError } from './monitor-load-error'
+import { HttpRequestFields } from './monitor-http-request'
+import { TeamAlerts } from './monitor-form-alerts'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useIntl, type IntlShape } from 'react-intl'
-import { ChevronDownIcon, ChevronRightIcon, XMarkIcon } from '@heroicons/react/20/solid'
-// The 24px lock: the 20px one rides in the help center's icon chunk, and sharing it would split that chunk.
-import { LockClosedIcon } from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
-import { Written } from '@/components/shared/written'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Switch } from '@/components/ui/switch'
 import { Skeleton } from '@/components/ui/skeleton'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import {
@@ -45,8 +32,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { PageHeader } from '@/components/shared/page-header'
-import { SegmentMultiSelect } from '@/components/admin/segments/segment-multi-select'
-import { useSegments } from '@/lib/client/hooks/use-segments-queries'
 import { cn } from '@/lib/shared/utils'
 import { toastError } from '@/lib/client/error-notice'
 import {
@@ -60,18 +45,24 @@ import {
   useTestStatusMonitorNow,
   useUpdateStatusComponent,
 } from '@/lib/client/mutations/status'
-import { COMPONENT_STATUS_COLORS, componentStatusLabel } from '../status-admin-colors'
 import { StatusNoAccess, useStatusAccess } from '../status-access'
 import { PlanLine } from './monitors-list-view'
-import { durationLabel, failedLine, typeLabel } from './monitor-labels'
+import { MonitorAudience, exactDuration, failedLine, typeLabel } from './monitor-labels'
 import {
   emptyMonitorForm,
   formFromComponent,
+  graceUnit,
   intervalChoices,
   isHttpCheck,
   isProbed,
-  parseExpectedStatus,
-  readsCertificate,
+  minimumReviewMinutes,
+  monitorEdits,
+  suggestedMonitorName,
+  sameRecipients,
+  validateProbe,
+  sameJson,
+  needsNewSecrets,
+  checkChanges,
   testInputFromForm,
   toSavePayload,
   validateMonitorForm,
@@ -82,14 +73,19 @@ import {
 import { MonitorNotFound } from './monitor-page'
 import { PingUrlDialog } from './monitor-ping-url'
 import { TestNowResult } from './monitor-test-now'
-import { AlertRecipientsField, useAlertTeammates } from './monitor-alert-recipients'
-import { DnsCheckFields, PortCheckFields } from './monitor-check-fields'
+import { DnsServerField, DnsCheckFields, PortCheckFields } from './monitor-check-fields'
 import { InboundAlertFields, inboundErrorMessage } from './monitor-inbound-fields'
 import { MonitorLocationsField } from './monitor-locations-field'
-import { initialCheckSources, locationsOffered } from './monitor-locations'
+import { locationsOffered } from './monitor-locations'
 
-const TYPES: MonitorType[] = ['http', 'keyword', 'port', 'dns', 'heartbeat', 'inbound', 'manual']
-const DOWN_STATUSES = ['major_outage', 'partial_outage', 'degraded_performance'] as const
+const TYPES = [
+  ['http', GlobeAltIcon],
+  ['port', ServerStackIcon],
+  ['dns', ServerIcon],
+  ['heartbeat', HeartIcon],
+  ['inbound', ArrowDownTrayIcon],
+  ['manual', HandRaisedIcon],
+] as const
 const FALLBACK_FLOOR = 60
 
 export function MonitorFormPage({
@@ -103,7 +99,9 @@ export function MonitorFormPage({
   const components = useQuery({ ...statusComponentQueries.list(), enabled: access.canManage })
   const health = useQuery({ ...statusMonitorQueries.health(), enabled: access.canManage })
   if (!access.canManage) return <StatusNoAccess view="monitors" />
-  if (!components.data || (!health.data && health.isLoading)) {
+  const readError = monitorReadError(components, health)
+  if (!components.data || !health.data) {
+    if (readError) return <div className="max-w-3xl p-4">{readError}</div>
     return (
       <div className="max-w-3xl w-full p-6 space-y-3">
         <Skeleton className="h-8 w-48" />
@@ -114,12 +112,17 @@ export function MonitorFormPage({
   }
   const all = [...components.data.ungrouped, ...components.data.groups.flatMap((g) => g.components)]
   const original = monitorId ? (all.find((c) => c.id === monitorId) ?? null) : null
-  if (monitorId && !original) return <MonitorNotFound />
+  if (monitorId && !original) return readError ?? <MonitorNotFound />
   return (
     <MonitorForm
       key={monitorId ?? 'new'}
+      readError={readError}
       original={original}
-      groups={components.data.groups.map((g) => ({ id: g.id, name: g.name }))}
+      groups={components.data.groups.map((g) => ({
+        id: g.id,
+        name: g.name,
+        shareIncident: g.shareIncident,
+      }))}
       health={health.data}
       defaultGroupId={defaultGroupId}
     />
@@ -127,76 +130,131 @@ export function MonitorFormPage({
 }
 
 export function MonitorForm({
-  original,
+  original: initial,
+  readError,
   groups,
   health,
   defaultGroupId,
 }: {
   original: StatusComponentAdmin | null
-  groups: Array<{ id: string; name: string }>
+  readError?: React.ReactNode
+  groups: MonitorGroupOption[]
   health: StatusMonitorHealthList | undefined
   defaultGroupId: string | null
 }) {
+  // The page is keyed by monitor id. Compare with the same snapshot even
+  // if the cached list refreshes while the user is editing.
+  const [original] = useState(initial)
   const intl = useIntl()
   const navigate = useNavigate()
-  const segments = useSegments()
   const create = useCreateStatusComponent()
   const update = useUpdateStatusComponent()
   const testNow = useTestStatusMonitorNow()
-  const teammates = useAlertTeammates()
   const floor = health?.limits.minIntervalSeconds ?? FALLBACK_FLOOR
   const locations = health?.locations ?? []
   const maxLocations = health?.limits.maxLocations ?? null
   const offersLocations = locationsOffered(locations, maxLocations)
-  const [values, setValues] = useState<MonitorFormValues>(() => {
+  const max = health?.limits.maxMonitors
+  const atLimit =
+    max != null &&
+    (health?.limits.usedMonitors ?? 0) >= max &&
+    (!original || original.checkType === 'manual')
+  const [draft, setDraft] = useState<MonitorFormValues>(() => {
     const start = original
       ? formFromComponent(original, floor)
       : emptyMonitorForm(floor, defaultGroupId)
-    return offersLocations
-      ? {
-          ...start,
-          checkSources: initialCheckSources(start.checkSources, locations, maxLocations),
-        }
-      : start
+    if (!original && atLimit) {
+      start.type = 'manual'
+      start.visibility = 'everyone'
+    }
+    return start
   })
-  const [submitted, setSubmitted] = useState(false)
-  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [linked, setLinked] = useState(() => sameRecipients(draft.downAlerts, draft.upAlerts))
+  const splitBefore = useRef(!linked)
+  const nameEdited = useRef(!!original)
+  const visibilityEdited = useRef(!!original)
+  const windowEdited = useRef(!!original)
+  const websiteType = useRef<'http' | 'keyword'>(draft.type === 'keyword' ? 'keyword' : 'http')
+  const values = linked ? { ...draft, upAlerts: draft.downAlerts } : draft
+  const [attempt, setAttempt] = useState<'test' | 'save' | null>(null)
+  const [focusAttempt, focusErrors] = useReducer((n: number) => n + 1, 0)
+  const form = useRef<HTMLFormElement>(null)
   const [pingUrl, setPingUrl] = useState<{
     url: string
     id: string
     kind: 'ping' | 'webhook'
   } | null>(null)
-  const set = <K extends keyof MonitorFormValues>(key: K, value: MonitorFormValues[K]) =>
-    setValues((v) => ({ ...v, [key]: value }))
 
-  // A new form's default type is HTTP(S) only where the plan has checked monitors.
-  const checkedLocked = health?.limits.maxMonitors === 0
-  const noRoomLeft =
-    health?.limits.maxMonitors != null &&
-    health.limits.maxMonitors > 0 &&
-    health.limits.usedMonitors >= health.limits.maxMonitors &&
-    (!original || original.checkType === 'manual')
-  useEffect(() => {
-    if (!original && checkedLocked) setValues((v) => ({ ...v, type: 'manual' }))
-  }, [original, checkedLocked])
+  function set<K extends keyof MonitorFormValues>(key: K, value: MonitorFormValues[K]) {
+    if (key === 'name') nameEdited.current = true
+    if (key === 'visibility') visibilityEdited.current = true
+    if (key === 'escalationMinutes') windowEdited.current = true
+    if (key === 'type') {
+      setAttempt(null)
+      if (value === 'http' || value === 'keyword') websiteType.current = value
+    }
+    const next = { ...draft, [key]: value }
+    if (key === 'type' && !visibilityEdited.current)
+      next.visibility = next.type === 'manual' ? 'everyone' : 'hidden'
+    if (key === 'type' && next.type === 'keyword' && next.method === 'HEAD') next.method = 'GET'
+    if (!nameEdited.current && (key === 'url' || key === 'host' || key === 'type'))
+      next.name = suggestedMonitorName(next)
+    if (!windowEdited.current && (key === 'type' || key === 'intervalSeconds')) {
+      next.escalationMinutes = Math.max(10, minimumReviewMinutes(next, floor))
+    }
+    setDraft(next)
+  }
 
-  const errors = useMemo(() => validateMonitorForm(values, floor), [values, floor])
-  const errorFor = (field: MonitorFormError['field']) =>
-    submitted ? errors.find((e) => e.field === field) : undefined
+  function linkRecipients(link: boolean) {
+    if (!link && !splitBefore.current) {
+      set('upAlerts', draft.downAlerts)
+      splitBefore.current = true
+    }
+    setLinked(link)
+  }
+
+  const probeErrors = validateProbe(values, original)
+  const errors =
+    attempt === 'save'
+      ? validateMonitorForm(values, floor, original)
+      : attempt === 'test'
+        ? probeErrors
+        : []
+  const errorFor = (field: MonitorFormError['field']) => errors.find((e) => e.field === field)
   const probed = isProbed(values.type)
   const checked = values.type !== 'manual'
-  // An Inbound alert monitor is checked by its alerts: it has no interval.
   const interval = checked && values.type !== 'inbound'
   const pending = create.isPending || update.isPending
+  const testInput = testInputFromForm(values, original)
+  const obsolete = !!testNow.variables && !sameJson(testInput, testNow.variables)
+  const [testExpired, expire] = useState(false)
+  const resetTest = testNow.reset
+  useEffect(() => {
+    if (obsolete) {
+      // Detach even an in-flight response. Returning to a previous URL still needs a fresh test.
+      resetTest()
+      expire(true)
+    }
+  }, [obsolete, resetTest])
+  useLayoutEffect(() => {
+    if (focusAttempt === 0) return
+    const first = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not([disabled])')
+    first?.focus({ preventScroll: true })
+    first?.scrollIntoView?.({ block: 'center' })
+  }, [focusAttempt])
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
-    setSubmitted(true)
-    if (errors.length > 0) return
+    if (pending || !!pingUrl || (atLimit && checked)) return
+    setAttempt('save')
+    if (validateMonitorForm(values, floor, original).length) {
+      focusErrors()
+      return
+    }
     const payload = toSavePayload(values, original, floor, { locations: offersLocations })
     try {
       if (original) {
-        showOrLeave(await update.mutateAsync({ id: original.id, ...payload }))
+        showOrLeave(await update.mutateAsync(monitorEdits(payload, original)))
       } else {
         showOrLeave(await create.mutateAsync(payload))
       }
@@ -204,7 +262,6 @@ export function MonitorForm({
       toastError(error, failedLine(intl))
     }
   }
-
   /** Show the push URL a save issued, once; otherwise go on. */
   function showOrLeave(row: StatusComponentAdmin) {
     if (row.pingUrl) setPingUrl({ url: row.pingUrl, id: row.id, kind: 'ping' })
@@ -219,62 +276,46 @@ export function MonitorForm({
   }
 
   function runTest() {
-    const hostCheck = testInputFromForm(values)
-    if (hostCheck) {
-      testNow.mutate(hostCheck, { onError: (error) => toastError(error, failedLine(intl)) })
+    if (testNow.isPending) return
+    if (!testInput) {
+      setAttempt('test')
+      focusErrors()
       return
     }
-    const expected = parseExpectedStatus(values.expectedStatus) ?? undefined
-    testNow.mutate(
-      {
-        url: values.url.trim(),
-        method: values.method,
-        headers: [
-          ...values.headers.filter((h) => h.name.trim()),
-          ...values.secretHeaders
-            .filter((h) => h.name.trim() && h.value)
-            .map((h) => ({ name: h.name, value: h.value, secret: true })),
-        ],
-        expectedStatus: expected && expected.length > 0 ? expected : undefined,
-        keyword:
-          values.type === 'keyword' && values.keywordText.trim()
-            ? { text: values.keywordText.trim(), mode: values.keywordMode }
-            : undefined,
-        timeoutMs: values.timeoutSeconds * 1000,
-        monitorId: original?.id,
-      },
-      { onError: (error) => toastError(error, failedLine(intl)) }
-    )
+    expire(false)
+    testNow.mutate(testInput, { onError: (error) => toastError(error, failedLine(intl)) })
   }
-
-  const checkFieldProps = {
+  const fields: MonitorFields = {
     values,
     set,
     errorFor,
-    fieldError: (field: MonitorFormError['field']) => <FieldError error={errorFor(field)} />,
-    canTest: testInputFromForm(values) !== null && !testNow.isPending,
-    onTest: runTest,
-    testResult: testNow.data,
+    fieldError: (field) => (errorFor(field) ? <FieldError error={errorFor(field)} /> : null),
   }
-
+  const checkFieldProps = {
+    ...fields,
+    canTest: !testNow.isPending,
+    onTest: runTest,
+    testResult: obsolete ? undefined : testNow.data,
+  }
   const title = original
     ? intl.formatMessage({
         id: 'admin.status.monitors.form.editTitle',
         defaultMessage: 'Edit monitor',
       })
     : intl.formatMessage({ id: 'admin.status.monitors.new', defaultMessage: 'New monitor' })
-
   const showHint = probed && !offersLocations && !!health?.locationLabel
-  const lockLabel = health?.upgrade?.planName
-
+  const website = isHttpCheck(values.type)
+  const type = website ? 'http' : values.type
   return (
     <form
+      ref={form}
       onSubmit={submit}
       noValidate
-      className="max-w-3xl w-full flex flex-col gap-5 px-6 pt-4 pb-10"
+      className="@container flex w-full min-w-0 max-w-3xl flex-col gap-3 px-3 pt-3 pb-4 [overflow-wrap:anywhere] sm:gap-4 sm:px-6 sm:pt-4 sm:pb-10"
     >
       <PageHeader
         title={title}
+        badge={<MonitorAudience visibility={values.visibility} />}
         crumbs={[
           {
             label: intl.formatMessage({
@@ -299,381 +340,355 @@ export function MonitorForm({
         ]}
       />
 
-      <FormCard
+      {readError}
+      <section
         data-check-card=""
-        title={intl.formatMessage({
-          id: 'admin.status.monitors.page.check',
-          defaultMessage: 'Check',
-        })}
-        footer={
-          isHttpCheck(values.type) && (
-            <AdvancedSection
-              values={values}
-              set={set}
-              setValues={setValues}
-              open={advancedOpen}
-              onToggle={() => setAdvancedOpen((o) => !o)}
-              errorFor={errorFor}
-            />
-          )
-        }
+        className="min-w-0 divide-y divide-border/50 rounded-lg border border-border/60 bg-card"
       >
-        <div className="space-y-2">
-          <RadioGroup
-            value={values.type}
-            onValueChange={(v) => set('type', v as MonitorType)}
-            aria-label={intl.formatMessage({
-              id: 'admin.status.monitors.form.type',
-              defaultMessage: 'Monitor type',
-            })}
-            className="grid grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5 sm:grid-cols-4"
-          >
-            {TYPES.map((type) => {
-              const locked = type !== 'manual' && (checkedLocked || noRoomLeft)
-              return (
-                <label
-                  key={type}
-                  data-type-tile={type}
-                  className={cn(
-                    'flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground',
-                    'has-[[data-checked]]:bg-background has-[[data-checked]]:font-medium has-[[data-checked]]:text-foreground has-[[data-checked]]:shadow-xs',
-                    // Seven types: Manual takes a whole row on two columns, so it is not left alone in half of one.
-                    type === 'manual' && 'col-span-2 sm:col-span-1',
-                    locked && 'cursor-not-allowed opacity-60'
-                  )}
-                >
-                  <RadioGroupItem value={type} disabled={locked} className="sr-only" />
-                  <span className="truncate" title={typeLabel(intl, type)}>
-                    {typeLabel(intl, type)}
-                  </span>
-                  {/* The plan badge needs room: narrower tiles show a lock, and PlanLine names the plan. */}
-                  {locked && (
-                    <LockClosedIcon
-                      aria-hidden="true"
-                      className={cn('size-3.5 shrink-0', checkedLocked && lockLabel && 'lg:hidden')}
+        <div className="min-w-0 space-y-4 p-3 sm:p-4">
+          <div className="space-y-2">
+            {(!atLimit || checked) && (
+              <RadioGroup
+                value={type}
+                onValueChange={(next) =>
+                  set('type', next === 'http' ? websiteType.current : (next as MonitorType))
+                }
+                aria-label={intl.formatMessage({
+                  id: 'admin.status.monitors.form.type',
+                  defaultMessage: 'Monitor type',
+                })}
+                className="grid grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5 @xs:grid-cols-3 @2xl:grid-cols-[1.5fr_1fr_0.8fr_1.15fr_1.15fr_1fr]"
+              >
+                {TYPES.map(([id, Icon]) => (
+                  <label
+                    key={id}
+                    data-type-tile={id}
+                    className="flex min-h-9 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-md px-1 py-1 text-center text-[13px] text-muted-foreground has-[[data-checked]]:bg-background has-[[data-checked]]:font-medium has-[[data-checked]]:text-foreground has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
+                  >
+                    <RadioGroupItem
+                      value={id}
+                      disabled={atLimit && id !== 'manual'}
+                      className="sr-only"
                     />
-                  )}
-                  {locked && checkedLocked && lockLabel && (
-                    <span className="hidden shrink-0 rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground lg:inline">
-                      {lockLabel}
+                    <Icon aria-hidden="true" className="hidden size-4 shrink-0 @md:block" />
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      {id === 'http'
+                        ? intl.formatMessage({
+                            id: 'admin.status.monitors.form.website',
+                            defaultMessage: 'Website / API',
+                          })
+                        : id === 'port'
+                          ? intl.formatMessage({
+                              id: 'admin.status.monitors.form.tcp',
+                              defaultMessage: 'TCP port',
+                            })
+                          : id === 'manual'
+                            ? intl.formatMessage({
+                                id: 'admin.status.monitors.form.manual',
+                                defaultMessage: 'Manual',
+                              })
+                            : typeLabel(intl, id)}
                     </span>
-                  )}
-                </label>
-              )
-            })}
-          </RadioGroup>
-          <p className="text-xs text-muted-foreground">{typeHint(intl, values.type)}</p>
-          <PlanLine health={health} />
-        </div>
-
-        {values.type === 'port' && <PortCheckFields {...checkFieldProps} />}
-        {values.type === 'dns' && <DnsCheckFields {...checkFieldProps} />}
-
-        {isHttpCheck(values.type) && (
-          <div className="space-y-1.5">
-            <Label htmlFor="monitor-url">
-              {intl.formatMessage({ id: 'admin.status.monitors.form.url', defaultMessage: 'URL' })}
-            </Label>
-            <div className="flex gap-2">
-              <Input
-                id="monitor-url"
-                type="url"
-                inputMode="url"
-                placeholder="https://example.com/health"
-                value={values.url}
-                onChange={(e) => set('url', e.target.value)}
-                aria-invalid={!!errorFor('url')}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={runTest}
-                disabled={!/^https?:\/\/\S+/i.test(values.url.trim()) || testNow.isPending}
-              >
+                  </label>
+                ))}
+              </RadioGroup>
+            )}
+            <PlanLine health={health} />
+            {atLimit && max !== 0 && (
+              <p className="text-xs text-muted-foreground">
                 {intl.formatMessage({
-                  id: 'admin.status.monitors.testNow',
-                  defaultMessage: 'Test now',
+                  id: 'admin.status.monitors.form.full',
+                  defaultMessage:
+                    'Paused and team-only checks count towards the limit. You can still add a manual service.',
                 })}
-              </Button>
-            </div>
-            <FieldError error={errorFor('url')} />
-            <TestNowResult response={testNow.data} />
-          </div>
-        )}
-
-        {values.type === 'keyword' && (
-          <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
-            <div className="space-y-1.5">
-              <Label htmlFor="monitor-keyword">
+              </p>
+            )}
+            {values.type === 'manual' && (
+              <p className="text-xs text-muted-foreground">
                 {intl.formatMessage({
-                  id: 'admin.status.monitors.form.keyword',
-                  defaultMessage: 'Keyword',
+                  id: 'admin.status.monitors.hint.manual',
+                  defaultMessage: 'You set the status',
+                })}
+              </p>
+            )}
+            {values.type === 'inbound' && (
+              <p className="text-xs text-muted-foreground">
+                {intl.formatMessage({
+                  id: 'admin.status.monitors.hint.inbound',
+                  defaultMessage:
+                    'Your monitoring tool sends Down and Up alerts to Quackback by HTTP POST.',
+                })}
+              </p>
+            )}
+          </div>
+          {values.type === 'port' && <PortCheckFields {...checkFieldProps} />}
+          {values.type === 'dns' && <DnsCheckFields {...checkFieldProps} />}
+          {isHttpCheck(values.type) && (
+            <div className="space-y-1.5">
+              <Label htmlFor="monitor-url">
+                {intl.formatMessage({
+                  id: 'admin.status.monitors.form.url',
+                  defaultMessage: 'URL',
                 })}
               </Label>
-              <Input
-                id="monitor-keyword"
-                dir="auto"
-                value={values.keywordText}
-                onChange={(e) => set('keywordText', e.target.value)}
-                aria-invalid={!!errorFor('keywordText')}
-              />
-              <FieldError error={errorFor('keywordText')} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>
-                {intl.formatMessage({
-                  id: 'admin.status.monitors.form.keywordMode',
-                  defaultMessage: 'Up when the page',
-                })}
-              </Label>
-              <Select
-                value={values.keywordMode}
-                onValueChange={(v) => set('keywordMode', v as 'present' | 'absent')}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="present">
-                    {intl.formatMessage({
-                      id: 'admin.status.monitors.form.keywordPresent',
-                      defaultMessage: 'contains it',
-                    })}
-                  </SelectItem>
-                  <SelectItem value="absent">
-                    {intl.formatMessage({
-                      id: 'admin.status.monitors.form.keywordAbsent',
-                      defaultMessage: 'does not contain it',
-                    })}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        )}
-
-        {values.type === 'heartbeat' && (
-          <div className="space-y-1.5">
-            <Label>
-              {intl.formatMessage({
-                id: 'admin.status.monitors.ping.title',
-                defaultMessage: 'Ping URL',
-              })}
-            </Label>
-            <p className="text-xs text-muted-foreground">
-              {original?.checkType === 'heartbeat'
-                ? intl.formatMessage({
-                    id: 'admin.status.monitors.form.pingKept',
-                    defaultMessage:
-                      'The ping URL stays the same. Issue a new one from the monitor page.',
-                  })
-                : intl.formatMessage({
-                    id: 'admin.status.monitors.form.pingOnSave',
-                    defaultMessage: 'Your ping URL is shown when you save.',
-                  })}
-            </p>
-          </div>
-        )}
-
-        {values.type === 'inbound' && (
-          <InboundAlertFields
-            inbound={values.inbound}
-            onChange={(next) => set('inbound', next)}
-            issued={original?.checkType === 'inbound'}
-            errorFor={errorFor}
-            fieldError={checkFieldProps.fieldError}
-          />
-        )}
-
-        <div className={cn('grid gap-3', interval && 'sm:grid-cols-[1fr_14rem]')}>
-          <div className="space-y-1.5">
-            <Label htmlFor="monitor-name">
-              {intl.formatMessage({
-                id: 'admin.status.monitors.form.name',
-                defaultMessage: 'Friendly name',
-              })}
-            </Label>
-            <Input
-              id="monitor-name"
-              dir="auto"
-              value={values.name}
-              onChange={(e) => set('name', e.target.value)}
-              aria-invalid={!!errorFor('name')}
-            />
-            <FieldError error={errorFor('name')} />
-          </div>
-          {interval && (
-            <div className="space-y-1.5">
-              <Label>
-                {values.type === 'heartbeat'
-                  ? intl.formatMessage({
-                      id: 'admin.status.monitors.form.period',
-                      defaultMessage: 'Expect a ping every',
-                    })
-                  : intl.formatMessage({
-                      id: 'admin.status.monitors.form.interval',
-                      defaultMessage: 'Monitoring interval',
-                    })}
-              </Label>
-              <Select
-                value={String(values.intervalSeconds)}
-                onValueChange={(v) => set('intervalSeconds', Number(v))}
-              >
-                <SelectTrigger
-                  className="w-full"
-                  aria-label={intl.formatMessage({
-                    id: 'admin.status.monitors.form.interval',
-                    defaultMessage: 'Monitoring interval',
-                  })}
+              <div className="flex min-w-0 flex-wrap gap-2 @md:flex-nowrap">
+                <Input
+                  id="monitor-url"
+                  type="url"
+                  dir="ltr"
+                  spellCheck={false}
+                  autoComplete="off"
+                  className="min-w-0 flex-1 basis-48"
+                  inputMode="url"
+                  placeholder="https://example.com/health"
+                  value={values.url}
+                  onChange={(e) => set('url', e.target.value)}
+                  aria-invalid={!!errorFor('url')}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={runTest}
+                  disabled={testNow.isPending}
                 >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {intervalChoices(floor, original?.intervalSeconds).map((s) => (
-                    <SelectItem key={s} value={String(s)}>
-                      {intl.formatMessage(
-                        {
-                          id: 'admin.status.monitors.form.every',
-                          defaultMessage: 'Every {duration}',
-                        },
-                        { duration: durationLabel(intl, s * 1000) }
-                      )}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {showHint && (
-                <p className="text-xs text-muted-foreground" data-checked-from="">
-                  {intl.formatMessage(
-                    {
-                      id: 'admin.status.monitors.form.checkedFrom',
-                      defaultMessage: 'From {location}',
-                    },
-                    { location: health?.locationLabel }
-                  )}
-                </p>
-              )}
+                  {intl.formatMessage({
+                    id: 'admin.status.monitors.testNow',
+                    defaultMessage: 'Test now',
+                  })}
+                </Button>
+              </div>
+              <FieldError error={errorFor('url')} />
+              <TestNowResult response={checkFieldProps.testResult} />
             </div>
           )}
-        </div>
 
-        {values.type === 'heartbeat' && (
-          <div className="max-w-xs space-y-1.5">
-            <Label htmlFor="monitor-grace">
+          {probed && testExpired && (
+            <p role="status" className="text-xs text-muted-foreground">
               {intl.formatMessage({
-                id: 'admin.status.monitors.form.grace',
-                defaultMessage: 'Grace period',
+                id: 'admin.status.monitors.form.testExpired',
+                defaultMessage: 'Check changed. Test again for a new result.',
               })}
-            </Label>
-            <div className="flex items-center gap-2 text-sm">
-              <Input
-                id="monitor-grace"
-                type="number"
-                min={1}
-                max={1440}
-                className="w-24"
-                placeholder={String(Math.max(1, Math.ceil(values.intervalSeconds / 600)))}
-                value={values.graceMinutes ?? ''}
-                onChange={(e) =>
-                  set('graceMinutes', e.target.value ? Math.max(1, Number(e.target.value)) : null)
-                }
-              />
-              <span className="text-muted-foreground">
+            </p>
+          )}
+          <div className={cn('grid gap-3', interval && 'sm:grid-cols-[minmax(0,1fr)_14rem]')}>
+            <div className="space-y-1.5">
+              <Label htmlFor="monitor-name">
                 {intl.formatMessage({
-                  id: 'admin.status.monitors.form.minutes',
-                  defaultMessage: 'minutes',
+                  id: 'admin.status.monitors.form.name',
+                  defaultMessage: 'Friendly name',
                 })}
-              </span>
+              </Label>
+              <Input
+                id="monitor-name"
+                maxLength={200}
+                dir="auto"
+                value={values.name}
+                onChange={(e) => set('name', e.target.value)}
+                aria-invalid={!!errorFor('name')}
+              />
+              <FieldError error={errorFor('name')} />
             </div>
+            {interval && (
+              <div className="space-y-1.5">
+                <Label htmlFor="monitor-interval">
+                  {values.type === 'heartbeat'
+                    ? intl.formatMessage({
+                        id: 'admin.status.monitors.form.period',
+                        defaultMessage: 'Expect a ping every',
+                      })
+                    : intl.formatMessage({
+                        id: 'admin.status.monitors.form.interval',
+                        defaultMessage: 'Monitoring interval',
+                      })}
+                </Label>
+                <Select
+                  value={String(values.intervalSeconds)}
+                  onValueChange={(v) => set('intervalSeconds', Number(v))}
+                >
+                  <SelectTrigger id="monitor-interval" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {intervalChoices(floor, original?.intervalSeconds).map((s) => (
+                      <SelectItem key={s} value={String(s)}>
+                        {intl.formatMessage(
+                          {
+                            id: 'admin.status.monitors.form.every',
+                            defaultMessage: 'Every {duration}',
+                          },
+                          { duration: exactDuration(intl, s) }
+                        )}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {showHint && (
+                  <p className="text-xs text-muted-foreground" data-checked-from="">
+                    {intl.formatMessage(
+                      {
+                        id: 'admin.status.monitors.form.checkedFrom',
+                        defaultMessage: 'From {location}',
+                      },
+                      { location: health?.locationLabel }
+                    )}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
-        )}
 
+          {website && (
+            <>
+              <div className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  id="monitor-content"
+                  checked={values.type === 'keyword'}
+                  onCheckedChange={(on) => set('type', on ? 'keyword' : 'http')}
+                />
+                <label htmlFor="monitor-content">
+                  {intl.formatMessage({
+                    id: 'admin.status.monitors.form.textCheck',
+                    defaultMessage: 'Check for text on the page',
+                  })}
+                </label>
+              </div>
+              {values.method === 'HEAD' && (
+                <p className="text-xs text-muted-foreground">
+                  {intl.formatMessage({
+                    id: 'admin.status.monitors.form.textGet',
+                    defaultMessage: 'Checking text switches HEAD to GET.',
+                  })}
+                </p>
+              )}
+              {values.method === 'POST' && (
+                <p className="text-xs text-warning">
+                  {intl.formatMessage({
+                    id: 'admin.status.monitors.form.postWarning',
+                    defaultMessage: 'Tests and scheduled checks both send POST requests.',
+                  })}
+                </p>
+              )}
+            </>
+          )}
+          {values.type === 'keyword' && (
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
+              <div className="space-y-1.5">
+                <Label htmlFor="monitor-keyword">
+                  {intl.formatMessage({
+                    id: 'admin.status.monitors.form.keyword',
+                    defaultMessage: 'Keyword',
+                  })}
+                </Label>
+                <Input
+                  id="monitor-keyword"
+                  maxLength={512}
+                  dir="auto"
+                  value={values.keywordText}
+                  onChange={(e) => set('keywordText', e.target.value)}
+                  aria-invalid={!!errorFor('keywordText')}
+                />
+                <FieldError error={errorFor('keywordText')} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="monitor-match">
+                  {intl.formatMessage({
+                    id: 'admin.status.monitors.form.keywordMode',
+                    defaultMessage: 'Up when the page',
+                  })}
+                </Label>
+                <Select
+                  value={values.keywordMode}
+                  onValueChange={(v) => set('keywordMode', v as 'present' | 'absent')}
+                >
+                  <SelectTrigger id="monitor-match" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="present">
+                      {intl.formatMessage({
+                        id: 'admin.status.monitors.form.keywordPresent',
+                        defaultMessage: 'contains it',
+                      })}
+                    </SelectItem>
+                    <SelectItem value="absent">
+                      {intl.formatMessage({
+                        id: 'admin.status.monitors.form.keywordAbsent',
+                        defaultMessage: 'does not contain it',
+                      })}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
+
+          {values.type === 'heartbeat' && (
+            <div className="space-y-1.5">
+              <Label>
+                {intl.formatMessage({
+                  id: 'admin.status.monitors.ping.title',
+                  defaultMessage: 'Ping URL',
+                })}
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                {original?.checkType === 'heartbeat'
+                  ? intl.formatMessage({
+                      id: 'admin.status.monitors.form.pingKept',
+                      defaultMessage:
+                        'The ping URL stays the same. Issue a new one from the monitor page.',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.status.monitors.form.pingOnSave',
+                      defaultMessage: 'Your ping URL is shown when you save.',
+                    })}
+              </p>
+            </div>
+          )}
+
+          {values.type === 'inbound' && (
+            <InboundAlertFields
+              inbound={values.inbound}
+              onChange={(next) => set('inbound', next)}
+              issued={original?.checkType === 'inbound'}
+              errorFor={errorFor}
+              fieldError={fields.fieldError}
+            />
+          )}
+        </div>
+        {website && (
+          <HttpRequestFields
+            {...fields}
+            original={original}
+            onHeaders={(headers) => setDraft((prev) => ({ ...prev, ...headers }))}
+          />
+        )}
+        {values.type === 'dns' && <DnsServerField {...fields} />}
+        {values.type === 'heartbeat' && <GracePeriod {...fields} original={original} />}
         {probed && offersLocations && (
           <MonitorLocationsField
             locations={locations}
             maxLocations={maxLocations}
             checkSources={values.checkSources}
             downQuorum={values.downQuorum}
-            onChange={(next) => setValues((v) => ({ ...v, ...next }))}
+            onChange={(next) => setDraft((v) => ({ ...v, ...next }))}
           />
         )}
-      </FormCard>
-
+      </section>
       {checked && (
-        <FormCard
-          title={intl.formatMessage({
-            id: 'admin.status.monitors.form.alerts',
-            defaultMessage: 'Alerts',
-          })}
-          aside={
-            <span className="text-xs text-muted-foreground">
-              {intl.formatMessage({
-                id: 'admin.status.monitors.form.alertsAside',
-                defaultMessage: 'Team only, never public',
-              })}
-            </span>
-          }
-        >
-          <AlertRecipientsField
-            id="down-alerts"
-            label={intl.formatMessage({
-              id: 'admin.status.monitors.form.downAlerts',
-              defaultMessage: 'Down alerts',
-            })}
-            value={values.downAlerts}
-            onChange={(next) => set('downAlerts', next)}
-            teammates={teammates}
-            invalid={!!errorFor('downAlerts')}
-            error={errorFor('downAlerts') && <FieldError error={errorFor('downAlerts')} />}
-          />
-          <AlertRecipientsField
-            id="up-alerts"
-            label={intl.formatMessage({
-              id: 'admin.status.monitors.form.upAlerts',
-              defaultMessage: 'Up alerts',
-            })}
-            value={values.upAlerts}
-            onChange={(next) => set('upAlerts', next)}
-            teammates={teammates}
-            invalid={!!errorFor('upAlerts')}
-            error={errorFor('upAlerts') && <FieldError error={errorFor('upAlerts')} />}
-          />
-          {readsCertificate(values) && (
-            <div className="grid sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-3">
-              <label className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm sm:col-start-2">
-                <Checkbox
-                  checked={values.certWarn}
-                  onCheckedChange={(c) => set('certWarn', c === true)}
-                  data-in-label
-                />
-                {intl.formatMessage({
-                  id: 'admin.status.monitors.form.certWarn',
-                  defaultMessage: 'Certificate expiry warning',
-                })}
-                <span className="text-xs text-muted-foreground">
-                  {intl.formatMessage({
-                    id: 'admin.status.monitors.form.certWarnDays',
-                    defaultMessage: '14 and 3 days before',
-                  })}
-                </span>
-              </label>
-            </div>
-          )}
-        </FormCard>
+        <TeamAlerts
+          {...fields}
+          linked={linked}
+          onLink={linkRecipients}
+          warningDays={original?.checkConfig?.certExpiryWarnDays}
+        />
       )}
-
-      <StatusPageCard
-        values={values}
-        set={set}
-        groups={groups}
-        segments={segments.data ?? []}
-        errorFor={errorFor}
+      <MonitorSharing
+        {...fields}
+        floor={floor}
+        shareIncident={!!groups.find((g) => g.id === values.groupId)?.shareIncident}
       />
-
-      {checked && values.visibility !== 'hidden' && (
-        <WhenDown values={values} set={set} errorFor={errorFor} />
-      )}
-
+      <GroupPicker {...fields} groups={groups} />
+      {original && <EditImpact original={original} values={values} floor={floor} />}
       <div className="flex items-center justify-end gap-2 pt-1">
         <Button type="button" variant="ghost" asChild>
           <Link
@@ -687,7 +702,7 @@ export function MonitorForm({
             {intl.formatMessage({ id: 'admin.status.monitors.cancel', defaultMessage: 'Cancel' })}
           </Link>
         </Button>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending || !!pingUrl || (atLimit && checked)}>
           {original
             ? intl.formatMessage({
                 id: 'admin.status.monitors.save',
@@ -713,48 +728,33 @@ export function MonitorForm({
   )
 }
 
-function typeHint(intl: IntlShape, type: MonitorType): string {
-  switch (type) {
-    case 'http':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.hint.http',
-        defaultMessage: 'Checks the status code',
-      })
-    case 'keyword':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.hint.keyword',
-        defaultMessage: 'Looks for text on the page',
-      })
-    case 'port':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.hint.port',
-        defaultMessage: 'Checks a port accepts connections',
-      })
-    case 'dns':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.hint.dns',
-        defaultMessage: 'Checks a name resolves',
-      })
-    case 'heartbeat':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.hint.heartbeat',
-        defaultMessage: 'Your job pings us',
-      })
-    case 'inbound':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.hint.inbound',
-        defaultMessage: 'Another tool sends alerts',
-      })
-    case 'manual':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.hint.manual',
-        defaultMessage: 'You set the status',
-      })
-  }
-}
-
 export function errorMessage(intl: IntlShape, error: MonitorFormError): string {
+  if (error.code === 'range')
+    return intl.formatMessage(
+      {
+        id: 'admin.status.monitors.error.range',
+        defaultMessage: 'Enter a value between {min} and {max}.',
+      },
+      { min: error.min, max: error.max }
+    )
   switch (error.field) {
+    case 'headers':
+      return intl.formatMessage({
+        id: 'admin.status.monitors.error.header',
+        defaultMessage: 'Enter a valid header name or remove the row.',
+      })
+    case 'inboundTimestampHeader':
+      return intl.formatMessage({
+        id: 'admin.status.monitors.error.timestamp',
+        defaultMessage: 'Use a separate header for the timestamp.',
+      })
+    case 'inboundMessagePath':
+    case 'inboundAlertIdPath':
+      return intl.formatMessage({
+        id: 'admin.status.monitors.error.path',
+        defaultMessage: 'Enter a valid field path.',
+      })
+
     case 'inboundStatePath':
     case 'inboundValues':
     case 'inboundSignatureHeader':
@@ -781,6 +781,12 @@ export function errorMessage(intl: IntlShape, error: MonitorFormError): string {
         defaultMessage: 'Enter the text to look for.',
       })
     case 'host':
+      if (error.code === 'domain') {
+        return intl.formatMessage({
+          id: 'admin.status.monitors.error.domain',
+          defaultMessage: 'Enter a domain name, such as help.acme.com.',
+        })
+      }
       return error.code === 'required'
         ? intl.formatMessage({
             id: 'admin.status.monitors.error.hostRequired',
@@ -847,587 +853,149 @@ function FieldError({ error }: { error: MonitorFormError | undefined }) {
   )
 }
 
-type Setter = <K extends keyof MonitorFormValues>(key: K, value: MonitorFormValues[K]) => void
-
-function advancedSummary(intl: IntlShape, values: MonitorFormValues): string {
-  const headers = values.headers.length + values.secretHeaders.length
-  return [
-    values.method,
-    intl.formatMessage(
-      { id: 'admin.status.monitors.page.expects', defaultMessage: 'expects {codes}' },
-      { codes: values.expectedStatus || '2xx' }
-    ),
-    intl.formatMessage(
-      { id: 'admin.status.monitors.form.timeoutSummary', defaultMessage: 'timeout {duration}' },
-      { duration: durationLabel(intl, values.timeoutSeconds * 1000) }
-    ),
-    headers === 0
-      ? intl.formatMessage({
-          id: 'admin.status.monitors.form.noHeaders',
-          defaultMessage: 'no headers',
-        })
-      : intl.formatMessage(
-          {
-            id: 'admin.status.monitors.form.headerCount',
-            defaultMessage: '{count, plural, one {# header} other {# headers}}',
-          },
-          { count: headers }
-        ),
-    values.type === 'keyword' && values.keywordText
-      ? intl.formatMessage(
-          { id: 'admin.status.monitors.form.keywordSummary', defaultMessage: 'keyword “{text}”' },
-          { text: values.keywordText }
-        )
-      : intl.formatMessage({
-          id: 'admin.status.monitors.form.noKeyword',
-          defaultMessage: 'no keyword',
-        }),
-  ].join(' · ')
-}
-
-function AdvancedSection({
+function GracePeriod({
   values,
   set,
-  setValues,
-  open,
-  onToggle,
+  fieldError,
   errorFor,
-}: {
-  values: MonitorFormValues
-  set: Setter
-  setValues: React.Dispatch<React.SetStateAction<MonitorFormValues>>
-  open: boolean
-  onToggle: () => void
-  errorFor: (field: MonitorFormError['field']) => MonitorFormError | undefined
-}) {
+  original,
+}: MonitorFields & { original: StatusComponentAdmin | null }) {
   const intl = useIntl()
-  // A folded section with a problem in it opens, so the message is seen.
-  const hasError = !!(errorFor('expectedStatus') || errorFor('secretHeaders'))
-  const shown = open || hasError
-  const methods =
-    values.type === 'keyword' ? (['GET', 'POST'] as const) : (['GET', 'HEAD', 'POST'] as const)
-  return (
-    <div className="border-t border-border/50">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={shown}
-        className="flex w-full items-start gap-2 px-4 py-2.5 text-start"
-      >
-        {shown ? (
-          <ChevronDownIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        ) : (
-          <ChevronRightIcon className="rtl:-scale-x-100 mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        )}
-        <span className="min-w-0">
-          <span className="block text-sm font-medium">
-            {intl.formatMessage({
-              id: 'admin.status.monitors.form.advanced',
-              defaultMessage: 'Advanced',
-            })}
-          </span>
-          <span className="block truncate text-xs text-muted-foreground">
-            {advancedSummary(intl, values)}
-          </span>
-        </span>
-      </button>
-      {shown && (
-        <div className="space-y-4 border-t border-border/50 p-4">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label>
-                {intl.formatMessage({
-                  id: 'admin.status.monitors.form.method',
-                  defaultMessage: 'Method',
-                })}
-              </Label>
-              <Select
-                value={values.method}
-                onValueChange={(v) => set('method', v as MonitorFormValues['method'])}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {methods.map((m) => (
-                    <SelectItem key={m} value={m}>
-                      {m}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="monitor-expected">
-                {intl.formatMessage({
-                  id: 'admin.status.monitors.form.expected',
-                  defaultMessage: 'Expected codes',
-                })}
-              </Label>
-              <Input
-                id="monitor-expected"
-                value={values.expectedStatus}
-                onChange={(e) => set('expectedStatus', e.target.value)}
-                aria-invalid={!!errorFor('expectedStatus')}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="monitor-timeout">
-                {intl.formatMessage({
-                  id: 'admin.status.monitors.form.timeoutSeconds',
-                  defaultMessage: 'Timeout (seconds)',
-                })}
-              </Label>
-              <Input
-                id="monitor-timeout"
-                type="number"
-                min={1}
-                max={30}
-                value={values.timeoutSeconds}
-                onChange={(e) =>
-                  set('timeoutSeconds', Math.min(30, Math.max(1, Number(e.target.value) || 1)))
-                }
-              />
-            </div>
-          </div>
-          <FieldError error={errorFor('expectedStatus')} />
-
-          <HeaderList
-            label={intl.formatMessage({
-              id: 'admin.status.monitors.form.headers',
-              defaultMessage: 'Headers',
-            })}
-            rows={values.headers.map((h) => ({ ...h, stored: false }))}
-            onChange={(rows) =>
-              set(
-                'headers',
-                rows.map(({ name, value }) => ({ name, value }))
-              )
-            }
-          />
-          <HeaderList
-            label={intl.formatMessage({
-              id: 'admin.status.monitors.form.secretHeaders',
-              defaultMessage: 'Secret headers',
-            })}
-            hint={intl.formatMessage({
-              id: 'admin.status.monitors.form.secretHint',
-              defaultMessage: 'Sent with each check and never shown again.',
-            })}
-            secret
-            rows={values.secretHeaders}
-            onChange={(rows) =>
-              setValues((v) => ({ ...v, secretHeaders: rows, secretHeadersTouched: true }))
-            }
-          />
-          <FieldError error={errorFor('secretHeaders')} />
-        </div>
-      )}
-    </div>
-  )
-}
-
-function HeaderList({
-  label,
-  hint,
-  secret,
-  rows,
-  onChange,
-}: {
-  label: string
-  hint?: string
-  secret?: boolean
-  rows: Array<{ name: string; value: string; stored: boolean }>
-  onChange: (rows: Array<{ name: string; value: string; stored: boolean }>) => void
-}) {
-  const intl = useIntl()
-  const nameLabel = intl.formatMessage({
-    id: 'admin.status.monitors.form.headerName',
-    defaultMessage: 'Name',
-  })
-  const valueLabel = intl.formatMessage({
-    id: 'admin.status.monitors.form.headerValue',
-    defaultMessage: 'Value',
-  })
-  return (
-    <div className="space-y-2">
-      <div>
-        <p className="text-sm font-medium">{label}</p>
-        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      </div>
-      {rows.map((row, i) => (
-        <div key={i} className="flex gap-2">
-          <Input
-            aria-label={nameLabel}
-            placeholder={nameLabel}
-            value={row.name}
-            disabled={row.stored}
-            onChange={(e) =>
-              onChange(rows.map((r, j) => (j === i ? { ...r, name: e.target.value } : r)))
-            }
-          />
-          <Input
-            aria-label={valueLabel}
-            type={secret ? 'password' : 'text'}
-            autoComplete="off"
-            placeholder={
-              row.stored
-                ? intl.formatMessage({
-                    id: 'admin.status.monitors.form.secretKept',
-                    defaultMessage: 'Saved, type to replace',
-                  })
-                : valueLabel
-            }
-            value={row.value}
-            onChange={(e) =>
-              onChange(rows.map((r, j) => (j === i ? { ...r, value: e.target.value } : r)))
-            }
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={intl.formatMessage({
-              id: 'admin.status.monitors.form.removeHeader',
-              defaultMessage: 'Remove',
-            })}
-            onClick={() => onChange(rows.filter((_, j) => j !== i))}
-          >
-            <XMarkIcon className="size-4" />
-          </Button>
-        </div>
-      ))}
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={() => onChange([...rows, { name: '', value: '', stored: false }])}
-      >
-        {intl.formatMessage({
-          id: 'admin.status.monitors.form.addHeader',
-          defaultMessage: '+ Add header',
-        })}
-      </Button>
-    </div>
-  )
-}
-
-/** One card per question: a title row (with an aside or a control), the body, and an optional footer row. */
-function FormCard({
-  title,
-  aside,
-  footer,
-  children,
-  className,
-  ...rest
-}: {
-  title: string
-  aside?: React.ReactNode
-  footer?: React.ReactNode
-  children?: React.ReactNode
-} & Omit<React.ComponentProps<'section'>, 'title'>) {
-  return (
-    <section className={cn('rounded-lg border border-border/60 bg-card', className)} {...rest}>
-      <header className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/50 px-4 py-2">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {aside}
-      </header>
-      <div className="space-y-4 p-4">{children}</div>
-      {footer}
-    </section>
-  )
-}
-
-function StatusPageCard({
-  values,
-  set,
-  groups,
-  segments,
-  errorFor,
-}: {
-  values: MonitorFormValues
-  set: Setter
-  groups: Array<{ id: string; name: string }>
-  segments: Parameters<typeof SegmentMultiSelect>[0]['segments']
-  errorFor: (field: MonitorFormError['field']) => MonitorFormError | undefined
-}) {
-  const intl = useIntl()
-  const hidden = values.visibility === 'hidden'
-  const probed = isProbed(values.type)
-  const visibilities = [
-    [
-      'everyone',
-      intl.formatMessage({ id: 'admin.status.monitors.form.everyone', defaultMessage: 'Everyone' }),
-    ],
-    [
-      'segments',
-      intl.formatMessage({ id: 'admin.status.monitors.form.segments', defaultMessage: 'Segments' }),
-    ],
-    [
-      'hidden',
-      intl.formatMessage({ id: 'admin.status.monitors.form.hidden', defaultMessage: 'Hidden' }),
-    ],
-  ] as const
-  return (
-    <FormCard
-      data-status-page-card=""
-      title={intl.formatMessage({
-        id: 'admin.status.monitors.form.statusPage',
-        defaultMessage: 'On the status page',
-      })}
-      aside={
-        <RadioGroup
-          value={values.visibility}
-          onValueChange={(v) => set('visibility', v as MonitorFormValues['visibility'])}
-          aria-label={intl.formatMessage({
-            id: 'admin.status.monitors.form.visibility',
-            defaultMessage: 'Visibility',
-          })}
-          className="flex gap-0.5 rounded-lg bg-muted p-0.5"
-        >
-          {visibilities.map(([value, label]) => (
-            <label
-              key={value}
-              className="cursor-pointer rounded-md px-3 py-1 text-sm text-muted-foreground has-[[data-checked]]:bg-background has-[[data-checked]]:font-medium has-[[data-checked]]:text-foreground has-[[data-checked]]:shadow-xs"
-            >
-              <RadioGroupItem value={value} className="sr-only" />
-              {label}
-            </label>
-          ))}
-        </RadioGroup>
-      }
-    >
-      {hidden ? (
-        <p className="text-sm text-muted-foreground">
-          {intl.formatMessage({
-            id: 'admin.status.monitors.form.hiddenLine',
-            defaultMessage: 'Hidden: alerts only, never on the status page',
-          })}
-        </p>
-      ) : (
-        <>
-          {values.visibility === 'segments' && (
-            <div className="space-y-1.5">
-              <Label>
-                {intl.formatMessage({
-                  id: 'admin.status.monitors.form.segments',
-                  defaultMessage: 'Segments',
-                })}
-              </Label>
-              <SegmentMultiSelect
-                segments={segments}
-                value={values.segmentIds}
-                onChange={(next) => set('segmentIds', next)}
-              />
-              <FieldError error={errorFor('segmentIds')} />
-            </div>
-          )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="monitor-public-name">
-                {intl.formatMessage({
-                  id: 'admin.status.monitors.form.publicName',
-                  defaultMessage: 'Name on status page',
-                })}
-              </Label>
-              <Input
-                id="monitor-public-name"
-                dir="auto"
-                placeholder={values.name}
-                value={values.publicName}
-                onChange={(e) => set('publicName', e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>
-                {intl.formatMessage({
-                  id: 'admin.status.monitors.form.group',
-                  defaultMessage: 'Group',
-                })}
-              </Label>
-              <Select
-                value={values.groupId ?? '__none__'}
-                onValueChange={(v) => set('groupId', v === '__none__' ? null : v)}
-              >
-                <SelectTrigger
-                  className="w-full"
-                  aria-label={intl.formatMessage({
-                    id: 'admin.status.monitors.form.group',
-                    defaultMessage: 'Group',
-                  })}
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">
-                    {intl.formatMessage({
-                      id: 'admin.status.monitors.group.none',
-                      defaultMessage: 'Not in a group',
-                    })}
-                  </SelectItem>
-                  {groups.map((g) => (
-                    <SelectItem key={g.id} value={g.id}>
-                      <Written>{g.name}</Written>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="monitor-description">
-              {intl.formatMessage({
-                id: 'admin.status.monitors.form.description',
-                defaultMessage: 'Description',
-              })}
-            </Label>
-            <Input
-              id="monitor-description"
-              dir="auto"
-              placeholder={intl.formatMessage({
-                id: 'admin.status.monitors.form.descriptionHint',
-                defaultMessage: 'Optional, shown as a tooltip',
-              })}
-              value={values.description}
-              onChange={(e) => set('description', e.target.value)}
-            />
-          </div>
-          <div className="flex flex-wrap gap-x-6 gap-y-3" data-status-page-switches="">
-            <label className="flex items-center gap-2 text-sm">
-              <Switch checked={values.showUptime} onCheckedChange={(c) => set('showUptime', c)} />
-              {intl.formatMessage({
-                id: 'admin.status.monitors.form.showUptime',
-                defaultMessage: 'Show uptime bar',
-              })}
-            </label>
-            {probed && (
-              <label className="flex items-center gap-2 text-sm">
-                <Switch
-                  checked={values.showResponseTime}
-                  onCheckedChange={(c) => set('showResponseTime', c)}
-                />
-                {intl.formatMessage({
-                  id: 'admin.status.monitors.form.showResponseTime',
-                  defaultMessage: 'Show response time on the status page',
-                })}
-              </label>
-            )}
-          </div>
-        </>
-      )}
-    </FormCard>
-  )
-}
-
-/** What visitors see while it is Down, and whether the incident posts on its own. */
-function WhenDown({
-  values,
-  set,
-  errorFor,
-}: {
-  values: MonitorFormValues
-  set: Setter
-  errorFor: (field: MonitorFormError['field']) => MonitorFormError | undefined
-}) {
-  const intl = useIntl()
+  const unit = graceUnit(original)
+  const automatic = values.graceSeconds === null
+  const fallback = Math.max(60, Math.ceil(values.intervalSeconds / 10))
+  const duration = exactDuration(intl, values.graceSeconds ?? fallback)
   const title = intl.formatMessage({
-    id: 'admin.status.monitors.form.whenDown',
-    defaultMessage: 'When it goes Down',
+    id: 'admin.status.monitors.form.grace',
+    defaultMessage: 'Grace period',
   })
-  const showAs = intl.formatMessage({
-    id: 'admin.status.monitors.form.downStatus',
-    defaultMessage: 'When down, show as',
-  })
-  const confirmFirst = values.publishMode === 'confirm_first'
+  const summary = automatic
+    ? intl.formatMessage(
+        { id: 'admin.status.monitors.form.graceAuto', defaultMessage: 'Automatic · {duration}' },
+        { duration }
+      )
+    : duration
   return (
-    <FormCard data-when-down-card="" title={title}>
-      <div className="grid gap-x-3 gap-y-1.5 sm:grid-cols-[9rem_minmax(0,16rem)] sm:items-center">
-        <Label>{showAs}</Label>
-        <Select
-          value={values.downStatus}
-          onValueChange={(v) => set('downStatus', v as MonitorFormValues['downStatus'])}
-        >
-          <SelectTrigger className="w-full" aria-label={showAs}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {DOWN_STATUSES.map((s) => (
-              <SelectItem key={s} value={s}>
-                <span
-                  className="size-2 rounded-full"
-                  style={{ backgroundColor: COMPONENT_STATUS_COLORS[s] }}
-                />
-                {componentStatusLabel(intl, s)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+    <MonitorDisclosure
+      title={title}
+      summary={summary}
+      icon={<ClockIcon className="size-4" />}
+      invalid={!!errorFor('graceSeconds')}
+    >
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Label htmlFor="monitor-grace">{title}</Label>
+        <Input
+          id="monitor-grace"
+          type="number"
+          min={60 / unit}
+          max={86400 / unit}
+          step="any"
+          className="w-24"
+          value={values.graceSeconds === null ? '' : values.graceSeconds / unit}
+          placeholder={fallback % unit === 0 ? String(fallback / unit) : undefined}
+          onChange={(e) =>
+            set('graceSeconds', e.target.value ? Number(e.target.value) * unit : null)
+          }
+          aria-invalid={!!errorFor('graceSeconds')}
+        />
+        <span className="text-muted-foreground">
+          {unit === 1
+            ? intl.formatMessage({
+                id: 'admin.status.monitors.form.seconds',
+                defaultMessage: 'seconds',
+              })
+            : intl.formatMessage({
+                id: 'admin.status.monitors.form.minutes',
+                defaultMessage: 'minutes',
+              })}
+        </span>
       </div>
-      <RadioGroup
-        value={values.publishMode}
-        onValueChange={(v) => set('publishMode', v as MonitorFormValues['publishMode'])}
-        aria-label={title}
-        className="gap-3"
-      >
-        <label className="flex cursor-pointer items-start gap-3 text-sm">
-          <RadioGroupItem value="confirm_first" className="mt-0.5" />
-          <span className="min-w-0 space-y-1">
-            <span className="block font-medium">
-              {intl.formatMessage({
-                id: 'admin.status.monitors.form.confirmFirst',
-                defaultMessage: 'Confirm first',
-              })}
-            </span>
-            <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              {intl.formatMessage(
-                {
-                  id: 'admin.status.monitors.form.postAfter',
-                  defaultMessage: 'Post after {minutes} minutes if nobody answers.',
-                },
-                {
-                  minutes: (
-                    <Input
-                      key="minutes"
-                      type="number"
-                      min={1}
-                      max={2880}
-                      disabled={!confirmFirst}
-                      aria-label={intl.formatMessage({
-                        id: 'admin.status.monitors.form.escalation',
-                        defaultMessage: 'Minutes before it posts',
-                      })}
-                      className="h-7 w-16 px-2 text-xs"
-                      value={values.escalationMinutes}
-                      onChange={(e) =>
-                        set('escalationMinutes', Math.max(1, Number(e.target.value) || 1))
-                      }
-                    />
-                  ),
-                }
-              )}
-            </span>
-          </span>
-        </label>
-        <label className="flex cursor-pointer items-start gap-3 text-sm">
-          <RadioGroupItem value="post_automatically" className="mt-0.5" />
-          <span className="min-w-0 space-y-1">
-            <span className="block font-medium">
-              {intl.formatMessage({
-                id: 'admin.status.monitors.form.postAuto',
-                defaultMessage: 'Post automatically',
-              })}
-            </span>
-            <span className="block text-xs text-muted-foreground">
-              {intl.formatMessage({
-                id: 'admin.status.monitors.form.postAutoHint',
-                defaultMessage:
-                  'Post and email subscribers as soon as Down is confirmed. Resolves on recovery.',
-              })}
-            </span>
-          </span>
-        </label>
-      </RadioGroup>
-      <FieldError error={errorFor('escalationMinutes')} />
-    </FormCard>
+      {fieldError('graceSeconds')}
+      <p className="text-xs text-muted-foreground">
+        {intl.formatMessage({
+          id: 'admin.status.monitors.form.graceHint',
+          defaultMessage: 'Leave blank for 10% of the interval, with a one-minute minimum.',
+        })}
+      </p>
+    </MonitorDisclosure>
+  )
+}
+
+function EditImpact({
+  values,
+  original,
+  floor,
+}: {
+  values: MonitorFormValues
+  original: StatusComponentAdmin
+  floor: number
+}) {
+  const intl = useIntl()
+  const changed = checkChanges(original, values, floor)
+  const lostUrl =
+    (original.checkType === 'inbound' || original.checkType === 'heartbeat') &&
+    original.checkType !== values.type
+  const hadSigning = original.checkType === 'inbound' && original.inboundAlert?.hasSigningSecret
+  const losesSigning = hadSigning && (values.type !== 'inbound' || !values.inbound.signed)
+  const storedHeaders =
+    original.checkConfig?.secretHeaderNames ?? original.retainedHttpAuth?.secretHeaderNames
+  const removedSecret = storedHeaders?.some(
+    (name) =>
+      values.type === 'port' ||
+      values.type === 'dns' ||
+      (isHttpCheck(values.type) &&
+        !values.secretHeaders.some((h) => h.name.toLowerCase() === name.toLowerCase()))
+  )
+  const wider =
+    values.visibility !== 'hidden' &&
+    (original.visibility === 'hidden' ||
+      (original.visibility === 'segments' &&
+        (values.visibility === 'everyone' ||
+          values.segmentIds.some((id) => !original.segmentIds.includes(id)))))
+  const messages = [
+    lostUrl &&
+      intl.formatMessage({
+        id: 'admin.status.monitors.form.revokeUrl',
+        defaultMessage: 'The current private URL will stop working.',
+      }),
+    (losesSigning || removedSecret) &&
+      intl.formatMessage({
+        id: 'admin.status.monitors.form.dropSecret',
+        defaultMessage: 'Saving will remove stored credentials.',
+      }),
+    needsNewSecrets(values, original) &&
+      values.secretHeaders.some((h) => h.stored && !h.value) &&
+      intl.formatMessage({
+        id: 'admin.status.monitors.form.reenterSecrets',
+        defaultMessage: 'Enter the secret headers again for the new site.',
+      }),
+    changed &&
+      (!original.pausedAt || values.type === 'manual') &&
+      (values.type === 'manual'
+        ? intl.formatMessage({
+            id: 'admin.status.monitors.form.stopCheck',
+            defaultMessage: 'Checks will stop and the manual status will apply.',
+          })
+        : intl.formatMessage({
+            id: 'admin.status.monitors.form.resetHealth',
+            defaultMessage: 'This check will return to Pending until the next result.',
+          })),
+    changed &&
+      original.checkType !== 'manual' &&
+      intl.formatMessage({
+        id: 'admin.status.monitors.form.closeDowntime',
+        defaultMessage: 'Any open, unpublished downtime will close.',
+      }),
+    wider &&
+      intl.formatMessage({
+        id: 'admin.status.monitors.form.wider',
+        defaultMessage: 'This service will be visible to a wider audience.',
+      }),
+  ].filter(Boolean)
+  if (!messages.length) return null
+  return (
+    <p role="status" className="rounded-lg bg-warning/10 p-3 text-sm">
+      {messages.join(' ')}
+    </p>
   )
 }

@@ -91,15 +91,18 @@ export const widgetRecordArticleFeedbackFn = createServerFn({ method: 'POST' })
   .validator(z.object({ articleId: z.string(), helpful: z.boolean() }))
   .handler(async ({ data }) => {
     const { getOptionalWidgetAuth } = await import('../widget-auth')
-    const { assertHelpCenterOpenToRequest } = await import('../help-center')
-    await assertHelpCenterOpenToRequest()
+    const { resolveHelpPublicViewer } = await import('../help-center')
     const auth = await getOptionalWidgetAuth()
+    // "Not found" when the portal turns the caller away, and for an article
+    // the caller cannot open.
+    const viewer = await resolveHelpPublicViewer(auth)
     const { recordArticleFeedback } =
       await import('@/lib/server/domains/help-center/help-center.service')
     const feedbackId = await recordArticleFeedback(
       data.articleId as KbArticleId,
       data.helpful,
-      (auth?.principal?.id as PrincipalId) ?? null
+      (auth?.principal?.id as PrincipalId) ?? null,
+      { visibleTo: viewer }
     )
     return { success: true, feedbackId }
   })

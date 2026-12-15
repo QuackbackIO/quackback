@@ -119,7 +119,7 @@ export async function loadAdminPostPanels(
   ] = await Promise.all([
     wanted.has('voters') ? loadPostVotersPanel(postId) : undefined,
     wanted.has('mergeSuggestions') ? loadMergeSuggestionsPanel(postId) : undefined,
-    wanted.has('externalLinks') ? getPostExternalLinks(postId) : undefined,
+    wanted.has('externalLinks') ? getPostExternalLinks(postId, permissions) : undefined,
     wanted.has('ownerCandidates')
       ? listTeamMembers().then((members) => members.map(toOwnerRef))
       : undefined,

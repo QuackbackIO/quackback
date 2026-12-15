@@ -7,6 +7,7 @@
  * Each suite mocks `@/lib/server/db` to a proxy over `scratch.db` itself
  * (vi.mock is per file), then calls `openScratch`.
  */
+import { testDatabaseUnusable } from '@/lib/server/__tests__/test-database'
 import postgres from 'postgres'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { createHttpBackend, type HttpProberBackend } from '../prober-http-backend'
@@ -59,9 +60,10 @@ export async function openScratch(schema: string, target: { db: unknown }): Prom
       connection: { search_path: schema, application_name: schema, lock_timeout: 15_000 },
     })
     target.db = drizzle(pool)
-  } catch {
+  } catch (error) {
     await admin?.end().catch(() => {})
-    return { available: false, db: null, reset: async () => {}, close: async () => {} }
+    // A test database that cannot be used fails the file. It never skips.
+    throw testDatabaseUnusable(error)
   }
   const a = admin
   const p = pool

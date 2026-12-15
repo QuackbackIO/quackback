@@ -23,6 +23,7 @@ import {
   syncHistoryAvailable,
   writesLedger,
 } from './availability'
+import { customerFieldPermissions } from '@/lib/shared/customer-fields'
 import { can } from '@/lib/server/policy/authorize'
 import type { Actor } from '@/lib/server/policy/types'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -95,6 +96,14 @@ function destinationLabel(op: SyncOperation): string | null {
   return safeDestinationLabel(value)
 }
 
+function canRecover(op: SyncOperation, actor: Actor) {
+  return (
+    can(actor, PERMISSIONS.INTEGRATION_MANAGE) &&
+    (op.kind !== 'customer-fields' ||
+      customerFieldPermissions.every((permission) => can(actor, permission)))
+  )
+}
+
 async function present(op: SyncOperation, actor: Actor): Promise<SyncHistoryItem> {
   const source = await syncSourceForActor(op, actor)
   let remote = op.result
@@ -119,6 +128,11 @@ async function present(op: SyncOperation, actor: Actor): Promise<SyncHistoryItem
     provider: op.provider,
     direction: op.direction as 'inbound' | 'outbound',
     kind: op.kind,
+    ...(op.kind === 'customer-fields' &&
+    typeof op.result?.synced === 'number' &&
+    typeof op.result?.skipped === 'number'
+      ? { fieldCounts: { synced: op.result.synced, skipped: op.result.skipped } }
+      : {}),
     state: op.state as SyncState,
     version: op.version,
     sourceType: op.sourceType,
@@ -135,7 +149,7 @@ async function present(op: SyncOperation, actor: Actor): Promise<SyncHistoryItem
     cancelRequested: op.cancelRequested,
     createdAt: op.createdAt.toISOString(),
     updatedAt: op.updatedAt.toISOString(),
-    actions: syncActions(op, !!source && can(actor, PERMISSIONS.INTEGRATION_MANAGE)),
+    actions: syncActions(op, !!source && canRecover(op, actor)),
   }
 }
 
@@ -365,7 +379,7 @@ export async function actOnSync(
     })
     if (!current || current.version !== input.version)
       throw new SyncRequestError('SYNC_CHANGED', 'This sync changed. Refresh and try again.')
-    if (!syncActions(current, true).includes(input.action))
+    if (!syncActions(current, canRecover(current, actor)).includes(input.action))
       throw new SyncRequestError('SYNC_ACTION_UNAVAILABLE', 'This action is no longer available')
     await tx.insert(actions).values({
       id: input.actionId,
@@ -379,7 +393,11 @@ export async function actOnSync(
         externalUrl: verified.externalUrl,
         externalDisplayId: verified.externalDisplayId,
       }
-      await persistSyncLink(tx, { operation: current, token: randomUUID() }, result)
+      await persistSyncLink(
+        tx,
+        { operation: current, token: randomUUID() },
+        { ...result, title: verified.title, state: verified.state, assignee: verified.assignee }
+      )
       await tx.insert(attempts).values({
         operationId: current.id,
         number: current.attempts + 1,

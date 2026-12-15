@@ -215,16 +215,18 @@ describe('PATCH /api/v1/posts/:postId', () => {
     expect(mockUpdatePost).not.toHaveBeenCalled()
   })
 
-  it('updates the other fields after a status change with a comment, without moving the status twice', async () => {
+  it('hands a combined edit to one writer', async () => {
     mockWithApiKeyAuth.mockResolvedValue(keyAuth(['write:feedback']))
     const res = await patch({ statusId: STATUS_ID, comment: 'Shipping soon', title: 'Renamed' })
     expect(res.status).toBe(200)
-    expect(mockChangeStatus).toHaveBeenCalledOnce()
+    expect(mockChangeStatus).not.toHaveBeenCalled()
     expect(mockUpdatePost).toHaveBeenCalledWith(
       POST_ID,
-      expect.objectContaining({ title: 'Renamed', statusId: undefined }),
+      expect.objectContaining({ title: 'Renamed', statusId: STATUS_ID }),
       expect.anything(),
-      expect.anything()
+      expect.objectContaining({
+        statusComment: expect.objectContaining({ content: 'Shipping soon' }),
+      })
     )
   })
 
@@ -253,7 +255,7 @@ describe('PATCH /api/v1/posts/:postId', () => {
       { principalId: KEY_PRINCIPAL, canAttachAnyFile: true }
     )
     expect(mockAssertValid.mock.invocationCallOrder[0]).toBeLessThan(
-      mockChangeStatus.mock.invocationCallOrder[0]!
+      mockUpdatePost.mock.invocationCallOrder[0]!
     )
   })
 })

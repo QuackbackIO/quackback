@@ -371,7 +371,7 @@ describe.skipIf(!fixture.available)('pair-thread union loader (real DB, rolled b
       const conversationId = await seedConversation()
       await linkPair(ticketId, conversationId)
 
-      // Quinn-authored rows on each parent + a human row for contrast. The
+      // AI-authored rows on each parent + a human row for contrast. The
       // assistant flag must resolve identically whichever parent the row
       // hangs off (the conversation view's `listMessages` rule).
       const q1 = await post({ ticketId }, 'quinn on the legacy parent', {

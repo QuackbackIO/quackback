@@ -44,6 +44,7 @@ import {
   maxAttemptsFor,
   retentionOverrides,
   retryBackoffMs,
+  WaitingRetryError,
   RetryAfterError,
   runnableJobDefinitions,
   runnableQueues,
@@ -298,17 +299,23 @@ export async function runJob(job: ClaimedJob): Promise<'succeeded' | 'failed' | 
       ),
       terminal,
     })
-    const fields = jobFields(job, {
-      event: outcome === 'retrying' ? 'job.retrying' : 'job.failed',
-      err,
-      duration_ms: Date.now() - startedAt,
-      terminal,
-      outcome: failOutcome(outcome),
-    })
+    const result = { duration_ms: Date.now() - startedAt, terminal, outcome: failOutcome(outcome) }
     // Retries are expected; a filter on `event:"job.failed"` should be the
-    // terminal cases an operator wants to page on.
-    if (outcome === 'retrying') log.warn(fields, 'job retrying')
-    else log.error(fields, 'job failed')
+    // terminal cases an operator wants to page on. A job that is only waiting
+    // for something busy says so quietly, without a stack, and once if it
+    // gives up.
+    if (err instanceof WaitingRetryError && outcome !== 'lease-lost') {
+      const waiting = { ...result, reason: err.message }
+      if (outcome === 'retrying') {
+        log.debug(jobFields(job, { event: 'job.waiting', ...waiting }), 'job waiting')
+      } else {
+        log.warn(jobFields(job, { event: 'job.gave_up', ...waiting }), 'job gave up waiting')
+      }
+    } else if (outcome === 'retrying') {
+      log.warn(jobFields(job, { event: 'job.retrying', err, ...result }), 'job retrying')
+    } else {
+      log.error(jobFields(job, { event: 'job.failed', err, ...result }), 'job failed')
+    }
     // The reference expressed this as `worker.on('failed')`, and the webhook
     // auto-disable counter depends on the `permanent` distinction: counting a
     // retry would disable a flaky endpoint after ~17 events instead of 50.

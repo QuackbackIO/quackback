@@ -308,7 +308,7 @@ async function searchConversations(search: KindSearch): Promise<Row[]> {
 /**
  * Tickets whose title or any message on either side of the pair matches: a
  * message hangs off the ticket, or off its paired customer conversation (as
- * in ticketFtsMatch, but found from the indexes rather than ticket by ticket).
+ * in ticketFtsMatch).
  */
 async function searchTickets(search: KindSearch): Promise<Row[]> {
   const { text, depth, actor } = search

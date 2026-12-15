@@ -1,5 +1,10 @@
 'use client'
 
+import {
+  IntegrationSection,
+  IntegrationFooter,
+} from '@/components/admin/settings/integrations/integration-section'
+import { automaticCreationLabel } from '@/components/admin/settings/integrations/provider-words'
 import { useState, useEffect, useCallback } from 'react'
 import { ArrowPathIcon, FolderIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
@@ -95,7 +100,6 @@ const WORDS = {
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: PROVIDER_WORDS.createTaskEvent,
     description: WORDS.eventDescription,
   },
 ]
@@ -211,136 +215,158 @@ export function ClickUpConfig({
   const saving = updateMutation.isPending
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
+    <div className="space-y-4">
+      <IntegrationSection
+        area="destination"
+        summary={
+          lists.find((l) => l.id === selectedList)?.name || intl.formatMessage(WORDS.selectSpace)
+        }
+      >
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="space-select">{intl.formatMessage(WORDS.space)}</Label>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={fetchSpaces}
+              disabled={loadingSpaces}
+              className="h-8 gap-1.5 text-xs"
+            >
+              <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingSpaces ? 'animate-spin' : ''}`} />
+              {intl.formatMessage(PROVIDER_WORDS.refresh)}
+            </Button>
+          </div>
+          {spaceError ? (
+            <p className="text-sm text-destructive">{spaceError}</p>
+          ) : (
+            <Select
+              value={selectedSpace}
+              onValueChange={handleSpaceChange}
+              disabled={loadingSpaces || saving || !integrationEnabled}
+            >
+              <SelectTrigger id="space-select" className="w-full">
+                {loadingSpaces ? (
+                  <div className="flex items-center gap-2">
+                    <ArrowPathIcon className="h-4 w-4 animate-spin" />
+                    <span>{intl.formatMessage(WORDS.loadingSpaces)}</span>
+                  </div>
+                ) : (
+                  <SelectValue placeholder={intl.formatMessage(WORDS.selectSpace)} />
+                )}
+              </SelectTrigger>
+              <SelectContent>
+                {spaces.map((space) => (
+                  <SelectItem key={space.id} value={space.id}>
+                    <div className="flex items-center gap-2">
+                      <FolderIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>{space.name}</span>
+                    </div>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.spaceHint)}</p>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="list-select">{intl.formatMessage(WORDS.list)}</Label>
+          {listError ? (
+            <p className="text-sm text-destructive">{listError}</p>
+          ) : (
+            <Select
+              value={selectedList}
+              onValueChange={handleListChange}
+              disabled={!selectedSpace || loadingLists || saving || !integrationEnabled}
+            >
+              <SelectTrigger id="list-select" className="w-full">
+                {loadingLists ? (
+                  <div className="flex items-center gap-2">
+                    <ArrowPathIcon className="h-4 w-4 animate-spin" />
+                    <span>{intl.formatMessage(WORDS.loadingLists)}</span>
+                  </div>
+                ) : (
+                  <SelectValue
+                    placeholder={
+                      selectedSpace
+                        ? intl.formatMessage(WORDS.selectList)
+                        : intl.formatMessage(WORDS.selectSpaceFirst)
+                    }
+                  />
+                )}
+              </SelectTrigger>
+              <SelectContent>
+                {lists.map((list) => (
+                  <SelectItem key={list.id} value={list.id}>
+                    {list.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
+        </div>
+      </IntegrationSection>
+      <IntegrationSection area="feedback" summary={automaticCreationLabel(intl, 'clickup')}>
+        <div className="space-y-3">
+          <Label className="text-base font-medium">
+            {intl.formatMessage(PROVIDER_WORDS.events)}
           </Label>
           <p className="text-xs text-muted-foreground">
-            {intl.formatMessage(PROVIDER_WORDS.pauseTaskSyncing, { name: 'ClickUp' })}
+            {intl.formatMessage(PROVIDER_WORDS.chooseTaskEvents)}
           </p>
-        </div>
-        <Switch
-          id="enabled-toggle"
-          checked={integrationEnabled}
-          onCheckedChange={handleEnabledChange}
-          disabled={saving}
-        />
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="space-select">{intl.formatMessage(WORDS.space)}</Label>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={fetchSpaces}
-            disabled={loadingSpaces}
-            className="h-8 gap-1.5 text-xs"
-          >
-            <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingSpaces ? 'animate-spin' : ''}`} />
-            {intl.formatMessage(PROVIDER_WORDS.refresh)}
-          </Button>
-        </div>
-        {spaceError ? (
-          <p className="text-sm text-destructive">{spaceError}</p>
-        ) : (
-          <Select
-            value={selectedSpace}
-            onValueChange={handleSpaceChange}
-            disabled={loadingSpaces || saving || !integrationEnabled}
-          >
-            <SelectTrigger id="space-select" className="w-full">
-              {loadingSpaces ? (
-                <div className="flex items-center gap-2">
-                  <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>{intl.formatMessage(WORDS.loadingSpaces)}</span>
-                </div>
-              ) : (
-                <SelectValue placeholder={intl.formatMessage(WORDS.selectSpace)} />
-              )}
-            </SelectTrigger>
-            <SelectContent>
-              {spaces.map((space) => (
-                <SelectItem key={space.id} value={space.id}>
-                  <div className="flex items-center gap-2">
-                    <FolderIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span>{space.name}</span>
+          <div className="space-y-3 pt-2">
+            {EVENT_CONFIG.map((event) => (
+              <div
+                key={event.id}
+                className="flex items-center justify-between rounded-lg border border-border/50 p-3"
+              >
+                <div>
+                  <div className="font-medium text-sm">
+                    {automaticCreationLabel(intl, 'clickup')}
                   </div>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.spaceHint)}</p>
-      </div>
-
-      <div className="space-y-2">
-        <Label htmlFor="list-select">{intl.formatMessage(WORDS.list)}</Label>
-        {listError ? (
-          <p className="text-sm text-destructive">{listError}</p>
-        ) : (
-          <Select
-            value={selectedList}
-            onValueChange={handleListChange}
-            disabled={!selectedSpace || loadingLists || saving || !integrationEnabled}
-          >
-            <SelectTrigger id="list-select" className="w-full">
-              {loadingLists ? (
-                <div className="flex items-center gap-2">
-                  <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>{intl.formatMessage(WORDS.loadingLists)}</span>
+                  <div className="text-xs text-muted-foreground">
+                    {intl.formatMessage(event.description)}
+                  </div>
                 </div>
-              ) : (
-                <SelectValue
-                  placeholder={
-                    selectedSpace
-                      ? intl.formatMessage(WORDS.selectList)
-                      : intl.formatMessage(WORDS.selectSpaceFirst)
-                  }
+                <Switch
+                  aria-label={automaticCreationLabel(intl, 'clickup')}
+                  checked={eventSettings[event.id] ?? false}
+                  onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
+                  disabled={saving || !integrationEnabled}
                 />
-              )}
-            </SelectTrigger>
-            <SelectContent>
-              {lists.map((list) => (
-                <SelectItem key={list.id} value={list.id}>
-                  {list.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
-      </div>
-
-      <div className="space-y-3">
-        <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
-        <p className="text-xs text-muted-foreground">
-          {intl.formatMessage(PROVIDER_WORDS.chooseTaskEvents)}
-        </p>
-        <div className="space-y-3 pt-2">
-          {EVENT_CONFIG.map((event) => (
-            <div
-              key={event.id}
-              className="flex items-center justify-between rounded-lg border border-border/50 p-3"
-            >
-              <div>
-                <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
-                <div className="text-xs text-muted-foreground">
-                  {intl.formatMessage(event.description)}
-                </div>
               </div>
-              <Switch
-                checked={eventSettings[event.id] ?? false}
-                onCheckedChange={(checked) => handleEventToggle(event.id, checked)}
-                disabled={saving || !integrationEnabled}
-              />
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
-      </div>
 
+        {initialConfig.statusSyncEnabled === true &&
+          initialConfig.webhookSecretFromProvider !== true && (
+            <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.finishSetup)}</p>
+          )}
+
+        <StatusSyncConfig
+          integrationId={integrationId}
+          integrationType="clickup"
+          config={initialConfig}
+          enabled={integrationEnabled}
+          externalStatuses={externalStatuses}
+        />
+
+        <OnDeleteConfig
+          integrationId={integrationId}
+          integrationType="clickup"
+          config={initialConfig}
+          enabled={integrationEnabled}
+        />
+      </IntegrationSection>
+      <TicketStatusSyncConfig
+        integrationType="clickup"
+        integrationId={integrationId}
+        config={initialConfig}
+        enabled={integrationEnabled}
+        externalStatuses={externalStatuses}
+      />
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
@@ -353,33 +379,24 @@ export function ClickUpConfig({
           {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
-
-      {initialConfig.statusSyncEnabled === true &&
-        initialConfig.webhookSecretFromProvider !== true && (
-          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.finishSetup)}</p>
-        )}
-
-      <StatusSyncConfig
-        integrationId={integrationId}
-        integrationType="clickup"
-        config={initialConfig}
-        enabled={integrationEnabled}
-        externalStatuses={externalStatuses}
-      />
-
-      <TicketStatusSyncConfig
-        integrationId={integrationId}
-        config={initialConfig}
-        enabled={integrationEnabled}
-        externalStatuses={externalStatuses}
-      />
-
-      <OnDeleteConfig
-        integrationId={integrationId}
-        integrationType="clickup"
-        config={initialConfig}
-        enabled={integrationEnabled}
-      />
+      <IntegrationFooter>
+        <div className="flex items-center justify-between">
+          <div>
+            <Label htmlFor="enabled-toggle" className="text-base font-medium">
+              {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              {intl.formatMessage(PROVIDER_WORDS.pauseTaskSyncing, { name: 'ClickUp' })}
+            </p>
+          </div>
+          <Switch
+            id="enabled-toggle"
+            checked={integrationEnabled}
+            onCheckedChange={handleEnabledChange}
+            disabled={saving}
+          />
+        </div>
+      </IntegrationFooter>
     </div>
   )
 }

@@ -1,7 +1,7 @@
 /**
  * Resolve outbound status proposals for Sync history. When a Quackback
  * post/ticket status changes, each linked item with external statuses
- * and a matching `pushStatusMappings` entry gets a review operation.
+ * and a matching outbound status rule gets a review operation.
  * No adapter supports a verified conditional remote write; a ticket link in
  * a destination that opted into guarded automatic updates is left to the
  * issue-update sink instead (see `sync/status.ts`).
@@ -22,6 +22,7 @@ import {
   eq,
   and,
 } from '@/lib/server/db'
+import { postReviewStatus } from '@/lib/server/integrations/status-mapping'
 import { getIntegration } from '@/lib/server/integrations'
 import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import type { SinkResolver } from './registry'
@@ -36,7 +37,7 @@ export interface PushLinkRow {
   integrationType: string
   /** The integration's service-principal id — the loop-safety key. */
   integrationPrincipalId: string | null
-  /** `pushStatusMappings` (posts) / `ticketPushStatusMappings` (tickets): Quackback statusId → remote status. */
+  /** Selected post proposal or ticket map, keyed by the current status ID. */
   pushStatusMappings: Record<string, string> | undefined
 }
 
@@ -83,7 +84,7 @@ async function resolvePostLinks(
   postId: string
 ): Promise<{ statusId: string | null; links: PushLinkRow[] }> {
   const [post] = await db
-    .select({ statusId: posts.statusId })
+    .select({ statusId: posts.statusId, boardId: posts.boardId })
     .from(posts)
     .where(eq(posts.id, postId as never))
     .limit(1)
@@ -104,15 +105,18 @@ async function resolvePostLinks(
       and(eq(postExternalLinks.postId, postId as never), eq(postExternalLinks.status, 'active'))
     )
 
-  const links = rows.map((r) => ({
-    linkId: r.linkId,
-    externalId: r.externalId,
-    integrationId: r.integrationId,
-    integrationType: r.integrationType,
-    integrationPrincipalId: r.integrationPrincipalId ?? null,
-    pushStatusMappings: (r.config as Record<string, unknown> | null)?.pushStatusMappings as
-      Record<string, string> | undefined,
-  }))
+  const statusId = post.statusId
+  const links = rows.map((r) => {
+    const proposed = postReviewStatus(r.config ?? {}, statusId, post.boardId)
+    return {
+      linkId: r.linkId,
+      externalId: r.externalId,
+      integrationId: r.integrationId,
+      integrationType: r.integrationType,
+      integrationPrincipalId: r.integrationPrincipalId ?? null,
+      pushStatusMappings: proposed ? { [statusId]: proposed } : undefined,
+    }
+  })
   return { statusId: post.statusId, links }
 }
 

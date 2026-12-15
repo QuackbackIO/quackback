@@ -1,3 +1,4 @@
+import { readZendeskCustomers } from './customer-page'
 import type { IntegrationDefinition } from '@/lib/server/integrations/types'
 import {
   getZendeskOAuthUrl,
@@ -26,6 +27,7 @@ export const zendeskIntegration: IntegrationDefinition = {
     exchangeCode: exchangeZendeskCode,
   },
   // No hook — Zendesk is inbound (enrichment), not outbound (notifications)
+  readCustomerPage: readZendeskCustomers,
   context: zendeskContext,
   platformCredentials: [
     {

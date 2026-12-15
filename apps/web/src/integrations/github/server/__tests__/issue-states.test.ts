@@ -7,8 +7,9 @@ import { describe, expect, it } from 'vitest'
 import { githubInboundHandler } from '../inbound'
 import { fetchGitHubStatuses } from '../statuses'
 import {
-  resolveStatusMapping,
+  inboundStatusRule,
   resolveTicketStatusMapping,
+  type StatusRule,
 } from '@/lib/server/integrations/status-mapping'
 
 const delivery = (action: string, stateReason: string | null = null) =>
@@ -56,12 +57,28 @@ describe('GitHub issue states', () => {
       )
     ).toBe('ticket_status_wont_do')
     expect(
-      resolveStatusMapping(
+      resolveTicketStatusMapping(
         'Closed (not planned)',
-        { Closed: 'post_status_done', 'Closed (not planned)': null },
+        { ...closedOnly, 'Closed (not planned)': null },
         'Closed'
       )
     ).toBeNull()
-    expect(resolveStatusMapping('Closed (not planned)', closedOnly)).toBeNull()
+    expect(resolveTicketStatusMapping('Closed (not planned)', closedOnly)).toBeNull()
+  })
+
+  it("lets a post's status rule for Closed take a not-planned close without a rule of its own", () => {
+    const rule = (externalStatus: string, postStatusId: string): StatusRule => ({
+      id: externalStatus,
+      externalStatus,
+      postStatusId,
+      direction: 'both',
+      boardId: null,
+      notify: true,
+    })
+    const closed = rule('Closed', 'post_status_done')
+    expect(inboundStatusRule([closed], 'Closed (not planned)', 'board_1', 'Closed')).toBe(closed)
+    const own = rule('Closed (not planned)', 'post_status_declined')
+    expect(inboundStatusRule([closed, own], 'Closed (not planned)', 'board_1', 'Closed')).toBe(own)
+    expect(inboundStatusRule([closed], 'Closed (not planned)', 'board_1')).toBeUndefined()
   })
 })

@@ -22,6 +22,7 @@ import type {
   ChangelogId,
   UserId,
 } from '@quackback/ids'
+import { readSyncPayload } from './ledger'
 import { installationIdentity, syncHash } from './identity'
 import { permissionsForPrincipal } from '@/lib/server/policy/permissions'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -183,14 +184,25 @@ export async function validateSyncSource(operation: SyncOperation): Promise<Sync
     if (!person) return { state: 'cancelled', errorCode: 'source_unavailable' }
     const role = person.role === 'admin' || person.role === 'member' ? person.role : 'user'
     const permissions = await permissionsForPrincipal(person.id, role)
+    const manualPost =
+      operation.sourceType === 'post' &&
+      operation.kind === 'create' &&
+      operation.payload &&
+      readSyncPayload(operation).executor === 'post-create'
     if (
-      !permissions.has(PERMISSIONS.INTEGRATION_MANAGE) &&
-      !(operation.kind === 'archive' && permissions.has(PERMISSIONS.POST_DELETE)) &&
-      !(
-        operation.kind === 'create' &&
-        operation.sourceType === 'ticket' &&
-        permissions.has(PERMISSIONS.TICKET_ASSIGN)
-      )
+      manualPost
+        ? !(
+            permissions.has(PERMISSIONS.POST_VIEW_PRIVATE) &&
+            permissions.has(PERMISSIONS.POST_SET_STATUS) &&
+            permissions.has(PERMISSIONS.INTEGRATION_VIEW)
+          )
+        : !permissions.has(PERMISSIONS.INTEGRATION_MANAGE) &&
+          !(operation.kind === 'archive' && permissions.has(PERMISSIONS.POST_DELETE)) &&
+          !(
+            operation.kind === 'create' &&
+            operation.sourceType === 'ticket' &&
+            permissions.has(PERMISSIONS.TICKET_ASSIGN)
+          )
     ) {
       return { state: 'cancelled', errorCode: 'source_unavailable' }
     }

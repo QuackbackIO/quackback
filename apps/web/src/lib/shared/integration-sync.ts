@@ -57,11 +57,13 @@ export const SYNC_KIND_LABELS: Record<string, string> = {
   create: 'Create item',
   refresh: 'Update content',
   status: 'Update status',
+  'label-post': 'Posts from label',
   'receive-status': 'Status received',
   assignee: 'Update assignee',
   'receive-webhook': 'Webhook received',
   membership: 'Segment membership',
   identify: 'Update user',
+  'customer-fields': 'Customer fields',
   archive: 'Archive item',
   'app-hook': 'App event',
   notify: 'Notification',
@@ -83,6 +85,7 @@ export interface SyncHistoryItem {
   provider: string
   direction: 'inbound' | 'outbound'
   kind: string
+  fieldCounts?: { synced: number; skipped: number }
   state: SyncState
   version: number
   sourceType: string

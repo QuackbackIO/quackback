@@ -1,5 +1,5 @@
 /**
- * The one query Quinn's thread mapper uses to read a file's extracted text:
+ * The one query Quackback AI's thread mapper uses to read a file's extracted text:
  * textExcerpt, name, family, previewStatus, for a set of file ids.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'

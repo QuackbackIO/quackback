@@ -1,6 +1,7 @@
 import {
   db,
   helpCenterArticles,
+  helpCenterCategories,
   helpCenterArticleFeedback,
   eq,
   and,
@@ -14,6 +15,8 @@ import type { KbArticleFeedbackId, KbArticleId, PrincipalId } from '@quackback/i
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { ARTICLE_FEEDBACK_REASON_MAX_LENGTH } from '@/lib/shared/schemas/help-center'
 import { logger } from '@/lib/server/logger'
+import type { Actor } from '@/lib/server/policy/types'
+import { helpCenterVisibilityConditions } from './help-center-search.service'
 
 const log = logger.child({ component: 'help-center-article-feedback' })
 
@@ -25,6 +28,13 @@ export interface RecordArticleFeedbackOptions {
    * for a signed-in visitor, whose vote is found by principal.
    */
   replaces?: KbArticleFeedbackId | null
+  /**
+   * The reader the vote is cast for. The article must be one they can open in
+   * the public help center, or it is "not found", as its page is. Every vote
+   * from a visitor passes it; only a caller that has checked the article
+   * against its own access (the API, by key) leaves it out.
+   */
+  visibleTo?: Actor
 }
 
 /**
@@ -42,10 +52,27 @@ export async function recordArticleFeedback(
   options: RecordArticleFeedbackOptions = {}
 ): Promise<KbArticleFeedbackId> {
   return db.transaction(async (tx) => {
-    const article = await tx.query.helpCenterArticles.findFirst({
-      where: eq(helpCenterArticles.id, articleId),
-      columns: { id: true },
-    })
+    const article = options.visibleTo
+      ? (
+          await tx
+            .select({ id: helpCenterArticles.id })
+            .from(helpCenterArticles)
+            .innerJoin(
+              helpCenterCategories,
+              eq(helpCenterArticles.categoryId, helpCenterCategories.id)
+            )
+            .where(
+              and(
+                eq(helpCenterArticles.id, articleId),
+                ...helpCenterVisibilityConditions('public', options.visibleTo)
+              )
+            )
+            .limit(1)
+        ).at(0)
+      : await tx.query.helpCenterArticles.findFirst({
+          where: eq(helpCenterArticles.id, articleId),
+          columns: { id: true },
+        })
     if (!article) throw new NotFoundError('ARTICLE_NOT_FOUND', `Article ${articleId} not found`)
 
     // A signed-in visitor's vote is theirs by principal. A signed-out one is

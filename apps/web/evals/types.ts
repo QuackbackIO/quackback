@@ -52,7 +52,7 @@ export interface SeedKbArticle {
 
 /**
  * A closed-ticket resolution summary seeded (with a real embedding) for the
- * team-only ticket-grounding source (Quinn Phase 4). Backed by a throwaway
+ * team-only ticket-grounding source. Backed by a throwaway
  * ticket + status the seeder creates to satisfy the FK.
  */
 export interface SeedTicketSummary {
@@ -61,7 +61,7 @@ export interface SeedTicketSummary {
 
 /**
  * A changelog entry seeded (with a real embedding) for the changelog-grounding
- * source (Quinn Phase 4). Published entries are customer-visible; a draft
+ * source. Published entries are customer-visible; a draft
  * (`published: false`) is team-only and trips the copilot leak gate.
  */
 export interface SeedChangelogEntry {

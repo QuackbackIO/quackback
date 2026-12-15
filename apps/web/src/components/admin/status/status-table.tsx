@@ -138,6 +138,7 @@ export function StatusTableSection({
   style?: CSSProperties
   className?: string
 } & Record<`data-${string}`, string>) {
+  const SectionLabel = onToggle ? 'button' : 'div'
   return (
     <div
       ref={rowRef}
@@ -152,8 +153,8 @@ export function StatusTableSection({
       )}
     >
       <Gutter handle={handle} />
-      <button
-        type="button"
+      <SectionLabel
+        type={onToggle ? 'button' : undefined}
         onClick={onToggle}
         aria-expanded={onToggle ? !folded : undefined}
         className={cn(
@@ -162,24 +163,25 @@ export function StatusTableSection({
           '-ms-7 flex min-w-0 items-center self-stretch text-start text-sm',
           // With no summary cells, the label takes every column up to the actions.
           summary == null && 'col-start-2 col-end-[-2]',
-          !onToggle && 'cursor-default'
+          !onToggle && 'ps-4'
         )}
       >
-        {folded ? (
-          <ChevronRightIcon
-            aria-hidden="true"
-            className="rtl:-scale-x-100 size-4 shrink-0 text-muted-foreground"
-          />
-        ) : (
-          <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        )}
+        {onToggle &&
+          (folded ? (
+            <ChevronRightIcon
+              aria-hidden="true"
+              className="rtl:-scale-x-100 size-4 shrink-0 text-muted-foreground"
+            />
+          ) : (
+            <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          ))}
         <span className="ms-3 truncate font-medium">{label}</span>
         {count != null && (
           <span className="ms-1.5 shrink-0 text-xs tabular-nums text-muted-foreground">
             {count}
           </span>
         )}
-      </button>
+      </SectionLabel>
       {summary}
       <span className="col-end-[-1] flex justify-end">{actions}</span>
     </div>

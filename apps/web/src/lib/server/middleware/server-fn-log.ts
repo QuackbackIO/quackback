@@ -16,8 +16,17 @@ import { isNotFound, isRedirect } from '@tanstack/react-router'
 import type { AppLogger } from '@quackback/logger'
 import { logger } from '@/lib/server/logger'
 import { getLogContext } from '@/lib/server/log-context'
-import { DomainException, HiddenMessageRefusal, isSafeToShow } from '@/lib/shared/errors'
-import { UNEXPECTED_ERROR_MESSAGE, withErrorReference } from '@/lib/shared/error-reference'
+import {
+  DomainException,
+  HiddenMessageRefusal,
+  ServiceUnavailableError,
+  isSafeToShow,
+} from '@/lib/shared/errors'
+import {
+  DATABASE_UNAVAILABLE_MESSAGE,
+  UNEXPECTED_ERROR_MESSAGE,
+  withErrorReference,
+} from '@/lib/shared/error-reference'
 import { isAuthDenialError } from '@/lib/server/functions/auth-errors'
 import { isTechnicalFailure, newErrorReference } from './technical-failure'
 
@@ -125,26 +134,44 @@ export function classifyServerFnError(error: unknown): 'warn' | 'error' | null {
  * A warn-level error that still looks technical (a provider's reply carrying a
  * 4xx status) is hidden the same way.
  *
+ * A failure caused by the database restarting is the one technical failure
+ * with a sentence of its own: nothing is wrong that waiting does not fix, so
+ * it says so and carries no reference code. `isDatabaseUnavailable` both
+ * recognises it and notes it on the request, which is what lets a page that
+ * fails to render because of it answer 503 (database-unavailable.ts).
+ *
  * `start.ts` imports this file, so in development the browser loads it too
  * (only the `.server()` body is stripped). Its imports must stay safe to
  * evaluate there, which is why production is read from the environment here
- * and not through the server config module.
+ * and not through the server config module, and why the database check is
+ * handed in by the `.server()` body.
  */
 export async function runWithServerFnLogging<T>({
   next,
   name,
   log = logger,
   production = process.env.NODE_ENV === 'production',
+  isDatabaseUnavailable,
 }: {
   next: () => Promise<T>
   name: string
   log?: AppLogger
   production?: boolean
+  isDatabaseUnavailable?: (error: unknown) => boolean
 }): Promise<T> {
   const start = performance.now()
   try {
     return await next()
   } catch (error) {
+    if (isDatabaseUnavailable?.(error)) {
+      log.error(
+        { err: error, duration_ms: Math.round(performance.now() - start), server_fn: name },
+        `${name} failed: database unavailable`
+      )
+      // Development keeps the driver's own words, as it does for every failure.
+      if (!production) throw error
+      throw new ServiceUnavailableError('DATABASE_UNAVAILABLE', DATABASE_UNAVAILABLE_MESSAGE)
+    }
     const severity = classifyServerFnError(error)
     const hidden =
       production &&
@@ -176,11 +203,16 @@ export async function runWithServerFnLogging<T>({
 }
 
 export const serverFnLogMiddleware = createMiddleware({ type: 'function' }).server(
-  ({ next, serverFnMeta }) =>
-    runWithServerFnLogging({
+  async ({ next, serverFnMeta }) => {
+    // Server-only (node:async_hooks), so it is loaded here, in the body the
+    // browser never gets.
+    const { noteIfDatabaseUnavailable } = await import('@/lib/server/database-unavailable')
+    return runWithServerFnLogging({
       // Wrap so the (awaitable) framework result is a real Promise; T then
       // infers from it, keeping the middleware's return type aligned.
       next: () => Promise.resolve(next()),
       name: serverFnMeta.name,
+      isDatabaseUnavailable: noteIfDatabaseUnavailable,
     })
+  }
 )
