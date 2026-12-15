@@ -15,12 +15,9 @@ import {
   and,
   eq,
   isNull,
-  inArray,
-  type Ticket,
 } from '@/lib/server/db'
 import type { SQL } from 'drizzle-orm'
 import type { Actor } from '@/lib/server/policy/types'
-import type { TicketId } from '@quackback/ids'
 import { ticketFilter } from '@/lib/server/policy/tickets'
 import { customerVisibleMessageSql } from '@/lib/server/messages/customer-audience'
 import { buildTicketContext, ticketToDTO } from './ticket.dto'
@@ -73,7 +70,7 @@ function ticketSearchParts(query: string, opts: TicketMatchOptions) {
   const liveMatch = sql`cm.deleted_at IS NULL AND cm.search_vector @@ ${tsq}
     ${opts.stripInternal ? sql`AND ${CM_CUSTOMER_VISIBLE}` : sql``}`
   const direct = sql`
-    SELECT cm.ticket_id, cm.search_vector
+    SELECT cm.ticket_id, cm.search_vector, cm.content
     FROM ${conversationMessages} cm
     WHERE cm.ticket_id IS NOT NULL AND ${liveMatch}`
 
@@ -83,7 +80,7 @@ function ticketSearchParts(query: string, opts: TicketMatchOptions) {
 
   const messages = sql`${direct}
     UNION ALL
-    SELECT tc.ticket_id, cm.search_vector
+    SELECT tc.ticket_id, cm.search_vector, cm.content
     FROM ${conversationMessages} cm
     JOIN ${ticketConversations} tc ON tc.conversation_id = cm.conversation_id
       AND tc.ticket_type = 'customer'
@@ -130,7 +127,7 @@ export async function searchTickets(
       )!
     : ticketFilter(actor)
 
-  // Step 1: agents rank the matching IDs once across the workspace. For a
+  // Agents rank the matching IDs once across the workspace. For a
   // requester, push their few ticket IDs into each branch of the lateral
   // join so a common term only searches messages on their own threads.
   // In both cases the outer query applies visibility before the page limit.
@@ -140,14 +137,24 @@ export async function searchTickets(
       SELECT ${tickets.id} AS ticket_id, NULL::tsvector AS search_vector
       FROM ${tickets} WHERE ${titleMatch}
       UNION ALL
-      ${messages}
+      SELECT ticket_id, search_vector FROM (${messages}) matched_messages
     ) hit
     ${requester ? sql`WHERE hit.ticket_id = ${tickets.id}` : sql``}
     GROUP BY ticket_id
   ) best`
   const titleRank = sql`ts_rank(to_tsvector('english', ${tickets.title}), ${tsq})`
+  // Only fetch excerpts for the final page. Correlating on ticket_id inside
+  // the same two branches lets Postgres use the parent indexes, even for a
+  // word that matches millions of messages. Keep the same audience filter.
+  const snippet = sql<string | null>`(
+    SELECT ts_headline('english', hit.content, ${tsq}, ${HEADLINE_OPTS})
+    FROM (${messages}) hit
+    WHERE hit.ticket_id = ${tickets.id}
+    ORDER BY ts_rank(hit.search_vector, ${tsq}) DESC
+    LIMIT 1
+  )`
   const rows = await db
-    .select({ row: tickets })
+    .select({ row: tickets, snippet })
     .from(tickets)
     .innerJoin(best, sql`best.ticket_id = ${tickets.id}`)
     .where(audienceScope)
@@ -155,53 +162,17 @@ export async function searchTickets(
     .limit(limit)
   if (rows.length === 0) return []
 
-  const ticketRows = rows.map((r) => r.row as Ticket)
-  const ids = ticketRows.map((r) => r.id as TicketId)
-
-  // Step 2: the best-matching message snippet per ticket (distinct-on the
-  // ticket). CONVERGENCE PHASE 0: a message's pair parent is its own
-  // ticket_id when ticket-parented, else the CUSTOMER ticket linked to its
-  // conversation (at most one per conversation — 0150 — so the LEFT JOIN
-  // cannot fan out). The coalesce stays inside the JOIN condition so the
-  // SELECT/filter/distinct-on all run over the mapped `tickets.id` column —
-  // binding branded typeids against a raw coalesce expression would bypass
-  // drizzle's typeid<->uuid mapping. A conversation row with no linked ticket
-  // coalesces to NULL and the inner join drops it.
-  const pairTicketId = sql`coalesce(${conversationMessages.ticketId}, ${ticketConversations.ticketId})`
-  const snippetRows = await db
-    .selectDistinctOn([tickets.id], {
-      ticketId: tickets.id,
-      snippet: sql<string>`ts_headline('english', ${conversationMessages.content}, ${tsq}, ${HEADLINE_OPTS})`,
-    })
-    .from(conversationMessages)
-    .leftJoin(
-      ticketConversations,
-      and(
-        eq(ticketConversations.conversationId, conversationMessages.conversationId),
-        eq(ticketConversations.ticketType, 'customer')
-      )
-    )
-    .innerJoin(tickets, eq(tickets.id, pairTicketId))
-    .where(
-      and(
-        inArray(tickets.id, ids),
-        isNull(conversationMessages.deletedAt),
-        sql`${conversationMessages.searchVector} @@ ${tsq}`,
-        requester ? customerVisibleMessageSql() : undefined
-      )
-    )
-    .orderBy(tickets.id, sql`ts_rank(${conversationMessages.searchVector}, ${tsq}) DESC`)
-  const snippetByTicket = new Map(snippetRows.map((s) => [s.ticketId, s.snippet]))
-
-  // Fall back to the title for a title-only match (no message matched).
-  const snippetFor = (row: Ticket) => snippetByTicket.get(row.id) ?? row.title
+  const ticketRows = rows.map((r) => r.row)
   if (requester) {
     const ctx = await buildRequesterTicketContext(ticketRows)
-    return ticketRows.map((row) => ({
+    return rows.map(({ row, snippet }) => ({
       ticket: toRequesterTicketDTO(row, ctx),
-      snippet: snippetFor(row),
+      snippet: snippet ?? row.title,
     }))
   }
   const ctx = await buildTicketContext(ticketRows)
-  return ticketRows.map((row) => ({ ticket: ticketToDTO(row, ctx), snippet: snippetFor(row) }))
+  return rows.map(({ row, snippet }) => ({
+    ticket: ticketToDTO(row, ctx),
+    snippet: snippet ?? row.title,
+  }))
 }
