@@ -1,6 +1,6 @@
 /**
  * Inbox nav badges count real work. A teammate's test thread (its visitor is a
- * test customer) adds nothing to the Quinn buckets or the tag counts, while a
+ * test customer) adds nothing to the Quackback AI buckets or the tag counts, while a
  * real thread carrying a legacy client `test` attribute still counts.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

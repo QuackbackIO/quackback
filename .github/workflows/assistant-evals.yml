@@ -1,6 +1,6 @@
 name: Assistant golden evals
 
-# The Quinn golden eval set (QUINN-TWO-AGENT-SPEC §7) is the regression gate for
+# The Quackback AI golden eval set (QUINN-TWO-AGENT-SPEC §7) is the regression gate for
 # prompt-space. It hits a real model and a real Postgres, so it never runs in
 # the normal test job — only on manual dispatch, nightly, or a PR labelled
 # "evals". It is gated on the model API key secret existing: without it the job
@@ -90,7 +90,7 @@ jobs:
 
       - name: Seed the workspace singleton
         if: steps.gate.outputs.run == 'true'
-        # The harness updates the settings singleton and finds Quinn's principal;
+        # The harness updates the settings singleton and finds Quackback AI's principal;
         # both come from the standard seed.
         run: bun run db:seed
 

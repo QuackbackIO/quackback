@@ -3,7 +3,7 @@ import { can } from '@/lib/server/policy/authorize'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import type { Actor } from '@/lib/server/policy/types'
 /**
- * Source-adapter seam for Quinn's grounding retrieval.
+ * Source-adapter seam for Quackback AI's grounding retrieval.
  *
  * `search` used to call the knowledge base directly (the only
  * grounding source that existed). This module generalizes that into a
@@ -82,7 +82,7 @@ export interface RetrievedItem {
 }
 
 /**
- * One grounding source Quinn can retrieve from. `sourceType` names the kind
+ * One grounding source Quackback AI can retrieve from. `sourceType` names the kind
  * of thing the source returns (mirrored on every item it produces).
  * `retrieve` takes the turn's retrieval ceiling (never a raw audience
  * string — see `./audience`) and returns already audience-scoped items; a
@@ -98,7 +98,7 @@ export interface RetrievedItem {
  * everything" — a missing scope is not the same as an unbounded one.
  *
  * `viewer` is the teammate the turn answers (the copilot's asker, or the
- * workspace assistant's requester), never Quinn's own service actor. A source
+ * workspace assistant's requester), never Quackback AI's own service actor. A source
  * whose rows carry team scope (closed tickets and past-conversation summaries) bounds its
  * results by it, and returns nothing without it.
  */
@@ -146,7 +146,7 @@ export const kbKnowledgeSource: KnowledgeSource = {
       id: a.id,
       sourceType: 'article' as const,
       title: a.title,
-      excerpt: a.content.slice(0, KNOWLEDGE_SNIPPET_CHARS),
+      excerpt: a.content.slice(0, KNOWLEDGE_PASSAGE_CHARS),
       score: a.score,
       updatedAt: a.updatedAt.toISOString(),
       citation: {

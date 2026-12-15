@@ -1,5 +1,5 @@
 /**
- * Feedback-posts grounding source for Quinn.
+ * Feedback-posts grounding source for Quackback AI.
  *
  * A second `KnowledgeSource` (see `./retrieval-sources`) alongside the
  * knowledge base: retrieval over `posts`, same audience-scoped hybrid shape as
@@ -8,17 +8,16 @@
  * query embedding is available, keyword-only otherwise. Registered per turn
  * when the resolved agent's `posts` knowledge toggle is on (config v3 — see
  * `resolveKnowledgeSources`), default off.
- *
- * Changelog entries have no tsvector or embedding today, so they are not a
- * grounding source yet — deferred, not in scope here.
  */
+import { nativePassageSearch } from './native-passage-search'
+import { keywordSearch } from './keyword-search'
 import { db, posts, boards, postStatuses, and, eq, isNull, sql } from '@/lib/server/db'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import { orTermsTsQuery } from '@/lib/server/domains/help-center/help-center-search.service'
 import type { ContentAudience } from './audience'
 import { notTestPrincipal } from '@/lib/server/test-data'
 import {
-  KNOWLEDGE_SNIPPET_CHARS,
+  KNOWLEDGE_PASSAGE_CHARS,
   type KnowledgeSource,
   type RetrievedItem,
 } from './retrieval-sources'
@@ -147,14 +146,15 @@ async function hybridQuery(
   // ("invalid input syntax for type integer"), killing the whole query.
   const combined = sql<number>`(${POSTS_KEYWORD_WEIGHT}::float8 * ${keyword} + ${POSTS_SEMANTIC_WEIGHT}::float8 * ${semantic})`
 
+  const passages = nativePassageSearch('post', posts.id, keywordSearch(query), vectorStr, minScore)
   return db
     .select({
       id: posts.id,
       title: posts.title,
-      content: trimmedContent(),
+      content: passages.excerpt(trimmedContent()),
       boardSlug: boards.slug,
       statusName: postStatuses.name,
-      score: combined.as('score'),
+      score: passages.rank(combined).as('score'),
       isPublic: isPublicBoard().as('is_public_board'),
       updatedAt: posts.updatedAt,
     })
@@ -172,7 +172,7 @@ async function hybridQuery(
           OR (
             ${posts.embedding} IS NOT NULL
             AND 1 - (${posts.embedding} <=> ${vectorStr}::vector) > ${minScore}
-          )
+          ) OR ${passages.hit}
         )`
       )
     )
@@ -190,14 +190,15 @@ async function keywordQuery(
   const tsQuery = orTermsTsQuery(query)
   const rank = sql<number>`ts_rank(${posts.searchVector}, ${tsQuery})`
 
+  const passages = nativePassageSearch('post', posts.id, keywordSearch(query))
   return db
     .select({
       id: posts.id,
       title: posts.title,
-      content: trimmedContent(),
+      content: passages.excerpt(trimmedContent()),
       boardSlug: boards.slug,
       statusName: postStatuses.name,
-      score: rank.as('score'),
+      score: passages.rank(rank).as('score'),
       isPublic: isPublicBoard().as('is_public_board'),
       updatedAt: posts.updatedAt,
     })
@@ -207,8 +208,7 @@ async function keywordQuery(
     .where(
       and(
         ...postsVisibilityConditions(ceiling),
-        sql`${posts.searchVector} @@ ${tsQuery}`,
-        sql`ts_rank(${posts.searchVector}, ${tsQuery}) > ${rankFloor}`
+        sql`((${posts.searchVector} @@ ${tsQuery} AND ts_rank(${posts.searchVector}, ${tsQuery}) > ${rankFloor}) OR ${passages.hit})`
       )
     )
     .orderBy(sql`score DESC`)
@@ -275,7 +275,7 @@ export const postsKnowledgeSource: KnowledgeSource = {
       // The status line leads the excerpt: a post's status is its roadmap
       // state (roadmap columns derive from statuses), so "is X planned?"
       // is answerable straight from the snippet.
-      excerpt: `${p.statusName ? `Status: ${p.statusName}\n` : ''}${p.content.slice(0, KNOWLEDGE_SNIPPET_CHARS)}`,
+      excerpt: `${p.statusName ? `Status: ${p.statusName}\n` : ''}${p.content.slice(0, KNOWLEDGE_PASSAGE_CHARS)}`,
       score: p.score,
       updatedAt: p.updatedAt.toISOString(),
       citation: {

@@ -53,8 +53,8 @@ function ActionLabel({ toolName }: { toolName: string }) {
   )
 }
 
-/** Quinn's outcome split as a proportional bar. System errors (a hand-off the
- *  platform forced, not Quinn's judgment) get a segment only when there were any. */
+/** Quackback AI's outcome split as a proportional bar. System errors (a hand-off the
+ *  platform forced, not Quackback AI's judgment) get a segment only when there were any. */
 function OutcomeBar({
   confirmed,
   assumed,
@@ -128,7 +128,7 @@ function OutcomeBar({
   )
 }
 
-/** The Quinn section: headline figures, the outcome split, what Quinn did with
+/** The Quackback AI section: headline figures, the outcome split, what Quackback AI did with
  *  its tools, and how the team used Copilot, all over one range. */
 export function AnalyticsQuinnSection({
   range,

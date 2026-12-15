@@ -1,5 +1,5 @@
 /**
- * Changelog grounding source for Quinn (Quinn Phase 4).
+ * Changelog grounding source for Quackback AI.
  *
  * A `KnowledgeSource` (see `./retrieval-sources`) over `changelog_entries`:
  * retrieval with the same audience-scoped hybrid shape as `posts-retrieval.ts`
@@ -18,6 +18,7 @@
  * Registered per the agent's config-v3 knowledge toggles (see
  * `resolveKnowledgeSources`); per-agent toggles arrive in Phase 3.
  */
+import { nativePassageSearch } from './native-passage-search'
 import { db, changelogEntries, and, isNull, sql } from '@/lib/server/db'
 import type { SQL } from 'drizzle-orm'
 import { isChangelogOpenToAnonymous } from '@/lib/server/domains/changelog/changelog.audience'
@@ -27,7 +28,7 @@ import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.ser
 import type { ContentAudience } from './audience'
 import { keywordMatch, keywordScore, keywordSearch, type KeywordSearch } from './keyword-search'
 import {
-  KNOWLEDGE_SNIPPET_CHARS,
+  KNOWLEDGE_PASSAGE_CHARS,
   type KnowledgeSource,
   type RetrievedItem,
 } from './retrieval-sources'
@@ -155,12 +156,19 @@ async function hybridQuery(
   // The weights ride as query parameters, cast so postgres reads them as floats.
   const combined = sql<number>`(${CHANGELOG_KEYWORD_WEIGHT}::float8 * ${keyword} + ${CHANGELOG_SEMANTIC_WEIGHT}::float8 * ${semantic})`
 
+  const passages = nativePassageSearch(
+    'changelog',
+    changelogEntries.id,
+    search,
+    vectorStr,
+    minScore
+  )
   return db
     .select({
       id: changelogEntries.id,
       title: changelogEntries.title,
-      content: trimmedContent(),
-      score: combined.as('score'),
+      content: passages.excerpt(trimmedContent()),
+      score: passages.rank(combined).as('score'),
       isPublished: isPublished().as('is_published'),
       updatedAt: changelogEntries.updatedAt,
     })
@@ -173,7 +181,7 @@ async function hybridQuery(
           OR (
             ${changelogEntries.embedding} IS NOT NULL
             AND 1 - (${changelogEntries.embedding} <=> ${vectorStr}::vector) > ${minScore}
-          )
+          ) OR ${passages.hit}
         )`
       )
     )
@@ -190,17 +198,23 @@ async function keywordQuery(
 ): Promise<ChangelogRow[]> {
   const keyword = keywordScore(search, entryWords(), entryText())
 
+  const passages = nativePassageSearch('changelog', changelogEntries.id, search)
   return db
     .select({
       id: changelogEntries.id,
       title: changelogEntries.title,
-      content: trimmedContent(),
-      score: keyword.as('score'),
+      content: passages.excerpt(trimmedContent()),
+      score: passages.rank(keyword).as('score'),
       isPublished: isPublished().as('is_published'),
       updatedAt: changelogEntries.updatedAt,
     })
     .from(changelogEntries)
-    .where(and(...changelogVisibilityConditions(ceiling), keywordHit(search, keyword)))
+    .where(
+      and(
+        ...changelogVisibilityConditions(ceiling),
+        sql`(${keywordHit(search, keyword)} OR ${passages.hit})`
+      )
+    )
     .orderBy(sql`score DESC`, sql`${changelogEntries.publishedAt} DESC NULLS LAST`)
     .limit(topK)
 }
@@ -256,7 +270,7 @@ export const changelogKnowledgeSource: KnowledgeSource = {
       id: e.id,
       sourceType: 'changelog' as const,
       title: e.title,
-      excerpt: e.content.slice(0, KNOWLEDGE_SNIPPET_CHARS),
+      excerpt: e.content.slice(0, KNOWLEDGE_PASSAGE_CHARS),
       score: e.score,
       updatedAt: e.updatedAt.toISOString(),
       citation: {

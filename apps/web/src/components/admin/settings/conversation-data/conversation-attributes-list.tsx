@@ -243,7 +243,7 @@ function AttributeFormDialog({
 
   // AI detection is select-only: clear it if the author switches away from
   // select (only reachable pre-creation, since type locks after that). On a
-  // NEW attribute it defaults ON when the type supports it, so Quinn assigns
+  // NEW attribute it defaults ON when the type supports it, so Quackback AI assigns
   // attributes automatically unless the author opts out; editing never
   // overrides the stored choice.
   useEffect(() => {

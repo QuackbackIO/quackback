@@ -1,5 +1,5 @@
 /**
- * Changelog embedding service (Quinn Phase 4: changelog grounding).
+ * Changelog embedding service (Quackback AI Phase 4: changelog grounding).
  *
  * Embeds a published changelog entry for semantic retrieval
  * (changelog-retrieval.ts), mirroring the post-embedding hook pattern

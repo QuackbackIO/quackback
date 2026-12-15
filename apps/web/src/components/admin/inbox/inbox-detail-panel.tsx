@@ -310,7 +310,7 @@ export interface InboxDetailPanelProps {
  * type), assembled from the existing per-kind pieces. Section order: Contact
  * (requester principal, hidden for back_office/tracker), Ticket card (ticket
  * properties + the create-ticket empty slot), Properties, Attributes
- * (conversation-only), Links, Quinn activity (conversation-only). Details/
+ * (conversation-only), Links, Quackback AI activity (conversation-only). Details/
  * Copilot tabs unchanged from the pre-M5 conversation-only panel.
  */
 export const InboxDetailPanel = memo(function InboxDetailPanel({
@@ -1142,7 +1142,7 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
           </Collapsible>
         )}
 
-        {/* 7. Quinn AI activity — conversation-only. */}
+        {/* 7. Quackback AI activity — conversation-only. */}
         {!isTicketItem && aiActivity && (
           <div className="space-y-2.5 border-t border-border/30 pt-4">
             <div className="flex items-center justify-between">

@@ -93,7 +93,7 @@ import {
   resolveAssistantKnowledgeSnapshot,
   describeEnabledKnowledgeSources,
   kbKnowledgeSource,
-  KNOWLEDGE_SNIPPET_CHARS,
+  KNOWLEDGE_PASSAGE_CHARS,
 } from '../retrieval-sources'
 import { DEFAULT_ASSISTANT_CONFIG } from '@/lib/shared/assistant/config'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -201,7 +201,7 @@ describe('kbKnowledgeSource', () => {
       id: 'article_1',
       sourceType: 'article',
       title: 'Title article_1',
-      excerpt: 'X'.repeat(KNOWLEDGE_SNIPPET_CHARS),
+      excerpt: 'X'.repeat(KNOWLEDGE_PASSAGE_CHARS),
       score: 0.87,
       // The row's own updated_at, ISO-encoded for the copilot freshness line —
       // on the item here; the runtime copies it onto the ledgered citation for
