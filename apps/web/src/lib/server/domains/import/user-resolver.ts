@@ -11,7 +11,7 @@
  * use within the in-app CSV import flow.
  */
 
-import { db, eq, and, isNull, sql, asc, user, principal } from '@/lib/server/db'
+import { db, eq, and, inArray, isNull, sql, asc, user, principal } from '@/lib/server/db'
 import { createId, type PrincipalId, type UserId } from '@quackback/ids'
 import { createPrincipals } from '@/lib/server/domains/principals/principal.factory'
 
@@ -36,8 +36,57 @@ function nameCacheKey(name: string): string {
  *   name-only contacts (never matches an identified user by display name)
  */
 export class ImportUserResolver {
-  private cache = new Map<string, PrincipalId>()
+  // null records a lookup miss until the first CSV row queues the create.
+  private cache = new Map<string, PrincipalId | null>()
   private pendingCreates: PendingUser[] = []
+
+  /**
+   * Look up one batch without creating people. Resolve in CSV order afterwards:
+   * the first occurrence still owns the name, verification flag and preview badge.
+   * A post can have many voters, so cap each lookup independently of the row limit.
+   */
+  async preload(people: Iterable<{ email?: string | null; name?: string | null }>): Promise<void> {
+    const emails = new Set<string>()
+    const names = new Set<string>()
+    for (const person of people) {
+      const email = person.email?.trim().toLowerCase()
+      if (email) {
+        if (!this.cache.has(email)) emails.add(email)
+      } else {
+        const name = person.name?.trim().toLowerCase()
+        if (name && !this.cache.has(nameCacheKey(name))) names.add(name)
+      }
+    }
+
+    const batchSize = 500
+    const byEmail = [...emails]
+    for (let start = 0; start < byEmail.length; start += batchSize) {
+      const batch = byEmail.slice(start, start + batchSize)
+      const rows = await db
+        .select({ email: user.email, principalId: principal.id })
+        .from(user)
+        .innerJoin(principal, eq(principal.userId, user.id))
+        .where(inArray(user.email, batch))
+      for (const email of batch) this.cache.set(email, null)
+      for (const row of rows) if (row.email) this.cache.set(row.email, row.principalId)
+    }
+
+    // A name-only contact must never select an identified person. Keep the
+    // earliest matching principal if several contacts share the same name.
+    const byName = [...names]
+    const lowered = sql<string>`lower(${principal.displayName})`
+    for (let start = 0; start < byName.length; start += batchSize) {
+      const batch = byName.slice(start, start + batchSize)
+      const rows = await db
+        .selectDistinctOn([lowered], { name: lowered, principalId: principal.id })
+        .from(user)
+        .innerJoin(principal, eq(principal.userId, user.id))
+        .where(and(isNull(user.email), inArray(lowered, batch)))
+        .orderBy(lowered, asc(principal.createdAt))
+      for (const name of batch) this.cache.set(nameCacheKey(name), null)
+      for (const row of rows) this.cache.set(nameCacheKey(row.name), row.principalId)
+    }
+  }
 
   /**
    * Resolve a CSV author to a principal ID.
@@ -60,88 +109,23 @@ export class ImportUserResolver {
     name: string | null | undefined,
     emailVerified = true
   ): Promise<PrincipalId> {
-    const normalizedEmail = email?.toLowerCase().trim() ?? ''
-    if (normalizedEmail) {
-      return this.resolveByEmail(normalizedEmail, name, emailVerified)
-    }
-
+    const normalizedEmail = email?.trim().toLowerCase() ?? ''
     const trimmedName = name?.trim() ?? ''
-    if (trimmedName) {
-      return this.resolveByName(trimmedName)
-    }
+    if (!normalizedEmail && !trimmedName) throw new Error('Import author requires a name or email')
+    const key = normalizedEmail || nameCacheKey(trimmedName)
+    if (!this.cache.has(key)) await this.preload([{ email, name }])
+    const existing = this.cache.get(key)
+    if (existing) return existing
 
-    throw new Error('Import author requires a name or email')
-  }
-
-  private async resolveByEmail(
-    normalizedEmail: string,
-    name: string | null | undefined,
-    emailVerified: boolean
-  ): Promise<PrincipalId> {
-    if (this.cache.has(normalizedEmail)) {
-      return this.cache.get(normalizedEmail)!
-    }
-
-    const existing = await db
-      .select({ principalId: principal.id })
-      .from(user)
-      .innerJoin(principal, eq(principal.userId, user.id))
-      .where(eq(user.email, normalizedEmail))
-      .limit(1)
-
-    if (existing.length > 0) {
-      const principalId = existing[0].principalId as PrincipalId
-      this.cache.set(normalizedEmail, principalId)
-      return principalId
-    }
-
-    const userId = createId('user')
-    const principalId = createId('principal')
-    const displayName = name?.trim() || normalizedEmail.split('@')[0]
-
-    this.pendingCreates.push({
-      principalId,
-      userId,
-      email: normalizedEmail,
-      name: displayName,
-      emailVerified,
-    })
-    this.cache.set(normalizedEmail, principalId)
-    return principalId
-  }
-
-  private async resolveByName(trimmedName: string): Promise<PrincipalId> {
-    const cacheKey = nameCacheKey(trimmedName)
-    if (this.cache.has(cacheKey)) {
-      return this.cache.get(cacheKey)!
-    }
-
-    const existing = await db
-      .select({ principalId: principal.id })
-      .from(user)
-      .innerJoin(principal, eq(principal.userId, user.id))
-      .where(
-        and(isNull(user.email), sql`lower(${principal.displayName}) = ${trimmedName.toLowerCase()}`)
-      )
-      .orderBy(asc(principal.createdAt))
-      .limit(1)
-
-    if (existing.length > 0) {
-      const principalId = existing[0].principalId as PrincipalId
-      this.cache.set(cacheKey, principalId)
-      return principalId
-    }
-
-    const userId = createId('user')
     const principalId = createId('principal')
     this.pendingCreates.push({
       principalId,
-      userId,
-      email: null,
-      name: trimmedName,
-      emailVerified: false,
+      userId: createId('user'),
+      email: normalizedEmail || null,
+      name: trimmedName || normalizedEmail.split('@')[0],
+      emailVerified: normalizedEmail ? emailVerified : false,
     })
-    this.cache.set(cacheKey, principalId)
+    this.cache.set(key, principalId)
     return principalId
   }
 
