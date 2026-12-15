@@ -7732,6 +7732,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Maglagay ng valid na pampublikong URL.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Ikonekta ulit ang Slack bago i-enable ang assistant.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "I-register ang Slack routing bago i-enable ang assistant.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Nabago ang mga setting ng notification sa ibang session. Suriin ang mga ito bago mag-save.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Nagbago ang mga setting ng AI agent sa ibang session. I-reload ang pinakabagong mga setting at subukan ulit.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Pumili muna ng project o repository sa mga setting ng integration.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Dapat may admin permission ang nakakonektang Linear account para makagawa ng mga webhook. Pakikonekta ulit gamit ang account ng workspace admin.",

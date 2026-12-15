@@ -7781,6 +7781,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Gib eine gültige öffentliche URL ein.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Verbinde Slack neu, bevor du den Assistenten aktivierst.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Registriere die Slack-Weiterleitung, bevor du den Assistenten aktivierst.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Die Benachrichtigungseinstellungen wurden in einer anderen Sitzung geändert. Prüfe sie vor dem Speichern.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Die Einstellungen des KI-Agenten wurden in einer anderen Sitzung geändert. Lade die neuesten Einstellungen und versuch es erneut.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Wähle zuerst ein Projekt oder Repository in den Einstellungen der Integration.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Das verbundene Linear-Konto braucht Adminrechte, um Webhooks zu erstellen. Verbinde es bitte mit einem Admin-Konto des Workspace neu.",

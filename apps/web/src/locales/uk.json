@@ -7781,6 +7781,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Введіть дійсний загальнодоступний URL.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Перепідключіть Slack, перш ніж вмикати асистента.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Зареєструйте маршрутизацію Slack, перш ніж вмикати асистента.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Налаштування сповіщень змінено в іншому сеансі. Перевірте їх перед збереженням.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Налаштування ШІ-агента змінили в іншому сеансі. Перезавантажте актуальні налаштування та спробуйте ще раз.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Спочатку виберіть проєкт або репозиторій у налаштуваннях інтеграції.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Підключений обліковий запис Linear має мати права адміністратора, щоб створювати вебхуки. Перепідключіться з обліковим записом адміністратора робочого простору.",

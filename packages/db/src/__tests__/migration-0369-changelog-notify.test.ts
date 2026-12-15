@@ -35,6 +35,7 @@ it('recovers only explicit choices from matching active schedules, once', async 
         'invalid',
         'stale',
         'edited',
+        'olderByOneSecond',
         'unrelated',
         'done',
       ]) {
@@ -52,7 +53,7 @@ it('recovers only explicit choices from matching active schedules, once', async 
         await tx`INSERT INTO job_queue (dedupe_key, payload, status, created_at, run_at)
           VALUES (${`changelog-publish--${entry}`},
                   ${tx.json({ hookType: '__changelog_publish__', config })},
-                  ${status}, now() - ${name === 'edited' ? 1 : 0} * interval '1 day',
+                  ${status}, now() - ${name === 'edited' ? 86400 : name === 'olderByOneSecond' ? 1 : 0} * interval '1 second',
                   now() + ${name === 'stale' ? 2 : 1} * interval '1 day')`
       }
 
@@ -69,6 +70,8 @@ it('recovers only explicit choices from matching active schedules, once', async 
         invalid: null,
         stale: null,
         edited: null,
+        // Clock skew and a superseded job on the same schedule look alike.
+        olderByOneSecond: null,
         unrelated: null,
         done: null,
       })

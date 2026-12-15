@@ -7732,6 +7732,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "有効な公開URLを入力してください。",
   "admin.shell.errorNotice.code.slackReconnectRequired": "アシスタントを有効にする前に、Slackを再接続してください。",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "アシスタントを有効にする前に、Slackのルーティングを登録してください。",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "別のセッションで通知設定が変更されました。保存する前に設定を確認してください。",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "AIエージェントの設定が別のセッションで変更されました。最新の設定を再読み込みして、もう一度お試しください。",
   "admin.shell.errorNotice.code.integrationTargetRequired": "先に連携の設定でプロジェクトまたはリポジトリを選んでください。",
   "admin.shell.errorNotice.code.linearAdminRequired": "Webhookを作成するには、接続しているLinearアカウントに管理者権限が必要です。ワークスペースの管理者アカウントで再接続してください。",

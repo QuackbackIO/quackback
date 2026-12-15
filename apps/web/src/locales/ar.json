@@ -7781,6 +7781,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "أدخل عنوان URL عامًا صالحًا.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "أعد ربط Slack قبل تفعيل المساعد.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "سجّل توجيه Slack قبل تفعيل المساعد.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "تغيّرت إعدادات الإشعارات في جلسة أخرى. راجعها قبل الحفظ.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "تغيّرت إعدادات وكيل الذكاء الاصطناعي في جلسة أخرى. أعد تحميل أحدث الإعدادات وحاول مرة أخرى.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "اختر مشروعًا أو مستودعًا في إعدادات التكامل أولًا.",
   "admin.shell.errorNotice.code.linearAdminRequired": "يجب أن يملك حساب Linear المرتبط صلاحيات المسؤول لإنشاء ويب هوك. أعد الربط بحساب مسؤول لمساحة العمل.",

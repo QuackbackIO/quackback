@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Introduceți un URL public valid.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Reconectați Slack înainte de a activa asistentul.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Înregistrați rutarea Slack înainte de a activa asistentul.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Setările de notificare s-au schimbat într-o altă sesiune. Verifică-le înainte de a salva.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Setările agentului AI au fost modificate în altă sesiune. Reîncărcați cele mai recente setări și încercați din nou.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Alegeți mai întâi un proiect sau un repository în setările integrării.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Contul Linear conectat trebuie să aibă permisiuni de administrator pentru a crea webhookuri. Reconectați-vă cu un cont de administrator al spațiului de lucru.",

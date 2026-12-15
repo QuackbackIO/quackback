@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Weka URL sahihi ya umma.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Unganisha Slack upya kabla ya kuwezesha msaidizi.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Sajili uelekezaji wa Slack kabla ya kuwezesha msaidizi.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Mipangilio ya arifa imebadilishwa katika kipindi kingine. Ikague kabla ya kuhifadhi.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Mipangilio ya wakala wa AI imebadilishwa katika kipindi kingine. Pakia mipangilio ya karibuni na ujaribu tena.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Chagua mradi au hazina katika mipangilio ya muunganisho kwanza.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Akaunti ya Linear iliyounganishwa lazima iwe na ruhusa za msimamizi ili kuunda webhook. Tafadhali unganisha upya kwa akaunti ya msimamizi wa eneo la kazi.",

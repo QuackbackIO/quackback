@@ -84,6 +84,8 @@ export interface UpdateChangelogInput {
   announceOnLauncher?: boolean
   /** Omit to keep the saved choice, including when rescheduling. */
   notify?: boolean
+  /** Compare with the unclaimed entry at save time. Null means on hold. */
+  expectedNotify?: boolean | null
 }
 
 /**

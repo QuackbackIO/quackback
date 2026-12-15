@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Toʻgʻri ommaviy URL kiriting.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Yordamchini yoqishdan oldin Slackni qayta ulang.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Yordamchini yoqishdan oldin Slack yoʻnaltirishini roʻyxatdan oʻtkazing.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Bildirishnoma sozlamalari boshqa seansda oʻzgartirildi. Saqlashdan oldin ularni tekshiring.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "AI yordamchi sozlamalari boshqa sessiyada oʻzgartirildi. Eng soʻnggi sozlamalarni qayta yuklang va qayta urinib koʻring.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Avval integratsiya sozlamalarida loyiha yoki repozitoriyni tanlang.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Webhook yaratish uchun ulangan Linear hisobida administrator huquqlari boʻlishi kerak. Iltimos, ish maydoni administratori hisobi bilan qayta ulang.",

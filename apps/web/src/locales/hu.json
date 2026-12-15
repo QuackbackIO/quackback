@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Adj meg egy érvényes nyilvános URL-t.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Az asszisztens bekapcsolása előtt csatlakoztasd újra a Slacket.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Az asszisztens bekapcsolása előtt regisztráld a Slack-útválasztást.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Az értesítési beállítások egy másik munkamenetben megváltoztak. Mentés előtt ellenőrizd őket.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Az MI-ügynök beállításai egy másik munkamenetben módosultak. Töltsd be a legfrissebb beállításokat, és próbáld újra.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Előbb válassz projektet vagy tárolót az integráció beállításaiban.",
   "admin.shell.errorNotice.code.linearAdminRequired": "A webhookok létrehozásához a csatlakoztatott Linear-fióknak adminisztrátori jogosultsággal kell rendelkeznie. Csatlakozz újra egy munkaterület-adminisztrátori fiókkal.",

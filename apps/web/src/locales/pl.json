@@ -7781,6 +7781,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Wpisz prawidłowy publiczny URL.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Połącz Slacka ponownie, zanim włączysz asystenta.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Zarejestruj kierowanie Slacka, zanim włączysz asystenta.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Ustawienia powiadomień zmieniono w innej sesji. Sprawdź je przed zapisaniem.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Ustawienia agenta AI zostały zmienione w innej sesji. Wczytaj najnowsze ustawienia i spróbuj ponownie.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Najpierw wybierz projekt lub repozytorium w ustawieniach integracji.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Połączone konto Linear musi mieć uprawnienia administratora, aby tworzyć webhooki. Połącz ponownie, używając konta administratora obszaru roboczego.",

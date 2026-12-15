@@ -7732,6 +7732,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "कोई मान्य सार्वजनिक URL डालें।",
   "admin.shell.errorNotice.code.slackReconnectRequired": "असिस्टेंट चालू करने से पहले Slack को फिर से कनेक्ट करें।",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "असिस्टेंट चालू करने से पहले Slack रूटिंग रजिस्टर करें।",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "सूचना सेटिंग किसी अन्य सत्र में बदली गई हैं। सहेजने से पहले उनकी जाँच करें।",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "AI एजेंट की सेटिंग किसी दूसरे सेशन में बदल दी गई। नई सेटिंग रीलोड करें और फिर से कोशिश करें।",
   "admin.shell.errorNotice.code.integrationTargetRequired": "पहले इंटीग्रेशन की सेटिंग में कोई प्रोजेक्ट या रिपॉज़िटरी चुनें।",
   "admin.shell.errorNotice.code.linearAdminRequired": "webhook बनाने के लिए कनेक्ट किए गए Linear खाते के पास एडमिन अनुमतियां होनी चाहिए। कृपया वर्कस्पेस एडमिन खाते से फिर से कनेक्ट करें।",

@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Anna kelvollinen julkinen URL.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Yhdistä Slack uudelleen ennen kuin otat avustajan käyttöön.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Rekisteröi Slack-reititys ennen kuin otat avustajan käyttöön.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Ilmoitusasetuksia on muutettu toisessa istunnossa. Tarkista ne ennen tallentamista.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Tekoälyagentin asetuksia muutettiin toisessa istunnossa. Lataa uusimmat asetukset ja yritä uudelleen.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Valitse ensin projekti tai repositorio integraation asetuksista.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Yhdistetyllä Linear-tilillä täytyy olla ylläpitäjän oikeudet webhookien luomiseen. Yhdistä uudelleen työtilan ylläpitäjän tilillä.",

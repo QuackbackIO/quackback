@@ -127,8 +127,7 @@ describe('notifyChangelogPublished (atomic claim)', () => {
 
     expect(result).toBe('announced')
     expect(dispatchChangelogPublished).toHaveBeenCalledTimes(1)
-    // The payload is built from the claimed row, and rethrow is opted in so an
-    // enqueue failure reaches the release path.
+    // Dispatch uses the transaction that holds the first-publication claim.
     expect(dispatchChangelogPublished).toHaveBeenCalledWith(
       ACTOR,
       expect.objectContaining({
@@ -138,7 +137,7 @@ describe('notifyChangelogPublished (atomic claim)', () => {
         publishedAt: expect.any(Date),
         linkedPostCount: 0,
       }),
-      { rethrow: true }
+      (await import('@/lib/server/db')).db
     )
   })
 
@@ -227,7 +226,7 @@ describe('notifyChangelogPublished (atomic claim)', () => {
     expect(mockUpdateSet).toHaveBeenCalledWith({ notifiedAt: expect.any(Date) })
   })
 
-  it('releases the claim (notifiedAt back to null) when dispatch fails', async () => {
+  it('relies on rollback instead of separately clearing a failed claim', async () => {
     mockClaimResult = [baseEntry()]
     const { notifyChangelogPublished } = await import('../changelog.service')
     const { dispatchChangelogPublished } = await import('@/lib/server/events/dispatch')
@@ -236,11 +235,8 @@ describe('notifyChangelogPublished (atomic claim)', () => {
     const result = await notifyChangelogPublished(ENTRY_ID, ACTOR)
 
     expect(result).toBeNull()
-    // Exactly two writes: the claim (a Date) then the release (null), in order,
-    // so the reconciler can retry the entry.
-    expect(mockUpdateSet).toHaveBeenCalledTimes(2)
-    expect(mockUpdateSet).toHaveBeenNthCalledWith(1, { notifiedAt: expect.any(Date) })
-    expect(mockUpdateSet).toHaveBeenNthCalledWith(2, { notifiedAt: null })
+    expect(mockUpdateSet).toHaveBeenCalledTimes(1)
+    expect(mockUpdateSet).toHaveBeenCalledWith({ notifiedAt: expect.any(Date) })
   })
 })
 

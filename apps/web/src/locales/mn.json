@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Хүчинтэй нийтийн URL оруулна уу.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Туслахыг идэвхжүүлэхээс өмнө Slack-ийг дахин холбоно уу.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Туслахыг идэвхжүүлэхээс өмнө Slack чиглүүлэлтийг бүртгэнэ үү.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Мэдэгдлийн тохиргоог өөр сешнд өөрчилсөн байна. Хадгалахаасаа өмнө шалгана уу.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "AI агентын тохиргоо өөр сесст өөрчлөгдсөн байна. Хамгийн сүүлийн тохиргоог ачаалаад дахин оролдоно уу.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Эхлээд интеграцын тохиргоонд төсөл эсвэл репозитори сонгоно уу.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Webhook үүсгэхийн тулд холбогдсон Linear бүртгэл админ эрхтэй байх ёстой. Ажлын орчны админ бүртгэлээр дахин холбоно уу.",

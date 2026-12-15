@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Zadejte platnou veřejnou URL.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Před zapnutím asistenta znovu připojte Slack.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Před zapnutím asistenta zaregistrujte směrování pro Slack.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Nastavení oznámení se změnilo v jiné relaci. Před uložením ho zkontrolujte.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Nastavení AI agenta se změnilo v jiné relaci. Načtěte nejnovější nastavení a zkuste to znovu.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Nejprve v nastavení integrace vyberte projekt nebo repozitář.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Připojený účet Linear musí mít oprávnění administrátora, aby mohl vytvářet webhooky. Připojte se prosím znovu pomocí účtu administrátora pracovního prostoru.",

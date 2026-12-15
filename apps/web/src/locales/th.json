@@ -7781,6 +7781,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "ป้อน URL สาธารณะที่ถูกต้อง",
   "admin.shell.errorNotice.code.slackReconnectRequired": "เชื่อมต่อ Slack ใหม่ก่อนเปิดใช้ผู้ช่วย",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "ลงทะเบียนการกำหนดเส้นทาง Slack ก่อนเปิดใช้ผู้ช่วย",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "การตั้งค่าการแจ้งเตือนมีการเปลี่ยนแปลงในเซสชันอื่น โปรดตรวจสอบก่อนบันทึก",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "การตั้งค่าเอเจนต์ AI ถูกเปลี่ยนในเซสชันอื่น โหลดค่าล่าสุดแล้วลองอีกครั้ง",
   "admin.shell.errorNotice.code.integrationTargetRequired": "เลือกโปรเจกต์หรือรีโพซิทอรีในการตั้งค่าการผสานรวมก่อน",
   "admin.shell.errorNotice.code.linearAdminRequired": "บัญชี Linear ที่เชื่อมต่อต้องมีสิทธิ์ผู้ดูแลระบบเพื่อสร้างเว็บฮุก โปรดเชื่อมต่อใหม่ด้วยบัญชีผู้ดูแลเวิร์กสเปซ",

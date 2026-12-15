@@ -7732,6 +7732,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Masukkan URL awam yang sah.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Sambung semula Slack sebelum mendayakan pembantu.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Daftarkan penghalaan Slack sebelum mendayakan pembantu.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Tetapan pemberitahuan telah berubah dalam sesi lain. Semak tetapan sebelum menyimpan.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Tetapan ejen AI telah diubah dalam sesi lain. Muat semula tetapan terkini dan cuba lagi.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Pilih projek atau repositori dalam tetapan integrasi dahulu.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Akaun Linear yang disambungkan mesti mempunyai kebenaran pentadbir untuk mencipta webhook. Sila sambung semula dengan akaun pentadbir ruang kerja.",

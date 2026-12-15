@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Geçerli, herkese açık bir URL girin.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Asistanı etkinleştirmeden önce Slack'i yeniden bağlayın.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Asistanı etkinleştirmeden önce Slack yönlendirmesini kaydedin.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Bildirim ayarları başka bir oturumda değiştirildi. Kaydetmeden önce ayarları gözden geçirin.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Yapay zeka asistanı ayarları başka bir oturumda değiştirildi. En son ayarları yükleyip tekrar deneyin.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Önce entegrasyon ayarlarından bir proje veya depo seçin.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Webhook oluşturabilmek için bağlı Linear hesabının yönetici izinleri olmalı. Lütfen bir çalışma alanı yöneticisi hesabıyla yeniden bağlanın.",

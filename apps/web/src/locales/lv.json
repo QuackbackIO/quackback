@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Ievadiet derīgu publisku URL.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Pirms asistenta iespējošanas atkārtoti pievienojiet Slack.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Pirms asistenta iespējošanas reģistrējiet Slack maršrutēšanu.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Citā sesijā ir mainīti paziņojumu iestatījumi. Pārskatiet tos pirms saglabāšanas.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "MI aģenta iestatījumi tika mainīti citā sesijā. Ielādējiet jaunākos iestatījumus un mēģiniet vēlreiz.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Vispirms integrācijas iestatījumos izvēlieties projektu vai repozitoriju.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Pievienotajam Linear kontam jābūt administratora atļaujām, lai izveidotu webhook. Lūdzu, pievienojiet to atkārtoti ar darbvietas administratora kontu.",

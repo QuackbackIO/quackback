@@ -7732,6 +7732,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "একটি সঠিক পাবলিক URL দিন।",
   "admin.shell.errorNotice.code.slackReconnectRequired": "সহকারী চালু করার আগে Slack আবার সংযুক্ত করুন।",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "সহকারী চালু করার আগে Slack রাউটিং নিবন্ধন করুন।",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "অন্য একটি সেশনে বিজ্ঞপ্তির সেটিংস বদলেছে। সংরক্ষণের আগে সেগুলো দেখে নিন।",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "অন্য একটি সেশনে AI এজেন্টের সেটিংস বদলানো হয়েছে। সর্বশেষ সেটিংস রিলোড করে আবার চেষ্টা করুন।",
   "admin.shell.errorNotice.code.integrationTargetRequired": "আগে ইন্টিগ্রেশন সেটিংসে একটি প্রজেক্ট বা রিপোজিটরি বেছে নিন।",
   "admin.shell.errorNotice.code.linearAdminRequired": "ওয়েবহুক তৈরি করতে সংযুক্ত Linear অ্যাকাউন্টে অ্যাডমিন অনুমতি থাকতে হবে। একটি ওয়ার্কস্পেস অ্যাডমিন অ্যাকাউন্ট দিয়ে আবার সংযুক্ত করুন।",

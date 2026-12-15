@@ -7732,6 +7732,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Nhập một URL công khai hợp lệ.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Hãy kết nối lại Slack trước khi bật trợ lý.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Hãy đăng ký định tuyến Slack trước khi bật trợ lý.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Cài đặt thông báo đã thay đổi trong một phiên khác. Hãy kiểm tra lại trước khi lưu.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Cài đặt nhân viên AI đã được thay đổi trong một phiên khác. Hãy tải lại cài đặt mới nhất và thử lại.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Hãy chọn một dự án hoặc kho mã trong cài đặt tích hợp trước.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Tài khoản Linear đã kết nối phải có quyền quản trị để tạo webhook. Vui lòng kết nối lại bằng tài khoản quản trị viên của không gian làm việc.",

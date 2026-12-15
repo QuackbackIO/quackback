@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Sisesta kehtiv avalik URL.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Enne assistendi lubamist ühenda Slack uuesti.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Enne assistendi lubamist registreeri Slacki marsruutimine.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Teavituste seadeid muudeti teises seansis. Vaata need enne salvestamist üle.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "AI-agendi seadeid muudeti teises seansis. Laadi uusimad seaded ja proovi uuesti.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Vali kõigepealt integratsiooni seadetes projekt või repositoorium.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Ühendatud Lineari kontol peab webhookide loomiseks olema administraatori õigused. Ühenda uuesti tööruumi administraatori kontoga.",

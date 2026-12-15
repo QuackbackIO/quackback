@@ -107,6 +107,7 @@ export const updateChangelogFn = createServerFn({ method: 'POST' })
     const entry = await updateChangelog(
       data.id as ChangelogId,
       {
+        expectedNotify: data.expectedNotify,
         title: data.title,
         content: data.content,
         contentJson: data.contentJson

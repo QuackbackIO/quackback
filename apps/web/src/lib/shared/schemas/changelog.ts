@@ -69,6 +69,8 @@ export const updateChangelogSchema = z.object({
   announceOnLauncher: z.boolean().optional(),
   /** Omit to keep the saved publication choice. */
   notify: z.boolean().optional(),
+  /** The choice the editor reviewed. Null means it was on hold. */
+  expectedNotify: z.boolean().nullable().optional(),
 })
 
 /**

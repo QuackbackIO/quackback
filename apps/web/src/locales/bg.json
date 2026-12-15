@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Въведете валиден публичен URL адрес.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Свържете отново Slack, преди да включите асистента.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Регистрирайте маршрутизирането в Slack, преди да включите асистента.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Настройките за известия са променени в друга сесия. Прегледайте ги, преди да запазите.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Настройките на AI агента са променени в друга сесия. Презаредете най-новите настройки и опитайте отново.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Първо изберете проект или хранилище в настройките на интеграцията.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Свързаният акаунт в Linear трябва да има администраторски права, за да създава уебхукове. Свържете се отново с акаунт на администратор на работното пространство.",

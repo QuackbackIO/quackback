@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Εισαγάγετε ένα έγκυρο δημόσιο URL.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Συνδέστε ξανά το Slack πριν ενεργοποιήσετε τον βοηθό.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Καταχωρίστε τη δρομολόγηση του Slack πριν ενεργοποιήσετε τον βοηθό.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Οι ρυθμίσεις ειδοποιήσεων άλλαξαν σε άλλη συνεδρία. Ελέγξτε τις πριν από την αποθήκευση.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Οι ρυθμίσεις του πράκτορα AI άλλαξαν σε άλλη συνεδρία. Φορτώστε τις πιο πρόσφατες ρυθμίσεις και δοκιμάστε ξανά.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Επιλέξτε πρώτα ένα έργο ή αποθετήριο στις ρυθμίσεις της ενοποίησης.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Ο συνδεδεμένος λογαριασμός Linear πρέπει να έχει δικαιώματα διαχειριστή για να δημιουργεί webhook. Συνδεθείτε ξανά με λογαριασμό διαχειριστή του χώρου εργασίας.",

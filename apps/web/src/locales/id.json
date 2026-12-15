@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Masukkan URL publik yang valid.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Hubungkan ulang Slack sebelum mengaktifkan asisten.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Daftarkan perutean Slack sebelum mengaktifkan asisten.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Pengaturan notifikasi berubah di sesi lain. Periksa sebelum menyimpan.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Pengaturan agen AI diubah di sesi lain. Muat ulang pengaturan terbaru dan coba lagi.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Pilih proyek atau repositori di pengaturan integrasi terlebih dahulu.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Akun Linear yang terhubung harus memiliki izin admin untuk membuat webhook. Hubungkan ulang dengan akun admin ruang kerja.",

@@ -7732,6 +7732,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "درست عوامی URL درج کریں۔",
   "admin.shell.errorNotice.code.slackReconnectRequired": "معاون فعال کرنے سے پہلے Slack دوبارہ کنکٹ کریں۔",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "معاون فعال کرنے سے پہلے Slack روٹنگ رجسٹر کریں۔",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "اطلاعات کی ترتیبات کسی دوسرے سیشن میں تبدیل ہوئی ہیں۔ محفوظ کرنے سے پہلے ان کا جائزہ لیں۔",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "AI ایجنٹ کی ترتیبات کسی اور سیشن میں بدل گئیں۔ تازہ ترین ترتیبات دوبارہ لوڈ کریں اور دوبارہ کوشش کریں۔",
   "admin.shell.errorNotice.code.integrationTargetRequired": "پہلے انٹیگریشن کی ترتیبات میں کوئی پروجیکٹ یا ریپوزیٹری منتخب کریں۔",
   "admin.shell.errorNotice.code.linearAdminRequired": "ویب ہکس بنانے کے لیے کنکٹ شدہ Linear اکاؤنٹ کے پاس منتظم کی اجازتیں ہونی چاہییں۔ براہِ کرم ورک اسپیس کے منتظم اکاؤنٹ سے دوبارہ کنکٹ کریں۔",

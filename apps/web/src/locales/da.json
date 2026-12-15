@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Angiv en gyldig offentlig URL.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Forbind Slack igen, før du aktiverer assistenten.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Registrer Slack-routing, før du aktiverer assistenten.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Indstillingerne for notifikationer er ændret i en anden session. Gennemgå dem, før du gemmer.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Indstillingerne for AI-agenten er ændret i en anden session. Genindlæs de nyeste indstillinger, og prøv igen.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Vælg først et projekt eller repository i integrationens indstillinger.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Den forbundne Linear-konto skal have administratortilladelser for at oprette webhooks. Forbind igen med en administratorkonto til arbejdsområdet.",

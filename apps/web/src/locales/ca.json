@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Introdueix una URL pública vàlida.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Torna a connectar Slack abans d’activar l’assistent.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Registra l’encaminament d’Slack abans d’activar l’assistent.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "La configuració de les notificacions ha canviat en una altra sessió. Revisa-la abans de desar.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "La configuració de l’agent d’IA ha canviat en una altra sessió. Torna a carregar la configuració més recent i torna-ho a provar.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Primer tria un projecte o un repositori a la configuració de la integració.",
   "admin.shell.errorNotice.code.linearAdminRequired": "El compte de Linear connectat ha de tenir permisos d’administrador per crear webhooks. Torna a connectar-te amb un compte d’administrador de l’espai de treball.",

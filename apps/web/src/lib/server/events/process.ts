@@ -19,6 +19,7 @@ import { HOOK_RETRY_ATTEMPTS } from './retry-schedule'
 import type { HookJobData } from './hook-job'
 import type { EventData } from './types'
 import { logger } from '@/lib/server/logger'
+import type { Transaction } from '@/lib/server/db'
 
 const log = logger.child({ component: 'event-process' })
 
@@ -31,7 +32,7 @@ export type { HookJobData }
  * Process an event by resolving targets and enqueuing hooks.
  * Target resolution is awaited (~10-50ms). Hook execution runs in the background.
  */
-export async function processEvent(event: EventData): Promise<void> {
+export async function processEvent(event: EventData, tx?: Transaction): Promise<void> {
   // EVENTING-V2 cutover: workflow triggers now ride the outbox → relay →
   // 'workflow' hook (workflowTriggerResolver), so the legacy fire-and-forget
   // enqueue-into-the-workflow-queue branch that used to live here is gone. The
@@ -45,7 +46,11 @@ export async function processEvent(event: EventData): Promise<void> {
   // queues the event's reactions (SLA clocks, pair-ticket reopen, CSAT confirm,
   // close summaries; see event-reactions.ts), so nothing reacts in-process.
   const { writeEventToOutbox } = await import('./outbox-dispatch')
-  await writeEventToOutbox(event)
+  if (tx) {
+    if (!(await writeEventToOutbox(event, tx))) throw new Error(`Unregistered event ${event.type}`)
+  } else {
+    await writeEventToOutbox(event)
+  }
 }
 
 /**

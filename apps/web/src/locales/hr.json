@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Unesite valjan javni URL.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Ponovno povežite Slack prije uključivanja asistenta.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Registrirajte usmjeravanje za Slack prije uključivanja asistenta.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Postavke obavijesti promijenjene su u drugoj sesiji. Pregledajte ih prije spremanja.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Postavke AI agenta promijenjene su u drugoj sesiji. Učitajte najnovije postavke i pokušajte ponovno.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Najprije odaberite projekt ili repozitorij u postavkama integracije.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Povezani Linear račun mora imati administratorska dopuštenja za stvaranje webhookova. Ponovno se povežite s administratorskim računom radnog prostora.",

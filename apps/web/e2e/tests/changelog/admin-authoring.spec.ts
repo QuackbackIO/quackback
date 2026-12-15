@@ -446,6 +446,81 @@ test(
 )
 
 test(
+  'CHG-A-08 editing the title cannot restore a schedule another editor withdrew',
+  { tag: '@core' },
+  async ({ asPerson, playwright, marker }) => {
+    const api = await personApi(playwright, 'admin')
+    const entry = await createEntry(api, {
+      title: `${marker} withdrawn`,
+      state: { type: 'scheduled', publishAt: new Date(Date.now() + 3_600_000).toISOString() },
+      notify: false,
+    })
+    const admin = await asPerson('admin')
+    await admin.goto(`/admin/changelog?entry=${entry.id}`)
+    const title = admin.getByPlaceholder("What's new?")
+    const modal = admin.getByRole('dialog').filter({ has: title })
+    await expect(title).toHaveValue(entry.title)
+    await title.fill(`${marker} edited`)
+    const withdrawn = await updateEntry(api, entry.id, {
+      publishState: { type: 'draft' },
+      notify: true,
+    })
+    expect(withdrawn.ok).toBe(true)
+    await expect(notifyBox(modal)).not.toBeChecked()
+    await modal.getByRole('button', { name: 'Save schedule', exact: true }).click()
+    await expect(modal).toBeHidden()
+    expect(await entryRow(entry.id)).toMatchObject({
+      title: `${marker} edited`,
+      published_at: null,
+      notify_on_publish: true,
+      notified_at: null,
+    })
+    await api.dispose()
+  }
+)
+
+test(
+  'CHG-A-08 publishing from a stale editor asks for review without losing the draft',
+  { tag: '@core' },
+  async ({ asPerson, playwright, marker }) => {
+    const api = await personApi(playwright, 'admin')
+    const publishAt = new Date(Date.now() + 3_600_000).toISOString()
+    const entry = await createEntry(api, {
+      title: `${marker} stale schedule`,
+      state: { type: 'scheduled', publishAt },
+      notify: false,
+    })
+    const admin = await asPerson('admin')
+    await admin.goto(`/admin/changelog?entry=${entry.id}`)
+    const title = admin.getByPlaceholder("What's new?")
+    const modal = admin.getByRole('dialog').filter({ has: title })
+    await expect(title).toHaveValue(entry.title)
+    await title.fill(`${marker} edited`)
+    // A second editor enables notifications while this one still sees quiet.
+    expect((await updateEntry(api, entry.id, { notify: true })).ok).toBe(true)
+    await setStatus(admin, modal, 'Scheduled', 'Published')
+    await expect(notifyBox(modal)).not.toBeChecked()
+    const publish = modal.getByRole('button', { name: 'Update and publish', exact: true })
+    await publish.click()
+    await expect(modal.getByRole('alert')).toContainText('Notification settings changed')
+    await expect(title).toHaveValue(`${marker} edited`)
+    await expect(notifyBox(modal)).toBeChecked()
+    expect(await entryRow(entry.id)).toMatchObject({
+      title: entry.title,
+      published_at: new Date(publishAt),
+      notified_at: null,
+    })
+    await notifyBox(modal).uncheck()
+    await publish.click()
+    await expect(modal).toBeHidden()
+    await expect.poll(async () => (await entryRow(entry.id)).notified_at).not.toBeNull()
+    expect((await entryRow(entry.id)).notify_on_publish).toBe(false)
+    expect(await announcementEvents(entry.id)).toBe(0)
+    await api.dispose()
+  }
+)
+
+test(
   'CHG-A-28 the subscriber choice shows for published and scheduled, not for drafts',
   { tag: '@core' },
   async ({ asPerson, marker }) => {

@@ -7732,6 +7732,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "یک URL عمومی معتبر وارد کنید.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "پیش از فعال کردن دستیار، Slack را دوباره متصل کنید.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "پیش از فعال کردن دستیار، مسیریابی Slack را ثبت کنید.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "تنظیمات اعلان‌ها در نشست دیگری تغییر کرده است. پیش از ذخیره آن‌ها را بررسی کنید.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "تنظیمات عامل هوش مصنوعی در جلسه دیگری تغییر کرد. آخرین تنظیمات را دوباره بارگیری کنید و دوباره امتحان کنید.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "ابتدا در تنظیمات یکپارچه‌سازی یک پروژه یا مخزن انتخاب کنید.",
   "admin.shell.errorNotice.code.linearAdminRequired": "حساب Linear متصل برای ایجاد وب‌هوک باید مجوز مدیر داشته باشد. با حساب مدیر فضای کاری دوباره متصل شوید.",

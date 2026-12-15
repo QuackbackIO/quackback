@@ -7732,6 +7732,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "הזינו כתובת URL ציבורית תקינה.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "חברו מחדש את Slack לפני הפעלת העוזר.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "רשמו ניתוב Slack לפני הפעלת העוזר.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "הגדרות ההתראות השתנו בהפעלה אחרת. יש לבדוק אותן לפני השמירה.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "הגדרות סוכן ה-AI השתנו בסשן אחר. טענו את ההגדרות העדכניות ונסו שוב.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "בחרו קודם פרויקט או מאגר בהגדרות האינטגרציה.",
   "admin.shell.errorNotice.code.linearAdminRequired": "לחשבון Linear המחובר חייבות להיות הרשאות מנהל כדי ליצור Webhooks. חברו מחדש עם חשבון של מנהל סביבת העבודה.",

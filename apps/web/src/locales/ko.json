@@ -7732,6 +7732,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "올바른 공개 URL을 입력해 주세요.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "어시스턴트를 활성화하기 전에 Slack을 다시 연결해 주세요.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "어시스턴트를 활성화하기 전에 Slack 라우팅을 등록해 주세요.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "다른 세션에서 알림 설정이 변경되었습니다. 저장하기 전에 확인해 주세요.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "다른 세션에서 AI 에이전트 설정이 변경됐어요. 최신 설정을 다시 불러온 뒤 다시 시도해 주세요.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "먼저 연동 설정에서 프로젝트나 저장소를 선택해 주세요.",
   "admin.shell.errorNotice.code.linearAdminRequired": "웹훅을 만들려면 연결된 Linear 계정에 관리자 권한이 있어야 해요. 워크스페이스 관리자 계정으로 다시 연결해 주세요.",

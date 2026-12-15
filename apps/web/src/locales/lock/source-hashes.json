@@ -7821,6 +7821,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "5ff8a14b",
   "admin.shell.errorNotice.code.slackReconnectRequired": "e487dc84",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "d343ec7f",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "bbdc9242",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "41024f69",
   "admin.shell.errorNotice.code.integrationTargetRequired": "a016e21f",
   "admin.shell.errorNotice.code.linearAdminRequired": "2dce1780",

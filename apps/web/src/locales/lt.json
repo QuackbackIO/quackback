@@ -7750,6 +7750,7 @@
   "admin.shell.errorNotice.code.credentialUrlNotPublic": "Įveskite galiojantį viešą URL.",
   "admin.shell.errorNotice.code.slackReconnectRequired": "Prieš įjungdami asistentą, iš naujo prijunkite Slack.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Prieš įjungdami asistentą, užregistruokite Slack nukreipimą.",
+  "admin.shell.errorNotice.code.changelogNotificationChanged": "Pranešimų nustatymai pakeisti kitame seanse. Prieš išsaugodami juos peržiūrėkite.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "DI agento nustatymai buvo pakeisti kitame seanse. Įkelkite naujausius nustatymus ir bandykite dar kartą.",
   "admin.shell.errorNotice.code.integrationTargetRequired": "Pirmiau integracijos nustatymuose pasirinkite projektą arba saugyklą.",
   "admin.shell.errorNotice.code.linearAdminRequired": "Prijungta Linear paskyra turi turėti administratoriaus leidimus, kad galėtų kurti webhook'us. Prisijunkite iš naujo su darbo srities administratoriaus paskyra.",

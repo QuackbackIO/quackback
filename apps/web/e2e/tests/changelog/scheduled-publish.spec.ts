@@ -200,7 +200,13 @@ test(
     await expect(group.getByRole('radio', { checked: true })).toHaveCount(0)
     await group.getByRole('radio', { name: "Don't notify" }).click()
     await page.getByRole('button', { name: 'Update and publish', exact: true }).click()
-    await expect(page.getByText('Published quietly').first()).toBeVisible()
+    await expect(group).toBeHidden()
+    // Other quiet entries may already be on the page. Wait for this entry's
+    // decision and its asynchronous claim before exercising recovery.
+    await expect.poll(async () => (await entryRow(entry.id)).notified_at).not.toBeNull()
+    await page.reload()
+    const row = page.locator('div.group').filter({ hasText: entry.title })
+    await expect(row.getByText('Published quietly')).toBeVisible()
     await runSweep(request, 'changelog-notify')
     expect((await entryRow(entry.id)).notify_on_publish).toBe(false)
     expect((await entryRow(entry.id)).notified_at).not.toBeNull()
