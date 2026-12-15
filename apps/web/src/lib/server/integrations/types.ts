@@ -174,7 +174,10 @@ export interface IssueTrackerCapability {
   inspect?(args: {
     auth: Record<string, unknown>
     reference: string
-  }): Promise<ParsedIssueRef & { title: string; content: string; version?: string }>
+    includeLabels?: boolean
+  }): Promise<
+    ParsedIssueRef & { title: string; content: string; version?: string; labels?: string[] }
+  >
   /**
    * Parse a user-pasted issue reference (full URL or provider shorthand) into
    * the stored link fields. Returns null when the input is not recognizably

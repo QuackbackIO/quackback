@@ -116,16 +116,21 @@ beforeEach(() => {
 })
 
 describe('integration audit rows', () => {
-  it.each(['statusRules', 'statusMappings', 'pushStatusMappings', 'statusSyncEnabled'])(
-    'prevents bypassing status sync validation through a general %s patch',
-    async (key) => {
-      await expect(
-        updateIntegrationFn({ data: { id: 'integration_1', config: { [key]: {} } } })
-      ).rejects.toThrow()
-      expect(mocks.write).not.toHaveBeenCalled()
-      expect(mocks.record).not.toHaveBeenCalled()
-    }
-  )
+  it.each([
+    'labelToPost',
+    'webhookSecret',
+    'externalWebhookId',
+    'statusRules',
+    'statusMappings',
+    'pushStatusMappings',
+    'statusSyncEnabled',
+  ])('prevents bypassing webhook and sync validation through a general %s patch', async (key) => {
+    await expect(
+      updateIntegrationFn({ data: { id: 'integration_1', config: { [key]: {} } } })
+    ).rejects.toThrow()
+    expect(mocks.write).not.toHaveBeenCalled()
+    expect(mocks.record).not.toHaveBeenCalled()
+  })
 
   it('requires access to people and companies for both saving and manual sync', async () => {
     const integrationId = createId('integration')

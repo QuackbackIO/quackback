@@ -4,10 +4,10 @@
 
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import { integrationIdSchema } from '@quackback/ids/zod'
+import { integrationIdSchema, boardIdSchema } from '@quackback/ids/zod'
 import { statusRuleSchema } from '@/lib/shared/status-rules'
-import { policyActorFromAuth, requireAuth } from './auth-helpers'
-import { db, integrations, eq } from '@/lib/server/db'
+import { policyActorFromAuth, requireAuth, assertPermission } from './auth-helpers'
+import { db, integrations, eq, sql } from '@/lib/server/db'
 import { getIntegrationAuth } from '@/lib/server/integrations/token-refresh'
 import {
   generateWebhookSecret,
@@ -79,6 +79,24 @@ export const enableStatusSyncFn = createServerFn({ method: 'POST' })
       throw new ConflictError('INTEGRATION_NOT_ACTIVE', 'Integration must be active')
 
     const { getIntegration } = await import('@/lib/server/integrations')
+    if (
+      (integration.config.labelToPost as { enabled?: boolean } | undefined)?.enabled &&
+      integration.config.webhookSecret &&
+      integration.config.externalWebhookId
+    ) {
+      await db
+        .update(integrations)
+        .set({
+          config: sql`${integrations.config} || '{"statusSyncEnabled":true}'::jsonb`,
+          updatedAt: new Date(),
+        })
+        .where(eq(integrations.id, integrationId))
+      return {
+        success: true,
+        callbackUrl: buildWebhookCallbackUrl(data.integrationType),
+        isManual: false,
+      }
+    }
     const registration = getIntegration(data.integrationType)?.webhookRegistration
     if (!registration)
       throw new ValidationError(
@@ -186,6 +204,16 @@ export const disableStatusSyncFn = createServerFn({ method: 'POST' })
 
     const credentials = await getIntegrationAuth(integration.id)
     const config = credentials.config
+    if ((integration.config.labelToPost as { enabled?: boolean } | undefined)?.enabled) {
+      await db
+        .update(integrations)
+        .set({
+          config: sql`${integrations.config} || '{"statusSyncEnabled":false}'::jsonb`,
+          updatedAt: new Date(),
+        })
+        .where(eq(integrations.id, integrationId))
+      return { success: true }
+    }
     if (data.integrationType === 'github') {
       const { getLiveGitHubConnectionAccount } =
         await import('@/lib/server/domains/channel-accounts/github-connection')
@@ -225,6 +253,28 @@ export const disableStatusSyncFn = createServerFn({ method: 'POST' })
 
     await clearWebhookConfig(integrationId)
     return { success: true }
+  })
+
+const labelBase = z.object({
+  integrationId: integrationIdSchema,
+  integrationType: z.enum(['linear', 'jira']),
+})
+export const saveLabelToPostFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.discriminatedUnion('enabled', [
+      labelBase.extend({ enabled: z.literal(false) }),
+      labelBase.extend({
+        enabled: z.literal(true),
+        label: z.string().trim().min(1).max(80),
+        boardId: boardIdSchema,
+      }),
+    ])
+  )
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
+    if (data.enabled) assertPermission(auth, PERMISSIONS.POST_CREATE)
+    const { saveLabelSettings } = await import('@/lib/server/integrations/label-settings')
+    return saveLabelSettings(data, await policyActorFromAuth(auth))
   })
 
 export const fetchStatusRuleBoardsFn = createServerFn({ method: 'GET' }).handler(async () => {

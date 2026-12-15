@@ -136,6 +136,8 @@ export async function createPost(
     actor?: Actor
   },
   options?: {
+    /** Establish a reference atomically, before any post.created events. */
+    afterInsert?: (tx: Transaction, postId: PostId) => Promise<void>
     skipDispatch?: boolean
     headers?: Headers
     /**
@@ -402,6 +404,7 @@ export async function createPost(
           principalId: author.principalId,
         })
 
+        await options?.afterInsert?.(tx, newPost.id)
         if (!preparedAttachments) return newPost
         await options?.confirmAttachments?.(tx)
         const attachments = await attachFilesToPost(tx, preparedAttachments, newPost.id)

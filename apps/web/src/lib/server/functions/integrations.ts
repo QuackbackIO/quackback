@@ -26,6 +26,9 @@ const updateIntegrationSchema = z.object({
       (config) =>
         ![
           'fieldSync',
+          'labelToPost',
+          'webhookSecret',
+          'externalWebhookId',
           'statusRules',
           'statusMappings',
           'pushStatusMappings',
