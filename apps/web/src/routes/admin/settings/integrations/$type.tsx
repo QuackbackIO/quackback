@@ -43,13 +43,11 @@ export const Route = createFileRoute('/admin/settings/integrations/$type')({
     ...oauthResultSearch(search),
     tab: search.tab === 'history' ? 'history' : undefined,
   }),
+  // Keep provider setup and its data dependencies outside the public entry bundle.
+  codeSplitGroupings: [['loader', 'component']],
   loader: async ({ context, params }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/integrations/$type')
     const type = toIntegrationType(params.type)
-    // Loaded on demand: a static import would put every provider's settings
-    // UI in the route module, which every page loads eagerly.
-    const { getIntegrationSettingsEntry } =
-      await import('@/components/admin/settings/integrations/integration-settings-registry')
     if (!getIntegrationSettingsEntry(type)) throw notFound()
     await context.queryClient.ensureQueryData(adminQueries.integrationByType(type))
     return seedAdminAreas(

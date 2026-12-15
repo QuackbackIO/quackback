@@ -51,6 +51,14 @@ function azureDestinationSelected(channelId: string): boolean {
   return sep > 0 && sep < channelId.length - 1
 }
 
+export function hasSelectedDestination(provider: string, value: unknown): boolean {
+  const channelId = selectedChannel(value)
+  if (!channelId) return false
+  if (provider === 'jira') return jiraDestinationSelected(channelId)
+  if (provider === 'azure_devops') return azureDestinationSelected(channelId)
+  return true
+}
+
 export function syncHistoryAvailable(input: {
   provider: string
   status: string | null
@@ -74,10 +82,7 @@ export function syncHistoryAvailable(input: {
       ? { available: true, reason: 'ok' }
       : { available: false, reason: 'no_destination' }
   }
-  if (!channelId) return { available: false, reason: 'no_destination' }
-  if (input.provider === 'jira' && !jiraDestinationSelected(channelId))
-    return { available: false, reason: 'no_destination' }
-  if (input.provider === 'azure_devops' && !azureDestinationSelected(channelId))
+  if (!hasSelectedDestination(input.provider, channelId))
     return { available: false, reason: 'no_destination' }
   return { available: true, reason: 'ok' }
 }
