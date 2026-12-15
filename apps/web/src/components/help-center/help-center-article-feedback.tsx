@@ -92,14 +92,31 @@ export function HelpCenterArticleFeedback({
 
   return (
     <div className="mt-10 rounded-xl border border-border/50 bg-card px-5 py-4 flex items-center justify-between gap-4 flex-wrap">
-      <div>
-        <p className="text-sm font-semibold text-foreground">
-          <FormattedMessage
-            id="portal.hc.articleFeedback.question"
-            defaultMessage="Was this helpful?"
-          />
-        </p>
-        <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
+      <div className="flex gap-3 items-center">
+        {feedback === 'helpful' && (
+          <svg
+            className={`size-9 motion-safe:animate-in motion-safe:zoom-in-75 dark:stroke-zinc-900`}
+            aria-hidden="true"
+            viewBox="0 0 80 80"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3"
+            strokeLinejoin="round"
+          >
+            <path d="M13 12h60v55H13q-7 0-7-8V20q0-8 7-8Z" fill="var(--primary)" />
+            <path d="M18 12v55M8 59h65" />
+            <path d="M44 12h16v28l-8-6-8 6Z" fill="#fff5cc" />
+          </svg>
+        )}
+        <div>
+          <p className="text-sm font-semibold text-foreground">
+            <FormattedMessage
+              id="portal.hc.articleFeedback.question"
+              defaultMessage="Was this helpful?"
+            />
+          </p>
+          <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
+        </div>
       </div>
       <div className="flex items-center gap-2 shrink-0">
         <button

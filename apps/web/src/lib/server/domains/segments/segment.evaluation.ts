@@ -369,6 +369,31 @@ function buildConditionSql(condition: SegmentCondition): ReturnType<typeof sql> 
   }
 }
 
+/** The rule's conditions as one boolean over `p`, `u` and `co`; null when none is usable. */
+export function rulesConditionSql(rules: SegmentRules): ReturnType<typeof sql> | null {
+  const conditionSqls = rules.conditions
+    .map(buildConditionSql)
+    .filter((c): c is NonNullable<typeof c> => c !== null)
+  if (conditionSqls.length === 0) return null
+  return rules.match === 'all'
+    ? conditionSqls.reduce((acc, c) => sql`${acc} AND ${c}`)
+    : conditionSqls.reduce((acc, c) => sql`${acc} OR ${c}`)
+}
+
+// Audience = identified end-users: role 'user' on a human principal
+// (type='user'). The type guard excludes anonymous visitors, who also carry
+// role='user' but must not match segments. The companies LEFT JOIN feeds the
+// company_* predicates; people without a company keep a NULL co row.
+export const audienceFromSql = () => sql`
+    FROM principal p
+    INNER JOIN "user" u ON u.id = p.user_id
+    LEFT JOIN companies co ON co.id = p.company_id`
+export const audienceWhereSql = () => sql`
+    WHERE p.role = 'user'
+      AND p.type = 'user'
+      AND p.user_id IS NOT NULL
+      AND p.test_owner_principal_id IS NULL`
+
 /**
  * Evaluate a dynamic segment's rules and return the set of matching principal IDs.
  * Translates rules to SQL and does not load users into memory. `onlyPrincipalId`
@@ -379,32 +404,15 @@ export async function resolveMatchingPrincipals(
   executor: import('@/lib/server/db').Transaction,
   onlyPrincipalId?: PrincipalId
 ): Promise<string[]> {
-  const conditionSqls = rules.conditions
-    .map(buildConditionSql)
-    .filter((c): c is NonNullable<typeof c> => c !== null)
+  const condition = rulesConditionSql(rules)
+  if (!condition) return []
 
-  if (conditionSqls.length === 0) return []
-
-  const combinedWhere =
-    rules.match === 'all'
-      ? conditionSqls.reduce((acc, c) => sql`${acc} AND ${c}`)
-      : conditionSqls.reduce((acc, c) => sql`${acc} OR ${c}`)
-
-  // Audience = identified end-users: role 'user' on a human principal
-  // (type='user'). The type guard excludes anonymous visitors, who also carry
-  // role='user' but must not match segments. The companies LEFT JOIN feeds the
-  // company_* predicates; people without a company keep a NULL co row.
   const rows = await executor.execute(sql`
     SELECT p.id
-    FROM principal p
-    INNER JOIN "user" u ON u.id = p.user_id
-    LEFT JOIN companies co ON co.id = p.company_id
-    WHERE p.role = 'user'
-      AND p.type = 'user'
-      AND p.user_id IS NOT NULL
-      AND p.test_owner_principal_id IS NULL
+    ${audienceFromSql()}
+    ${audienceWhereSql()}
       ${onlyPrincipalId ? sql`AND p.id = ${toUuid(onlyPrincipalId)}` : sql``}
-      AND (${combinedWhere})
+      AND (${condition})
   `)
 
   // db.execute() returns raw UUIDs from PostgreSQL, but the rest of the

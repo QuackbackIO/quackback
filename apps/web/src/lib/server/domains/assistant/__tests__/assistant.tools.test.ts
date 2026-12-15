@@ -198,7 +198,7 @@ describe('search', () => {
       results: Array<{ id: string; title: string; snippet: string }>
     }
 
-    expect(mockRetrieve).toHaveBeenCalledWith('billing', { audience: 'team' })
+    expect(mockRetrieve).toHaveBeenCalledWith('billing', { audience: 'team', topK: 15 })
     expect(out.results).toHaveLength(1)
     expect(out.results[0]).toEqual({
       id: 'article_1',
@@ -207,7 +207,7 @@ describe('search', () => {
       url: '/hc/en/articles/1-slug-article_1',
       snippet: expect.any(String),
     })
-    expect(out.results[0].snippet.length).toBeLessThanOrEqual(1200)
+    expect(out.results[0].snippet).toBe('X'.repeat(2000))
     expect(c.ledger.sources.get('article_1')).toEqual({
       type: 'article',
       id: 'article_1',
@@ -1049,7 +1049,7 @@ describe('private workspace proposal enforcement', () => {
     const query = 'Acme setup guide'
     mockRetrieve.mockImplementation(async (actualQuery, options) => {
       expect(actualQuery).toBe(query)
-      expect(options).toEqual({ audience: 'team' })
+      expect(options).toEqual({ audience: 'team', topK: 15 })
       return [makeKbArticle('article_setup', { content: 'Configure the workspace.' })]
     })
     mockDocumentsRetrieve.mockImplementation(async (actualQuery, audience) => {
@@ -1127,7 +1127,7 @@ describe('private workspace proposal enforcement', () => {
   it('never re-enables a disabled knowledge source through model arguments', async () => {
     mockRetrieve.mockImplementation(async (query, options) => {
       expect(query).toBe('Acme privacy policy')
-      expect(options).toEqual({ audience: 'team' })
+      expect(options).toEqual({ audience: 'team', topK: 15 })
       return []
     })
     const workspace = ctx({

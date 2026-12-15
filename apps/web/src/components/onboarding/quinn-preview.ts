@@ -2,7 +2,7 @@ import type { ConversationMessageId } from '@quackback/ids'
 import type { AgentThreadCache } from '@/components/conversation/events-reducer'
 import { asAgentMessage, type ConversationStreamEvent } from '@/lib/shared/conversation/types'
 
-/** The one placeholder row a streaming Quinn turn occupies until its reply lands. */
+/** The one placeholder row a streaming Quackback AI turn occupies until its reply lands. */
 export const QUINN_PREVIEW_ID = 'conversation_msg_quinn_preview' as ConversationMessageId
 
 function withoutPreview(thread: AgentThreadCache): AgentThreadCache {
@@ -11,7 +11,7 @@ function withoutPreview(thread: AgentThreadCache): AgentThreadCache {
 }
 
 /**
- * Show Quinn's live turn in an inbox thread: each delta carries the whole
+ * Show Quackback AI's live turn in an inbox thread: each delta carries the whole
  * answer so far, an empty one retracts it, and the persisted reply replaces it.
  * Every other event leaves the thread to the regular reducer.
  */

@@ -948,7 +948,11 @@ where an index is missing or invalid.
 
 The cost: the boot that holds the mutex needs **two** connections for its
 length, so a pooler in front of a self-hosted database must be able to give it
-two server connections. Boots that are waiting hold none between attempts. If
+two server connections, and a third while it builds an index: that one looks
+for a boot older than this build that is blocked on the lock and holding the
+index build up, and cancels its wait. Such a boot pins a server connection of
+its own while it waits, so the pool needs four for that case to end. Boots of
+this build that are waiting hold none between attempts. If
 the second connection has not arrived after 30 seconds the boot prints what it
 is waiting for.
 

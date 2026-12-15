@@ -1,5 +1,5 @@
 /**
- * Knowledge-document grounding source for Quinn.
+ * Knowledge-document grounding source for Quackback AI.
  *
  * A `KnowledgeSource` (see `./retrieval-sources`) over `assistant_documents`,
  * searched by passage: each document is split into passages
@@ -392,8 +392,8 @@ export async function retrieveAssistantDocuments(
  */
 export const documentsKnowledgeSource: KnowledgeSource = {
   sourceType: 'document',
-  async retrieve(query, ceiling) {
-    const rows = await retrieveAssistantDocuments(query, ceiling)
+  async retrieve(query, ceiling, opts) {
+    const rows = await retrieveAssistantDocuments(query, ceiling, { topK: opts.topK })
     return rows.map((d): RetrievedItem => ({
       id: d.id,
       sourceType: 'document' as const,

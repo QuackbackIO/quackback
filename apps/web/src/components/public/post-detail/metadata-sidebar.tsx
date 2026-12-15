@@ -366,6 +366,7 @@ interface MetadataSidebarProps {
   onVotersInvalidate?: () => void
   /** Admin manage actions (renders icon row at top of sidebar) */
   manageActions?: MetadataSidebarManageActions
+  afterCard?: React.ReactNode
 }
 
 export function MetadataSidebar({
@@ -404,6 +405,7 @@ export function MetadataSidebar({
   votersCanCreateUser,
   onVotersInvalidate,
   manageActions,
+  afterCard,
 }: MetadataSidebarProps) {
   const intl = useIntl()
   const [tagOpen, setTagOpen] = useState(false)
@@ -1026,6 +1028,7 @@ export function MetadataSidebar({
           </div>
         )}
       </div>
+      {afterCard}
     </aside>
   )
 }

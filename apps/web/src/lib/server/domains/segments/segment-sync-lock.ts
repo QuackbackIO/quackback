@@ -7,5 +7,10 @@ import type { SegmentId } from '@quackback/ids'
  * exclusively; a run for one person takes it shared (`segment-person.evaluation.ts`).
  */
 export function segmentSyncLockKey(segmentId: SegmentId): ReturnType<typeof sql> {
-  return sql`hashtextextended(${`segment-sync:${segmentId}`}, 0)`
+  return sql`hashtextextended(${segmentSyncLockName(segmentId)}, 0)`
+}
+
+/** The text the lock key is hashed from, for a statement that hashes many at once. */
+export function segmentSyncLockName(segmentId: SegmentId): string {
+  return `segment-sync:${segmentId}`
 }

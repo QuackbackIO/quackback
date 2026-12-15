@@ -82,19 +82,38 @@ describe('planLimitsPage', () => {
     expect(page.fromPlanName).toBe('Pro')
   })
 
-  it('offers nobody an upgrade where the plan cannot be changed in the app, and still shows the page', () => {
+  it('offers a billing manager a plan in every state the billing route accepts', () => {
     for (const billing of [
-      { canUpgrade: false, canManageBilling: false },
-      { canUpgrade: false, canManageBilling: true },
+      // Free, trial or grant with no billing account yet: an ended card-free trial.
       { canUpgrade: true, canManageBilling: false },
+      // Paid, past due or cancelling: the plan is switched, not "upgraded".
+      { canUpgrade: false, canManageBilling: true },
+      // Free with a customer from an earlier subscription.
+      { canUpgrade: true, canManageBilling: true },
     ]) {
       const page = planLimitsPage(view, candidates, [PERMISSIONS.BILLING_MANAGE], 0, billing)
-      expect(page.canManageBilling).toBe(false)
-      expect(page.enabled).toBe(true)
-      expect(page.phase).toBe(view.phase)
-      // Fixing stays open to whoever manages what is over.
-      expect(page.choosers.board).toBe(true)
+      expect(page.canManageBilling).toBe(true)
     }
+  })
+
+  it('offers nobody a plan where the billing projection allows no plan change, and still shows the page', () => {
+    const page = planLimitsPage(view, candidates, [PERMISSIONS.BILLING_MANAGE], 0, {
+      canUpgrade: false,
+      canManageBilling: false,
+    })
+    expect(page.canManageBilling).toBe(false)
+    expect(page.enabled).toBe(true)
+    expect(page.phase).toBe(view.phase)
+    // Fixing stays open to whoever manages what is over.
+    expect(page.choosers.board).toBe(true)
+  })
+
+  it('offers no plan to a teammate without billing.manage, whatever the flags', () => {
+    const page = planLimitsPage(view, candidates, [PERMISSIONS.SETTINGS_MANAGE], 0, {
+      canUpgrade: true,
+      canManageBilling: true,
+    })
+    expect(page.canManageBilling).toBe(false)
   })
 
   it('shows a teammate only the choosers their permissions allow, and no member list otherwise', () => {

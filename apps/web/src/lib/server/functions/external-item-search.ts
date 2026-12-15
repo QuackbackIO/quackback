@@ -7,9 +7,7 @@
  */
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import type { IntegrationId } from '@quackback/ids'
 import { requireAuth } from './auth-helpers'
-import { db, integrations, eq } from '@/lib/server/db'
 import type { RemoteItemMatch } from '@/lib/server/integrations/types'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { logger } from '@/lib/server/logger'
@@ -17,8 +15,8 @@ import { logger } from '@/lib/server/logger'
 const log = logger.child({ component: 'external-item-search' })
 
 const searchSchema = z.object({
-  integrationType: z.string(),
-  query: z.string().min(1),
+  integrationType: z.string().min(1).max(50),
+  query: z.string().trim().min(1).max(160),
 })
 
 export type { RemoteItemMatch }
@@ -29,19 +27,6 @@ export const searchExternalItemsFn = createServerFn({ method: 'POST' })
     log.debug({ integration_type: data.integrationType }, 'search external items')
     await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
-    const { getIntegration } = await import('@/lib/server/integrations')
-    const search = getIntegration(data.integrationType)?.externalLinks?.search
-    if (!search) return []
-
-    const integration = await db.query.integrations.findFirst({
-      where: eq(integrations.integrationType, data.integrationType),
-    })
-    if (!integration?.secrets || integration.status !== 'active') return []
-
-    const { getValidAccessToken } = await import('@/lib/server/integrations/token-refresh')
-    const accessToken = await getValidAccessToken(integration.id as IntegrationId)
-    if (!accessToken) return []
-
-    const config = (integration.config ?? {}) as Record<string, unknown>
-    return search({ accessToken, config, query: data.query })
+    const { searchTracker } = await import('@/lib/server/integrations/manual-links')
+    return searchTracker(data.integrationType, data.query)
   })

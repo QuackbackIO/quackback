@@ -10,7 +10,7 @@ import {
   createRequestBodySchema,
   asSchema,
 } from '../openapi'
-import { TimestampSchema } from './common'
+import { MarkdownBodySchema, TimestampSchema } from './common'
 import { errorResponses } from './errors'
 import { ChangelogTranslationSummarySchema } from './changelog'
 
@@ -49,7 +49,7 @@ const ChangelogTranslationSchema = ChangelogTranslationSummarySchema.extend({
 
 const PutChangelogTranslationBody = createRequestBodySchema({
   title: z.string().min(1).max(200),
-  content: z.string().min(1).meta({ description: 'The body as Markdown' }),
+  content: MarkdownBodySchema.meta({ description: 'The body as Markdown' }),
   status: z.enum(['draft', 'published']).optional().meta({
     description:
       'A new version is a draft unless published is given; saving an existing one keeps its state unless a status is given',

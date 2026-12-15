@@ -55,7 +55,7 @@ describe('add people rules', () => {
     const over = checkSeats({ used: 9, limit: 10 }, 3)!
     expect(over).toEqual({ needed: 12, limit: 10, over: true, excess: 2 })
     expect(seatOverMessage(englishIntl, 3, over, { link: (chunks) => chunks.join('') })).toBe(
-      'Adding 3 people needs 12 seats and the plan has 10. Remove 2, or add seats in Plan & billing.'
+      'Adding 3 people needs 12 seats and the plan has 10. Remove 2, or upgrade your plan.'
     )
     // A full plan with nobody chosen yet is not a problem until someone is.
     expect(checkSeats({ used: 10, limit: 10 }, 0)?.over).toBe(false)
@@ -115,10 +115,10 @@ describe('add people rules', () => {
   it('states a server seat refusal with its numbers', () => {
     const link = { link: (chunks: unknown[]) => chunks.join('') }
     expect(seatRefusalMessage(englishIntl, 3, 1, link)).toBe(
-      'Adding 3 people needs 3 seats, and 1 is free. Remove 2, or add seats in Plan & billing.'
+      'Adding 3 people needs 3 seats, and 1 is free. Remove 2, or upgrade your plan.'
     )
     expect(seatRefusalMessage(englishIntl, 1, 0, link)).toBe(
-      'Adding 1 person needs 1 seat, and 0 are free. Remove 1, or add seats in Plan & billing.'
+      'Adding 1 person needs 1 seat, and 0 are free. Remove 1, or upgrade your plan.'
     )
   })
 })

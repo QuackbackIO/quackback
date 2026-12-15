@@ -88,6 +88,7 @@ interface HelpCenterFinderProps {
 export function HelpCenterFinder(props: HelpCenterFinderProps) {
   const search = Route.useSearch()
 
+  const [term, setTerm] = useState<string | null>(null)
   if (search.deleted) {
     return <DeletedItemsView />
   }
@@ -97,7 +98,18 @@ export function HelpCenterFinder(props: HelpCenterFinderProps) {
       <div className="max-w-5xl w-full mx-auto">
         <ArticlePerformanceTable />
         <div className="px-3 pb-4 -mt-2">
-          <SearchTermsTable />
+          <SearchTermsTable onDraft={setTerm} />
+          {term !== null && (
+            <Suspense fallback={null}>
+              <CreateArticleDialog
+                open
+                initialTitle={term}
+                onOpenChange={(v) => {
+                  if (!v) setTerm(null)
+                }}
+              />
+            </Suspense>
+          )}
         </div>
       </div>
     )

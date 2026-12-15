@@ -715,7 +715,7 @@ describe('runAssistantTurn', () => {
     })
     expect(deltas.join('')).toBe('Use the reset link.')
     // Retrieval was called through the tool, audience-scoped.
-    expect(mockRetrieve).toHaveBeenCalledWith('reset password', { audience: 'public' })
+    expect(mockRetrieve).toHaveBeenCalledWith('reset password', { audience: 'public', topK: 15 })
   })
 
   it('rejects workspace assistant on a public surface before inference', async () => {
@@ -746,7 +746,7 @@ describe('runAssistantTurn', () => {
     mockRuntimeConfig({ config: { agents: { copilot } } })
     mockRetrieve.mockImplementation(async (actualQuery, options) => {
       expect(actualQuery).toBe(query)
-      expect(options).toEqual({ audience: 'team' })
+      expect(options).toEqual({ audience: 'team', topK: 15 })
       return [makeKbArticle('article_setup')]
     })
     mockCountAssignedSkills.mockImplementation(async (agent) => (agent === 'copilot' ? 1 : 0))
@@ -987,7 +987,10 @@ describe('runAssistantTurn', () => {
     // the KB's own 'team' HelpCenterAudience at the toolspec boundary — never
     // a caller-suppliable value, since AssistantTurnInput has no audience
     // field at all.
-    expect(mockRetrieve).toHaveBeenCalledWith('internal escalation policy', { audience: 'team' })
+    expect(mockRetrieve).toHaveBeenCalledWith('internal escalation policy', {
+      audience: 'team',
+      topK: 15,
+    })
   })
 
   it('sets internalSourced when retrieval returns mixed public/internal sources but the final cites only public', async () => {

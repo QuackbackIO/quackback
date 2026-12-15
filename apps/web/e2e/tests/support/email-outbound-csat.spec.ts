@@ -13,7 +13,12 @@ import { pollFor, supportDb } from '../../support/db'
 import { supportEnv } from '../../support/env'
 import { conversationReplyAddress } from '../../support/inbound-email'
 import { linksIn } from '../../support/mailpit'
-import { apiAs as sessionApiAs, withLiveWorkflow, workflowRuns } from '../../support/sla-csat'
+import {
+  apiAs as sessionApiAs,
+  waitForWorkflowDispatch,
+  withLiveWorkflow,
+  workflowRuns,
+} from '../../support/sla-csat'
 import {
   agentReply,
   apiAs,
@@ -235,6 +240,9 @@ test.describe('rating request emails', () => {
       test.setTimeout(90_000)
       await seedCustomer(customerEmail, 'Oren Open')
       const thread = await coldThread(request, customerEmail, marker)
+      // The first email's message.created is dispatched by jobs. Let them
+      // finish before the workflow goes live, or a late one starts a second run.
+      await waitForWorkflowDispatch(thread.id, 'message.created')
       const prompt = `How was your help today ${marker}?`
       const reached = `Reached the rating step ${marker}`
       const admin = await sessionApiAs(playwright, 'admin')

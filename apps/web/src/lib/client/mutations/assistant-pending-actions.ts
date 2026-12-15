@@ -1,5 +1,5 @@
 /**
- * Approve/reject mutations for Quinn's pending write-tool proposals: thin
+ * Approve/reject mutations for Quackback AI's pending write-tool proposals: thin
  * wrappers over the committed approve/reject server fns that seed the
  * pending-action detail cache with the settled row (so the card's terminal
  * state shows immediately) and refresh the open thread (approval can change

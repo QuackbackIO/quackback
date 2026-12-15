@@ -1,3 +1,4 @@
+import { useReducer, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDownTrayIcon } from '@heroicons/react/24/outline'
 import { Badge } from '@/components/ui/badge'
@@ -46,6 +47,21 @@ export function ExportHistoryList() {
     },
   })
 
+  const [tick, refresh] = useReducer((i: number) => i + 1, 0)
+  const nextExpiry = Math.min(
+    ...(runs ?? [])
+      .filter((r) => r.status === 'completed' && r.expiresAt && !isExpired(r))
+      .map((r) => new Date(r.expiresAt!).getTime())
+  )
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return
+    const timer = setTimeout(
+      () => refresh(),
+      Math.min(2147483647, Math.max(0, nextExpiry - Date.now() + 50))
+    )
+    return () => clearTimeout(timer)
+  }, [nextExpiry, tick])
+  const newest = runs?.find((r) => r.status === 'completed' && !isExpired(r))
   if (isLoading) {
     return (
       <p className="text-sm text-muted-foreground">
@@ -151,12 +167,38 @@ export function ExportHistoryList() {
               </TableCell>
               <TableCell className="text-end">
                 {run.status === 'completed' && !isExpired(run) ? (
-                  <Button variant="ghost" size="sm" asChild>
-                    <a href={`/api/export/runs/${run.id}/download`}>
-                      <ArrowDownTrayIcon className="size-4" />
-                      ZIP
-                    </a>
-                  </Button>
+                  <>
+                    <Button variant="ghost" size="sm" asChild>
+                      <a href={`/api/export/runs/${run.id}/download`}>
+                        {run === newest ? (
+                          <img alt="" src="/illustrations/zip.svg" className="size-6" />
+                        ) : (
+                          <ArrowDownTrayIcon className="size-4" />
+                        )}
+                        <FormattedMessage
+                          id="admin.settings.imports.archive.zip"
+                          defaultMessage="Download ZIP"
+                        />
+                      </a>
+                    </Button>
+                    {run.expiresAt && (
+                      <div className="text-xs text-muted-foreground">
+                        <FormattedMessage
+                          id="admin.settings.imports.archive.until"
+                          defaultMessage="Available until {date}"
+                          values={{
+                            date: intl.formatDate(run.expiresAt, {
+                              month: 'short',
+                              day: 'numeric',
+                              hour: 'numeric',
+                              minute: '2-digit',
+                              timeZoneName: 'short',
+                            }),
+                          }}
+                        />
+                      </div>
+                    )}
+                  </>
                 ) : run.status === 'completed' && isExpired(run) ? (
                   <span className="text-sm text-muted-foreground">
                     <FormattedMessage

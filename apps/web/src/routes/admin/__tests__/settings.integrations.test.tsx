@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
 
 vi.mock('@/components/admin/settings/integrations/integration-list', () => ({
   IntegrationList: () => <p>integration catalog</p>,
@@ -12,10 +12,12 @@ vi.mock('@/components/admin/upgrade', () => ({
 const { IntegrationsSettingsBody } =
   await import('@/components/admin/settings/integrations/integrations-settings-body')
 
+afterEach(cleanup)
+
 describe('integrations settings page', () => {
-  it('shows the in-route upgrade screen when integrations are off', () => {
+  it('shows the in-route upgrade screen when integrations are off', async () => {
     render(<IntegrationsSettingsBody enabled={false} catalog={[]} integrations={[]} />)
-    expect(screen.getByText(/Integrations are a Business feature/)).toBeTruthy()
+    expect(await screen.findByText(/Integrations are a Business feature/)).toBeTruthy()
     expect(screen.queryByText('integration catalog')).toBeNull()
   })
 

@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 878 surfaces
+### Server functions (`requireAuth`) — 886 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -443,6 +443,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/conversation.ts`::dismissInboxTranslationSuggestionFn | conversation.manage |
 | `lib/server/functions/copilot-languages.ts`::getCopilotLanguagesFn | copilot.use |
 | `lib/server/functions/customer-context.ts`::fetchCustomerContextFn | integration.view |
+| `lib/server/functions/customer-fields.ts`::changeCustomerFieldsFn | integration.manage |
 | `lib/server/functions/data-runs.ts`::listExportRunsFn | settings.manage |
 | `lib/server/functions/data-runs.ts`::listImportRunsFn | settings.manage |
 | `lib/server/functions/data-runs.ts`::listImportRunsFn | ADMIN-ONLY |
@@ -649,6 +650,10 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/posts.ts`::proxyVoteFn | post.vote_on_behalf |
 | `lib/server/functions/posts.ts`::removeVoteFn | post.vote_on_behalf |
 | `lib/server/functions/posts.ts`::toggleCommentsLockFn | post.edit |
+| `lib/server/functions/posts.ts`::searchPostIssuesFn | post.set_status |
+| `lib/server/functions/posts.ts`::linkPostIssueFn | post.set_status |
+| `lib/server/functions/posts.ts`::createPostIssueFn | post.set_status |
+| `lib/server/functions/posts.ts`::unlinkPostIssueFn | post.set_status |
 | `lib/server/functions/public-posts.ts`::userEditPostFn | END_USER (any authenticated) |
 | `lib/server/functions/public-posts.ts`::userDeletePostFn | END_USER (any authenticated) |
 | `lib/server/functions/public-posts.ts`::toggleVoteFn | END_USER (any authenticated) |
@@ -773,7 +778,9 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/status-subscriptions.ts`::unsubscribeStatusFn | END_USER (any authenticated) |
 | `lib/server/functions/status-sync.ts`::enableStatusSyncFn | integration.manage |
 | `lib/server/functions/status-sync.ts`::disableStatusSyncFn | integration.manage |
-| `lib/server/functions/status-sync.ts`::updateStatusMappingsFn | integration.manage |
+| `lib/server/functions/status-sync.ts`::saveLabelToPostFn | integration.manage |
+| `lib/server/functions/status-sync.ts`::fetchStatusRuleBoardsFn | integration.manage |
+| `lib/server/functions/status-sync.ts`::updateStatusRulesFn | integration.manage |
 | `lib/server/functions/status-sync.ts`::updateTicketStatusMappingsFn | integration.manage |
 | `lib/server/functions/status-sync.ts`::updatePushStatusMappingsFn | integration.manage |
 | `lib/server/functions/status.ts`::listStatusComponentsAdminFn | status_page.manage |
@@ -917,6 +924,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/tickets.ts`::listTicketParticipantsFn | ticket.view |
 | `lib/server/functions/tickets.ts`::addTicketParticipantFn | ticket.reply |
 | `lib/server/functions/tickets.ts`::removeTicketParticipantFn | ticket.reply |
+| `lib/server/functions/tickets.ts`::searchTicketIssuesFn | ticket.assign |
 | `lib/server/functions/try-it.ts`::tryFeedbackFn | post.set_status |
 | `lib/server/functions/try-it.ts`::tryMessengerFn | conversation.reply |
 | `lib/server/functions/try-it.ts`::sendTestStatusEmailFn | settings.manage |
@@ -1296,7 +1304,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-284 of 1310 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+284 of 1318 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
@@ -1335,7 +1343,6 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `lib/server/functions/help-center.ts`::listPublicArticlesFn | server-fn |
 | `lib/server/functions/help-center.ts`::listPublicArticlesForCategoryFn | server-fn |
 | `lib/server/functions/help-center.ts`::listPublicCategoriesFn | server-fn |
-| `lib/server/functions/help-center.ts`::listPublicCategoryEditorsFn | server-fn |
 | `lib/server/functions/help-center.ts`::recordArticleFeedbackFn | server-fn |
 | `lib/server/functions/help-center.ts`::recordPublicArticleViewFn | server-fn |
 | `lib/server/functions/help-center.ts`::resolvePublicArticleRefFn | server-fn |
@@ -1475,6 +1482,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/api/files/comment.$commentId.$fileId.ts`::GET | route |
 | `routes/api/files/opened.ts`::POST | route |
 | `routes/api/files/post.$postId.$fileId.ts`::GET | route |
+| `routes/api/health.host.ts`::GET | route |
 | `routes/api/health.live.ts`::GET | route |
 | `routes/api/health.ready.ts`::GET | route |
 | `routes/api/health.ts`::GET | route |
