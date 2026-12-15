@@ -56,9 +56,8 @@ export interface TierLimits {
   maxBoards: TierLimit<number>
   maxPosts: TierLimit<number>
   /**
-   * Cloud bills per seat rather than capping seats, so this is null on
-   * all paid cloud tiers. The seam remains for operators and the
-   * config-file channel.
+   * The team seat cap: how many teammates the plan allows. Null means
+   * no cap. Operators and the config-file channel can set it too.
    */
   maxTeamSeats: TierLimit<number>
   /** Active (non-deleted) status page components. */

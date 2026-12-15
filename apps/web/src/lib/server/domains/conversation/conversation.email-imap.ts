@@ -30,10 +30,12 @@ export interface ImapConfig {
   mailbox: string
 }
 
-/** One fetched message: its IMAP UID and the raw RFC822 bytes as text. */
+/** One fetched message: its IMAP UID and the raw RFC822 message. Bytes from the
+ *  socket client, so a part in any character set reaches the parser intact; a
+ *  string is accepted as already-decoded text. */
 export interface RawImapMessage {
   uid: number
-  raw: string
+  raw: string | Uint8Array
 }
 
 /** The mailbox operations the poller needs. Implemented over a socket in
@@ -74,17 +76,34 @@ export function readImapConfig(env: EnvLike = process.env): ImapConfig | null {
  * Per-message isolation: a message whose ingest THROWS (a transient failure) is
  * left unseen for the next poll, while a routable-but-dropped message (spam,
  * unroutable, suppressed) is marked seen so it isn't reprocessed forever.
+ *
+ * A message that cannot be PARSED is marked seen too. Parsing reads nothing
+ * but the message, so the same bytes fail the same way on every poll: left
+ * unseen, one such message would be fetched and fail forever.
  */
 export async function pollOnce(
   client: ImapClient,
-  ingest: (parsed: ParsedInboundEmail) => Promise<IngestInboundResult>
+  ingest: (parsed: ParsedInboundEmail) => Promise<IngestInboundResult>,
+  parse: (raw: string | Uint8Array) => ParsedInboundEmail = parseRawEmail
 ): Promise<{ fetched: number; ingested: number; failed: number }> {
   const messages = await client.fetchUnseen()
   let ingested = 0
   let failed = 0
   for (const message of messages) {
     try {
-      const result = await ingest(parseRawEmail(message.raw))
+      let parsed: ParsedInboundEmail
+      try {
+        parsed = parse(message.raw)
+      } catch (err) {
+        log.error(
+          { err, uid: message.uid, bytes: message.raw.length },
+          'imap message could not be parsed; marking it seen and skipping it'
+        )
+        await client.markSeen(message.uid)
+        failed++
+        continue
+      }
+      const result = await ingest(parsed)
       if (result.status === 'ingested' || result.status === 'ingested_ticket') ingested++
       await client.markSeen(message.uid)
     } catch (err) {
@@ -119,7 +138,9 @@ class SocketImapClient implements ImapClient {
     const socket: Socket = config.tls
       ? tlsConnect({ host: config.host, port: config.port, servername: config.host })
       : netConnect({ host: config.host, port: config.port })
-    socket.setEncoding('utf8')
+    // One character per octet. IMAP literal lengths count octets, and a message
+    // is not UTF-8 as a whole: each MIME part names its own character set.
+    socket.setEncoding('latin1')
     const client = new SocketImapClient(socket, config)
     await client.waitConnected()
     await client.exec(`LOGIN ${quote(config.user)} ${quote(config.password)}`)
@@ -138,7 +159,7 @@ class SocketImapClient implements ImapClient {
       const tag = this.nextTag()
       const resp = await this.send(tag, `UID FETCH ${uid} (BODY.PEEK[])`)
       const raw = parseFetchLiteral(resp)
-      if (raw !== null) messages.push({ uid, raw })
+      if (raw !== null) messages.push({ uid, raw: Buffer.from(raw, 'latin1') })
     }
     return messages
   }
@@ -259,7 +280,8 @@ export function parseSearchUids(response: string): number[] {
 }
 
 /** Extract the RFC822 payload from a `UID FETCH ... {N}\r\n<N octets>` response,
- *  using the declared literal length so the body's own CRLFs are safe. */
+ *  using the declared literal length so the body's own CRLFs are safe. The
+ *  response is a byte-per-character string, so N octets are N characters. */
 export function parseFetchLiteral(response: string): string | null {
   const brace = response.indexOf('{')
   if (brace === -1) return null

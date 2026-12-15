@@ -575,10 +575,12 @@ export async function handleCloudflareInboundEmail(request: Request): Promise<Re
     return serviceUnavailable('No visitor surface is enabled')
   }
 
-  // Decoded only now that the bytes have been proven ours. `parseRawEmail` is
-  // the same parser the mailbox poller feeds, so no new MIME dependency and no
-  // second reading of a message.
-  const parsed = parseRawEmail(new TextDecoder().decode(body))
+  // Parsed only now that the bytes have been proven ours, and handed over as
+  // bytes: each part names its own character set, so decoding the whole message
+  // as UTF-8 here would destroy every 8-bit part written in another one.
+  // `parseRawEmail` is the same parser the mailbox poller feeds, so no new MIME
+  // dependency and no second reading of a message.
+  const parsed = parseRawEmail(body)
 
   // The address the message was DELIVERED to routes it, and under forwarding it
   // appears nowhere inside the message: `To:` still names the customer's own

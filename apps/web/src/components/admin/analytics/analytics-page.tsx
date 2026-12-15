@@ -162,7 +162,7 @@ export function AnalyticsPage() {
   const periodLabel = intl.formatMessage(
     periods.find((p) => p.value === period)?.label ?? periods[1].label
   )
-  // The windows the Quinn and SLA cards read: fixed per period so their query keys stay stable.
+  // The windows the Quackback AI and SLA cards read: fixed per period so their query keys stay stable.
   const range = useMemo(() => periodRange(period), [period])
   const [activeMetric, setActiveMetric] = useState<MetricKey>('posts')
   const [visitorMetric, setVisitorMetric] = useState<VisitorMetricKey>('visitors')

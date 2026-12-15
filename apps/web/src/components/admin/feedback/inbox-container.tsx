@@ -172,6 +172,11 @@ export function InboxContainer({
         searchMode={postsData?.pages[0]?.searchMode}
         headerFilters={
           <SavedViewsMenu
+            labels={[
+              ...(filters.board ?? []).map((id) => boards.find((b) => b.id === id)?.name),
+              ...(filters.status ?? []).map((slug) => statuses.find((s) => s.slug === slug)?.name),
+              ...(filters.tags ?? []).map((id) => tags.find((t) => t.id === id)?.name),
+            ].filter((label): label is string => !!label)}
             filters={filters}
             hasActiveFilters={hasActiveFilters}
             onApply={applyView}

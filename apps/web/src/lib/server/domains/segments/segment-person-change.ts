@@ -10,12 +10,18 @@
  * a transaction it waits for the commit, so it reads what was written and
  * never asks the pool for a second connection while the transaction holds one.
  */
-import { db, eq, principal } from '@/lib/server/db'
+import { db, eq, and, isNull, principal, segments, type SegmentRules } from '@/lib/server/db'
 import type { PrincipalId, UserId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
 import { afterCommit } from '@/lib/server/workspaces/after-commit'
+import { isTeamMember } from '@/lib/shared/roles'
+import { enqueueJob } from '@/lib/server/jobs/job-queue'
 import { evaluateDynamicSegmentsForPrincipal } from './segment-person.evaluation'
-import { EVERY_PERSON_FIELD, type PersonField } from './segment-person-fields'
+import {
+  EVERY_PERSON_FIELD,
+  segmentReadsChangedField,
+  type PersonField,
+} from './segment-person-fields'
 
 const log = logger.child({ component: 'segment-person-change' })
 
@@ -59,6 +65,67 @@ export async function reevaluateSegmentsForPerson(
  */
 export function reevaluateSegmentsForNewcomer(person: PersonRef, trigger: string): Promise<void> {
   return reevaluateSegmentsForPerson(person, [EVERY_PERSON_FIELD], trigger)
+}
+
+/**
+ * For the principal factory: `row` was just made, or its role just moved from
+ * `previousRole`. Re-evaluates every dynamic segment when that took a person
+ * into or out of the segment audience, which is human principals who are not
+ * on the team. A service principal or a visitor is never in it, a teammate
+ * made is not, and a move between team roles changes nothing.
+ */
+export async function reevaluateSegmentsForAudience(
+  row: { id: string; type: string; role: string },
+  trigger: string,
+  previousRole?: string
+): Promise<void> {
+  if (row.type !== 'user') return
+  const wasCustomer = previousRole !== undefined && !isTeamMember(previousRole)
+  if (!isTeamMember(row.role) === wasCustomer) return
+  await reevaluateSegmentsForNewcomer({ principalId: row.id as PrincipalId }, trigger)
+}
+
+/** The full evaluation's queue and attempts; `jobs/definitions.ts` holds the same. */
+const SEGMENT_EVALUATION_QUEUE = 'segment-evaluation'
+const SEGMENT_EVALUATION_ATTEMPTS = 3
+
+/**
+ * After one write changed `fields` for many people at once (deleting a
+ * company detaches every member): queue a full evaluation of each dynamic
+ * segment whose rules read them. Going person by person in the request would
+ * cost a run per member; the job settles them all, shortly after the commit.
+ * Like the call for one person, it never fails the write it follows.
+ */
+export async function reevaluateSegmentsForEveryone(
+  fields: Iterable<PersonField>,
+  trigger: string
+): Promise<void> {
+  const changed = new Set(fields)
+  await afterCommit(async () => {
+    try {
+      const rows = await db
+        .select({ id: segments.id, rules: segments.rules })
+        .from(segments)
+        .where(and(eq(segments.type, 'dynamic'), isNull(segments.deletedAt)))
+      const reading = rows.filter((row) =>
+        segmentReadsChangedField(row.rules as SegmentRules | null, changed)
+      )
+      for (const { id } of reading) {
+        await enqueueJob({
+          queue: SEGMENT_EVALUATION_QUEUE,
+          payload: { segmentId: id },
+          maxAttempts: SEGMENT_EVALUATION_ATTEMPTS,
+        })
+      }
+      if (reading.length === 0) return
+      log.info(
+        { segment_ids: reading.map((row) => row.id), trigger, fields: [...changed] },
+        'segments queued for evaluation after many people changed'
+      )
+    } catch (err) {
+      log.error({ err, trigger }, 'queueing segment evaluations after many people changed failed')
+    }
+  })
 }
 
 async function principalOf(person: PersonRef): Promise<PrincipalId | null> {

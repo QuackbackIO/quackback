@@ -131,7 +131,7 @@ export interface CreateTicketCoreOptions {
  *   | conversation.created webhooks   | FIRE     | (both ride emitConversationCreated below)
  *   | notifyConversationStarted       | SUPPRESS | the requester just filed the ticket — noise
  *   | auto-routing                    | SUPPRESS | the ticket's born-owned assignee rules govern
- *   | Quinn (assistant turn)          | SUPPRESS | pair conversations are gated out of the
+ *   | Quackback AI (assistant turn)          | SUPPRESS | pair conversations are gated out of the
  *   |                                 |          | assistant at the dispatch site
  *   |                                 |          | (conversation.service.ts), at intake AND on
  *   |                                 |          | every later visitor message
@@ -232,7 +232,7 @@ export async function createTicketCore(
     // 'ticket_form': the row arrived on a ticket intake form — the
     // non-widget source keeps shouldConsiderAssistant's widget-source gate
     // from matching, a defense-in-depth layer under the primary pair-link
-    // Quinn gate (conversation.service.ts). waitingSince/visitorLastReadAt start at the
+    // Quackback AI gate (conversation.service.ts). waitingSince/visitorLastReadAt start at the
     // intake instant — the requester just acted and is waiting on the team;
     // the opening-message pipeline below overwrites both with its own
     // message-time stamps when there is one.
@@ -345,8 +345,8 @@ export async function createTicketCore(
   // conversation.created handler dispatched below finds the full opening
   // context, the same guarantee the native messenger flow's ordering gives),
   // then emitConversationCreated (default SLA, then workflows + webhooks
-  // FIRE), then the SLA handoff. The suppressed three (started-notify, auto-routing, Quinn) are
-  // simply never invoked here; Quinn is additionally gated at the
+  // FIRE), then the SLA handoff. The suppressed three (started-notify, auto-routing, Quackback AI) are
+  // simply never invoked here; Quackback AI is additionally gated at the
   // conversation.service dispatch site for every later visitor message.
   let ticket: Ticket = created.ticket
   if (created.backingConversation) {

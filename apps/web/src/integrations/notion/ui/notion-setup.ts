@@ -9,11 +9,11 @@ export const notionSetup: ProviderSetup = {
   description: {
     id: 'admin.integrationProviders.notion.setup.description',
     defaultMessage:
-      'Connect Notion to automatically create database items when users submit feedback. Link feedback to your product roadmap in Notion.',
+      'Connect Notion to automatically create pages when users submit feedback. Link feedback to your product roadmap in Notion.',
   },
   summary: {
     id: 'admin.integrationProviders.notion.setup.summary',
-    defaultMessage: 'Create database items in Notion from feedback.',
+    defaultMessage: 'Create pages in Notion from feedback.',
   },
   steps: [
     {
@@ -24,12 +24,11 @@ export const notionSetup: ProviderSetup = {
     {
       id: 'admin.integrationProviders.notion.setup.step2',
       defaultMessage:
-        'Select which database new feedback items should be created in. The database must have a Title property.',
+        'Select which database new feedback pages should be created in. The database must have a Title property.',
     },
     {
       id: 'admin.integrationProviders.notion.setup.step3',
-      defaultMessage:
-        'Choose which events trigger new database items. You can change this at any time.',
+      defaultMessage: 'Choose which events trigger new pages. You can change this at any time.',
     },
   ],
 }
