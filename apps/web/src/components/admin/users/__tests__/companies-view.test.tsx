@@ -1,11 +1,16 @@
 // @vitest-environment happy-dom
 import { MENU_LABEL } from '@/components/ui/menu'
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { screen, cleanup, within } from '@testing-library/react'
 import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { CompanyDetail } from '../company-detail'
 import { CompaniesView } from '../companies-view'
 import type { CompanyWithMemberCountDTO } from '@/lib/server/functions/companies'
+
+vi.mock('@/lib/client/hooks/use-root-context', () => ({
+  useWorkspaceSettings: () => ({ featureFlags: {} }),
+}))
 
 afterEach(cleanup)
 
@@ -84,4 +89,26 @@ describe('<CompaniesView> table', () => {
     expect(screen.getByText(/^api$/i)).toBeInTheDocument()
     expect(within(document.body).getAllByText(/^api$/i)).toHaveLength(1)
   })
+})
+
+it('keeps imported attributes visible without rendering field source metadata on the company profile', () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  })
+  const record = company('c1', 'Alpha', {
+    plan: 'Scale',
+    customAttributes: { region: 'EMEA', _fieldSources: { plan: 'stripe' } },
+  })
+  client.setQueryData(['admin', 'company', record.id], record)
+  client.setQueryData(['admin', 'company', record.id, 'members'], [])
+  client.setQueryData(['admin', 'companyAttributes'], [])
+  renderInEnglish(
+    <QueryClientProvider client={client}>
+      <CompanyDetail companyId={record.id} onClose={() => {}} canManage={false} />
+    </QueryClientProvider>
+  )
+  expect(screen.getByText('Scale')).toBeInTheDocument()
+  expect(screen.getByText('EMEA')).toBeInTheDocument()
+  expect(screen.queryByText('_fieldSources')).not.toBeInTheDocument()
+  expect(screen.queryByText(/stripe/i)).not.toBeInTheDocument()
 })

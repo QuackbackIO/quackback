@@ -13,7 +13,11 @@
  * never JSON, so the router leaves it as it is. The client, scope and redirect
  * also stay readable in the address bar; the page never reads them from there.
  */
-import { CLIENT_REQUESTED_SCOPE_PARAM } from '@/lib/shared/mcp-consent-scopes'
+import {
+  CLIENT_REQUESTED_SCOPE_PARAM,
+  isFullAsCatalogue,
+  parseScopeList,
+} from '@/lib/shared/mcp-consent-scopes'
 
 export const CONSENT_PAGE_PATH = '/oauth/consent'
 
@@ -36,6 +40,35 @@ export function consentPageLocation(rawSearch: string): string {
   }
   query.set(CONSENT_QUERY_PARAM, raw)
   return `${CONSENT_PAGE_PATH}?${query}`
+}
+
+/** Where the browser sends an authorize request. */
+const AUTHORIZE_PATH = '/api/auth/oauth2/authorize'
+
+/** What Better Auth adds when it signs an authorize query; not part of the request. */
+const SIGNING_PARAMS = ['sig', 'exp', 'ba_iat', 'ba_pl', 'ba_param']
+
+/**
+ * The consent page lets a person grant more than the client asked for, and
+ * Better Auth refuses a grant that was not on the signed request. A request
+ * the authorize route let through with the client's own scope (so it could be
+ * answered without the page) arrives here with that scope when it turns out to
+ * need the page after all. This is where to send it instead: back through the
+ * authorize route with `prompt=consent`, which signs it again with the whole
+ * catalogue on offer.
+ *
+ * Null when the query already carries the catalogue: then the page is next.
+ * That is always so on the way back, because the authorize route widens every
+ * request that has `prompt=consent`, so this cannot send a request round twice.
+ */
+export function consentRestartLocation(rawSearch: string): string | null {
+  const params = new URLSearchParams(rawSearch.replace(/^\?/, ''))
+  if (isFullAsCatalogue(params.get('scope') ?? '')) return null
+  for (const name of SIGNING_PARAMS) params.delete(name)
+  const prompt = new Set(parseScopeList(params.get('prompt')))
+  prompt.add('consent')
+  params.set('prompt', [...prompt].join(' '))
+  return `${AUTHORIZE_PATH}?${params}`
 }
 
 /**

@@ -70,19 +70,24 @@ function changedPersonFields(
  * A teammate keeps their sign-in: their access comes from their place on the
  * team, which an admin gave them, and not from the address.
  * Any other update is a plain write.
+ *
+ * Resolves the person fields the write changed beyond the columns in
+ * `updates`: removing the accounts changes the sign-up source, which rules
+ * read, so the caller re-evaluates that too.
  */
 export async function writeUserUpdates(
   userId: UserId,
   updates: Record<string, unknown>,
   wasVerified: boolean
-): Promise<void> {
+): Promise<PersonField[]> {
   const write = (executor: Database | Transaction) =>
     executor.update(user).set(updates).where(eq(user.id, userId))
   if (updates.emailVerified !== true || wasVerified) {
     await write(db)
-    return
+    return []
   }
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
+    let cleared = false
     const [current] = await tx
       .select({ emailVerified: user.emailVerified })
       .from(user)
@@ -96,9 +101,11 @@ export async function writeUserUpdates(
         .limit(1)
       if (!isTeamMember(holder?.role)) {
         await clearUnprovenAccess(tx, userId, { keepCredential: false })
+        cleared = true
       }
     }
     await write(tx)
+    return cleared ? ['signup_source'] : []
   })
 }
 
@@ -177,10 +184,13 @@ export async function identifyPortalUser(
 
     if (Object.keys(userUpdates).length > 0) {
       userUpdates.updatedAt = new Date()
-      await writeUserUpdates(record.id, userUpdates, record.emailVerified)
+      const alsoChanged = await writeUserUpdates(record.id, userUpdates, record.emailVerified)
       await reevaluateSegmentsForPerson(
         { userId: record.id },
-        changedPersonFields(userUpdates, record.metadata, metadataUpdates, metadataRemovals),
+        [
+          ...changedPersonFields(userUpdates, record.metadata, metadataUpdates, metadataRemovals),
+          ...alsoChanged,
+        ],
         'identify'
       )
     }
@@ -374,10 +384,13 @@ export async function updatePortalUser(
 
   if (Object.keys(userUpdates).length > 0) {
     userUpdates.updatedAt = new Date()
-    await writeUserUpdates(userId, userUpdates, userRecord.emailVerified)
+    const alsoChanged = await writeUserUpdates(userId, userUpdates, userRecord.emailVerified)
     await reevaluateSegmentsForPerson(
       { principalId },
-      changedPersonFields(userUpdates, userRecord.metadata, metadataUpdates, metadataRemovals),
+      [
+        ...changedPersonFields(userUpdates, userRecord.metadata, metadataUpdates, metadataRemovals),
+        ...alsoChanged,
+      ],
       'api_update'
     )
   }

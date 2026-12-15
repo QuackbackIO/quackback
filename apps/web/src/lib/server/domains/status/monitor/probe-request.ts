@@ -4,6 +4,8 @@
  * fetch standard's bad ports. `probe-client.ts` runs these on the request and
  * again on every redirect hop.
  */
+import { hasBadHeaderValue, isProbeHeaderName } from '@/lib/shared/status-monitor-headers'
+
 export const PROBE_METHODS = ['GET', 'HEAD', 'POST'] as const
 export type ProbeMethod = (typeof PROBE_METHODS)[number]
 
@@ -40,24 +42,6 @@ export const BODY_HEADERS = new Set([
   'content-location',
   'content-type',
 ])
-
-/** Headers the probe sets itself or that control framing; a caller may not set them. */
-const RESERVED_HEADERS = new Set([
-  'accept-encoding',
-  'connection',
-  'content-length',
-  'expect',
-  'host',
-  'keep-alive',
-  'proxy-connection',
-  'te',
-  'trailer',
-  'transfer-encoding',
-  'upgrade',
-  'user-agent',
-])
-
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 
 export type StatusExpectation = number | '1xx' | '2xx' | '3xx' | '4xx' | '5xx'
 
@@ -136,14 +120,6 @@ export function matchesExpectation(
   )
 }
 
-function hasBadHeaderValue(value: string): boolean {
-  for (const ch of value) {
-    const code = ch.charCodeAt(0)
-    if ((code < 0x20 && code !== 0x09) || code === 0x7f) return true
-  }
-  return false
-}
-
 export function validateRequest(request: ProbeRequest): ProbeFailure | null {
   const method = request.method ?? 'GET'
   if (!PROBE_METHODS.includes(method)) return new ProbeFailure('invalid_request', 'method')
@@ -158,12 +134,9 @@ export function validateRequest(request: ProbeRequest): ProbeFailure | null {
   }
   if (request.keyword && method === 'HEAD') return new ProbeFailure('invalid_request', 'keyword')
   for (const header of request.headers ?? []) {
-    const name = header.name.toLowerCase()
-    if (!HEADER_NAME.test(header.name)) return new ProbeFailure('invalid_request', 'header')
-    if (RESERVED_HEADERS.has(name) || name.startsWith('proxy-') || name.startsWith(':')) {
+    if (!isProbeHeaderName(header.name) || hasBadHeaderValue(header.value)) {
       return new ProbeFailure('invalid_request', 'header')
     }
-    if (hasBadHeaderValue(header.value)) return new ProbeFailure('invalid_request', 'header')
   }
   return null
 }

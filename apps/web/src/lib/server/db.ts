@@ -366,10 +366,10 @@ export {
   conversationMessageFlagsRelations,
   conversationMessageTranslations,
   conversationMessageTranslationsRelations,
-  // Schema tables - past-conversation summaries (Quinn grounding, P2-A.4)
+  // Schema tables - past-conversation summaries (Quackback AI grounding, P2-A.4)
   conversationSummaries,
   conversationSummariesRelations,
-  // Schema tables - closed-ticket resolution summaries (Quinn grounding, Phase 4)
+  // Schema tables - closed-ticket resolution summaries (Quackback AI grounding, Phase 4)
   ticketSummaries,
   ticketSummariesRelations,
   // Schema tables - custom saved inbox views + per-user pins
@@ -519,7 +519,7 @@ export {
   statusGroupDrafts,
   // Schema tables - push devices
   pushDevices,
-  // Schema tables - assistant (Quinn) involvement record
+  // Schema tables - assistant (Quackback AI) involvement record
   assistantInvolvements,
   ASSISTANT_INVOLVEMENT_TRIGGERS,
   ASSISTANT_INVOLVEMENT_STATUSES,
@@ -555,6 +555,7 @@ export {
   assistantWebsites,
   // Schema tables - assistant knowledge chunks (document and web page passages)
   assistantKnowledgeChunks,
+  assistantNativePassages,
   // Schema tables - assistant pending actions
   assistantPendingActions,
   ASSISTANT_PENDING_ACTION_STATUSES,

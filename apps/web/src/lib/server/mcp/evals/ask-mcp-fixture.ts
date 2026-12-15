@@ -20,8 +20,7 @@ interface AskMcpFixtureOptions {
 
 /** Real migrated tables and foreign keys, isolated from every other suite's rows. */
 export async function createAskMcpFixture(options: AskMcpFixtureOptions = {}) {
-  const url =
-    process.env.DATABASE_URL ?? 'postgresql://postgres:password@localhost:5432/quackback_test'
+  const url = process.env.DATABASE_URL!
   if (!new URL(url).pathname.startsWith('/quackback_test'))
     throw new Error('Ask evaluations require a quackback_test database')
   const schema = `ask_golden_${randomUUID().replaceAll('-', '')}`

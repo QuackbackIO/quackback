@@ -83,7 +83,7 @@ const freeOverview: BillingProjectionOverview = {
     { id: 'business', name: 'Business' },
     { id: 'enterprise', name: 'Enterprise' },
   ],
-  seats: { used: 3, pending: 1, members: 2, purchased: null },
+  seats: { used: 3, pending: 1, members: 2 },
   ai: null,
   hideBranding: false,
 }
@@ -94,18 +94,20 @@ const proOverview: BillingProjectionOverview = {
   planName: 'Business',
   status: 'active',
   canManageBilling: true,
-  seats: { used: 7, pending: 1, members: 6, purchased: null },
+  seats: { used: 7, pending: 1, members: 6 },
 }
 
 function renderBuilder(
   overview: BillingProjectionOverview,
-  selection: Partial<CheckoutSelection> = {}
+  selection: Partial<CheckoutSelection> = {},
+  options: { catalogue?: BillingCatalogue; canChangePlan?: boolean } = {}
 ) {
   const onChange = vi.fn()
   renderInEnglish(
     <CheckoutBuilder
       overview={overview}
-      catalogue={catalogue}
+      catalogue={options.catalogue ?? catalogue}
+      canChangePlan={options.canChangePlan}
       selection={{ plan: 'business', period: 'annual', branding: false, ...selection }}
       onChange={onChange}
     />
@@ -138,7 +140,7 @@ describe('CheckoutBuilder', () => {
     const form = checkoutForm()
     expect(form?.querySelector('input[name="planId"]')).toHaveValue('business')
     expect(form?.querySelector('input[name="billingPeriod"]')).toHaveValue('annual')
-    expect(form?.querySelector('input[name="quantity"]')).toHaveValue('1')
+    expect(form?.querySelector('input[name="quantity"]')).toBeNull()
     expect(within(summary).getByRole('button', { name: 'Continue to payment' })).toBeEnabled()
   })
 
@@ -240,5 +242,103 @@ describe('CheckoutBuilder', () => {
     renderBuilder({ ...freeOverview, canUpgrade: false, canManageBilling: false })
     expect(screen.getByRole('button', { name: 'Continue to payment' })).toBeDisabled()
     expect(screen.getByText('Only workspace owners can change the plan.')).toBeInTheDocument()
+  })
+})
+
+describe('CheckoutBuilder with a plan set to end', () => {
+  const ending: BillingProjectionOverview = {
+    ...proOverview,
+    cancellationAt: '2026-09-12T12:00:00.000Z',
+  }
+  const monthly: BillingCatalogue = { ...catalogue, currentBillingPeriod: 'monthly' }
+
+  it('resumes the current plan on its current period', () => {
+    renderBuilder(
+      ending,
+      { plan: 'business', period: 'annual' },
+      {
+        catalogue: monthly,
+        canChangePlan: true,
+      }
+    )
+    const summary = screen.getByRole('complementary')
+    expect(within(summary).queryByText(/Workspace ×/)).not.toBeInTheDocument()
+    const resume = within(summary).getByRole('button', { name: 'Resume plan' })
+    const form = resume.closest('form')
+    expect(form?.querySelector('input[name="action"]')).toHaveValue('checkout')
+    expect(form?.querySelector('input[name="planId"]')).toHaveValue('business')
+    expect(form?.querySelector('input[name="billingPeriod"]')).toHaveValue('monthly')
+    expect(form?.querySelector('input[name="intent"]')).toHaveValue('resume')
+    expect(form?.querySelector('input[name="endsAt"]')).toHaveValue(ending.cancellationAt)
+    const day = new Date(ending.cancellationAt!).toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    })
+    expect(within(summary).getByText(`Your plan ends ${day}.`)).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /^Business/ })).toHaveTextContent('Current')
+  })
+
+  it('summarises the resume on its own period with nothing due today', () => {
+    renderBuilder(
+      ending,
+      { plan: 'business', period: 'annual' },
+      {
+        catalogue: monthly,
+        canChangePlan: true,
+      }
+    )
+    const summary = screen.getByRole('complementary')
+    expect(within(summary).getByText('Monthly')).toBeInTheDocument()
+    expect(within(summary).queryByText('Yearly')).toBeNull()
+    expect(within(summary).getByText('Renews at $75/mo')).toBeInTheDocument()
+    expect(within(summary).getByText('Due today')).toBeInTheDocument()
+    expect(within(summary).getByText('$0')).toBeInTheDocument()
+    expect(within(summary).queryByText('Monthly equivalent')).toBeNull()
+    expect(within(summary).queryByText(/\$0\/year/)).toBeNull()
+    expect(within(summary).getByText('Resuming keeps the monthly cycle.')).toBeInTheDocument()
+  })
+
+  it('prices the plan row being resumed on its own period, whatever the cycle toggle shows', () => {
+    renderBuilder(
+      ending,
+      { plan: 'business', period: 'annual' },
+      {
+        catalogue: monthly,
+        canChangePlan: true,
+      }
+    )
+    const row = screen.getByRole('radio', { name: /^Business/ })
+    expect(row).toHaveTextContent('$75')
+    expect(row).not.toHaveTextContent('$59')
+    expect(row).not.toHaveTextContent('billed yearly')
+  })
+
+  it('keeps Resume as the action and holds branding removal until the plan is resumed', () => {
+    renderBuilder(
+      ending,
+      { plan: 'business', period: 'annual', branding: true },
+      { catalogue: monthly, canChangePlan: true }
+    )
+    const summary = screen.getByRole('complementary')
+    expect(within(summary).queryByRole('button', { name: 'Continue to payment' })).toBeNull()
+    expect(within(summary).queryByText('Remove Quackback branding')).toBeNull()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    const form = within(summary).getByRole('button', { name: 'Resume plan' }).closest('form')
+    expect(form?.querySelector('input[name="action"]')).toHaveValue('checkout')
+    expect(form?.querySelector('input[name="billingPeriod"]')).toHaveValue('monthly')
+    expect(form?.querySelector('input[name="brandingRemoval"]')).toBeNull()
+  })
+
+  it('shows no Resume to a viewer who cannot change the plan', () => {
+    renderBuilder(ending, { plan: 'business' }, { catalogue: monthly, canChangePlan: false })
+    expect(screen.queryByRole('button', { name: 'Resume plan' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled()
+  })
+
+  it('shows no Resume when the plan is not set to end', () => {
+    renderBuilder(proOverview, { plan: 'business' }, { catalogue: monthly, canChangePlan: true })
+    expect(screen.queryByRole('button', { name: 'Resume plan' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled()
   })
 })

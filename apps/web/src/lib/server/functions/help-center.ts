@@ -15,7 +15,6 @@ import {
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import {
   listCategories,
-  listPublicCategoryEditors,
   getCategoryById,
   createCategory,
   updateCategory,
@@ -504,13 +503,6 @@ export const getPublicCollectionPageFn = createServerFn({ method: 'GET' })
     }
   })
 
-export const listPublicCategoryEditorsFn = createServerFn({ method: 'GET' })
-  .validator(z.object({}))
-  .handler(async () => {
-    if (!(await portalLetsCallerIn())) return []
-    return listPublicCategoryEditors()
-  })
-
 export const listPopularPublicArticlesFn = createServerFn({ method: 'GET' })
   .validator(z.object({ limit: z.number().int().min(1).max(20).optional() }))
   .handler(async ({ data }) => {
@@ -634,13 +626,18 @@ export const deleteArticleFn = createServerFn({ method: 'POST' })
 export const recordArticleFeedbackFn = createServerFn({ method: 'POST' })
   .validator(articleFeedbackSchema)
   .handler(async ({ data }) => {
-    await assertHelpCenterOpenToRequest()
     const auth = await getOptionalAuth()
+    // "Not found" when the portal turns the caller away, and for an article
+    // the caller cannot open.
+    const viewer = await resolveHelpPublicViewer(auth)
     const feedbackId = await recordArticleFeedback(
       data.articleId as KbArticleId,
       data.helpful,
       (auth?.principal?.id as PrincipalId) ?? null,
-      { replaces: (data.replacesFeedbackId as KbArticleFeedbackId | undefined) ?? null }
+      {
+        replaces: (data.replacesFeedbackId as KbArticleFeedbackId | undefined) ?? null,
+        visibleTo: viewer,
+      }
     )
     // The id is the visitor's handle on their own vote, and the only one an
     // anonymous visitor has for attaching a reason to it, or for changing it.

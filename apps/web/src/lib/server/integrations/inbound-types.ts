@@ -10,6 +10,7 @@
  * Result of parsing an inbound webhook payload.
  */
 export interface InboundWebhookResult {
+  presentation?: import('./types').RemotePresentation
   /** Verified scope: from a signed event, or confirmed by reading the item back from the connection. */
   destinationId?: string
   occurredAt?: string

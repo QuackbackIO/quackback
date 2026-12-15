@@ -9,6 +9,13 @@
  */
 export const UNEXPECTED_ERROR_MESSAGE = 'Something went wrong on our side. Try again in a moment.'
 
+/**
+ * The sentence for the few seconds a database restart takes. It needs no
+ * reference code: nothing is wrong that waiting does not fix.
+ */
+export const DATABASE_UNAVAILABLE_MESSAGE =
+  'The service is briefly unavailable. Please try again in a moment.'
+
 const REFERENCE_SUFFIX = /\s*\(Ref ([A-Z0-9]{4}-[A-Z0-9]{4})\)\s*$/
 
 export function withErrorReference(message: string, reference: string): string {

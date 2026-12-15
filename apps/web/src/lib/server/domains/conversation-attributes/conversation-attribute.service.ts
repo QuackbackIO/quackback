@@ -195,7 +195,7 @@ export async function createConversationAttribute(
         requiredToClose: input.requiredToClose ?? false,
         sourceHint: input.sourceHint ?? null,
         // AI classification is on by default where supported (select), so
-        // Quinn assigns attributes automatically unless the author opts out.
+        // Quackback AI assigns attributes automatically unless the author opts out.
         aiDetect: input.aiDetect ?? input.fieldType === 'select',
         detectOnClose: input.detectOnClose ?? false,
       })

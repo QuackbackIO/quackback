@@ -1,4 +1,4 @@
-/** Action metrics server function for the Quinn performance area. */
+/** Action metrics server function for the Quackback AI performance area. */
 import { createServerFn } from '@tanstack/react-start'
 import { getQuinnToolMetrics } from '@/lib/server/domains/analytics/quinn-tools'
 import { requireAuth } from './auth-helpers'

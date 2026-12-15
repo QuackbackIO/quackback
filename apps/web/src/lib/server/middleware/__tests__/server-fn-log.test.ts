@@ -245,4 +245,65 @@ describe('runWithServerFnLogging in production', () => {
     const r = redirect({ to: '/' })
     expect(await failWith(r, true).thrown).toBe(r)
   })
+
+  describe('while the database is restarting', () => {
+    const refused = () =>
+      Object.assign(new Error('Failed query: select 1'), {
+        name: 'DrizzleQueryError',
+        cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), {
+          code: 'ECONNREFUSED',
+          errno: -111,
+          syscall: 'connect',
+        }),
+      })
+    const failWithDatabaseDown = (thrown: unknown, production: boolean) => {
+      const log = fakeLog()
+      const isDatabaseUnavailable = vi.fn((error: unknown) => error === thrown)
+      const result = runWithServerFnLogging({
+        next: () => Promise.reject(thrown),
+        name: 'savePost',
+        log: log as never,
+        production,
+        isDatabaseUnavailable,
+      }).catch((error: unknown) => error as Error & { code?: string; statusCode?: number })
+      return { log, isDatabaseUnavailable, thrown: result }
+    }
+
+    it('says so in plain words, with no reference code, and logs the real error', async () => {
+      const failure = refused()
+      const { log, thrown } = failWithDatabaseDown(failure, true)
+      const error = await thrown
+      expect(error).toBeInstanceOf(ServiceUnavailableError)
+      expect(error.message).toBe(
+        'The service is briefly unavailable. Please try again in a moment.'
+      )
+      expect(error.statusCode).toBe(503)
+      expect(error.code).toBe('DATABASE_UNAVAILABLE')
+      expect(error.message).not.toContain('Failed query')
+      expect(log.error).toHaveBeenCalledTimes(1)
+      expect(log.error.mock.calls[0][0].err).toBe(failure)
+      expect(log.error.mock.calls[0][0].server_fn).toBe('savePost')
+    })
+
+    it('rethrows the failure unchanged outside production, still noted', async () => {
+      const failure = refused()
+      const { log, isDatabaseUnavailable, thrown } = failWithDatabaseDown(failure, false)
+      expect(await thrown).toBe(failure)
+      expect(isDatabaseUnavailable).toHaveBeenCalledWith(failure)
+      expect(log.error).toHaveBeenCalledTimes(1)
+    })
+
+    it('treats every other failure as before', async () => {
+      const bug = new TypeError('boom')
+      const log = fakeLog()
+      const error = await runWithServerFnLogging({
+        next: () => Promise.reject(bug),
+        name: 'savePost',
+        log: log as never,
+        production: true,
+        isDatabaseUnavailable: () => false,
+      }).catch((e: unknown) => e as Error)
+      expect(error.message).toContain('(Ref ')
+    })
+  })
 })
