@@ -96,16 +96,40 @@ function MappingForm({
     })
   }
   const columns = new Map([
-    ['plan', intl.formatMessage({ id: 'admin.inbox.companyCard.plan', defaultMessage: 'Plan' })],
-    ['mrrCents', intl.formatMessage({ id: 'admin.inbox.companyCard.mrr', defaultMessage: 'MRR' })],
+    [
+      'plan',
+      intl.formatMessage({
+        id: 'admin.settings.integrations.customerFields.plan',
+        defaultMessage: 'Plan',
+      }),
+    ],
+    [
+      'mrrCents',
+      intl.formatMessage({
+        id: 'admin.settings.integrations.customerFields.mrr',
+        defaultMessage: 'MRR',
+      }),
+    ],
     [
       'industry',
-      intl.formatMessage({ id: 'admin.inbox.companyCard.industry', defaultMessage: 'Industry' }),
+      intl.formatMessage({
+        id: 'admin.settings.integrations.customerFields.industry',
+        defaultMessage: 'Industry',
+      }),
     ],
-    ['size', intl.formatMessage({ id: 'admin.inbox.companyCard.size', defaultMessage: 'Size' })],
+    [
+      'size',
+      intl.formatMessage({
+        id: 'admin.settings.integrations.customerFields.size',
+        defaultMessage: 'Size',
+      }),
+    ],
     [
       'website',
-      intl.formatMessage({ id: 'admin.inbox.companyCard.website', defaultMessage: 'Website' }),
+      intl.formatMessage({
+        id: 'admin.settings.integrations.customerFields.website',
+        defaultMessage: 'Website',
+      }),
     ],
   ])
   const by = intl.formatMessage({
