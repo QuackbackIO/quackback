@@ -23,7 +23,14 @@ vi.mock('@/lib/server/config', () => ({
 }))
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { conversations, conversationMessages, principal, user, PERMISSIONS } from '@/lib/server/db'
+import {
+  conversations,
+  conversationMessages,
+  principal,
+  user,
+  eq,
+  PERMISSIONS,
+} from '@/lib/server/db'
 import type { PermissionKey } from '@/lib/server/db'
 import type { ConversationSort } from '@/lib/shared/conversation/views'
 import { listConversationsForAgent } from '../conversation.query'
@@ -115,6 +122,63 @@ describe.skipIf(!fixture.available)('relevance-ranked inbox search (real DB, rol
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('returns a thread once across name and message hits, still applying scope and deletion', async () => {
+    const term = 'weft' + suffix()
+    const at = new Date()
+    const visible = await seedConversation({ name: term.toUpperCase(), at, messages: [term, term] })
+    const deleted = await seedConversation({ name: 'Dana', at, messages: [term] })
+    const hidden = await seedConversation({ name: 'Priya', at, messages: [term] })
+    await testDb
+      .update(conversationMessages)
+      .set({ deletedAt: at })
+      .where(eq(conversationMessages.conversationId, deleted))
+
+    const owner = createId('principal')
+    await testDb
+      .insert(principal)
+      .values({ id: owner, role: 'member', type: 'user', createdAt: at })
+    await testDb
+      .update(conversations)
+      .set({ assignedAgentPrincipalId: owner })
+      .where(eq(conversations.id, hidden))
+    const scoped = {
+      ...AGENT,
+      permissions: new Set<PermissionKey>([PERMISSIONS.CONVERSATION_VIEW]),
+    }
+    const page = await listConversationsForAgent({ search: term }, scoped)
+    expect(page.conversations.map((c) => c.id)).toEqual([visible])
+    expect(await searchOrder(term, [visible, hidden, deleted])).toEqual([visible, hidden])
+  })
+
+  it('continues past a broad name match without truncating the relevance cursor', async () => {
+    const term = 'siskin' + suffix()
+    const first = await seedConversation({ name: term, at: new Date(), messages: [] })
+    const [visitor] = await testDb
+      .select({ id: conversations.visitorPrincipalId })
+      .from(conversations)
+      .where(eq(conversations.id, first))
+    const more = await testDb
+      .insert(conversations)
+      .values(
+        Array.from({ length: 260 }, (_, i) => ({
+          visitorPrincipalId: visitor.id,
+          channel: 'messenger' as const,
+          lastMessageAt: new Date(Date.now() - (i + 1) * 60000),
+        }))
+      )
+      .returning({ id: conversations.id })
+    const collected: string[] = []
+    let before: ConversationId | undefined
+    for (let i = 0; i < 3; i++) {
+      const page = await listConversationsForAgent({ search: term, limit: 100, before }, AGENT)
+      collected.push(...page.conversations.map((c) => c.id))
+      if (!page.hasMore) break
+      before = page.nextCursor as ConversationId
+    }
+    expect(collected).toHaveLength(more.length + 1)
+    expect(new Set(collected)).toEqual(new Set([first, ...more.map((c) => c.id)]))
+  })
 
   it('ranks a repeatedly-matched thread above a fresher single mention', async () => {
     const term = `zonkle${suffix().replace(/[^a-z0-9]/g, '')}`

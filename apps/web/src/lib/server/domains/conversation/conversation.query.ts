@@ -605,86 +605,98 @@ export async function loadConversationTagsForConversations(
   return map
 }
 
-/** Count messages on the other side that arrived after this side last read. */
-async function unreadCountFor(
-  conversation: Conversation,
-  side: MessageSenderType
-): Promise<number> {
-  const readAt = side === 'agent' ? conversation.agentLastReadAt : conversation.visitorLastReadAt
-  const [row] = await db
-    .select({ c: sql<number>`count(*)::int` })
+/** Count replies in one query, using the read marks from this page's snapshot. */
+async function unreadCountsFor(rows: Conversation[], side: MessageSenderType) {
+  // Keep each timestamp bound through Drizzle's encoder and paired with its
+  // own thread. A thread without a read mark counts every eligible reply.
+  const afterRead = rows.map((conversation) => {
+    const readAt = side === 'agent' ? conversation.agentLastReadAt : conversation.visitorLastReadAt
+    return and(
+      eq(conversationMessages.conversationId, conversation.id),
+      readAt ? gt(conversationMessages.createdAt, readAt) : undefined
+    )
+  })
+  const counts = await db
+    .select({
+      conversationId: conversationMessages.conversationId,
+      c: sql<number>`count(*)::int`,
+    })
     .from(conversationMessages)
     .where(
       and(
-        eq(conversationMessages.conversationId, conversation.id),
-        // The visitor's side counts replies by the one rule the badge and the
-        // reply preview use; the agent's counts the visitor's messages.
+        or(...afterRead),
         side === 'visitor'
           ? visitorReplyMessageSql()
           : and(
               eq(conversationMessages.senderType, 'visitor'),
               isNull(conversationMessages.deletedAt),
               eq(conversationMessages.isInternal, false)
-            ),
-        // Use the gt() operator (not a raw sql template) so the Date watermark
-        // is bound through Drizzle's timestamp encoder — embedding a Date in a
-        // raw sql fragment makes the driver reject it ("expected string, got
-        // Date") and aborts the whole send.
-        readAt ? gt(conversationMessages.createdAt, readAt) : undefined
+            )
       )
     )
-  return row?.c ?? 0
+    .groupBy(conversationMessages.conversationId)
+  return new Map(counts.map((row) => [row.conversationId, row.c]))
 }
 
-/** Build a single conversation DTO with author info + unread count for a side. */
+/** Build a single conversation DTO, including on the message-send path. */
 export async function conversationToDTO(
   conversation: Conversation,
   side: MessageSenderType
 ): Promise<ConversationDTO> {
-  // Independent queries (principal info, message count, labels) run
-  // concurrently; this is on the send hot path for every message. Labels are
-  // agent-only, so the visitor-facing path skips the load entirely.
-  const [{ authors, removedTeammates }, unread, tagMap] = await Promise.all([
+  const [dto] = await conversationsForOneVisitor([conversation], side)
+  return dto
+}
+
+/** Both callers supply one visitor's rows in display order. */
+async function conversationsForOneVisitor(
+  rows: Conversation[],
+  side: MessageSenderType
+): Promise<ConversationDTO[]> {
+  if (rows.length === 0) return []
+  const visitorId = rows[0].visitorPrincipalId
+  const [{ authors, removedTeammates }, unread, tagMap, automaticLanguages] = await Promise.all([
     loadAuthorsWithRemovedTeammates(
-      [conversation.visitorPrincipalId, conversation.assignedAgentPrincipalId],
+      [visitorId, ...rows.map((row) => row.assignedAgentPrincipalId)],
       // Visitors keep the public name (an API key shows as the support team).
-      // Agents see the account name.
       side === 'agent' ? { preferAccountName: true } : { forCustomer: true }
     ),
-    unreadCountFor(conversation, side),
+    unreadCountsFor(rows, side),
     side === 'agent'
-      ? loadConversationTagsForConversations([conversation.id])
-      : Promise.resolve(new Map<ConversationId, ConversationTagDTO[]>()),
+      ? loadConversationTagsForConversations(rows.map((row) => row.id))
+      : new Map<ConversationId, ConversationTagDTO[]>(),
+    side === 'agent' ? automaticTranslationLanguages() : null,
   ])
-  // A removed teammate keeps the stored owner for history, but no longer owns it.
-  const owner =
-    conversation.assignedAgentPrincipalId &&
-    !removedTeammates.has(conversation.assignedAgentPrincipalId)
-      ? conversation.assignedAgentPrincipalId
-      : null
-  // The author read above already told the process whether the visitor is a
-  // test customer, so this answers without another query.
-  const testOwner = side === 'agent' ? await testOwnerOf(conversation.visitorPrincipalId) : null
-  return toConversationDTO(
-    conversation,
-    authors.get(conversation.visitorPrincipalId) ?? fallbackAuthor(conversation.visitorPrincipalId),
-    owner ? (authors.get(owner) ?? fallbackAuthor(owner)) : null,
-    unread,
-    side === 'agent' ? (conversation.visitorEmail ?? null) : null,
-    tagMap.get(conversation.id) ?? [],
-    side === 'agent' ? (conversation.endNote ?? null) : null,
-    side === 'agent' ? (conversation.snoozedUntil?.toISOString() ?? null) : null,
-    side === 'agent' ? (conversation.assignedTeamId ?? null) : null,
-    side === 'agent' ? slaDtoFor(conversation) : null,
-    side === 'agent' ? ((conversation.customAttributes ?? {}) as Record<string, JsonValue>) : {},
-    side === 'agent'
-      ? translationStateFrom(conversation, await automaticTranslationLanguages())
-      : null,
-    // App-constrained taxonomy (CONVERSATION_SPAM_FILED_BY), like endReason.
-    side === 'agent' ? ((conversation.spamReason as ConversationSpamFiledBy | null) ?? null) : null,
-    testOwner !== null,
-    side === 'agent' ? (conversation.csatComment ?? null) : null
-  )
+  // The author lookup already populated the test-owner cache.
+  const testOwner = side === 'agent' ? await testOwnerOf(visitorId) : null
+  return rows.map((conversation) => {
+    // A removed teammate keeps the stored owner for history, but no longer owns it.
+    const owner =
+      conversation.assignedAgentPrincipalId &&
+      !removedTeammates.has(conversation.assignedAgentPrincipalId)
+        ? conversation.assignedAgentPrincipalId
+        : null
+    return toConversationDTO(
+      conversation,
+      authors.get(conversation.visitorPrincipalId) ??
+        fallbackAuthor(conversation.visitorPrincipalId),
+      owner ? (authors.get(owner) ?? fallbackAuthor(owner)) : null,
+      unread.get(conversation.id) ?? 0,
+      side === 'agent' ? (conversation.visitorEmail ?? null) : null,
+      tagMap.get(conversation.id) ?? [],
+      side === 'agent' ? (conversation.endNote ?? null) : null,
+      side === 'agent' ? (conversation.snoozedUntil?.toISOString() ?? null) : null,
+      side === 'agent' ? (conversation.assignedTeamId ?? null) : null,
+      side === 'agent' ? slaDtoFor(conversation) : null,
+      side === 'agent' ? ((conversation.customAttributes ?? {}) as Record<string, JsonValue>) : {},
+      side === 'agent' ? translationStateFrom(conversation, automaticLanguages) : null,
+      // App-constrained taxonomy (CONVERSATION_SPAM_FILED_BY), like endReason.
+      side === 'agent'
+        ? ((conversation.spamReason as ConversationSpamFiledBy | null) ?? null)
+        : null,
+      testOwner !== null,
+      side === 'agent' ? (conversation.csatComment ?? null) : null
+    )
+  })
 }
 
 /** The visitor's most-recent conversation, if any (so the widget can resume). */
@@ -900,13 +912,11 @@ export async function listConversationsForVisitor(
       )
     )
   }
-  // Small N per user, so per-row DTO building is fine.
-  return Promise.all(
-    rows.map(async (r) => ({
-      ...(await conversationToDTO(r.conversation, side)),
-      activityAt: r.activityAt.toISOString(),
-    }))
+  const dtos = await conversationsForOneVisitor(
+    rows.map((row) => row.conversation),
+    side
   )
+  return rows.map((row, i) => ({ ...dtos[i], activityAt: row.activityAt.toISOString() }))
 }
 
 /**
@@ -916,7 +926,7 @@ export async function listConversationsForVisitor(
  * most-recent thread silently misses unread replies in older ones). One query:
  * agent messages newer than each conversation's visitor read watermark, summed.
  * A never-read conversation (null watermark) counts all its agent messages,
- * mirroring `unreadCountFor`; internal notes and deleted rows never count.
+ * mirroring `unreadCountsFor`; internal notes and deleted rows never count.
  */
 export async function countVisitorUnreadMessages(visitorPrincipalId: PrincipalId): Promise<number> {
   return (await summarizeVisitorUnreadReplies(visitorPrincipalId)).count
@@ -1812,6 +1822,50 @@ function messageMatchesSearch(term: string): SQL {
 }
 
 /**
+ * The OR of the two EXISTS checks can scan the whole inbox, even for a
+ * single hit. Use the trigram indexes to narrow the outer query when the
+ * match set is small. Bound the probe so common terms can still stop at
+ * the first relevant message per thread and use the active sort index.
+ * The outer query rechecks the match and applies all visibility rules.
+ */
+async function conversationSearchCondition(search: string, sort: ConversationSort): Promise<SQL> {
+  const matches = sql`(
+    EXISTS (
+      SELECT 1 FROM ${principal} p
+      WHERE p.id = ${conversations.visitorPrincipalId}
+        AND p.display_name ILIKE ${'%' + search + '%'}
+    )
+    OR EXISTS (
+      SELECT 1 FROM ${conversationMessages}
+      WHERE ${conversationMessages.conversationId} = ${conversations.id}
+        AND ${messageMatchesSearch(search)}
+    )
+  )`
+  // A pinned order can use its own index and stop at a page of matches.
+  // Short terms cannot narrow a trigram lookup.
+  if (sort !== 'relevance' || search.length < 3) return matches
+
+  const maxHits = 256
+  const hits = await db
+    .select({ id: conversations.id })
+    .from(principal)
+    .innerJoin(conversations, eq(conversations.visitorPrincipalId, principal.id))
+    .where(sql`${principal.displayName} ILIKE ${'%' + search + '%'}`)
+    .unionAll(
+      db
+        .select({
+          id: sql<ConversationId>`${conversationMessages.conversationId}`.mapWith(conversations.id),
+        })
+        .from(conversationMessages)
+        .where(and(isNotNull(conversationMessages.conversationId), messageMatchesSearch(search)))
+    )
+    .limit(maxHits + 1)
+  if (hits.length > maxHits) return matches
+  const ids = [...new Set(hits.map((row) => row.id))]
+  return and(inArray(conversations.id, ids), matches)!
+}
+
+/**
  * Keyword-in-context excerpts for a searched page, keyed by conversation.
  *
  * A searched row has to answer "why did this match?", and the list's own
@@ -1871,23 +1925,7 @@ export async function listConversationsForAgent(
   // for finding a thread, but a pinned sort still wins so the matches can be
   // scanned chronologically.
   const sort = filter.sort ?? defaultConversationSort(!!search)
-  // Match the visitor's name or any non-deleted message content. EXISTS keeps
-  // the select shape (conversations only) — no join row fan-out. The term is
-  // parameter-bound, so `%`/`_` are treated as literals-plus-wildcards, not SQLi.
-  const searchCondition = search
-    ? sql`(
-          EXISTS (
-            SELECT 1 FROM ${principal} p
-            WHERE p.id = ${conversations.visitorPrincipalId}
-              AND p.display_name ILIKE ${'%' + search + '%'}
-          )
-          OR EXISTS (
-            SELECT 1 FROM ${conversationMessages}
-            WHERE ${conversationMessages.conversationId} = ${conversations.id}
-              AND ${messageMatchesSearch(search)}
-          )
-        )`
-    : undefined
+  const searchCondition = search ? await conversationSearchCondition(search, sort) : undefined
   // The relevance score, live only when the list both carries a term and is
   // ordered by it. One clock instant anchors the score's recency term for the
   // whole request, so the cursor row and the page rows are scored alike.
@@ -2155,7 +2193,7 @@ export async function listConversationsForAgent(
         eq(conversationMessages.senderType, 'visitor'),
         isNull(conversationMessages.deletedAt),
         // Internal notes never count toward unread — defense-in-depth mirroring
-        // unreadCountFor (visitor messages are never internal, but keep it explicit).
+        // unreadCountsFor (visitor messages are never internal, but keep it explicit).
         eq(conversationMessages.isInternal, false),
         or(
           isNull(conversations.agentLastReadAt),
