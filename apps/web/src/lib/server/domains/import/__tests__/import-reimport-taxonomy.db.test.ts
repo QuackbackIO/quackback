@@ -203,8 +203,13 @@ describe.skipIf(!fixture.available)('CSV import (real DB)', () => {
       ).rejects.toThrow()
       expect(await postTitled(initial[0].title)).toMatchObject({ id: first.id })
       expect(await votes(first.id)).toEqual(beforeA)
+      queries.length = 0
       const result = await processImport({ ...update, voters: { [a]: [newVoter, newVoter] } })
       expect(result).toMatchObject({ updated: 2, errors: [] })
+      // Acquire vote rows before the post, as a concurrent portal toggle does.
+      const voteInsert = queries.findIndex((q) => /insert into "post_votes"/i.test(q))
+      expect(voteInsert).toBeGreaterThanOrEqual(0)
+      expect(queries.findIndex((q) => /update "posts" /i.test(q))).toBeGreaterThan(voteInsert)
       const afterA = await votes(first.id)
       expect(afterA).toHaveLength(2)
       expect(afterA).toContainEqual(beforeA.find((v) => v.sourceType === 'portal'))

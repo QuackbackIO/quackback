@@ -45,14 +45,8 @@ export async function replaceImportedPosts(updates: Map<PostId, PostReplacement>
   )
 
   await db.transaction(async (tx) => {
-    await tx.execute(sql`
-      UPDATE ${posts} AS p
-      SET title = v.title, content = v.content, content_language = NULL,
-          status_id = CASE WHEN v.status_given THEN v.status_id ELSE p.status_id END,
-          vote_count = COALESCE(v.vote_count, p.vote_count), updated_at = statement_timestamp()
-      FROM (VALUES ${values}) AS v(id, title, content, status_given, status_id, vote_count)
-      WHERE p.id = v.id
-    `)
+    // Use the same lock order as voteOnPost and removeVote. Updating posts
+    // first can deadlock when a voter removes an imported vote mid-replacement.
     if (replaceVotes.length) {
       await tx
         .delete(postVotes)
@@ -68,6 +62,14 @@ export async function replaceImportedPosts(updates: Map<PostId, PostReplacement>
           .onConflictDoNothing()
       }
     }
+    await tx.execute(sql`
+      UPDATE ${posts} AS p
+      SET title = v.title, content = v.content, content_language = NULL,
+          status_id = CASE WHEN v.status_given THEN v.status_id ELSE p.status_id END,
+          vote_count = COALESCE(v.vote_count, p.vote_count), updated_at = statement_timestamp()
+      FROM (VALUES ${values}) AS v(id, title, content, status_given, status_id, vote_count)
+      WHERE p.id = v.id
+    `)
     await tx
       .delete(postTagAssignments)
       .where(inArray(postTagAssignments.postId, [...updates.keys()]))
