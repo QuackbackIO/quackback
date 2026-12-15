@@ -476,6 +476,7 @@ went stale the moment a queue moved.
 | `integration-sync`                | —              | 5           | 6        | 90s   |
 | `integration-sync-sweep`          | `* * * * *`    | 1           | 1        | 60s   |
 | `integration-sync-retention`      | `45 2 * * *`   | 1           | 3        | 60s   |
+| `customer-field-sync`             | `* * * * *`    | 1           | 3        | 60s   |
 | `jira-webhook-refresh`            | `* * * * *`    | 1           | 3        | 60s   |
 | `event-dispatch`                  | —              | 5           | 10       | 60s   |
 | `event-reactions`                 | —              | 1           | 3        | 60s   |

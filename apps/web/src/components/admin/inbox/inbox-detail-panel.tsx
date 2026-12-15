@@ -45,6 +45,7 @@ import { StatusControl } from '@/components/admin/conversation/status-control'
 import { UnreachableBadge, CHANNEL_LABEL } from '@/components/admin/conversation/channel-badge'
 import { getChannelDescriptor, githubIssueRefFromUrl } from '@/lib/shared/channels'
 import { TONE_CLASSES } from '@/components/admin/conversation/sla-chip'
+import { CustomerUserSection } from './customer-fields'
 import { CompanyCard } from '@/components/admin/conversation/company-card'
 import { CopilotPanel } from '@/components/admin/conversation/copilot-panel'
 import { supportContactName } from '@/lib/shared/support-contact-name'
@@ -468,36 +469,43 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
               back_office/tracker tickets (no requester concept). */}
         {!isBackOfficeOrTracker && (
           <div className="space-y-3">
-            <div className="flex items-center gap-2.5">
-              <Avatar
-                src={principalAvatarUrl}
-                name={contactName}
-                className="size-9 shrink-0 text-sm"
-              />
-              <div className="min-w-0">
-                {principalId && isIdentified ? (
-                  <Link
-                    to="/admin/users"
-                    search={{ selected: principalId }}
-                    className="flex min-w-0 items-center gap-1 text-sm font-medium hover:underline"
-                  >
-                    <span className="min-w-0 truncate">{contactName}</span>
-                    {detail?.emailVerified && (
-                      <CheckBadgeIcon
-                        className="h-3.5 w-3.5 shrink-0 text-primary"
-                        title={intl.formatMessage({
-                          id: 'admin.inbox.inboxDetailPanel.verifiedEmail',
-                          defaultMessage: 'Verified email',
-                        })}
-                      />
-                    )}
-                  </Link>
-                ) : (
-                  <p className="truncate text-sm font-medium">{contactName}</p>
-                )}
-                {principalId ? (
+            <CustomerUserSection
+              key={principalId}
+              enabled={isVisible}
+              metadata={detail?.metadata}
+              name={
+                <div className="flex min-w-0 items-center justify-end gap-1.5">
+                  <Avatar
+                    src={principalAvatarUrl}
+                    name={contactName}
+                    className="size-5 shrink-0 text-xs"
+                  />
+                  {principalId && isIdentified ? (
+                    <Link
+                      to="/admin/users"
+                      search={{ selected: principalId }}
+                      className="flex min-w-0 items-center gap-1 text-xs font-medium hover:underline"
+                    >
+                      <span className="min-w-0 truncate">{contactName}</span>
+                      {detail?.emailVerified && (
+                        <CheckBadgeIcon
+                          className="h-3.5 w-3.5 shrink-0 text-primary"
+                          title={intl.formatMessage({
+                            id: 'admin.inbox.inboxDetailPanel.verifiedEmail',
+                            defaultMessage: 'Verified email',
+                          })}
+                        />
+                      )}
+                    </Link>
+                  ) : (
+                    <p className="truncate text-xs font-medium">{contactName}</p>
+                  )}
+                </div>
+              }
+              email={
+                principalId ? (
                   email ? (
-                    <p className="truncate text-xs text-muted-foreground">
+                    <p className="break-words text-xs text-muted-foreground">
                       {email}
                       {!detail?.email && !isTicketItem && conversation?.visitorEmail && (
                         <span className="ms-1 text-muted-foreground/50">
@@ -509,7 +517,7 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
                       )}
                     </p>
                   ) : getChannelDescriptor(conversation?.channel ?? '')?.addressing === 'thread' ? (
-                    <p className="truncate text-xs text-muted-foreground">
+                    <p className="break-words text-xs text-muted-foreground">
                       {intl.formatMessage(
                         {
                           id: 'admin.inbox.inboxDetailPanel.channelUser',
@@ -527,17 +535,18 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
                       <UnreachableBadge channel={conversation?.channel ?? 'email'} />
                     </p>
                   )
-                ) : null}
-                {contactBlocked && (
-                  <Badge variant="destructive" className="mt-1 text-[11px]">
-                    {intl.formatMessage({
-                      id: 'admin.inbox.inboxDetailPanel.blocked',
-                      defaultMessage: 'Blocked',
-                    })}
-                  </Badge>
-                )}
-              </div>
-            </div>
+                ) : null
+              }
+            />
+            {principalId && <CompanyCard principalId={principalId} enabled={isVisible} />}
+            {contactBlocked && (
+              <Badge variant="destructive" className="mt-1 text-[11px]">
+                {intl.formatMessage({
+                  id: 'admin.inbox.inboxDetailPanel.blocked',
+                  defaultMessage: 'Blocked',
+                })}
+              </Badge>
+            )}
 
             {/* Segments (identified visitors only). */}
             {detail && detail.segments.length > 0 && (
@@ -617,9 +626,6 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
                 )}
               </div>
             )}
-
-            {/* Company context (plan / MRR); renders nothing when unset. */}
-            {principalId && <CompanyCard principalId={principalId} enabled={isVisible} />}
 
             {/* Previous conversations (this principal's other threads). */}
             {previous.length > 0 && (

@@ -4,6 +4,9 @@
  * values and a destination addressed by its delivery URL can hold tokens, so
  * a row keeps config keys and a URL's host only.
  */
+import { createId } from '@quackback/ids'
+import { changeCustomerFieldsFn } from '../customer-fields'
+import { customerFieldPermissions, fieldDefaults } from '@/lib/shared/customer-fields'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tanstack/react-start', () => ({
@@ -32,6 +35,8 @@ const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   write: vi.fn(),
   validateDestination: vi.fn(),
+  configure: vi.fn(),
+  queue: vi.fn(),
 }))
 
 vi.mock('@/lib/server/functions/auth-helpers', () => ({ requireAuth: mocks.requireAuth }))
@@ -55,6 +60,10 @@ vi.mock('@/lib/server/db', async (original) => {
     db: { ...handle, transaction: async (fn: (tx: unknown) => unknown) => fn(handle) },
   }
 })
+vi.mock('@/lib/server/integrations/sync/customer-fields', () => ({
+  configureCustomerFields: mocks.configure,
+  queueCustomerFields: mocks.queue,
+}))
 vi.mock('@/lib/server/integrations', () => ({ getIntegration: () => undefined }))
 vi.mock('@/lib/server/integrations/encryption', () => ({ decryptSecrets: vi.fn() }))
 vi.mock('@/lib/server/domains/platform-credentials/platform-credential.service', () => ({
@@ -117,6 +126,49 @@ describe('integration audit rows', () => {
       expect(mocks.record).not.toHaveBeenCalled()
     }
   )
+
+  it('requires access to people and companies for both saving and manual sync', async () => {
+    const integrationId = createId('integration')
+    const input = fieldDefaults('stripe')
+    for (const missing of customerFieldPermissions) {
+      mocks.requireAuth.mockResolvedValue({
+        ...AUTH,
+        permissions: customerFieldPermissions.filter((p) => p !== missing),
+      })
+      expect(await changeCustomerFieldsFn({ data: { integrationId, input } })).toEqual({
+        ok: false,
+        reason: 'permission',
+      })
+      expect(await changeCustomerFieldsFn({ data: { integrationId } })).toEqual({
+        ok: false,
+        reason: 'permission',
+      })
+    }
+    expect(mocks.configure).not.toHaveBeenCalled()
+    expect(mocks.queue).not.toHaveBeenCalled()
+    expect(mocks.record).not.toHaveBeenCalled()
+  })
+
+  it('audits a saved customer mapping without logging any source or target field names', async () => {
+    const integrationId = createId('integration')
+    const input = fieldDefaults('stripe')
+    mocks.requireAuth.mockResolvedValue({ ...AUTH, permissions: customerFieldPermissions })
+    mocks.configure.mockResolvedValue({ ok: true })
+    expect(await changeCustomerFieldsFn({ data: { integrationId, input } })).toEqual({ ok: true })
+    expect(mocks.configure).toHaveBeenCalledWith(integrationId, input)
+    expect(recorded()).toContain('fieldSync')
+    expect(recorded()).not.toContain('stripe_id')
+  })
+
+  it('cannot use generic settings to inject customer mappings or job state', async () => {
+    await expect(
+      updateIntegrationFn({
+        data: { id: 'integration_1', config: { fieldSync: { matchBy: 'email', fields: [] } } },
+      })
+    ).rejects.toThrow()
+    expect(mocks.write).not.toHaveBeenCalled()
+    expect(mocks.record).not.toHaveBeenCalled()
+  })
 
   it('records an update by the fields and config keys it set, never config values', async () => {
     await updateIntegrationFn({

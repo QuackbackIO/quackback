@@ -219,6 +219,11 @@ export async function runIntegrationSync(job: ClaimedJob): Promise<void> {
             claim.operation.kind === 'receive-status'
               ? fanOutInboundStatus(tx, claim, integration, payload.data)
               : applyInboundStatus(tx, claim, integration, payload.data, updatedTickets)
+        } else if (payload.executor === 'customer-fields') {
+          const { prepareCustomerPage } = await import('./customer-fields')
+          const commit = await prepareCustomerPage(claim.operation, integration, payload.data)
+          outcome = commit ? { state: 'succeeded' } : { state: 'superseded' }
+          if (commit) localWrite = commit
         } else if (payload.executor === 'identify') {
           outcome = { state: 'succeeded' }
           localWrite = (tx) => applyIdentifySync(tx, claim, payload.data)
@@ -249,7 +254,7 @@ export async function runIntegrationSync(job: ClaimedJob): Promise<void> {
                   .select()
                   .from(integrations)
                   .where(eq(integrations.id, claim.operation.integrationId as never))
-                  .for('share')
+                  .for(claim.operation.kind === 'customer-fields' ? 'update' : 'share')
                 if (
                   !current ||
                   current.status !== 'active' ||

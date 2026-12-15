@@ -331,6 +331,8 @@ export interface IntegrationDefinition {
     expiresIn?: number
     config?: Record<string, unknown>
   }>
+  /** Paged, read-only source for explicitly mapped attributes. */
+  readCustomerPage?: import('./customer-page').ReadCustomerPage
   /**
    * On-demand customer context for the enrichment panel (IF WO-9). Looks the
    * person up by email in the provider's tool and returns a normalized card,

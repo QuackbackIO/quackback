@@ -112,7 +112,11 @@ export async function createCompany(input: CreateCompanyInput): Promise<Company>
   }
 }
 
-export async function updateCompany(id: CompanyId, input: UpdateCompanyInput): Promise<Company> {
+export async function updateCompany(
+  id: CompanyId,
+  input: UpdateCompanyInput,
+  executor: typeof db | import('@/lib/server/db').Transaction = db
+): Promise<Company> {
   const updateData: Partial<typeof companies.$inferInsert> = {}
   if (input.name !== undefined) {
     const name = input.name.trim()
@@ -121,6 +125,7 @@ export async function updateCompany(id: CompanyId, input: UpdateCompanyInput): P
   }
   if (input.domain !== undefined) updateData.domain = nullableTrim(input.domain)
   if (input.externalId !== undefined) updateData.externalId = nullableTrim(input.externalId)
+  if (input.source === 'api') updateData.source = 'api'
   if (input.plan !== undefined) updateData.plan = nullableTrim(input.plan)
   if (input.mrrCents !== undefined) updateData.mrrCents = input.mrrCents
   if (input.size !== undefined) updateData.size = nullableTrim(input.size)
@@ -134,7 +139,11 @@ export async function updateCompany(id: CompanyId, input: UpdateCompanyInput): P
 
   log.info({ company_id: id }, 'update company')
   try {
-    const [row] = await db.update(companies).set(updateData).where(eq(companies.id, id)).returning()
+    const [row] = await executor
+      .update(companies)
+      .set(updateData)
+      .where(eq(companies.id, id))
+      .returning()
     if (!row) {
       throw new NotFoundError('COMPANY_NOT_FOUND', `Company with ID ${id} not found`)
     }

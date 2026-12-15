@@ -23,6 +23,7 @@ export function writesLedger(definition: IntegrationDefinition | undefined): boo
     definition.hook ||
     definition.inbound ||
     definition.userSync ||
+    definition.readCustomerPage ||
     definition.appHooks ||
     definition.linkedItems
   )
@@ -30,6 +31,7 @@ export function writesLedger(definition: IntegrationDefinition | undefined): boo
 
 /** Segment's connection is the destination. A tracker that also syncs users is not. */
 export function connectionIsDestination(definition: IntegrationDefinition | undefined): boolean {
+  if (definition?.readCustomerPage) return true
   if (!definition?.userSync) return false
   return !definition.hook && !definition.inbound && !definition.appHooks && !definition.linkedItems
 }

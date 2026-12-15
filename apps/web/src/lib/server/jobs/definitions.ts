@@ -649,6 +649,15 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    name: 'customer-field-sync',
+    cron: '* * * * *',
+    maxAttempts: 3,
+    handler: () =>
+      import('@/lib/server/integrations/customer-field-queue').then((m) => m.queueDueCustomers),
+    cronEnabled: () =>
+      import('@/lib/server/integrations/customer-field-queue').then((m) => m.isCustomerSyncDue()),
+  },
+  {
     // Jira expires a status-sync webhook 30 days after it was last extended.
     // A per-minute cron gated on a refresh being due, the same shape as
     // snooze-sweep: the gate is shut for every workspace whose webhook is not
