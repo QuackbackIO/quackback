@@ -442,6 +442,7 @@ describe('replayGateVerdict', () => {
       '0365_status_notified_recipient_count',
       '0366_status_legacy_manual_writes',
       '0367_native_knowledge_passages',
+      '0368_tracker_link_assignees',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)
