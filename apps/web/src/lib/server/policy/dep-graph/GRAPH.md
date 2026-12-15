@@ -62,7 +62,7 @@ Edges (31):
 ## 3. Server domains (lib/server/domains)
 
 Nodes (57): activity, admin-overview, ai, analytics, api, api-keys, assistant, attribute-definitions, billing, boards, brand-import, changelog, channel-accounts, channels, comments, companies, company-attributes, conversation, conversation-attributes, conversation-views, domain-proof, embeddings, export, files, help-center, import, inbox, macros, merge-suggestions, moderation, notifications, office-hours, onboarding, plan-limits, platform-credentials, post-tags, post-views, posts, principals, push-devices, roadmaps, roles, segments, sentiment, settings, settings-registry, sla, status, statuses, subscriptions, summary, teams, tickets, user-attributes, users, webhooks, workflows
-Edges (223):
+Edges (225):
 
 - activity -> principals
 - admin-overview -> changelog
@@ -147,6 +147,7 @@ Edges (223):
 - conversation -> subscriptions
 - conversation -> teams
 - conversation -> tickets
+- conversation -> users
 - conversation -> workflows
 - conversation-attributes -> ai
 - conversation-attributes -> assistant
@@ -266,6 +267,7 @@ Edges (223):
 - tickets -> subscriptions
 - tickets -> teams
 - user-attributes -> attribute-definitions
+- users -> conversation-attributes
 - users -> posts
 - users -> principals
 - users -> segments

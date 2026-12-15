@@ -10,7 +10,7 @@
  * beside the author's current custom attributes ("Now", from user.metadata)
  * when the viewer has permission to read them.
  */
-import { FormattedMessage, useIntl } from 'react-intl'
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import type { PrincipalId } from '@quackback/ids'
 import type { EnrichmentCard } from '@/lib/server/functions/customer-context'
@@ -68,23 +68,27 @@ function parseMetadata(metadata: string | null | undefined): Record<string, unkn
   }
 }
 
+function formatBoolean(value: boolean, intl: IntlShape): string {
+  return value
+    ? intl.formatMessage({ id: 'common.yes', defaultMessage: 'Yes' })
+    : intl.formatMessage({ id: 'common.no', defaultMessage: 'No' })
+}
+
 function formatAttributeValue(
   value: unknown,
-  def: AttributeDefinitionLike | undefined
+  def: AttributeDefinitionLike | undefined,
+  intl: IntlShape
 ): string | null {
   if (value === null || value === undefined || value === '') return null
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  if (typeof value === 'boolean') return formatBoolean(value, intl)
   if (def?.type === 'boolean' && (value === 'true' || value === 'false')) {
-    return value === 'true' ? 'Yes' : 'No'
+    return formatBoolean(value === 'true', intl)
   }
   if (def?.type === 'currency' && def.currencyCode) {
     const n = Number(value)
     if (!Number.isNaN(n)) {
       try {
-        return new Intl.NumberFormat('en-US', {
-          style: 'currency',
-          currency: def.currencyCode,
-        }).format(n)
+        return intl.formatNumber(n, { style: 'currency', currency: def.currencyCode })
       } catch {
         // Unknown currency code: fall through to plain text.
       }
@@ -95,20 +99,21 @@ function formatAttributeValue(
 
 function buildAttributeRows(
   values: Record<string, unknown>,
-  definitions: readonly AttributeDefinitionLike[]
+  definitions: readonly AttributeDefinitionLike[],
+  intl: IntlShape
 ): AttributeRow[] {
   const rows: AttributeRow[] = []
   const seen = new Set<string>()
   for (const def of definitions) {
     if (!Object.prototype.hasOwnProperty.call(values, def.key)) continue
     seen.add(def.key)
-    const value = formatAttributeValue(values[def.key], def)
+    const value = formatAttributeValue(values[def.key], def, intl)
     if (value === null) continue
     rows.push({ key: def.key, label: def.label || def.key, type: def.type, value })
   }
   for (const [key, raw] of Object.entries(values)) {
     if (seen.has(key) || key.startsWith('_')) continue
-    const value = formatAttributeValue(raw, undefined)
+    const value = formatAttributeValue(raw, undefined, intl)
     if (value === null) continue
     rows.push({ key, label: key, type: null, value })
   }
@@ -123,10 +128,7 @@ function AttributeRowList({ rows }: { rows: AttributeRow[] }) {
           <span className="min-w-0 truncate text-muted-foreground" title={row.key}>
             {row.label}
           </span>
-          <span
-            className="min-w-0 truncate text-right font-medium text-foreground"
-            title={row.value}
-          >
+          <span className="min-w-0 truncate text-end font-medium text-foreground" title={row.value}>
             {row.type === 'date' ? (
               <LocalDate date={row.value} options={ATTRIBUTE_DATE_TIME} />
             ) : (
@@ -144,6 +146,7 @@ export function CustomerContextPanel({
   principalId,
   reporterSnapshot,
 }: CustomerContextPanelProps) {
+  const intl = useIntl()
   const { data: cards = [] } = useQuery({
     ...customerContextQuery(email ?? ''),
     enabled: !!email,
@@ -168,9 +171,11 @@ export function CustomerContextPanel({
     staleTime: 60_000,
   })
   const activeDefinitions = canViewDefinitions ? definitions : []
-  const postedRows = hasSnapshot ? buildAttributeRows(reporterSnapshot!, activeDefinitions) : []
+  const postedRows = hasSnapshot
+    ? buildAttributeRows(reporterSnapshot!, activeDefinitions, intl)
+    : []
   const attributeRows = hasAuthorMetadata
-    ? buildAttributeRows(parseMetadata(author?.metadata), activeDefinitions)
+    ? buildAttributeRows(parseMetadata(author?.metadata), activeDefinitions, intl)
     : []
   const showCards = !!email && cards.length > 0
 
@@ -187,14 +192,21 @@ export function CustomerContextPanel({
       <div className="space-y-2">
         {postedRows.length > 0 && (
           <div className="space-y-1.5 rounded-lg border border-border/50 bg-card p-3">
-            <p className="text-[11px] font-medium text-muted-foreground">When posted</p>
+            <p className="text-[11px] font-medium text-muted-foreground">
+              <FormattedMessage
+                id="admin.feedback.customerContext.whenPosted"
+                defaultMessage="When posted"
+              />
+            </p>
             <AttributeRowList rows={postedRows} />
           </div>
         )}
         {attributeRows.length > 0 && (
           <div className="space-y-1.5 rounded-lg border border-border/50 bg-card p-3">
             {postedRows.length > 0 && (
-              <p className="text-[11px] font-medium text-muted-foreground">Now</p>
+              <p className="text-[11px] font-medium text-muted-foreground">
+                <FormattedMessage id="admin.feedback.customerContext.now" defaultMessage="Now" />
+              </p>
             )}
             <AttributeRowList rows={attributeRows} />
           </div>
