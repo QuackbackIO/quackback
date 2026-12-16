@@ -1,6 +1,6 @@
 /**
- * Cloud workspaces are upgraded for their owners, so the admin layout never
- * tells them a new release is out. A self-hosted install still hears about it.
+ * The admin layout checks for a newer release only where bootstrap allows it
+ * (self-hosted, not switched off), and otherwise makes no request at all.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
@@ -52,14 +52,14 @@ function loadAdmin(context: Record<string, unknown>) {
 
 describe('admin loader: update notice', () => {
   it('tells a self-hosted install about a newer release', async () => {
-    const data = await loadAdmin({ sectionDomainsCloud: false })
+    const data = await loadAdmin({ updateCheck: true })
 
     expect(getLatestVersion).toHaveBeenCalledTimes(1)
     expect(data.latestVersion).toEqual(RELEASE)
   })
 
-  it('never checks for or shows a release on a cloud workspace', async () => {
-    const data = await loadAdmin({ sectionDomainsCloud: true })
+  it('never checks for or shows a release where the update check is off', async () => {
+    const data = await loadAdmin({ updateCheck: false })
 
     expect(getLatestVersion).not.toHaveBeenCalled()
     expect(data.latestVersion).toBeNull()

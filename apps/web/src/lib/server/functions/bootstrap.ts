@@ -11,6 +11,7 @@ import { getUpdateBannerDismissedVersionCookie } from '@/lib/shared/update-banne
 import { normalizeLocale, resolvePersonLocale, type SupportedLocale } from '@/lib/shared/i18n'
 import { DEFAULT_LANGUAGE_CONFIG } from '@/lib/server/domains/settings/settings.types'
 import { starPromptAllowedHere } from '@/lib/server/github-star-prompt'
+import { updateCheckAllowedHere } from '@/lib/server/update-check'
 import { redactSettingsForClient } from '@/lib/shared/redact-portal-config'
 import {
   getSetupState,
@@ -134,6 +135,11 @@ export interface BootstrapData {
    * show: self-hosted only, never on the Cloud fleet, and not switched off.
    */
   githubStarPrompt: boolean
+  /**
+   * Whether the admin app checks for and announces new releases: self-hosted
+   * only, never on the Cloud fleet, and not switched off.
+   */
+  updateCheck: boolean
   /**
    * The languages feedback posts are translated into for their readers.
    * Present when the setting is on and an AI model is set for it. Plan and allowance limits are decided per
@@ -491,6 +497,7 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     ...(shouldShowPoweredBy(cloud) ? {} : { brandingRemoved: true }),
     sectionDomainsCloud: hosting.cloud,
     githubStarPrompt: starPromptAllowedHere(cloud.enabled),
+    updateCheck: updateCheckAllowedHere(cloud.enabled),
     ...(await postTranslationLanguages(languageConfig.translatePosts)),
     productAnalytics: config.productAnalytics
       ? {
