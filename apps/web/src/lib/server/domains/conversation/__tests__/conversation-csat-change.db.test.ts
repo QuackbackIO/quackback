@@ -81,7 +81,9 @@ async function notes(conversationId: ConversationId) {
     .select({ content: conversationMessages.content, internal: conversationMessages.isInternal })
     .from(conversationMessages)
     .where(eq(conversationMessages.conversationId, conversationId))
-    .orderBy(conversationMessages.createdAt)
+    // now() is constant in the fixture transaction. Use the thread's
+    // tie-break so the rating and comment stay in conversation order.
+    .orderBy(conversationMessages.createdAt, conversationMessages.id)
   return rows
 }
 
