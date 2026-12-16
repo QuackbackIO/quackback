@@ -343,7 +343,7 @@ export function PortalHeader({
       className="portal-header sticky top-0 z-40 w-full py-2 border-b border-[var(--header-border)] bg-[var(--header-background)] shadow-sm"
     >
       <div className="max-w-6xl mx-auto w-full px-4 sm:px-6">
-        <div data-header-row="" className="flex flex-wrap items-center gap-x-4 md:flex-nowrap">
+        <div data-header-row="" className="flex flex-wrap items-center gap-x-4 xl:flex-nowrap">
           <Link
             to="/"
             data-qb-edit="logo"
@@ -377,7 +377,7 @@ export function PortalHeader({
               </span>
             )}
           </Link>
-          <div className="order-last -mx-1 mt-1 basis-full overflow-x-auto px-1 scrollbar-none md:order-none md:mt-0 md:min-w-0 md:flex-1 md:basis-auto">
+          <div className="order-last -mx-1 mt-1 basis-full overflow-x-auto px-1 scrollbar-none md:overflow-visible xl:order-none xl:mt-0 xl:min-w-0 xl:flex-1 xl:basis-auto">
             <Navigation
               navItems={navItems}
               helpHeaderLinks={
@@ -386,7 +386,7 @@ export function PortalHeader({
               supportUnreadTotal={supportUnreadTotal}
             />
           </div>
-          <div className="ms-auto shrink-0 md:ms-0">{authButtons}</div>
+          <div className="ms-auto shrink-0 xl:ms-0">{authButtons}</div>
         </div>
       </div>
     </header>
@@ -395,7 +395,7 @@ export function PortalHeader({
 
 const navItemClass = (isActive: boolean) =>
   cn(
-    'portal-nav__item px-3 py-2 text-sm font-medium transition-colors [border-radius:calc(var(--radius)*0.8)]',
+    'portal-nav__item shrink-0 whitespace-nowrap px-2.5 py-2 text-sm font-medium transition-colors [border-radius:calc(var(--radius)*0.8)]',
     isActive
       ? 'portal-nav__item--active bg-[var(--nav-active-background)] text-[var(--nav-active-foreground)]'
       : 'text-[var(--nav-inactive-color)] hover:text-[var(--nav-active-foreground)] hover:bg-[var(--nav-active-background)]/50'
@@ -417,7 +417,10 @@ function Navigation({
   const helpLinks = onHelpPages ? (helpHeaderLinks ?? []).slice(0, 3) : []
 
   return (
-    <nav data-qb-edit="nav" className="portal-nav flex items-center gap-1 whitespace-nowrap">
+    <nav
+      data-qb-edit="nav"
+      className="portal-nav flex items-center gap-1 whitespace-nowrap md:flex-wrap md:whitespace-normal"
+    >
       {navItems.map((item) => {
         if (item.kind === 'link') {
           return (
