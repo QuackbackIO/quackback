@@ -43,6 +43,7 @@ vi.mock('@/lib/server/db', () => ({
 // behavior.
 vi.mock('../user-resolver', () => {
   class FakeImportUserResolver {
+    preload = vi.fn()
     private seen = new Map<string, string>()
     private pending = 0
     async resolve(email: string | null, name: string | null, fallback: string) {
