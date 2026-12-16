@@ -178,6 +178,10 @@
       "description": "Open a support ticket"
     },
     {
+      "name": "update_ticket",
+      "description": "Rename a ticket, change its triage priority, or both"
+    },
+    {
       "name": "reply_to_ticket",
       "description": "Post a reply on a ticket thread (visible to the requester)"
     },
