@@ -1,6 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
 import { config } from '@/lib/server/config'
-import { getCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.service'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'version' })
@@ -48,6 +47,10 @@ export interface LatestVersionResult {
 export const getLatestVersion = createServerFn({ method: 'GET' }).handler(
   async (): Promise<LatestVersionResult | null> => {
     if (config.isPooledTenancy || config.disableUpdateCheck) return null
+    // Imported here, not at the top: the admin route imports this module for
+    // isNewerVersion, and a top-level import would ship the settings service
+    // in the browser bundle.
+    const { getCloudConfig } = await import('@/lib/server/domains/settings/cloud/cloud.service')
     if ((await getCloudConfig()).enabled) return null
 
     // Return cached result if fresh
