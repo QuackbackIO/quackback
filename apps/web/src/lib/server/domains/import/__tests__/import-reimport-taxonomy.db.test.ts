@@ -18,6 +18,7 @@ import {
   postStatuses,
   postTagAssignments,
   postTags,
+  postVotes,
   posts,
   principal,
   user,
@@ -40,9 +41,11 @@ const queuePostLanguageBackfill = vi.hoisted(() => vi.fn(async () => undefined))
 vi.mock('@/lib/server/domains/posts/post-language.queue', () => ({ queuePostLanguageBackfill }))
 
 const { processImport } = await import('../import-service')
+const { previewImport, MAX_PREVIEW_SAMPLE } = await import('../import-preview')
 const { ensureBatchTag } = await import('../import-run.service')
 
-const fixture = await createDbTestFixture()
+const queries: string[] = []
+const fixture = await createDbTestFixture({ logger: { logQuery: (query) => queries.push(query) } })
 const tag = Math.random().toString(36).slice(2, 8)
 
 type Row = Partial<
@@ -95,7 +98,134 @@ describe.skipIf(!fixture.available)('CSV import (real DB)', () => {
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
 
+  it('checks the whole preview but only looks up authors for the first valid sample', async () => {
+    const source = 'existing-' + tag
+    await run([{ title: 'Earlier', source_id: source }])
+    const lines = [
+      'title,content,source_id,author_name,author_email',
+      'First,Body,,Alice,',
+      'Second,Body,,Different name,i-' + tag + '@x.io',
+      'Third,Body,,Sam,new-' + tag + '@x.io',
+      'Repeated,Body,,Another name,NEW-' + tag + '@x.io',
+      ...Array.from(
+        { length: 210 },
+        (_, i) => 'Idea ' + i + ',Body,,Someone,visitor-' + i + '-' + tag + '@x.io'
+      ),
+      'Late update,Body,' + source + ',Someone,late-' + tag + '@x.io',
+      ',Body,,Bad row,invalid-' + tag + '@x.io',
+    ]
+    queries.length = 0
+    const preview = await previewImport({
+      boardId,
+      initiatedByPrincipalId: importer,
+      totalRows: lines.length - 1,
+      csvContent: Buffer.from(lines.join('\n')).toString('base64'),
+    })
+    expect(preview.sample).toHaveLength(MAX_PREVIEW_SAMPLE)
+    expect(preview.sample.slice(0, 4).map((row) => row.isNewAuthor)).toEqual([
+      false,
+      false,
+      true,
+      false,
+    ])
+    expect(preview.updatedCount).toBe(1)
+    expect(preview.errors).toMatchObject([{ row: lines.length - 1, field: 'title' }])
+    expect(preview.counts.byAuthor['late-' + tag + '@x.io']).toBe(1)
+    expect(queries.filter((q) => q.includes('from "user"'))).toHaveLength(2)
+    expect(queries.some((q) => /^\s*(insert|update|delete)\b/i.test(q))).toBe(false)
+  })
+
   describe('re-import by source_id', () => {
+    it('updates a batch in one statement and applies repeated source IDs in file order', async () => {
+      const a = `repeat-a-${tag}`
+      const b = `repeat-b-${tag}`
+      const statusId = await status(`planned_${tag}`)
+      await run([
+        { title: 'Initial A', source_id: a, vote_count: '4' },
+        { title: 'Initial B', source_id: b, vote_count: '7' },
+      ])
+      queries.length = 0
+      const result = await run([
+        {
+          title: 'First A',
+          source_id: a,
+          vote_count: '0',
+          status: `planned_${tag}`,
+          tags: `before-${tag}`,
+        },
+        { title: `Final B ${tag}`, source_id: b },
+        { title: `Final A ${tag}`, source_id: a, tags: `after-${tag}` },
+      ])
+      expect(result).toMatchObject({ updated: 3, imported: 0, errors: [] })
+      expect(queries.filter((q) => /update "posts" /i.test(q))).toHaveLength(2)
+      const finalA = await postTitled(`Final A ${tag}`)
+      expect(finalA).toMatchObject({ statusId, voteCount: 0 })
+      expect((await postTitled(`Final B ${tag}`)).voteCount).toBe(7)
+      const tags = await testDb
+        .select({ name: postTags.name })
+        .from(postTagAssignments)
+        .innerJoin(postTags, eq(postTags.id, postTagAssignments.tagId))
+        .where(eq(postTagAssignments.postId, finalA.id))
+      expect(tags).toEqual([{ name: `after-${tag}` }])
+    })
+
+    it('keeps native votes, rolls back a failed replacement, and leaves other posts alone', async () => {
+      const a = `votes-a-${tag}`
+      const b = `votes-b-${tag}`
+      const initial = [
+        { title: `Initial A ${tag}`, source_id: a },
+        { title: `Initial B ${tag}`, source_id: b },
+      ]
+      const input = {
+        boardId,
+        csvContent: csv(initial),
+        totalRows: 2,
+        initiatedByPrincipalId: importer,
+      }
+      const email = `source-${tag}@example.com`
+      await processImport({ ...input, voters: { [a]: [{ email }], [b]: [{ email }] } })
+      const first = await postTitled(initial[0].title)
+      const second = await postTitled(initial[1].title)
+      await testDb
+        .insert(postVotes)
+        .values({ postId: first.id, principalId: importer, sourceType: 'portal' })
+      const votes = (postId: typeof first.id) =>
+        testDb.select().from(postVotes).where(eq(postVotes.postId, postId)).orderBy(postVotes.id)
+      const beforeA = await votes(first.id)
+      const beforeB = await votes(second.id)
+      const update = {
+        ...input,
+        csvContent: csv([{ title: `Replacement ${tag}`, source_id: a }, initial[1]]),
+      }
+      const newVoter = { email: `next-${tag}@example.com` }
+      await expect(
+        processImport({ ...update, voters: { [a]: [{ ...newVoter, createdAt: 'invalid-date' }] } })
+      ).rejects.toThrow()
+      expect(await postTitled(initial[0].title)).toMatchObject({ id: first.id })
+      expect(await votes(first.id)).toEqual(beforeA)
+      queries.length = 0
+      const result = await processImport({ ...update, voters: { [a]: [newVoter, newVoter] } })
+      expect(result).toMatchObject({ updated: 2, errors: [] })
+      // Coordinate with merges, take votes before posts like a portal vote,
+      // then check the whole group before updating any post.
+      const lock = queries.findIndex((q) => /pg_advisory_xact_lock/i.test(q))
+      const voteDelete = queries.findIndex((q) => /delete from "post_votes"/i.test(q))
+      const targets = queries.findIndex((q) => /for no key update skip locked/i.test(q))
+      const voteInsert = queries.findIndex((q) => /insert into "post_votes"/i.test(q))
+      expect(lock).toBeGreaterThanOrEqual(0)
+      expect(voteDelete).toBeGreaterThan(lock)
+      expect(voteInsert).toBeGreaterThan(voteDelete)
+      expect(targets).toBeGreaterThan(voteInsert)
+      expect(queries.findIndex((q) => /update "posts" /i.test(q))).toBeGreaterThan(targets)
+      const afterA = await votes(first.id)
+      expect(afterA).toHaveLength(2)
+      expect(afterA).toContainEqual(beforeA.find((v) => v.sourceType === 'portal'))
+      expect(afterA.find((v) => v.sourceType === 'import')?.principalId).not.toEqual(
+        beforeA.find((v) => v.sourceType === 'import')?.principalId
+      )
+      expect(await votes(second.id)).toEqual(beforeB)
+    })
+
     it('keeps the stored status and vote count when the cells are blank', async () => {
       const planned = await status(`planned_${tag}`)
       const source = `src-${tag}`
