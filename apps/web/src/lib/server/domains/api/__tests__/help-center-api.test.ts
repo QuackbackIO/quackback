@@ -1,8 +1,10 @@
 /**
+ * @vitest-environment node
+ *
  * Help Center API Integration Tests
  *
  * Run with: API_KEY=qb_xxx bun run test help-center-api
- * Member-access tests also require: MEMBER_API_KEY=qb_xxx (a key with role='member')
+ * Member-access tests need a non-admin MEMBER_API_KEY with help_center.manage.
  * To skip: SKIP_INTEGRATION=true bun run test
  */
 
@@ -12,13 +14,11 @@ import {
   MEMBER_API_KEY,
   api,
   apiWith,
-  createTestState,
-  checkServerAndSetup,
+  requireLiveApi,
   cleanupCreatedResources,
 } from './api-integration.helpers'
 
 interface HCTestState {
-  serverAvailable: boolean
   testCategoryId: string | null
   testArticleId: string | null
   testPrincipalId: string | null
@@ -27,7 +27,6 @@ interface HCTestState {
 
 function createHCTestState(): HCTestState {
   return {
-    serverAvailable: false,
     testCategoryId: null,
     testArticleId: null,
     testPrincipalId: null,
@@ -36,27 +35,20 @@ function createHCTestState(): HCTestState {
 }
 
 const state = createHCTestState()
-const baseState = createTestState()
-
-function skipIfNoServer() {
-  return !state.serverAvailable
-}
 
 describe.skipIf(SKIP_INTEGRATION)('Help Center Articles API', () => {
   beforeAll(async () => {
-    state.serverAvailable = await checkServerAndSetup(baseState)
-    if (!state.serverAvailable) return
+    requireLiveApi()
 
     // Create a test category — requires admin role; fail loudly if key lacks it
-    const { status: catStatus, data: catData } = await api(
-      'POST',
-      '/help-center/categories',
-      { name: `Test Category ${Date.now()}`, slug: `test-cat-${Date.now()}` }
-    )
+    const { status: catStatus, data: catData } = await api('POST', '/help-center/categories', {
+      name: `Test Category ${Date.now()}`,
+      slug: `test-cat-${Date.now()}`,
+    })
     if (catStatus !== 201) {
       throw new Error(
         `Help Center test setup failed: POST /help-center/categories returned ${catStatus}. ` +
-        `API_KEY must have admin role to run these tests.`
+          `API_KEY must have admin role to run these tests.`
       )
     }
     state.testCategoryId = (catData as { data: { id: string } }).data.id
@@ -67,47 +59,48 @@ describe.skipIf(SKIP_INTEGRATION)('Help Center Articles API', () => {
     const { data: principalsData } = await api('GET', '/principals')
     const members = (principalsData as { data: Array<{ id: string }> })?.data ?? []
     state.testPrincipalId = members[0]?.id ?? null
+    if (!state.testPrincipalId)
+      throw new Error('Help Center API tests need a teammate to author articles')
 
     // Create a test article used by PATCH tests (created as admin to ensure it exists)
     const { status: artStatus, data: artData } = await api('POST', '/help-center/articles', {
       categoryId: state.testCategoryId,
       title: `Test Article ${Date.now()}`,
+      // A workspace key acts as a service and must name a human author.
+      authorId: state.testPrincipalId,
       content: 'Setup article for PATCH tests',
     })
-    if (artStatus === 201) {
-      state.testArticleId = (artData as { data: { id: string } }).data.id
-      state.createdIds.articles.push(state.testArticleId)
-    }
+    expect(artStatus, 'Help Center API test article setup').toBe(201)
+    state.testArticleId = (artData as { data: { id: string } }).data.id
+    state.createdIds.articles.push(state.testArticleId)
   })
 
   afterAll(async () => {
-    if (!state.serverAvailable) return
-    for (const id of state.createdIds.articles) {
-      await api('DELETE', `/help-center/articles/${id}`)
-    }
-    for (const id of state.createdIds.categories) {
-      await api('DELETE', `/help-center/categories/${id}`)
-    }
-    await cleanupCreatedResources(baseState.createdIds)
+    await cleanupCreatedResources({
+      'help-center/articles': state.createdIds.articles,
+      'help-center/categories': state.createdIds.categories,
+    })
   })
 
   describe('POST /help-center/articles', () => {
     it.skipIf(!MEMBER_API_KEY)('is accessible by team members (not admin-only)', async () => {
-      if (skipIfNoServer() || !state.testCategoryId) return
-
-      const { status, data } = await apiWith('POST', '/help-center/articles', {
-        categoryId: state.testCategoryId,
-        title: `Team Member Article ${Date.now()}`,
-        content: 'Created by team member',
-      }, MEMBER_API_KEY)
+      const { status, data } = await apiWith(
+        'POST',
+        '/help-center/articles',
+        {
+          categoryId: state.testCategoryId,
+          title: `Team Member Article ${Date.now()}`,
+          authorId: state.testPrincipalId,
+          content: 'Created by team member',
+        },
+        MEMBER_API_KEY
+      )
       expect(status).toBe(201)
       const id = (data as { data: { id: string } }).data.id
       state.createdIds.articles.push(id)
     })
 
     it('creates article attributed to authorId when provided', async () => {
-      if (skipIfNoServer() || !state.testCategoryId || !state.testPrincipalId) return
-
       const { status, data } = await api('POST', '/help-center/articles', {
         categoryId: state.testCategoryId,
         title: `Authored Article ${Date.now()}`,
@@ -116,13 +109,11 @@ describe.skipIf(SKIP_INTEGRATION)('Help Center Articles API', () => {
       })
       expect(status).toBe(201)
       const article = (data as { data: { id: string; author: { id: string } | null } }).data
-      expect(article.author?.id).toBe(state.testPrincipalId)
       state.createdIds.articles.push(article.id)
+      expect(article.author?.id).toBe(state.testPrincipalId)
     })
 
     it('returns 400 for invalid authorId format', async () => {
-      if (skipIfNoServer() || !state.testCategoryId) return
-
       const { status } = await api('POST', '/help-center/articles', {
         categoryId: state.testCategoryId,
         title: 'Bad Author Article',
@@ -133,8 +124,6 @@ describe.skipIf(SKIP_INTEGRATION)('Help Center Articles API', () => {
     })
 
     it('returns 400 for non-existent authorId', async () => {
-      if (skipIfNoServer() || !state.testCategoryId) return
-
       const { status } = await api('POST', '/help-center/articles', {
         categoryId: state.testCategoryId,
         title: 'Ghost Author Article',
@@ -148,30 +137,27 @@ describe.skipIf(SKIP_INTEGRATION)('Help Center Articles API', () => {
 
   describe('PATCH /help-center/articles/:articleId', () => {
     it.skipIf(!MEMBER_API_KEY)('is accessible by team members (not admin-only)', async () => {
-      if (skipIfNoServer() || !state.testArticleId) return
-
-      const { status } = await apiWith('PATCH', `/help-center/articles/${state.testArticleId}`, {
-        title: 'Updated by Team Member',
-      }, MEMBER_API_KEY)
+      const { status } = await apiWith(
+        'PATCH',
+        `/help-center/articles/${state.testArticleId}`,
+        {
+          title: 'Updated by Team Member',
+        },
+        MEMBER_API_KEY
+      )
       expect(status).toBe(200)
     })
 
     it('reassigns author when authorId is provided', async () => {
-      if (skipIfNoServer() || !state.testArticleId || !state.testPrincipalId) return
-
-      const { status, data } = await api(
-        'PATCH',
-        `/help-center/articles/${state.testArticleId}`,
-        { authorId: state.testPrincipalId }
-      )
+      const { status, data } = await api('PATCH', `/help-center/articles/${state.testArticleId}`, {
+        authorId: state.testPrincipalId,
+      })
       expect(status).toBe(200)
       const article = (data as { data: { author: { id: string } | null } }).data
       expect(article.author?.id).toBe(state.testPrincipalId)
     })
 
     it('returns 400 for invalid authorId format', async () => {
-      if (skipIfNoServer() || !state.testArticleId) return
-
       const { status } = await api('PATCH', `/help-center/articles/${state.testArticleId}`, {
         authorId: 'not_a_valid_typeid',
       })
@@ -179,8 +165,6 @@ describe.skipIf(SKIP_INTEGRATION)('Help Center Articles API', () => {
     })
 
     it('returns 400 for non-existent authorId', async () => {
-      if (skipIfNoServer() || !state.testArticleId) return
-
       const { status } = await api('PATCH', `/help-center/articles/${state.testArticleId}`, {
         authorId: 'principal_01h455vb4pex5vsknk084sn02q',
       })

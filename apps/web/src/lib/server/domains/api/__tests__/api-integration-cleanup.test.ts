@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanupCreatedResources } from './api-integration.helpers'
+import { BASE_URL, cleanupCreatedResources } from './api-integration.helpers'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -66,5 +66,24 @@ it('deletes child fixtures first even if the caller lists the board first', asyn
     'tag_one',
     'roadmap_one',
     'board_one',
+  ])
+})
+
+it('cleans up partial sets and deletes help articles before their categories', async () => {
+  const remove = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+  vi.stubGlobal('fetch', remove)
+
+  await cleanupCreatedResources({
+    users: ['principal_one'],
+    webhooks: ['webhook_one'],
+    'help-center/categories': ['category_one'],
+    'help-center/articles': ['article_one'],
+  })
+
+  expect(remove.mock.calls.map(([url]) => url.slice(BASE_URL.length + 1))).toEqual([
+    'help-center/articles/article_one',
+    'help-center/categories/category_one',
+    'webhooks/webhook_one',
+    'users/principal_one',
   ])
 })

@@ -5,7 +5,16 @@
 export const BASE_URL = process.env.API_BASE_URL || 'http://localhost:3000/api/v1'
 export const API_KEY = process.env.API_KEY || ''
 export const MEMBER_API_KEY = process.env.MEMBER_API_KEY || ''
-export const SKIP_INTEGRATION = process.env.SKIP_INTEGRATION === 'true'
+// Without local API fixtures these suites must register as skipped. Returning
+// early inside each test otherwise counts requests that were never sent.
+const required = process.env.REQUIRE_LIVE_API === 'true'
+const skip = process.env.SKIP_INTEGRATION === 'true'
+export const SKIP_INTEGRATION = !required && (skip || !API_KEY)
+
+export function requireLiveApi() {
+  if (skip) throw new Error('Cannot combine SKIP_INTEGRATION with REQUIRE_LIVE_API')
+  if (!API_KEY) throw new Error('Live API tests require API_KEY')
+}
 
 // Helper to make API calls with a specific key (defaults to admin API_KEY)
 export async function apiWith(
@@ -47,7 +56,6 @@ export async function api(
 }
 
 export interface TestState {
-  serverAvailable: boolean
   testBoardId: string | null
   testPostId: string | null
   createdIds: { posts: string[]; boards: string[]; tags: string[]; roadmaps: string[] }
@@ -55,61 +63,54 @@ export interface TestState {
 
 export function createTestState(): TestState {
   return {
-    serverAvailable: false,
     testBoardId: null,
     testPostId: null,
     createdIds: { posts: [], boards: [], tags: [], roadmaps: [] },
   }
 }
 
-// Check if server is running and populate test state
-export async function checkServerAndSetup(state: TestState): Promise<boolean> {
-  if (!API_KEY) {
-    console.warn('⚠️ No API_KEY provided - skipping API integration tests')
-    console.warn('   Run with: API_KEY=qb_xxx bun run test api-integration')
-    return false
-  }
+export async function seededId(path: '/boards' | '/posts') {
+  // Other live suites can concurrently create and remove fixtures. Prefer
+  // the oldest seed rows. Boards are returned in name order, without pagination.
+  const endpoint = path === '/posts' ? '/posts?sort=oldest' : path
+  const { status, data } = await api('GET', endpoint)
+  if (status !== 200) throw new Error(`API test setup failed on GET ${path} (HTTP ${status})`)
+  const rows = (data as { data?: Array<{ id: string; createdAt: string }> } | null)?.data
+  const id =
+    path === '/boards'
+      ? rows?.toSorted((a, b) => a.createdAt.localeCompare(b.createdAt))[0]?.id
+      : rows?.[0]?.id
+  if (!id) throw new Error(`Live API tests require seeded data in ${path}`)
+  return id
+}
 
-  try {
-    const res = await fetch(`${BASE_URL}/boards`, {
-      headers: { Authorization: `Bearer ${API_KEY}` },
-    })
-    if (res.status === 401) {
-      console.warn('⚠️ Invalid API key - skipping API integration tests')
-      return false
-    }
-    if (res.status !== 200) {
-      console.warn('⚠️ Server not responding correctly - skipping API integration tests')
-      return false
-    }
-
-    // Get test data
-    const boardsData = await res.json()
-    const boards = (boardsData as { data: Array<{ id: string }> })?.data || []
-    if (boards.length > 0) {
-      state.testBoardId = boards[0].id
-    }
-
-    const { data: postsData } = await api('GET', '/posts')
-    const posts = (postsData as { data: Array<{ id: string }> })?.data || []
-    if (posts.length > 0) {
-      state.testPostId = posts[0].id
-    }
-
-    return true
-  } catch {
-    console.warn('⚠️ Server not running - skipping API integration tests')
-    console.warn('   Start server with: bun run dev')
-    return false
-  }
+// Once a live run is requested, a server or fixture failure must fail the
+// suite. The API tests use the local db:seed boards and posts.
+export async function checkServerAndSetup(state: TestState): Promise<void> {
+  requireLiveApi()
+  state.testBoardId = await seededId('/boards')
+  state.testPostId = await seededId('/posts')
 }
 
 // Keep child collections before parents. A failed cleanup should never leave
 // later fixtures unattempted or mark a run with leftover data as successful.
-export async function cleanupCreatedResources(createdIds: TestState['createdIds']): Promise<void> {
+const cleanupOrder = [
+  'posts',
+  'tags',
+  'roadmaps',
+  'boards',
+  'help-center/articles',
+  'help-center/categories',
+  'webhooks',
+  'users',
+] as const
+
+export async function cleanupCreatedResources(
+  createdIds: Partial<Record<(typeof cleanupOrder)[number], string[]>>
+): Promise<void> {
   const failures: string[] = []
-  for (const collection of ['posts', 'tags', 'roadmaps', 'boards'] as const) {
-    for (const id of createdIds[collection]) {
+  for (const collection of cleanupOrder) {
+    for (const id of createdIds[collection] ?? []) {
       const path = `/${collection}/${id}`
       try {
         const { status } = await api('DELETE', path)

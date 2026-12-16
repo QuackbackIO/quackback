@@ -7,7 +7,7 @@
  * 1. Dev server running: `bun run dev`
  * 2. Valid API key in database
  *
- * Run with: API_KEY=qb_xxx bun run test apps/web/src/lib/api/__tests__/api-integration.test.ts
+ * Run with: (cd apps/web && API_KEY=qb_xxx bun x vitest run src/lib/server/domains/api/__tests__/api-integration.test.ts)
  *
  * To skip these tests (CI without server): SKIP_INTEGRATION=true bun run test
  */
@@ -23,62 +23,39 @@ import {
 
 const state = createTestState()
 
-function skipIfNoServer() {
-  return !state.serverAvailable
-}
-
 describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
   beforeAll(async () => {
-    state.serverAvailable = await checkServerAndSetup(state)
-    if (!state.serverAvailable && process.env.REQUIRE_LIVE_API === 'true') {
-      throw new Error('Live API test server is unavailable')
-    }
+    await checkServerAndSetup(state)
   })
 
   afterAll(async () => {
-    if (!state.serverAvailable) return
     await cleanupCreatedResources(state.createdIds)
   })
 
   describe('Authentication', () => {
     it('should reject requests without API key', async () => {
-      if (skipIfNoServer()) return
-
       const { BASE_URL } = await import('./api-integration.helpers')
       const res = await fetch(`${BASE_URL}/boards`)
       expect(res.status).toBe(401)
     })
 
     it('should reject invalid API key', async () => {
-      if (skipIfNoServer()) return
-
       const { BASE_URL } = await import('./api-integration.helpers')
       const res = await fetch(`${BASE_URL}/boards`, {
         headers: { Authorization: 'Bearer invalid_key' },
       })
       expect(res.status).toBe(401)
     })
-
-    it('should accept valid API key', async () => {
-      if (skipIfNoServer()) return
-
-      const { status } = await api('GET', '/boards')
-      expect(status).toBe(200)
-    })
   })
 
   describe('Boards CRUD', () => {
-    it('GET /boards returns list', async () => {
-      if (skipIfNoServer()) return
-
+    it('GET /boards accepts a valid key and returns a list', async () => {
       const { status, data } = await api('GET', '/boards')
       expect(status).toBe(200)
       expect((data as { data: unknown[] }).data).toBeInstanceOf(Array)
     })
 
     it('POST /boards creates board', async () => {
-      if (skipIfNoServer()) return
-
       const { status, data } = await api('POST', '/boards', {
         name: `Test Board ${Date.now()}`,
         slug: `test-board-${Date.now()}`,
@@ -90,8 +67,6 @@ describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
     })
 
     it('POST /boards with invalid slug returns 400', async () => {
-      if (skipIfNoServer()) return
-
       const { status } = await api('POST', '/boards', {
         name: 'Test Board',
         slug: 'invalid_slug_with_underscores',
@@ -100,16 +75,15 @@ describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
     })
 
     it('GET /boards/:id returns board', async () => {
-      if (skipIfNoServer() || !state.testBoardId) return
-
       const { status, data } = await api('GET', `/boards/${state.testBoardId}`)
       expect(status).toBe(200)
-      expect((data as { data: { id: string } }).data.id).toBe(state.testBoardId)
+      const board = (data as { data: { id: string } }).data
+      expect(board).toBeInstanceOf(Object)
+      expect(Array.isArray(board)).toBe(false)
+      expect(board.id).toBe(state.testBoardId)
     })
 
     it('GET /boards/:id with invalid ID returns 400', async () => {
-      if (skipIfNoServer()) return
-
       const { status } = await api('GET', '/boards/invalid-id')
       expect(status).toBe(400)
     })
@@ -117,8 +91,6 @@ describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
 
   describe('Posts CRUD', () => {
     it('GET /posts returns paginated list', async () => {
-      if (skipIfNoServer()) return
-
       const { status, data } = await api('GET', '/posts')
       expect(status).toBe(200)
       expect((data as { data: unknown[] }).data).toBeInstanceOf(Array)
@@ -126,8 +98,6 @@ describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
     })
 
     it('POST /posts creates post', async () => {
-      if (skipIfNoServer() || !state.testBoardId) return
-
       const { status, data } = await api('POST', '/posts', {
         boardId: state.testBoardId,
         title: `Test Post ${Date.now()}`,
@@ -140,8 +110,6 @@ describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
     })
 
     it('POST /posts creates post with empty content', async () => {
-      if (skipIfNoServer() || !state.testBoardId) return
-
       const { status, data } = await api('POST', '/posts', {
         boardId: state.testBoardId,
         title: `Title Only Post ${Date.now()}`,
@@ -154,8 +122,6 @@ describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
     })
 
     it('POST /posts validation error returns 400', async () => {
-      if (skipIfNoServer()) return
-
       const { status, data } = await api('POST', '/posts', {
         title: '', // Empty title
         content: 'Test',
@@ -165,16 +131,14 @@ describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
     })
 
     it('GET /posts/:id returns post', async () => {
-      if (skipIfNoServer() || !state.testPostId) return
-
       const { status, data } = await api('GET', `/posts/${state.testPostId}`)
       expect(status).toBe(200)
-      expect((data as { data: { id: string } }).data.id).toBe(state.testPostId)
+      const post = (data as { data: { id: string; createdAt: string } }).data
+      expect(post.id).toBe(state.testPostId)
+      expect(post.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/)
     })
 
     it('GET /posts/:id with invalid ID returns 400', async () => {
-      if (skipIfNoServer()) return
-
       const { status } = await api('GET', '/posts/invalid-id')
       expect(status).toBe(400)
     })
@@ -182,23 +146,17 @@ describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
 
   describe('TypeID Validation', () => {
     it('rejects malformed TypeID in path', async () => {
-      if (skipIfNoServer()) return
-
       const { status } = await api('GET', '/posts/post_invalid123')
       expect(status).toBe(400)
     })
 
     it('rejects wrong prefix in TypeID', async () => {
-      if (skipIfNoServer()) return
-
       // Using a board ID format where post ID is expected
       const { status } = await api('GET', '/posts/board_01kg7a1p2desk9rjpgfjkmxkaa')
       expect(status).toBe(400)
     })
 
     it('handles invalid filter parameters gracefully', async () => {
-      if (skipIfNoServer()) return
-
       // Invalid boardId in filter should return results (ignoring invalid filter)
       const { status } = await api('GET', '/posts?boardId=invalid')
       expect(status).toBe(200)
@@ -207,42 +165,40 @@ describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
 
   describe('Pagination', () => {
     it('respects limit parameter', async () => {
-      if (skipIfNoServer()) return
-
       const { status, data } = await api('GET', '/posts?limit=5')
       expect(status).toBe(200)
       expect((data as { data: unknown[] }).data.length).toBeLessThanOrEqual(5)
     })
 
     it('enforces max limit', async () => {
-      if (skipIfNoServer()) return
-
       const { status, data } = await api('GET', '/posts?limit=500')
       expect(status).toBe(200)
       expect((data as { data: unknown[] }).data.length).toBeLessThanOrEqual(100)
     })
 
     it('cursor pagination works', async () => {
-      if (skipIfNoServer()) return
-
-      const { status, data } = await api('GET', '/posts?limit=1')
+      const { status, data } = await api('GET', '/posts?sort=oldest&limit=1')
       expect(status).toBe(200)
-      const pagination = (data as { meta: { pagination: { cursor: string | null } } }).meta
-        ?.pagination
-      if (pagination?.cursor) {
-        const { status: nextStatus } = await api(
-          'GET',
-          `/posts?limit=1&cursor=${pagination.cursor}`
-        )
-        expect(nextStatus).toBe(200)
-      }
+      type Page = { data: { id: string }[]; meta: { pagination: { cursor: string | null } } }
+      const first = data as Page
+      expect(first.data).toHaveLength(1)
+      const cursor = first.meta.pagination.cursor
+      if (!cursor) throw new Error('Live pagination tests require two seeded posts and a cursor')
+      const next = await api(
+        'GET',
+        '/posts?sort=oldest&limit=1&cursor=' + encodeURIComponent(cursor)
+      )
+      expect(next.status).toBe(200)
+      const second = next.data as Page
+      expect(second.data).toHaveLength(1)
+      expect(first.data[0]!.id).toMatch(/^post_/)
+      expect(second.data[0]!.id).toMatch(/^post_/)
+      expect(second.data[0]!.id).not.toBe(first.data[0]!.id)
     })
   })
 
   describe('Error Handling', () => {
     it('returns 404 for non-existent resource', async () => {
-      if (skipIfNoServer()) return
-
       const { createId } = await import('@quackback/ids')
       const fakePostId = createId('post')
       const { status, data } = await api('GET', `/posts/${fakePostId}`)
@@ -251,8 +207,6 @@ describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
     })
 
     it('returns proper error structure', async () => {
-      if (skipIfNoServer()) return
-
       const { status, data } = await api('POST', '/posts', {})
       expect(status).toBe(400)
       expect((data as { error: { code: string; message: string } }).error).toMatchObject({
@@ -262,35 +216,8 @@ describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
     })
   })
 
-  describe('Response Format', () => {
-    it('list response has data array', async () => {
-      if (skipIfNoServer()) return
-
-      const { data } = await api('GET', '/boards')
-      expect((data as { data: unknown[] }).data).toBeInstanceOf(Array)
-    })
-
-    it('single resource has data object', async () => {
-      if (skipIfNoServer() || !state.testBoardId) return
-
-      const { data } = await api('GET', `/boards/${state.testBoardId}`)
-      expect((data as { data: Record<string, unknown> }).data).toBeInstanceOf(Object)
-      expect(Array.isArray((data as { data: unknown }).data)).toBe(false)
-    })
-
-    it('dates are ISO 8601 format', async () => {
-      if (skipIfNoServer() || !state.testPostId) return
-
-      const { data } = await api('GET', `/posts/${state.testPostId}`)
-      const post = (data as { data: { createdAt: string } }).data
-      expect(post.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/)
-    })
-  })
-
   describe('Referential Integrity', () => {
     it('cannot create post with non-existent boardId', async () => {
-      if (skipIfNoServer()) return
-
       const { createId } = await import('@quackback/ids')
       const fakeBoardId = createId('board')
       const { status } = await api('POST', '/posts', {
@@ -302,8 +229,6 @@ describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
     })
 
     it('cannot create post with non-existent statusId', async () => {
-      if (skipIfNoServer() || !state.testBoardId) return
-
       const { createId } = await import('@quackback/ids')
       const fakeStatusId = createId('post_status')
       const { status } = await api('POST', '/posts', {
@@ -316,8 +241,6 @@ describe.skipIf(SKIP_INTEGRATION)('API Integration Tests', () => {
     })
 
     it('cannot create comment on non-existent post', async () => {
-      if (skipIfNoServer()) return
-
       const { createId } = await import('@quackback/ids')
       const fakePostId = createId('post')
       const { status } = await api('POST', `/posts/${fakePostId}/comments`, {
