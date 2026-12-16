@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Solo ricezione",
   "admin.syncHistory.repository": "Filtra per repository",
   "admin.syncHistory.allRepositories": "Tutti i repository",
+  "admin.integrationProviders.github.selectRepository": "Seleziona un repository",
   "admin.githubRepository.inbox": "Nella inbox",
   "admin.githubChannel.repositoriesTitle": "Repository",
   "admin.githubChannel.noRepositories": "Ancora nessun repository. Aggiungine uno nell’integrazione GitHub.",

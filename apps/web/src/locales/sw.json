@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Pokea tu",
   "admin.syncHistory.repository": "Hazina ya msimbo",
   "admin.syncHistory.allRepositories": "Hazina zote za msimbo",
+  "admin.integrationProviders.github.selectRepository": "Chagua hazina",
   "admin.githubRepository.inbox": "Kikasha",
   "admin.githubChannel.repositoriesTitle": "Hazina za msimbo",
   "admin.githubChannel.noRepositories": "Bado hakuna hazina za msimbo. Ongeza moja katika muunganisho wa GitHub.",

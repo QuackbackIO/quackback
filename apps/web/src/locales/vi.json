@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Chỉ nhận",
   "admin.syncHistory.repository": "Kho mã",
   "admin.syncHistory.allRepositories": "Tất cả kho mã",
+  "admin.integrationProviders.github.selectRepository": "Chọn một kho mã",
   "admin.githubRepository.inbox": "Hộp thư đến",
   "admin.githubChannel.repositoriesTitle": "Kho mã",
   "admin.githubChannel.noRepositories": "Chưa có kho mã nào. Hãy thêm trong tích hợp GitHub.",

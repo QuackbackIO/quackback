@@ -11813,6 +11813,7 @@
   "admin.syncHistory.allRepositories": "Alle repository's",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "Repository toegevoegd",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Repository verwijderd",
+  "admin.integrationProviders.github.selectRepository": "Kies een repository",
   "admin.githubRepository.inbox": "Inbox",
   "admin.githubChannel.repositoriesTitle": "Repository's",
   "admin.githubChannel.repositoriesDescription": "Kies welke repository's hun issues naar de inbox brengen, als gesprekken of als tickets.",
