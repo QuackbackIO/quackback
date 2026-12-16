@@ -30,6 +30,8 @@ export function evaluate(cls: PrincipalClass, surface: ResolvedSurface): Outcome
     case 'public_data':
       // Reaching the api-route channel means a valid key; the data is public.
       return 'allow'
+    case 'key_identity':
+      return cls.authMethod === 'api-key' ? 'allow' : 'deny'
     case 'mcp_entry':
       return 'allow'
     case 'dynamic_permission':
@@ -77,6 +79,8 @@ function authzLabel(s: ResolvedSurface): string {
       return 'END_USER (any authenticated)'
     case 'public_data':
       return 'PUBLIC (any valid key)'
+    case 'key_identity':
+      return 'KEY IDENTITY (own grant only)'
     case 'mcp_entry':
       return 'MCP entry (tool scopes authorize)'
     case 'dynamic_permission':

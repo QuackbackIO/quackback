@@ -225,7 +225,18 @@ describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
     }
   })
 
-  it('no REST read is open to any valid key: each names a scope or a permission', () => {
+  it('limits self-inspection to the identity and permissions endpoints', () => {
+    const self = surfaces.filter((s) => s.authz.type === 'key_identity')
+    expect(self.map((s) => s.file + '::' + s.surface).sort()).toEqual([
+      'routes/api/v1/me.permissions.ts::GET',
+      'routes/api/v1/me.ts::GET',
+    ])
+    for (const id of ['scoped_api_key', 'full_api_key']) {
+      for (const surface of self) expect(evaluate(byId(id), surface)).toBe('allow')
+    }
+  })
+
+  it('no workspace data read is open to any valid key without a scope or permission', () => {
     const publicReads = surfaces.filter(
       (s) => s.channel === 'api-route' && s.authz.type === 'public_data'
     )

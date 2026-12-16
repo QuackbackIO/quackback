@@ -30,6 +30,7 @@ export type ResolvedAuthz =
   | { type: 'end_user' }
   /** Any valid API key, no permission checked; the data is portal-public. */
   | { type: 'public_data' }
+  | { type: 'key_identity' }
   /** MCP transport entry: a valid key authenticates; per-tool scopes authorize. */
   | { type: 'mcp_entry' }
   /** A key authenticates; a runtime check authorizes against a closed set of candidate permissions (field-scoped write). */
@@ -123,6 +124,10 @@ export function resolveSurfaces(srcRoot: string): ResolveResult {
         continue
       }
       usedBare.add(key)
+      if (cls.intent === 'KEY_IDENTITY') {
+        surfaces.push({ ...base, authz: { type: 'key_identity' } })
+        continue
+      }
       if (cls.intent === 'DYNAMIC_PERMISSION') {
         const perms = cls.resolvesToAny ?? []
         const unknown = perms.filter((p) => !PERMISSION_SET.has(p))
