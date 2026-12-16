@@ -150,7 +150,7 @@
     "ui:admin-inbox-load": {
       "dbQueries": 22,
       "serverRequests": 1,
-      "requests": 224,
+      "requests": 225,
       "jsRequests": 217,
       "jsKB": 881.1,
       "htmlTransferKB": 34.6,
@@ -319,8 +319,8 @@
     "sweep:ui:admin:/admin/settings/ai/training": {
       "dbQueries": 16,
       "serverRequests": 1,
-      "requests": 129,
-      "jsRequests": 122,
+      "requests": 130,
+      "jsRequests": 123,
       "jsKB": 464.3,
       "htmlTransferKB": 31.1,
       "componentRenders": 460
@@ -345,7 +345,7 @@
     "sweep:ui:admin:/admin/settings/workflows": {
       "dbQueries": 13,
       "serverRequests": 2,
-      "requests": 146,
+      "requests": 148,
       "jsRequests": 141,
       "jsKB": 489.4,
       "htmlTransferKB": 31.9,
@@ -397,7 +397,7 @@
     "sweep:ui:admin:/admin/inbox": {
       "dbQueries": 22,
       "serverRequests": 1,
-      "requests": 224,
+      "requests": 225,
       "jsRequests": 217,
       "jsKB": 881.1,
       "htmlTransferKB": 34.6,
@@ -527,7 +527,7 @@
     "sweep:ui:admin:/admin/settings/channels/messenger": {
       "dbQueries": 6,
       "serverRequests": 1,
-      "requests": 107,
+      "requests": 108,
       "jsRequests": 102,
       "jsKB": 415.7,
       "htmlTransferKB": 31.5,
@@ -938,7 +938,7 @@
       "dbQueries": 3,
       "serverRequests": 3,
       "requests": 102,
-      "jsRequests": 96,
+      "jsRequests": 97,
       "jsKB": 453.0,
       "htmlTransferKB": 17.6,
       "componentRenders": 173
@@ -991,7 +991,7 @@
       "serverRequests": 4,
       "requests": 99,
       "jsRequests": 92,
-      "jsKB": 399.8,
+      "jsKB": 402.6,
       "htmlTransferKB": 17.5,
       "componentRenders": 267
     },
