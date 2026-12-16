@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "صرف وصول کریں",
   "admin.syncHistory.repository": "ریپوزٹری",
   "admin.syncHistory.allRepositories": "تمام ریپوزٹریز",
+  "admin.integrationProviders.github.selectRepository": "ریپوزٹری منتخب کریں",
   "admin.githubRepository.inbox": "ان باکس",
   "admin.githubChannel.repositoriesTitle": "ریپوزٹریز",
   "admin.githubChannel.noRepositories": "ابھی کوئی ریپوزٹری نہیں۔ GitHub انٹیگریشن میں ایک شامل کریں۔",

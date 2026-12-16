@@ -11813,6 +11813,7 @@
   "admin.inbox.macroAction.snooze": "Snooze",
   "admin.inbox.macroAction.close": "Close conversation",
   "admin.inbox.macroAction.setAttribute": "Set attribute",
+  "admin.integrationProviders.github.selectRepository": "Select a repository",
   "admin.githubRepository.inbox": "Inbox",
   "admin.githubChannel.repositoriesTitle": "Repositories",
   "admin.githubChannel.repositoriesDescription": "Choose which repositories bring their issues into the inbox, as conversations or as tickets.",

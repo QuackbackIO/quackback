@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Зөвхөн хүлээн авах",
   "admin.syncHistory.repository": "Репозитори",
   "admin.syncHistory.allRepositories": "Бүх репозитори",
+  "admin.integrationProviders.github.selectRepository": "Репозитори сонгох",
   "admin.githubRepository.inbox": "Ирсэн хайрцаг",
   "admin.githubChannel.repositoriesTitle": "Репозиториуд",
   "admin.githubChannel.noRepositories": "Одоогоор репозитори алга. GitHub интеграцад нэгийг нэмнэ үү.",

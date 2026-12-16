@@ -11813,6 +11813,7 @@
   "admin.githubRepository.addFailed": "无法添加仓库",
   "admin.syncHistory.repository": "仓库",
   "admin.syncHistory.allRepositories": "所有仓库",
+  "admin.integrationProviders.github.selectRepository": "选择仓库",
   "admin.githubRepository.inbox": "收件箱",
   "admin.githubChannel.repositoriesTitle": "仓库",
   "admin.githubChannel.repositoriesDescription": "选择哪些仓库的 Issue 进入收件箱，作为对话或工单。",

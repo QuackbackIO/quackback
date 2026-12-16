@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Endast ta emot",
   "admin.syncHistory.repository": "Repo",
   "admin.syncHistory.allRepositories": "Alla repon",
+  "admin.integrationProviders.github.selectRepository": "Välj ett repo",
   "admin.githubRepository.inbox": "Inkorg",
   "admin.githubChannel.repositoriesTitle": "Repon",
   "admin.githubChannel.noRepositories": "Inga repon än. Lägg till ett i GitHub-integrationen.",

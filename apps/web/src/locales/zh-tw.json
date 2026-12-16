@@ -11813,6 +11813,7 @@
   "admin.githubRepository.addFailed": "無法新增儲存庫",
   "admin.syncHistory.repository": "儲存庫",
   "admin.syncHistory.allRepositories": "所有儲存庫",
+  "admin.integrationProviders.github.selectRepository": "選取儲存庫",
   "admin.githubRepository.inbox": "收件匣",
   "admin.githubChannel.repositoriesTitle": "儲存庫",
   "admin.githubChannel.repositoriesDescription": "選擇哪些儲存庫的 Issue 進入收件匣，作為對話或工單。",
