@@ -146,6 +146,14 @@
       "description": "Get the activity log for a post"
     },
     {
+      "name": "list_post_subscribers",
+      "description": "List who follows a post's thread, and why"
+    },
+    {
+      "name": "subscribe_post",
+      "description": "Subscribe someone to a post, or unsubscribe them"
+    },
+    {
       "name": "search",
       "description": "Search feedback posts, changelog entries, or help center articles"
     },
