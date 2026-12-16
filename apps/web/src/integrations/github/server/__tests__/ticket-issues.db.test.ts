@@ -308,12 +308,9 @@ describe.skipIf(!fixture.available)('GitHub issues for new tickets (real DB)', (
     expect((await links(row.id)).map((l) => l.externalDisplayId)).toEqual(['acme/web#1'])
 
     // A teammate asking for the same issue gets the one already made.
-    const manual = await createIssueForTicket(
-      row.id,
-      'github',
-      await agent(),
-      s.repo['acme/web'].id
-    )
+    const manual = await createIssueForTicket(row.id, 'github', await agent(), {
+      destinationId: s.repo['acme/web'].id,
+    })
     expect(manual).toEqual({ operationId: queued[0]!.id, state: 'succeeded' })
     // A later qualifying event finds the issue linked and queues nothing.
     expect((await dispatch('ticket.assigned', row, someone)).queued).toEqual([null])
@@ -329,12 +326,9 @@ describe.skipIf(!fixture.available)('GitHub issues for new tickets (real DB)', (
       ticketTypeIds: [],
     })
     const row = await ticket(s)
-    const manual = await createIssueForTicket(
-      row.id,
-      'github',
-      await agent(),
-      s.repo['acme/api'].id
-    )
+    const manual = await createIssueForTicket(row.id, 'github', await agent(), {
+      destinationId: s.repo['acme/api'].id,
+    })
     // Still queued: the event lands on the teammate's operation, not a second one.
     const { queued } = await dispatch('ticket.created', row, someone)
     expect(queued[0]).toMatchObject({ id: manual.operationId, state: 'queued' })
