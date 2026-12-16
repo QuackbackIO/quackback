@@ -1,6 +1,10 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
 
-const flags = vi.hoisted(() => ({ disableUpdateCheck: false as boolean | undefined }))
+const flags = vi.hoisted(() => ({
+  disableUpdateCheck: false as boolean | undefined,
+  pooled: false,
+  cloud: false,
+}))
 
 vi.mock('@tanstack/react-start', () => ({
   createServerFn: () => ({ handler: <T>(fn: T) => fn }),
@@ -10,7 +14,13 @@ vi.mock('@/lib/server/config', () => ({
     get disableUpdateCheck() {
       return flags.disableUpdateCheck
     },
+    get isPooledTenancy() {
+      return flags.pooled
+    },
   },
+}))
+vi.mock('@/lib/server/domains/settings/cloud/cloud.service', () => ({
+  getCloudConfig: async () => ({ enabled: flags.cloud }),
 }))
 
 import { getLatestVersion, isNewerVersion } from '../version'
@@ -24,6 +34,8 @@ describe('getLatestVersion', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     flags.disableUpdateCheck = false
+    flags.pooled = false
+    flags.cloud = false
   })
 
   function stubReleases() {
@@ -38,6 +50,22 @@ describe('getLatestVersion', () => {
   // module's cache.
   it('makes no request and reports nothing when the update check is switched off', async () => {
     flags.disableUpdateCheck = true
+    const fetcher = stubReleases()
+
+    expect(await latest()).toBeNull()
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('makes no request on the pooled Cloud fleet, even when called directly', async () => {
+    flags.pooled = true
+    const fetcher = stubReleases()
+
+    expect(await latest()).toBeNull()
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('makes no request on a cloud workspace, even when called directly', async () => {
+    flags.cloud = true
     const fetcher = stubReleases()
 
     expect(await latest()).toBeNull()
