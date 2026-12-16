@@ -11,7 +11,6 @@ import { getUpdateBannerDismissedVersionCookie } from '@/lib/shared/update-banne
 import { normalizeLocale, resolvePersonLocale, type SupportedLocale } from '@/lib/shared/i18n'
 import { DEFAULT_LANGUAGE_CONFIG } from '@/lib/server/domains/settings/settings.types'
 import { starPromptAllowedHere } from '@/lib/server/github-star-prompt'
-import { updateCheckAllowedHere } from '@/lib/server/update-check'
 import { redactSettingsForClient } from '@/lib/shared/redact-portal-config'
 import {
   getSetupState,
@@ -330,6 +329,7 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     { sectionOriginsOf },
     { compactSectionLinks },
     { hostingOf, routableSectionDomains, withoutPausedHosts },
+    { updateCheckAllowedHere },
   ] = await Promise.all([
     import('@/lib/server/domains/settings/settings.service'),
     import('@/lib/server/auth/registered-providers'),
@@ -341,6 +341,7 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     import('@/lib/server/domains/settings/section-links'),
     import('@/lib/shared/section-links'),
     import('@/lib/server/domains/settings/section-domains.hosting'),
+    import('@/lib/server/update-check'),
   ])
 
   // Single principal read returns both session.principalType + userRole;
