@@ -1,12 +1,12 @@
 import { beforeEach, afterEach, afterAll, describe, it, expect, vi } from 'vitest'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { generateId } from '@quackback/ids'
+import { generateId, toUuid } from '@quackback/ids'
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
 }))
 import { testDb, createDbTestFixture } from '@/lib/server/__tests__/db-test-fixture'
-import { principal, posts, boards, conversations, conversationMessages } from '@/lib/server/db'
+import { principal, posts, boards, conversations, conversationMessages, sql } from '@/lib/server/db'
 import { makeAssistantToolContext } from '../../assistant.toolspec'
 import { executeListFeedback, executeFeedbackStats, flexibleDatetime } from '../feedback-tools'
 import { workspaceConversationSource } from '../../workspace-retrieval'
@@ -96,28 +96,103 @@ describe.skipIf(!fixture.available)('workspace reads with real DB', () => {
         { visitorPrincipalId: author.id, channel: 'messenger', subject: 'Other billing' },
       ])
       .returning()
-    await testDb.insert(conversationMessages).values([
-      ...Array.from({ length: 12 }, (_, i) => ({
-        conversationId: rows[0].id,
-        principalId: author.id,
-        senderType: 'visitor' as const,
-        content: 'billing repeated',
-        createdAt: new Date(Date.now() + i * 1000),
-      })),
-      {
-        conversationId: rows[1].id,
-        principalId: author.id,
-        senderType: 'visitor',
-        content: 'billing other',
-        createdAt: new Date(100_000),
-      },
-    ])
+    // More than the whole recent window belongs to one thread.
+    await testDb.execute(sql`
+      INSERT INTO ${conversationMessages}
+        (id, conversation_id, principal_id, sender_type, content, created_at)
+      SELECT gen_random_uuid(), ${toUuid(rows[0].id)}::uuid, ${toUuid(author.id)}::uuid,
+        'visitor', 'billing repeated ' || i, now() + i * interval '1 second'
+      FROM generate_series(1, 2100) i
+    `)
+    await testDb.insert(conversationMessages).values({
+      conversationId: rows[1].id,
+      principalId: author.id,
+      senderType: 'visitor',
+      content: 'billing other ancientglacier',
+      createdAt: new Date(100_000),
+    })
     const result = await workspaceConversationSource(false, false, context().actor).retrieve(
       'billing',
       'team',
       { topK: 2 }
     )
-    expect(new Set(result.map((row) => row.id))).toEqual(new Set(rows.map((row) => row.id)))
+    expect(result.map((row) => row.id)).toEqual(rows.map((row) => row.id))
+    expect(result[0].excerpt).toBe('billing repeated 2100')
+    const historical = await workspaceConversationSource(false, false, context().actor).retrieve(
+      'ancientglacier',
+      'team',
+      { topK: 1 }
+    )
+    expect(historical.map((row) => row.id)).toEqual([rows[1].id])
+  })
+  it('breaks ties at the batch and result boundaries without returning an internal or deleted message', async () => {
+    const [author] = await testDb
+      .insert(principal)
+      .values({ type: 'anonymous', role: 'user', createdAt: new Date() })
+      .returning()
+    const at = new Date()
+    const rows = await testDb
+      .insert(conversations)
+      .values(
+        Array.from({ length: 400 }, () => ({
+          assignedAgentPrincipalId: author.id,
+          visitorPrincipalId: author.id,
+          channel: 'messenger' as const,
+        }))
+      )
+      .returning({ id: conversations.id })
+    const ids = rows.map((row) => row.id).sort()
+    await testDb.insert(conversationMessages).values(
+      rows.map((row) => ({
+        conversationId: row.id,
+        principalId: author.id,
+        senderType: 'visitor' as const,
+        content: 'Kingfisher arrival',
+        createdAt: at,
+      }))
+    )
+    for (const visibility of [{ isInternal: true }, { deletedAt: at }]) {
+      await testDb.insert(conversationMessages).values({
+        conversationId: ids[0],
+        principalId: author.id,
+        senderType: 'agent',
+        content: 'Kingfisher hidden',
+        createdAt: new Date(at.getTime() + 1000),
+        ...visibility,
+      })
+    }
+    const newest = await workspaceConversationSource(false, false, context().actor).retrieve(
+      'kingfisher',
+      'team',
+      { topK: 3 }
+    )
+    expect(newest.map((row) => row.id)).toEqual(ids.slice(0, 3))
+    expect(newest.every((row) => row.excerpt === 'Kingfisher arrival')).toBe(true)
+
+    // Every recent candidate belongs to someone else. A scoped viewer
+    // must still find an older unassigned conversation.
+    const [open] = await testDb
+      .insert(conversations)
+      .values({ visitorPrincipalId: author.id, channel: 'messenger' })
+      .returning()
+    await testDb.insert(conversationMessages).values({
+      conversationId: open.id,
+      principalId: author.id,
+      senderType: 'visitor',
+      content: 'Kingfisher older',
+      createdAt: new Date(at.getTime() - 1000),
+    })
+    const member = {
+      ...context().actor,
+      role: 'member' as const,
+      permissions: new Set([PERMISSIONS.CONVERSATION_VIEW]),
+    }
+    const visible = await workspaceConversationSource(false, false, member).retrieve(
+      'kingfisher',
+      'team',
+      { topK: 1 }
+    )
+    expect(visible.map((row) => row.id)).toEqual([open.id])
   })
   it('searches across customers only on the explicit team adapter and honors internal-note controls', async () => {
     const [author] = await testDb

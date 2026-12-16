@@ -1,6 +1,6 @@
 /**
- * Dry-run preview (§I2): validates and resolves every row exactly like the
- * commit path (`import-service.ts`), WITHOUT any writes — no tags, posts, or
+ * Dry-run preview (§I2): validates all rows and resolves sample authors with
+ * the same rules as the commit path (`import-service.ts`), WITHOUT any writes — no tags, posts, or
  * users are created. Returns counts by board/status/author, a capped row
  * sample, and per-row errors so the wizard can show a "here's what would
  * happen" summary before the admin commits.
@@ -9,7 +9,13 @@ import { db, postExternalLinks, eq, and, inArray } from '@/lib/server/db'
 import { ValidationError } from '@/lib/shared/errors'
 import type { ImportInput, ImportRowError, ImportPreview } from './types'
 import { ImportUserResolver } from './user-resolver'
-import { BATCH_SIZE, IMPORT_LINK_TYPE, loadRowContext, resolveRows } from './import-row-resolver'
+import {
+  BATCH_SIZE,
+  IMPORT_LINK_TYPE,
+  loadRowContext,
+  prepareRows,
+  resolveAuthors,
+} from './import-row-resolver'
 import { parseCSV, validateImportInput, MAX_ERRORS } from './import-service'
 
 export const MAX_PREVIEW_SAMPLE = 20
@@ -42,11 +48,10 @@ export async function previewImport(data: ImportInput): Promise<ImportPreview> {
 
   for (let i = 0; i < rows.length; i += BATCH_SIZE) {
     const batch = rows.slice(i, i + BATCH_SIZE)
-    const { validRows, errors: batchErrors } = await resolveRows(
+    const { validRows, errors: batchErrors } = prepareRows(
       batch,
       data.boardId,
       i,
-      userResolver,
       ctx,
       tagsToCreate,
       statusesToCreate,
@@ -54,7 +59,7 @@ export async function previewImport(data: ImportInput): Promise<ImportPreview> {
     )
     errors.push(...batchErrors)
 
-    for (const { row, index } of validRows) {
+    for (const { row } of validRows) {
       const boardKey = row.boardSlug ?? 'default'
       byBoard[boardKey] = (byBoard[boardKey] ?? 0) + 1
       const statusKey = row.statusLabel ?? 'default'
@@ -65,8 +70,14 @@ export async function previewImport(data: ImportInput): Promise<ImportPreview> {
         allSourceIds.push(row.sourceId)
         totalRowsWithSourceId++
       }
+    }
 
-      if (sample.length < MAX_PREVIEW_SAMPLE) {
+    // Counts, validation and source-id matching use every valid row. Only
+    // rows that reach the visible sample need the new-author badge.
+    const remaining = MAX_PREVIEW_SAMPLE - sample.length
+    if (remaining > 0) {
+      const resolved = await resolveAuthors(validRows.slice(0, remaining), userResolver)
+      for (const { row, index } of resolved) {
         sample.push({
           row: index,
           title: row.title,
