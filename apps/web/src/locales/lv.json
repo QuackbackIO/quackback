@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Tikai saņemt",
   "admin.syncHistory.repository": "Repozitorijs",
   "admin.syncHistory.allRepositories": "Visi repozitoriji",
+  "admin.integrationProviders.github.selectRepository": "Izvēlieties repozitoriju",
   "admin.githubRepository.inbox": "Iesūtne",
   "admin.githubChannel.repositoriesTitle": "Repozitoriji",
   "admin.githubChannel.noRepositories": "Vēl nav repozitoriju. Pievienojiet tos GitHub integrācijā.",

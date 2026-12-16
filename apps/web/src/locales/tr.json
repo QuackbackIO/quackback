@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Yalnızca al",
   "admin.syncHistory.repository": "Depo",
   "admin.syncHistory.allRepositories": "Tüm depolar",
+  "admin.integrationProviders.github.selectRepository": "Bir depo seçin",
   "admin.githubRepository.inbox": "Gelen kutusu",
   "admin.githubChannel.repositoriesTitle": "Depolar",
   "admin.githubChannel.noRepositories": "Henüz depo yok. GitHub entegrasyonundan bir depo ekleyin.",

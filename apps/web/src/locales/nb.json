@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Bare motta",
   "admin.syncHistory.repository": "Repositorium",
   "admin.syncHistory.allRepositories": "Alle repositorier",
+  "admin.integrationProviders.github.selectRepository": "Velg et repositorium",
   "admin.githubRepository.inbox": "Innboks",
   "admin.githubChannel.repositoriesTitle": "Repositorier",
   "admin.githubChannel.noRepositories": "Ingen repositorier ennå. Legg til ett i GitHub-integrasjonen.",
