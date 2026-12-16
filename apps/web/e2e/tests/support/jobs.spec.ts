@@ -132,39 +132,33 @@ test.describe('SLA breach sweep', () => {
       const api = await hooksApi(playwright, baseURL, people, marker)
       const sql = supportDb()
       try {
-        // First response was due 9 minutes ago.
         const late = await emailConversation(request, customerEmail, marker)
-        hookOp({
-          op: 'sla-conversation',
-          conversationId: late,
-          firstResponseSecs: 60,
-          appliedMinutesAgo: 10,
-        })
-        // Same, but snoozed first, so the clock starts paused (snoozing after
-        // the overdue apply would race the app's own per-minute breach sweep).
         const paused = await emailConversation(request, `paused-${customerEmail}`, `${marker}-p`)
+        const cycle = await emailConversation(request, `cycle-${customerEmail}`, `${marker}-c`)
+        // Snooze before applying the overdue SLA so the first sweep already
+        // sees a paused clock.
         const snooze = await api.post(`/api/v1/conversations/${paused}/status`, {
           data: { status: 'snoozed' },
         })
         expect(snooze.status()).toBe(200)
+        // One process startup and outbox drain for all three clocks.
         hookOp({
-          op: 'sla-conversation',
-          conversationId: paused,
-          firstResponseSecs: 60,
-          appliedMinutesAgo: 10,
+          op: 'sla-conversations',
+          items: [
+            { conversationId: late, firstResponseSecs: 60, appliedMinutesAgo: 10 },
+            { conversationId: paused, firstResponseSecs: 60, appliedMinutesAgo: 10 },
+            {
+              conversationId: cycle,
+              firstResponseSecs: 600,
+              nextResponseSecs: 60,
+              appliedMinutesAgo: 1,
+            },
+          ],
         })
         const [pausedRow] = await sql`SELECT sla_applied ->> 'pausedAt' AS p FROM conversations
           WHERE id = ${uuid(paused)}`
         expect(pausedRow.p).not.toBeNull()
         // A next-response cycle that fell due a minute ago (first response settled).
-        const cycle = await emailConversation(request, `cycle-${customerEmail}`, `${marker}-c`)
-        hookOp({
-          op: 'sla-conversation',
-          conversationId: cycle,
-          firstResponseSecs: 600,
-          nextResponseSecs: 60,
-          appliedMinutesAgo: 1,
-        })
         const cycleAt = new Date(Date.now() - 2 * 60_000).toISOString()
         await sql`UPDATE conversations SET sla_applied = sla_applied || ${sql.json({
           firstResponseAt: new Date(Date.now() - 3 * 60_000).toISOString(),
