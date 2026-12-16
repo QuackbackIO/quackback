@@ -514,7 +514,7 @@
     "sweep:ui:admin:/admin/settings/channels/github": {
       "dbQueries": 8,
       "serverRequests": 1,
-      "requests": 118,
+      "requests": 119,
       "jsRequests": 113,
       "jsKB": 440.5,
       "htmlTransferKB": 30.0,
