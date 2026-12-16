@@ -317,8 +317,8 @@ export async function createIssueForTicket(
     })
   }
   const { queueSyncOperation } = await import('@/lib/server/integrations/sync/ledger')
-
   const { installation, destination } = trackerIdentity(integration, target)
+  const { ticketCreateKey } = await import('@/lib/server/integrations/sync/tickets')
   const operation = await queueSyncOperation({
     // Shared with a destination's automatic create, so the ticket gets one issue there either way.
     operationKey: ticketCreateKey({ installation, destination, ticketId }),
