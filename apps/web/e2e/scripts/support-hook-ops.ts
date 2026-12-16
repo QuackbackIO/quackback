@@ -15,6 +15,7 @@
  *   archive-attribute { key }
  *   sla-conversation { conversationId, firstResponseSecs?, nextResponseSecs?,
  *                    timeToCloseSecs?, appliedMinutesAgo }  -> { policyId }
+ *   sla-conversations { items: Array<one sla-conversation input> }
  *   sla-ticket     { ticketId, timeToResolveSecs, appliedMinutesAgo } -> { policyId }
  *   stream-token   { principalId, scope }                  -> { token }
  *   workflow-create { input: WorkflowInput, live?: boolean } -> { id, coldCache }
@@ -229,6 +230,15 @@ async function run(args: Args): Promise<unknown> {
       const found = all.find((a) => a.key === String(args.key))
       if (found) await svc.archiveConversationAttribute(found.id)
       return { ok: true }
+    }
+    case 'sla-conversations': {
+      // Apply in order in a single worker. Each step still goes through the
+      // same services, including the sweep watermark for backdated clocks.
+      const results = []
+      for (const input of args.items as Record<string, unknown>[]) {
+        results.push(await run({ ...input, op: 'sla-conversation' }))
+      }
+      return results
     }
     case 'sla-conversation': {
       const { createSlaPolicy } = await import('@/lib/server/domains/sla/sla-policy.service')
