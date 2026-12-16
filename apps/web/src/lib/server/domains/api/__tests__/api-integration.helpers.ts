@@ -104,18 +104,20 @@ export async function checkServerAndSetup(state: TestState): Promise<boolean> {
   }
 }
 
-// Cleanup all created resources
+// Keep child collections before parents. A failed cleanup should never leave
+// later fixtures unattempted or mark a run with leftover data as successful.
 export async function cleanupCreatedResources(createdIds: TestState['createdIds']): Promise<void> {
-  for (const id of createdIds.posts) {
-    await api('DELETE', `/posts/${id}`)
+  const failures: string[] = []
+  for (const collection of ['posts', 'tags', 'roadmaps', 'boards'] as const) {
+    for (const id of createdIds[collection]) {
+      const path = `/${collection}/${id}`
+      try {
+        const { status } = await api('DELETE', path)
+        if (status !== 204) failures.push(`${path} (HTTP ${status})`)
+      } catch {
+        failures.push(`${path} (request failed)`)
+      }
+    }
   }
-  for (const id of createdIds.tags) {
-    await api('DELETE', `/tags/${id}`)
-  }
-  for (const id of createdIds.roadmaps) {
-    await api('DELETE', `/roadmaps/${id}`)
-  }
-  for (const id of createdIds.boards) {
-    await api('DELETE', `/boards/${id}`)
-  }
+  if (failures.length) throw new Error(`API test cleanup failed for ${failures.join(', ')}`)
 }
