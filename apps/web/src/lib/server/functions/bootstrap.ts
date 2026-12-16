@@ -135,6 +135,11 @@ export interface BootstrapData {
    */
   githubStarPrompt: boolean
   /**
+   * Whether the admin app checks for and announces new releases: self-hosted
+   * only, never on the Cloud fleet, and not switched off.
+   */
+  updateCheck: boolean
+  /**
    * The languages feedback posts are translated into for their readers.
    * Present when the setting is on and an AI model is set for it. Plan and allowance limits are decided per
    * request, so translations already made keep showing. Absent otherwise, so
@@ -324,6 +329,7 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     { sectionOriginsOf },
     { compactSectionLinks },
     { hostingOf, routableSectionDomains, withoutPausedHosts },
+    { updateCheckAllowedHere },
   ] = await Promise.all([
     import('@/lib/server/domains/settings/settings.service'),
     import('@/lib/server/auth/registered-providers'),
@@ -335,6 +341,7 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     import('@/lib/server/domains/settings/section-links'),
     import('@/lib/shared/section-links'),
     import('@/lib/server/domains/settings/section-domains.hosting'),
+    import('@/lib/server/update-check'),
   ])
 
   // Single principal read returns both session.principalType + userRole;
@@ -491,6 +498,7 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     ...(shouldShowPoweredBy(cloud) ? {} : { brandingRemoved: true }),
     sectionDomainsCloud: hosting.cloud,
     githubStarPrompt: starPromptAllowedHere(cloud.enabled),
+    updateCheck: updateCheckAllowedHere(cloud.enabled),
     ...(await postTranslationLanguages(languageConfig.translatePosts)),
     productAnalytics: config.productAnalytics
       ? {
