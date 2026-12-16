@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { sendRawEmail } from '@quackback/email'
 import {
   normalizeSenderAddress,
@@ -47,12 +47,19 @@ async function roundTrip(
   const result = await sendRawEmail(options as Parameters<typeof sendRawEmail>[0])
   expect(result.sent).toBe(true)
 
+  const query = encodeURIComponent(`to:"${options.to}"`)
   const deadline = Date.now() + 5000
   while (Date.now() < deadline) {
-    const res = await fetch(`${API}/api/v1/messages?limit=1`)
-    const body = (await res.json()) as { messages: Array<{ ID: string }> }
-    if (body.messages?.length) {
-      return await (await fetch(`${API}/api/v1/message/${body.messages[0].ID}/raw`)).text()
+    const res = await fetch(`${API}/api/v1/search?query=${query}`)
+    if (!res.ok) throw new Error(`mailpit: search returned ${res.status}`)
+    const body = (await res.json()) as {
+      messages: Array<{ ID: string; To: Array<{ Address: string }> }>
+    }
+    const match = body.messages.find((m) => m.To.some((to) => to.Address === options.to))
+    if (match) {
+      const raw = await fetch(`${API}/api/v1/message/${match.ID}/raw`)
+      if (!raw.ok) throw new Error(`mailpit: message returned ${raw.status}`)
+      return raw.text()
     }
     await new Promise((r) => setTimeout(r, 100))
   }
@@ -64,15 +71,25 @@ describe.skipIf(!available)('inbound parsing of real MTA output (round-trip)', (
   const keys = [
     'EMAIL_SMTP_HOST',
     'EMAIL_SMTP_PORT',
+    'EMAIL_SMTP_USER',
+    'EMAIL_SMTP_PASS',
+    'EMAIL_SMTP_SECURE',
+    'EMAIL_RESEND_API_KEY',
+    'RESEND_API_KEY',
     'EMAIL_SES_ACCESS_KEY_ID',
     'EMAIL_SES_SECRET_ACCESS_KEY',
   ]
 
   beforeAll(() => {
     for (const k of keys) saved[k] = process.env[k]
-    process.env.EMAIL_SMTP_HOST = 'localhost'
-    process.env.EMAIL_SMTP_PORT = '1025'
-    // SES would otherwise win provider selection.
+    process.env.EMAIL_SMTP_HOST = process.env.MAILPIT_SMTP_HOST ?? 'localhost'
+    process.env.EMAIL_SMTP_PORT = process.env.MAILPIT_SMTP_PORT ?? '1025'
+    delete process.env.EMAIL_SMTP_USER
+    delete process.env.EMAIL_SMTP_PASS
+    delete process.env.EMAIL_SMTP_SECURE
+    // Use only Mailpit even if the developer has configured an outbound provider.
+    delete process.env.EMAIL_RESEND_API_KEY
+    delete process.env.RESEND_API_KEY
     delete process.env.EMAIL_SES_ACCESS_KEY_ID
     delete process.env.EMAIL_SES_SECRET_ACCESS_KEY
   })
@@ -82,12 +99,15 @@ describe.skipIf(!available)('inbound parsing of real MTA output (round-trip)', (
       else process.env[k] = saved[k]
     }
   })
-  beforeEach(() => fetch(`${API}/api/v1/messages`, { method: 'DELETE' }))
+
+  // Scope each read to this test, including when other suites share Mailpit.
+  const recipient = () => `customer-${crypto.randomUUID()}@example.test`
 
   it('parses a message an MTA actually produced, folded headers and all', async () => {
+    const to = recipient()
     const raw = await roundTrip({
       from: 'Acme Support <support@acme.test>',
-      to: 'customer@example.test',
+      to,
       subject: 'Re: your question about billing',
       html: '<p>Thanks for getting in touch.</p>',
       text: 'Thanks for getting in touch.',
@@ -99,7 +119,7 @@ describe.skipIf(!available)('inbound parsing of real MTA output (round-trip)', (
 
     const parsed = parseRawEmail(raw)
     expect(parsed.from).toContain('support@acme.test')
-    expect(parsed.toAddresses).toContain('customer@example.test')
+    expect(parsed.toAddresses).toContain(to)
     expect(parsed.subject).toBe('Re: your question about billing')
     expect(parsed.text?.trim()).toBe('Thanks for getting in touch.')
     expect(parsed.html).toContain('Thanks for getting in touch.')
@@ -112,7 +132,7 @@ describe.skipIf(!available)('inbound parsing of real MTA output (round-trip)', (
 
     const raw = await roundTrip({
       from: 'Acme Support <support@acme.test>',
-      to: 'customer@example.test',
+      to: recipient(),
       subject: 'Re: your question',
       html: '<p>Following up.</p>',
       messageId: ownId,
@@ -135,7 +155,7 @@ describe.skipIf(!available)('inbound parsing of real MTA output (round-trip)', (
     // path uses to decide which participant a message came from.
     const raw = await roundTrip({
       from: 'Acme Support <support@acme.test>',
-      to: 'customer@example.test',
+      to: recipient(),
       subject: 'Naming',
       html: '<p>hi</p>',
     })
@@ -150,7 +170,7 @@ describe.skipIf(!available)('inbound parsing of real MTA output (round-trip)', (
     const body = `Café — naïve résumé. ${'x'.repeat(200)}`
     const raw = await roundTrip({
       from: 'Acme Support <support@acme.test>',
-      to: 'customer@example.test',
+      to: recipient(),
       subject: 'Encoding — café',
       html: `<p>${body}</p>`,
       text: body,
