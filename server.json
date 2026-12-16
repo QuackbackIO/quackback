@@ -198,6 +198,38 @@
       "description": "Set, move, or clear a ticket's due date"
     },
     {
+      "name": "list_ticket_watchers",
+      "description": "List who watches a ticket and gets its notifications"
+    },
+    {
+      "name": "watch_ticket",
+      "description": "Start watching a ticket yourself"
+    },
+    {
+      "name": "unwatch_ticket",
+      "description": "Stop watching a ticket yourself"
+    },
+    {
+      "name": "add_ticket_watcher",
+      "description": "Add a teammate as a watcher of a ticket"
+    },
+    {
+      "name": "remove_ticket_watcher",
+      "description": "Stop someone watching a ticket"
+    },
+    {
+      "name": "list_ticket_participants",
+      "description": "List the customers a customer ticket is shared with"
+    },
+    {
+      "name": "add_ticket_participant",
+      "description": "Share a customer ticket with someone by email"
+    },
+    {
+      "name": "remove_ticket_participant",
+      "description": "Stop sharing a customer ticket with someone"
+    },
+    {
       "name": "widget_install_status",
       "description": "Read whether the Quackback widget is connected on the customer site"
     },

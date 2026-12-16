@@ -55,6 +55,8 @@ export class ZipBuilder {
   finish(): Buffer {
     this.zip.end()
     if (this.error) throw this.error
-    return Buffer.concat(this.chunks.map((c) => Buffer.from(c)))
+    // Buffer.concat accepts Uint8Arrays. Copying each chunk first costs
+    // another full archive while the final buffer is allocated.
+    return Buffer.concat(this.chunks)
   }
 }
