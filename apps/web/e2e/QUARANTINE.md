@@ -66,38 +66,6 @@ job leaves it out, so it cannot hide new failures.
 
 ## Quarantined tests
 
-### Product suite: people (users and companies)
-
-- PPL-U-60 PPL-U-61 PPL-U-66 · fix: #1193 (issue #886)
-  `people/users-api.spec.ts` › REST /api/v1/users › PPL-U-60 PATCH merges
-  coerced attributes, unsets null keys and sets the external id; PPL-U-61
-  boolean and date attributes accept their valid spellings; PPL-U-66
-  identify merges an attribute into an existing user, keeping the others.
-  Product bug: every attribute or `externalId` write on an EXISTING user over
-  REST (PATCH /api/v1/users/:id and identify of a known email) answers 500.
-  `user.identify.ts:81` and `:257` build
-  `... ::jsonb - ${metadataRemovals}::text[]`; drizzle expands a JS array in
-  a `sql` template into a parameter list, so the SQL is `- ()::text[]`
-  (syntax error) with no removals and `- ($4)::text[]` (malformed array
-  literal) with one. Creating a user through identify is unaffected. Fix:
-  bind the array as one parameter, e.g.
-  `- ${sql.param(metadataRemovals)}::text[]` or
-  `- ARRAY[${sql.join(metadataRemovals.map((k) => sql`${k}`), sql`, `)}]::text[]`
-  with a guard for the empty case. review by: 2026-12-03.
-
-### Product suite: API REST (people and keys)
-
-Each test asserts the right behaviour; the working part of each journey is
-proved by a separate test that is not quarantined. Every entry has review by:
-2026-12-03.
-
-- API-R-144 API-R-146 · fix: #1193 (issue #886)
-  `platform/rest-people.spec.ts` › API-R-144 API-R-146 metadata writes on an
-  existing user. Every metadata write on an existing user (PATCH `attributes`
-  or `externalId`, identify with `attributes`) interpolates the removals array
-  into SQL as a parameter list instead of an array: 500 "malformed array
-  literal" (`domains/users/user.identify.ts:81`, `:257`).
-
 ### Product suite: FBP feed, submit and voting
 
 - FBP-V-14 · fix: #1241
