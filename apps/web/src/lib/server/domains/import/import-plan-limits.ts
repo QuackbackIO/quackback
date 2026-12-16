@@ -22,8 +22,7 @@ import { getCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.servic
 import { PLAN_CATALOGUE } from '@/lib/server/domains/settings/cloud/cloud.types'
 import { notTestPrincipal } from '@/lib/server/test-data'
 import type { ImportInput } from './types'
-import { ImportUserResolver } from './user-resolver'
-import { BATCH_SIZE, IMPORT_LINK_TYPE, loadRowContext, resolveRows } from './import-row-resolver'
+import { BATCH_SIZE, IMPORT_LINK_TYPE, loadRowContext, prepareRows } from './import-row-resolver'
 
 /** "Not imported: the Free plan allows 1 board." Names the plan when billing sets the cap. */
 async function refusalMessage(noun: 'board' | 'post', max: number): Promise<string> {
@@ -45,7 +44,6 @@ export async function assertImportWithinPlanLimits(
   if (limits.maxBoards === null && limits.maxPosts === null) return
 
   const ctx = await loadRowContext()
-  const userResolver = new ImportUserResolver()
   const tagsToCreate = new Set<string>()
   const statusesToCreate = new Map<string, string>()
   const boardsToCreate = new Map<string, string>()
@@ -53,11 +51,10 @@ export async function assertImportWithinPlanLimits(
   let validCount = 0
 
   for (let i = 0; i < rows.length; i += BATCH_SIZE) {
-    const { validRows } = await resolveRows(
+    const { validRows } = prepareRows(
       rows.slice(i, i + BATCH_SIZE),
       data.boardId,
       i,
-      userResolver,
       ctx,
       tagsToCreate,
       statusesToCreate,
