@@ -58,8 +58,8 @@ export function trackerOption(row: Row) {
     name: provider.catalog.name,
     canLink: Boolean(provider.issues.parseRef || provider.issues.inspect),
     canCreate: Boolean(provider.issues.create),
-    /** Replies and comments mirror linked issues: a resync is offered while any are linked. */
-    canSync: Boolean(provider.issues.comments),
+    // Replies and comments mirror linked issues: a resync is offered while any are linked.
+    ...(provider.issues.comments ? { canSync: true } : {}),
     destination: selected ? label : null,
     scope: trackerIdentity(row).scope,
   }
