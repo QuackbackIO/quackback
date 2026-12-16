@@ -146,6 +146,14 @@
       "description": "Get the activity log for a post"
     },
     {
+      "name": "list_post_subscribers",
+      "description": "List who follows a post's thread, and why"
+    },
+    {
+      "name": "subscribe_post",
+      "description": "Subscribe someone to a post, or unsubscribe them"
+    },
+    {
       "name": "search",
       "description": "Search feedback posts, changelog entries, or help center articles"
     },
@@ -200,6 +208,38 @@
     {
       "name": "set_ticket_due_date",
       "description": "Set, move, or clear a ticket's due date"
+    },
+    {
+      "name": "list_ticket_watchers",
+      "description": "List who watches a ticket and gets its notifications"
+    },
+    {
+      "name": "watch_ticket",
+      "description": "Start watching a ticket yourself"
+    },
+    {
+      "name": "unwatch_ticket",
+      "description": "Stop watching a ticket yourself"
+    },
+    {
+      "name": "add_ticket_watcher",
+      "description": "Add a teammate as a watcher of a ticket"
+    },
+    {
+      "name": "remove_ticket_watcher",
+      "description": "Stop someone watching a ticket"
+    },
+    {
+      "name": "list_ticket_participants",
+      "description": "List the customers a customer ticket is shared with"
+    },
+    {
+      "name": "add_ticket_participant",
+      "description": "Share a customer ticket with someone by email"
+    },
+    {
+      "name": "remove_ticket_participant",
+      "description": "Stop sharing a customer ticket with someone"
     },
     {
       "name": "widget_install_status",
