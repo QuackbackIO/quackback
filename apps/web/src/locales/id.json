@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Hanya terima",
   "admin.syncHistory.repository": "Repositori",
   "admin.syncHistory.allRepositories": "Semua repositori",
+  "admin.integrationProviders.github.selectRepository": "Pilih repositori",
   "admin.githubRepository.inbox": "Kotak masuk",
   "admin.githubChannel.repositoriesTitle": "Repositori",
   "admin.githubChannel.noRepositories": "Belum ada repositori. Tambahkan di integrasi GitHub.",

@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Csak fogadás",
   "admin.syncHistory.repository": "Tároló",
   "admin.syncHistory.allRepositories": "Minden tároló",
+  "admin.integrationProviders.github.selectRepository": "Válassz tárolót",
   "admin.githubRepository.inbox": "Postafiók",
   "admin.githubChannel.repositoriesTitle": "Tárolók",
   "admin.githubChannel.noRepositories": "Még nincsenek tárolók. Adj hozzá egyet a GitHub-integrációban.",

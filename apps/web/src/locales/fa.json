@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "فقط دریافت",
   "admin.syncHistory.repository": "مخزن",
   "admin.syncHistory.allRepositories": "همه مخزن‌ها",
+  "admin.integrationProviders.github.selectRepository": "مخزنی انتخاب کنید",
   "admin.githubRepository.inbox": "صندوق ورودی",
   "admin.githubChannel.repositoriesTitle": "مخزن‌ها",
   "admin.githubChannel.noRepositories": "هنوز مخزنی وجود ندارد. یکی را در یکپارچه‌سازی GitHub اضافه کنید.",
