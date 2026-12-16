@@ -11812,5 +11812,6 @@
   "admin.githubRepository.noneToAdd": "没有更多可添加的仓库。",
   "admin.githubRepository.addFailed": "无法添加仓库",
   "admin.syncHistory.repository": "仓库",
-  "admin.syncHistory.allRepositories": "所有仓库"
+  "admin.syncHistory.allRepositories": "所有仓库",
+  "admin.integrationProviders.github.selectRepository": "选择仓库"
 }

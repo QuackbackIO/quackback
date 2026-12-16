@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Kun send",
   "admin.githubRepository.direction.inbound": "Kun modtag",
   "admin.syncHistory.repository": "Repository",
-  "admin.syncHistory.allRepositories": "Alle repositories"
+  "admin.syncHistory.allRepositories": "Alle repositories",
+  "admin.integrationProviders.github.selectRepository": "Vælg et repository"
 }

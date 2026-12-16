@@ -11812,5 +11812,6 @@
   "admin.syncHistory.repository": "Dépôt",
   "admin.syncHistory.allRepositories": "Tous les dépôts",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "Dépôt ajouté",
-  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Dépôt retiré"
+  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Dépôt retiré",
+  "admin.integrationProviders.github.selectRepository": "Sélectionnez un dépôt"
 }

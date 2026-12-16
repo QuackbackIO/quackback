@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Tuma tu",
   "admin.githubRepository.direction.inbound": "Pokea tu",
   "admin.syncHistory.repository": "Hazina ya msimbo",
-  "admin.syncHistory.allRepositories": "Hazina zote za msimbo"
+  "admin.syncHistory.allRepositories": "Hazina zote za msimbo",
+  "admin.integrationProviders.github.selectRepository": "Chagua hazina"
 }

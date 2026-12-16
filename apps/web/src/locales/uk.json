@@ -11812,5 +11812,6 @@
   "admin.syncHistory.repository": "Репозиторій",
   "admin.syncHistory.allRepositories": "Усі репозиторії",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "Репозиторій додано",
-  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Репозиторій прибрано"
+  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Репозиторій прибрано",
+  "admin.integrationProviders.github.selectRepository": "Виберіть репозиторій"
 }

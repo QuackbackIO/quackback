@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "صرف بھیجیں",
   "admin.githubRepository.direction.inbound": "صرف وصول کریں",
   "admin.syncHistory.repository": "ریپوزٹری",
-  "admin.syncHistory.allRepositories": "تمام ریپوزٹریز"
+  "admin.syncHistory.allRepositories": "تمام ریپوزٹریز",
+  "admin.integrationProviders.github.selectRepository": "ریپوزٹری منتخب کریں"
 }

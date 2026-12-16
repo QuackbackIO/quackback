@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Зөвхөн илгээх",
   "admin.githubRepository.direction.inbound": "Зөвхөн хүлээн авах",
   "admin.syncHistory.repository": "Репозитори",
-  "admin.syncHistory.allRepositories": "Бүх репозитори"
+  "admin.syncHistory.allRepositories": "Бүх репозитори",
+  "admin.integrationProviders.github.selectRepository": "Репозитори сонгох"
 }

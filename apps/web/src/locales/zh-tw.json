@@ -11812,5 +11812,6 @@
   "admin.githubRepository.noneToAdd": "沒有更多可新增的儲存庫。",
   "admin.githubRepository.addFailed": "無法新增儲存庫",
   "admin.syncHistory.repository": "儲存庫",
-  "admin.syncHistory.allRepositories": "所有儲存庫"
+  "admin.syncHistory.allRepositories": "所有儲存庫",
+  "admin.integrationProviders.github.selectRepository": "選取儲存庫"
 }

@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Vain lähetys",
   "admin.githubRepository.direction.inbound": "Vain vastaanotto",
   "admin.syncHistory.repository": "Repositorio",
-  "admin.syncHistory.allRepositories": "Kaikki repositoriot"
+  "admin.syncHistory.allRepositories": "Kaikki repositoriot",
+  "admin.integrationProviders.github.selectRepository": "Valitse repositorio"
 }

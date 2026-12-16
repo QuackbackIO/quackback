@@ -11812,5 +11812,6 @@
   "admin.githubRepository.noneToAdd": "No hay más repositorios para añadir.",
   "admin.githubRepository.addFailed": "No se pudo añadir el repositorio",
   "admin.syncHistory.repository": "Repositorio",
-  "admin.syncHistory.allRepositories": "Todos los repositorios"
+  "admin.syncHistory.allRepositories": "Todos los repositorios",
+  "admin.integrationProviders.github.selectRepository": "Selecciona un repositorio"
 }

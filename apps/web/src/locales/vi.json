@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Chỉ gửi",
   "admin.githubRepository.direction.inbound": "Chỉ nhận",
   "admin.syncHistory.repository": "Kho mã",
-  "admin.syncHistory.allRepositories": "Tất cả kho mã"
+  "admin.syncHistory.allRepositories": "Tất cả kho mã",
+  "admin.integrationProviders.github.selectRepository": "Chọn một kho mã"
 }

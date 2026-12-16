@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Só enviar",
   "admin.githubRepository.direction.inbound": "Só receber",
   "admin.syncHistory.repository": "Repositório",
-  "admin.syncHistory.allRepositories": "Todos os repositórios"
+  "admin.syncHistory.allRepositories": "Todos os repositórios",
+  "admin.integrationProviders.github.selectRepository": "Selecione um repositório"
 }

@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Bare send",
   "admin.githubRepository.direction.inbound": "Bare motta",
   "admin.syncHistory.repository": "Repositorium",
-  "admin.syncHistory.allRepositories": "Alle repositorier"
+  "admin.syncHistory.allRepositories": "Alle repositorier",
+  "admin.integrationProviders.github.selectRepository": "Velg et repositorium"
 }

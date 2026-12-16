@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Samo slanje",
   "admin.githubRepository.direction.inbound": "Samo primanje",
   "admin.syncHistory.repository": "Repozitorij",
-  "admin.syncHistory.allRepositories": "Svi repozitoriji"
+  "admin.syncHistory.allRepositories": "Svi repozitoriji",
+  "admin.integrationProviders.github.selectRepository": "Odaberite repozitorij"
 }

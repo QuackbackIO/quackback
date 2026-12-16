@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Tik siųsti",
   "admin.githubRepository.direction.inbound": "Tik gauti",
   "admin.syncHistory.repository": "Saugykla",
-  "admin.syncHistory.allRepositories": "Visos saugyklos"
+  "admin.syncHistory.allRepositories": "Visos saugyklos",
+  "admin.integrationProviders.github.selectRepository": "Pasirinkite saugyklą"
 }

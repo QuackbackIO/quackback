@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "보내기만",
   "admin.githubRepository.direction.inbound": "받기만",
   "admin.syncHistory.repository": "저장소",
-  "admin.syncHistory.allRepositories": "모든 저장소"
+  "admin.syncHistory.allRepositories": "모든 저장소",
+  "admin.integrationProviders.github.selectRepository": "저장소 선택"
 }

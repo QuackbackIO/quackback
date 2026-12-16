@@ -11812,5 +11812,6 @@
   "admin.syncHistory.repository": "المستودع",
   "admin.syncHistory.allRepositories": "كل المستودعات",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "تمت إضافة المستودع",
-  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "تمت إزالة المستودع"
+  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "تمت إزالة المستودع",
+  "admin.integrationProviders.github.selectRepository": "اختر مستودعًا"
 }

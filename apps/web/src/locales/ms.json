@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Hantar sahaja",
   "admin.githubRepository.direction.inbound": "Terima sahaja",
   "admin.syncHistory.repository": "Repositori",
-  "admin.syncHistory.allRepositories": "Semua repositori"
+  "admin.syncHistory.allRepositories": "Semua repositori",
+  "admin.integrationProviders.github.selectRepository": "Pilih repositori"
 }

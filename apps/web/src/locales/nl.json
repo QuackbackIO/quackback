@@ -11812,5 +11812,6 @@
   "admin.syncHistory.repository": "Repository",
   "admin.syncHistory.allRepositories": "Alle repository's",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "Repository toegevoegd",
-  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Repository verwijderd"
+  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Repository verwijderd",
+  "admin.integrationProviders.github.selectRepository": "Kies een repository"
 }

@@ -11812,5 +11812,6 @@
   "admin.inbox.macroAction.setPriority": "491dc6df",
   "admin.inbox.macroAction.snooze": "52102940",
   "admin.inbox.macroAction.close": "b73fa560",
-  "admin.inbox.macroAction.setAttribute": "a0dad2d7"
+  "admin.inbox.macroAction.setAttribute": "a0dad2d7",
+  "admin.integrationProviders.github.selectRepository": "b1a4e413"
 }

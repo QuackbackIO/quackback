@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Len odosielať",
   "admin.githubRepository.direction.inbound": "Len prijímať",
   "admin.syncHistory.repository": "Repozitár",
-  "admin.syncHistory.allRepositories": "Všetky repozitáre"
+  "admin.syncHistory.allRepositories": "Všetky repozitáre",
+  "admin.integrationProviders.github.selectRepository": "Vyberte repozitár"
 }

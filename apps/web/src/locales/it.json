@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Solo invio",
   "admin.githubRepository.direction.inbound": "Solo ricezione",
   "admin.syncHistory.repository": "Filtra per repository",
-  "admin.syncHistory.allRepositories": "Tutti i repository"
+  "admin.syncHistory.allRepositories": "Tutti i repository",
+  "admin.integrationProviders.github.selectRepository": "Seleziona un repository"
 }

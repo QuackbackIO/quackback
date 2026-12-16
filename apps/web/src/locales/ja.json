@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "送信のみ",
   "admin.githubRepository.direction.inbound": "受信のみ",
   "admin.syncHistory.repository": "リポジトリ",
-  "admin.syncHistory.allRepositories": "すべてのリポジトリ"
+  "admin.syncHistory.allRepositories": "すべてのリポジトリ",
+  "admin.integrationProviders.github.selectRepository": "リポジトリを選択"
 }

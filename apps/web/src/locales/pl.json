@@ -11812,5 +11812,6 @@
   "admin.syncHistory.repository": "Repozytorium",
   "admin.syncHistory.allRepositories": "Wszystkie repozytoria",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "Dodano repozytorium",
-  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Usunięto repozytorium"
+  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Usunięto repozytorium",
+  "admin.integrationProviders.github.selectRepository": "Wybierz repozytorium"
 }

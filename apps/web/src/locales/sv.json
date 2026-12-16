@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Endast skicka",
   "admin.githubRepository.direction.inbound": "Endast ta emot",
   "admin.syncHistory.repository": "Repo",
-  "admin.syncHistory.allRepositories": "Alla repon"
+  "admin.syncHistory.allRepositories": "Alla repon",
+  "admin.integrationProviders.github.selectRepository": "Välj ett repo"
 }

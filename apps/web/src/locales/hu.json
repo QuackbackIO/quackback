@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Csak küldés",
   "admin.githubRepository.direction.inbound": "Csak fogadás",
   "admin.syncHistory.repository": "Tároló",
-  "admin.syncHistory.allRepositories": "Minden tároló"
+  "admin.syncHistory.allRepositories": "Minden tároló",
+  "admin.integrationProviders.github.selectRepository": "Válassz tárolót"
 }

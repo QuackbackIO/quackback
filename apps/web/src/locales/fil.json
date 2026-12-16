@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Magpadala lang",
   "admin.githubRepository.direction.inbound": "Tumanggap lang",
   "admin.syncHistory.repository": "Repository",
-  "admin.syncHistory.allRepositories": "Lahat ng repository"
+  "admin.syncHistory.allRepositories": "Lahat ng repository",
+  "admin.integrationProviders.github.selectRepository": "Pumili ng repository"
 }

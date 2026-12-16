@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "فقط ارسال",
   "admin.githubRepository.direction.inbound": "فقط دریافت",
   "admin.syncHistory.repository": "مخزن",
-  "admin.syncHistory.allRepositories": "همه مخزن‌ها"
+  "admin.syncHistory.allRepositories": "همه مخزن‌ها",
+  "admin.integrationProviders.github.selectRepository": "مخزنی انتخاب کنید"
 }

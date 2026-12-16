@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Само изпращане",
   "admin.githubRepository.direction.inbound": "Само получаване",
   "admin.syncHistory.repository": "Хранилище",
-  "admin.syncHistory.allRepositories": "Всички хранилища"
+  "admin.syncHistory.allRepositories": "Всички хранилища",
+  "admin.integrationProviders.github.selectRepository": "Изберете хранилище"
 }

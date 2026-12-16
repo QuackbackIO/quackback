@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Tikai sūtīt",
   "admin.githubRepository.direction.inbound": "Tikai saņemt",
   "admin.syncHistory.repository": "Repozitorijs",
-  "admin.syncHistory.allRepositories": "Visi repozitoriji"
+  "admin.syncHistory.allRepositories": "Visi repozitoriji",
+  "admin.integrationProviders.github.selectRepository": "Izvēlieties repozitoriju"
 }

@@ -11812,5 +11812,6 @@
   "admin.syncHistory.repository": "รีโพสิทอรี",
   "admin.syncHistory.allRepositories": "รีโพสิทอรีทั้งหมด",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "เพิ่มรีโพซิทอรีแล้ว",
-  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "นำรีโพซิทอรีออกแล้ว"
+  "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "นำรีโพซิทอรีออกแล้ว",
+  "admin.integrationProviders.github.selectRepository": "เลือกรีโพซิทอรี"
 }

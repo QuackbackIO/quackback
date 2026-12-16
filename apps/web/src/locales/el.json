@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Μόνο αποστολή",
   "admin.githubRepository.direction.inbound": "Μόνο λήψη",
   "admin.syncHistory.repository": "Αποθετήριο",
-  "admin.syncHistory.allRepositories": "Όλα τα αποθετήρια"
+  "admin.syncHistory.allRepositories": "Όλα τα αποθετήρια",
+  "admin.integrationProviders.github.selectRepository": "Επιλέξτε ένα αποθετήριο"
 }

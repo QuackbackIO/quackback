@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Ainult saatmine",
   "admin.githubRepository.direction.inbound": "Ainult vastuvõtmine",
   "admin.syncHistory.repository": "Repositoorium",
-  "admin.syncHistory.allRepositories": "Kõik repositooriumid"
+  "admin.syncHistory.allRepositories": "Kõik repositooriumid",
+  "admin.integrationProviders.github.selectRepository": "Vali repositoorium"
 }

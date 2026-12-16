@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Només envia",
   "admin.githubRepository.direction.inbound": "Només rep",
   "admin.syncHistory.repository": "Repositori",
-  "admin.syncHistory.allRepositories": "Tots els repositoris"
+  "admin.syncHistory.allRepositories": "Tots els repositoris",
+  "admin.integrationProviders.github.selectRepository": "Selecciona un repositori"
 }

@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Doar trimitere",
   "admin.githubRepository.direction.inbound": "Doar primire",
   "admin.syncHistory.repository": "Depozit",
-  "admin.syncHistory.allRepositories": "Toate depozitele"
+  "admin.syncHistory.allRepositories": "Toate depozitele",
+  "admin.integrationProviders.github.selectRepository": "Selectați un depozit"
 }

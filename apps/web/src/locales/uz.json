@@ -11812,5 +11812,6 @@
   "admin.githubRepository.direction.outbound": "Faqat yuborish",
   "admin.githubRepository.direction.inbound": "Faqat qabul qilish",
   "admin.syncHistory.repository": "Repozitoriy",
-  "admin.syncHistory.allRepositories": "Barcha repozitoriylar"
+  "admin.syncHistory.allRepositories": "Barcha repozitoriylar",
+  "admin.integrationProviders.github.selectRepository": "Repozitoriyni tanlang"
 }
