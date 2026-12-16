@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Vain vastaanotto",
   "admin.syncHistory.repository": "Repositorio",
   "admin.syncHistory.allRepositories": "Kaikki repositoriot",
+  "admin.integrationProviders.github.selectRepository": "Valitse repositorio",
   "admin.githubRepository.inbox": "Postilaatikko",
   "admin.githubChannel.repositoriesTitle": "Repositoriot",
   "admin.githubChannel.noRepositories": "Ei vielä repositorioita. Lisää repositorio GitHub-integraatiossa.",

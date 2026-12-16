@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "सिर्फ़ पाना",
   "admin.syncHistory.repository": "रिपॉज़िटरी",
   "admin.syncHistory.allRepositories": "सभी रिपॉज़िटरी",
+  "admin.integrationProviders.github.selectRepository": "रिपॉज़िटरी चुनें",
   "admin.githubRepository.inbox": "इनबॉक्स",
   "admin.githubChannel.repositoriesTitle": "रिपॉज़िटरी",
   "admin.githubChannel.noRepositories": "अभी कोई रिपॉज़िटरी नहीं है। GitHub इंटीग्रेशन में एक जोड़ें।",
