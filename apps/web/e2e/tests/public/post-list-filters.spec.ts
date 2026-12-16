@@ -1,4 +1,37 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
+import { serverFnId } from '../../support/server-fns'
+import { waitForHydration } from '../../utils/helpers'
+
+async function whileFeedIsLoading(page: Page, check: () => Promise<void>) {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  // Start intercepting before navigation so a preload cannot win the race.
+  let requested = false
+  await page.route((url) => {
+    if (!url.pathname.startsWith('/_serverFn/')) return false
+    const id = url.pathname.slice('/_serverFn/'.length)
+    // Production hashes function names. Vite sends a base64url JSON descriptor.
+    if (/^[0-9a-f_]+$/.test(id)) return id === serverFnId('fetchPortalData')
+    return Buffer.from(id, 'base64url').toString('utf8').includes('fetchPortalData_createServerFn_handler')
+  }, async (route) => {
+    requested = true
+    await held
+    await route.continue()
+  })
+  try {
+    await page.goto('/changelog', { waitUntil: 'domcontentloaded' })
+    const feedback = page.getByRole('link', { name: 'Feedback' }).first()
+    await waitForHydration(feedback)
+    await feedback.click()
+    await expect.poll(() => requested).toBe(true)
+    await expect(page.getByTestId('portal-feed-skeleton')).toBeVisible()
+    await check()
+  } finally {
+    release()
+  }
+}
 
 test.describe('Public Post List — chip filters', () => {
   test.beforeEach(async ({ page }) => {
@@ -37,48 +70,25 @@ test.describe('Public Post List — chip filters', () => {
   test('while the feed loads, the compose card, sorting and search are already there', async ({
     page,
   }) => {
-    await page.goto('/changelog')
-    await page.waitForLoadState('networkidle')
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
-    // Hold back only the feed's data (fetchPortalData), not the route.
-    await page.route(/_serverFn\/.*ZmV0Y2hQb3J0YWxEYXRh/, async (route) => {
-      await held
-      await route.continue()
+    await whileFeedIsLoading(page, async () => {
+      await expect(page.getByPlaceholder("What's on your mind?")).toBeVisible()
+      await expect(page.getByRole('searchbox', { name: 'Search posts' })).toBeVisible()
+      await page.getByRole('button', { name: 'Top', exact: true }).click()
+      await expect(page).toHaveURL(/[?&]sort=top/)
+      await expect(page.getByRole('button', { name: 'All boards' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      )
     })
-    await page.getByRole('link', { name: 'Feedback' }).first().click()
-
-    await expect(page.getByTestId('portal-feed-skeleton')).toBeVisible()
-    await expect(page.getByPlaceholder("What's on your mind?")).toBeVisible()
-    await expect(page.getByRole('searchbox', { name: 'Search posts' })).toBeVisible()
-    await page.getByRole('button', { name: 'Top', exact: true }).click()
-    await expect(page).toHaveURL(/[?&]sort=top/)
-    await expect(page.getByRole('button', { name: 'All boards' })).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    )
-
-    release()
     await expect(page.locator('[data-post-id]').first()).toBeVisible()
     await expect(page.getByTestId('portal-feed-skeleton')).toHaveCount(0)
   })
 
   test('what is typed while the feed loads carries into the loaded feed', async ({ page }) => {
-    await page.goto('/changelog')
-    await page.waitForLoadState('networkidle')
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
-    await page.route(/_serverFn\/.*ZmV0Y2hQb3J0YWxEYXRh/, async (route) => {
-      await held
-      await route.continue()
+    await whileFeedIsLoading(page, async () => {
+      await page.getByRole('searchbox', { name: 'Search posts' }).fill('zap')
+      await page.getByPlaceholder("What's on your mind?").fill('Dark mode')
     })
-    await page.getByRole('link', { name: 'Feedback' }).first().click()
-    await expect(page.getByTestId('portal-feed-skeleton')).toBeVisible()
-
-    await page.getByRole('searchbox', { name: 'Search posts' }).fill('zap')
-    await page.getByPlaceholder("What's on your mind?").fill('Dark mode')
-    // The feed arrives before the search's pause runs out.
-    release()
 
     await expect(page).toHaveURL(/[?&]search=zap/, { timeout: 5000 })
     await expect(page.getByRole('searchbox', { name: 'Search posts' })).toHaveValue('zap')
