@@ -1,7 +1,7 @@
 /**
  * The email_verified CSV column: falsy-form parsing (false/0/no,
  * case-insensitive, default TRUE — import shells must be claimable via SSO)
- * and the plumb from resolveRows into ImportUserResolver.resolve. An explicit
+ * and the plumb from prepared rows into ImportUserResolver.resolve. An explicit
  * falsy value opts a dubious address out of the verified default.
  */
 import { describe, it, expect, vi } from 'vitest'
@@ -9,7 +9,8 @@ import type { PrincipalId, PostStatusId } from '@quackback/ids'
 import {
   parseCsvEmailVerified,
   csvRowSchema,
-  resolveRows,
+  prepareRows,
+  resolveAuthors,
   AUTHOR_REQUIRED_MESSAGE,
   type RowContext,
 } from '../import-row-resolver'
@@ -98,6 +99,7 @@ describe('resolveRows email_verified plumb', () => {
   function captureResolver() {
     const resolve = vi.fn().mockResolvedValue('principal_resolved' as PrincipalId)
     const resolver = {
+      preload: vi.fn(),
       resolve,
       get pendingCount() {
         return 0
@@ -114,17 +116,17 @@ describe('resolveRows email_verified plumb', () => {
       { title: 'T3', content: 'C3', author_email: 'c@example.com', email_verified: '' },
     ]
 
-    const { validRows, errors } = await resolveRows(
+    const { validRows, errors } = prepareRows(
       rows,
       'board_1' as never,
       0,
-      resolver,
       stubCtx(),
       new Set(),
       new Map(),
       new Map()
     )
 
+    await resolveAuthors(validRows, resolver)
     expect(errors).toEqual([])
     expect(validRows).toHaveLength(3)
     expect(resolve).toHaveBeenNthCalledWith(1, 'a@example.com', null, true)
