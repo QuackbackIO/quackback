@@ -153,7 +153,8 @@ export const Route = createFileRoute('/admin')({
         fetchUserAvatar({
           data: { userId: user.id, fallbackImageUrl: user.image },
         }),
-        getLatestVersion(),
+        // Only a self-hosted install hears about new releases.
+        context.updateCheck ? getLatestVersion() : null,
         getPlanNotice().catch(() => null),
         // The plan limits strip's words ride the layout's catalogue, and only
         // with plan billing on.
