@@ -14,10 +14,20 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 }))
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { conversations, conversationMessages, principal, user, eq } from '@/lib/server/db'
-import { listVisitorUnreadReplies } from '../conversation.query'
+import {
+  conversations,
+  conversationMessages,
+  conversationTags,
+  conversationTagAssignments,
+  principal,
+  user,
+  eq,
+} from '@/lib/server/db'
+import { listConversationsForVisitor, listVisitorUnreadReplies } from '../conversation.query'
 
+const statements: string[] = []
 const fixture = await createDbTestFixture({
+  logger: { logQuery: (query) => statements.push(query) },
   probe: async (db) => {
     await db.select({ id: conversationMessages.id }).from(conversationMessages).limit(0)
     await db.select({ id: conversations.id }).from(conversations).limit(0)
@@ -85,6 +95,80 @@ describe.skipIf(!fixture.available)('listVisitorUnreadReplies (real DB)', () => 
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('reads a full history with a fixed number of queries and separate read marks per thread', async () => {
+    const visitor = await seedPrincipal()
+    const other = await seedPrincipal()
+    const agent = await seedPrincipal('member')
+    const readAt = new Date('2026-11-20T10:00:00Z')
+    const read = await seedConversation(visitor, readAt)
+    const caughtUp = await seedConversation(visitor, new Date('2026-11-20T10:01:00Z'))
+    const fresh = await seedConversation(visitor)
+    const empty = await seedConversation(visitor)
+    await testDb.insert(conversations).values(
+      Array.from({ length: 46 }, () => ({
+        visitorPrincipalId: visitor,
+        channel: 'messenger' as const,
+      }))
+    )
+    await testDb
+      .update(conversations)
+      .set({
+        assignedAgentPrincipalId: agent,
+        visitorEmail: 'private@example.com',
+        endNote: 'private note',
+        agentLastReadAt: readAt,
+      })
+      .where(eq(conversations.id, read))
+    const [tag] = await testDb.insert(conversationTags).values({ name: suffix() }).returning()
+    await testDb
+      .insert(conversationTagAssignments)
+      .values({ conversationId: read, conversationTagId: tag.id })
+    for (const c of [read, caughtUp, fresh]) {
+      await addMessage(c, 'At the mark', readAt.toISOString())
+      await addMessage(c, 'New reply', '2026-11-20T10:01:00Z')
+      await addMessage(c, 'Note', '2026-11-20T10:02:00Z', { isInternal: true })
+      await addMessage(c, 'Removed', '2026-11-20T10:03:00Z', { deletedAt: new Date() })
+      await addMessage(c, 'Caption', '2026-11-20T10:04:00Z', { replyTime: true })
+      await addMessage(c, 'Question', readAt.toISOString(), { senderType: 'visitor' })
+    }
+    const hidden = await seedConversation(other)
+    await addMessage(hidden, 'Another customer', '2026-11-20T10:00:00Z')
+
+    for (const limit of [1, 10, 50]) {
+      statements.length = 0
+      const page = await listConversationsForVisitor(visitor, limit, 'visitor')
+      expect(statements).toHaveLength(3) // page, authors, unread counts
+      expect(page).toHaveLength(limit)
+      expect(page.every((row) => row.visitor.principalId === visitor)).toBe(true)
+      if (limit !== 50) continue
+      const byId = new Map(page.map((row) => [row.id, row]))
+      expect(byId.has(hidden)).toBe(false)
+      expect(byId.get(empty)?.unreadCount).toBe(0)
+      expect(byId.get(caughtUp)?.unreadCount).toBe(0)
+      expect(byId.get(fresh)?.unreadCount).toBe(2)
+      expect(byId.get(read)).toMatchObject({
+        unreadCount: 1,
+        assignedAgent: { principalId: agent },
+        tags: [],
+        visitorEmail: null,
+        endNote: null,
+      })
+    }
+    statements.length = 0
+    const staff = await listConversationsForVisitor(visitor, 50, 'agent')
+    expect(statements.filter((q) => q.includes('from "conversation_messages"'))).toHaveLength(1)
+    expect(
+      statements.filter((q) => q.includes('from "conversation_tag_assignments"'))
+    ).toHaveLength(1)
+    expect(staff.find((row) => row.id === read)).toMatchObject({
+      unreadCount: 0,
+      tags: [{ id: tag.id }],
+      visitorEmail: 'private@example.com',
+      endNote: 'private note',
+    })
+    expect(staff.find((row) => row.id === fresh)?.unreadCount).toBe(1)
+  })
 
   it('returns null when nothing is unread', async () => {
     const visitor = await seedPrincipal()
