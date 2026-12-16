@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { config } from '@/lib/server/config'
+import { getCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.service'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'version' })
@@ -41,11 +42,13 @@ export interface LatestVersionResult {
  * The latest published release, for the admin app's update notice. One plain
  * GET to the public releases API, cached for an hour; it sends nothing about
  * this install. `DISABLE_UPDATE_CHECK=true` switches it off: no request is
- * made and no notice is shown.
+ * made and no notice is shown. Cloud never asks (see update-check.ts), even
+ * when this function is called directly rather than from the admin layout.
  */
 export const getLatestVersion = createServerFn({ method: 'GET' }).handler(
   async (): Promise<LatestVersionResult | null> => {
-    if (config.disableUpdateCheck) return null
+    if (config.isPooledTenancy || config.disableUpdateCheck) return null
+    if ((await getCloudConfig()).enabled) return null
 
     // Return cached result if fresh
     if (versionCache && Date.now() < versionCache.expiresAt) {
