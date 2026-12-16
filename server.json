@@ -218,6 +218,18 @@
       "description": "Stop someone watching a ticket"
     },
     {
+      "name": "list_ticket_participants",
+      "description": "List the customers a customer ticket is shared with"
+    },
+    {
+      "name": "add_ticket_participant",
+      "description": "Share a customer ticket with someone by email"
+    },
+    {
+      "name": "remove_ticket_participant",
+      "description": "Stop sharing a customer ticket with someone"
+    },
+    {
       "name": "widget_install_status",
       "description": "Read whether the Quackback widget is connected on the customer site"
     },
