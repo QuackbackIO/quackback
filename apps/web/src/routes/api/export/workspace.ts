@@ -1,4 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { isTypeId } from '@quackback/ids'
+import type { ExportRunRecord } from '@/lib/server/domains/export/export-run.service'
 import type { Role } from '@/lib/shared/roles'
 import type { AuditActorType } from '@/lib/server/audit/log'
 import { logger } from '@/lib/server/logger'
@@ -6,14 +8,16 @@ import { internalRouteErrorResponse } from '@/lib/server/domains/api/responses'
 
 const log = logger.child({ component: 'export-workspace' })
 
-/** True for the partial-unique-index violation on a second active run. */
-function isActiveRunConflict(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code: unknown }).code === '23505'
-  )
+// The run's primary key is also its retry receipt. Never enqueue or audit
+// the same attempt twice, even if the ZIP has already finished building.
+function previousAttempt(run: ExportRunRecord, principalId: string) {
+  if (run.initiatedByPrincipalId !== principalId) {
+    return Response.json({ error: 'Invalid export id' }, { status: 400 })
+  }
+  if (run.status === 'failed') {
+    return Response.json({ error: 'Export failed' }, { status: 422 })
+  }
+  return Response.json({ runId: run.id }, { status: 202 })
 }
 
 /**
@@ -24,10 +28,11 @@ function isActiveRunConflict(error: unknown): boolean {
  * A workspace can always export its own data, so no plan feature gates this.
  */
 export async function handleStartWorkspaceExport(request: Request): Promise<Response> {
+  const { isUniqueViolation } = await import('@/lib/server/utils/pg-error')
   const { validateApiWorkspaceAccess } = await import('@/lib/server/functions/workspace')
   const { permissionsForPrincipal } = await import('@/lib/server/policy/permissions')
   const { PERMISSIONS } = await import('@/lib/shared/permissions')
-  const { findActiveExportRun, createExportRun, failExportRun } =
+  const { findActiveExportRun, findExportRun, createExportRun, failExportRun } =
     await import('@/lib/server/domains/export/export-run.service')
   const { enqueueWorkspaceExportJob } = await import('@/lib/server/domains/export/export-queue')
   const { recordAuditEvent } = await import('@/lib/server/audit/log')
@@ -48,8 +53,18 @@ export async function handleStartWorkspaceExport(request: Request): Promise<Resp
       return Response.json({ error: 'Only admins can export data' }, { status: 403 })
     }
 
+    const id = request.headers.get('X-Quackback-Export-Id')
+    if (id !== null && !isTypeId(id, 'export_run')) {
+      return Response.json({ error: 'Invalid export id' }, { status: 400 })
+    }
     const active = await findActiveExportRun()
     if (active) {
+      // A retry can arrive after our ZIP completed and the next run
+      // started. This active run cannot confirm or disprove that attempt.
+      if (id) {
+        const prior = active.id === id ? active : await findExportRun(id)
+        if (prior) return previousAttempt(prior, validation.principal.id)
+      }
       return Response.json(
         { error: 'An export is already running', runId: active.id },
         { status: 409 }
@@ -62,12 +77,16 @@ export async function handleStartWorkspaceExport(request: Request): Promise<Resp
     let run
     try {
       run = await createExportRun({
+        ...(id ? { id } : {}),
         fileName,
         initiatedByPrincipalId: validation.principal.id,
       })
     } catch (error) {
-      // Lost the race with a concurrent request against the unique index.
-      if (isActiveRunConflict(error)) {
+      // Either this attempt has already committed, or another export won
+      // the single-active-run index. Only look it up on a collision.
+      if (isUniqueViolation(error)) {
+        const prior = id && (await findExportRun(id))
+        if (prior) return previousAttempt(prior, validation.principal.id)
         return Response.json({ error: 'An export is already running' }, { status: 409 })
       }
       throw error

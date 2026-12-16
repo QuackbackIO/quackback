@@ -2,11 +2,12 @@
  * The workspace export: one run at a time across the workspace, so it runs
  * with no other test starting one.
  *
- * Journeys: FBA-X-03
+ * Journeys: FBA-X-03, FBA-X-03b, FBA-X-03c, FBA-X-03d
  */
 import { test, expect } from '../../support/fixtures'
 import { personApi } from '../../support/server-fns'
 import { supportDb, pollFor } from '../../support/db'
+import { waitForHydration } from '../../utils/helpers'
 import { makeBoard, makePost, uuid } from '../../product/feedback-admin'
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
 
@@ -102,5 +103,121 @@ test(
     expect(refused.status()).toBe(403)
     await lead.dispose()
     await api.dispose()
+  }
+)
+
+test(
+  'FBA-X-03b a lost response does not tell the admin to repeat a completed export',
+  { tag: '@core' },
+  async ({ asPerson }) => {
+    test.setTimeout(60_000)
+    const admin = await asPerson('admin')
+    const sql = supportDb()
+    let writes = 0
+    let runId = ''
+    await admin.route('**/api/export/workspace', async (route) => {
+      writes++
+      const response = await route.fetch({ maxRetries: 0 })
+      expect(response.status()).toBe(202)
+      runId = (await response.json()).runId
+      const id = toUuid(runId)
+      await pollFor(
+        'ZIP completes before losing the response',
+        async () => {
+          const [run] = await sql`SELECT id FROM export_runs WHERE id=${id} AND status='completed'`
+          return run
+        },
+        { timeoutMs: 30_000, intervalMs: 200 }
+      )
+      await route.abort('failed')
+    })
+    await admin.goto('/admin/settings/imports')
+    await waitForHydration(admin.getByRole('button', { name: 'Export', exact: true }))
+    await admin.getByRole('button', { name: 'Export', exact: true }).click()
+    await expect(admin.getByText('Export started. It will appear below in a moment.')).toBeVisible({
+      timeout: 35_000,
+    })
+    await expect(admin.getByText('Could not start the export. Please try again.')).toHaveCount(0)
+    await expect(admin.locator('a[href="/api/export/runs/' + runId + '/download"]')).toBeVisible()
+    expect(writes).toBe(1)
+  }
+)
+
+test(
+  'FBA-X-03c a request that commits after the first history refresh is safe to retry',
+  { tag: '@nightly' },
+  async ({ asPerson }) => {
+    test.setTimeout(60_000)
+    const admin = await asPerson('admin')
+    const sql = supportDb()
+    const endpoint = '/api/export/workspace'
+    const button = admin.getByRole('button', { name: 'Export', exact: true })
+    let firstHeaders: Record<string, string> | undefined
+    await admin.route('**' + endpoint, async (route) => {
+      if (firstHeaders) return route.continue()
+      firstHeaders = route.request().headers()
+      await route.abort('failed')
+    })
+    await admin.goto('/admin/settings/imports')
+    await waitForHydration(admin.getByRole('button', { name: 'Export', exact: true }))
+    const before = new Date()
+    await button.click()
+    await expect(admin.getByText('Could not start the export. Please try again.')).toBeVisible()
+    // The connection died before the first request reached the worker. Let
+    // it finish now, after the browser has already checked the history.
+    const late = await admin.request.post(endpoint, { headers: firstHeaders })
+    expect(late.status()).toBe(202)
+    const runId = (await late.json()).runId
+    const id = toUuid(runId)
+    await pollFor(
+      'the delayed request to finish',
+      async () => {
+        const [run] = await sql`SELECT id FROM export_runs WHERE id=${id} AND status='completed'`
+        return run
+      },
+      { timeoutMs: 30_000, intervalMs: 200 }
+    )
+    const response = admin.waitForResponse('**' + endpoint)
+    await button.click()
+    const again = await response
+    expect(again.status()).toBe(202)
+    expect((await again.json()).runId).toBe(runId)
+    await expect(admin.locator('a[href="/api/export/runs/' + runId + '/download"]')).toBeVisible()
+    const rows = await sql`SELECT id FROM export_runs WHERE created_at >= ${before}`
+    expect(rows).toHaveLength(1)
+  }
+)
+
+test(
+  'FBA-X-03d an unrelated export does not confirm a failed start',
+  { tag: '@nightly' },
+  async ({ asPerson }) => {
+    test.setTimeout(60_000)
+    const admin = await asPerson('admin')
+    const sql = supportDb()
+    const endpoint = '/api/export/workspace'
+    await admin.route('**' + endpoint, async (route) => {
+      const other = await admin.request.post(endpoint)
+      expect(other.status()).toBe(202)
+      // This unrelated ZIP must be visible in history and release the
+      // single active slot before this serial test can finish.
+      const id = toUuid((await other.json()).runId)
+      await pollFor(
+        'the unrelated export to finish',
+        async () => {
+          const [run] = await sql`SELECT id FROM export_runs WHERE id=${id} AND status='completed'`
+          return run
+        },
+        { timeoutMs: 30_000, intervalMs: 200 }
+      )
+      await route.abort('failed')
+    })
+    await admin.goto('/admin/settings/imports')
+    await waitForHydration(admin.getByRole('button', { name: 'Export', exact: true }))
+    await admin.getByRole('button', { name: 'Export', exact: true }).click()
+    await expect(admin.getByText('Could not start the export. Please try again.')).toBeVisible()
+    await expect(admin.getByText('Export started. It will appear below in a moment.')).toHaveCount(
+      0
+    )
   }
 )

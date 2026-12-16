@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { createId, type ExportRunId } from '@quackback/ids'
 import { FormattedMessage, useIntl } from 'react-intl'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { ArrowDownTrayIcon } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/button'
 import { TimeAgo } from '@/components/ui/time-ago'
@@ -16,10 +17,10 @@ const IN_FLIGHT_STATUSES = new Set(['pending', 'running'])
  */
 export function ExportWorkspaceAction() {
   const intl = useIntl()
-  const queryClient = useQueryClient()
+  const unconfirmed = useRef<ExportRunId | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const { data: runs } = useQuery({
+  const { data: runs, refetch } = useQuery({
     ...settingsQueries.exportRuns(),
     refetchInterval: (query) =>
       query.state.data?.some((r) => IN_FLIGHT_STATUSES.has(r.status)) ? 2000 : false,
@@ -29,22 +30,38 @@ export function ExportWorkspaceAction() {
   async function startExport() {
     setIsSubmitting(true)
     try {
-      const res = await fetch('/api/export/workspace', { method: 'POST' })
-      if (res.status === 202) {
+      // A background refresh may have found the original run since our
+      // last check. Keep retrying its id until we can acknowledge it.
+      const pending = unconfirmed.current
+      const id = pending ?? createId('export_run')
+      const response = await fetch('/api/export/workspace', {
+        method: 'POST',
+        headers: { 'X-Quackback-Export-Id': id },
+      }).catch(() => null)
+      const history = await refetch()
+      const status = response?.status
+      const uncertain = status === undefined || status === 408 || status >= 500
+      const run = history.data?.find((item) => item.id === id)
+      // A busy workspace can block a retry even though the earlier POST
+      // is still in flight. A conflict says nothing about our own request.
+      const unresolved = pending !== null && status !== 202 && status !== 400 && status !== 422
+      unconfirmed.current = !run && (uncertain || unresolved) ? id : null
+      const confirmed = run && (uncertain || status === 409)
+      if (run?.status !== 'failed' && (status === 202 || confirmed)) {
         toast.success(
           intl.formatMessage({
             id: 'admin.settings.imports.export.started',
             defaultMessage: 'Export started. It will appear below in a moment.',
           })
         )
-      } else if (res.status === 409) {
+      } else if (status === 409) {
         toast.info(
           intl.formatMessage({
             id: 'admin.settings.imports.export.alreadyRunning',
             defaultMessage: 'An export is already running.',
           })
         )
-      } else if (res.status === 403) {
+      } else if (status === 403) {
         toast.error(
           intl.formatMessage({
             id: 'admin.settings.imports.export.notAllowed',
@@ -59,16 +76,8 @@ export function ExportWorkspaceAction() {
           })
         )
       }
-    } catch {
-      toast.error(
-        intl.formatMessage({
-          id: 'admin.settings.imports.export.failed',
-          defaultMessage: 'Could not start the export. Please try again.',
-        })
-      )
     } finally {
       setIsSubmitting(false)
-      await queryClient.invalidateQueries({ queryKey: ['export-runs'] })
     }
   }
 

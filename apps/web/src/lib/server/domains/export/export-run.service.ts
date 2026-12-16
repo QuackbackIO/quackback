@@ -37,6 +37,8 @@ export interface ExportRunRecord {
 }
 
 export interface CreateExportRunInput {
+  /** A browser retry reuses the id of its original click. */
+  id?: ExportRunId
   fileName: string
   initiatedByPrincipalId: PrincipalId
 }
@@ -48,7 +50,7 @@ export interface CreateExportRunInput {
  * the route maps that to 409.
  */
 export async function createExportRun(input: CreateExportRunInput): Promise<ExportRunRecord> {
-  const id = createId('export_run')
+  const id = input.id ?? createId('export_run')
   const [row] = await db
     .insert(exportRuns)
     .values({
@@ -61,12 +63,17 @@ export async function createExportRun(input: CreateExportRunInput): Promise<Expo
   return row as ExportRunRecord
 }
 
-export async function getExportRun(id: ExportRunId): Promise<ExportRunRecord> {
+export async function findExportRun(id: ExportRunId): Promise<ExportRunRecord | null> {
   const row = await db.query.exportRuns.findFirst({ where: eq(exportRuns.id, id) })
+  return row ?? null
+}
+
+export async function getExportRun(id: ExportRunId): Promise<ExportRunRecord> {
+  const row = await findExportRun(id)
   if (!row) {
     throw new NotFoundError('EXPORT_RUN_NOT_FOUND', `Export run ${id} not found`)
   }
-  return row as ExportRunRecord
+  return row
 }
 
 /** Export history, newest first. Capped: the hub shows recent runs, not a full audit trail. */

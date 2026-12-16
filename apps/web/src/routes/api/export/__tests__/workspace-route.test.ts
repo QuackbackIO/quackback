@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const hoisted = vi.hoisted(() => ({
   mockValidateAccess: vi.fn(),
   mockFindActiveExportRun: vi.fn(),
+  mockFindExportRun: vi.fn(),
   mockCreateExportRun: vi.fn(),
   mockFailExportRun: vi.fn(),
   mockEnqueue: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock('@/lib/server/policy/permissions', async (importOriginal) => {
 
 vi.mock('@/lib/server/domains/export/export-run.service', () => ({
   findActiveExportRun: hoisted.mockFindActiveExportRun,
+  findExportRun: hoisted.mockFindExportRun,
   createExportRun: hoisted.mockCreateExportRun,
   failExportRun: hoisted.mockFailExportRun,
 }))
@@ -76,6 +78,7 @@ beforeEach(() => {
   })
   hoisted.mockGetTierLimits.mockResolvedValue({ features: { analyticsExports: true } })
   hoisted.mockFindActiveExportRun.mockResolvedValue(null)
+  hoisted.mockFindExportRun.mockResolvedValue(null)
   hoisted.mockCreateExportRun.mockResolvedValue(RUN)
   hoisted.mockEnqueue.mockResolvedValue(undefined)
   hoisted.mockRecordAuditEvent.mockResolvedValue(undefined)
@@ -94,6 +97,71 @@ describe('POST /api/export/workspace', () => {
     expect(hoisted.mockCreateExportRun).not.toHaveBeenCalled()
   })
 
+  function attempt(id: string) {
+    const request = makeRequest()
+    request.headers.set('X-Quackback-Export-Id', id)
+    return handleStartWorkspaceExport(request)
+  }
+
+  it('uses a valid attempt id for the run and rejects malformed ones before writing', async () => {
+    expect((await attempt('post_01h455vb4pex5vsknk084sn02q')).status).toBe(400)
+    expect((await attempt('')).status).toBe(400)
+    expect(hoisted.mockCreateExportRun).not.toHaveBeenCalled()
+    expect((await attempt(RUN.id)).status).toBe(202)
+    expect(hoisted.mockCreateExportRun).toHaveBeenCalledWith(
+      expect.objectContaining({ id: RUN.id })
+    )
+    expect(hoisted.mockEnqueue).toHaveBeenCalledTimes(1)
+  })
+
+  it('acknowledges the original completed run even while another export is active', async () => {
+    hoisted.mockFindActiveExportRun.mockResolvedValue({ id: 'another', status: 'running' })
+    hoisted.mockFindExportRun.mockResolvedValue({
+      ...RUN,
+      status: 'completed',
+      initiatedByPrincipalId: 'principal_admin',
+    })
+    const response = await attempt(RUN.id)
+    expect(response.status).toBe(202)
+    expect(await response.json()).toEqual({ runId: RUN.id })
+    expect(hoisted.mockCreateExportRun).not.toHaveBeenCalled()
+    expect(hoisted.mockEnqueue).not.toHaveBeenCalled()
+    expect(hoisted.mockRecordAuditEvent).not.toHaveBeenCalled()
+  })
+
+  it('acknowledges the same active run exactly once', async () => {
+    hoisted.mockFindActiveExportRun.mockResolvedValue({
+      ...RUN,
+      initiatedByPrincipalId: 'principal_admin',
+    })
+    const response = await attempt(RUN.id)
+    expect(response.status).toBe(202)
+    expect(await response.json()).toEqual({ runId: RUN.id })
+    expect(hoisted.mockCreateExportRun).not.toHaveBeenCalled()
+    expect(hoisted.mockEnqueue).not.toHaveBeenCalled()
+    expect(hoisted.mockRecordAuditEvent).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['principal_admin', 'completed', 202],
+    ['principal_admin', 'running', 202],
+    ['principal_admin', 'failed', 422],
+    ['principal_other', 'completed', 400],
+  ] as const)(
+    'checks ownership and outcome on an id collision (%s, %s)',
+    async (actor, status, expected) => {
+      hoisted.mockCreateExportRun.mockRejectedValue({ cause: { code: '23505' } })
+      hoisted.mockFindExportRun.mockResolvedValue({ ...RUN, status, initiatedByPrincipalId: actor })
+      const response = await attempt(RUN.id)
+      expect(hoisted.mockFindExportRun).toHaveBeenCalledWith(RUN.id)
+      expect(response.status).toBe(expected)
+      const body = await response.json()
+      expect(body.runId).toBe(expected === 202 ? RUN.id : undefined)
+      expect(hoisted.mockEnqueue).not.toHaveBeenCalled()
+      expect(hoisted.mockRecordAuditEvent).not.toHaveBeenCalled()
+    }
+  )
+
   it('starts the export on a plan with every feature off', async () => {
     hoisted.mockGetTierLimits.mockResolvedValue(NO_FEATURES)
     const res = await handleStartWorkspaceExport(makeRequest())
@@ -109,12 +177,15 @@ describe('POST /api/export/workspace', () => {
     expect(hoisted.mockCreateExportRun).not.toHaveBeenCalled()
   })
 
-  it('maps the unique-index race to 409', async () => {
-    hoisted.mockCreateExportRun.mockRejectedValue({ code: '23505' })
-    const res = await handleStartWorkspaceExport(makeRequest())
-    expect(res.status).toBe(409)
-    expect(hoisted.mockEnqueue).not.toHaveBeenCalled()
-  })
+  it.each([{ code: '23505' }, { cause: { code: '23505' } }])(
+    'maps the unique-index race to 409 (%j)',
+    async (error) => {
+      hoisted.mockCreateExportRun.mockRejectedValue(error)
+      const res = await handleStartWorkspaceExport(makeRequest())
+      expect(res.status).toBe(409)
+      expect(hoisted.mockEnqueue).not.toHaveBeenCalled()
+    }
+  )
 
   it('creates the run, enqueues the job, audits, and returns 202', async () => {
     const res = await handleStartWorkspaceExport(makeRequest())

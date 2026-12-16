@@ -9,6 +9,7 @@ import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createIntl } from 'react-intl'
 import de from '@/locales/de.json'
+import { toast } from 'sonner'
 import { englishIntl, renderInEnglish } from '@/test/english-intl'
 
 const { history } = vi.hoisted(() => ({ history: { runs: [] as unknown[] } }))
@@ -144,6 +145,7 @@ describe('<ExportWorkspaceAction>', () => {
 
     renderWithClient(<ExportWorkspaceAction />)
     const button = await screen.findByRole('button', { name: /^Export$/ })
+    await waitFor(() => expect(button).toBeEnabled())
     fireEvent.click(button)
 
     await waitFor(() => {
@@ -154,6 +156,103 @@ describe('<ExportWorkspaceAction>', () => {
         )
       ).toBe(true)
     })
+  })
+
+  it.each([true, false])(
+    'checks the history when the response is lost (stored: %s)',
+    async (stored) => {
+      const failed = vi.spyOn(toast, 'error').mockImplementation(() => 'failure')
+      const started = vi.spyOn(toast, 'success').mockImplementation(() => 'success')
+      const fetchMock = vi.fn(async (_input: string, init: RequestInit) => {
+        const runId = new Headers(init.headers).get('X-Quackback-Export-Id')
+        serveRuns([{ ...completedRun, id: stored ? runId : 'unrelated' }])
+        throw new TypeError('connection dropped')
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      try {
+        serveRuns([{ ...completedRun, id: 'older' }])
+        renderWithClient(
+          <>
+            <ExportWorkspaceAction />
+            <ExportHistoryList />
+          </>
+        )
+        await screen.findByRole('link', { name: /ZIP/ })
+        const button = screen.getByRole('button', { name: 'Export' })
+        fireEvent.click(button)
+        await waitFor(() => expect(button).toBeEnabled())
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+        expect(failed).toHaveBeenCalledTimes(stored ? 0 : 1)
+        expect(started).toHaveBeenCalledTimes(stored ? 1 : 0)
+      } finally {
+        failed.mockRestore()
+        started.mockRestore()
+      }
+    }
+  )
+
+  it.each([false, true])(
+    'retries one uncertain click only once even after a later history refresh (%s)',
+    async (refresh) => {
+      const ids: (string | null)[] = []
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_input: string, init: RequestInit) => {
+          ids.push(new Headers(init.headers).get('X-Quackback-Export-Id'))
+          if (ids.length === 1) throw new TypeError('offline')
+          return jsonResponse({ runId: ids.at(-1) }, 202)
+        })
+      )
+      serveRuns([])
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      renderInEnglish(
+        <QueryClientProvider client={client}>
+          <ExportWorkspaceAction />
+          <ExportHistoryList />
+        </QueryClientProvider>
+      )
+      const button = await screen.findByRole('button', { name: 'Export' })
+      await waitFor(() => expect(button).toBeEnabled())
+      fireEvent.click(button)
+      await waitFor(() => expect(button).toBeEnabled())
+      if (refresh) {
+        // The original request completed after our first history read. Let
+        // a background refresh find its run before the person tries again.
+        serveRuns([{ ...completedRun, id: ids[0] }])
+        await client.refetchQueries({ queryKey: ['export-runs'] })
+        await screen.findByRole('link', { name: /ZIP/ })
+      }
+      for (let i = 0; i < 2; i++) {
+        fireEvent.click(button)
+        await waitFor(() => expect(button).toBeEnabled())
+      }
+      expect(ids).toHaveLength(3)
+      expect(ids[0]).toMatch(/^export_run_/)
+      expect(ids[1]).toBe(ids[0])
+      expect(ids[2]).not.toBe(ids[0])
+    }
+  )
+
+  it('keeps an unconfirmed id when a retry finds another export in flight', async () => {
+    const ids: (string | null)[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: string, init: RequestInit) => {
+        ids.push(new Headers(init.headers).get('X-Quackback-Export-Id'))
+        if (ids.length === 1) throw new TypeError('connection dropped')
+        if (ids.length === 2) return jsonResponse({ runId: 'unrelated' }, 409)
+        return jsonResponse({ runId: ids.at(-1) }, 202)
+      })
+    )
+    serveRuns([])
+    renderWithClient(<ExportWorkspaceAction />)
+    const button = await screen.findByRole('button', { name: 'Export' })
+    for (let i = 0; i < 3; i++) {
+      fireEvent.click(button)
+      await waitFor(() => expect(button).toBeEnabled())
+    }
+    expect(ids[0]).toMatch(/^export_run_/)
+    expect(ids).toEqual([ids[0], ids[0], ids[0]])
   })
 
   it('is disabled and shows progress while a run is in flight', async () => {
