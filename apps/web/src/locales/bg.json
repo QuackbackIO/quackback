@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Само получаване",
   "admin.syncHistory.repository": "Хранилище",
   "admin.syncHistory.allRepositories": "Всички хранилища",
+  "admin.integrationProviders.github.selectRepository": "Изберете хранилище",
   "admin.githubRepository.inbox": "Входящи",
   "admin.githubChannel.repositoriesTitle": "Хранилища",
   "admin.githubChannel.noRepositories": "Все още няма хранилища. Добавете едно в интеграцията с GitHub.",

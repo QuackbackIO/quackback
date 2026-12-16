@@ -11813,6 +11813,7 @@
   "admin.syncHistory.allRepositories": "Tous les dépôts",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "Dépôt ajouté",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Dépôt retiré",
+  "admin.integrationProviders.github.selectRepository": "Sélectionnez un dépôt",
   "admin.githubRepository.inbox": "Boîte de réception",
   "admin.githubChannel.repositoriesTitle": "Dépôts",
   "admin.githubChannel.repositoriesDescription": "Choisissez les dépôts dont les issues arrivent dans la boîte de réception, en conversations ou en tickets.",

@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Ainult vastuvõtmine",
   "admin.syncHistory.repository": "Repositoorium",
   "admin.syncHistory.allRepositories": "Kõik repositooriumid",
+  "admin.integrationProviders.github.selectRepository": "Vali repositoorium",
   "admin.githubRepository.inbox": "Postkast",
   "admin.githubChannel.repositoriesTitle": "Repositooriumid",
   "admin.githubChannel.noRepositories": "Repositooriume pole veel. Lisa üks GitHubi integratsioonis.",

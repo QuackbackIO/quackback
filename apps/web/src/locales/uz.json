@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Faqat qabul qilish",
   "admin.syncHistory.repository": "Repozitoriy",
   "admin.syncHistory.allRepositories": "Barcha repozitoriylar",
+  "admin.integrationProviders.github.selectRepository": "Repozitoriyni tanlang",
   "admin.githubRepository.inbox": "Kiruvchi xabarlar",
   "admin.githubChannel.repositoriesTitle": "Repozitoriylar",
   "admin.githubChannel.noRepositories": "Hali repozitoriylar yoʻq. GitHub integratsiyasida repozitoriy qoʻshing.",

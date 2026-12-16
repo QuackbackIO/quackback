@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "받기만",
   "admin.syncHistory.repository": "저장소",
   "admin.syncHistory.allRepositories": "모든 저장소",
+  "admin.integrationProviders.github.selectRepository": "저장소 선택",
   "admin.githubRepository.inbox": "받은 편지함",
   "admin.githubChannel.repositoriesTitle": "저장소",
   "admin.githubChannel.noRepositories": "아직 저장소가 없어요. GitHub 연동에서 추가해 주세요.",

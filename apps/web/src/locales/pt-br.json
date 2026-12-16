@@ -11813,6 +11813,7 @@
   "admin.syncHistory.allRepositories": "Todos os repositórios",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "Repositório adicionado",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Repositório removido",
+  "admin.integrationProviders.github.selectRepository": "Selecione um repositório",
   "admin.githubRepository.inbox": "Caixa de entrada",
   "admin.githubChannel.repositoriesTitle": "Repositórios",
   "admin.githubChannel.repositoriesDescription": "Escolha quais repositórios trazem suas issues para a caixa de entrada, como conversas ou como tickets.",

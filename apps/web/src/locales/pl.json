@@ -11813,6 +11813,7 @@
   "admin.syncHistory.allRepositories": "Wszystkie repozytoria",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "Dodano repozytorium",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Usunięto repozytorium",
+  "admin.integrationProviders.github.selectRepository": "Wybierz repozytorium",
   "admin.githubRepository.inbox": "Skrzynka odbiorcza",
   "admin.githubChannel.repositoriesTitle": "Repozytoria",
   "admin.githubChannel.repositoriesDescription": "Wybierz repozytoria, których zadania trafiają do skrzynki odbiorczej, jako rozmowy lub jako sprawy.",

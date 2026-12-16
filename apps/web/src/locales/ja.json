@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "受信のみ",
   "admin.syncHistory.repository": "リポジトリ",
   "admin.syncHistory.allRepositories": "すべてのリポジトリ",
+  "admin.integrationProviders.github.selectRepository": "リポジトリを選択",
   "admin.githubRepository.inbox": "受信トレイ",
   "admin.githubChannel.repositoriesTitle": "リポジトリ",
   "admin.githubChannel.noRepositories": "まだリポジトリはありません。GitHub連携で追加してください。",

@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Tumanggap lang",
   "admin.syncHistory.repository": "Repository",
   "admin.syncHistory.allRepositories": "Lahat ng repository",
+  "admin.integrationProviders.github.selectRepository": "Pumili ng repository",
   "admin.githubRepository.inbox": "Inbox",
   "admin.githubChannel.repositoriesTitle": "Mga repository",
   "admin.githubChannel.noRepositories": "Wala pang repository. Magdagdag ng isa sa GitHub integration.",

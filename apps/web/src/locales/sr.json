@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Само пријем",
   "admin.syncHistory.repository": "Репозиторијум",
   "admin.syncHistory.allRepositories": "Сви репозиторијуми",
+  "admin.integrationProviders.github.selectRepository": "Изаберите репозиторијум",
   "admin.githubRepository.inbox": "Пријемно сандуче",
   "admin.githubChannel.repositoriesTitle": "Репозиторијуми",
   "admin.githubChannel.noRepositories": "Још нема репозиторијума. Додајте један у интеграцији за GitHub.",

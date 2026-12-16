@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "קבלה בלבד",
   "admin.syncHistory.repository": "מאגר",
   "admin.syncHistory.allRepositories": "כל המאגרים",
+  "admin.integrationProviders.github.selectRepository": "בחירת מאגר",
   "admin.githubRepository.inbox": "דואר נכנס",
   "admin.githubChannel.repositoriesTitle": "מאגרים",
   "admin.githubChannel.noRepositories": "אין עדיין מאגרים. הוסיפו מאגר באינטגרציה של GitHub.",
