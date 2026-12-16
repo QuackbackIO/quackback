@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "শুধু গ্রহণ",
   "admin.syncHistory.repository": "রিপোজিটরি",
   "admin.syncHistory.allRepositories": "সব রিপোজিটরি",
+  "admin.integrationProviders.github.selectRepository": "রিপোজিটরি বেছে নিন",
   "admin.githubRepository.inbox": "ইনবক্স",
   "admin.githubChannel.repositoriesTitle": "রিপোজিটরি",
   "admin.githubChannel.noRepositories": "এখনো কোনো রিপোজিটরি নেই। GitHub ইন্টিগ্রেশনে একটি যোগ করুন।",

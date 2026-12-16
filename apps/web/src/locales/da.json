@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Kun modtag",
   "admin.syncHistory.repository": "Repository",
   "admin.syncHistory.allRepositories": "Alle repositories",
+  "admin.integrationProviders.github.selectRepository": "Vælg et repository",
   "admin.githubRepository.inbox": "Indbakke",
   "admin.githubChannel.repositoriesTitle": "GitHub-repositories",
   "admin.githubChannel.noRepositories": "Ingen repositories endnu. Tilføj et i GitHub-integrationen.",

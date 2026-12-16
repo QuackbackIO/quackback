@@ -11813,6 +11813,7 @@
   "admin.githubRepository.addFailed": "No se pudo añadir el repositorio",
   "admin.syncHistory.repository": "Repositorio",
   "admin.syncHistory.allRepositories": "Todos los repositorios",
+  "admin.integrationProviders.github.selectRepository": "Selecciona un repositorio",
   "admin.githubRepository.inbox": "Bandeja de entrada",
   "admin.githubChannel.repositoriesTitle": "Repositorios",
   "admin.githubChannel.repositoriesDescription": "Elige qué repositorios traen sus incidencias a la bandeja de entrada.",

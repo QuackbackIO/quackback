@@ -11813,6 +11813,7 @@
   "admin.syncHistory.allRepositories": "كل المستودعات",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "تمت إضافة المستودع",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "تمت إزالة المستودع",
+  "admin.integrationProviders.github.selectRepository": "اختر مستودعًا",
   "admin.githubRepository.inbox": "صندوق الوارد",
   "admin.githubChannel.repositoriesTitle": "المستودعات",
   "admin.githubChannel.repositoriesDescription": "اختر المستودعات التي تُدخل مشكلاتها إلى صندوق الوارد.",

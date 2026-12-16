@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Doar primire",
   "admin.syncHistory.repository": "Depozit",
   "admin.syncHistory.allRepositories": "Toate depozitele",
+  "admin.integrationProviders.github.selectRepository": "Selectați un depozit",
   "admin.githubRepository.inbox": "În inbox",
   "admin.githubChannel.repositoriesTitle": "Depozite",
   "admin.githubChannel.noRepositories": "Nu există încă depozite. Adăugați unul în integrarea GitHub.",

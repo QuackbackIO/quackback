@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Len prijímať",
   "admin.syncHistory.repository": "Repozitár",
   "admin.syncHistory.allRepositories": "Všetky repozitáre",
+  "admin.integrationProviders.github.selectRepository": "Vyberte repozitár",
   "admin.githubRepository.inbox": "Schránka",
   "admin.githubChannel.repositoriesTitle": "Repozitáre",
   "admin.githubChannel.noRepositories": "Zatiaľ žiadne repozitáre. Pridajte ich v integrácii GitHub.",

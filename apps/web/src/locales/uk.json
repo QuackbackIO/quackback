@@ -11813,6 +11813,7 @@
   "admin.syncHistory.allRepositories": "Усі репозиторії",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "Репозиторій додано",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Репозиторій прибрано",
+  "admin.integrationProviders.github.selectRepository": "Виберіть репозиторій",
   "admin.githubRepository.inbox": "Вхідні",
   "admin.githubChannel.repositoriesTitle": "Репозиторії",
   "admin.githubChannel.repositoriesDescription": "Виберіть репозиторії, задачі з яких потрапляють до вхідних.",

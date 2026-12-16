@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Tik gauti",
   "admin.syncHistory.repository": "Saugykla",
   "admin.syncHistory.allRepositories": "Visos saugyklos",
+  "admin.integrationProviders.github.selectRepository": "Pasirinkite saugyklą",
   "admin.githubRepository.inbox": "Gautieji",
   "admin.githubChannel.repositoriesTitle": "Saugyklos",
   "admin.githubChannel.noRepositories": "Saugyklų kol kas nėra. Pridėkite saugyklą GitHub integracijoje.",

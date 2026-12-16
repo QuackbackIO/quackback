@@ -11813,6 +11813,7 @@
   "admin.syncHistory.allRepositories": "Alle Repositorys",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationAdded": "Repository hinzugefügt",
   "admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved": "Repository entfernt",
+  "admin.integrationProviders.github.selectRepository": "Repository auswählen",
   "admin.githubRepository.inbox": "Posteingang",
   "admin.githubChannel.repositoriesTitle": "Repositorys",
   "admin.githubChannel.repositoriesDescription": "Wähle, welche Repositorys ihre Issues in den Posteingang bringen.",

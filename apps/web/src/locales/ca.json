@@ -11813,6 +11813,7 @@
   "admin.githubRepository.direction.inbound": "Només rep",
   "admin.syncHistory.repository": "Repositori",
   "admin.syncHistory.allRepositories": "Tots els repositoris",
+  "admin.integrationProviders.github.selectRepository": "Selecciona un repositori",
   "admin.githubRepository.inbox": "Safata d’entrada",
   "admin.githubChannel.repositoriesTitle": "Repositoris",
   "admin.githubChannel.noRepositories": "Encara no hi ha repositoris. Afegeix-ne un a la integració de GitHub.",
