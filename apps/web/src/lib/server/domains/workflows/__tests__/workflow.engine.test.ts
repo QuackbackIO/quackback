@@ -697,7 +697,7 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
     expect(new Date(resumedAt!).getTime()).toBeGreaterThanOrEqual(before - 1000)
   })
 
-  it('reverts the claim and rethrows when a resume fails post-claim, so a retry can claim again', async () => {
+  async function parkBeforeClose() {
     const conversationId = await seedConversation()
     const wf = await createWorkflow({
       name: 'wait then close',
@@ -718,21 +718,57 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
     await setWorkflowStatus(wf.id, 'live')
     const waiting = await runWorkflow(wf, ctx(), { conversationId })
     expect(waiting?.state).toBe('waiting')
+    return { conversationId, wf, run: waiting! }
+  }
 
-    // A transient failure after the claim (e.g. a DB blip loading the context)
-    // must propagate so the queue retries the job — and the claim must be
-    // reverted, or the retry's waiting -> running update would match zero rows
-    // and silently strand the run in 'running'.
+  it('leaves the wait untouched on a failed lookup so a retry can still claim it', async () => {
+    const { run } = await parkBeforeClose()
     vi.mocked(resolveConditionContext).mockRejectedValueOnce(new Error('transient blip'))
-    await expect(resumeWorkflowRun(waiting!.id)).rejects.toThrow('transient blip')
+    await expect(resumeWorkflowRun(run.id)).rejects.toThrow('transient blip')
 
-    const [row] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, waiting!.id))
-    expect(row.state).toBe('waiting') // claim reverted, not stuck 'running'
-
-    // The retry finds the run claimable and completes it.
-    const resumed = await resumeWorkflowRun(waiting!.id)
+    const [row] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+    expect(row.state).toBe('waiting')
+    expect(row.cursor).toEqual(run.cursor)
+    const resumed = await resumeWorkflowRun(run.id)
     expect(resumed?.state).toBe('done')
     expect(applyAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips an action if a teammate pauses the workflow during preparation', async () => {
+    const { wf, run } = await parkBeforeClose()
+    vi.mocked(resolveConditionContext).mockImplementationOnce(async () => {
+      await setWorkflowStatus(wf.id, 'paused')
+      return ctx()
+    })
+
+    expect((await resumeWorkflowRun(run.id))?.state).toBe('interrupted')
+    expect(applyAction).not.toHaveBeenCalled()
+  })
+
+  it('does not consume the next wait if another worker advances during preparation', async () => {
+    const { run } = await parkBeforeClose()
+    const next = { ...run.cursor, waitSeq: 2 }
+    vi.mocked(resolveConditionContext).mockImplementationOnce(async () => {
+      await testDb.update(workflowRuns).set({ cursor: next }).where(eq(workflowRuns.id, run.id))
+      return ctx()
+    })
+
+    // Callers without a sequence must still target only the cursor they observed.
+    expect(await resumeWorkflowRun(run.id)).toBeNull()
+    expect(applyAction).not.toHaveBeenCalled()
+    const [row] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+    expect(row).toMatchObject({ state: 'waiting', cursor: next })
+  })
+
+  it('lets a visitor cancel a timer during preparation', async () => {
+    const { conversationId, run } = await parkBeforeClose()
+    vi.mocked(resolveConditionContext).mockImplementationOnce(async () => {
+      await interruptWaitingRuns(conversationId)
+      return ctx()
+    })
+
+    expect(await resumeWorkflowRun(run.id)).toBeNull()
+    expect(applyAction).not.toHaveBeenCalled()
   })
 
   it('is a silent no-op (no run, no dispatch) when the entry gate matches nothing', async () => {
@@ -1602,7 +1638,7 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       expect(expiresAtMs).toBeLessThanOrEqual(after + 15 * 60_000)
     })
 
-    it('releases a failed answer and its checkpoint together so the retry can resume', async () => {
+    it('records no checkpoint until the answer is ready to apply', async () => {
       const read = await claimedDispatch()
       applyAction.mockResolvedValueOnce({
         label: 'sent buttons',
@@ -1627,7 +1663,7 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
         resumeWorkflowRun(waiting!.id, { ...answer, progress: await read() })
       ).rejects.toThrow('context unavailable')
       const retry = await read()
-      expect(retry.previous.wait).toBeNull()
+      expect(retry.previous.wait).toBeUndefined()
       const done = await resumeWorkflowRun(waiting!.id, { ...answer, progress: retry })
       expect(done?.state).toBe('done')
       expect((await read()).previous.wait).toBe(waiting!.id)

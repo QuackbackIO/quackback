@@ -180,6 +180,63 @@ test('a legacy timer cannot release a later sequenced wait', async ({ page, mark
   })
 })
 
+for (const phase of ['loading the workflow', 'claiming the timer'] as const) {
+  test(`a worker killed while ${phase} leaves the timer available for retry`, async ({
+    page,
+    marker,
+    request,
+  }) => {
+    const graph = markerChain(marker, [timer('first'), reply('receipt', 'Processed')])
+    await withWorkflows([workflow(marker, graph)], async ([id]) => {
+      const conversation = await widgetStartConversation(page, marker)
+      const run = await parkedAt(conversation, id)
+      await visitorDispatch(conversation)
+      const sql = supportDb()
+      const [job] = await sql`SELECT job_id FROM job_queue WHERE queue = 'workflow-wait'
+        AND payload->>'runId' = ${fromUuid('workflow_run', run.id)}`
+
+      // Block the actual query on this isolated database. Waiting for the
+      // job lease alone can kill the app before it has reached the query.
+      const gate = await sql.reserve()
+      try {
+        await gate`BEGIN`
+        await gate`SET LOCAL lock_timeout = '8s'`
+        await gate`SET LOCAL idle_in_transaction_session_timeout = '30s'`
+        const [lock] = await gate`SELECT pg_backend_pid() AS pid`
+        if (phase === 'loading the workflow') {
+          // A row lock would still allow the worker to read the workflow.
+          await gate`LOCK TABLE workflows IN ACCESS EXCLUSIVE MODE`
+        } else {
+          await gate`SELECT id FROM workflow_runs WHERE id = ${run.id} FOR UPDATE`
+        }
+        expect(await fireWaitJobsNow(run.id)).toBe(1)
+        const claim = await waitForJob(job.job_id, 'running')
+        const query = phase === 'loading the workflow' ? '%workflows%' : '%workflow_runs%'
+        await pollFor('the worker to block while ' + phase, async () => {
+          const [blocked] = await sql`SELECT pid FROM pg_stat_activity
+            WHERE datname = current_database() AND ${lock.pid} = ANY(pg_blocking_pids(pid))
+              AND query ILIKE ${query}`
+          return blocked
+        })
+        await app.crash()
+        await gate`COMMIT`
+        const expired = await sql`UPDATE job_queue SET locked_until = now() - interval '1 minute'
+          WHERE job_id = ${job.job_id} AND lease_token = ${claim.lease_token} RETURNING id`
+        expect(expired).toHaveLength(1)
+      } finally {
+        await gate`ROLLBACK`
+        gate.release()
+      }
+
+      await app.start(request)
+      expect((await waitForJob(job.job_id)).attempts).toBe(2)
+      expect(await runsFor(conversation, id)).toMatchObject([{ id: run.id, state: 'done' }])
+      await expectCompletedOnce(conversation, id, run.id)
+      expect(await transcript(conversation)).toEqual([marker, 'Processed'])
+    })
+  })
+}
+
 test('the lease reaper retries a killed worker after the timer commits but before acknowledgement', async ({
   page,
   marker,

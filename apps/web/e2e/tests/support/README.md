@@ -59,8 +59,9 @@ sends real widget messages, kills only the process it launched, then starts
 a fresh process against the same Postgres database.
 
 The tests advance their own timer and lease deadlines in SQL. Database row
-locks let a test stop the worker between an action and its acknowledgement
-without relying on sleeps.
+and table locks let a test stop the worker during a workflow lookup, while
+claiming a wait or between an action and its acknowledgement. The tests
+check the blocked query instead of sleeping for a fixed time.
 
 Checks cover graph snapshots, replies and branches, concurrent deliveries,
 lost timers, expired leases, pauses, and recovery after a partial action.
