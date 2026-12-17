@@ -13,7 +13,9 @@
 import { readFileSync } from 'node:fs'
 import type { Download } from '@playwright/test'
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
+import { CSV_TEMPLATE } from '../../../src/lib/shared/schemas/import'
 import { test, expect } from '../../support/fixtures'
+import { personStatePath } from '../../support/people'
 import { personApi, callServerFn } from '../../support/server-fns'
 import { supportDb } from '../../support/db'
 import { waitForHydration } from '../../utils/helpers'
@@ -819,6 +821,29 @@ test.describe('board export', () => {
 
 test.describe('imports hub', () => {
   test(
+    'FBA-X-05 the CSV template downloads before the app scripts load',
+    { tag: '@core' },
+    async ({ browser }) => {
+      const context = await browser.newContext({
+        javaScriptEnabled: false,
+        storageState: personStatePath('admin'),
+      })
+      try {
+        const admin = await context.newPage()
+        await admin.goto('/admin/settings/imports')
+        const [file] = await Promise.all([
+          admin.waitForEvent('download'),
+          admin.getByRole('link', { name: 'Download template' }).click(),
+        ])
+        expect(file.suggestedFilename()).toBe('import-template.csv')
+        expect(readFileSync(await file.path(), 'utf8')).toBe(CSV_TEMPLATE)
+      } finally {
+        await context.close()
+      }
+    }
+  )
+
+  test(
     'FBA-X-05 FBA-X-07 FBA-X-08 the hub previews a chosen CSV, imports it and reports the totals',
     { tag: '@core' },
     async ({ playwright, asPerson, marker }) => {
@@ -836,13 +861,17 @@ test.describe('imports hub', () => {
 
       // The template is the import contract.
       const templateDownload = admin.waitForEvent('download')
-      await admin.getByRole('button', { name: 'Download template' }).click()
+      await admin.getByRole('link', { name: 'Download template' }).click()
       const template = readFileSync(await (await templateDownload).path(), 'utf8')
       expect(template.split('\n')[0]).toBe(
         'title,content,status,tags,board,author_name,author_email,email_verified,vote_count,created_at,source_id'
       )
 
-      await admin.getByRole('combobox').filter({ hasText: 'Default board (optional)' }).click()
+      const boardPicker = admin
+        .getByRole('combobox')
+        .filter({ hasText: 'Default board (optional)' })
+      await waitForHydration(boardPicker)
+      await boardPicker.click()
       await admin.getByRole('option', { name: board.name }).click()
 
       const csv = csvOf(

@@ -105,15 +105,8 @@ const IMPORT_SOURCES = [
 
 const IN_FLIGHT_RUN_STATUSES = new Set(['pending', 'dry_run', 'running'])
 
-function downloadTemplate() {
-  const blob = new Blob([CSV_TEMPLATE], { type: 'text/csv' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'import-template.csv'
-  a.click()
-  URL.revokeObjectURL(url)
-}
+// A visible template link must work even before React attaches event handlers.
+const TEMPLATE_URL = `data:text/csv;charset=utf-8,${encodeURIComponent(CSV_TEMPLATE)}`
 
 /**
  * Template-driven CSV import: download the template, fill it in, upload,
@@ -284,12 +277,14 @@ export function ImportCsv() {
             ))}
           </SelectContent>
         </Select>
-        <Button variant="outline" size="sm" onClick={downloadTemplate}>
-          <ArrowDownTrayIcon className="size-4" />
-          <FormattedMessage
-            id="admin.settings.imports.csv.downloadTemplate"
-            defaultMessage="Download template"
-          />
+        <Button variant="outline" size="sm" asChild>
+          <a href={TEMPLATE_URL} download="import-template.csv">
+            <ArrowDownTrayIcon className="size-4" />
+            <FormattedMessage
+              id="admin.settings.imports.csv.downloadTemplate"
+              defaultMessage="Download template"
+            />
+          </a>
         </Button>
       </div>
 
