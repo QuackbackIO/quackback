@@ -51,4 +51,7 @@ export interface SendAgentMessageResult {
   // agent's own response — and the inbox-only message_updated broadcast to
   // other agents — carries translatedFrom (P2-D.1). Never handed to a visitor.
   message: AgentConversationMessageDTO
+  /** Set when this send repeated an attempt that was already stored: the
+   *  message is the first send's, and nothing was written or announced. */
+  alreadySent?: true
 }

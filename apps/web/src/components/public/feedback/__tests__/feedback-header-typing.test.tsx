@@ -293,11 +293,30 @@ describe('feedback header post composer', () => {
 
     await waitFor(() => expect(createPost).toHaveBeenCalledTimes(1))
     expect(createPost.mock.calls[0]![0]).toEqual({
+      attemptId: expect.stringMatching(/^[a-f0-9-]{36}$/),
       boardId: BOARD.id,
       title: 'Dark mode',
       content: 'Please add it',
       contentJson: paragraph('Please add it'),
     })
+  })
+
+  it('retries a failed draft but gives a second identical submission a fresh attempt', async () => {
+    renderHeader()
+    createPost.mockRejectedValueOnce(new Error('offline'))
+    typeTitle('Dark mode')
+    const post = () => fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+    post()
+    await screen.findByText('Could not submit your feedback. Please try again.')
+    post()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Post' })).toBeNull())
+    typeTitle('Dark mode')
+    post()
+    await waitFor(() => expect(createPost).toHaveBeenCalledTimes(3))
+    const [first, retry, another] = createPost.mock.calls.map(([payload]) => payload.attemptId)
+    expect(first).toBeTruthy()
+    expect(retry).toBe(first)
+    expect(another).not.toBe(first)
   })
 
   it('starts over after a cancel', async () => {
@@ -313,6 +332,7 @@ describe('feedback header post composer', () => {
 
     await waitFor(() => expect(createPost).toHaveBeenCalledTimes(1))
     expect(createPost.mock.calls[0]![0]).toStrictEqual({
+      attemptId: expect.stringMatching(/^[a-f0-9-]{36}$/),
       boardId: BOARD.id,
       title: 'Light mode',
       content: '',
@@ -326,7 +346,12 @@ describe('feedback header post composer', () => {
 
     await waitFor(() => expect(createPost).toHaveBeenCalledTimes(1))
     const payload = createPost.mock.calls[0]![0]
-    expect(payload).toStrictEqual({ boardId: BOARD.id, title: 'Dark mode', content: '' })
+    expect(payload).toStrictEqual({
+      attemptId: expect.stringMatching(/^[a-f0-9-]{36}$/),
+      boardId: BOARD.id,
+      title: 'Dark mode',
+      content: '',
+    })
     expect(createPublicPostSchema.safeParse(payload).success).toBe(true)
   })
 

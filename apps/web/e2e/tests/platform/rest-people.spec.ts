@@ -466,14 +466,7 @@ test.describe('REST portal users', () => {
 
   test(
     'API-R-144 API-R-146 metadata writes on an existing user: set, re-identify, remove by null',
-    {
-      tag: ['@nightly', '@quarantine'],
-      annotation: {
-        type: 'quarantine',
-        description:
-          'Every metadata write on an existing user (PATCH attributes or externalId, identify with attributes) interpolates the removals array into sql as a parameter list, not an array: 500 "malformed array literal" (domains/users/user.identify.ts:81, :257)',
-      },
-    },
+    { tag: '@nightly' },
     async ({ playwright, baseURL, people, marker }) => {
       const key = `seats_${marker.replace(/[^a-z0-9]/g, '_')}`
       await supportDb()`INSERT INTO user_attribute_definitions (id, key, label, type)

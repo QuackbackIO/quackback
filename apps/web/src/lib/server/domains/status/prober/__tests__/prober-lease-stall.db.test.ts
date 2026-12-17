@@ -42,6 +42,7 @@ import type { ProbeResult } from '../../monitor/probe-client'
 import { loadCheckedMonitors } from '../prober-assignments'
 import { createInProcessBackend } from '../prober-backend'
 import { singleDatabaseDiscovery } from '../prober-discovery'
+import { systemClock } from '../prober-lag'
 import { createDatabaseLeaseStore } from '../prober-lease'
 import { ProberRuntime } from '../prober-runtime'
 import { openScratch } from './prober-http-harness'
@@ -84,6 +85,11 @@ const up: ProbeResult = {
 
 function prober(owner: string, lease: { ttlMs: number; safetyMs: number; renewMs: number }) {
   const probes = { count: 0 }
+  // An hourly flush runs on the hour, even if this test started a second
+  // before it. Start the prober's wall clock at the top of an hour so all
+  // counted checks stay buffered. Lease durations still use real elapsed time.
+  const flushIntervalMs = 3_600_000
+  const shift = systemClock.now() % flushIntervalMs
   const runtime = new ProberRuntime({
     backend: createInProcessBackend({
       sourceId: SOURCE,
@@ -104,8 +110,8 @@ function prober(owner: string, lease: { ttlMs: number; safetyMs: number; renewMs
     lag: { start() {}, stop() {}, stalledSince: () => false },
     ...lease,
     reloadMs: 3_600_000,
-    // Counts are written only by the final flush in `stop()`.
-    flushIntervalMs: 3_600_000,
+    clock: { ...systemClock, now: () => systemClock.now() - shift },
+    flushIntervalMs,
   })
   return { runtime, probes }
 }
@@ -315,6 +321,7 @@ describe.skipIf(!store.available)('a renew that commits late (real Postgres)', (
         await held.locked
         await pastStalledRenew()
         const before = probes.count
+        expect(await storedChecks()).toBe(0)
         release()
         await held.done
         await until(() => loadedAt(runtime, 3), 'the claim after the other owner')

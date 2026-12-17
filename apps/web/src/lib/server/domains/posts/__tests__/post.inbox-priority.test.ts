@@ -32,6 +32,9 @@ const mockSql = vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => (
   _tag: 'sql',
   text: strings.join('?'),
   values,
+  as() {
+    return this
+  },
 }))
 
 const mockPostsFindMany = vi.fn().mockResolvedValue([])
@@ -119,7 +122,7 @@ describe('listInboxPosts — priority sort', () => {
   it('paginates by comparing the cursor post’s computed score', async () => {
     mockPostsFindFirst.mockResolvedValue({
       id: 'post_01h455vb4pex5vsknk084sn02q',
-      createdAt: new Date('2026-07-01T00:00:00Z'),
+      cursorTime: '2026-07-01 00:00:00.123456+00',
       voteCount: 5,
     })
 
@@ -131,5 +134,6 @@ describe('listInboxPosts — priority sort', () => {
     // A row-comparison condition embeds the looked-up score (42 from the stub).
     const comparison = sqlFragments().find((f) => f.text.includes('<') && f.values.includes(42))
     expect(comparison).toBeDefined()
+    expect(comparison?.values).toContain('2026-07-01 00:00:00.123456+00')
   })
 })

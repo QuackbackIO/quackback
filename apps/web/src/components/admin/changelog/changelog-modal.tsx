@@ -1,3 +1,4 @@
+import { deferAutomaticReload } from '@/lib/client/server-fn-fetch'
 import { errorText } from '@/lib/client/error-text'
 import { CHANGELOG_SAVE_LABELS } from './changelog-status-labels'
 import { FormattedMessage, useIntl } from 'react-intl'
@@ -101,6 +102,11 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
       publishState: { type: 'draft' as const },
     },
   })
+
+  // An edit may live in a language version or in the sidebar, outside the form.
+  useEffect(() => {
+    if (hasInitialized) return deferAutomaticReload()
+  }, [hasInitialized])
 
   // Initialize form with fetched data
   useEffect(() => {

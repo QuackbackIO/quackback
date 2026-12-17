@@ -404,7 +404,7 @@ test.describe('portal support: the thread', () => {
       const context = await portalContext(browser, a)
       const page = await context.newPage()
 
-      for (const id of [theirs.conversation.id, generateId('conversation')]) {
+      for (const id of [theirs.conversation.id, generateId('conversation'), 'conversation_01h4']) {
         await page.goto(`/support/${id}`)
         await expect(composer(page)).toBeVisible({ timeout: 15_000 })
         const text = `${marker} from A via ${id.slice(-6)}`
