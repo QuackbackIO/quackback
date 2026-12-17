@@ -10,7 +10,14 @@
 import type { APIRequestContext } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { personApi } from '../../support/server-fns'
-import { apiFor, createKey, expectJson, type Wire } from '../../support/api-client'
+import {
+  apiFor,
+  createKey,
+  createKeys,
+  expectJson,
+  type KeyOptions,
+  type Wire,
+} from '../../support/api-client'
 import { supportEnv } from '../../support/env'
 import {
   createService,
@@ -40,15 +47,21 @@ type Person = 'admin' | 'contributor' | 'noAccess'
 /** The principal of the key keyApi made last (a key acts as its own principal). */
 let lastKeyPrincipal = ''
 
+function keyOptions(
+  people: { people: Record<Person, { email: string }> },
+  who: Person | 'workspace'
+): KeyOptions {
+  return who === 'workspace'
+    ? { creatorEmail: people.people.admin.email, kind: 'workspace' }
+    : { creatorEmail: people.people[who].email, kind: 'personal' }
+}
+
 async function keyApi(
   playwright: Parameters<typeof apiFor>[0],
   people: { people: Record<Person, { email: string }> },
   who: Person | 'workspace'
 ): Promise<APIRequestContext> {
-  const created =
-    who === 'workspace'
-      ? createKey({ creatorEmail: people.people.admin.email, kind: 'workspace' })
-      : createKey({ creatorEmail: people.people[who].email, kind: 'personal' })
+  const created = createKey(keyOptions(people, who))
   lastKeyPrincipal = created.principalId
   const api = await apiFor(playwright, supportEnv().baseUrl, created.key)
   opened.push(api)
@@ -595,8 +608,14 @@ test(
     }
     const made: string[] = []
     try {
-      for (const who of ['noAccess', 'contributor', 'admin', 'workspace'] as const) {
-        const api = await keyApi(playwright, people, who)
+      const actors = ['noAccess', 'contributor', 'admin', 'workspace'] as const
+      const keys = createKeys([
+        ...actors.map((who) => keyOptions(people, who)),
+        { ...keyOptions(people, 'admin'), scopes: ['read:feedback'] },
+      ])
+      for (const [index, who] of actors.entries()) {
+        const api = await apiFor(playwright, supportEnv().baseUrl, keys[index].key)
+        opened.push(api)
         // The public snapshot needs only read:feedback; services and incidents
         // (segment ids, audit fields) also need status_page.publish or manage.
         expect((await api.get('/api/v1/status/summary')).status(), `${who} summary`).toBe(200)
@@ -635,12 +654,7 @@ test(
         }
       }
       // A key scoped to reading feedback cannot write status.
-      const scoped = createKey({
-        creatorEmail: people.people.admin.email,
-        kind: 'personal',
-        scopes: ['read:feedback'],
-      }).key
-      const scopedApi = await apiFor(playwright, supportEnv().baseUrl, scoped)
+      const scopedApi = await apiFor(playwright, supportEnv().baseUrl, keys[actors.length].key)
       opened.push(scopedApi)
       expect(
         (await scopedApi.post('/api/v1/status/incidents', { data: incidentBody })).status()
