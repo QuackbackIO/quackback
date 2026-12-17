@@ -22,6 +22,7 @@ interface EditorDocumentStub {
 
 const probe = vi.hoisted(() => ({
   threadRenders: 0,
+  poll: null as (() => Promise<void>) | null,
   editorMounts: 0,
   onDocumentChange: null as ((document: EditorDocumentStub) => void) | null,
   onSubmit: null as (() => void) | null,
@@ -69,7 +70,11 @@ vi.mock('@/components/conversation/thread', async (importOriginal) => {
   }
 })
 
-vi.mock('@/lib/client/hooks/use-conversation-stream', () => ({ useConversationStream: () => {} }))
+vi.mock('@/lib/client/hooks/use-conversation-stream', () => ({
+  useConversationStream: ({ enabled, poll }: { enabled: boolean; poll: () => Promise<void> }) => {
+    probe.poll = enabled ? poll : null
+  },
+}))
 vi.mock('@/lib/server/functions/widget-capabilities', () => ({
   getWidgetCapabilitiesFn: vi.fn(async () => ({ chat: { mode: 'poll', pollIntervalMs: 60_000 } })),
 }))
@@ -110,6 +115,7 @@ afterEach(() => {
   probe.onDocumentChange = null
   probe.previewed = []
   probe.markRead = null
+  probe.poll = null
 })
 
 const CONVERSATION_ID = 'conversation_01h00000000000000000000000' as ConversationId
@@ -255,6 +261,43 @@ describe('VisitorConversationThread composer', () => {
     // The editor remounts empty, and there is nothing left to send.
     await waitFor(() => expect(probe.editorMounts).toBe(2))
     expect(sendButton()).toBeDisabled()
+  })
+
+  it('keeps a confirmed reply when an older poll finishes after the send', async () => {
+    const queryClient = new QueryClient()
+    const key = conversationKeys.visitorThread(CONVERSATION_ID)
+    const rpc = await renderThread({ existing: true, queryClient })
+    await waitFor(() => expect(probe.poll).toBeTypeOf('function'))
+
+    let answer!: (page: unknown) => void
+    rpc.listConversationMessages.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve))
+    )
+    const poll = probe.poll!()
+    expect(rpc.listConversationMessages).toHaveBeenCalledTimes(1)
+
+    type('', 'Hello there')
+    fireEvent.click(sendButton())
+    await waitFor(() => expect(probe.editorValue).toBeUndefined())
+    const { message } = await rpc.sendConversationMessage.mock.results[0]!.value
+    const ids = () =>
+      queryClient.getQueryData<{ messages: { id: string }[] }>(key)?.messages.map((m) => m.id)
+    expect(ids()).toEqual([message.id])
+
+    // The stale response must trigger a new read. It can also discover an
+    // agent message that arrived between the poll and the send.
+    const incoming = { ...message, id: 'message_2', senderType: 'agent', content: 'Hi' }
+    rpc.listConversationMessages.mockResolvedValue({
+      status: 'open',
+      messages: [incoming, message],
+      hasMore: false,
+    })
+    await act(async () => {
+      answer({ status: 'open', messages: [], hasMore: false })
+      await poll
+    })
+    expect(ids()).toEqual([incoming.id, message.id])
+    expect(rpc.listConversationMessages).toHaveBeenCalledTimes(2)
   })
 
   it('sends on Enter what was typed last', async () => {
