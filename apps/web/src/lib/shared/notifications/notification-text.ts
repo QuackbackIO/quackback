@@ -99,6 +99,18 @@ export function notificationText(
           { name }
         ),
       }
+    case 'post_subscriber_added':
+      if (!name) return stored
+      return {
+        ...stored,
+        title: intl.formatMessage(
+          {
+            id: 'portal.notifications.text.postSubscriberAdded',
+            defaultMessage: '{name} subscribed you to a post',
+          },
+          { name }
+        ),
+      }
     case 'comment_mentioned':
       if (!name) return stored
       return {
@@ -236,6 +248,30 @@ export function notificationText(
             defaultMessage: '{name} replied on {title}',
           },
           { name, title: p.ticketTitle }
+        ),
+      }
+    case 'ticket_due_soon':
+      if (!p.ticketTitle) return stored
+      return {
+        ...stored,
+        title: intl.formatMessage(
+          {
+            id: 'portal.notifications.text.ticketDueSoon',
+            defaultMessage: '{title} is due soon',
+          },
+          { title: p.ticketTitle }
+        ),
+      }
+    case 'ticket_overdue':
+      if (!p.ticketTitle) return stored
+      return {
+        ...stored,
+        title: intl.formatMessage(
+          {
+            id: 'portal.notifications.text.ticketOverdue',
+            defaultMessage: '{title} is overdue',
+          },
+          { title: p.ticketTitle }
         ),
       }
     default:
