@@ -16,7 +16,7 @@
  */
 
 import type { TiptapContent } from '@/lib/server/db'
-import { isS3Usable, uploadImageBuffer } from '@/lib/server/storage/s3'
+import { deleteObject, isS3Usable, uploadImageBuffer } from '@/lib/server/storage/s3'
 import { safeFetch, SsrfError, ResponseTooLargeError, TimeoutError } from './ssrf-guard'
 import { sniffImageMime, ALLOWED_REHOST_MIMES } from './magic-bytes'
 import { logger } from '@/lib/server/logger'
@@ -44,6 +44,13 @@ export interface RehostOptions {
   principalId?: string
   /** Fresh, non-shared uploads the caller may discard if its write aborts. */
   uploadedKeys?: string[]
+}
+
+/** Only pass the fresh keys from a write that failed before COMMIT. */
+export async function discardRehostedImages(keys: readonly string[]): Promise<void> {
+  const removed = await Promise.allSettled(keys.map((key) => deleteObject(key)))
+  const failed = removed.filter((result) => result.status === 'rejected').length
+  if (failed) log.warn({ failed }, 'new images left behind after a failed write')
 }
 
 interface ImageNode {

@@ -48,8 +48,7 @@ import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { isTeamMember } from '@/lib/shared/roles'
 import { recordAuditEvent } from '@/lib/server/audit/log'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
-import { rehostExternalImages } from '@/lib/server/content/rehost-images'
-import { deleteObject } from '@/lib/server/storage/s3'
+import { discardRehostedImages, rehostExternalImages } from '@/lib/server/content/rehost-images'
 import { checkInlineFiles, promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { subscribeToPost } from '@/lib/server/domains/subscriptions/subscription.service'
 import type { CreatePostInput, UpdatePostInput, CreatePostResult } from './post.types'
@@ -462,9 +461,7 @@ export async function createPost(
       })
   })
   const post = await saving.catch(async (error) => {
-    const removed = await Promise.allSettled(uploadedKeys.map((key) => deleteObject(key)))
-    const failed = removed.filter((r) => r.status === 'rejected').length
-    if (failed) log.warn({ failed }, 'new post images left behind after a failed write')
+    if (uploadedKeys.length) await discardRehostedImages(uploadedKeys)
     throw error
   })
 
