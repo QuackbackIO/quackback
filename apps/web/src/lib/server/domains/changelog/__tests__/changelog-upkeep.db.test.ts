@@ -182,8 +182,9 @@ describe.skipIf(!fixture.available)('automatic changelog drafts', () => {
   afterAll(fixture.close)
 
   describe('what queues them', () => {
-    it('publishing queues one per other supported language', async () => {
-      await notifyChangelogPublished(ENTRY, { type: 'service', displayName: 'test' }, false)
+    it('publishing quietly still queues one per other supported language', async () => {
+      await set({ notifyOnPublish: false })
+      await notifyChangelogPublished(ENTRY, { type: 'service', displayName: 'test' })
       await vi.waitFor(async () => expect(await queuedLocales()).toEqual(['de', 'fr']))
     })
 

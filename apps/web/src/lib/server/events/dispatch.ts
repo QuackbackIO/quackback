@@ -34,6 +34,7 @@ import type { JsonValue } from '@/lib/shared/json'
 import type { ConversationAttributeSource } from '@/lib/shared/conversation/attribute-values'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { logger } from '@/lib/server/logger'
+import type { Transaction } from '@/lib/server/db'
 
 // Re-export EventActor for API routes that need to construct actor objects
 export type { EventActor } from './types.js'
@@ -404,9 +405,12 @@ export interface ChangelogPublishedInput {
 export async function dispatchChangelogPublished(
   actor: EventActor,
   changelog: ChangelogPublishedInput,
-  opts?: { rethrow?: boolean }
+  tx: Transaction
 ): Promise<void> {
-  await dispatchEvent(
+  // The first-publication claim and the outbox write must commit together.
+  // Let a failed write abort the caller's transaction.
+  const { processEvent } = await import('./process')
+  await processEvent(
     {
       ...eventEnvelope(actor),
       type: 'changelog.published',
@@ -421,7 +425,7 @@ export async function dispatchChangelogPublished(
         },
       },
     },
-    opts
+    tx
   )
 }
 

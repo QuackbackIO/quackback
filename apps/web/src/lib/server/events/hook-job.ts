@@ -198,8 +198,6 @@ async function updateWebhookFailureCount(data: HookJobData, errorMessage: string
 async function handleDelayedChangelogPublish(hookConfig: Record<string, unknown>): Promise<void> {
   const changelogId = hookConfig.changelogId as string | undefined
   const principalId = hookConfig.principalId as string | undefined
-  // Defaults true so a job scheduled before this field existed still sends.
-  const notify = hookConfig.notify !== false
   if (!changelogId) return
 
   const actor = principalId
@@ -209,7 +207,7 @@ async function handleDelayedChangelogPublish(hookConfig: Record<string, unknown>
   const id = changelogId as ChangelogId
   // Announcing queues the drafts. One announced before is not announced again,
   // but is live again.
-  if (await notifyChangelogPublished(id, actor, notify)) return
+  if (await notifyChangelogPublished(id, actor)) return
   await queueChangelogDrafts(id)
 }
 
