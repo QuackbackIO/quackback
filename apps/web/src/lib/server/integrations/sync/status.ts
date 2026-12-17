@@ -4,6 +4,7 @@ import {
   and,
   sql,
   integrations,
+  integrationDestinations,
   posts,
   postExternalLinks,
   ticketExternalLinks,
@@ -13,7 +14,7 @@ import type { HookJobData } from '@/lib/server/events/hook-job'
 import type { JobSqlExecutor } from '@/lib/server/jobs/job-queue'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { queueSyncOperation } from './ledger'
-import { installationIdentity, reviewDestination, syncOperationKey } from './identity'
+import { installationIdentity, linkTarget, reviewDestination, syncOperationKey } from './identity'
 import { postReviewStatus } from '../status-mapping'
 import { hookSource } from './hooks'
 
@@ -73,16 +74,24 @@ export async function queueStatusSync(data: HookJobData, tx: JobSqlExecutor) {
     )
       return null
   }
-  const destination = reviewDestination(
-    { id: target.linkId, syncScope: link.sync_scope },
-    {
-      id: integrationId,
-      connectedAt: integration?.connected_at ?? null,
-      config,
-      integrationType: integration?.integration_type ?? 'unknown',
-    },
-    getIntegration(integration?.integration_type ?? '')
-  )
+  const reviewed = { id: target.linkId, syncScope: link.sync_scope }
+  const connection = {
+    id: integrationId,
+    connectedAt: integration?.connected_at ?? null,
+    config,
+    integrationType: integration?.integration_type ?? 'unknown',
+  }
+  const definition = getIntegration(integration?.integration_type ?? '')
+  // The link may be on any repository the connection syncs, not only its default.
+  const channelIds = definition?.destination?.multiple
+    ? getExecuteRows<{ external_id: string }>(
+        await tx.execute(
+          sql`SELECT external_id FROM ${integrationDestinations} WHERE ${eq(integrationDestinations.integrationId, integrationId as IntegrationId)}`
+        )
+      ).map((row) => row.external_id)
+    : []
+  const destination = reviewDestination(reviewed, connection, definition, channelIds)
+  const remoteTarget = linkTarget(reviewed, connection, definition, channelIds)
   return queueSyncOperation(
     {
       operationKey: syncOperationKey({
@@ -110,6 +119,7 @@ export async function queueStatusSync(data: HookJobData, tx: JobSqlExecutor) {
           linkId: target.linkId,
           sourceStatusId: data.config.sourceStatusId,
           proposedStatus: data.config.remoteStatus,
+          ...(remoteTarget ? { target: remoteTarget } : {}),
         },
       },
     },
