@@ -19,6 +19,7 @@ interface ConfirmDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
+  finalFocus?: React.RefObject<HTMLElement | null>
   description?: React.ReactNode
   warning?: { title: string; description?: React.ReactNode }
   confirmLabel?: string
@@ -34,6 +35,7 @@ interface ConfirmDialogProps {
 export const ConfirmDialog = memo(function ConfirmDialog({
   open,
   onOpenChange,
+  finalFocus,
   title,
   description,
   warning,
@@ -63,12 +65,17 @@ export const ConfirmDialog = memo(function ConfirmDialog({
   return (
     <AlertDialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) resetStarted()
+      onOpenChange={(next, details) => {
+        // Escape can arrive before the parent renders isPending. Keep the
+        // confirmation and its retry state together until the request settles.
+        if (!next && (startedRef.current || isPending)) {
+          details.cancel()
+          return
+        }
         onOpenChange(next)
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent finalFocus={finalFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description && (
