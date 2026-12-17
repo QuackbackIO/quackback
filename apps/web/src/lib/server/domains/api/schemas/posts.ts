@@ -215,30 +215,21 @@ registerPath('/posts', {
     summary: 'List posts',
     description: 'Returns a paginated list of posts with optional filtering',
     parameters: [
-      {
-        name: 'boardId',
-        in: 'query',
-        schema: { type: 'string' },
-        description: 'Filter by board ID',
-      },
-      {
-        name: 'status',
-        in: 'query',
-        schema: { type: 'string' },
-        description: 'Filter by status slug',
-      },
-      {
-        name: 'tagIds',
-        in: 'query',
-        schema: { type: 'string' },
-        description: 'Filter by tag IDs (comma-separated)',
-      },
-      {
-        name: 'search',
-        in: 'query',
-        schema: { type: 'string' },
-        description: 'Search in title and content',
-      },
+      ...Object.entries({
+        boardId: 'Filter by board ID',
+        status: 'Filter by status slug',
+        tagIds: 'Filter by tag IDs (comma-separated)',
+        search: 'Search in title and content',
+        dateFrom:
+          'Created on or after this UTC date (YYYY-MM-DD) or ISO timestamp. A timestamp with a timezone keeps up to six fractional digits. A value that is not a date is ignored.',
+        dateTo:
+          'Created on or before this UTC date or ISO timestamp. Includes the entire final day for a date. A value that is not a date is ignored.',
+      }).map(([name, description]) => ({
+        name,
+        description,
+        in: 'query' as const,
+        schema: { type: 'string' as const },
+      })),
       {
         name: 'sort',
         in: 'query',
