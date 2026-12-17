@@ -1,3 +1,4 @@
+import { createId, toUuid } from '@quackback/ids'
 import { useCallback, useRef, useState } from 'react'
 import { useIntl, FormattedMessage } from 'react-intl'
 import { useWidgetAuth } from './widget-auth-provider'
@@ -43,7 +44,8 @@ interface WidgetCommentFormProps {
   onSubmit: (
     content: string,
     contentJson: TiptapContent | null,
-    attachments?: Array<{ fileId: string }>
+    attachments: Array<{ fileId: string }> | undefined,
+    attemptId: string
   ) => Promise<void>
   onImageUpload?: (file: File) => Promise<string>
 }
@@ -60,6 +62,7 @@ export function WidgetCommentForm({
   onImageUpload,
 }: WidgetCommentFormProps) {
   const intl = useIntl()
+  const attemptId = useRef<string | undefined>(undefined)
   const { ensureSessionThen } = useWidgetAuth()
   const [commentText, setCommentText] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -84,8 +87,10 @@ export function WidgetCommentForm({
         await onSubmit(
           content,
           editorJsonRef.current,
-          isIdentified && attach.attachments?.length ? attach.attachments : undefined
+          isIdentified && attach.attachments?.length ? attach.attachments : undefined,
+          (attemptId.current ??= toUuid(createId('post_comment')))
         )
+        attemptId.current = undefined
         attach.reset()
         setCommentText('')
         editorJsonRef.current = null

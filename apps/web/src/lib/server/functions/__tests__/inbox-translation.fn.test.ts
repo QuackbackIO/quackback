@@ -37,6 +37,7 @@ const hoisted = vi.hoisted(() => ({
   policyActorFromAuth: vi.fn(),
   isFeatureEnabled: vi.fn(),
   sendAgentMessage: vi.fn(),
+  findSentAgentReply: vi.fn(),
   resolveOutgoingReplyTranslation: vi.fn(),
   setInboxTranslationEnabled: vi.fn(),
   dismissInboxTranslationSuggestion: vi.fn(),
@@ -82,6 +83,7 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
 }))
 vi.mock('@/lib/server/domains/conversation/conversation.service', () => ({
   sendAgentMessage: hoisted.sendAgentMessage,
+  findSentAgentReply: hoisted.findSentAgentReply,
 }))
 vi.mock('@/lib/server/domains/conversation/conversation-visibility', () => ({
   assertConversationVisible: hoisted.assertConversationVisible,
@@ -191,6 +193,30 @@ describe('sendAgentMessageFn — inbox translation wiring', () => {
 
     expect(hoisted.resolveOutgoingReplyTranslation).not.toHaveBeenCalled()
     expect(hoisted.sendAgentMessage).not.toHaveBeenCalled()
+  })
+
+  it('answers a retry of a stored reply before translating or sending again', async () => {
+    const stored = { conversation: { id: 'conversation_1' }, message: { id: 'message_first' } }
+    const data = {
+      conversationId: 'conversation_1',
+      content: 'Hi there',
+      contentJson: null,
+      attemptId: '0193e7a0-6f2b-7c3d-8e4f-5a6b7c8d9e0f',
+    }
+    hoisted.findSentAgentReply.mockResolvedValueOnce(null).mockResolvedValueOnce(stored)
+
+    await sendAgentMessageFn({ data })
+    const receipt = hoisted.sendAgentMessage.mock.calls[0]![7] as { receiptKey: string }
+    const retry = await sendAgentMessageFn({ data })
+
+    expect(retry).toEqual(stored)
+    // Both sends asked with the key the first one sent under.
+    expect(hoisted.findSentAgentReply.mock.calls.map((call) => call[0])).toEqual([
+      receipt.receiptKey,
+      receipt.receiptKey,
+    ])
+    expect(hoisted.resolveOutgoingReplyTranslation).toHaveBeenCalledTimes(1)
+    expect(hoisted.sendAgentMessage).toHaveBeenCalledTimes(1)
   })
 
   it('translates the reply and attaches translatedFrom metadata', async () => {
