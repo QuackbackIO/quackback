@@ -162,6 +162,87 @@ async function injectTimer(runUuid: string, waitSeq?: number) {
   await waitForJob(job)
 }
 
+test('a path back across a wait cannot repeat an earlier reply after a restart', async ({
+  page,
+  marker,
+  request,
+}) => {
+  const graph = markerChain(marker, [
+    reply('receipt', 'We have your request'),
+    timer('check'),
+    reply('update', 'Still checking'),
+  ])
+  // The save schema permits a path back to an earlier step. It must have
+  // the same stop-on-revisit behavior across a wait as in a single walk.
+  graph.edges.push({ from: 'update', to: 'receipt' })
+  await withWorkflows([workflow(marker, graph)], async ([id]) => {
+    const conversation = await widgetStartConversation(page, marker)
+    const parked = await parkedAt(conversation, id)
+    await visitorDispatch(conversation)
+    await app.crash()
+    expect(await fireWaitJobsNow(parked.id)).toBe(1)
+    await app.start(request)
+    await expect
+      .poll(async () => (await waitJobsOf(parked.id))[0]?.status, { timeout: 15_000 })
+      .toBe('succeeded')
+    expect(await transcript(conversation)).toEqual([
+      marker,
+      'We have your request',
+      'Still checking',
+    ])
+    expect(await waitJobsOf(parked.id)).toHaveLength(1)
+    await expectCompletedOnce(conversation, id, parked.id)
+  })
+})
+
+test('a timer after a button answer cannot ask the same question again', async ({
+  page,
+  marker,
+  request,
+}) => {
+  const graph = markerChain(
+    marker,
+    [
+      {
+        id: 'question',
+        type: 'reply_buttons',
+        body: doc('What needs checking?'),
+        options: [
+          { key: 'invoice', label: 'Invoice' },
+          { key: 'card', label: 'Card' },
+        ],
+        allowTyping: false,
+      },
+      timer('delay'),
+      reply('update', 'Checking your invoice'),
+    ],
+    [
+      { from: 'question', to: 'delay', branch: 'invoice' },
+      { from: 'delay', to: 'update' },
+      { from: 'update', to: 'question' },
+    ]
+  )
+  await withWorkflows([workflow(marker, graph)], async ([id]) => {
+    const conversation = await widgetStartConversation(page, marker)
+    await page.getByRole('button', { name: 'Invoice', exact: true }).click()
+    const run = await parkedAt(conversation, id, 2)
+    await visitorDispatch(conversation, 2)
+    await app.crash()
+    expect(await fireWaitJobsNow(run.id)).toBe(1)
+    await app.start(request)
+    await expect
+      .poll(async () => (await waitJobsOf(run.id))[0]?.status, { timeout: 15_000 })
+      .toBe('succeeded')
+    expect(await transcript(conversation)).toEqual([
+      marker,
+      'What needs checking?\n[Invoice] [Card]',
+      'Invoice',
+      'Checking your invoice',
+    ])
+    await expectCompletedOnce(conversation, id, run.id)
+  })
+})
+
 test('a legacy timer cannot release a later sequenced wait', async ({ page, marker }) => {
   const graph = markerChain(marker, [timer('first'), timer('second'), reply('resolved', 'Ready')])
   await withWorkflows([workflow(marker, graph)], async ([id]) => {
@@ -446,11 +527,14 @@ for (const loss of ['missing', 'failed', 'succeeded'] as const) {
     marker,
   }) => {
     const graph = markerChain(marker, [
+      reply('receipt', 'Request received'),
       timer('first'),
       reply('one', 'First follow-up'),
       timer('second'),
       reply('two', 'Second follow-up'),
     ])
+    // A repaired timer must still remember the steps taken before the lost job.
+    graph.edges.push({ from: 'two', to: 'receipt' })
     await withWorkflows([workflow(marker, graph)], async ([id]) => {
       const conversation = await widgetStartConversation(page, marker)
       const run = await parkedAt(conversation, id)
@@ -482,11 +566,16 @@ for (const loss of ['missing', 'failed', 'succeeded'] as const) {
           { status: 'succeeded', dedupe_key: original.dedupe_key },
           { status: 'pending', payload: { waitSeq: 2 } },
         ])
-      expect(await transcript(conversation)).toEqual([marker, 'First follow-up'])
+      expect(await transcript(conversation)).toEqual([
+        marker,
+        'Request received',
+        'First follow-up',
+      ])
       expect(await fireWaitJobsNow(run.id)).toBe(1)
       await expectCompletedOnce(conversation, id, run.id)
       expect(await transcript(conversation)).toEqual([
         marker,
+        'Request received',
         'First follow-up',
         'Second follow-up',
       ])

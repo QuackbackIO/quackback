@@ -202,6 +202,63 @@ describe('walkWorkflow', () => {
     expect(resumed).toMatchObject({ status: 'completed', actions: [{ type: 'close' }] })
   })
 
+  it('remembers the path across multiple waits, including a timer pointing to itself', () => {
+    const graph: WorkflowGraph = {
+      nodes: [
+        { id: 't', type: 'trigger' },
+        { id: 'a', type: 'action', action: { type: 'close' } },
+        { id: 'delay', type: 'wait', seconds: 60 },
+        { id: 'later', type: 'wait', seconds: 60 },
+      ],
+      edges: [
+        { from: 't', to: 'a' },
+        { from: 'a', to: 'delay' },
+        { from: 'delay', to: 'later' },
+        { from: 'later', to: 'a' },
+      ],
+    }
+    const first = walkWorkflow(graph, ctx())
+    const second = walkWorkflow(graph, ctx(), first)
+    expect(second.visitedNodeIds).toEqual(['t', 'a', 'delay', 'later'])
+    expect(walkWorkflow(graph, ctx(), second)).toEqual({ status: 'completed', actions: [] })
+    expect(first.visitedNodeIds).toEqual(['t', 'a', 'delay'])
+
+    graph.edges[3] = { from: 'later', to: 'later' }
+    const legacy = walkWorkflow(graph, ctx(), { resumeNodeId: 'later' })
+    expect(legacy.status).toBe('waiting')
+    expect(walkWorkflow(graph, ctx(), legacy)).toEqual({ status: 'completed', actions: [] })
+  })
+
+  it('consumes the answer once without repeating actions on the way back to the prompt', () => {
+    const graph: WorkflowGraph = {
+      nodes: [
+        { id: 't', type: 'trigger' },
+        { id: 'first', type: 'message', body: doc },
+        { id: 'ask', type: 'collect_reply', body: doc, attributeKey: 'description' },
+        { id: 'next', type: 'wait', seconds: 30 },
+      ],
+      edges: [
+        { from: 't', to: 'first' },
+        { from: 'first', to: 'ask' },
+        { from: 'ask', to: 'next' },
+        { from: 'next', to: 'first' },
+      ],
+    }
+    const question = walkWorkflow(graph, ctx())
+    expect(question.visitedNodeIds).toEqual(['t', 'first'])
+    const answered = walkWorkflow(
+      graph,
+      ctxWithAnswer({ kind: 'collectReply', value: 'The receipt' }),
+      question
+    )
+    expect(answered.waitKind).toBe('timer')
+    expect(answered.actions).toEqual([
+      { type: 'set_attribute', key: 'description', value: 'The receipt', src: 'customer' },
+    ])
+    expect(answered.visitedNodeIds).toEqual(['t', 'first', 'ask', 'next'])
+    expect(walkWorkflow(graph, ctx(), answered)).toEqual({ actions: [], status: 'completed' })
+  })
+
   it('terminates on a missing successor and on a cycle', () => {
     const dangling: WorkflowGraph = {
       nodes: [

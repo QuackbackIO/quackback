@@ -578,6 +578,55 @@ describe.skipIf(!fixture.available)('workflow run sweeper (real DB, rolled back)
       expect(after.cursor).toMatchObject({ waitSeq: 2, autoTranslate: true })
     })
 
+    it('keeps the finished steps when it reschedules a wait, so the resume cannot repeat them', async () => {
+      getWorkflowWaitJob.mockResolvedValue(undefined)
+      const conversationId = await seedConversation()
+      const wf = await seedWorkflow()
+      const cursor = {
+        waitKind: 'timer',
+        resumeNodeId: 'a2',
+        visitedNodeIds: ['t1', 'a1', 'w1'],
+        waitSeconds: 60,
+        waitSeq: 2,
+        waitStartedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+      }
+      const [run] = await testDb
+        .insert(workflowRuns)
+        .values({ workflowId: wf.id, conversationId, state: 'waiting', cursor })
+        .returning()
+
+      expect(await sweepOrphanedWaitingRuns(new Date())).toBe(1)
+
+      const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+      expect(after.cursor).toMatchObject({
+        resumeNodeId: 'a2',
+        visitedNodeIds: ['t1', 'a1', 'w1'],
+        waitSeq: 2,
+      })
+    })
+
+    it('adds no step history to a legacy cursor that never had one', async () => {
+      getWorkflowWaitJob.mockResolvedValue(undefined)
+      const conversationId = await seedConversation()
+      const wf = await seedWorkflow()
+      const cursor = {
+        waitKind: 'timer',
+        resumeNodeId: 'a2',
+        waitSeconds: 60,
+        waitSeq: 2,
+        waitStartedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+      }
+      const [run] = await testDb
+        .insert(workflowRuns)
+        .values({ workflowId: wf.id, conversationId, state: 'waiting', cursor })
+        .returning()
+
+      expect(await sweepOrphanedWaitingRuns(new Date())).toBe(1)
+
+      const [after] = await testDb.select().from(workflowRuns).where(eq(workflowRuns.id, run.id))
+      expect(after.cursor).not.toHaveProperty('visitedNodeIds')
+    })
+
     it('leaves a waiting run whose durable timer job still exists untouched', async () => {
       // Pending with a future run_at: queued, just late.
       getWorkflowWaitJob.mockResolvedValue({ status: 'pending', terminal: false } as never)

@@ -65,6 +65,8 @@ check the blocked query instead of sleeping for a fixed time.
 
 Checks cover graph snapshots, replies and branches, concurrent deliveries,
 lost timers, expired leases, pauses, and recovery after a partial action.
+Paths that loop back across waits must stop without sending a second
+receipt or asking an answered question again, even after a restart.
 The dispatch cases also replay a job after its worker has committed the
 effects. They reconstruct a lost acknowledgement while the app is stopped
 and kill the app during a separate set of in-flight dispatches. A retry can
