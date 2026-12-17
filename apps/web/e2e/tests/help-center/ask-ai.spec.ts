@@ -64,7 +64,9 @@ test(
     await waitForHydration(box)
     await expect(box).toHaveAttribute('placeholder', /Ask AI/)
     await box.fill(`How do I pair the ${word} remote?`)
-    await page.getByRole('button', { name: 'Use AI to answer your question in seconds' }).click()
+    await page
+      .getByRole('button', { name: 'Use AI to answer your question in seconds', exact: true })
+      .click()
     await expect(page.getByText(answer, { exact: false })).toBeVisible({ timeout: 20_000 })
     const source = page.getByRole('button', { name: `1. ${article.title}` })
     await expect(source).toBeVisible()
