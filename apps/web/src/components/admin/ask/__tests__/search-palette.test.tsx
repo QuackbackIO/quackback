@@ -153,6 +153,16 @@ it('toggles with Ctrl+K and opens from the Search row', async () => {
   await waitFor(() => expect(palette()).toBeNull())
 })
 
+it('reopens without suspending after search has already loaded', async () => {
+  mount()
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+  await waitFor(() => expect(palette()).toBeInTheDocument())
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+  await waitFor(() => expect(palette()).toBeNull())
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+  expect(palette()).toBeInTheDocument()
+})
+
 it('leaves Ctrl+K to a handler that already took it, and to the Inbox command bar', async () => {
   mount()
   const taken = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true })
