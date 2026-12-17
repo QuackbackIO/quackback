@@ -9,6 +9,7 @@ import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixt
 import { boards, eq, postComments, posts, postStatuses, principal, user } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import { resolveActorPermissions } from '@/lib/server/policy/permissions'
+import * as subscriptions from '@/lib/server/domains/subscriptions/subscription.service'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import { DEFAULT_PORTAL_CONFIG } from '@/lib/server/domains/settings/settings.types'
@@ -144,6 +145,35 @@ it.each([false, true])(
     })
     expect(await statusOf(postId)).toBe(changeStatus ? done : open)
     expect(deleteObject).toHaveBeenCalledOnce()
+  }
+)
+
+it.each([false, true])(
+  'rolls back the whole comment if subscribing fails (change status: %s)',
+  async (changeStatus) => {
+    const error = new Error('Could not follow the post')
+    const subscribe = vi.spyOn(subscriptions, 'subscribeToPost').mockRejectedValueOnce(error)
+    try {
+      await expect(
+        createComment(
+          { postId, content: 'A reply', ...(changeStatus && { statusId: done }) },
+          author(),
+          memberActor(true)
+        )
+      ).rejects.toBe(error)
+      const rows = await testDb
+        .select({ id: postComments.id })
+        .from(postComments)
+        .where(eq(postComments.postId, postId))
+      expect(rows).toEqual([])
+      const [post] = await testDb
+        .select({ statusId: posts.statusId, count: posts.commentCount })
+        .from(posts)
+        .where(eq(posts.id, postId))
+      expect(post).toEqual({ statusId: open, count: 0 })
+    } finally {
+      subscribe.mockRestore()
+    }
   }
 )
 

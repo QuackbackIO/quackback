@@ -336,6 +336,11 @@ async function writeComment(
     : null
   const finishInsert = async (tx: Transaction, inserted: PostComment): Promise<PostComment> => {
     await options?.receipt?.remember?.(tx, inserted.id)
+    // Include held comments so the author follows the thread after approval.
+    // A retry with a saved receipt skips this step, so commit both together.
+    if (!options?.skipDispatch && author.principalId) {
+      await subscribeToPost(author.principalId, input.postId, 'comment', { tx })
+    }
     const result = preparedAttachments
       ? {
           ...inserted,
@@ -496,14 +501,6 @@ async function writeComment(
         previouslyPublished: false,
       },
     })
-  }
-
-  // Auto-subscribe commenter to the post even when held, so they follow the
-  // thread once approved. Mirrors post.service.ts, which subscribes authors
-  // of held posts. The approval or rejection notice itself reaches the
-  // commenter from the comment.approved / comment.rejected events.
-  if (!options?.skipDispatch && author.principalId) {
-    await subscribeToPost(author.principalId, input.postId, 'comment')
   }
 
   // External dispatch (webhooks, Slack, @-mention emails) is deferred until
