@@ -66,6 +66,7 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'docs',
   'documents',
   'downtimes',
+  'due',
   'email',
   'feedback',
   'file',
@@ -91,6 +92,7 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'monitors',
   'note',
   'openapi',
+  'participants',
   'past-incident',
   'pending',
   'ping-url',
@@ -132,6 +134,7 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'v1',
   'vote',
   'voters',
+  'watchers',
   'webhook-url',
   'webhooks',
 ])
