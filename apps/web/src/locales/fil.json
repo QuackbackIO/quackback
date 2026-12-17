@@ -139,6 +139,7 @@
   "common.confirm": "Kumpirmahin",
   "common.copyToClipboard": "Kopyahin sa clipboard",
   "common.opensInNewTab": "(magbubukas sa bagong tab)",
+  "files.previewFailed": "Hindi ma-preview ang file na ito",
   "files.viewer.failureUnsupported": "Walang preview para sa ganitong uri ng file",
   "files.viewer.failureCorrupt": "Hindi ma-preview ang file na ito",
   "files.viewer.failureTooLarge": "Masyadong malaki para i-preview",

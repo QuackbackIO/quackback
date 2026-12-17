@@ -139,6 +139,7 @@
   "common.confirm": "Vahvista",
   "common.copyToClipboard": "Kopioi leikepöydälle",
   "common.opensInNewTab": "(avautuu uuteen välilehteen)",
+  "files.previewFailed": "Tätä tiedostoa ei voi esikatsella",
   "files.viewer.failureUnsupported": "Tälle tiedostotyypille ei ole esikatselua",
   "files.viewer.failureCorrupt": "Tätä tiedostoa ei voi esikatsella",
   "files.viewer.failureTooLarge": "Liian suuri esikatseltavaksi",

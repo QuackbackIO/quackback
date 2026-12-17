@@ -139,6 +139,7 @@
   "common.confirm": "تصدیق کریں",
   "common.copyToClipboard": "کلپ بورڈ پر کاپی کریں",
   "common.opensInNewTab": "(نئے ٹیب میں کھلتا ہے)",
+  "files.previewFailed": "اس فائل کا پیش منظر نہیں دکھایا جا سکتا",
   "files.viewer.failureUnsupported": "اس قسم کی فائل کا پیش منظر نہیں",
   "files.viewer.failureCorrupt": "اس فائل کا پیش منظر نہیں دکھایا جا سکتا",
   "files.viewer.failureTooLarge": "پیش منظر کے لیے بہت بڑی ہے",

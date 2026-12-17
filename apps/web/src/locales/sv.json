@@ -139,6 +139,7 @@
   "common.confirm": "Bekräfta",
   "common.copyToClipboard": "Kopiera till urklipp",
   "common.opensInNewTab": "(öppnas i en ny flik)",
+  "files.previewFailed": "Den här filen kan inte förhandsgranskas",
   "files.viewer.failureUnsupported": "Ingen förhandsgranskning för den här filtypen",
   "files.viewer.failureCorrupt": "Den här filen kan inte förhandsgranskas",
   "files.viewer.failureTooLarge": "För stor för att förhandsgranska",

@@ -22,7 +22,7 @@ import {
   getPostAttachmentLinksFn,
 } from '@/lib/server/functions/post-attachments'
 import { AttachmentList } from './attachment-list'
-import { FileViewerContext, useFileViewer, type FileViewerApi } from './file-viewer-context'
+import { FileViewerContext, useFileViewer, type FileViewerApi } from './use-file-viewer'
 
 export interface PostAttachmentsProps {
   attachments: ConversationAttachment[] | null | undefined

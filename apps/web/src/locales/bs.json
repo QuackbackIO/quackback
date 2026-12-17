@@ -139,6 +139,7 @@
   "common.confirm": "Potvrdi",
   "common.copyToClipboard": "Kopiraj u međuspremnik",
   "common.opensInNewTab": "(otvara se u novoj kartici)",
+  "files.previewFailed": "Ova datoteka se ne može pregledati",
   "files.viewer.failureUnsupported": "Nema pregleda za ovu vrstu datoteke",
   "files.viewer.failureCorrupt": "Ova datoteka se ne može pregledati",
   "files.viewer.failureTooLarge": "Prevelika za pregled",

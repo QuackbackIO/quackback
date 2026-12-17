@@ -89,7 +89,7 @@ vi.mock('framer-motion', async () => {
     m: proxy,
   }
 })
-vi.mock('@/components/shared/files/file-viewer-context', () => ({
+vi.mock('@/components/shared/files/use-file-viewer', () => ({
   useFileViewer: () => ({ open: vi.fn() }),
 }))
 vi.mock('@/lib/client/hooks/use-file-upload', () => {

@@ -145,6 +145,7 @@
   "common.confirm": "Bestätigen",
   "common.copyToClipboard": "In die Zwischenablage kopieren",
   "common.opensInNewTab": "(öffnet in einem neuen Tab)",
+  "files.previewFailed": "Diese Datei kann nicht angezeigt werden",
   "files.viewer.failureUnsupported": "Keine Vorschau für diesen Dateityp",
   "files.viewer.failureCorrupt": "Diese Datei kann nicht angezeigt werden",
   "files.viewer.failureTooLarge": "Zu groß für eine Vorschau",

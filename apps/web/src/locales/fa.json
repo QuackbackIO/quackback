@@ -139,6 +139,7 @@
   "common.confirm": "تأیید",
   "common.copyToClipboard": "کپی در کلیپ‌بورد",
   "common.opensInNewTab": "(در زبانه جدید باز می‌شود)",
+  "files.previewFailed": "پیش‌نمایش این فایل ممکن نیست",
   "files.viewer.failureUnsupported": "پیش‌نمایشی برای این نوع فایل وجود ندارد",
   "files.viewer.failureCorrupt": "پیش‌نمایش این فایل ممکن نیست",
   "files.viewer.failureTooLarge": "برای پیش‌نمایش بیش از حد بزرگ است",

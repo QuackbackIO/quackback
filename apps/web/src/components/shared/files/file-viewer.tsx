@@ -47,7 +47,7 @@ import {
   type ViewerEngineProps,
   type ViewerFile,
 } from './types'
-import { ENGINES, engineFor, fetchModeFor, TEXT_HEAD_BYTES, type EngineKind } from './viewers'
+import { createEngines, engineFor, fetchModeFor, TEXT_HEAD_BYTES, type EngineKind } from './viewers'
 
 export interface FileViewerProps {
   files: ViewerFile[]
@@ -243,8 +243,9 @@ export default function FileViewer({
   onJumpToMessage,
   onClose,
   onClosed,
-  engines = ENGINES,
+  engines,
 }: FileViewerProps) {
+  const [defaultEngines] = useState(createEngines)
   const intl = useIntl()
   const formatDate = useLocalDateFormatter()
   const [current, setCurrent] = useState(() =>
@@ -362,7 +363,7 @@ export default function FileViewer({
     .filter(Boolean)
     .join(' · ')
 
-  const Engine = kind ? engines[kind] : undefined
+  const Engine = kind ? (engines ?? defaultEngines)[kind] : undefined
   const downloadLabel = intl.formatMessage({
     id: 'files.download',
     defaultMessage: 'Download',

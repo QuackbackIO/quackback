@@ -10,7 +10,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import type { UploadedFile } from '@/lib/shared/conversation/types'
 
-vi.mock('@/components/shared/files/file-viewer-context', () => ({
+vi.mock('@/components/shared/files/use-file-viewer', () => ({
   useFileViewer: () => ({ open: vi.fn() }),
 }))
 

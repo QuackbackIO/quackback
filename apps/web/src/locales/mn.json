@@ -139,6 +139,7 @@
   "common.confirm": "Баталгаажуулах",
   "common.copyToClipboard": "Санах ойд хуулах",
   "common.opensInNewTab": "(шинэ табд нээгдэнэ)",
+  "files.previewFailed": "Энэ файлыг урьдчилан харах боломжгүй",
   "files.viewer.failureUnsupported": "Энэ төрлийн файлыг урьдчилан харах боломжгүй",
   "files.viewer.failureCorrupt": "Энэ файлыг урьдчилан харах боломжгүй",
   "files.viewer.failureTooLarge": "Урьдчилан харахад хэт том",

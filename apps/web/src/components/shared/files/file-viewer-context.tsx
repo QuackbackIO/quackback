@@ -1,99 +1,15 @@
-/**
- * Opening the file viewer from anywhere: a message's cards, a conversation's
- * file list, a composer tray. Surfaces call `useFileViewer().open(files, i)`
- * with every file of the gallery and the one to show first; the provider,
- * mounted once per app root (inbox, widget, portal), owns the single viewer.
- *
- * The viewer itself is a lazy chunk, and so are its strings: a surface pays
- * for either only once someone opens a file.
- */
-import {
-  createContext,
-  lazy,
-  Suspense,
-  use,
-  useCallback,
-  useContext,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react'
-import { IntlProvider, useIntl } from 'react-intl'
-import {
-  DEFAULT_LOCALE,
-  isViewerMessage,
-  loadViewerMessages,
-  normalizeLocale,
-  type SupportedLocale,
-} from '@/lib/shared/i18n'
-import type { ViewerFile } from './types'
+import { createContext, Fragment, useCallback, useState, type ReactNode } from 'react'
 
-export interface FileViewerApi {
-  /** Show `files[index]`, with the rest of `files` one arrow key away. */
-  open: (files: ViewerFile[], index: number) => void
+export interface ViewerControls {
+  compact: boolean
+  onJumpToMessage?: (id: string) => void
+  onClosed: () => void
 }
 
-const noop: FileViewerApi = { open: () => {} }
+type RenderViewer = (controls: ViewerControls) => ReactNode
 
-export const FileViewerContext = createContext<FileViewerApi>(noop)
-
-export function useFileViewer(): FileViewerApi {
-  return useContext(FileViewerContext)
-}
-
-const loadFileViewer = () => import('./file-viewer')
-const FileViewer = lazy(loadFileViewer)
-
-const viewerMessages = new Map<SupportedLocale, Promise<Record<string, string>>>()
-
-function viewerMessagesFor(locale: SupportedLocale): Promise<Record<string, string>> {
-  let pending = viewerMessages.get(locale)
-  if (!pending) {
-    pending = loadViewerMessages(locale).catch(() => ({}))
-    viewerMessages.set(locale, pending)
-  }
-  return pending
-}
-
-/**
- * Supplies the viewer's strings, which pages leave out of the catalog they
- * seed. A page whose catalog already holds them (one loaded whole, say)
- * passes straight through.
- */
-function ViewerMessages({ children }: { children: ReactNode }) {
-  const intl = useIntl()
-  if (Object.keys(intl.messages).some(isViewerMessage)) return children
-  return <LoadedViewerMessages>{children}</LoadedViewerMessages>
-}
-
-function LoadedViewerMessages({ children }: { children: ReactNode }) {
-  const intl = useIntl()
-  const locale = normalizeLocale(intl.locale) ?? DEFAULT_LOCALE
-  // The viewer chunk loads alongside its strings rather than after them.
-  void loadFileViewer()
-  const viewer = use(viewerMessagesFor(locale))
-  // The app's catalogs are plain strings, never precompiled messages.
-  const pageMessages = intl.messages as Record<string, string>
-  const messages = useMemo(() => ({ ...pageMessages, ...viewer }), [pageMessages, viewer])
-  return (
-    <IntlProvider
-      locale={intl.locale}
-      defaultLocale={intl.defaultLocale}
-      messages={messages}
-      onError={intl.onError}
-    >
-      {children}
-    </IntlProvider>
-  )
-}
-
-interface ViewerSession {
-  id: number
-  files: ViewerFile[]
-  index: number
-  opener: HTMLElement | null
-  open: boolean
-}
+/** A single gallery above the thread, even if its opener scrolls off the list. */
+export const ViewerHost = createContext<((render: RenderViewer) => void) | null>(null)
 
 /**
  * Scrolls a conversation message into view by its `data-message-id`, for
@@ -107,6 +23,8 @@ export function scrollToMessage(messageId: string): void {
   })
 }
 
+// Every page mounts this provider. Only a surface that can actually open a
+// file needs the viewer's loading, localisation and recovery code.
 export function FileViewerProvider({
   children,
   compact = false,
@@ -118,52 +36,22 @@ export function FileViewerProvider({
   /** Lets the viewer's header jump back to the message a file came from. */
   onJumpToMessage?: (messageId: string) => void
 }) {
-  const [session, setSession] = useState<ViewerSession | null>(null)
-
-  const api = useMemo<FileViewerApi>(
-    () => ({
-      open: (files, index) => {
-        if (files.length === 0) return
-        const focused = document.activeElement
-        setSession((previous) => ({
-          id: (previous?.id ?? 0) + 1,
-          files,
-          index: Math.min(Math.max(0, index), files.length - 1),
-          opener: focused instanceof HTMLElement && focused !== document.body ? focused : null,
-          open: true,
-        }))
-      },
-    }),
-    []
-  )
-
-  const close = useCallback(() => {
-    setSession((current) => (current ? { ...current, open: false } : current))
+  const [session, setSession] = useState<{ id: number; render: RenderViewer } | null>(null)
+  const show = useCallback((render: RenderViewer) => {
+    setSession((current) => ({ id: (current?.id ?? 0) + 1, render }))
   }, [])
+  // A previous dialog may finish its close animation after a new open.
   const closed = useCallback(() => {
-    setSession((current) => (current && !current.open ? null : current))
-  }, [])
-
+    setSession((current) => (current === session ? null : current))
+  }, [session])
   return (
-    <FileViewerContext.Provider value={api}>
+    <ViewerHost.Provider value={show}>
       {children}
       {session && (
-        <Suspense fallback={null}>
-          <ViewerMessages>
-            <FileViewer
-              key={session.id}
-              files={session.files}
-              index={session.index}
-              open={session.open}
-              opener={session.opener}
-              compact={compact}
-              onJumpToMessage={onJumpToMessage}
-              onClose={close}
-              onClosed={closed}
-            />
-          </ViewerMessages>
-        </Suspense>
+        <Fragment key={session.id}>
+          {session.render({ compact, onJumpToMessage, onClosed: closed })}
+        </Fragment>
       )}
-    </FileViewerContext.Provider>
+    </ViewerHost.Provider>
   )
 }

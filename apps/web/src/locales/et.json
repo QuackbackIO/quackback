@@ -139,6 +139,7 @@
   "common.confirm": "Kinnita",
   "common.copyToClipboard": "Kopeeri lõikelauale",
   "common.opensInNewTab": "(avaneb uuel vahekaardil)",
+  "files.previewFailed": "Selle faili eelvaadet ei saa kuvada",
   "files.viewer.failureUnsupported": "Selle failitüübi eelvaade pole saadaval",
   "files.viewer.failureCorrupt": "Selle faili eelvaadet ei saa kuvada",
   "files.viewer.failureTooLarge": "Eelvaate jaoks liiga suur",

@@ -145,6 +145,7 @@
   "common.confirm": "Confirm",
   "common.copyToClipboard": "Copy to clipboard",
   "common.opensInNewTab": "(opens in a new tab)",
+  "files.previewFailed": "This file can't be previewed",
   "files.viewer.failureUnsupported": "No preview for this file type",
   "files.viewer.failureCorrupt": "This file can't be previewed",
   "files.viewer.failureTooLarge": "Too large to preview",

@@ -139,6 +139,7 @@
   "common.confirm": "Patvirtinti",
   "common.copyToClipboard": "Kopijuoti į iškarpinę",
   "common.opensInNewTab": "(atsidaro naujame skirtuke)",
+  "files.previewFailed": "Šio failo peržiūrėti negalima",
   "files.viewer.failureUnsupported": "Šio tipo failų peržiūra negalima",
   "files.viewer.failureCorrupt": "Šio failo peržiūrėti negalima",
   "files.viewer.failureTooLarge": "Per didelis peržiūrai",

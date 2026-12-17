@@ -139,6 +139,7 @@
   "common.confirm": "Confirmați",
   "common.copyToClipboard": "Copiați în clipboard",
   "common.opensInNewTab": "(se deschide într-o filă nouă)",
+  "files.previewFailed": "Acest fișier nu poate fi previzualizat",
   "files.viewer.failureUnsupported": "Nu există previzualizare pentru acest tip de fișier",
   "files.viewer.failureCorrupt": "Acest fișier nu poate fi previzualizat",
   "files.viewer.failureTooLarge": "Prea mare pentru previzualizare",

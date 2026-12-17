@@ -15,7 +15,7 @@ function render(node: React.ReactNode) {
 }
 
 const open = vi.fn()
-vi.mock('../file-viewer-context', () => ({
+vi.mock('../use-file-viewer', () => ({
   useFileViewer: () => ({ open }),
 }))
 

@@ -139,6 +139,7 @@
   "common.confirm": "Bekreft",
   "common.copyToClipboard": "Kopier til utklippstavlen",
   "common.opensInNewTab": "(åpnes i en ny fane)",
+  "files.previewFailed": "Denne filen kan ikke forhåndsvises",
   "files.viewer.failureUnsupported": "Ingen forhåndsvisning for denne filtypen",
   "files.viewer.failureCorrupt": "Denne filen kan ikke forhåndsvises",
   "files.viewer.failureTooLarge": "For stor til å forhåndsvises",

@@ -139,6 +139,7 @@
   "common.confirm": "Conferma",
   "common.copyToClipboard": "Copia negli appunti",
   "common.opensInNewTab": "(si apre in una nuova scheda)",
+  "files.previewFailed": "Impossibile mostrare l’anteprima di questo file",
   "files.viewer.failureUnsupported": "Nessuna anteprima per questo tipo di file",
   "files.viewer.failureCorrupt": "Impossibile mostrare l’anteprima di questo file",
   "files.viewer.failureTooLarge": "Troppo grande per l’anteprima",

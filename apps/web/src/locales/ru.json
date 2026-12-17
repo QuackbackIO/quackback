@@ -145,6 +145,7 @@
   "common.confirm": "Подтвердить",
   "common.copyToClipboard": "Копировать в буфер обмена",
   "common.opensInNewTab": "(откроется в новой вкладке)",
+  "files.previewFailed": "Не удалось показать предпросмотр этого файла",
   "files.viewer.failureUnsupported": "Предпросмотр недоступен для этого типа файла",
   "files.viewer.failureCorrupt": "Не удалось показать предпросмотр этого файла",
   "files.viewer.failureTooLarge": "Слишком большой для предпросмотра",

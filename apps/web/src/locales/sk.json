@@ -139,6 +139,7 @@
   "common.confirm": "Potvrdiť",
   "common.copyToClipboard": "Kopírovať do schránky",
   "common.opensInNewTab": "(otvorí sa na novej karte)",
+  "files.previewFailed": "Ukážku tohto súboru nie je možné zobraziť",
   "files.viewer.failureUnsupported": "Pre tento typ súboru nie je ukážka k dispozícii",
   "files.viewer.failureCorrupt": "Ukážku tohto súboru nie je možné zobraziť",
   "files.viewer.failureTooLarge": "Príliš veľký na ukážku",

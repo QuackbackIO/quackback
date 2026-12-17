@@ -139,6 +139,7 @@
   "common.confirm": "Tasdiqlash",
   "common.copyToClipboard": "Buferga nusxa olish",
   "common.opensInNewTab": "(yangi varaqda ochiladi)",
+  "files.previewFailed": "Bu faylni oldindan koʻrib boʻlmaydi",
   "files.viewer.failureUnsupported": "Bu turdagi fayl uchun oldindan koʻrish yoʻq",
   "files.viewer.failureCorrupt": "Bu faylni oldindan koʻrib boʻlmaydi",
   "files.viewer.failureTooLarge": "Oldindan koʻrish uchun juda katta",

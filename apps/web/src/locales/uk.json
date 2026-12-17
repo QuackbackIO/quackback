@@ -145,6 +145,7 @@
   "common.confirm": "Підтвердити",
   "common.copyToClipboard": "Копіювати в буфер обміну",
   "common.opensInNewTab": "(відкривається в новій вкладці)",
+  "files.previewFailed": "Не вдається переглянути цей файл",
   "files.viewer.failureUnsupported": "Попередній перегляд для цього типу файлів недоступний",
   "files.viewer.failureCorrupt": "Не вдається переглянути цей файл",
   "files.viewer.failureTooLarge": "Завеликий для попереднього перегляду",

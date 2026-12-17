@@ -7,7 +7,8 @@ import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-l
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadViewerMessages } from '@/lib/shared/i18n'
-import { FileViewerProvider, useFileViewer } from '../file-viewer-context'
+import { FileViewerProvider } from '../file-viewer-context'
+import { useFileViewer } from '../use-file-viewer'
 import type { ViewerFile } from '../types'
 
 function render(

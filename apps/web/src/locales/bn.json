@@ -139,6 +139,7 @@
   "common.confirm": "নিশ্চিত করুন",
   "common.copyToClipboard": "ক্লিপবোর্ডে কপি করুন",
   "common.opensInNewTab": "(নতুন ট্যাবে খোলে)",
+  "files.previewFailed": "এই ফাইলের প্রিভিউ দেখানো যাচ্ছে না",
   "files.viewer.failureUnsupported": "এই ধরনের ফাইলের প্রিভিউ নেই",
   "files.viewer.failureCorrupt": "এই ফাইলের প্রিভিউ দেখানো যাচ্ছে না",
   "files.viewer.failureTooLarge": "প্রিভিউ দেখানোর জন্য খুব বড়",

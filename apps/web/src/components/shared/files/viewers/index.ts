@@ -10,13 +10,20 @@ import type { FetchMode, ViewerEngineProps, ViewerFile } from '../types'
 
 export type EngineKind = 'pdf' | 'document' | 'sheet' | 'text' | 'media' | 'archive'
 
-export const ENGINES: Record<EngineKind, LazyExoticComponent<ComponentType<ViewerEngineProps>>> = {
-  pdf: lazy(() => import('./pdf-engine')),
-  document: lazy(() => import('./document-engine')),
-  sheet: lazy(() => import('./sheet-engine')),
-  text: lazy(() => import('./text-engine')),
-  media: lazy(() => import('./media-engine')),
-  archive: lazy(() => import('./archive-engine')),
+// React.lazy keeps a rejected import for the lifetime of the handle. A new
+// viewer must be able to fetch a format that failed on the previous open.
+export function createEngines(): Record<
+  EngineKind,
+  LazyExoticComponent<ComponentType<ViewerEngineProps>>
+> {
+  return {
+    pdf: lazy(() => import('./pdf-engine')),
+    document: lazy(() => import('./document-engine')),
+    sheet: lazy(() => import('./sheet-engine')),
+    text: lazy(() => import('./text-engine')),
+    media: lazy(() => import('./media-engine')),
+    archive: lazy(() => import('./archive-engine')),
+  }
 }
 
 /** The engine for a file, or null when no browser engine can show it. */

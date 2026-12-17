@@ -139,6 +139,7 @@
   "common.confirm": "Apstiprināt",
   "common.copyToClipboard": "Kopēt starpliktuvē",
   "common.opensInNewTab": "(atveras jaunā cilnē)",
+  "files.previewFailed": "Šo failu nevar priekšskatīt",
   "files.viewer.failureUnsupported": "Šim faila veidam nav priekšskatījuma",
   "files.viewer.failureCorrupt": "Šo failu nevar priekšskatīt",
   "files.viewer.failureTooLarge": "Pārāk liels priekšskatīšanai",

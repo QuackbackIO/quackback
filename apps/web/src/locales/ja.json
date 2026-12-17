@@ -139,6 +139,7 @@
   "common.confirm": "確認",
   "common.copyToClipboard": "クリップボードにコピー",
   "common.opensInNewTab": "（新しいタブで開きます）",
+  "files.previewFailed": "このファイルはプレビューできません",
   "files.viewer.failureUnsupported": "この種類のファイルはプレビューできません",
   "files.viewer.failureCorrupt": "このファイルはプレビューできません",
   "files.viewer.failureTooLarge": "大きすぎてプレビューできません",

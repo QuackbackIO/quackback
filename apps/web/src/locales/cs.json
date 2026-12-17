@@ -139,6 +139,7 @@
   "common.confirm": "Potvrdit",
   "common.copyToClipboard": "Kopírovat do schránky",
   "common.opensInNewTab": "(otevře se na nové kartě)",
+  "files.previewFailed": "Náhled tohoto souboru nelze zobrazit",
   "files.viewer.failureUnsupported": "Pro tento typ souboru není náhled k dispozici",
   "files.viewer.failureCorrupt": "Náhled tohoto souboru nelze zobrazit",
   "files.viewer.failureTooLarge": "Příliš velký pro náhled",

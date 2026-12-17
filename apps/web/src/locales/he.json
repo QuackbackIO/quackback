@@ -139,6 +139,7 @@
   "common.confirm": "אישור",
   "common.copyToClipboard": "העתקה ללוח",
   "common.opensInNewTab": "(נפתח בלשונית חדשה)",
+  "files.previewFailed": "אי אפשר להציג תצוגה מקדימה של הקובץ הזה",
   "files.viewer.failureUnsupported": "אין תצוגה מקדימה לסוג הקובץ הזה",
   "files.viewer.failureCorrupt": "אי אפשר להציג תצוגה מקדימה של הקובץ הזה",
   "files.viewer.failureTooLarge": "גדול מדי לתצוגה מקדימה",

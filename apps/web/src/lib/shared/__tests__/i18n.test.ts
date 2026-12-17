@@ -248,6 +248,9 @@ describe('viewer strings', () => {
     for (const seeded of [widget, portal, adminSeedMessages(all)]) {
       expect(Object.keys(seeded).filter(isViewerMessage)).toEqual([])
       expect(seeded['files.download']).toBe(all['files.download'])
+      expect(seeded['files.previewFailed']).toBe('Diese Datei kann nicht angezeigt werden')
+      expect(seeded['files.tray.retry']).toBe('Erneut versuchen')
+      expect(seeded['ui.close']).toBe('Schließen')
     }
     expect(viewer['files.viewer.close']).toBe('Schließen')
     expect(Object.keys(viewer).length).toBeGreaterThan(0)

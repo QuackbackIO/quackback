@@ -139,6 +139,7 @@
   "common.confirm": "Thibitisha",
   "common.copyToClipboard": "Nakili kwenye ubao wa kunakili",
   "common.opensInNewTab": "(inafunguka kwenye kichupo kipya)",
+  "files.previewFailed": "Faili hii haiwezi kuhakikiwa",
   "files.viewer.failureUnsupported": "Hakuna hakikisho la aina hii ya faili",
   "files.viewer.failureCorrupt": "Faili hii haiwezi kuhakikiwa",
   "files.viewer.failureTooLarge": "Ni kubwa mno kuhakikiwa",

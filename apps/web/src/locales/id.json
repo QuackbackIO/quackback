@@ -139,6 +139,7 @@
   "common.confirm": "Konfirmasi",
   "common.copyToClipboard": "Salin ke papan klip",
   "common.opensInNewTab": "(terbuka di tab baru)",
+  "files.previewFailed": "File ini tidak dapat dipratinjau",
   "files.viewer.failureUnsupported": "Tidak ada pratinjau untuk jenis file ini",
   "files.viewer.failureCorrupt": "File ini tidak dapat dipratinjau",
   "files.viewer.failureTooLarge": "Terlalu besar untuk dipratinjau",
