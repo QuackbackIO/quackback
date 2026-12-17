@@ -356,10 +356,14 @@ const ConversationListHeader = memo(function ConversationListHeader({
   const [composeOpen, setComposeOpen] = useState(false)
   // A tickets-only workspace has no conversations to start.
   const canCompose = useSupportConversationsEnabled()
+  const composeLabel = intl.formatMessage({
+    id: 'admin.shell.newConversationDialog.newConversation',
+    defaultMessage: 'New conversation',
+  })
   const searching = searchInput.trim().length > 0
   return (
     <>
-      <div className="flex items-center justify-between gap-2 border-b border-border/50 px-4 py-3">
+      <div className="@container/inbox-header flex items-center justify-between gap-2 border-b border-border/50 px-4 py-3">
         {/* At lg+ the nav sidebar owns scope selection, so the header is a
             plain label. Below lg the sidebar is hidden, so offer a dropdown. */}
         <h2 className="hidden min-w-0 truncate text-sm font-semibold leading-tight lg:block">
@@ -369,11 +373,13 @@ const ConversationListHeader = memo(function ConversationListHeader({
           <InboxScopeMenu nav={nav} onSelect={onSelectNav} />
         </div>
         {canCompose && (
-          <NewButton noun="conversation" onClick={() => setComposeOpen(true)} className="shrink-0">
-            {intl.formatMessage({
-              id: 'admin.shell.newConversationDialog.newConversation',
-              defaultMessage: 'New conversation',
-            })}
+          <NewButton
+            noun="conversation"
+            onClick={() => setComposeOpen(true)}
+            title={composeLabel}
+            className="max-w-[60%] shrink-0 @max-[20rem]/inbox-header:size-8 @max-[20rem]/inbox-header:p-0"
+          >
+            <span className="truncate @max-[20rem]/inbox-header:sr-only">{composeLabel}</span>
           </NewButton>
         )}
       </div>
