@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Referenca",
   "common.errorPage.copyReference": "Kopiraj referencu",
   "common.errorPage.tryAgain": "Pokušaj ponovno",
+  "common.errorPage.reload": "Ponovno učitaj",
+  "common.errorPage.reloadDescription": "Ponovno učitajte stranicu za nastavak rada.",
   "common.errorPage.goHome": "Na početnu",
   "portal.header.auth.accountMenu": "Otvori izbornik računa",
   "portal.feedback.header.titleLabel": "Naslov objave",

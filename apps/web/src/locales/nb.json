@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Referanse",
   "common.errorPage.copyReference": "Kopier referanse",
   "common.errorPage.tryAgain": "Prøv igjen",
+  "common.errorPage.reload": "Last inn på nytt",
+  "common.errorPage.reloadDescription": "Last inn på nytt for å fortsette å jobbe.",
   "common.errorPage.goHome": "Til forsiden",
   "portal.header.auth.accountMenu": "Åpne kontomenyen",
   "portal.feedback.header.titleLabel": "Tittel på tilbakemeldingen",

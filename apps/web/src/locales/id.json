@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Referensi",
   "common.errorPage.copyReference": "Salin referensi",
   "common.errorPage.tryAgain": "Coba lagi",
+  "common.errorPage.reload": "Muat ulang",
+  "common.errorPage.reloadDescription": "Muat ulang untuk melanjutkan pekerjaan.",
   "common.errorPage.goHome": "Ke beranda",
   "portal.header.auth.accountMenu": "Buka menu akun",
   "portal.feedback.header.titleLabel": "Judul masukan",

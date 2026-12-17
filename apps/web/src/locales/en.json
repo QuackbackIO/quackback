@@ -2317,6 +2317,8 @@
   "common.errorPage.reference": "Reference",
   "common.errorPage.copyReference": "Copy reference",
   "common.errorPage.tryAgain": "Try again",
+  "common.errorPage.reload": "Reload",
+  "common.errorPage.reloadDescription": "Reload to keep working.",
   "common.errorPage.goHome": "Go home",
   "portal.header.auth.accountMenu": "Open account menu",
   "portal.feedback.header.titleLabel": "Feedback title",

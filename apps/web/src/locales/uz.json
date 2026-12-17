@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Xato ID",
   "common.errorPage.copyReference": "Xato IDsidan nusxa olish",
   "common.errorPage.tryAgain": "Qayta urinish",
+  "common.errorPage.reload": "Qayta yuklash",
+  "common.errorPage.reloadDescription": "Ishlashda davom etish uchun sahifani qayta yuklang.",
   "common.errorPage.goHome": "Bosh sahifaga oʻtish",
   "portal.header.auth.accountMenu": "Hisob menyusini ochish",
   "portal.feedback.header.titleLabel": "Fikr-mulohaza sarlavhasi",

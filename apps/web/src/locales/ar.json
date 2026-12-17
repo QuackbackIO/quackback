@@ -2277,6 +2277,8 @@
   "common.errorPage.reference": "المرجع",
   "common.errorPage.copyReference": "نسخ المرجع",
   "common.errorPage.tryAgain": "حاول مرة أخرى",
+  "common.errorPage.reload": "إعادة التحميل",
+  "common.errorPage.reloadDescription": "أعد التحميل لمتابعة العمل.",
   "common.errorPage.goHome": "العودة إلى الرئيسية",
   "portal.header.auth.accountMenu": "فتح قائمة الحساب",
   "portal.feedback.header.titleLabel": "عنوان الملاحظة",

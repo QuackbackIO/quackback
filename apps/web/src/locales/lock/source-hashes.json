@@ -2317,6 +2317,8 @@
   "common.errorPage.reference": "71bf9093",
   "common.errorPage.copyReference": "141ae3df",
   "common.errorPage.tryAgain": "d8b8392e",
+  "common.errorPage.reload": "bdc090ec",
+  "common.errorPage.reloadDescription": "852e982a",
   "common.errorPage.goHome": "a0aac914",
   "portal.header.auth.accountMenu": "04b5bfe6",
   "portal.feedback.header.titleLabel": "d0fd79a5",

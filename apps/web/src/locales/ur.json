@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "حوالہ",
   "common.errorPage.copyReference": "حوالہ کاپی کریں",
   "common.errorPage.tryAgain": "دوبارہ کوشش کریں",
+  "common.errorPage.reload": "دوبارہ لوڈ کریں",
+  "common.errorPage.reloadDescription": "کام جاری رکھنے کے لیے دوبارہ لوڈ کریں۔",
   "common.errorPage.goHome": "ہوم پر جائیں",
   "portal.header.auth.accountMenu": "اکاؤنٹ مینو کھولیں",
   "portal.feedback.header.titleLabel": "فیڈبیک کا عنوان",

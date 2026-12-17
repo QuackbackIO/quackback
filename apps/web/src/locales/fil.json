@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Reference",
   "common.errorPage.copyReference": "Kopyahin ang reference",
   "common.errorPage.tryAgain": "Subukan ulit",
+  "common.errorPage.reload": "I-reload",
+  "common.errorPage.reloadDescription": "I-reload para magpatuloy sa trabaho.",
   "common.errorPage.goHome": "Pumunta sa Home",
   "portal.header.auth.accountMenu": "Buksan ang menu ng account",
   "portal.feedback.header.titleLabel": "Pamagat ng feedback",

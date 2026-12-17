@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Reference",
   "common.errorPage.copyReference": "Kopier reference",
   "common.errorPage.tryAgain": "Prøv igen",
+  "common.errorPage.reload": "Genindlæs",
+  "common.errorPage.reloadDescription": "Genindlæs for at arbejde videre.",
   "common.errorPage.goHome": "Gå til forsiden",
   "portal.header.auth.accountMenu": "Åbn kontomenu",
   "portal.feedback.header.titleLabel": "Titel på feedback",

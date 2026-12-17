@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Viitetunnus",
   "common.errorPage.copyReference": "Kopioi viitetunnus",
   "common.errorPage.tryAgain": "Yritä uudelleen",
+  "common.errorPage.reload": "Lataa uudelleen",
+  "common.errorPage.reloadDescription": "Lataa sivu uudelleen jatkaaksesi työskentelyä.",
   "common.errorPage.goHome": "Etusivulle",
   "portal.header.auth.accountMenu": "Avaa tilivalikko",
   "portal.feedback.header.titleLabel": "Palautteen otsikko",

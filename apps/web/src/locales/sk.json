@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Referenčný kód",
   "common.errorPage.copyReference": "Kopírovať referenčný kód",
   "common.errorPage.tryAgain": "Skúsiť znova",
+  "common.errorPage.reload": "Obnoviť",
+  "common.errorPage.reloadDescription": "Ak chcete pokračovať v práci, obnovte stránku.",
   "common.errorPage.goHome": "Na úvodnú stránku",
   "portal.header.auth.accountMenu": "Otvoriť ponuku účtu",
   "portal.feedback.header.titleLabel": "Názov spätnej väzby",

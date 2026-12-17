@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "参照ID",
   "common.errorPage.copyReference": "参照IDをコピー",
   "common.errorPage.tryAgain": "再試行",
+  "common.errorPage.reload": "再読み込み",
+  "common.errorPage.reloadDescription": "作業を続けるには再読み込みしてください。",
   "common.errorPage.goHome": "ホームへ",
   "portal.header.auth.accountMenu": "アカウントメニューを開く",
   "portal.feedback.header.titleLabel": "フィードバックのタイトル",

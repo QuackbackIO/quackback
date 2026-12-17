@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "रेफ़रेंस",
   "common.errorPage.copyReference": "रेफ़रेंस कॉपी करें",
   "common.errorPage.tryAgain": "फिर से कोशिश करें",
+  "common.errorPage.reload": "रीलोड करें",
+  "common.errorPage.reloadDescription": "काम जारी रखने के लिए पेज रीलोड करें।",
   "common.errorPage.goHome": "होम पर जाएं",
   "portal.header.auth.accountMenu": "खाता मेन्यू खोलें",
   "portal.feedback.header.titleLabel": "फ़ीडबैक का शीर्षक",

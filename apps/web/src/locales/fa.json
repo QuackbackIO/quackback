@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "کد پیگیری",
   "common.errorPage.copyReference": "کپی کد پیگیری",
   "common.errorPage.tryAgain": "تلاش دوباره",
+  "common.errorPage.reload": "بارگیری دوباره",
+  "common.errorPage.reloadDescription": "برای ادامه کار، صفحه را دوباره بارگیری کنید.",
   "common.errorPage.goHome": "رفتن به خانه",
   "portal.header.auth.accountMenu": "باز کردن منوی حساب",
   "portal.feedback.header.titleLabel": "عنوان بازخورد",

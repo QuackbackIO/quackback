@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Referens",
   "common.errorPage.copyReference": "Kopiera referens",
   "common.errorPage.tryAgain": "Försök igen",
+  "common.errorPage.reload": "Läs in igen",
+  "common.errorPage.reloadDescription": "Läs in sidan igen för att fortsätta arbeta.",
   "common.errorPage.goHome": "Till startsidan",
   "portal.header.auth.accountMenu": "Öppna kontomenyn",
   "portal.feedback.header.titleLabel": "Rubrik för feedback",

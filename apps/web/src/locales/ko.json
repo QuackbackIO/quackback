@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "참조 번호",
   "common.errorPage.copyReference": "참조 번호 복사",
   "common.errorPage.tryAgain": "다시 시도",
+  "common.errorPage.reload": "새로고침",
+  "common.errorPage.reloadDescription": "계속 작업하려면 새로고침해 주세요.",
   "common.errorPage.goHome": "홈으로",
   "portal.header.auth.accountMenu": "계정 메뉴 열기",
   "portal.feedback.header.titleLabel": "피드백 제목",

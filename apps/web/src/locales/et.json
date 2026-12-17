@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Viitekood",
   "common.errorPage.copyReference": "Kopeeri viitekood",
   "common.errorPage.tryAgain": "Proovi uuesti",
+  "common.errorPage.reload": "Laadi uuesti",
+  "common.errorPage.reloadDescription": "Töö jätkamiseks laadi leht uuesti.",
   "common.errorPage.goHome": "Mine avalehele",
   "portal.header.auth.accountMenu": "Ava kontomenüü",
   "portal.feedback.header.titleLabel": "Tagasiside pealkiri",
