@@ -595,11 +595,9 @@ export function VisitorConversationThread({
     // getAuthHeaders is identity-stable per surface; sessionVersion is the reload key.
   }, [sessionVersion, conversationTarget])
 
-  // Counts the live stream events a refetch's snapshot could undo (messages
-  // and the conversation's status), so a refetch can tell whether one landed
-  // while it was in flight. Typing and assistant-progress frames don't count:
-  // they arrive constantly while the assistant writes, and the snapshot
-  // carries nothing of theirs.
+  // Count both stream events and confirmed sends that a pending read
+  // could undo. A polling visitor never gets a stream echo of their send.
+  // Typing and assistant progress do not affect the snapshot.
   const streamEventCountRef = useRef(0)
 
   // Both delivery paths can bring the same ticket change. Only read a
@@ -854,6 +852,7 @@ export function VisitorConversationThread({
           markReopened()
           return 'refused'
         }
+        streamEventCountRef.current++
         queryClient.setQueryData(
           conversationKeys.visitorThread(conversationId),
           (prev: VisitorThreadCache | undefined) => appendSentVisitorMessage(prev, res)
@@ -1176,6 +1175,7 @@ export function VisitorConversationThread({
       // The reducer initializes the cache on a first send, dedupes the append,
       // and adopts the server's status so a reply that reopens a closed thread
       // clears the "closed / reply to reopen" hint (and its CSAT prompt).
+      streamEventCountRef.current++
       queryClient.setQueryData(
         conversationKeys.visitorThread(newId),
         (prev: VisitorThreadCache | undefined) => appendSentVisitorMessage(prev, res)
