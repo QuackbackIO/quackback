@@ -29,7 +29,7 @@ import {
 import type { ChangelogId, PrincipalId, PostId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
-import { rehostExternalImages } from '@/lib/server/content/rehost-images'
+import { discardRehostedImages, rehostExternalImages } from '@/lib/server/content/rehost-images'
 import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { contentJsonForClient } from '@/lib/server/content/storage-read-urls'
 import { resignStoredAssetUrl } from '@/lib/server/storage/s3'
@@ -155,10 +155,12 @@ async function saveNewEntry(
     }
   )
   // The rest of the write runs inside: its failure deletes the copies made.
-  const entry = await promoted.run(async (parsedContentJson) => {
+  const uploadedKeys: string[] = []
+  const saving = promoted.run(async (parsedContentJson) => {
     const contentJson = await rehostExternalImages(parsedContentJson, {
       contentType: 'changelog',
       principalId: author.principalId,
+      uploadedKeys,
     })
 
     // The language the entry is written in, read before the transaction: a
@@ -193,8 +195,14 @@ async function saveNewEntry(
       if (input.categoryIds && input.categoryIds.length > 0) {
         await setEntryCategories(created.id, input.categoryIds, tx)
       }
+      // COMMIT may succeed even if its reply is lost. Keep those images.
+      uploadedKeys.length = 0
       return created
     })
+  })
+  const entry = await saving.catch(async (error) => {
+    if (uploadedKeys.length) await discardRehostedImages(uploadedKeys)
+    throw error
   })
 
   // Dispatch event or schedule delayed job based on publish state. `notify`
