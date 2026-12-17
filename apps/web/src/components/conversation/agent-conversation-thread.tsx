@@ -47,7 +47,7 @@ import { canDeleteAgentMessage, canEditAgentMessage } from '@/components/convers
 import {
   PaperAirplaneIcon,
   PaperClipIcon,
-  PencilSquareIcon,
+  LockClosedIcon,
   ChevronLeftIcon,
   ChevronDownIcon,
   EllipsisHorizontalIcon,
@@ -2123,6 +2123,10 @@ export function AgentConversationThread({
   const setComposerMode = useStableCallback((mode: string) => switchNoteMode(mode === 'note'))
 
   const activeMode: ComposerMode = noteMode || !capabilities.reply ? 'note' : 'reply'
+  const addNoteLabel = intl.formatMessage({
+    id: 'admin.inbox.agentConversationThread.addNote',
+    defaultMessage: 'Add note',
+  })
   // Re-renders the thread only when the active draft turns empty or not.
   const activeDraftEmpty = useComposerDraftValue(drafts, activeMode, isEmptyDraft)
   const activePending =
@@ -2758,7 +2762,12 @@ export function AgentConversationThread({
             {linkPreviewsEnabled && (
               <ComposerLinkPreviews drafts={drafts} mode={noteMode ? 'note' : 'reply'} />
             )}
-            <div className="flex flex-wrap items-center gap-0.5 pt-1">
+            <div
+              className={cn(
+                'flex flex-wrap items-center gap-0.5 pt-1',
+                activeMode === 'note' && '@container/note-tools'
+              )}
+            >
               {/* Attach is available in reply and note mode, for both kinds.
                   A tracker's Reply all carries text only. */}
               {!replyAllMode && (
@@ -2837,26 +2846,27 @@ export function AgentConversationThread({
                 onClick={onSend}
                 disabled={sendDisabled}
                 className={cn(
-                  'flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md text-primary-foreground disabled:opacity-40 transition-opacity',
-                  noteMode || !capabilities.reply ? 'bg-amber-500 text-white' : 'bg-primary',
-                  replyFirst && !noteMode && capabilities.reply
-                    ? 'rounded-full px-4 text-[13px] font-medium'
-                    : 'w-8'
+                  'flex shrink-0 items-center justify-center gap-1.5 rounded-md',
+                  activeMode === 'note'
+                    ? 'ms-auto min-h-8 max-w-full bg-amber-300 px-2.5 py-1 text-xs font-medium text-amber-950 transition-colors enabled:hover:bg-amber-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800 disabled:bg-amber-200/55 disabled:text-amber-900/80 dark:enabled:hover:bg-amber-200 dark:focus-visible:outline-amber-200 dark:disabled:bg-amber-200/15 dark:disabled:text-amber-100/70 @max-[21rem]/note-tools:max-w-[max(7rem,calc(100%-8rem))] @max-[18rem]/note-tools:gap-1 @max-[18rem]/note-tools:px-2'
+                    : 'h-8 bg-primary text-primary-foreground transition-opacity disabled:opacity-40',
+                  activeMode === 'reply' &&
+                    (replyFirst ? 'rounded-full px-4 text-[13px] font-medium' : 'w-8')
                 )}
                 aria-label={
-                  noteMode || !capabilities.reply
-                    ? intl.formatMessage({
-                        id: 'admin.inbox.agentConversationThread.addNote',
-                        defaultMessage: 'Add note',
-                      })
+                  activeMode === 'note'
+                    ? addNoteLabel
                     : intl.formatMessage({
                         id: 'admin.inbox.agentConversationThread.sendReply',
                         defaultMessage: 'Send reply',
                       })
                 }
               >
-                {noteMode || !capabilities.reply ? (
-                  <PencilSquareIcon className="h-4 w-4" />
+                {activeMode === 'note' ? (
+                  <>
+                    <LockClosedIcon aria-hidden className="size-4 shrink-0" strokeWidth={2} />
+                    <span className="[overflow-wrap:anywhere]">{addNoteLabel}</span>
+                  </>
                 ) : replyFirst ? (
                   intl.formatMessage({
                     id: 'admin.inbox.agentConversationThread.send',
