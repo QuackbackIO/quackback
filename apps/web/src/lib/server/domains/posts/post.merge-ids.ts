@@ -117,6 +117,51 @@ export async function withdrawThreadVotes(
   `)
 }
 
+/** The exact same aggregation for preview and commit. A new duplicate
+ * contributes once, and any sources already attached to the canonical
+ * continue to contribute. Public totals exclude private and pending replies. */
+export async function mergedThreadCounts(
+  canonicalPostId: PostId,
+  duplicatePostId?: PostId,
+  conn: TransactionalDb = db
+) {
+  const canonicalUuid = toUuid(canonicalPostId)
+  const result = await conn.execute<{ unique_voters: number; visible_comments: number }>(sql`
+    WITH related_post_ids AS (
+      SELECT ${canonicalUuid}::uuid AS post_id
+      UNION ALL
+      SELECT s.id
+      FROM ${posts} s
+      INNER JOIN ${boards} b ON b.id = s.board_id
+      WHERE s.canonical_post_id = ${canonicalUuid}::uuid
+        AND s.deleted_at IS NULL
+        AND b.deleted_at IS NULL
+        ${duplicatePostId ? sql`UNION ALL SELECT ${toUuid(duplicatePostId)}::uuid` : sql``}
+    )
+    SELECT
+      (
+        SELECT COUNT(DISTINCT v.principal_id)::int
+        FROM ${postVotes} v
+        WHERE v.post_id IN (SELECT post_id FROM related_post_ids)
+          AND ${notTestPrincipal(sql`v.principal_id`)}
+      ) AS unique_voters,
+      (
+        SELECT COUNT(*)::int
+        FROM ${postComments} c
+        WHERE c.post_id IN (SELECT post_id FROM related_post_ids)
+          AND c.deleted_at IS NULL
+          AND ${notTestPrincipal(sql`c.principal_id`)}
+          AND c.is_private = false
+          AND c.moderation_state <> 'pending'
+      ) AS visible_comments
+  `)
+
+  const rows = getExecuteRows<{ unique_voters: number; visible_comments: number }>(result)
+  const newCount = rows[0]?.unique_voters ?? 0
+  const newCommentCount = rows[0]?.visible_comments ?? 0
+  return { voteCount: newCount, commentCount: newCommentCount }
+}
+
 /**
  * Recount unique voters and public comments across a canonical + its sources.
  * Runs via the transaction handle when called from merge/unmerge so the
@@ -140,38 +185,11 @@ export async function recalculateCanonicalVoteCount(
   await conn.execute(sql`
     SELECT id FROM ${posts} WHERE id = ${canonicalUuid}::uuid FOR UPDATE
   `)
-  const result = await conn.execute<{ unique_voters: number; visible_comments: number }>(sql`
-    WITH related_post_ids AS (
-      SELECT ${canonicalUuid}::uuid AS post_id
-      UNION ALL
-      SELECT s.id
-      FROM ${posts} s
-      INNER JOIN ${boards} b ON b.id = s.board_id
-      WHERE s.canonical_post_id = ${canonicalUuid}::uuid
-        AND s.deleted_at IS NULL
-        AND b.deleted_at IS NULL
-    )
-    SELECT
-      (
-        SELECT COUNT(DISTINCT v.principal_id)::int
-        FROM ${postVotes} v
-        WHERE v.post_id IN (SELECT post_id FROM related_post_ids)
-          AND ${notTestPrincipal(sql`v.principal_id`)}
-      ) AS unique_voters,
-      (
-        SELECT COUNT(*)::int
-        FROM ${postComments} c
-        WHERE c.post_id IN (SELECT post_id FROM related_post_ids)
-          AND c.deleted_at IS NULL
-          AND ${notTestPrincipal(sql`c.principal_id`)}
-          AND c.is_private = false
-          AND c.moderation_state <> 'pending'
-      ) AS visible_comments
-  `)
-
-  const rows = getExecuteRows<{ unique_voters: number; visible_comments: number }>(result)
-  const newCount = rows[0]?.unique_voters ?? 0
-  const newCommentCount = rows[0]?.visible_comments ?? 0
+  const { voteCount: newCount, commentCount: newCommentCount } = await mergedThreadCounts(
+    canonicalPostId,
+    undefined,
+    conn
+  )
 
   await conn
     .update(posts)

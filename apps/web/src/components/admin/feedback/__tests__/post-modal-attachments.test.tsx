@@ -35,7 +35,7 @@ vi.mock('@/lib/client/mutations', async (importOriginal) => ({
     },
   }),
 }))
-vi.mock('@/components/shared/files/file-viewer-context', () => ({
+vi.mock('@/components/shared/files/use-file-viewer', () => ({
   useFileViewer: () => ({ open: vi.fn() }),
 }))
 vi.mock('@/lib/client/hooks/use-file-upload', () => {

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, useHydrated } from '@tanstack/react-router'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -21,6 +21,7 @@ export function HelpCenterArticleFeedback({
   supportHref,
 }: HelpCenterArticleFeedbackProps) {
   const intl = useIntl()
+  const hydrated = useHydrated()
   const [feedback, setFeedback] = useState<'helpful' | 'not-helpful' | null>(null)
   const [isPending, setIsPending] = useState(false)
   // Handle on the vote just cast. An anonymous visitor has no principal, so
@@ -122,7 +123,7 @@ export function HelpCenterArticleFeedback({
         <button
           type="button"
           onClick={() => handleFeedback(true)}
-          disabled={isPending}
+          disabled={!hydrated || isPending}
           className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all disabled:opacity-50 ${
             feedback === 'helpful'
               ? 'bg-primary/10 border border-primary/20 text-primary'
@@ -135,7 +136,7 @@ export function HelpCenterArticleFeedback({
         <button
           type="button"
           onClick={() => handleFeedback(false)}
-          disabled={isPending}
+          disabled={!hydrated || isPending}
           className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all disabled:opacity-50 ${
             feedback === 'not-helpful'
               ? 'bg-primary/10 border border-primary/20 text-primary'
