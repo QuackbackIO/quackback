@@ -10,6 +10,8 @@
 import { test, expect } from '../../support/fixtures'
 import { pollFor, supportDb } from '../../support/db'
 import { supportEnv } from '../../support/env'
+import { portalUser, closePortalUsers } from '../../product/people-team'
+import { waitForHydration } from '../../utils/helpers'
 import {
   conversationReplyAddress,
   supportInboxAddress,
@@ -1124,16 +1126,74 @@ test.describe('account mail', () => {
         .toBeGreaterThan(0)
     }
   )
-})
 
-test.describe('account mail, not yet driven', () => {
-  test.fixme(
-    'CUS-O-34 the verify-address code email confirms a new address',
+  test(
+    'CUS-O-34 a customer proves both addresses before their new email persists',
     { tag: '@nightly' },
-    async () => {
-      // Needs a signed-in customer of the test's own (the shared `customer`
-      // must not change address) and the profile page's two-code change
-      // flow. Left for a follow-up; the sign-in half is CUS-O-32.
+    async ({ browser, marker }) => {
+      const customer = await portalUser(browser, marker)
+      const next = marker + '-new@customers.example'
+      const storedEmail = async () => {
+        const [row] = await supportDb()`SELECT email FROM "user" WHERE id = ${customer.userUuid}`
+        return row.email
+      }
+      const readCode = async (to: string) => {
+        const mail = await waitForMailMatching({ to, subject: 'Confirm your email address' })
+        const text = mailText(mail)
+        expect(text.includes('Confirm your email')).toBe(true)
+        const code = text.match(/expires in 10 minutes\.\s+(\d{6})\b/)?.[1]
+        if (!code) throw new Error('Missing confirmation code in local mail')
+        return code
+      }
+      try {
+        const page = await customer.context.newPage()
+        await page.goto('/settings/profile')
+        const change = page.getByRole('button', { name: 'Change', exact: true })
+        await waitForHydration(change)
+        await change.click()
+        const wrong = (code: string) => (code === '000000' ? '000001' : '000000')
+        const current = page.getByLabel('Code sent to your current address')
+        const destination = page.getByLabel('Code sent to the new address')
+        const send = page.getByRole('button', { name: 'Send verification code' })
+        const currentCode = await readCode(customer.email)
+        await current.fill(wrong(currentCode))
+        await page.getByLabel('New email address').fill(next)
+        await send.click()
+        await expect(page.getByText('That code is not right or has expired.')).toBeVisible()
+        await expect(current).toBeVisible()
+        await expect(destination).toHaveCount(0)
+        expect(await storedEmail()).toBe(customer.email)
+
+        await current.fill(currentCode)
+        await send.click()
+        await expect(destination).toBeVisible()
+        const confirm = page.getByRole('button', { name: 'Confirm', exact: true })
+        const nextCode = await readCode(next)
+        expect(await storedEmail()).toBe(customer.email)
+        await destination.fill(wrong(nextCode))
+        await confirm.click()
+        await expect(
+          page.getByText('That code is not right, or the address is no longer available.')
+        ).toBeVisible()
+        await expect(destination).toBeVisible()
+        expect(await storedEmail()).toBe(customer.email)
+
+        await destination.fill(nextCode)
+        await confirm.click()
+        await expect(page.getByText('Email updated.')).toBeVisible()
+        expect(await storedEmail()).toBe(next)
+        await page.reload()
+        await expect(page.getByLabel('Email', { exact: true })).toHaveValue(next)
+        // A later mail to the same address has arrived. A rejected current
+        // code must not have sent a second confirmation to that address.
+        const confirmations = await mailsMatching({
+          to: next,
+          subject: 'Confirm your email address',
+        })
+        expect(confirmations.length).toBe(1)
+      } finally {
+        await closePortalUsers()
+      }
     }
   )
 })
