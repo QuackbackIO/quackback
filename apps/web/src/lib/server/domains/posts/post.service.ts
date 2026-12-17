@@ -435,6 +435,13 @@ export async function createPost(
 
         await options?.receipt?.remember?.(tx, newPost.id)
         await options?.afterInsert?.(tx, newPost.id)
+
+        // Include held posts so the author can follow the thread after approval.
+        // A failed subscription must roll back the post before the caller retries.
+        if (!options?.skipDispatch) {
+          await subscribeToPost(author.principalId, newPost.id, 'author', { tx })
+        }
+
         if (!preparedAttachments) return newPost
         await options?.confirmAttachments?.(tx)
         const attachments = await attachFilesToPost(tx, preparedAttachments, newPost.id)
@@ -480,12 +487,6 @@ export async function createPost(
   await queuePostLanguageNaming(post.id)
 
   if (!options?.skipDispatch) {
-    // Auto-subscribe the author to their own post. Runs even when held for
-    // moderation, so once approved the author follows the thread. The
-    // approval or rejection notice itself reaches the author directly from
-    // the post.approved / post.rejected events (moderation.service.ts).
-    await subscribeToPost(author.principalId, post.id, 'author')
-
     createActivity({
       postId: post.id,
       principalId: author.principalId,
