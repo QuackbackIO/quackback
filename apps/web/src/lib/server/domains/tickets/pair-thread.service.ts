@@ -13,23 +13,10 @@
  * legacy ticket-parented thread alone — byte-identical to the pre-convergence
  * read.
  *
- * MERGE CONTRACT. Messages are strictly polymorphic-XOR (`conversation_messages`
- * carries conversation_id XOR ticket_id, CHECK from 0151), so the shared thread
- * is a READ-path union of two parents in the SAME table: each parent's page is
- * fetched with its own keyset on (created_at, id) against its own per-parent
- * index, then merged in code (precedent: the inbox's two-branch merge,
- * inbox.query.ts). Because both parents share one table and one (created_at,
- * id) keyset shape, a SINGLE message-id cursor anchors both — the `before`
- * contract `listTicketMessages` already had (the inbox needs two cursors only
- * because its branches are different tables). The cursor id resolves unscoped
- * (exactly as `listTicketMessages` always resolved it): either parent's rows
- * keyset against the same anchor. The merged page is the top
- * `MESSAGE_PAGE_SIZE` rows of the concatenation in (created_at DESC, id DESC),
- * returned oldest-first for rendering. Each parent is fetched with limit+1, so
- * the merged row count exceeding a page is EXACTLY "more rows exist"
- * (overflow in either parent, or two non-overflowing parents whose rows
- * interleave past the page boundary — the cut rows re-emerge on the next page
- * because the merge preserves per-parent order below the cursor anchor).
+ * MERGE CONTRACT. A message belongs to exactly one parent. The shared
+ * readThreadPage helper fetches each parent's newest rows, merges them in
+ * PostgreSQL by (created_at, id), and pages both on a single message id.
+ * Returning the page oldest-first preserves the existing rendering order.
  * Every returned DTO carries a `source` provenance hint
  * ('ticket' | 'conversation'); the DTO's conversationId/ticketId fields already
  * discriminate the parent — `source` just makes it explicit for renderers and
@@ -68,22 +55,16 @@
  */
 import {
   db,
-  conversationMessages,
   ticketConversations,
   eq,
   and,
-  or,
-  lt,
-  asc,
-  desc,
   inArray,
-  isNull,
   type ConversationMessage,
 } from '@/lib/server/db'
-import type { ConversationId, ConversationMessageId, TicketId } from '@quackback/ids'
+import type { ConversationId, TicketId } from '@quackback/ids'
 import type { ConversationMessageDTO } from '@/lib/shared/conversation/types'
 import { toMessageDTO } from '@/lib/server/messages/message-core'
-import { customerVisibleMessageSql } from '@/lib/server/messages/customer-audience'
+import { readThreadPage } from '@/lib/server/messages/thread-page'
 import { assistantPrincipalIdOnce } from '@/lib/server/messages/assistant-principal'
 import { loadAuthors, fallbackAuthor } from '../principals/principal-display'
 
@@ -101,17 +82,6 @@ export type PairThreadMessageDTO = ConversationMessageDTO & {
 export interface PairThreadMessagePage {
   messages: PairThreadMessageDTO[]
   hasMore: boolean
-}
-
-/** One parent of the pair: the ticket itself, or its linked conversation. */
-type PairParent =
-  | { source: 'ticket'; ticketId: TicketId }
-  | { source: 'conversation'; conversationId: ConversationId }
-
-/** A keyset anchor on (created_at, id) — one shape serves both parents. */
-interface PairCursor {
-  createdAt: Date
-  id: ConversationMessageId
 }
 
 /**
@@ -188,85 +158,6 @@ export async function resolvePairTicketIdForConversation(
   return link?.ticketId ?? null
 }
 
-/**
- * Resolve a `before` message-id cursor to its (created_at, id) keyset anchor.
- * Unscoped by parent — a message id is globally unique (one table), and either
- * parent's rows keyset correctly against the same anchor (see the MERGE
- * CONTRACT note). An unknown/deleted id degrades to "no cursor", mirroring
- * listTicketMessages' pre-convergence resolution.
- */
-async function resolvePairCursor(before: string | undefined): Promise<PairCursor | null> {
-  if (!before) return null
-  const [row] = await db
-    .select({ createdAt: conversationMessages.createdAt, id: conversationMessages.id })
-    .from(conversationMessages)
-    .where(eq(conversationMessages.id, before as ConversationMessageId))
-    .limit(1)
-  return row ?? null
-}
-
-/** The WHERE clause one parent's page shares: parent predicate + audience + keyset. */
-function pairParentWhere(
-  parent: PairParent,
-  opts: { includeInternal: boolean; cursor: PairCursor | null }
-) {
-  const { cursor } = opts
-  return and(
-    parent.source === 'ticket'
-      ? eq(conversationMessages.ticketId, parent.ticketId)
-      : eq(conversationMessages.conversationId, parent.conversationId),
-    isNull(conversationMessages.deletedAt),
-    // AUDIENCE RULE: the customer strip (internal rows, team-only notices)
-    // applies to both parents alike.
-    opts.includeInternal ? undefined : customerVisibleMessageSql(),
-    cursor
-      ? or(
-          lt(conversationMessages.createdAt, cursor.createdAt),
-          and(
-            eq(conversationMessages.createdAt, cursor.createdAt),
-            lt(conversationMessages.id, cursor.id)
-          )
-        )
-      : undefined
-  )
-}
-
-/** One parent's keyset page (newest-first, `limit + 1` rows) against its own index. */
-async function fetchParentPage(
-  parent: PairParent,
-  opts: { includeInternal: boolean; cursor: PairCursor | null; limit: number }
-): Promise<ConversationMessage[]> {
-  return db
-    .select()
-    .from(conversationMessages)
-    .where(pairParentWhere(parent, opts))
-    .orderBy(desc(conversationMessages.createdAt), desc(conversationMessages.id))
-    .limit(opts.limit + 1)
-}
-
-/** One parent's ENTIRE remaining thread (oldest-first) — the `all: true` read. */
-async function fetchParentAll(
-  parent: PairParent,
-  opts: { includeInternal: boolean }
-): Promise<ConversationMessage[]> {
-  return db
-    .select()
-    .from(conversationMessages)
-    .where(pairParentWhere(parent, { ...opts, cursor: null }))
-    .orderBy(asc(conversationMessages.createdAt), asc(conversationMessages.id))
-}
-
-/**
- * Total order across both parents, newest-first: (created_at DESC, id DESC).
- * Ids share one sequence space (same table, same column type), so the JS
- * string tiebreak matches the SQL `id DESC` ordering for the typeid values.
- */
-function compareNewestFirst(a: ConversationMessage, b: ConversationMessage): number {
-  const t = b.createdAt.getTime() - a.createdAt.getTime()
-  if (t !== 0) return t
-  return a.id > b.id ? -1 : a.id < b.id ? 1 : 0
-}
-
 /** Map merged rows to DTOs, tagging each with its parent's provenance. Quackback AI's
  *  turns are flagged (`isAssistant`) via the shared memoized assistant id —
  *  the same resolution `listMessages` applies on the conversation side. */
@@ -315,39 +206,13 @@ export async function listPairThreadMessages(
   const includeInternal = opts.includeInternal ?? false
   const preferAccountName = opts.preferAccountName ?? includeInternal
   const conversationId = await resolvePairConversationId(ticketId)
-  const parents: PairParent[] = [
-    { source: 'ticket', ticketId },
-    ...(conversationId ? [{ source: 'conversation', conversationId } as PairParent] : []),
-  ]
-
-  if (opts.all) {
-    const perParent = await Promise.all(
-      parents.map(async (parent) =>
-        (await fetchParentAll(parent, { includeInternal })).map((row) => ({
-          row,
-          source: parent.source,
-        }))
-      )
-    )
-    // Oldest-first across both parents (the `all` read's rendering order).
-    const merged = perParent.flat().sort((a, b) => compareNewestFirst(b.row, a.row))
-    return { messages: await toPairDtos(merged, preferAccountName), hasMore: false }
-  }
-
-  const cursor = await resolvePairCursor(opts.before)
-  const perParent = await Promise.all(
-    parents.map(async (parent) =>
-      (await fetchParentPage(parent, { includeInternal, cursor, limit: MESSAGE_PAGE_SIZE })).map(
-        (row) => ({ row, source: parent.source })
-      )
-    )
+  const { page, hasMore } = await readThreadPage(
+    { ticketId, conversationId },
+    { before: opts.before, includeInternal, limit: opts.all ? null : MESSAGE_PAGE_SIZE }
   )
-  const merged = perParent.flat().sort((a, b) => compareNewestFirst(a.row, b.row))
-  // Each parent was fetched with limit+1, so overflow of the MERGED set is
-  // exactly "more rows exist" (see the MERGE CONTRACT note).
-  const hasMore = merged.length > MESSAGE_PAGE_SIZE
-  const page = hasMore ? merged.slice(0, MESSAGE_PAGE_SIZE) : merged
-  // Oldest-first for rendering; the parents pulled newest-first for the keyset.
-  page.reverse()
-  return { messages: await toPairDtos(page, preferAccountName), hasMore }
+  const sourced = page.map((row) => ({
+    row,
+    source: row.ticketId ? ('ticket' as const) : ('conversation' as const),
+  }))
+  return { messages: await toPairDtos(sourced, preferAccountName), hasMore }
 }
