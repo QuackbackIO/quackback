@@ -443,6 +443,7 @@ describe('replayGateVerdict', () => {
       '0366_status_legacy_manual_writes',
       '0367_native_knowledge_passages',
       '0368_tracker_link_assignees',
+      '0369_ticket_due_dates',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)

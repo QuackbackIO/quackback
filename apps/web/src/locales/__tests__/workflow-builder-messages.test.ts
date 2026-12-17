@@ -31,6 +31,7 @@ const VALUES = {
   names: 'n',
   channel: 'c',
   body: 'b',
+  summary: 's',
   example: '{token|fallback}',
   link: (chunks: unknown[]) => chunks.join(''),
   code: (chunks: unknown[]) => chunks.join(''),

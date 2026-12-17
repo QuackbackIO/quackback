@@ -136,6 +136,7 @@ function ticketSample(kind: TicketEmailKind): Sample {
   return (ctx, purpose) => {
     // Teammates (assignees, SLA owners, watchers) are sent to the inbox.
     const team = getEmailPurpose(purpose).audience === 'team'
+    const dueAlert = kind === 'due_soon' || kind === 'overdue'
     return sendTicketEventEmail({
       to: ctx.to,
       kind,
@@ -154,7 +155,8 @@ function ticketSample(kind: TicketEmailKind): Sample {
         kind === 'status_resolved'
           ? { previousLabel: 'In progress', newLabel: 'Resolved' }
           : undefined,
-      dueLabel: kind.startsWith('sla_') ? sampleDate(ctx, '2026-11-30T13:00:00Z') : undefined,
+      dueLabel:
+        kind.startsWith('sla_') || dueAlert ? sampleDate(ctx, '2026-11-30T13:00:00Z') : undefined,
       preferencesUrl: links(ctx).preferences,
     })
   }
@@ -318,6 +320,8 @@ const SAMPLES: Record<string, Sample> = {
   'TicketEventEmail/status_resolved/team': ticketSample('status_resolved'),
   'TicketEventEmail/assigned': ticketSample('assigned'),
   'TicketEventEmail/assigned_team': ticketSample('assigned_team'),
+  'TicketEventEmail/due_soon': ticketSample('due_soon'),
+  'TicketEventEmail/overdue': ticketSample('overdue'),
 
   ChangelogPublishedEmail: (ctx) =>
     sendChangelogPublishedEmail({
