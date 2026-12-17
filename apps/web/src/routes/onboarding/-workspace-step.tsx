@@ -36,6 +36,15 @@ import { errorText } from '@/lib/client/error-text'
 
 const DRAFT_KEY = 'quackback:onboarding:workspace-name'
 
+// Workspace creation can already have succeeded when cleanup runs.
+function clearWorkspaceDraft() {
+  try {
+    localStorage.removeItem(DRAFT_KEY)
+  } catch {
+    // A blocked browser store must not turn success into a failed save.
+  }
+}
+
 type CloudIdentity = NonNullable<Awaited<ReturnType<typeof getCloudIdentityFn>>>
 
 /** The goals already in setup state: a config file's, or an earlier save's. */
@@ -334,13 +343,17 @@ function WorkspaceNameStep({
         setWorkspaceName(draft.workspaceName)
       }
     } catch {
-      localStorage.removeItem(DRAFT_KEY)
+      clearWorkspaceDraft()
     }
   }, [nameManaged, goalsManaged])
 
   useEffect(() => {
     if (ready) return
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({ workspaceName, goals }))
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ workspaceName, goals }))
+    } catch {
+      // The form still has its current values when storage is blocked or full.
+    }
   }, [workspaceName, goals, ready])
 
   async function handleSubmit(event: React.FormEvent) {
@@ -386,7 +399,7 @@ function WorkspaceNameStep({
           return
         }
         // Setup is final: the name and goal are changed in Settings now.
-        localStorage.removeItem(DRAFT_KEY)
+        clearWorkspaceDraft()
         toast.info(
           intl.formatMessage({
             id: 'onboarding.workspace.alreadyFinished',
@@ -397,7 +410,7 @@ function WorkspaceNameStep({
         return
       }
       void track('onboarding_workspace_saved', { enabledModules: result.enabledModules })
-      localStorage.removeItem(DRAFT_KEY)
+      clearWorkspaceDraft()
       setReady({ name: result.name ?? workspaceName.trim(), goals })
     } catch (err) {
       setError(
