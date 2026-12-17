@@ -166,13 +166,12 @@ export function hookOp<T = Record<string, unknown>>(args: Record<string, unknown
   }
 }
 
-/** Create a workflow (live when asked); waits out a cold "any live?" cache. */
+/** Create a workflow and publish it unless the caller needs a draft. */
 export async function createWorkflow(
   input: Record<string, unknown>,
   live = true
 ): Promise<{ id: string; cleanup: () => void }> {
-  const out = hookOp<{ id: string; coldCache: boolean }>({ op: 'workflow-create', input, live })
-  if (out.coldCache) await new Promise((r) => setTimeout(r, 31_000))
+  const out = hookOp<{ id: string }>({ op: 'workflow-create', input, live })
   return { id: out.id, cleanup: () => hookOp({ op: 'workflow-delete', id: out.id }) }
 }
 
