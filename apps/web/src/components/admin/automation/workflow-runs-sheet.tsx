@@ -172,9 +172,9 @@ function TimelineRow({ event, day }: { event: WorkflowRunEventRow; day: string }
   const Icon = issue ? ExclamationTriangleIcon : (EVENT_ICONS[event.kind] ?? ClockIcon)
   const date = intl.formatDate(event.at)
   return (
-    <li className="group relative flex min-w-0 items-start gap-2.5 py-2.5 text-[13px]">
+    <li className="group relative flex min-w-0 items-start gap-2.5 py-2.5 text-[13px] [@media(max-height:480px)]:py-1">
       <span
-        className="absolute start-2 top-6 h-[calc(100%-1rem)] border-s group-last:hidden"
+        className="absolute start-2 top-6 h-[calc(100%-1rem)] border-s group-last:hidden [@media(max-height:480px)]:top-4.5"
         aria-hidden
       />
       <Icon
@@ -205,8 +205,8 @@ function Timeline({ run }: { run: WorkflowRunRow }) {
   const day = intl.formatDate(run.startedAt)
   const mayHaveSent = run.conversationId && events?.some((e) => e.kind === 'block_sent')
   return (
-    <div className="min-w-0 p-4 sm:p-5">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div className="min-w-0 px-4 pb-4 sm:px-5 sm:pb-5">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-background pt-4 pb-3 sm:pt-5 [@media(max-height:480px)]:py-2">
         <h3 className="text-sm font-semibold">
           <FormattedMessage id="admin.automation.runs.timeline" defaultMessage="Timeline" />
         </h3>

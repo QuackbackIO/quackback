@@ -768,6 +768,14 @@ test(
         await expect(events).toContainText(['Started', 'Action failed: Add tag', 'Completed'])
         await expect(open).toHaveAttribute('href', new RegExp(first))
 
+        // Reading the final event in a short window should leave the thread in reach.
+        await admin.setViewportSize({ width: 844, height: 230 })
+        await sheet.getByRole('tabpanel').evaluate((panel) => {
+          panel.scrollTop = panel.scrollHeight
+        })
+        await expect(events.last()).toBeInViewport({ ratio: 0.95 })
+        await expect(open).toBeInViewport({ ratio: 0.95 })
+
         // Resizing keeps the same run and filter. A single timeline expands
         // inline so a long list cannot push the selected details off screen.
         await admin.setViewportSize({ width: 390, height: 844 })
