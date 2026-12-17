@@ -92,10 +92,6 @@ export {
   useUpdateRoadmap,
   useDeleteRoadmap,
   useReorderRoadmaps,
-  // Notification mutations
-  useMarkNotificationAsRead,
-  useMarkAllNotificationsAsRead,
-  useArchiveNotification,
   // User mutations
   useRemovePortalUser,
   useUpdatePortalUser,

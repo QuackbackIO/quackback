@@ -17,6 +17,7 @@ import type { TestTeammate } from '../../support/teammates'
 import { createTeam } from '../../support/teammates'
 import { createVisitor } from '../../support/visitors'
 import { setFeatureFlag } from '../../utils/db-helpers'
+import { waitForHydration } from '../../utils/helpers'
 import type { APIRequestContext, PlaywrightWorkerArgs } from '@playwright/test'
 
 /** Switch a teammate's "New message" bells and emails off (their own setting). */
@@ -147,6 +148,58 @@ test.describe('notifications', () => {
       await waitForEventHandled(conversationId, { type: 'conversation.assigned' })
       const mails = await emailLogFor(assignee.email)
       expect(mails.filter((m) => m.email_type !== 'ConversationMessageEmail')).toEqual([])
+    }
+  )
+
+  test(
+    'NTF-01b a failed notification list download can be retried and reopened from the keyboard',
+    { tag: '@core' },
+    async ({ playwright, browser, newTeammate }) => {
+      const t = await newTeammate({ roleKey: 'support_lead' })
+      await quiet(playwright, t)
+      const page = await t.newPage(browser)
+      let requests = 0
+      await page.route('**/assets/notification-dropdown-*.js', (route) => {
+        requests++
+        return requests === 1 ? route.fulfill({ status: 503, body: '' }) : route.continue()
+      })
+      await page.goto('/admin/feedback')
+      const bell = page.getByRole('button', { name: /^Notifications/ })
+      await waitForHydration(bell)
+      expect(requests).toBe(0)
+      await bell.press('Enter')
+      const popup = page.locator('[data-slot="popover-content"]')
+      await expect(popup.getByRole('alert')).toHaveText('Failed to load')
+      await expect(popup.getByRole('link', { name: 'View all' })).toHaveAttribute(
+        'href',
+        '/admin/notifications'
+      )
+      await popup.getByRole('button', { name: 'Retry' }).press('Enter')
+      await expect(popup.getByRole('heading', { name: 'Notifications' })).toBeVisible()
+      expect(requests).toBe(2)
+      await page.keyboard.press('Escape')
+      await expect(popup).toHaveCount(0)
+      await expect(bell).toBeFocused()
+      await page.evaluate(() => {
+        const observed = new MutationObserver((records) => {
+          for (const record of records) {
+            for (const node of record.addedNodes) {
+              if (!(node instanceof Element)) continue
+              const selector = '[data-slot="notification-list-loading"]'
+              if (node.matches(selector) || node.querySelector(selector)) {
+                document.body.dataset.bellReloading = '1'
+              }
+            }
+          }
+        })
+        observed.observe(document.body, { childList: true, subtree: true })
+      })
+      await bell.press('Enter')
+      await expect(popup.getByRole('heading', { name: 'Notifications' })).toBeVisible()
+      expect(await page.locator('body').getAttribute('data-bell-reloading')).toBeNull()
+      expect(requests).toBe(2)
+      await page.keyboard.press('Escape')
+      await expect(bell).toBeFocused()
     }
   )
 

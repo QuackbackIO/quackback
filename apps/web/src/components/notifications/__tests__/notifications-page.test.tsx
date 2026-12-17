@@ -43,7 +43,7 @@ vi.mock('@/lib/client/hooks/use-notifications-queries', () => ({
     fetchNextPage: vi.fn(),
   }),
 }))
-vi.mock('@/lib/client/mutations', () => ({
+vi.mock('@/lib/client/mutations/notifications', () => ({
   useMarkNotificationAsRead: () => ({ mutate: vi.fn() }),
   useMarkAllNotificationsAsRead: () => ({ mutate: markAll, isPending: false }),
   useArchiveNotification: () => ({ mutate: vi.fn() }),
