@@ -3,9 +3,9 @@
  * the whole list in the requested direction, not reorder one loaded page.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
-import { createId, type ChangelogId } from '@quackback/ids'
+import { createId, type ChangelogId, type PrincipalId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { changelogEntries } from '@/lib/server/db'
+import { changelogEntries, principal, eq } from '@/lib/server/db'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -56,6 +56,64 @@ describe.skipIf(!fixture.available)('listChangelogs sort (real DB, rolled back)'
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('filters literal title, content and author matches before paginating', async () => {
+    const author = createId('principal') as PrincipalId
+    await testDb
+      .insert(principal)
+      .values({ id: author, displayName: 'Zoë 90%_QA', createdAt: new Date() })
+    const ids = await seed(25)
+    await testDb
+      .update(changelogEntries)
+      .set({ principalId: author })
+      .where(eq(changelogEntries.id, ids[0]))
+    await testDb
+      .update(changelogEntries)
+      .set({ title: 'More than 90%_Qa' })
+      .where(eq(changelogEntries.id, ids[1]))
+    await testDb
+      .update(changelogEntries)
+      .set({ content: '90%_qa today.' })
+      .where(eq(changelogEntries.id, ids[2]))
+    await testDb
+      .update(changelogEntries)
+      .set({ content: '90xxQA' })
+      .where(eq(changelogEntries.id, ids[3]))
+    const filter = { filterText: '90%_qa', limit: 2 }
+    const first = await listChangelogs(filter)
+    expect(first.items.map((e) => e.id)).toEqual([ids[2], ids[1]])
+    expect(first.hasMore).toBe(true)
+    const next = await listChangelogs({ ...filter, cursor: first.nextCursor! })
+    expect(next.items.map((e) => e.id)).toEqual([ids[0]])
+    expect(next.hasMore).toBe(false)
+    const none = await listChangelogs({ ...filter, status: 'published' })
+    expect(none.items).toEqual([])
+  })
+
+  it('matches an underscore escaped in the stored Markdown projection', async () => {
+    const ids = await seed(3)
+    await testDb
+      .update(changelogEntries)
+      .set({ content: 'Report 50%\\_x.' })
+      .where(eq(changelogEntries.id, ids[0]))
+    await testDb
+      .update(changelogEntries)
+      .set({ content: 'Report 50aax.' })
+      .where(eq(changelogEntries.id, ids[1]))
+    const result = await listChangelogs({ filterText: '50%_x' })
+    expect(result.items.map((e) => e.id)).toEqual([ids[0]])
+  })
+
+  it('finds a body excerpt longer than the maximum entry title', async () => {
+    const [id] = await seed(1)
+    const excerpt = 'An update with several changes. '.repeat(8) + 'Release complete.'
+    await testDb
+      .update(changelogEntries)
+      .set({ content: 'Notes: ' + excerpt })
+      .where(eq(changelogEntries.id, id))
+    const result = await listChangelogs({ filterText: excerpt })
+    expect(result.items.map((entry) => entry.id)).toEqual([id])
+  })
 
   it('walks newest first across page boundaries by default', async () => {
     const ids = await seed(5)

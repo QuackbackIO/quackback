@@ -185,6 +185,7 @@ export const listChangelogsFn = createServerFn({ method: 'GET' })
 
     const result = await listChangelogs({
       status: data.status,
+      filterText: data.filterText,
       cursor: data.cursor,
       limit: data.limit,
       sort: data.sort,

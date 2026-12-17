@@ -3,7 +3,7 @@
  * edit modal (status, labels, linked posts, notify options), delete, and who
  * may open the page.
  *
- * Journeys: CHG-A-01, CHG-A-02, CHG-A-02d, CHG-A-04, CHG-A-12, CHG-A-13, CHG-A-14,
+ * Journeys: CHG-A-01, CHG-A-01b, CHG-A-02, CHG-A-02d, CHG-A-04, CHG-A-12, CHG-A-13, CHG-A-14,
  * CHG-A-16, CHG-A-18, CHG-A-21, CHG-A-24, CHG-A-28, CHG-A-29,
  * CHG-A-36, CHG-A-39, CHG-A-41, CHG-A-42.
  *
@@ -13,9 +13,10 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { fromUuid, toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
+import { ISOLATED } from '../../support/automation'
 import { supportDb } from '../../support/db'
 import { waitForMail } from '../../support/mailpit'
-import { callServerFn, personApi } from '../../support/server-fns'
+import { callServerFn, personApi, serverFnId } from '../../support/server-fns'
 import { sink } from '../../support/webhook-sink-client'
 import { hooksApi, subscribe as hook, unsubscribe } from '../../support/webhooks'
 import { createTeammate } from '../../support/teammates'
@@ -216,6 +217,44 @@ test(
     await expect(rows.nth(2)).toContainText(published.title)
     await admin.goto('/admin/changelog?sort=newest')
     await expect(rows.nth(0)).toContainText(published.title)
+  }
+)
+
+test(
+  'CHG-A-01b search finds an older literal match on the first page',
+  { tag: ['@nightly', '@isolated'] },
+  async ({ asPerson, playwright, marker }) => {
+    // Filling a whole page can displace another worker's new draft.
+    test.skip(!ISOLATED, 'fills the admin list’s first page in the product-isolated job')
+    const api = await personApi(playwright, 'admin')
+    const title = `${marker} archive`
+    const term = `${marker}-50%_x`
+    try {
+      await createEntry(api, { title, content: `Update ${term} today` })
+      // Fill the first page with non-matches, including a wildcard lookalike.
+      for (let i = 0; i < 20; i++) {
+        await createEntry(api, { title: `${marker}-50aax ${i}` })
+      }
+    } finally {
+      await api.dispose()
+    }
+    const admin = await asPerson('admin')
+    const requests: string[] = []
+    const id = serverFnId('listChangelogsFn')
+    admin.on('request', (request) => {
+      if (request.url().includes(id)) requests.push(request.url())
+    })
+    await admin.goto(`/admin/changelog?status=draft&search=${encodeURIComponent(term)}`)
+    await expect(listRow(admin, title)).toBeVisible()
+    await expect(admin.getByText(`${marker}-50aax 1`, { exact: true })).toHaveCount(0)
+    expect(requests).toHaveLength(1)
+    const input = admin.getByPlaceholder('Search entries…')
+    await input.fill(`${marker}-absent`)
+    await expect(admin.getByText('No changelog entries match your search')).toBeVisible()
+    await input.fill(term.toUpperCase())
+    await expect(listRow(admin, title)).toBeVisible()
+    await admin.reload()
+    await expect(listRow(admin, title)).toBeVisible()
   }
 )
 
