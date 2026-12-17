@@ -26,7 +26,21 @@ vi.mock('@/components/conversation/thread', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/conversation/thread')>()
   return {
     ...actual,
-    ThreadViewport: () => <div data-testid="thread-viewport" />,
+    ThreadViewport: ({
+      rows,
+      renderRow,
+    }: {
+      rows: ConversationRow[]
+      renderRow: (row: ConversationRow) => React.ReactNode
+    }) => {
+      const survey = rows.find((row) => row.type === 'csat')
+      return (
+        <div data-testid="thread-viewport">
+          {rows.some((row) => row.type === 'load-older') && <span>Load older</span>}
+          {survey && renderRow(survey)}
+        </div>
+      )
+    },
     useThreadVirtualizer: () => ({ isAtEnd: () => true, scrollToEnd: () => {} }),
     useOlderMessages: () => ({ loadingOlder: false, loadOlder: () => {} }),
     useMarkReadOnIncoming: () => {},
@@ -56,6 +70,7 @@ vi.mock('@/lib/server/functions/tickets', () => ({
 
 import { VisitorSurfaceRpcProvider, type VisitorSurfaceRpc } from '@/lib/client/visitor-surface-rpc'
 import { HOST_SHOWN_MESSAGE } from '@/lib/client/hooks/use-host-shown'
+import type { ConversationRow } from '../conversation-rows'
 import { VisitorConversationThread } from '../visitor-conversation-thread'
 
 class FakeEventSource {
@@ -435,5 +450,98 @@ describe('VisitorConversationThread catches up when the host shows the frame aga
 
     hostShows(true)
     await waitFor(() => expect(rpc.listConversationMessages).toHaveBeenCalledTimes(1))
+  })
+})
+
+describe('A satisfaction rating during thread catch-up', () => {
+  const closed: Page = { messages: [message], hasMore: false, status: 'closed', csatRating: null }
+
+  async function closedThread() {
+    let read!: (page: Page) => void
+    let save!: (result: { ok: true }) => void
+    let fail!: (error: Error) => void
+    const rpc = makeRpc(() => new Promise<Page>((resolve) => (read = resolve)))
+    rpc.submitCsat.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          save = resolve
+          fail = reject
+        })
+    )
+    const stream = await renderThread(rpc)
+    act(() =>
+      stream.emit('conversation', {
+        kind: 'conversation',
+        conversation: { id: CONVERSATION_ID, status: 'closed', csatRating: null },
+      })
+    )
+    const great = await screen.findByRole('button', { name: 'Great' })
+    return {
+      rpc,
+      startRead: () => act(() => stream.onopen?.()),
+      rate: () => fireEvent.click(great),
+      answer: (page: Page) => act(async () => read(page)),
+      saved: () => act(async () => save({ ok: true })),
+      failed: () => act(async () => fail(new Error('rating failed'))),
+    }
+  }
+
+  it.each(['read first', 'rating first'])(
+    'keeps the comment focused on a stale read (%s)',
+    async (order) => {
+      const thread = await closedThread()
+      if (order === 'read first') thread.startRead()
+      thread.rate()
+      const input = await screen.findByRole('textbox', { name: 'Add a comment (optional)' })
+      input.focus()
+      fireEvent.change(input, { target: { value: 'Great support' } })
+      if (order === 'rating first') {
+        thread.startRead()
+        await thread.saved()
+      }
+      // Wait for the query update to render before checking the very same input.
+      await thread.answer({ ...closed, hasMore: true })
+      await screen.findByText('Load older')
+      expect(input).toBeInTheDocument()
+      expect(input).toHaveFocus()
+      expect(input).toHaveValue('Great support')
+      if (order === 'read first') await thread.saved()
+      thread.rpc.submitCsat.mockResolvedValueOnce({ ok: true })
+      fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }))
+      expect(thread.rpc.submitCsat).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: { conversationId: CONVERSATION_ID, rating: 5, comment: 'Great support' },
+        })
+      )
+    }
+  )
+
+  it('adopts a fresh unrated snapshot after a settled write', async () => {
+    const thread = await closedThread()
+    thread.rate()
+    await screen.findByRole('textbox', { name: 'Add a comment (optional)' })
+    await thread.saved()
+    thread.startRead()
+    await thread.answer(closed)
+    expect(await screen.findByRole('button', { name: 'Great' })).toBeInTheDocument()
+  })
+
+  it('offers a retry when the rating fails', async () => {
+    const thread = await closedThread()
+    thread.rate()
+    await screen.findByRole('textbox', { name: 'Add a comment (optional)' })
+    await thread.failed()
+    expect(await screen.findByRole('button', { name: 'Great' })).toBeInTheDocument()
+  })
+
+  it('still accepts a reopen while a rating is in flight', async () => {
+    const thread = await closedThread()
+    thread.startRead()
+    thread.rate()
+    const input = await screen.findByRole('textbox', { name: 'Add a comment (optional)' })
+    await thread.answer({ ...closed, status: 'open' })
+    await waitFor(() => expect(input).not.toBeInTheDocument())
+    await thread.saved()
+    expect(screen.queryByRole('button', { name: 'Great' })).toBeNull()
   })
 })
