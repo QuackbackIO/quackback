@@ -25,6 +25,8 @@ import { DEFAULT_TICKET_STAGE_LABELS } from '@/lib/shared/tickets'
 import { PriorityDot, PriorityMenuItems } from '@/components/admin/conversation/priority-control'
 import { AssigneeMenuItems } from '@/components/admin/conversation/assignee-control'
 import { useAdminTeamMembers } from '@/lib/client/hooks/use-team-members'
+import { useHasPermission } from '@/lib/client/hooks/use-root-context'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import { useInboxTeams } from '@/lib/client/queries/inbox-teams'
 import { ticketQueries } from '@/lib/client/queries/inbox'
 import {
@@ -287,9 +289,10 @@ export function TicketPriorityControl({
 // Watchers (support platform ticket-watchers): the caller's own watch/mute
 // state, plus a row of up to 5 watcher avatars (side by side, not overlapped,
 // so 24px initials stay readable; the row wraps under the control) that opens
-// a Popover (not a modal) listing every watcher, with a per-row remove and a
-// compact add-watcher select scoped to the same teammate roster the assignee
-// control reads.
+// a Popover (not a modal) listing every watcher. With ticket.assign the
+// popover also manages them: a per-row remove and a compact add-watcher select
+// over the teammates, where a teammate the ticket is hidden from is listed but
+// unavailable (they could not open it).
 // ---------------------------------------------------------------------------
 
 const REASON_LABEL: Record<TicketWatcher['reason'], MessageDescriptor> = {
@@ -297,6 +300,10 @@ const REASON_LABEL: Record<TicketWatcher['reason'], MessageDescriptor> = {
   assignee: { id: 'admin.inbox.ticketControls.reason.assignee', defaultMessage: 'Assignee' },
   replier: { id: 'admin.inbox.ticketControls.reason.replier', defaultMessage: 'Replied' },
   manual: { id: 'admin.inbox.ticketControls.reason.manual', defaultMessage: 'Added' },
+  participant: {
+    id: 'admin.ticketWatchers.reason.participant',
+    defaultMessage: 'Shared with',
+  },
 }
 
 function isMuted(mutedUntil: Date | string | null | undefined): boolean {
@@ -305,9 +312,12 @@ function isMuted(mutedUntil: Date | string | null | undefined): boolean {
 }
 
 /** The caller's own watch/mute control, plus the watcher avatar stack. Renders
- *  in the ticket Properties section (inbox-detail-panel.tsx), ticket items only. */
+ *  in the ticket Properties section and on a conversation's linked ticket card
+ *  (inbox-detail-panel.tsx). Managing other watchers needs ticket.assign; the
+ *  server fns enforce it regardless. */
 export function TicketWatchControl({ ticketId }: { ticketId: TicketId }) {
   const intl = useOptionalIntl()
+  const canManage = useHasPermission(PERMISSIONS.TICKET_ASSIGN)
   const { data: status } = useQuery(ticketQueries.watchStatus(ticketId))
   const { data: watchers } = useQuery(ticketQueries.watchers(ticketId))
   const watch = useWatchTicket()
@@ -438,7 +448,7 @@ export function TicketWatchControl({ ticketId }: { ticketId: TicketId }) {
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <WatcherAvatarStack ticketId={ticketId} watchers={watchers} />
+      <WatcherAvatarStack ticketId={ticketId} watchers={watchers} canManage={canManage} />
     </div>
   )
 }
@@ -446,14 +456,18 @@ export function TicketWatchControl({ ticketId }: { ticketId: TicketId }) {
 function WatcherAvatarStack({
   ticketId,
   watchers,
+  canManage,
 }: {
   ticketId: TicketId
   watchers: TicketWatcher[] | undefined
+  canManage: boolean
 }) {
   const intl = useOptionalIntl()
   const [open, setOpen] = useState(false)
   const displayed = watchers?.slice(0, 5) ?? []
   const remaining = Math.max(0, (watchers?.length ?? 0) - 5)
+  // Nothing to show and nothing the caller may do: no empty "Add" affordance.
+  if (displayed.length === 0 && !canManage) return null
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -462,10 +476,17 @@ function WatcherAvatarStack({
           <button
             type="button"
             className="flex items-center gap-0.5 transition-opacity hover:opacity-80"
-            aria-label={intl.formatMessage({
-              id: 'admin.inbox.ticketControls.manageWatchers',
-              defaultMessage: 'Manage watchers',
-            })}
+            aria-label={
+              canManage
+                ? intl.formatMessage({
+                    id: 'admin.inbox.ticketControls.manageWatchers',
+                    defaultMessage: 'Manage watchers',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.ticketWatchers.view',
+                    defaultMessage: 'See watchers',
+                  })
+            }
           >
             {displayed.map((w) => (
               <Avatar
@@ -497,7 +518,7 @@ function WatcherAvatarStack({
         )}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 p-0" sideOffset={4}>
-        <WatcherManagePanel ticketId={ticketId} watchers={watchers ?? []} />
+        <WatcherManagePanel ticketId={ticketId} watchers={watchers ?? []} canManage={canManage} />
       </PopoverContent>
     </Popover>
   )
@@ -506,17 +527,23 @@ function WatcherAvatarStack({
 function WatcherManagePanel({
   ticketId,
   watchers,
+  canManage,
 }: {
   ticketId: TicketId
   watchers: TicketWatcher[]
+  canManage: boolean
 }) {
   const intl = useOptionalIntl()
-  const { data: members } = useAdminTeamMembers()
+  const { data: teammates } = useQuery({
+    ...ticketQueries.watcherCandidates(ticketId),
+    enabled: canManage,
+  })
   const addWatcher = useAdminAddTicketWatcher()
   const removeWatcher = useAdminRemoveTicketWatcher()
 
   const watcherIds = new Set(watchers.map((w) => w.principalId))
-  const candidates = (members ?? []).filter((m) => !watcherIds.has(m.id))
+  const candidates = (teammates ?? []).filter((m) => !watcherIds.has(m.principalId))
+  const addable = candidates.some((m) => m.canView)
 
   return (
     <div>
@@ -552,91 +579,103 @@ function WatcherManagePanel({
                 <Badge size="sm" variant="subtle">
                   {REASON_LABEL[w.reason] ? intl.formatMessage(REASON_LABEL[w.reason]) : w.reason}
                 </Badge>
-                <button
-                  type="button"
-                  onClick={() =>
-                    removeWatcher.mutate(
-                      { ticketId, principalId: w.principalId },
-                      {
-                        onError: () =>
-                          toast.error(
-                            intl.formatMessage({
-                              id: 'admin.inbox.ticketControls.failedToRemoveWatcher',
-                              defaultMessage: 'Failed to remove watcher',
-                            })
-                          ),
-                      }
-                    )
-                  }
-                  disabled={
-                    removeWatcher.isPending &&
-                    removeWatcher.variables?.principalId === w.principalId
-                  }
-                  className="hidden size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive group-hover:flex"
-                  aria-label={intl.formatMessage({
-                    id: 'admin.inbox.ticketControls.removeWatcher',
-                    defaultMessage: 'Remove watcher',
-                  })}
-                >
-                  <XMarkIcon className="size-3.5" />
-                </button>
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      removeWatcher.mutate(
+                        { ticketId, principalId: w.principalId },
+                        {
+                          onError: () =>
+                            toast.error(
+                              intl.formatMessage({
+                                id: 'admin.inbox.ticketControls.failedToRemoveWatcher',
+                                defaultMessage: 'Failed to remove watcher',
+                              })
+                            ),
+                        }
+                      )
+                    }
+                    disabled={
+                      removeWatcher.isPending &&
+                      removeWatcher.variables?.principalId === w.principalId
+                    }
+                    className="hidden size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive group-hover:flex"
+                    aria-label={intl.formatMessage({
+                      id: 'admin.inbox.ticketControls.removeWatcher',
+                      defaultMessage: 'Remove watcher',
+                    })}
+                  >
+                    <XMarkIcon className="size-3.5" />
+                  </button>
+                )}
               </div>
             ))}
           </div>
         )}
       </div>
-      <div className="border-t border-border/30 p-2">
-        <Select
-          value=""
-          disabled={addWatcher.isPending || candidates.length === 0}
-          onValueChange={(principalId) =>
-            addWatcher.mutate(
-              { ticketId, principalId: principalId as PrincipalId },
-              {
-                onError: () =>
-                  toast.error(
-                    intl.formatMessage({
-                      id: 'admin.inbox.ticketControls.failedToAddWatcher',
-                      defaultMessage: 'Failed to add watcher',
-                    })
-                  ),
-              }
-            )
-          }
-        >
-          <SelectTrigger size="sm" className="w-full">
-            <PlusIcon className="size-3.5 shrink-0" />
-            <SelectValue
-              placeholder={
-                candidates.length === 0
-                  ? intl.formatMessage({
-                      id: 'admin.inbox.ticketControls.noMoreTeammates',
-                      defaultMessage: 'No more teammates',
-                    })
-                  : intl.formatMessage({
-                      id: 'admin.inbox.ticketControls.addWatcherPlaceholder',
-                      defaultMessage: 'Add watcher…',
-                    })
-              }
-            />
-          </SelectTrigger>
-          <SelectContent className="max-h-56">
-            {candidates.map((m) => (
-              <SelectItem key={m.id} value={m.id}>
-                <Avatar src={m.image} name={m.name ?? m.email} className="size-5 text-xs" />
-                <span className="truncate">
-                  {m.name ??
-                    m.email ??
-                    intl.formatMessage({
-                      id: 'admin.inbox.ticketControls.unnamed',
-                      defaultMessage: 'Unnamed',
-                    })}
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+      {canManage && (
+        <div className="border-t border-border/30 p-2">
+          <Select
+            value=""
+            disabled={addWatcher.isPending || !addable}
+            onValueChange={(principalId) =>
+              addWatcher.mutate(
+                { ticketId, principalId: principalId as PrincipalId },
+                {
+                  onError: () =>
+                    toast.error(
+                      intl.formatMessage({
+                        id: 'admin.inbox.ticketControls.failedToAddWatcher',
+                        defaultMessage: 'Failed to add watcher',
+                      })
+                    ),
+                }
+              )
+            }
+          >
+            <SelectTrigger size="sm" className="w-full">
+              <PlusIcon className="size-3.5 shrink-0" />
+              <SelectValue
+                placeholder={
+                  addable
+                    ? intl.formatMessage({
+                        id: 'admin.inbox.ticketControls.addWatcherPlaceholder',
+                        defaultMessage: 'Add watcher…',
+                      })
+                    : intl.formatMessage({
+                        id: 'admin.inbox.ticketControls.noMoreTeammates',
+                        defaultMessage: 'No more teammates',
+                      })
+                }
+              />
+            </SelectTrigger>
+            <SelectContent className="max-h-56">
+              {candidates.map((m) => (
+                <SelectItem key={m.principalId} value={m.principalId} disabled={!m.canView}>
+                  <Avatar src={m.avatarUrl} name={m.name ?? m.email} className="size-5 text-xs" />
+                  <span className="truncate">
+                    {m.name ??
+                      m.email ??
+                      intl.formatMessage({
+                        id: 'admin.inbox.ticketControls.unnamed',
+                        defaultMessage: 'Unnamed',
+                      })}
+                  </span>
+                  {!m.canView && (
+                    <span className="ms-auto shrink-0 text-[11px] text-muted-foreground">
+                      {intl.formatMessage({
+                        id: 'admin.ticketWatchers.cannotSee',
+                        defaultMessage: "Can't see this ticket",
+                      })}
+                    </span>
+                  )}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
     </div>
   )
 }

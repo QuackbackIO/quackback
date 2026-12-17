@@ -229,6 +229,11 @@ export const ACTION_EDITOR_MESSAGES = {
     defaultMessage:
       'Applies to the conversation’s linked customer ticket. No linked ticket fails this step.',
   },
+  ticketWatcherHint: {
+    id: 'admin.automation.builder.action.ticketWatcherHint',
+    defaultMessage:
+      'Adds them as a watcher of the conversation’s linked customer ticket. No linked ticket, or a teammate who can’t see it, fails this step.',
+  },
   ticketType: { id: 'admin.automation.builder.action.ticketType', defaultMessage: 'Ticket type' },
   categoryDefault: {
     id: 'admin.automation.builder.action.categoryDefault',
