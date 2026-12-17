@@ -9,7 +9,7 @@
  */
 import { z } from 'zod'
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
-import { isValidTypeId } from '@quackback/ids'
+import { InvalidTypeIdError, isValidTypeId } from '@quackback/ids'
 import type {
   ConversationId,
   ConversationMessageId,
@@ -580,7 +580,14 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
 
   // A specific thread (history row / ?c= deep link) or the active one (default).
   const active = target
-    ? await getConversationForVisitor(target as ConversationId, ctx.principal.id)
+    ? await getConversationForVisitor(target as ConversationId, ctx.principal.id).catch(
+        (error: unknown) => {
+          // A truncated link has the same greeting as an unknown id. A real
+          // read failure must still block sending until the retry succeeds.
+          if (error instanceof InvalidTypeIdError) return { conversation: null, isReadOnly: false }
+          throw error
+        }
+      )
     : await getActiveConversationForVisitor(ctx.principal.id)
   const conversation = active.conversation
   // Anonymous visitors carry a synthetic placeholder email — it must not count

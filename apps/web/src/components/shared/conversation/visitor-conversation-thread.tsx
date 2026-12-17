@@ -342,6 +342,20 @@ export function VisitorConversationThread({
   const firstName = firstNameOf(currentUser?.name)
 
   const [loading, setLoading] = useState(true)
+  // The skeleton belongs to the first load. Sending to an existing thread
+  // needs a confirmed destination on every session change and retry.
+  const [attempt, setAttempt] = useState(0)
+  const [settled, setSettled] = useState<{
+    sessionVersion: number | string
+    conversationTarget?: ConversationId | 'new'
+    attempt: number
+    failed: boolean
+  }>()
+  const readPending =
+    settled?.attempt !== attempt ||
+    settled.sessionVersion !== sessionVersion ||
+    settled.conversationTarget !== conversationTarget
+  const loadFailed = !readPending && settled.failed
   const [conversationId, setConversationId] = useState<ConversationId | null>(null)
   // The conversation the FIRST send created. A fresh visitor's first send
   // mints their anonymous session, which bumps sessionVersion and re-runs the
@@ -532,6 +546,8 @@ export function VisitorConversationThread({
   // identify swaps the actor.
   useEffect(() => {
     let cancelled = false
+    const request =
+      conversationTarget === 'new' ? null : { sessionVersion, conversationTarget, attempt }
     void (async () => {
       try {
         // 'new' → null (blank greeting) until the first send creates a thread,
@@ -545,6 +561,7 @@ export function VisitorConversationThread({
           headers: getAuthHeaders(),
         })
         if (cancelled) return
+        if (request) setSettled({ ...request, failed: false })
         // A 'new'-target reload can race the first send (minting the anonymous
         // session bumps sessionVersion mid-send): if the send has created a
         // thread meanwhile, drop this stale greeting-only response instead of
@@ -577,7 +594,7 @@ export function VisitorConversationThread({
         }
         setConversationId((conv?.id as ConversationId | undefined) ?? null)
       } catch {
-        /* leave greeting-only state */
+        if (!cancelled && request) setSettled({ ...request, failed: true })
       } finally {
         if (!cancelled) {
           setLoading(false)
@@ -593,7 +610,7 @@ export function VisitorConversationThread({
       if (previous) ticketThread.current = { conversationId: previous.conversationId }
     }
     // getAuthHeaders is identity-stable per surface; sessionVersion is the reload key.
-  }, [sessionVersion, conversationTarget])
+  }, [sessionVersion, conversationTarget, attempt])
 
   // Count both stream events and confirmed sends that a pending read
   // could undo. A polling visitor never gets a stream echo of their send.
@@ -1002,7 +1019,11 @@ export function VisitorConversationThread({
   // during the initial load: assistant/email-reply state is unknown until the
   // thread arrives, and a hint that shows then vanishes reads as a glitch.
   const showOfflineHint =
-    !loading && !assistant && !available && (canEmailReply ? Boolean(offlineMessage) : true)
+    !loading &&
+    !loadFailed &&
+    !assistant &&
+    !available &&
+    (canEmailReply ? Boolean(offlineMessage) : true)
 
   // Phase C conversational block layer: every block's derived state, computed
   // ONCE per [messages, conversationStatus] change and threaded into rows,
@@ -1019,7 +1040,7 @@ export function VisitorConversationThread({
   // messages stream in; getItemKey (message id) lets the virtualizer hold the
   // viewport when older history is prepended.
   const hasGreeting = !hasMoreOlder && !!welcomeMessage
-  const showEmpty = !loading && messages.length === 0 && !welcomeMessage
+  const showEmpty = !loading && !loadFailed && messages.length === 0 && !welcomeMessage
   const rows = useMemo(
     () =>
       buildConversationRows({
@@ -1103,6 +1124,10 @@ export function VisitorConversationThread({
     onMarked: onVisitorRead,
   })
 
+  // A missing id creates a conversation. Keep the draft editable until
+  // the read tells us which thread a reply belongs to.
+  const resolvingThread = conversationTarget !== 'new' && (readPending || loadFailed)
+
   const send = useCallback(async () => {
     const { text: typed, doc } = composerDraft.get()
     const text = typed.trim()
@@ -1111,6 +1136,7 @@ export function VisitorConversationThread({
     if (
       (!text && !docHasContentNode(doc) && !hasAttachments) ||
       sending ||
+      resolvingThread ||
       uploading ||
       composerLock.disabled
     ) {
@@ -1203,6 +1229,7 @@ export function VisitorConversationThread({
     }
   }, [
     composerDraft,
+    resolvingThread,
     clearComposer,
     sending,
     conversationId,
@@ -1633,6 +1660,22 @@ export function VisitorConversationThread({
         </div>
       )}
 
+      {loadFailed && (
+        <div role="alert" className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+          <FormattedMessage
+            id="widget.postDetail.error.somethingWrong"
+            defaultMessage="Something went wrong"
+          />
+          <button
+            type="button"
+            className="underline"
+            onClick={() => setAttempt((value) => value + 1)}
+          >
+            <FormattedMessage id="widget.tickets.blockCard.retry" defaultMessage="Try again" />
+          </button>
+        </div>
+      )}
+
       {/* Composer is always available. A closed thread reopens on the next send
           unless the workspace prevents replies to closed conversations (a
           rating or button tap still goes through), so we keep the composer and
@@ -1776,7 +1819,7 @@ export function VisitorConversationThread({
             <ComposerSendButton
               draft={composerDraft}
               hasAttachments={pendingAttachments.length > 0}
-              busy={sending || uploading || composerLock.disabled}
+              busy={sending || resolvingThread || uploading || composerLock.disabled}
               onSend={() => void send()}
               label={intl.formatMessage({
                 id: 'widget.messenger.send',
