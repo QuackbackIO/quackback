@@ -58,6 +58,11 @@ answer these messages. Teardown restores the previous settings. The worker
 sends real widget messages, kills only the process it launched, then starts
 a fresh process against the same Postgres database.
 
+The status cases create a service and an incident through the app, with
+subscriber notifications off. They check the public timeline after a lost
+acknowledgement and after a crash between two independent workflows.
+Only the original workflows can add an update when the job is retried.
+
 The tests advance their own timer and lease deadlines in SQL. Database row
 and table locks let a test stop the worker during a workflow lookup, while
 claiming a wait or between an action and its acknowledgement. The tests
