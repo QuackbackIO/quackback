@@ -60,6 +60,7 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
     isIdentified,
     user,
     canPortalHandoff,
+    ensureSession,
     ensureSessionThen,
     emitEvent,
     sessionVersion,
@@ -129,30 +130,36 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
       parentId?: string,
       attachments?: Array<{ fileId: string }>
     ) => {
-      await ensureSessionThen(async () => {
-        const result = throwIfAttachmentRefusal(
-          throwIfPortalAccessRefusal(
-            await widgetCreateCommentFn({
-              data: {
-                postId,
-                content,
-                contentJson: contentJson ?? undefined,
-                parentId,
-                ...(attachments ? { attachments } : {}),
-              },
-              headers: getWidgetAuthHeaders(),
-            })
-          )
+      // A missing session must leave the draft available for retry.
+      if (!(await ensureSession()))
+        throw new Error(
+          intl.formatMessage({
+            id: 'widget.home.form.errorSession',
+            defaultMessage: 'Could not create session. Please try again.',
+          })
         )
-        emitEvent('comment:created', {
-          postId,
-          commentId: result.comment.id,
-          parentId: parentId ?? null,
-        })
-        queryClient.invalidateQueries({ queryKey: widgetQueryKeys.postDetail.all })
+      const result = throwIfAttachmentRefusal(
+        throwIfPortalAccessRefusal(
+          await widgetCreateCommentFn({
+            data: {
+              postId,
+              content,
+              contentJson: contentJson ?? undefined,
+              parentId,
+              ...(attachments ? { attachments } : {}),
+            },
+            headers: getWidgetAuthHeaders(),
+          })
+        )
+      )
+      emitEvent('comment:created', {
+        postId,
+        commentId: result.comment.id,
+        parentId: parentId ?? null,
       })
+      queryClient.invalidateQueries({ queryKey: widgetQueryKeys.postDetail.all })
     },
-    [ensureSessionThen, emitEvent, postId, queryClient]
+    [ensureSession, emitEvent, postId, queryClient, intl]
   )
 
   const handleSubmitReply = useCallback(

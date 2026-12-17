@@ -6,7 +6,7 @@
  * api journeys run in the shared shards; the browser journeys need the widget
  * switched on (off on a fresh workspace) and run in product-isolated.
  *
- * Journeys: FBP-W-03 FBP-W-05 FBP-W-07 FBP-W-12 FBP-W-13 FBP-W-14
+ * Journeys: FBP-W-03 FBP-W-05 FBP-W-07 FBP-W-12 FBP-W-13 FBP-W-14 FBP-W-15
  */
 import type { FrameLocator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -262,6 +262,58 @@ test.describe('widget feedback', () => {
           expect(rows).toHaveLength(1)
           expect(rows[0].parent_id).toBeNull()
         })
+      }
+    )
+
+    test(
+      'FBP-W-15 a failed anonymous session leaves a widget reply ready to retry',
+      { tag: ['@nightly', '@isolated'] },
+      async ({ page, marker }) => {
+        await withSettings(
+          { ...WIDGET_ON, portal_config: { 'features.allowAnonymous': true } },
+          async () => {
+            const word = wordFor(marker),
+              board = await createBoard(marker)
+            const target = await seedPost(board, { title: word + ' feedback' })
+            const previous = await widgetCustomer(marker, 'previous')
+            const parent = await seedComment(target, {
+              content: 'A comment to reply to',
+              principalUuid: previous.principalUuid,
+            })
+            const widget = await openWidget(page, {})
+            await widget.getByRole('button', { name: 'Search posts' }).click()
+            await widget
+              .getByRole('searchbox', { name: 'Search popular posts' })
+              .or(widget.getByRole('textbox', { name: 'Search popular posts' }))
+              .fill(word)
+            await widget.getByText(target.title).click()
+            await widget.getByRole('button', { name: 'Reply', exact: true }).first().click()
+            const form = widget.getByTestId('widget-reply-editor').first()
+            const editor = form.locator('.ProseMirror')
+            const post = form.locator('..').getByRole('button', { name: 'Post', exact: true })
+            const text = marker + ' saved reply'
+            await editor.fill(text)
+            await expect(post).toBeEnabled()
+            const anonymous = '**/api/auth/sign-in/anonymous'
+            await page.route(
+              anonymous,
+              (route) => route.fulfill({ status: 503, json: { message: 'Unavailable' } }),
+              { times: 1 }
+            )
+            const failed = page.waitForResponse(anonymous)
+            await post.click()
+            expect((await failed).status()).toBe(503)
+            await expect(editor).toContainText(text)
+            await expect(post).toBeEnabled()
+            await post.click()
+            await expect(form).not.toContainText(text)
+            await expect(widget.getByText(text, { exact: true })).toHaveCount(1)
+            const rows =
+              await supportDb()`SELECT parent_id FROM post_comments WHERE post_id=${target.uuid} AND content=${text}`
+            expect(rows).toHaveLength(1)
+            expect(rows[0].parent_id).toBe(parent.uuid)
+          }
+        )
       }
     )
 
