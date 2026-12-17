@@ -209,14 +209,20 @@ test(
     await expect(listRow(admin, scheduled.title)).toBeVisible()
     await expect(listRow(admin, published.title)).toHaveCount(0)
 
-    // ?sort=oldest is written by the sort control and orders by creation.
-    await admin.goto('/admin/changelog?sort=oldest')
+    // Limit both sorts to this test’s three entries. Older rows from other
+    // runs can otherwise fill the entire first page when sorting oldest first.
+    const search = encodeURIComponent(marker)
     const rows = admin.locator('div.group').filter({ hasText: marker })
+    await admin.goto(`/admin/changelog?sort=oldest&search=${search}`)
     await expect(rows).toHaveCount(3)
     await expect(rows.nth(0)).toContainText(draft.title)
+    await expect(rows.nth(1)).toContainText(scheduled.title)
     await expect(rows.nth(2)).toContainText(published.title)
-    await admin.goto('/admin/changelog?sort=newest')
+    await admin.goto(`/admin/changelog?sort=newest&search=${search}`)
+    await expect(rows).toHaveCount(3)
     await expect(rows.nth(0)).toContainText(published.title)
+    await expect(rows.nth(1)).toContainText(scheduled.title)
+    await expect(rows.nth(2)).toContainText(draft.title)
   }
 )
 
