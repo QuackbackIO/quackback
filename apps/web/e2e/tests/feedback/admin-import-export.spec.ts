@@ -16,6 +16,7 @@ import { fromUuid, generateId, toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { personApi, callServerFn } from '../../support/server-fns'
 import { supportDb } from '../../support/db'
+import { waitForHydration } from '../../utils/helpers'
 import { createRole } from '../../support/access'
 import {
   makeBoard,
@@ -875,6 +876,57 @@ test.describe('imports hub', () => {
       ).toBeVisible()
       const [one] = await postsTitled(`${marker} hub one`)
       expect(one.board_id).toBe(uuid(board.id))
+    }
+  )
+
+  test(
+    'FBA-X-08b losing the response after commit still imports each row only once on retry',
+    { tag: '@core' },
+    async ({ playwright, asPerson, marker }) => {
+      test.setTimeout(60_000)
+      const api = await personApi(playwright, 'admin')
+      const board = await makeBoard(api, marker)
+      await api.dispose()
+      const admin = await asPerson('admin')
+      await admin.goto('/admin/settings/imports')
+      const selector = admin.getByRole('combobox').filter({ hasText: 'Default board (optional)' })
+      await waitForHydration(selector)
+      await selector.click()
+      await admin.getByRole('option', { name: board.name }).click()
+      const title = marker + ' import this once'
+      const csv = csvOf([row({ title })], COLUMNS)
+      const filename = marker + '-once.csv'
+      await admin.locator('input[type="file"]').setInputFiles({
+        name: filename,
+        mimeType: 'text/csv',
+        buffer: Buffer.from(csv),
+      })
+      const button = admin.getByRole('button', { name: /^Import 1 post/ })
+      await expect(button).toBeVisible()
+      const runs: string[] = []
+      await admin.route('**/api/import', async (route) => {
+        // Race two requests for one preview, then lose both acknowledgements.
+        const first = runs.length === 0
+        const send = () => route.fetch({ maxRetries: 0 })
+        const responses = first ? await Promise.all([send(), send()]) : [await send()]
+        for (const stored of responses) {
+          expect(stored.status()).toBe(202)
+          runs.push((await stored.json()).runId)
+        }
+        if (first) return route.abort('failed')
+        return route.fulfill({ response: responses[0] })
+      })
+      await button.click()
+      await expect(admin.getByText('Could not start the import')).toBeVisible()
+      await expect.poll(async () => (await postsTitled(title)).length).toBe(1)
+      await button.click()
+      await expect(admin.getByText('Import complete')).toBeVisible({ timeout: 30_000 })
+      const stored = await sql()`SELECT id FROM import_runs WHERE file_name=${filename}`
+      expect(await postsTitled(title)).toHaveLength(1)
+      expect(stored).toHaveLength(1)
+      expect(runs).toEqual([runs[0], runs[0], runs[0]])
+      await admin.reload()
+      await expect(admin.getByRole('row').filter({ hasText: filename })).toHaveCount(1)
     }
   )
 

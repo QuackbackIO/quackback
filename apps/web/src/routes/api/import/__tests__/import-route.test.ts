@@ -12,12 +12,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const hoisted = vi.hoisted(() => ({
+  transaction: { execute: vi.fn() },
   mockValidateAccess: vi.fn(),
   mockCreateImportRun: vi.fn(),
   mockEnqueueImportCommitJob: vi.fn(),
   mockGetBoardById: vi.fn(),
   mockListBoards: vi.fn(),
   mockPreviewImport: vi.fn(),
+}))
+
+vi.mock('@/lib/server/db', async (original) => ({
+  ...(await original<typeof import('@/lib/server/db')>()),
+  db: {
+    transaction: async (run: (tx: typeof hoisted.transaction) => unknown) =>
+      run(hoisted.transaction),
+  },
 }))
 
 vi.mock('@/lib/server/functions/workspace', () => ({
@@ -163,10 +172,12 @@ describe('POST /api/import — Content-Length pre-check', () => {
     expect(body.status).toBe('pending')
     expect(body.totalRows).toBe(1)
     expect(hoisted.mockCreateImportRun).toHaveBeenCalledWith(
-      expect.objectContaining({ source: 'csv', fileName: 'import.csv' })
+      expect.objectContaining({ source: 'csv', fileName: 'import.csv' }),
+      hoisted.transaction
     )
     expect(hoisted.mockEnqueueImportCommitJob).toHaveBeenCalledWith(
-      expect.objectContaining({ runId: 'import_run_1', source: 'csv' })
+      expect.objectContaining({ runId: 'import_run_1', source: 'csv' }),
+      hoisted.transaction
     )
   })
 })
@@ -214,8 +225,14 @@ describe('POST /api/import — mode=dry_run (§I2)', () => {
     const res = await handleImportPost(request)
 
     expect(res.status).toBe(200)
-    const body = (await res.json()) as { totalRows: number }
+    const body = (await res.json()) as {
+      totalRows: number
+      attemptId: string
+      targetBoardId: string
+    }
     expect(body.totalRows).toBe(1)
+    expect(body.attemptId).toMatch(/^import_run_/)
+    expect(body.targetBoardId).toBeTruthy()
     expect(hoisted.mockPreviewImport).toHaveBeenCalledTimes(1)
     expect(hoisted.mockCreateImportRun).not.toHaveBeenCalled()
     expect(hoisted.mockEnqueueImportCommitJob).not.toHaveBeenCalled()

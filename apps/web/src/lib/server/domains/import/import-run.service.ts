@@ -8,6 +8,7 @@
  */
 import { db, importRuns, postTags, and, eq, desc, isNull } from '@/lib/server/db'
 import type {
+  Transaction,
   ImportRunSource,
   ImportRunStatus,
   ImportRunTotals,
@@ -31,15 +32,19 @@ export interface ImportRunRecord {
 }
 
 export interface CreateImportRunInput {
+  id?: ImportRunId
   source: ImportRunSource
   fileName: string
   initiatedByPrincipalId: PrincipalId
 }
 
 /** Create the run row in `pending` state. Called synchronously from the route so the caller gets a run id back immediately. */
-export async function createImportRun(input: CreateImportRunInput): Promise<ImportRunRecord> {
-  const id = createId('import_run')
-  const [row] = await db
+export async function createImportRun(
+  input: CreateImportRunInput,
+  executor: Transaction | typeof db = db
+): Promise<ImportRunRecord> {
+  const id = input.id ?? createId('import_run')
+  const [row] = await executor
     .insert(importRuns)
     .values({
       id,
@@ -81,8 +86,11 @@ export async function failImportRun(id: ImportRunId, message: string): Promise<v
     .where(eq(importRuns.id, id))
 }
 
-export async function getImportRun(id: ImportRunId): Promise<ImportRunRecord> {
-  const row = await db.query.importRuns.findFirst({ where: eq(importRuns.id, id) })
+export async function getImportRun(
+  id: ImportRunId,
+  executor: Transaction | typeof db = db
+): Promise<ImportRunRecord> {
+  const row = await executor.query.importRuns.findFirst({ where: eq(importRuns.id, id) })
   if (!row) {
     throw new NotFoundError('IMPORT_RUN_NOT_FOUND', `Import run ${id} not found`)
   }

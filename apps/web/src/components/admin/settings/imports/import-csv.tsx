@@ -34,6 +34,8 @@ import { RunTotals } from './run-totals'
 type Step = 'idle' | 'reviewing' | 'committing' | 'done' | 'failed'
 
 interface PreviewResponse {
+  attemptId?: string
+  targetBoardId?: string
   totalRows: number
   counts: {
     byBoard: Record<string, number>
@@ -167,14 +169,6 @@ export function ImportCsv() {
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
-  function buildFormData(mode: 'dry_run' | 'commit'): FormData {
-    const formData = new FormData()
-    formData.append('file', file!)
-    if (boardId) formData.append('boardId', boardId)
-    formData.append('mode', mode)
-    return formData
-  }
-
   async function handleFileChosen(chosen: File) {
     setIsSubmitting(true)
     try {
@@ -213,9 +207,14 @@ export function ImportCsv() {
   }
 
   async function handleCommit() {
+    if (!file || !preview) return
     setIsSubmitting(true)
     try {
-      const res = await fetch('/api/import', { method: 'POST', body: buildFormData('commit') })
+      // Retry the same review, even when the workspace's default board
+      // changed after the preview. A new review gets its own attempt ID.
+      const data = buildFormDataFor(file, boardId || preview.targetBoardId || '', 'commit')
+      if (preview.attemptId) data.set('attemptId', preview.attemptId)
+      const res = await fetch('/api/import', { method: 'POST', body: data })
       const body = await res.json()
       if (res.status !== 202) {
         toast.error(
