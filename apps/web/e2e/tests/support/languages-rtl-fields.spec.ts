@@ -28,6 +28,7 @@
  */
 import type { FrameLocator, Locator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import {
   expectDocIn,
   hcLanguages,
@@ -324,9 +325,12 @@ test.describe('what a visitor types into forms reads in its own direction', () =
             const token = mintCsatToken(conversation.id, customer.principalId)
             await page.goto(`/csat?token=${encodeURIComponent(token)}&rating=4`)
             await expectDocIn(page, language.code)
-            await page
-              .getByRole('button', { name: words(language.code, 'ratingPage.send') })
-              .click()
+            // Before hydration the rating form does a read-only GET, leaving the comment field closed.
+            const sendButton = page.getByRole('button', {
+              name: words(language.code, 'ratingPage.send'),
+            })
+            await waitForHydration(sendButton)
+            await sendButton.click()
             await typeIntoField(
               'rating comment',
               page.getByLabel(words(language.code, 'ratingPage.commentLabel')),

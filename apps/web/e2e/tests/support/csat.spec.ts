@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import { clientIp } from '../../support/api-client'
 import { pollFor, supportDb } from '../../support/db'
 import { linksIn, waitForEmailLog } from '../../support/mailpit'
@@ -45,8 +46,10 @@ import {
 
 /** Pick a rating on the /csat page and send it. */
 async function sendRating(page: Page, rating: number) {
+  const sendButton = page.getByRole('button', { name: /^(Send|Update) rating$/ })
+  await waitForHydration(sendButton)
   await page.getByRole('radio', { name: WORDS[rating - 1], exact: true }).check({ force: true })
-  await page.getByRole('button', { name: /^(Send|Update) rating$/ }).click()
+  await sendButton.click()
 }
 
 const WORDS = ['Very bad', 'Bad', 'Okay', 'Good', 'Great']
@@ -771,7 +774,9 @@ test.describe('ratings by email', () => {
       const response = await page.goto(`${csatUrl(conversation.id, customer.principalId)}&rating=4`)
       expect(response?.status()).toBe(200)
       await expect(page.getByRole('radio', { name: 'Good', exact: true })).toBeChecked()
-      await page.getByRole('button', { name: 'Send rating' }).click()
+      const sendButton = page.getByRole('button', { name: 'Send rating' })
+      await waitForHydration(sendButton)
+      await sendButton.click()
       await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
       expect((await waitForRating(conversation.uuid)).csat_rating).toBe(4)
       await Promise.all([admin.dispose(), customerApi.dispose()])

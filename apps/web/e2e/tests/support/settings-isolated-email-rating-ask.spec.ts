@@ -14,6 +14,7 @@
  * found by their address is this test's own.
  */
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { linksIn, waitForEmailLog } from '../../support/mailpit'
 import { supportEnv } from '../../support/env'
@@ -143,7 +144,9 @@ test(
             const third = new URL(links[2])
             await page.goto(third.pathname + third.search)
             await expect(page.getByRole('radio', { name: WORDS[2], exact: true })).toBeChecked()
-            await page.getByRole('button', { name: 'Send rating' }).click()
+            const sendButton = page.getByRole('button', { name: 'Send rating' })
+            await waitForHydration(sendButton)
+            await sendButton.click()
             await expect(
               page.getByRole('heading', { name: 'Thanks for your rating' })
             ).toBeVisible()
