@@ -17,7 +17,11 @@ type PreviewServerTheme = {
   }
 }
 
+export type PreviewPalette = { primary: string; background: string }
+
 interface WidgetPreviewProps {
+  /** The colours the embedded document actually uses, including custom CSS. */
+  onPalette?: (palette: PreviewPalette) => void
   position: 'bottom-right' | 'bottom-left'
   /** Launcher button label — the trigger renders as a pill when set. */
   label?: string
@@ -82,6 +86,7 @@ export function WidgetPreview({
   greeting,
   scene,
   sceneKey,
+  onPalette,
   open,
   onOpenChange,
   theme = 'light',
@@ -89,6 +94,7 @@ export function WidgetPreview({
 }: WidgetPreviewProps) {
   const intl = useIntl()
   const hostRef = useRef<HTMLDivElement>(null)
+  const frameRef = useRef<HTMLIFrameElement>(null)
   const launcherRef = useRef<LauncherHandle | null>(null)
   const themeConfigRef = useRef<PreviewServerTheme | null>(null)
   const [ownOpen, setOwnOpen] = useState(true)
@@ -199,10 +205,27 @@ export function WidgetPreview({
       if (event.origin !== window.location.origin) return
       const msg = event.data as { type?: string } | null
       if (msg?.type === 'quackback:close') setOpenRef.current(false)
+      // The widget installs its workspace styles before announcing readiness.
+      // Its launcher colours can differ (e.g. contrast adjustments).
+      const frame = frameRef.current
+      if (
+        !onPalette ||
+        msg?.type !== 'quackback:ready' ||
+        !frame ||
+        event.source !== frame.contentWindow
+      )
+        return
+      const root = frame.contentDocument?.documentElement
+      if (!root) return
+      const tokens = getComputedStyle(root)
+      onPalette({
+        primary: tokens.getPropertyValue('--primary').trim(),
+        background: tokens.getPropertyValue('--background').trim(),
+      })
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [])
+  }, [onPalette])
 
   return (
     <div className={cn('h-full', theme === 'dark' && 'dark')}>
@@ -219,6 +242,7 @@ export function WidgetPreview({
                 )}
               >
                 <iframe
+                  ref={frameRef}
                   key={refreshKey}
                   src={`/widget?theme=${theme}`}
                   title={intl.formatMessage({

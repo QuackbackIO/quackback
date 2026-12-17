@@ -12,7 +12,7 @@
  *   - The widget's own close button messages its host (quackback:close);
  *     the preview honours it like the SDK would, but only from its own origin.
  */
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { screen, fireEvent, act } from '@testing-library/react'
 import { renderInEnglish as render } from '@/test/english-intl'
 import { createIntl } from 'react-intl'
@@ -28,6 +28,37 @@ function launcher() {
 }
 
 describe('WidgetPreview', () => {
+  it('reports theme tokens from the live preview only, once its styles are ready', () => {
+    const onPalette = vi.fn()
+    render(<WidgetPreview position="bottom-right" onPalette={onPalette} />)
+    const frame = screen.getByTitle('Widget preview') as HTMLIFrameElement
+    // Iframe navigation is disabled in this DOM. Supply just this frame's
+    // document and source, leaving the message checks and CSS reads real.
+    const root = document.createElement('div')
+    frame.after(root)
+    const source = Object.create(window) as Window
+    Object.defineProperties(frame, {
+      contentDocument: { value: { documentElement: root }, configurable: true },
+      contentWindow: { value: source, configurable: true },
+    })
+    root.style.setProperty('--primary', '#df285b')
+    root.style.setProperty('--background', '#ffffff')
+    const ready = (source: Window, origin = window.location.origin) => {
+      fireEvent(
+        window,
+        new MessageEvent('message', {
+          data: { type: 'quackback:ready' },
+          source,
+          origin,
+        })
+      )
+    }
+    ready(window)
+    ready(source, 'https://example.com')
+    expect(onPalette).not.toHaveBeenCalled()
+    ready(source)
+    expect(onPalette).toHaveBeenCalledExactlyOnceWith({ primary: '#df285b', background: '#ffffff' })
+  })
   beforeEach(() => {
     try {
       sessionStorage.clear()
