@@ -1,6 +1,6 @@
 import { nameInitial } from '@/lib/shared/utils/initial'
 import { QuackbackPageMark, WorkspacePageMark } from '@/components/auth/quackback-page-mark'
-import { createFileRoute, useRouteContext } from '@tanstack/react-router'
+import { createFileRoute, useHydrated, useRouteContext } from '@tanstack/react-router'
 import { useState, useEffect } from 'react'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
@@ -81,6 +81,7 @@ function InvitationVerifyPage({
   const workspaceName =
     useRouteContext({ from: '__root__', select: (context) => context.settings?.name }) ??
     'Quackback'
+  const hydrated = useHydrated()
   const [isLoading, setIsLoading] = useState(false)
 
   useEffect(() => {
@@ -120,7 +121,11 @@ function InvitationVerifyPage({
             <p className="mt-2 text-muted-foreground">Loading invitation details...</p>
           </>
         )}
-        <Button onClick={handleAccept} disabled={isLoading} className="mt-6 w-full h-11">
+        <Button
+          onClick={handleAccept}
+          disabled={!hydrated || isLoading}
+          className="mt-6 w-full h-11"
+        >
           {isLoading ? (
             <>
               <ArrowPathIcon className="me-2 h-4 w-4 animate-spin" />
