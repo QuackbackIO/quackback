@@ -36,6 +36,9 @@ export const AUDIT_RECORDS = [
   /\b[a-z]+(?:[._][a-z]+)+\b/g,
   /\b[a-z_]+_[0-9a-z]{26}\b/g,
   /support e2e (personal|workspace) key \d+/g,
+  // INB-93's personal key records the teammate as Kim + the last six
+  // characters of the test marker (base36 timestamp, worker and retry).
+  /\bKim (?=[a-z0-9-]{6}\b)[a-z0-9]+-\d{2,4}\b/g,
 ]
 
 /**
