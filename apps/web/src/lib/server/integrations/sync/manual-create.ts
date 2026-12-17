@@ -9,6 +9,7 @@ import { markSyncDispatched } from './ledger'
 import { withSyncTransport } from './transport'
 import type { SyncClaim, SyncOutcome } from './types'
 import { canDispatchSync } from './eligibility'
+import { outboundAllowed } from '../destinations'
 
 export async function executeManualCreate(
   claim: SyncClaim,
@@ -18,14 +19,15 @@ export async function executeManualCreate(
   const issues = getIntegration(integration.integrationType)?.issues
   if (!issues?.create) return { state: 'cancelled', errorCode: 'installation_changed' }
   const config = (integration.config ?? {}) as Record<string, unknown>
+  // The repository chosen at request time; requests queued before targets
+  // were recorded went to the connection's own repository.
+  const target = (payload.target as { channelId: unknown } | undefined) ?? {
+    channelId: config.channelId,
+  }
   if (
-    syncHash(
-      syncDestination(
-        { channelId: config.channelId },
-        config,
-        getIntegration(integration.integrationType)
-      )
-    ) !== claim.operation.destinationKey
+    syncHash(syncDestination(target, config, getIntegration(integration.integrationType))) !==
+      claim.operation.destinationKey ||
+    !(await outboundAllowed(integration, target.channelId))
   )
     return { state: 'cancelled', errorCode: 'installation_changed' }
   let data: { title: string; bodyMarkdown: string }
@@ -57,6 +59,7 @@ export async function executeManualCreate(
     ...credentials.config,
     ...credentials.secrets,
     accessToken: credentials.accessToken,
+    channelId: target.channelId,
   }
   if (
     credentials.installation !== claim.operation.installation ||

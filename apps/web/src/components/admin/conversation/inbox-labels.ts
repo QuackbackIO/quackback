@@ -81,6 +81,7 @@ export const SORT_LABELS: Record<ConversationSort, Descriptor> = {
   waiting: { id: 'admin.inbox.labels.sort.waiting', defaultMessage: 'Waiting longest' },
   priority: { id: 'admin.inbox.labels.sort.priority', defaultMessage: 'Priority' },
   sla: { id: 'admin.inbox.labels.sort.sla', defaultMessage: 'SLA breach soonest' },
+  due: { id: 'admin.inbox.labels.sort.due', defaultMessage: 'Due date' },
 }
 
 export const SLA_TARGET_LABELS: Record<SlaTargetKind, Descriptor> = {
@@ -188,6 +189,10 @@ export const SCOPE_LABELS = {
     defaultMessage: 'Back office tickets',
   },
   ticketsTracker: { id: 'admin.inbox.labels.scope.ticketsTracker', defaultMessage: 'Trackers' },
+  ticketsWatching: {
+    id: 'admin.inbox.labels.scope.ticketsWatching',
+    defaultMessage: 'Tickets you watch',
+  },
   mentions: { id: 'admin.inbox.inboxNavSidebar.mentions', defaultMessage: 'Mentions' },
   createdByMe: { id: 'admin.inbox.inboxNavSidebar.createdByMe', defaultMessage: 'Created by me' },
   spam: { id: 'admin.inbox.labels.status.spam', defaultMessage: 'Spam' },
