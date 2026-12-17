@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UNEXPECTED_ERROR_MESSAGE } from '@/lib/shared/error-reference'
 import { describeError } from '@/lib/shared/describe-error'
 import { STALE_BUILD_HEADER, STALE_BUILD_MESSAGE } from '@/lib/shared/stale-build'
-import { serverFnFetch } from '../server-fn-fetch'
+import { deferAutomaticReload, serverFnFetch } from '../server-fn-fetch'
 
 function answer(response: Response) {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
@@ -84,6 +84,26 @@ describe('serverFnFetch on a call from an older build', () => {
     answer(stale())
     await expect(serverFnFetch('/_serverFn/old')).rejects.toThrow(STALE_BUILD_MESSAGE)
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('defers the reload until all editors close without spending the cooldown', async () => {
+    const closeFirst = deferAutomaticReload()
+    const closeSecond = deferAutomaticReload()
+    try {
+      answer(stale())
+      await expect(serverFnFetch('/_serverFn/save')).rejects.toThrow(STALE_BUILD_MESSAGE)
+      closeFirst()
+      answer(stale())
+      await expect(serverFnFetch('/_serverFn/read')).rejects.toThrow(STALE_BUILD_MESSAGE)
+      expect(reload).not.toHaveBeenCalled()
+    } finally {
+      closeFirst()
+      closeSecond()
+    }
+
+    answer(stale())
+    await expect(serverFnFetch('/_serverFn/old')).rejects.toThrow(STALE_BUILD_MESSAGE)
+    expect(reload).toHaveBeenCalledOnce()
   })
 
   it('reloads once when several calls fail together', async () => {

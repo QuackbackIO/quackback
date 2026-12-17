@@ -1,8 +1,9 @@
+import { deferAutomaticReload } from '@/lib/client/server-fn-fetch'
 import { errorText } from '@/lib/client/error-text'
 import { CHANGELOG_SAVE_LABELS } from './changelog-status-labels'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { createId, toUuid } from '@quackback/ids'
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { ModalFooter } from '@/components/shared/modal-footer'
 import { useForm } from 'react-hook-form'
@@ -70,6 +71,10 @@ export function CreateChangelogDialog({
       publishState: { type: 'draft' as const },
     },
   })
+
+  useEffect(() => {
+    if (open) return deferAutomaticReload()
+  }, [open])
 
   const handleContentChange = useCallback(
     (document: EditorDocument) => {

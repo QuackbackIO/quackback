@@ -6,6 +6,7 @@
  * Journeys: CHG-A-01, CHG-A-01b, CHG-A-02, CHG-A-02d, CHG-A-04, CHG-A-12, CHG-A-13, CHG-A-14,
  * CHG-A-16, CHG-A-18, CHG-A-21, CHG-A-24, CHG-A-28, CHG-A-29,
  * CHG-A-36, CHG-A-39, CHG-A-41, CHG-A-42.
+ * Stale builds during a save: CHG-A-02c, CHG-A-12b.
  *
  * Entries carry the test's marker in their titles and are soft-deleted
  * afterwards; announcements are checked only on the test's own subscribers.
@@ -308,8 +309,9 @@ test(
     })
 
     await Promise.all([
-      admin.waitForEvent('requestfailed', (request) =>
-        request.url().includes('/_serverFn/') && !!request.postData()?.includes(marker)
+      admin.waitForEvent(
+        'requestfailed',
+        (request) => request.url().includes('/_serverFn/') && !!request.postData()?.includes(marker)
       ),
       save.click(),
     ])
@@ -324,6 +326,61 @@ test(
     expect(rows).toHaveLength(1)
     expect(rows[0]?.content).toContain(body)
     await expect(listRow(admin, title)).toHaveCount(1)
+  }
+)
+
+async function retryAfterUpdate(admin: Page, dialog: Locator, marker: string) {
+  const title = marker + ' stale build'
+  const body = marker + ' still writing'
+  await fill(dialog, title, body)
+  const save = dialog.getByRole('button', { name: 'Save draft', exact: true })
+  let saves = 0
+  await admin.route('**/_serverFn/**', async (route) => {
+    if (!route.request().postData()?.includes(marker) || saves++) return route.continue()
+    return route.fulfill({
+      status: 409,
+      headers: { 'x-stale-build': '1', 'cache-control': 'no-store' },
+      body: 'This page is out of date. Reload the page to continue.',
+    })
+  })
+
+  await save.click()
+  await expect(dialog.getByText(/Quackback was updated/)).toBeVisible()
+  await expect(dialog.getByPlaceholder("What's new?")).toHaveValue(title)
+  await expect(dialog.locator('[contenteditable="true"]')).toContainText(body)
+  // The next request reaches a server that recognizes this build again.
+  await save.click()
+  await expect(dialog).toBeHidden()
+  expect(saves).toBe(2)
+  return { title, body }
+}
+
+test(
+  'CHG-A-02c an update during Save leaves a new entry in the editor',
+  { tag: '@nightly' },
+  async ({ asPerson, marker }) => {
+    const admin = await asPerson('admin')
+    const { title, body } = await retryAfterUpdate(admin, await openCreate(admin), marker)
+    const { row } = await entryByTitle(title)
+    expect(row.content).toContain(body)
+  }
+)
+
+test(
+  'CHG-A-12b an update during Save keeps edits to an existing entry',
+  { tag: '@nightly' },
+  async ({ asPerson, playwright, marker }) => {
+    const api = await personApi(playwright, 'admin')
+    const entry = await createEntry(api, { title: marker + ' original' })
+    await api.dispose()
+    const admin = await asPerson('admin')
+    await admin.goto('/admin/changelog?entry=' + entry.id)
+    const dialog = admin.getByRole('dialog').filter({ has: admin.getByPlaceholder("What's new?") })
+    await expect(dialog.getByPlaceholder("What's new?")).toHaveValue(entry.title)
+    const { title, body } = await retryAfterUpdate(admin, dialog, marker)
+    const saved = await entryRow(entry.id)
+    expect(saved.title).toBe(title)
+    expect(saved.content).toContain(body)
   }
 )
 
