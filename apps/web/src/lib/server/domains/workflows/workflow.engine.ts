@@ -9,8 +9,9 @@
  *
  * Actions run under a service actor with admin authority — a workflow is
  * admin-configured automation acting on the workspace's behalf, mirroring the
- * full-API-key service principal. Each action is best-effort (a failure is logged
- * to the timeline and the run continues) so one bad action never strands a run.
+ * full-API-key service principal. A failed action is logged on the timeline.
+ * Once a non-idempotent action may have run, interrupt on failure to avoid
+ * replaying a message or webhook.
  */
 import {
   db,
@@ -20,6 +21,8 @@ import {
   inArray,
   sql,
   workflowRuns,
+  workflows,
+  isNull,
   conversations,
   type Transaction,
   type Workflow,
@@ -293,7 +296,7 @@ export async function runWorkflow(
 type EffectState = { started: boolean }
 
 /**
- * Run the actions of a walk plan (best-effort) then settle the run: on a wait,
+ * Run the actions of a walk plan then settle the run. On a wait,
  * persist the resume cursor and, for a timer wait, schedule the durable timer;
  * else mark it done. Shared by a fresh run and a resumed one.
  *
@@ -687,42 +690,50 @@ async function settleTerminal(
   return settled ?? (await currentRun(run.id))
 }
 
+/** Resolve the next step while a crash can still leave this wait untouched. */
+async function prepareResume(
+  run: WorkflowRun,
+  opts?: { blockAnswer?: BlockAnswer; assistantOutcome?: AssistantOutcome }
+) {
+  const cursor = readCursor(run)
+  if (!cursor.resumeNodeId) return 'done' as const
+  if (!run.conversationId) return 'interrupted' as const
+  const workflow = await getWorkflow(run.workflowId)
+  if (workflow?.status !== 'live' || (await isFeaturePaused('workflows'))) {
+    return 'interrupted' as const
+  }
+
+  const ctx = await resolveConditionContext(run.conversationId, {
+    blockAnswer: opts?.blockAnswer,
+    assistantOutcome: opts?.assistantOutcome,
+  })
+  if (!ctx) return 'interrupted' as const
+
+  // Edits apply to new runs. This visitor continues on the original graph.
+  const plan = walkWorkflow(readGraph(run.graph), ctx, cursor.resumeNodeId)
+  const blocks = await prepareBlocks(
+    plan,
+    workflow,
+    run.conversationId,
+    cursor.autoTranslate === true
+  )
+  return { workflow, plan, conversationId: run.conversationId, ctx, blocks }
+}
+
 /**
- * Resume a waiting run when its timer fires (called by the wait worker). Claims
- * the run first with an atomic waiting -> running update: a run already claimed
- * by another attempt, interrupted by a reply/close, or already handled affects
- * zero rows there and resumes nothing. The claim also stamps `resumedAt` into
- * the cursor in the same update — the sweeper measures a resumed run's
- * staleness from it, and a timer can fire far later than its scheduled time
- * (queue backlog, worker downtime), so the wait's fire time alone under-reports
- * how recently the run actually became live.
+ * The timer, answer or assistant outcome has to match the parked step.
+ * Resolve its inputs before taking the wait. A worker killed during a lookup
+ * leaves no claim for a retry to mistake for a completed action. Preparation
+ * can race a visitor reply, a pause or another worker. Only a transaction
+ * that still sees the exact cursor may change the run or apply the plan.
  *
- * Only a successful claim goes on to load the workflow, condition context, and
- * resume node. The workflow row is loaded purely to gate on its current
- * status; the walk itself uses the run's own `graph` snapshot (stamped at
- * insert time by runWorkflow), never the workflow's live graph. Editing the
- * workflow, or deleting the resume node, while a run sits parked at a wait
- * must not change what a resumed run does: without the snapshot, a resume
- * would walk arbitrary new logic, or silently settle the run 'done' if the
- * resume node no longer exists. A paused (or otherwise non-live) workflow
- * does not act post-wait (pausing only stops new dispatches, not runs already
- * parked), except that a run parked at a successor-less wait had nothing
- * left to run and settles 'done' regardless of status. The original
- * triggering message is not available post-wait, so a post-wait message
- * condition sees none.
+ * Stamp resumedAt on the claim so a delayed timer gets its full stale-run
+ * grace period. A failed claim can return to the same wait until an action
+ * may have committed. After that, the stale-run sweep can release the slot
+ * without replaying a customer reply.
  *
- * Before a non-idempotent action starts, a failed claim may return to the
- * exact wait it came from. Once an action could have committed, keep that
- * claim closed even when the database cannot record the interruption. The
- * stale-run sweep can release the slot without replaying a customer reply.
- *
- * `opts.blockAnswer` (Phase C, slice C-1): threaded into the resume's
- * ConditionContext ONLY — never persisted — so the walker resuming an
- * interactive block node (graph.ts) can route/write the customer's answer.
- * `opts.assistantOutcome` (Phase C, slice C-6) is the same idea for a
- * `let_assistant_answer` park: threaded into the ConditionContext ONLY so the
- * walker can pick the escalated-vs-default edge. The claim must match both
- * the kind of answer and the specific park observed by the caller.
+ * Only the condition context receives a block answer or assistant outcome.
+ * Neither is written to the cursor.
  */
 export async function resumeWorkflowRun(
   runId: WorkflowRun['id'],
@@ -749,61 +760,63 @@ export async function resumeWorkflowRun(
   } else if (opts?.expectedWaitSeq !== undefined) {
     claimFilters.push(sql`(${workflowRuns.cursor}->>'waitSeq')::int = ${opts.expectedWaitSeq}`)
   }
-  const claim = (executor: typeof db | Transaction) =>
-    executor
+  const [waiting] = await db
+    .select()
+    .from(workflowRuns)
+    .where(and(...claimFilters))
+  if (!waiting) return null
+  const prepared = await prepareResume(waiting, opts)
+
+  // Keep the transaction short. No variable lookups, network calls or
+  // message delivery under a row lock.
+  const claim = async (executor: typeof db | Transaction) => {
+    const [run] = await executor
       .update(workflowRuns)
       .set({
         state: 'running',
         cursor: sql`coalesce(${workflowRuns.cursor}, '{}'::jsonb) || jsonb_build_object('resumedAt', ${new Date().toISOString()}::text)`,
       })
-      .where(and(...claimFilters))
+      .where(and(...claimFilters, eq(workflowRuns.cursor, waiting.cursor)))
       .returning()
-  const [claimed] = await (opts?.progress ? opts.progress.transition(runId, claim) : claim(db))
-  if (!claimed) return null // already claimed / interrupted / handled
+    if (!run) return []
+    if (typeof prepared === 'string') return [{ run, live: false }]
+
+    // A teammate may have paused the workflow during preparation, even
+    // while this transaction was waiting for the row.
+    const [live] = await executor
+      .select({ id: workflows.id })
+      .from(workflows)
+      .where(
+        and(
+          eq(workflows.id, run.workflowId),
+          eq(workflows.status, 'live'),
+          isNull(workflows.deletedAt)
+        )
+      )
+    return [{ run, live: !!live }]
+  }
+  // A blocked autocommit UPDATE can still take a wait after the worker
+  // disconnects. Require the worker to receive the claim and commit it.
+  // Dispatch jobs already do this alongside their progress receipt.
+  const [result] = await (opts?.progress
+    ? opts.progress.transition(runId, claim)
+    : db.transaction(claim))
+  if (!result) return null
+  const claimed = result.run
 
   const effects = { started: false }
   try {
-    const resumeNodeId = readCursor(claimed).resumeNodeId ?? null
-    if (!resumeNodeId) {
-      // The wait had no successor: the run finished at the wait.
-      return await settleTerminal(claimed, 'done')
-    }
-
-    const workflow = claimed.conversationId ? await getWorkflow(claimed.workflowId) : null
-    if (workflow && workflow.status !== 'live') {
-      return await settleTerminal(claimed, 'interrupted')
-    }
-    // Paused after the plan limits grace: a run in flight stops at this step
-    // boundary, the same way it does for a workflow paused by hand.
-    if (await isFeaturePaused('workflows')) {
-      return await settleTerminal(claimed, 'interrupted')
-    }
-
-    const ctx = claimed.conversationId
-      ? await resolveConditionContext(claimed.conversationId, {
-          blockAnswer: opts?.blockAnswer,
-          assistantOutcome: opts?.assistantOutcome,
-        })
-      : null
-    if (!workflow || !claimed.conversationId || !ctx) {
-      // The workflow or conversation vanished while parked — settle it.
-      return await settleTerminal(claimed, 'interrupted')
-    }
-
-    // The pinned snapshot, not workflow.graph: the workflow row above is only
-    // consulted for its status (live/paused/gone), never re-walked. Editing
-    // the workflow, or deleting the resume node, while this run sat parked
-    // must not change what it does on resume.
-    const graph = readGraph(claimed.graph)
-    const plan = walkWorkflow(graph, ctx, resumeNodeId)
+    if (typeof prepared === 'string') return await settleTerminal(claimed, prepared)
+    if (!result.live) return await settleTerminal(claimed, 'interrupted')
     return await applyPlanAndSettle(
       claimed,
-      workflow,
-      plan,
-      claimed.conversationId,
+      prepared.workflow,
+      prepared.plan,
+      prepared.conversationId,
       claimed.subjectPrincipalId,
-      ctx,
-      effects
+      prepared.ctx,
+      effects,
+      prepared.blocks
     )
   } catch (err) {
     if (effects.started) throw err
