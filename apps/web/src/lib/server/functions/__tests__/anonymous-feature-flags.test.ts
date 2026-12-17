@@ -1,5 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { PrincipalId } from '@quackback/ids'
+import { randomUUID } from 'node:crypto'
+import {
+  cleanupWorkspaces,
+  closeHarness,
+  ensureKvSchema,
+  testDb,
+  withRealWorkspace,
+  workspacePair,
+} from '@/lib/server/kv/__tests__/harness'
 
 // --- Mock: capture handlers registered via createServerFn ---
 
@@ -391,6 +400,30 @@ describe('createPublicPostFn anonymous feature flag', () => {
     mockCreatePost.mockResolvedValue({ ...MOCK_POST, moderationState: 'published' })
     const live = (await createPublicPostHandler({ data: POST_DATA })) as Record<string, unknown>
     expect(live).toHaveProperty('pendingReview', false)
+  })
+
+  it('hands a repeated draft the post it already saved, after charging the address as before', async () => {
+    mockRequireAuth.mockResolvedValue(ANON_AUTH)
+    setupPostMocks({ features: { allowAnonymous: true } })
+    const [workspace] = workspacePair()
+    const data = { ...POST_DATA, attemptId: randomUUID() }
+    const send = () => withRealWorkspace(workspace, () => createPublicPostHandler({ data }))
+    try {
+      await ensureKvSchema()
+      mockCreatePost.mockImplementation(async (_input, _author, options) => {
+        if (options.receipt.savedId) return { ...MOCK_POST, id: options.receipt.savedId }
+        await testDb().transaction((tx) => options.receipt.remember(tx, MOCK_POST.id))
+        return MOCK_POST
+      })
+      await send()
+      await send()
+      const receipts = mockCreatePost.mock.calls.map(([, , options]) => options.receipt)
+      expect(receipts).toEqual([{ remember: expect.any(Function) }, { savedId: MOCK_POST.id }])
+      expect(mockReserveAnonPostSlot).toHaveBeenCalledTimes(2)
+    } finally {
+      await cleanupWorkspaces(workspace)
+      await closeHarness()
+    }
   })
 
   it('refuses an anonymous idea once the address has posted too many this hour', async () => {

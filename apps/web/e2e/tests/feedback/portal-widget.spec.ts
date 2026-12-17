@@ -6,7 +6,7 @@
  * api journeys run in the shared shards; the browser journeys need the widget
  * switched on (off on a fresh workspace) and run in product-isolated.
  *
- * Journeys: FBP-W-03 FBP-W-05 FBP-W-07 FBP-W-12
+ * Journeys: FBP-W-03 FBP-W-05 FBP-W-07 FBP-W-12 FBP-W-13
  */
 import type { FrameLocator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -181,6 +181,57 @@ test.describe('widget feedback', () => {
       await widget.getByRole('option', { name: board.name }).click()
       await widget.getByRole('button', { name: 'Post', exact: true }).click()
     }
+
+    test(
+      'FBP-W-13 retrying a widget post after a lost response submits it once',
+      { tag: ['@nightly', '@isolated'] },
+      async ({ page, marker }) => {
+        await withSettings(WIDGET_ON, async () => {
+          const board = await createBoard(marker)
+          const { widget } = await identifiedWidget(page, marker)
+          const title = marker + ' retain my feedback'
+          let attempts = 0
+          const hold = Promise.withResolvers<void>()
+          try {
+            await page.route('**/_serverFn/**', async (route) => {
+              if (!route.request().postData()?.includes(title) || ++attempts > 1)
+                return route.continue()
+              const saved = await route.fetch({ maxRetries: 0 })
+              expect(saved.ok()).toBe(true)
+              await hold.promise
+              await route.abort('failed')
+            })
+            await submitInWidget(widget, board, title)
+            const box = widget.getByRole('textbox', { name: 'Feedback title' })
+            await expect.poll(() => attempts).toBe(1)
+            hold.resolve()
+            const submit = widget.getByRole('button', { name: 'Post', exact: true })
+            await expect(submit).toBeEnabled()
+            await expect(box).toHaveValue(title)
+            await submit.click()
+            await expect(widget.getByText('Thanks for your feedback!')).toBeVisible()
+            expect(attempts).toBe(2)
+            const rows =
+              await supportDb()`SELECT title, vote_count FROM posts WHERE board_id=${board.uuid}`
+            expect(rows).toEqual([{ title, vote_count: 1 }])
+
+            // Reusing the same title in a fresh composer is a separate idea.
+            await widget.getByRole('button', { name: 'Back to posts' }).click()
+            await submitInWidget(widget, board, title)
+            await expect(widget.getByText('Thanks for your feedback!')).toBeVisible()
+            expect(attempts).toBe(3)
+            const both =
+              await supportDb()`SELECT title, vote_count FROM posts WHERE board_id=${board.uuid}`
+            expect(both).toEqual([
+              { title, vote_count: 1 },
+              { title, vote_count: 1 },
+            ])
+          } finally {
+            hold.resolve()
+          }
+        })
+      }
+    )
 
     test(
       'FBP-W-05 an identified customer votes and submits a post from the widget',

@@ -49,6 +49,7 @@ interface VoteMutationContext {
 interface CreatePostInput {
   boardId: BoardId
   title: string
+  attemptId?: string
   content: string
   /** The details as a document; left out when there are none. */
   contentJson?: JSONContent
@@ -223,6 +224,7 @@ export function useCreatePublicPost() {
 
   return useMutation({
     mutationFn: async ({
+      attemptId,
       boardId,
       title,
       content,
@@ -235,6 +237,7 @@ export function useCreatePublicPost() {
           data: {
             boardId,
             title,
+            attemptId,
             content,
             contentJson: contentJson as { type: 'doc'; content?: unknown[] } | undefined,
             customFields,

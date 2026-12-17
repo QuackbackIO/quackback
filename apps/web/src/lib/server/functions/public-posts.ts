@@ -3,6 +3,7 @@
  */
 
 import { z } from 'zod'
+import { withFeedbackReceipt } from '@/lib/server/feedback-receipt'
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
 import {
   type PostId,
@@ -518,11 +519,16 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
     actor,
   }
 
+  const createOnce: typeof createPost = (input, writer, options) =>
+    withFeedbackReceipt('post', writer.principalId, data, (receipt) =>
+      createPost(input, writer, receipt ? { ...options, receipt } : options)
+    )
+
   // Create the post (events dispatched by service layer)
   // Visitors get the neutral line at the posts cap; the upgrade wording is for admins.
   const created = await withAttachmentRefusals(() =>
     withVisitorPostCapCopy(() =>
-      createPost(
+      createOnce(
         {
           boardId,
           title,

@@ -194,6 +194,8 @@ export const createPublicPostSchema = z.object({
   content: z.string().max(10000).optional().default(''),
   contentJson: tiptapContentSchema.optional(),
   metadata: postMetadataSchema.optional(),
+  /** One logical draft, including retries after a lost response. */
+  attemptId: z.uuid().optional(),
   customFields: z.record(z.string(), z.unknown()).optional(),
   /** Files to attach, by id. The service enforces the cap and who may attach. */
   attachments: z

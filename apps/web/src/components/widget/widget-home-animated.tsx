@@ -38,7 +38,7 @@ import { getWidgetAuthHeaders } from '@/lib/client/widget-auth'
 import { cn } from '@/lib/shared/utils'
 import { useWidgetAuth } from './widget-auth-provider'
 import { sendToHost } from '@/lib/client/widget-bridge'
-import type { PostId } from '@quackback/ids'
+import { createId, toUuid, type PostId } from '@quackback/ids'
 import {
   LazyRichTextEditor,
   RichTextEditorPlaceholder,
@@ -696,6 +696,7 @@ export function WidgetHomeAnimated({
   const submitNoAccess = isIdentified && !!selectedBoardId && !canPost
   const signInRequired = !isIdentified && !!selectedBoardId && !canPost
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const attemptId = useRef<string | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
   // Only an identified visitor attaches files, never an anonymous one.
   const attach = useAttachFiles()
@@ -861,6 +862,7 @@ export function WidgetHomeAnimated({
   }, [popularSearchOpen])
 
   function collapseForm() {
+    attemptId.current = undefined
     setExpanded(false)
     title.set('')
     detailsRef.current = null
@@ -949,6 +951,7 @@ export function WidgetHomeAnimated({
           await widgetCreatePublicPostFn({
             data: {
               boardId: selectedBoardId,
+              attemptId: (attemptId.current ??= toUuid(createId('post'))),
               title: typedTitle.trim(),
               content: (details?.html() ?? '').trim(),
               contentJson: details?.json() as TiptapContent | undefined,
