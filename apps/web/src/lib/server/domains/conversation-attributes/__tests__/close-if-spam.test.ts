@@ -43,7 +43,7 @@ describe('maybeCloseConversationIfSpamClassified', () => {
     expect(setConversationStatus).toHaveBeenCalledWith(
       conversationId,
       'closed',
-      expect.objectContaining({ principalType: 'service' })
+      expect.objectContaining({ principalType: 'service', principalId: null })
     )
   })
 
@@ -62,8 +62,4 @@ describe('maybeCloseConversationIfSpamClassified', () => {
     ])
     expect(setConversationStatus).not.toHaveBeenCalled()
   })
-
-  it.todo(
-    'W3: a service-actored close-spam resumes a parked assistant wait down the escalated edge'
-  )
 })

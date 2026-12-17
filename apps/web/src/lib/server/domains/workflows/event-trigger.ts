@@ -453,7 +453,8 @@ async function tryResumeInputWait(event: MessageCreatedEvent): Promise<ResumeAtt
  */
 async function tryResumeAssistantWait(
   conversationId: ConversationId,
-  outcome: AssistantOutcome
+  outcome: AssistantOutcome,
+  eventType: EventData['type']
 ): Promise<ResumeAttempt | null> {
   const run = await findWaitingCustomerFacingRun(conversationId)
   if (!run) return null
@@ -470,7 +471,9 @@ async function tryResumeAssistantWait(
   // toward the funnel. A teammate message never reaches this function at
   // all (it interrupts instead, see isInterruptingEvent) so there is no
   // separate teammate-interrupt case to exclude here.
-  if (resumed && outcome === 'escalated') {
+  // An automated close can also take the escalated branch. Check the
+  // source event to distinguish it from a handoff.
+  if (resumed && eventType === 'assistant.handed_off') {
     await logRunEvent(resumed.id, resumed.workflowId, resumed.subjectPrincipalId, 'block_engaged')
   }
   return { runId: run.id, resumed }
@@ -631,7 +634,7 @@ export async function dispatchWorkflowsForEvent(received: EventData): Promise<vo
           : null
   const assistantResume =
     !inputResume && assistantOutcome
-      ? await tryResumeAssistantWait(trigger.conversationId, assistantOutcome)
+      ? await tryResumeAssistantWait(trigger.conversationId, assistantOutcome, event.type)
       : null
   // A rating, however it arrived, answers a csat step waiting for it: one
   // that left this close's ask to the closing message, or one whose own
