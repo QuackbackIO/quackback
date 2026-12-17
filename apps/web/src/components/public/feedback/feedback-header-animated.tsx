@@ -1,4 +1,4 @@
-import type { BoardId } from '@quackback/ids'
+import { createId, toUuid, type BoardId } from '@quackback/ids'
 import type { BoardPermission } from '@/lib/shared/types/boards'
 import { cn } from '@/lib/shared/utils'
 import { Suspense, lazy, useState, useCallback, useEffect, useRef, type RefObject } from 'react'
@@ -130,6 +130,7 @@ export function FeedbackHeaderAnimated({
   const ensureAnonSession = useEnsureAnonSession()
   const richMediaEnabled = true
   const attach = useAttachFiles()
+  const attemptId = useRef<string | undefined>(undefined)
 
   // Identified users post as themselves; anonymous posting is handled separately.
   const isAnonymousSession = session?.user?.principalType === 'anonymous'
@@ -306,6 +307,7 @@ export function FeedbackHeaderAnimated({
       // the post carries its title alone.
       const details = detailsRef.current
       const result = await createPost.mutateAsync({
+        attemptId: (attemptId.current ??= toUuid(createId('post'))),
         boardId: selectedBoardId as BoardId,
         title: typedTitle.trim(),
         content: details?.markdown() ?? '',
@@ -392,6 +394,7 @@ export function FeedbackHeaderAnimated({
     setSelectedBoardId(defaultBoardId || '')
     title.set('')
     detailsRef.current = null
+    attemptId.current = undefined
     setCustomFieldValues({})
     setError('')
     attach.reset()

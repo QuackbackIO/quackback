@@ -5,7 +5,7 @@
  *
  * Journeys: FBP-S-01 FBP-S-02 FBP-S-03 FBP-S-04 FBP-S-05 FBP-S-06 FBP-S-07
  * FBP-S-08 FBP-S-09 FBP-S-10 FBP-S-11 FBP-S-12 FBP-S-13 FBP-S-14 FBP-S-16
- * FBP-S-21 FBP-S-22 FBP-S-24 FBP-S-25
+ * FBP-S-21 FBP-S-22 FBP-S-24 FBP-S-25 FBP-S-26b FBP-S-28 FBP-S-28c FBP-S-28d
  */
 import type { Browser } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -31,6 +31,7 @@ import {
   ipFor,
   personContext,
   portalCustomer,
+  randomUUID,
   postByTitle,
   postPath,
   postRow,
@@ -51,6 +52,208 @@ const ANON_ON = { portal_config: { 'features.allowAnonymous': true } }
 const ANON_OFF = { portal_config: { 'features.allowAnonymous': false } }
 
 test.describe('portal submit', () => {
+  test(
+    'FBP-S-28c racing and retrying an attached post returns the same files without taking the upload twice',
+    { tag: '@nightly' },
+    async ({ browser, marker }) => {
+      const board = await createBoard(marker)
+      const who = await portalCustomer(browser, marker)
+      try {
+        const name = marker + '.txt'
+        const upload = await who.request.post(
+          '/api/portal/files?name=' + encodeURIComponent(name),
+          {
+            data: Buffer.from('Feedback ' + marker),
+            headers: { 'content-type': 'text/plain' },
+          }
+        )
+        expect(upload.ok(), await upload.text()).toBe(true)
+        const { fileId } = await upload.json()
+        expect(fileId).toBeTruthy()
+        const data = {
+          boardId: board.id,
+          title: marker + ' attached',
+          attemptId: randomUUID(),
+          attachments: [{ fileId }],
+        }
+        const post = () =>
+          fbFn<{ id: string; attachments: { name: string; url: string }[] }>(
+            who.request,
+            'publicPosts',
+            'createPublicPostFn',
+            data
+          )
+        const [first, concurrent] = await Promise.all([post(), post()])
+        expect(first.error).toBeUndefined()
+        expect(first.value?.attachments).toMatchObject([{ fileId, name, url: expect.any(String) }])
+        const url = first.value!.attachments[0]!.url
+        // The preview worker can add a text excerpt between responses.
+        // Check the stable file identity, link and bytes on the winner.
+        const again = await post()
+        for (const response of [concurrent, again]) {
+          expect(response.error).toBeUndefined()
+          expect(response.value?.id).toBe(first.value?.id)
+          expect(response.value?.attachments).toMatchObject([{ fileId, name, url }])
+        }
+        const download = await who.request.get(url)
+        expect(download.ok()).toBe(true)
+        expect(await download.text()).toBe('Feedback ' + marker)
+        const rows = await supportDb()`SELECT id FROM posts WHERE board_id=${board.uuid}`
+        expect(rows).toHaveLength(1)
+      } finally {
+        await who.context.close()
+      }
+    }
+  )
+
+  test(
+    'FBP-S-28d replaying a save still requires read access but does not run new field rules',
+    { tag: '@nightly' },
+    async ({ browser, marker }) => {
+      const board = await createBoard(marker)
+      const who = await portalCustomer(browser, marker)
+      const data = {
+        boardId: board.id,
+        attemptId: randomUUID(),
+        title: marker + ' before the change',
+      }
+      const post = (input = data) =>
+        fbFn<{ id: string }>(who.request, 'publicPosts', 'createPublicPostFn', input)
+      try {
+        const first = await post()
+        expect(first.error).toBeUndefined()
+        const fields = [{ key: 'seats', label: 'Seats', type: 'number', required: true }]
+        await supportDb()`UPDATE boards SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb),
+          '{customFields}', ${JSON.stringify(fields)}::text::jsonb) WHERE id = ${board.uuid}`
+        // A new submission has to supply seats. The previous one was already saved.
+        expect((await post({ ...data, attemptId: randomUUID() })).error).toMatchObject({
+          code: 'CUSTOM_FIELDS_INVALID',
+        })
+        expect((await post()).value?.id).toBe(first.value!.id)
+        await supportDb()`UPDATE boards SET read_only = true WHERE id = ${board.uuid}`
+        expect((await post()).value?.id).toBe(first.value!.id)
+        // Keep the board visible and change just the post. A receipt
+        // still goes through the current post visibility policy.
+        await supportDb()`UPDATE posts SET moderation_state = 'archived' WHERE id = ${uuid(first.value!.id)}`
+        const archived = await post()
+        expect(archived.error).toBeDefined()
+        expect(archived.value).toBeUndefined()
+        await supportDb()`UPDATE posts SET moderation_state = 'pending' WHERE id = ${uuid(first.value!.id)}`
+        expect((await post()).value?.id).toBe(first.value!.id)
+        await supportDb()`UPDATE boards SET access = jsonb_set(access, '{view}', '"team"')
+          WHERE id = ${board.uuid}`
+        const denied = await post()
+        expect(denied.error).toBeDefined()
+        expect(denied.value).toBeUndefined()
+        const rows = await supportDb()`SELECT id FROM posts WHERE board_id = ${board.uuid}`
+        expect(rows).toHaveLength(1)
+      } finally {
+        await who.context.close()
+      }
+    }
+  )
+
+  test(
+    'FBP-S-28 competing post submissions share a receipt only for the same author, attempt and contents',
+    { tag: '@nightly' },
+    async ({ browser, marker }) => {
+      const board = await createBoard(marker)
+      const first = await portalCustomer(browser, marker)
+      const second = await portalCustomer(browser, marker)
+      try {
+        const data = {
+          attemptId: randomUUID(),
+          boardId: board.id,
+          title: marker + ' concurrent',
+          content: 'same words',
+        }
+        const post = async (customer: typeof first, values = data) => {
+          const res = await fbFn<{ id: string }>(
+            customer.request,
+            'publicPosts',
+            'createPublicPostFn',
+            values
+          )
+          expect(res.error).toBeUndefined()
+          return res.value!.id
+        }
+        const ids = await Promise.all([post(first), post(first), post(first)])
+        expect(new Set(ids).size).toBe(1)
+        const original = ids[0]!
+        const again = await post(first)
+        expect(again).toBe(original)
+        const different = await post(second)
+        const edited = await post(first, { ...data, content: 'edited after a refusal' })
+        const fresh = await post(first, { ...data, attemptId: randomUUID() })
+        expect(new Set([original, different, edited, fresh]).size).toBe(4)
+        const rows =
+          await supportDb()`SELECT principal_id, vote_count FROM posts WHERE board_id=${board.uuid}`
+        expect(rows).toHaveLength(4)
+        expect(rows.filter((r) => r.principal_id === first.principalUuid)).toHaveLength(3)
+        expect(rows.every((r) => r.vote_count === 1)).toBe(true)
+
+        // A retry may neither resurrect a deleted post nor read its old text.
+        await supportDb()`UPDATE posts SET deleted_at=now() WHERE id=${uuid(original)}`
+        const retry = await fbFn(first.request, 'publicPosts', 'createPublicPostFn', data)
+        expect(retry.error).toBeDefined()
+        expect(retry.value).toBeUndefined()
+        const remaining = await supportDb()`SELECT id FROM posts WHERE board_id=${board.uuid}`
+        expect(remaining).toHaveLength(4)
+      } finally {
+        await first.context.close()
+        await second.context.close()
+      }
+    }
+  )
+
+  test(
+    'FBP-S-26b retrying a post after a lost confirmation leaves one post and one author vote',
+    { tag: '@nightly' },
+    async ({ browser, marker }) => {
+      const board = await createBoard(marker)
+      const cass = await portalCustomer(browser, marker)
+      const { page } = cass
+      const title = `${marker} retain one copy`
+      const details = 'My draft, exactly once.'
+      const hold = Promise.withResolvers<void>()
+      let attempts = 0
+      try {
+        await page.goto('/?board=' + board.slug)
+        await startPost(page, title)
+        await typeDetails(page, details)
+        const box = titleBox(page)
+        const submit = page.getByRole('button', { name: 'Post', exact: true })
+        await page.route('**/_serverFn/**', async (route) => {
+          if (!route.request().postData()?.includes(title) || ++attempts > 1)
+            return route.continue()
+          const saved = await route.fetch({ maxRetries: 0 })
+          expect(saved.ok()).toBe(true)
+          await hold.promise
+          return route.abort('failed')
+        })
+        await box.press('Control+Enter')
+        await expect
+          .poll(() => postByTitle(board, title))
+          .toMatchObject({ principal_id: cass.principalUuid })
+        hold.resolve()
+        await expect(submit).toBeEnabled()
+        await expect(box).toHaveValue(title)
+        await submit.click()
+        await expect(toastWith(page, 'Feedback submitted')).toBeVisible()
+        await expect(box).toHaveValue('')
+        expect(attempts).toBe(2)
+        const rows =
+          await supportDb()`SELECT content, vote_count FROM posts WHERE board_id = ${board.uuid}`
+        expect(rows).toEqual([{ content: expect.stringContaining(details), vote_count: 1 }])
+        await page.reload()
+        await expect(cardFor(page, title)).toHaveCount(1)
+      } finally {
+        hold.resolve()
+        await cass.context.close()
+      }
+    }
+  )
+
   test(
     'FBP-S-01 a signed-in customer submits a post: published with their vote, subscribed, toast, card in the feed',
     { tag: '@smoke' },
