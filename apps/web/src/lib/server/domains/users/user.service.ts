@@ -409,7 +409,9 @@ export async function listPortalUsers(
       orderBy = desc(sql`COALESCE(totals.score, 0)`)
     }
     const [usersResult, countResult] = await Promise.all([
-      pageQuery.where(whereClause).orderBy(orderBy).limit(limit).offset(offset),
+      // A batch import can give many people the same sort value. Keep the
+      // same total order when the next page asks for a different limit.
+      pageQuery.where(whereClause).orderBy(orderBy, desc(principal.id)).limit(limit).offset(offset),
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(principal)
