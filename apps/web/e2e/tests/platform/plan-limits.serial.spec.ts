@@ -3,7 +3,7 @@
  * days to fix, the deadline, an upgrade, and an install without plan billing.
  *
  * Journeys: INT-PL-01, INT-PL-02, INT-PL-04, INT-PL-06, INT-PL-07, INT-PL-10,
- * INT-PL-11, INT-PL-12, INT-PL-13, INT-PL-16.
+ * INT-PL-11, INT-PL-12, INT-PL-13, INT-PL-16, FBA-T-03.
  *
  * The billing projection and the clock are set from the database by
  * e2e/scripts/plan-limits-state.ts (the projection written the way the
@@ -70,6 +70,37 @@ test.beforeAll(async () => {
 test.afterAll(() => {
   if (ISOLATED) planLimits.end()
 })
+
+test(
+  'FBA-T-03 at the plan board cap New board is disabled and the server refuses a create',
+  { tag: ['@nightly', '@isolated'] },
+  async ({ playwright, asPerson, marker }) => {
+    // begin measured the live count. No board has been added since.
+    const count = caps.boards - 1
+    planLimits.lapse({ ...caps, boards: count })
+    const admin = await asPerson('admin')
+    const api = await personApi(playwright, 'admin')
+    try {
+      await admin.goto('/admin/settings/boards')
+      const action = admin.getByRole('button', { name: 'New board' })
+      await waitForHydration(action)
+      await expect(action).toBeDisabled()
+      await expect(action).toHaveAttribute('title', new RegExp('\\b' + count + ' boards?\\b'))
+      const refused = await callServerFn(api, 'createBoardFn', {
+        name: 'Over limit ' + marker,
+        preset: 'public',
+      })
+      expect(refused.ok).toBe(false)
+      expect(refused.code).toBe('TIER_LIMIT_EXCEEDED')
+      planLimits.upgrade()
+      await admin.reload()
+      await waitForHydration(action)
+      await expect(action).toBeEnabled()
+    } finally {
+      await api.dispose()
+    }
+  }
+)
 
 test(
   'INT-PL-02 INT-PL-04 INT-PL-07 a lapsed trial over its limits: banner, page, chooser, fixes',
