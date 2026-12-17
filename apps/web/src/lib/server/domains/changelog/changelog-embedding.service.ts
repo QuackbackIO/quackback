@@ -40,7 +40,7 @@ export async function embedChangelogEntryOnPublish(id: ChangelogId): Promise<voi
         isNotNull(changelogEntries.publishedAt),
         lte(changelogEntries.publishedAt, new Date())
       ),
-      columns: { id: true, title: true, content: true },
+      columns: { id: true, title: true, content: true, textRevision: true },
     })
     // Not found, soft-deleted, a draft, or scheduled for the future: no embed.
     if (!entry) return
@@ -57,9 +57,16 @@ export async function embedChangelogEntryOnPublish(id: ChangelogId): Promise<voi
         embeddingModel: getEmbeddingModel() ?? 'unknown',
         embeddingUpdatedAt: new Date(),
       })
-      .where(eq(changelogEntries.id, id))
+      // The provider can finish an older edit after a newer one. Apply its
+      // result only to the revision whose title and body it received.
+      .where(
+        and(eq(changelogEntries.id, id), eq(changelogEntries.textRevision, entry.textRevision))
+      )
 
-    log.debug({ changelog_id: id }, 'changelog entry embedded')
+    log.debug(
+      { changelog_id: id, text_revision: entry.textRevision },
+      'changelog embedding generated'
+    )
   } catch (err) {
     log.error({ err, changelog_id: id }, 'changelog embedding failed')
   }
