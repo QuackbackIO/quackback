@@ -43,6 +43,7 @@ import {
 } from '@playwright/test'
 import { parseArgs } from 'node:util'
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { budgetVerdict, kb, updateTarget } from './transfer-size'
 import { journeys, type Actor, type BrowserJourney, type DocumentJourney } from './journeys'
 import { BENCH_URL, signedInContext, startBenchServer } from './config'
 
@@ -448,8 +449,6 @@ async function measureBrowser(
   }
 }
 
-const kb = (bytes: number) => Math.round((bytes / 1024) * 10) / 10
-
 /** Per-name counts that grew between two snapshots. */
 function diffCounts(after: Record<string, number>, before: Record<string, number> = {}) {
   const grown: Record<string, number> = {}
@@ -497,7 +496,13 @@ const GATED = [
   'componentRenders',
 ]
 
-function compare(budgets: Budgets, name: string, metrics: Metrics) {
+function compare(
+  budgets: Budgets,
+  name: string,
+  metrics: Metrics,
+  unstable: string[],
+  peaks: Metrics
+) {
   const ceilings = budgets.journeys[name] ?? {}
   const rows: {
     metric: string
@@ -513,7 +518,10 @@ function compare(budgets: Budgets, name: string, metrics: Metrics) {
       continue
     }
     const allowed = ceiling * (1 + (budgets.tolerance[metric] ?? 0))
-    const verdict = value > allowed ? 'over' : value < ceiling ? 'under' : 'at'
+    const varied = unstable.includes(metric)
+      ? { peak: peaks[metric]!, tolerance: budgets.tolerance[metric] }
+      : undefined
+    const verdict = budgetVerdict(metric, value, ceiling, allowed, varied)
     rows.push({ metric, value, ceiling, allowed, verdict })
   }
   return rows
@@ -579,8 +587,10 @@ function printTrace(id: string) {
   }
 }
 
-function round(value: number) {
-  return Math.round(value * 100) / 100
+// Keep the console compact. The budget check, results file and failures
+// retain the exact measurement, including a single byte over the limit.
+function display(value: number) {
+  return Math.round(value * 10_000) / 10_000
 }
 
 function percentile(values: number[], p: number) {
@@ -706,14 +716,14 @@ async function main() {
       }
       results[name] = { metrics, unstable, peaks, timing: timingRuns ? timing : undefined }
 
-      const rows = compare(budgets, name, metrics)
+      const rows = compare(budgets, name, metrics, unstable, peaks)
       const over = rows.filter((row) => row.verdict === 'over')
       // A run that never settled (or failed on a repeat) counted a partial
       // journey, so its numbers cannot pass.
       if (errors[name]) failures.push(`${name}: ${errors[name]}`)
       for (const row of over) {
         const tolerance =
-          row.allowed !== row.ceiling ? ` (${round(row.allowed!)} with tolerance)` : ''
+          row.allowed !== row.ceiling ? ` (${display(row.allowed!)} with tolerance)` : ''
         failures.push(
           `${name}: ${row.metric}=${row.value} is over its ceiling of ${row.ceiling}${tolerance}`
         )
@@ -727,9 +737,9 @@ async function main() {
               ? ` ▼ from ${row.ceiling}`
               : ''
         const shaky = unstable.includes(row.metric)
-          ? ` ~[${measured.map((m) => m[row.metric]).join(',')}]`
+          ? ` ~[${measured.map((m) => display(m[row.metric]!)).join(',')}]`
           : ''
-        return `${row.metric}=${row.value}${flag}${shaky}`
+        return `${row.metric}=${display(row.value)}${flag}${shaky}`
       })
       print(`${mark} ${name}${errors[name] ? `  (${errors[name]})` : ''}`)
       print(`    ${cells.join('  ')}`)
@@ -765,13 +775,13 @@ async function main() {
       for (const [name, { metrics, unstable, peaks }] of Object.entries(results)) {
         const current = (budgets.journeys[name] ??= {})
         for (const metric of GATED) {
-          // A reading that moved between repeats is budgeted at its peak when
-          // the metric has a tolerance to absorb the spread, and not at all
-          // otherwise.
-          const shaky = unstable.includes(metric)
-          if (shaky && budgets.tolerance[metric] === undefined) continue
-          const value = shaky ? peaks[metric] : metrics[metric]
-          if (value === undefined) continue
+          const measured = metrics[metric]
+          if (measured === undefined) continue
+          const varied = unstable.includes(metric)
+            ? { peak: peaks[metric]!, tolerance: budgets.tolerance[metric] }
+            : undefined
+          const value = updateTarget(metric, measured, varied)
+          if (value === null) continue
           const ceiling = current[metric]
           if (ceiling === undefined || value < ceiling || args['allow-increase'])
             current[metric] = value
