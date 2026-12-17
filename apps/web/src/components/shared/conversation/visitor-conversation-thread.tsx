@@ -763,6 +763,8 @@ export function VisitorConversationThread({
   // it as open so the rating prompt goes away instead of erroring.
   const markReopened = useCallback(() => {
     if (!conversationId) return
+    // An older thread read can still report the opposite status.
+    streamEventCountRef.current++
     queryClient.setQueryData(
       conversationKeys.visitorThread(conversationId),
       (prev: VisitorThreadCache | undefined) => (prev ? { ...prev, status: 'open' } : prev)
@@ -1185,6 +1187,8 @@ export function VisitorConversationThread({
       // Leave the composer content intact for a retry.
       sendThrottle.noteFailure(error)
       if (conversationId && isClosedConversationRefusal(error)) {
+        // An older thread read can still report the opposite status.
+        streamEventCountRef.current++
         // Replies to closed conversations are refused here: show the thread
         // as closed, with the notice that says to start a new one.
         setReopensOnReply(false)
