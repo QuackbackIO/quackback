@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { setFeatureFlag } from '../../utils/db-helpers'
 
 /**
@@ -17,6 +17,14 @@ import { setFeatureFlag } from '../../utils/db-helpers'
 test.beforeAll(() => {
   setFeatureFlag('helpCenter', true)
 })
+
+// The hero can offer Ask AI alongside article search. Both labels describe
+// the same searchbox. A missing control should fail even on an empty seed.
+async function articleSearch(page: Page) {
+  const input = page.getByRole('search').getByRole('searchbox', { name: /search .*articles/i })
+  await expect(input).toBeVisible()
+  return input
+}
 
 test.describe('Public Help Center', () => {
   test.beforeEach(async ({ page }) => {
@@ -38,12 +46,7 @@ test.describe('Public Help Center', () => {
   })
 
   test('shows the search bar on the landing page', async ({ page }) => {
-    const heading = page.locator('h1').first()
-    if ((await heading.count()) === 0) return
-
-    // Hero search renders an <input type="search"> with placeholder "Search articles..."
-    const searchInput = page.getByPlaceholder('Search articles...')
-    await expect(searchInput).toBeVisible()
+    await articleSearch(page)
   })
 
   test('shows categories list when categories exist in seed data', async ({ page }) => {
@@ -368,22 +371,14 @@ test.describe('Public Help Center', () => {
   // -------------------------------------------------------------------------
 
   test('search input is present and accepts text', async ({ page }) => {
-    const heading = page.locator('h1').first()
-    if ((await heading.count()) === 0) return
-
-    const searchInput = page.getByPlaceholder('Search articles...')
-    if ((await searchInput.count()) === 0) return
+    const searchInput = await articleSearch(page)
 
     await searchInput.fill('getting started')
     await expect(searchInput).toHaveValue('getting started')
   })
 
   test('typing in search shows results dropdown when articles match', async ({ page }) => {
-    const heading = page.locator('h1').first()
-    if ((await heading.count()) === 0) return
-
-    const searchInput = page.getByPlaceholder('Search articles...')
-    if ((await searchInput.count()) === 0) return
+    const searchInput = await articleSearch(page)
 
     // Type a broad term; results depend on seed data
     await searchInput.fill('a')
@@ -465,11 +460,7 @@ test.describe('Help Center - Search Accuracy', () => {
   })
 
   test('search results all contain the query term in title or category name', async ({ page }) => {
-    const heading = page.locator('h1').first()
-    if ((await heading.count()) === 0) return
-
-    const searchInput = page.getByPlaceholder('Search articles...')
-    if ((await searchInput.count()) === 0) return
+    const searchInput = await articleSearch(page)
 
     // Use a short, common term likely to return results from any seed
     const query = 'a'
@@ -506,11 +497,7 @@ test.describe('Help Center - Search Accuracy', () => {
   })
 
   test('searching a non-existent term shows empty state with helpful message', async ({ page }) => {
-    const heading = page.locator('h1').first()
-    if ((await heading.count()) === 0) return
-
-    const searchInput = page.getByPlaceholder('Search articles...')
-    if ((await searchInput.count()) === 0) return
+    const searchInput = await articleSearch(page)
 
     // A nonsense string guaranteed not to match any article
     await searchInput.fill('zzzznonexistentterm9999')
@@ -530,11 +517,7 @@ test.describe('Help Center - Search Accuracy', () => {
   })
 
   test('clearing search hides the results dropdown', async ({ page }) => {
-    const heading = page.locator('h1').first()
-    if ((await heading.count()) === 0) return
-
-    const searchInput = page.getByPlaceholder('Search articles...')
-    if ((await searchInput.count()) === 0) return
+    const searchInput = await articleSearch(page)
 
     // Type to get results
     await searchInput.fill('a')
@@ -560,11 +543,7 @@ test.describe('Help Center - Search Accuracy', () => {
   test('search is case-insensitive — lowercase query matches mixed-case titles', async ({
     page,
   }) => {
-    const heading = page.locator('h1').first()
-    if ((await heading.count()) === 0) return
-
-    const searchInput = page.getByPlaceholder('Search articles...')
-    if ((await searchInput.count()) === 0) return
+    const searchInput = await articleSearch(page)
 
     // Search uppercase first to discover an existing title
     await searchInput.fill('A')

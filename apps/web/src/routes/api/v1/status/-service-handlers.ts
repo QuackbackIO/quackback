@@ -264,7 +264,8 @@ export async function patchStatusComponentHandler({ request, id, noun }: Service
     // A checked monitor refuses a status before its details are touched.
     if (status !== undefined) await assertStatusSettableByHand(componentId)
 
-    const updated = hasDetailsUpdate
+    const editTogether = hasDetailsUpdate || (status !== undefined && paused !== undefined)
+    const updated = editTogether
       ? await updateStatusComponent(componentId, {
           name,
           description,
@@ -272,25 +273,20 @@ export async function patchStatusComponentHandler({ request, id, noun }: Service
           showUptime,
           segmentIds: parseTypeIdArray<SegmentId>(segmentIds, 'segment', 'segmentIds'),
           monitor,
+          manualStatus: status,
+          paused,
           source: 'api',
         })
       : null
 
-    if (paused !== undefined) await setStatusMonitorPaused(componentId, paused, 'api')
-
-    if (status !== undefined) {
-      await setManualStatus(componentId, status, 'api')
+    if (!editTogether) {
+      if (paused !== undefined) await setStatusMonitorPaused(componentId, paused, 'api')
+      if (status !== undefined) await setManualStatus(componentId, status, 'api')
     }
 
-    const row = await findStatusComponentRow(componentId)
+    const row = updated ?? (await findStatusComponentRow(componentId))
     if (!row) return serviceNotFound(noun)
-
-    return successResponse(
-      serializeStatusComponent(
-        { ...row, pingUrl: updated?.pingUrl, webhookUrl: updated?.webhookUrl },
-        { manage: holdsManage(auth) }
-      )
-    )
+    return successResponse(serializeStatusComponent(row, { manage: holdsManage(auth) }))
   } catch (error) {
     return serviceError(error, noun)
   }

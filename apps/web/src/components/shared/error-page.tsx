@@ -10,6 +10,7 @@ import { CheckIcon, ClipboardDocumentIcon } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/button'
 import { isEntitlementRefusal } from '@/lib/shared/describe-upgrade'
 import { isSeatPausedError } from '@/lib/shared/billing/seat-paused'
+import { isModuleLoadError } from '@/lib/shared/describe-error'
 import { errorReferenceOf } from '@/lib/shared/error-reference'
 import { DEFAULT_LOCALE, messageArea, normalizeLocale } from '@/lib/shared/i18n'
 import { cn } from '@/lib/shared/utils'
@@ -36,9 +37,14 @@ const english: Copy = (message, values) => ENGLISH_INTL.formatMessage(message, v
 // Error pages render under every route, so the module that loads their strings
 // is fetched when one shows rather than shipped in the chunk every page loads
 // (the notification list does the same).
-const AreaMessages = lazy(() =>
-  import('@/components/shared/area-messages').then((m) => ({ default: m.AreaMessages }))
-)
+const AreaMessages = lazy<typeof import('./area-messages').AreaMessages>(async () => {
+  try {
+    return { default: (await import('./area-messages')).AreaMessages }
+  } catch {
+    // A stale build can also lose this chunk. Keep the English actions usable.
+    return { default: ({ fallback }) => <>{fallback}</> }
+  }
+})
 
 /**
  * Words an error page in the document's language, so it matches the page
@@ -230,7 +236,8 @@ export function DefaultErrorPage({ error, reset, fullPage = true }: ErrorPagePro
   // in place of its detail. Production builds never print the raw message: it
   // can come from anywhere, including the browser's own runtime errors.
   const reference = errorReferenceOf(error)
-  const message = reference || import.meta.env.PROD ? '' : errorMessage(error)
+  const missingModule = isModuleLoadError(errorMessage(error))
+  const message = reference || missingModule || import.meta.env.PROD ? '' : errorMessage(error)
   return (
     <FriendlyShell fullPage={fullPage}>
       <ErrorPageCopy>
@@ -240,11 +247,16 @@ export function DefaultErrorPage({ error, reset, fullPage = true }: ErrorPagePro
               {copy({ id: 'common.errorPage.error.title', defaultMessage: 'Something went wrong' })}
             </h1>
             <p className="mt-2 text-sm text-muted-foreground">
-              {copy({
-                id: 'common.errorPage.error.description',
-                defaultMessage:
-                  'An unexpected error occurred. Try again, or return to the home page.',
-              })}
+              {missingModule
+                ? copy({
+                    id: 'common.errorPage.reloadDescription',
+                    defaultMessage: 'Reload to keep working.',
+                  })
+                : copy({
+                    id: 'common.errorPage.error.description',
+                    defaultMessage:
+                      'An unexpected error occurred. Try again, or return to the home page.',
+                  })}
             </p>
 
             {message && (
@@ -259,9 +271,16 @@ export function DefaultErrorPage({ error, reset, fullPage = true }: ErrorPagePro
               </details>
             )}
 
-            <div className="mt-6 flex items-center justify-center gap-3">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              {missingModule && (
+                <Button onClick={() => window.location.reload()}>
+                  {copy({ id: 'common.errorPage.reload', defaultMessage: 'Reload' })}
+                </Button>
+              )}
+              {/* A fresh page recovers a stale build. A route that recreates
+                  its lazy imports can also retry a temporary outage in place. */}
               {reset && (
-                <Button onClick={reset} variant="default">
+                <Button onClick={reset} variant={missingModule ? 'outline' : 'default'}>
                   {copy({ id: 'common.errorPage.tryAgain', defaultMessage: 'Try again' })}
                 </Button>
               )}
