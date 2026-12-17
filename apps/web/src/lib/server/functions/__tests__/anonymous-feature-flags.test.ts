@@ -274,7 +274,7 @@ describe('toggleVoteFn anonymous feature flag', () => {
     const result = await toggleVoteHandler({ data: { postId: 'post_123' } })
 
     expect(result).toEqual({ voted: true, voteCount: 5 })
-    expect(mockVoteOnPost).toHaveBeenCalledWith('post_123', ANON_PRINCIPAL.id)
+    expect(mockVoteOnPost).toHaveBeenCalledWith('post_123', ANON_PRINCIPAL.id, undefined)
   })
 
   it('blocks anonymous vote when allowAnonymous is disabled', async () => {

@@ -6,7 +6,7 @@
  * api journeys run in the shared shards; the browser journeys need the widget
  * switched on (off on a fresh workspace) and run in product-isolated.
  *
- * Journeys: FBP-W-03 FBP-W-05 FBP-W-07 FBP-W-12 FBP-W-13 FBP-W-14 FBP-W-15 FBP-W-16
+ * Journeys: FBP-W-03 FBP-W-05 FBP-W-07 FBP-W-12 FBP-W-13 FBP-W-14 FBP-W-15 FBP-W-16 FBP-W-17 FBP-W-17b FBP-W-17c FBP-W-17d
  */
 import type { FrameLocator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -107,6 +107,38 @@ test.describe('widget feedback', () => {
         title: `${marker} nobody`,
       })
       expect(none.error).toBeDefined()
+    }
+  )
+
+  test(
+    'FBP-W-17b repeated vote choices from one customer apply once and legacy requests still toggle',
+    { tag: '@nightly' },
+    async ({ request, marker }) => {
+      const board = await createBoard(marker)
+      const post = await seedPost(board, { title: marker + ' vote requests' })
+      const { bearer } = await widgetCustomer(marker)
+      async function send(desiredVoted?: boolean) {
+        const result = await fbFn<{ voted: boolean; voteCount: number }>(
+          request,
+          'widgetPosts',
+          'widgetToggleVoteFn',
+          { postId: post.id, ...(desiredVoted === undefined ? {} : { desiredVoted }) },
+          { bearer }
+        )
+        expect(result.error).toBeUndefined()
+        return result.value
+      }
+      for (const voted of [true, false]) {
+        const expected = { voted, voteCount: Number(voted) }
+        for (const value of await Promise.all([send(voted), send(voted), send(voted)]))
+          expect(value).toEqual(expected)
+        expect(await send(voted)).toEqual(expected)
+        const rows =
+          await supportDb()`SELECT vote_count, (SELECT count(*)::int FROM post_votes WHERE post_id=${post.uuid}) AS votes FROM posts WHERE id=${post.uuid}`
+        expect(rows[0]).toMatchObject({ vote_count: Number(voted), votes: Number(voted) })
+      }
+      expect(await send()).toEqual({ voted: true, voteCount: 1 })
+      expect(await send()).toEqual({ voted: false, voteCount: 0 })
     }
   )
 
@@ -376,6 +408,77 @@ test.describe('widget feedback', () => {
           })
         }
       )
+    }
+
+    for (const [scenario, blockAt] of [
+      ['FBP-W-17 two tabs voting for the same post agree on the vote and its withdrawal', 'never'],
+      ['FBP-W-17c a later block keeps the existing vote until withdrawal', 'after-first'],
+      ['FBP-W-17d two stale tabs agree on a withdrawal after a block', 'before-withdrawal'],
+    ] as const) {
+      test(scenario, { tag: ['@nightly', '@isolated'] }, async ({ page, marker }) => {
+        await withSettings(WIDGET_ON, async () => {
+          const word = wordFor(marker)
+          const board = await createBoard(marker)
+          const target = await seedPost(board, { title: word + ' stale votes', voteCount: 0 })
+          const other = await page.context().newPage()
+          async function openVote(tab: Page) {
+            const { widget } = await identifiedWidget(tab, marker)
+            await widget.getByRole('button', { name: 'Search posts' }).click()
+            await widget
+              .getByRole('searchbox', { name: 'Search popular posts' })
+              .or(widget.getByRole('textbox', { name: 'Search popular posts' }))
+              .fill(word)
+            await expect(widget.getByText(target.title)).toBeVisible()
+            const button = widget.getByTestId('vote-button').first()
+            await expect(button).toHaveAttribute('aria-pressed', 'false')
+            return button
+          }
+          try {
+            const first = await openVote(page)
+            const second = await openVote(other)
+            for (const voted of [true, false]) {
+              for (const [tab, button] of [
+                [page, first],
+                [other, second],
+              ] as const) {
+                await expect(button).toHaveAttribute('aria-pressed', String(!voted))
+                if (
+                  (blockAt === 'after-first' && tab === other && voted) ||
+                  (blockAt === 'before-withdrawal' && tab === page && !voted)
+                ) {
+                  const blocked =
+                    await supportDb()`UPDATE principal SET blocked_at=now() WHERE id IN (SELECT principal_id FROM post_votes WHERE post_id=${target.uuid}) RETURNING id`
+                  expect(blocked).toHaveLength(1)
+                }
+                const response = tab.waitForResponse(
+                  (r) =>
+                    r.url().includes('/_serverFn/') &&
+                    r.request().method() === 'POST' &&
+                    !!r.request().postData()?.includes(target.id)
+                )
+                await button.click()
+                const result = await response
+                // Server functions also use HTTP 200 for a serialized BLOCKED error.
+                const refused =
+                  tab === other &&
+                  (blockAt === 'after-first' || (blockAt === 'before-withdrawal' && !voted))
+                expect(result.ok()).toBe(true)
+                expect((await result.text()).includes('BLOCKED')).toBe(refused)
+                await expect(button).toBeEnabled()
+                await expect(button).toHaveAttribute('aria-pressed', String(voted))
+                await expect(button).toHaveAccessibleName(
+                  voted ? 'Remove vote (1 vote)' : 'Vote (0 votes)'
+                )
+                const rows =
+                  await supportDb()`SELECT vote_count, (SELECT count(*)::int FROM post_votes WHERE post_id=${target.uuid}) AS votes FROM posts WHERE id=${target.uuid}`
+                expect(rows[0]).toMatchObject({ vote_count: Number(voted), votes: Number(voted) })
+              }
+            }
+          } finally {
+            await other.close()
+          }
+        })
+      })
     }
 
     test(

@@ -207,6 +207,8 @@ export type CreatePublicPostInput = z.infer<typeof createPublicPostSchema>
 
 export const toggleVoteSchema = z.object({
   postId: z.string(),
+  // The widget sends the choice the visitor made. Existing clients still toggle.
+  desiredVoted: z.boolean().optional(),
 })
 export type ToggleVoteInput = z.infer<typeof toggleVoteSchema>
 

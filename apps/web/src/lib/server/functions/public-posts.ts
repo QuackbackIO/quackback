@@ -380,7 +380,11 @@ export const runToggleVote = createServerOnlyFn(async function runToggleVote(
 ): Promise<{ voted: boolean; voteCount: number }> {
   log.debug({ post_id: data.postId }, 'toggle vote')
   // A blocked person may only take back a vote they gave.
-  const blockedAnswer = await blockedVoteToggle(data.postId as PostId, ctx.principal.id)
+  const blockedAnswer = await blockedVoteToggle(
+    data.postId as PostId,
+    ctx.principal.id,
+    data.desiredVoted
+  )
   if (blockedAnswer) return blockedAnswer
   // Per-post audience gate: portal-access alone is not enough — an
   // authenticated caller could still vote on a team-only / segment-
@@ -417,7 +421,7 @@ export const runToggleVote = createServerOnlyFn(async function runToggleVote(
     }
   }
 
-  const result = await voteOnPost(data.postId as PostId, ctx.principal.id)
+  const result = await voteOnPost(data.postId as PostId, ctx.principal.id, data.desiredVoted)
   log.debug(
     { voted: result.voted, count: result.voteCount, principal_type: ctx.principal.type },
     'toggle vote results'
