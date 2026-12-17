@@ -8,7 +8,7 @@
  * Each ready file is reported up by id; a file still uploading holds the
  * composer's submit, and a failed one stays on its tile and is never sent.
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ComposerAttachmentTray } from '@/components/shared/composer-attachment-tray'
 import {
@@ -40,7 +40,7 @@ export interface OwnerAttachmentsFieldProps {
   /** The files an edit opens with. */
   initial?: ConversationAttachment[] | null
   picked: PickedFiles | null
-  onChange: (state: OwnerAttachmentsState) => void
+  onChange: (state: OwnerAttachmentsState, stagedSeq?: number) => void
   /** The server's refusal of the last submit, worded under the files. */
   refusal?: AttachmentRefusalCode | null
   /** Drop every picked file (offered when the tray itself cannot load). */
@@ -100,10 +100,14 @@ export function OwnerAttachmentsTray({
 
   // Each pick is added once, in order.
   const lastSeq = useRef(0)
+  const [stagedSeq, setStagedSeq] = useState(0)
   useEffect(() => {
     if (!picked || picked.seq === lastSeq.current) return
     lastSeq.current = picked.seq
     void addFiles(picked.files)
+    // Report this pick with the render that includes its upload state.
+    // The current effect still sees the previous files.
+    setStagedSeq(picked.seq)
   }, [picked, addFiles])
 
   const ids = idsOf(attachments).join(',')
@@ -111,13 +115,16 @@ export function OwnerAttachmentsTray({
   onChangeRef.current = onChange
   useEffect(() => {
     const fileIds = ids ? ids.split(',') : []
-    onChangeRef.current({
-      attachments: fileIds.map((fileId) => ({ fileId })),
-      uploading,
-      hasErrors,
-      changed: ids !== idsOf(initialRef.current).join(','),
-    })
-  }, [ids, uploading, hasErrors])
+    onChangeRef.current(
+      {
+        attachments: fileIds.map((fileId) => ({ fileId })),
+        uploading,
+        hasErrors,
+        changed: ids !== idsOf(initialRef.current).join(','),
+      },
+      stagedSeq
+    )
+  }, [ids, uploading, hasErrors, stagedSeq])
 
   return (
     <div className={className}>
