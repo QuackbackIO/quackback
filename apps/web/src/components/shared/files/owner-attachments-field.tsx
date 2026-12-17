@@ -92,11 +92,15 @@ export function OwnerAttachmentsTray({
   const { items, attachments, addFiles, remove, retry, restore, uploading, hasErrors } =
     useConversationComposerAttachments(upload)
 
-  // The files an edit opens with, once.
+  // Until restore takes effect, the empty tray is not a request to remove
+  // the existing files. Report the original set for that first render.
   const initialRef = useRef(initial)
+  const [openingFiles, setOpeningFiles] = useState(initial?.length ? initial : null)
   useEffect(() => {
-    if (initialRef.current?.length) restore(initialRef.current)
-  }, [restore])
+    if (!openingFiles) return
+    restore(openingFiles)
+    setOpeningFiles(null)
+  }, [openingFiles, restore])
 
   // Each pick is added once, in order.
   const lastSeq = useRef(0)
@@ -110,7 +114,7 @@ export function OwnerAttachmentsTray({
     setStagedSeq(picked.seq)
   }, [picked, addFiles])
 
-  const ids = idsOf(attachments).join(',')
+  const ids = idsOf(openingFiles ?? attachments).join(',')
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
   useEffect(() => {
