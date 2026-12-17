@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { PostId, PrincipalId } from '@quackback/ids'
+import type { PostId, PostCommentId, PrincipalId } from '@quackback/ids'
 import type { Transaction } from '@/lib/server/db'
 import { kvGet, kvSetNx } from '@/lib/server/kv/pg-kv'
 
@@ -8,7 +8,7 @@ export interface FeedbackReceipt<Id extends string> {
   remember?: (tx: Transaction, id: Id) => Promise<void>
 }
 
-type FeedbackIds = { post: PostId }
+type FeedbackIds = { post: PostId; comment: PostCommentId }
 
 /**
  * A draft gets one attempt ID until it succeeds or is discarded. Bind it to

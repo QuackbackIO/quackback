@@ -36,6 +36,7 @@ import {
 import { prepareCommentContent } from './comment-content'
 import { contentHoldReason } from '@/lib/server/content/content-holds'
 import type { CreateCommentInput, CreateCommentResult } from './comment.types'
+import type { FeedbackReceipt } from '@/lib/server/feedback-receipt'
 import { canCreateComment, canViewPost } from '@/lib/server/policy/posts'
 import type { Actor } from '@/lib/server/policy/types'
 import { can } from '@/lib/server/policy/authorize'
@@ -88,6 +89,7 @@ export async function createComment(
 }
 
 interface CreateCommentOptions {
+  receipt?: FeedbackReceipt<PostCommentId>
   /** Other post edits submitted with this status comment. */
   writeFields?: (tx: Transaction) => Promise<string>
   skipDispatch?: boolean
@@ -233,6 +235,23 @@ async function writeComment(
     )
   }
 
+  // A receipt acknowledges this author's comment only after today's
+  // visibility, privacy and status permissions have been checked above.
+  if (options?.receipt?.savedId) {
+    const saved = await db.query.postComments.findFirst({
+      where: and(
+        eq(postComments.id, options.receipt.savedId),
+        eq(postComments.postId, post.id),
+        eq(postComments.principalId, author.principalId),
+        eq(postComments.isPrivate, isPrivate),
+        isNull(postComments.deletedAt)
+      ),
+    })
+    if (!saved || (saved.moderationState !== 'published' && saved.moderationState !== 'pending'))
+      throw new NotFoundError('COMMENT_NOT_FOUND', 'Comment not found')
+    return { comment: saved, post: { id: post.id, title: post.title, boardSlug: board.slug } }
+  }
+
   const trimmedContent = input.content.trim()
   // Who takes files into the comment, inline or attached.
   const sender = options?.attachmentSender ?? {
@@ -311,13 +330,15 @@ async function writeComment(
   const preparedAttachments = input.attachments?.length
     ? await prepareAttachments(input.attachments, sender, null)
     : null
-  const withAttachments = async (tx: Transaction, inserted: PostComment): Promise<PostComment> =>
-    preparedAttachments
+  const withAttachments = async (tx: Transaction, inserted: PostComment): Promise<PostComment> => {
+    await options?.receipt?.remember?.(tx, inserted.id)
+    return preparedAttachments
       ? {
           ...inserted,
           attachments: await attachFilesToComment(tx, preparedAttachments, inserted.id),
         }
       : inserted
+  }
 
   try {
     const newStatus = statusMove?.[0]
