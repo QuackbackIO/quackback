@@ -4,6 +4,7 @@
  * localhost that answers with hand-built packets, over UDP and TCP.
  */
 import { createSocket, type Socket } from 'node:dgram'
+import { once } from 'node:events'
 import { createServer, type Server } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { isNoAnswer } from '../lookup-outcome'
@@ -79,18 +80,19 @@ async function udpServer(handler: Handler): Promise<{ port: number; queries: Buf
     const reply = handler(msg)
     if (reply) socket.send(reply, rinfo.port, rinfo.address)
   })
-  await new Promise<void>((resolve) => socket.bind(0, '127.0.0.1', resolve))
+  socket.bind(0, '127.0.0.1')
+  await once(socket, 'listening')
   return { port: socket.address().port, queries }
 }
 
-/** A TCP nameserver on 127.0.0.1 at `port`, speaking length-prefixed DNS. */
-async function tcpServer(port: number, handler: Handler): Promise<void> {
+/** A nameserver that supports both UDP and length-prefixed TCP on the same port. */
+async function pairedServer(udp: Handler, tcp: Handler): Promise<number> {
   const server = createServer((conn) => {
     let buf = Buffer.alloc(0)
     conn.on('data', (chunk) => {
       buf = Buffer.concat([buf, Buffer.from(chunk)])
       if (buf.length < 2 || buf.length < 2 + buf.readUInt16BE(0)) return
-      const reply = handler(buf.subarray(2, 2 + buf.readUInt16BE(0)))
+      const reply = tcp(buf.subarray(2, 2 + buf.readUInt16BE(0)))
       if (!reply) return
       const len = Buffer.alloc(2)
       len.writeUInt16BE(reply.length)
@@ -98,7 +100,19 @@ async function tcpServer(port: number, handler: Handler): Promise<void> {
     })
   })
   open.push(server)
-  await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', () => resolve()))
+
+  // A free UDP port can already be in use for TCP. Leave each UDP socket in
+  // the cleanup list so the next bind picks a different number.
+  for (let attempt = 1; ; attempt++) {
+    const { port } = await udpServer(udp)
+    try {
+      server.listen(port, '127.0.0.1')
+      await once(server, 'listening')
+      return port
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' || attempt >= 5) throw error
+    }
+  }
 }
 
 /** Whether a query carries an EDNS OPT record (ARCOUNT is its only additional). */
@@ -275,8 +289,10 @@ describe('queryTxt', () => {
 
   it('asks again over TCP when the UDP answer was cut short', async () => {
     const big = 'k'.repeat(255)
-    const { port } = await udpServer((q) => respond(q, [], { tc: true }))
-    await tcpServer(port, (q) => respond(q, [txt(big, big, 'end')]))
+    const port = await pairedServer(
+      (q) => respond(q, [], { tc: true }),
+      (q) => respond(q, [txt(big, big, 'end')])
+    )
     expect(await queryTxt('acme.test', { ...fast, servers: at(port) })).toEqual([[big, big, 'end']])
   })
 

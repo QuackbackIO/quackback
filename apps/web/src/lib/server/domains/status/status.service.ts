@@ -1170,7 +1170,7 @@ export async function getStatusIncidentById(
 
   const updates = await db.query.statusIncidentUpdates.findMany({
     where: eq(statusIncidentUpdates.incidentId, id),
-    orderBy: [asc(statusIncidentUpdates.createdAt)],
+    orderBy: [asc(statusIncidentUpdates.createdAt), asc(statusIncidentUpdates.id)],
   })
 
   return {

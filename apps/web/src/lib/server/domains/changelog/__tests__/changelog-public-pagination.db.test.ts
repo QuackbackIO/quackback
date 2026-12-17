@@ -66,6 +66,8 @@ describe.skipIf(!fixture.available)(
       const ids: ChangelogId[] = []
       for (let i = 0; i < 4; i++) ids.push(await insertPublished(minutes(i)))
       expect(await walk(2)).toEqual([...[...ids].reverse(), backdated])
+      const { items } = await listPublicChangelogs({ limit: 10 })
+      expect(items.filter((row) => row.dateOnly).map((row) => row.id)).toEqual([backdated])
     })
 
     it('keeps paging when the cursor entry was soft-deleted', async () => {
