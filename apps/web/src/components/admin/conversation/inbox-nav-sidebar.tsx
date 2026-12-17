@@ -827,7 +827,7 @@ export function InboxScopeMenu({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-1 text-sm font-semibold leading-tight"
+          className="flex max-w-full items-center gap-1 text-sm font-semibold leading-tight"
         >
           <span className="truncate">
             {scopeLabelFor((m) => intl.formatMessage(m), nav, tags, segments, teams, views)}
