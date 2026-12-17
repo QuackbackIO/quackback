@@ -147,7 +147,7 @@ function HistoryError({ retry }: { retry: () => void }) {
         />
       </p>
       <Button size="sm" variant="outline" onClick={retry}>
-        <FormattedMessage id="common.errorPage.tryAgain" defaultMessage="Try again" />
+        <FormattedMessage id="automation.agent.retry" defaultMessage="Try again" />
       </Button>
     </div>
   )
