@@ -11,6 +11,7 @@ export const INBOX_ACTION_LABELS: Record<InboxActionId, MessageDescriptor> = {
   assign_team: { id: 'admin.inbox.actions.assignTeam', defaultMessage: 'Assign to team' },
   snooze: { id: 'admin.inbox.actions.snooze', defaultMessage: 'Snooze' },
   priority: { id: 'admin.inbox.actions.priority', defaultMessage: 'Set priority' },
+  due: { id: 'admin.inbox.actions.due', defaultMessage: 'Set due date' },
   close: { id: 'admin.inbox.actions.close', defaultMessage: 'Close conversation' },
   reopen: { id: 'admin.inbox.actions.reopen', defaultMessage: 'Reopen conversation' },
   create_ticket: { id: 'admin.inbox.actions.createTicket', defaultMessage: 'Create ticket' },
