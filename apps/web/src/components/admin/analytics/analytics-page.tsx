@@ -49,33 +49,40 @@ import { useFormatNumber, type NumberFormatter } from '@/components/ui/format-nu
 import { usePageLocale } from '@/components/ui/local-date'
 import { TimeAgo } from '@/components/ui/time-ago'
 
-// Defer recharts (~580KB minified, including victory-vendor) and the chart
-// primitives that wrap it. Analytics is admin-gated and rarely the first
-// page hit, so SSR doesn't need recharts in the server bundle.
-const AnalyticsActivityChart = lazy(() =>
-  import('./analytics-activity-chart').then((m) => ({ default: m.AnalyticsActivityChart }))
-)
-const AnalyticsStatusChart = lazy(() =>
-  import('./analytics-status-chart').then((m) => ({ default: m.AnalyticsStatusChart }))
-)
-const AnalyticsVisitorChart = lazy(() =>
-  import('./analytics-visitor-chart').then((m) => ({ default: m.AnalyticsVisitorChart }))
-)
-const AnalyticsConversationVolumeChart = lazy(() =>
-  import('./analytics-conversation-volume-chart').then((m) => ({
-    default: m.AnalyticsConversationVolumeChart,
-  }))
-)
-const AnalyticsFirstResponseChart = lazy(() =>
-  import('./analytics-first-response-chart').then((m) => ({
-    default: m.AnalyticsFirstResponseChart,
-  }))
-)
-const AnalyticsTimeToCloseChart = lazy(() =>
-  import('./analytics-time-to-close-chart').then((m) => ({
-    default: m.AnalyticsTimeToCloseChart,
-  }))
-)
+// React.lazy caches a rejected import. Scope these handles to a page mount
+// so resetting the route can request a failed module again. Each Suspense
+// boundary is inside the page, keeping its handles stable while it loads.
+function createCharts() {
+  return {
+    // Defer recharts (~580KB minified, including victory-vendor) and the chart
+    // primitives that wrap it. Analytics is admin-gated and rarely the first
+    // page hit, so SSR doesn't need recharts in the server bundle.
+    AnalyticsActivityChart: lazy(() =>
+      import('./analytics-activity-chart').then((m) => ({ default: m.AnalyticsActivityChart }))
+    ),
+    AnalyticsStatusChart: lazy(() =>
+      import('./analytics-status-chart').then((m) => ({ default: m.AnalyticsStatusChart }))
+    ),
+    AnalyticsVisitorChart: lazy(() =>
+      import('./analytics-visitor-chart').then((m) => ({ default: m.AnalyticsVisitorChart }))
+    ),
+    AnalyticsConversationVolumeChart: lazy(() =>
+      import('./analytics-conversation-volume-chart').then((m) => ({
+        default: m.AnalyticsConversationVolumeChart,
+      }))
+    ),
+    AnalyticsFirstResponseChart: lazy(() =>
+      import('./analytics-first-response-chart').then((m) => ({
+        default: m.AnalyticsFirstResponseChart,
+      }))
+    ),
+    AnalyticsTimeToCloseChart: lazy(() =>
+      import('./analytics-time-to-close-chart').then((m) => ({
+        default: m.AnalyticsTimeToCloseChart,
+      }))
+    ),
+  }
+}
 
 /** A section card matching the Overview: a divided headline stat row, then the
  *  section's visual beneath a hairline divider. */
@@ -146,6 +153,16 @@ function AnalyticsControls({ children }: { children: ReactNode }) {
 }
 
 export function AnalyticsPage() {
+  const [
+    {
+      AnalyticsActivityChart,
+      AnalyticsStatusChart,
+      AnalyticsVisitorChart,
+      AnalyticsConversationVolumeChart,
+      AnalyticsFirstResponseChart,
+      AnalyticsTimeToCloseChart,
+    },
+  ] = useState(createCharts)
   const settings = useWorkspaceSettings()
   const intl = useIntl()
   const locale = usePageLocale()

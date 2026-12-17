@@ -2,7 +2,7 @@
  * The Analytics page: who may open it and read its data, and the section in
  * the URL.
  *
- * Journeys: INT-AN-01, INT-AN-02, INT-AN-04.
+ * Journeys: INT-AN-01, INT-AN-02, INT-AN-03, INT-AN-04.
  */
 import { test, expect } from '../../support/fixtures'
 import { callServerFn } from '../../support/server-fns'
@@ -59,6 +59,46 @@ test(
     await admin.goto('/admin/analytics?section=nonsense')
     await expect(section('Overview')).toHaveAttribute('data-active', 'true', { timeout: 15_000 })
     await expect(section('Feedback')).not.toHaveAttribute('data-active', 'true')
+  }
+)
+
+test(
+  'INT-AN-03 retrying a missing chart requests the module again',
+  { tag: '@core' },
+  async ({ asPerson }) => {
+    const admin = await asPerson('admin')
+    let available = false
+    let requests = 0
+    await admin.route('**/assets/analytics-activity-chart-*.js', (route) => {
+      requests++
+      return available ? route.continue() : route.fulfill({ status: 404, body: '' })
+    })
+    await admin.goto('/admin/analytics?section=feedback')
+    const sections = admin.locator('[data-side-pane]')
+    await sections.getByRole('button', { name: 'Overview' }).click()
+    const retry = admin.getByRole('button', { name: 'Try again' })
+    await expect(retry).toBeVisible()
+    const failed = requests
+    expect(failed).toBeGreaterThan(0)
+    available = true
+    await admin.evaluate(() => {
+      document.body.dataset.testDocument = 'initial'
+    })
+    await retry.click()
+    await expect.poll(() => requests).toBeGreaterThan(failed)
+    await expect(retry).toHaveCount(0)
+    // A newly seeded workspace has no daily rollups. Both outcomes require
+    // the activity chart module to have loaded and rendered successfully.
+    await expect(
+      admin
+        .locator('[data-slot="chart"]')
+        .or(admin.getByText('No data for this period', { exact: true }))
+    ).toBeVisible()
+    await expect(admin.locator('body')).toHaveAttribute('data-test-document', 'initial')
+    await expect(sections.getByRole('button', { name: 'Overview' })).toHaveAttribute(
+      'data-active',
+      'true'
+    )
   }
 )
 
