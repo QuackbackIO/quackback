@@ -437,6 +437,25 @@ describe('the glossary', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
+  it('includes a cleared language but leaves an untouched translation alone', async () => {
+    server.saveTerm.mockResolvedValue({ ...view({ glossary }), result: 'saved' })
+    await renderCards(
+      view({ glossary: [{ term: 'Board', translations: { de: 'Tafel', fr: 'Tableau' } }] })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Board' }))
+    fireEvent.change(await screen.findByLabelText(/^German/), { target: { value: '   ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(server.saveTerm).toHaveBeenCalledWith({
+        data: {
+          term: { term: 'Board', translations: { fr: 'Tableau' } },
+          replaces: 'Board',
+          changedLanguages: ['de'],
+        },
+      })
+    )
+  })
+
   it('edits a term in place, and keeps its translation in a removed language', async () => {
     server.saveTerm.mockResolvedValue({ ...view({ glossary }), result: 'saved' })
     await renderCards(view({ glossary }))
@@ -448,6 +467,7 @@ describe('the glossary', () => {
         data: {
           term: { term: 'Board', translations: { de: 'Tafel', ja: 'ボード' } },
           replaces: 'Board',
+          changedLanguages: ['de'],
         },
       })
     )

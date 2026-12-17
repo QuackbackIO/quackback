@@ -307,6 +307,32 @@ it('a saved term keeps the terms others changed meanwhile', async () => {
   expect(await terms()).toEqual(['Board'])
 })
 
+it('keeps translations added in another tab to the same protected term', async () => {
+  await saveGlossaryTerm({ term: 'Weather', translations: {} })
+  await saveGlossaryTerm({ term: 'WEATHER', translations: { fr: 'Météo' } }, 'Weather', ['fr'])
+  await saveGlossaryTerm({ term: 'Weather', translations: { de: 'Wetter' } }, 'Weather', ['de'])
+
+  expect((await getLanguageSettingsView()).glossary).toEqual([
+    { term: 'WEATHER', translations: { fr: 'Météo', de: 'Wetter' } },
+  ])
+})
+
+it('clears only the edited translation and keeps a deletion across a stale rename', async () => {
+  const original = { term: 'Weather', translations: { fr: 'Temps', de: 'Wetter' } }
+  await saveGlossaryTerm(original)
+  await saveGlossaryTerm(
+    { term: 'Weather', translations: { fr: 'Météo', de: 'Wetter' } },
+    'Weather',
+    ['fr']
+  )
+  await saveGlossaryTerm({ term: 'Weather', translations: { fr: 'Temps' } }, 'Weather', ['de'])
+  await saveGlossaryTerm({ ...original, term: 'Forecast' }, 'Weather', [])
+
+  expect((await getLanguageSettingsView()).glossary).toEqual([
+    { term: 'Forecast', translations: { fr: 'Météo' } },
+  ])
+})
+
 it('does not recreate a glossary term deleted while its translations were being edited', async () => {
   await saveGlossaryTerm({ term: 'Weather', translations: { fr: 'temps' } })
   await removeGlossaryTerm('Weather')
