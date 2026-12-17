@@ -80,14 +80,6 @@ export {
   useReorderRoadmaps,
 } from './roadmaps'
 
-// Notification mutations
-export {
-  useMarkNotificationAsRead,
-  useMarkAllNotificationsAsRead,
-  useArchiveNotification,
-  useArchiveAllReadNotifications,
-} from './notifications'
-
 // User mutations
 export {
   useCreatePortalUser,

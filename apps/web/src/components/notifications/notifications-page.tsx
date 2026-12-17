@@ -37,7 +37,7 @@ import {
   useMarkAllNotificationsAsRead,
   useArchiveNotification,
   useArchiveAllReadNotifications,
-} from '@/lib/client/mutations'
+} from '@/lib/client/mutations/notifications'
 import {
   groupNotificationsByDate,
   type NotificationDateGroupKey,
