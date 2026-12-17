@@ -7,7 +7,8 @@
  * the vote id the first call handed back.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { renderToString } from 'react-dom/server'
 import { IntlProvider } from 'react-intl'
 
 const recordFeedback = vi.fn(async (_input: { data: unknown }) => ({
@@ -30,12 +31,16 @@ afterEach(() => {
   submitReason.mockClear()
 })
 
-function renderFeedback() {
-  return render(
+function feedbackCard() {
+  return (
     <IntlProvider locale="en" messages={{}} onError={() => {}}>
       <HelpCenterArticleFeedback articleId="article_1" />
     </IntlProvider>
   )
+}
+
+function renderFeedback() {
+  return render(feedbackCard())
 }
 
 async function voteUnhelpful() {
@@ -45,6 +50,23 @@ async function voteUnhelpful() {
 }
 
 describe('HelpCenterArticleFeedback', () => {
+  it('enables both votes only once the feedback card is hydrated', async () => {
+    const card = feedbackCard()
+    const container = document.createElement('div')
+    container.innerHTML = renderToString(card)
+    const button = (name: string) =>
+      within(container).getByRole('button', { name }) as HTMLButtonElement
+    expect(button('Yes').disabled).toBe(true)
+    expect(button('No').disabled).toBe(true)
+
+    render(card, { container, hydrate: true })
+    expect(button('Yes').disabled).toBe(false)
+    expect(button('No').disabled).toBe(false)
+    fireEvent.click(button('Yes'))
+    await waitFor(() => expect(button('Yes').disabled).toBe(false))
+    expect(recordFeedback).toHaveBeenCalledTimes(1)
+  })
+
   it('offers a reason box only after an unhelpful vote', async () => {
     renderFeedback()
 
