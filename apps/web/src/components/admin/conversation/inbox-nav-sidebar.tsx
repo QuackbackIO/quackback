@@ -19,6 +19,7 @@ import {
   RectangleStackIcon,
   NoSymbolIcon,
   PencilSquareIcon,
+  EyeIcon,
 } from '@heroicons/react/24/solid'
 import { StarIcon as StarOutlineIcon } from '@heroicons/react/24/outline'
 import type { ConversationTagId, SegmentId, TeamId, ConversationViewId } from '@quackback/ids'
@@ -186,6 +187,11 @@ export const TICKET_INBOX_VIEWS = [
     label: { id: 'admin.inbox.inboxNavSidebar.trackers', defaultMessage: 'Trackers' },
     Icon: RectangleStackIcon,
   },
+  {
+    view: 'tickets_watching',
+    label: { id: 'admin.inbox.inboxNavSidebar.watching', defaultMessage: 'Watching' },
+    Icon: EyeIcon,
+  },
 ] as const
 
 /** Shared (deduped) source of `supportTickets` — gates the Tickets nav section. */
@@ -277,6 +283,7 @@ export function scopeLabelFor(
     tickets_customer: SCOPE_LABELS.ticketsCustomer,
     tickets_back_office: SCOPE_LABELS.ticketsBackOffice,
     tickets_tracker: SCOPE_LABELS.ticketsTracker,
+    tickets_watching: SCOPE_LABELS.ticketsWatching,
   }
   return format(byView[nav.view] ?? SCOPE_LABELS.all)
 }
@@ -606,6 +613,8 @@ function countForTicketView(
   if (view === 'tickets_all') {
     return Object.values(counts.ticketsByType).reduce((total, count) => total + count, 0)
   }
+  // The Watching scope is personal and carries no badge.
+  if (view === 'tickets_watching') return undefined
   return counts.ticketsByType[ticketTypeForView(view)]
 }
 
