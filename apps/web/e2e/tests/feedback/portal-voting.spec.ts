@@ -569,14 +569,7 @@ test.describe('portal voting', () => {
 
     test(
       'FBP-V-14 after a vote collision the post count equals its distinct voters',
-      {
-        tag: ['@nightly', '@isolated', '@quarantine'],
-        annotation: {
-          type: 'quarantine',
-          description:
-            'FBP-B15: principal-repoint drops the colliding anonymous vote but merge-anonymous never recounts posts.vote_count',
-        },
-      },
+      { tag: ['@nightly', '@isolated'] },
       async ({ request, marker }) => {
         await withSettings({ widget_config: { enabled: true } }, async () => {
           const { both } = await signInOverAnonymousVotes(request, marker)
