@@ -11419,6 +11419,7 @@
   "admin.settings.language.glossary.add": "הוספת מונח",
   "admin.settings.language.glossary.addAction": "הוספה",
   "admin.settings.language.glossary.addTitle": "הוספת מונח",
+  "admin.settings.language.glossary.changed": "משהו ברשימה הזו השתנה. סגרו את החלון ונסו שוב.",
   "admin.settings.language.glossary.description": "בשימוש בכל תרגום.",
   "admin.settings.language.glossary.editTerm": "עריכת {term}",
   "admin.settings.language.glossary.editTitle": "עריכת מונח",

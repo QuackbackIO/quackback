@@ -1215,6 +1215,7 @@
   "admin.settings.language.glossary.add": "เพิ่มคำศัพท์",
   "admin.settings.language.glossary.addAction": "เพิ่ม",
   "admin.settings.language.glossary.addTitle": "เพิ่มคำศัพท์",
+  "admin.settings.language.glossary.changed": "มีบางอย่างในรายการนี้เปลี่ยนไป ปิดแล้วลองอีกครั้ง",
   "admin.settings.language.glossary.description": "ใช้ในทุกการแปล",
   "admin.settings.language.glossary.editTerm": "แก้ไข {term}",
   "admin.settings.language.glossary.editTitle": "แก้ไขคำศัพท์",

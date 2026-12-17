@@ -307,6 +307,27 @@ it('a saved term keeps the terms others changed meanwhile', async () => {
   expect(await terms()).toEqual(['Board'])
 })
 
+it('does not recreate a glossary term deleted while its translations were being edited', async () => {
+  await saveGlossaryTerm({ term: 'Weather', translations: { fr: 'temps' } })
+  await removeGlossaryTerm('Weather')
+
+  await expect(
+    saveGlossaryTerm({ term: 'Weather', translations: { de: 'Wetter' } }, 'Weather')
+  ).resolves.toBe('missing')
+  expect((await getLanguageSettingsView()).glossary).toEqual([])
+})
+
+it('keeps only the first rename when two editors start with the same term', async () => {
+  const saved = { term: 'Climate', translations: { fr: 'climat' } }
+  await saveGlossaryTerm({ term: 'Weather', translations: {} })
+  expect(await saveGlossaryTerm(saved, 'weather')).toBe('saved')
+
+  await expect(saveGlossaryTerm({ term: 'Forecast', translations: {} }, 'Weather')).resolves.toBe(
+    'missing'
+  )
+  expect((await getLanguageSettingsView()).glossary).toEqual([saved])
+})
+
 it('a term is not saved over another of its name', async () => {
   const glossary = [
     { term: 'Acme', translations: {} },

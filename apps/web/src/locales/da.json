@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Tilføj udtryk",
   "admin.settings.language.glossary.addAction": "Tilføj",
   "admin.settings.language.glossary.addTitle": "Tilføj et udtryk",
+  "admin.settings.language.glossary.changed": "Noget i denne liste er ændret. Luk dette, og prøv igen.",
   "admin.settings.language.glossary.description": "Bruges i alle oversættelser.",
   "admin.settings.language.glossary.editTerm": "Rediger {term}",
   "admin.settings.language.glossary.editTitle": "Rediger udtryk",

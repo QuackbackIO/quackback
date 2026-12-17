@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Добавяне на термин",
   "admin.settings.language.glossary.addAction": "Добавяне",
   "admin.settings.language.glossary.addTitle": "Добавяне на термин",
+  "admin.settings.language.glossary.changed": "Нещо в този списък се промени. Затворете и опитайте отново.",
   "admin.settings.language.glossary.description": "Използва се във всеки превод.",
   "admin.settings.language.glossary.editTerm": "Редактиране на {term}",
   "admin.settings.language.glossary.editTitle": "Редактиране на термина",

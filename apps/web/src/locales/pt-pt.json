@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Adicionar termo",
   "admin.settings.language.glossary.addAction": "Adicionar",
   "admin.settings.language.glossary.addTitle": "Adicionar um termo",
+  "admin.settings.language.glossary.changed": "Algo nesta lista mudou. Feche e tente novamente.",
   "admin.settings.language.glossary.description": "Usado em todas as traduções.",
   "admin.settings.language.glossary.editTerm": "Editar {term}",
   "admin.settings.language.glossary.editTitle": "Editar termo",

@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Dodaj pojam",
   "admin.settings.language.glossary.addAction": "Dodaj",
   "admin.settings.language.glossary.addTitle": "Dodaj pojam",
+  "admin.settings.language.glossary.changed": "Nešto se na ovoj listi promijenilo. Zatvorite ovo i pokušajte ponovo.",
   "admin.settings.language.glossary.description": "Koristi se u svakom prijevodu.",
   "admin.settings.language.glossary.editTerm": "Uredi {term}",
   "admin.settings.language.glossary.editTitle": "Uredi pojam",

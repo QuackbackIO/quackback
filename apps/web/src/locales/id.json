@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Tambahkan istilah",
   "admin.settings.language.glossary.addAction": "Tambahkan",
   "admin.settings.language.glossary.addTitle": "Tambahkan istilah",
+  "admin.settings.language.glossary.changed": "Ada yang berubah di daftar ini. Tutup ini dan coba lagi.",
   "admin.settings.language.glossary.description": "Digunakan di setiap terjemahan.",
   "admin.settings.language.glossary.editTerm": "Ubah {term}",
   "admin.settings.language.glossary.editTitle": "Edit istilah",

@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Afegeix un terme",
   "admin.settings.language.glossary.addAction": "Afegeix",
   "admin.settings.language.glossary.addTitle": "Afegeix un terme",
+  "admin.settings.language.glossary.changed": "Alguna cosa d’aquesta llista ha canviat. Tanca-ho i torna-ho a provar.",
   "admin.settings.language.glossary.description": "S’utilitza en totes les traduccions.",
   "admin.settings.language.glossary.editTerm": "Edita {term}",
   "admin.settings.language.glossary.editTitle": "Edita el terme",

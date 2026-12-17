@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Atama qoʻshish",
   "admin.settings.language.glossary.addAction": "Qoʻshish",
   "admin.settings.language.glossary.addTitle": "Atama qoʻshish",
+  "admin.settings.language.glossary.changed": "Bu roʻyxatda nimadir oʻzgardi. Oynani yoping va qayta urinib koʻring.",
   "admin.settings.language.glossary.description": "Har bir tarjimada ishlatiladi.",
   "admin.settings.language.glossary.editTerm": "Tahrirlash: {term}",
   "admin.settings.language.glossary.editTitle": "Atamani tahrirlash",

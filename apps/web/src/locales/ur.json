@@ -11419,6 +11419,7 @@
   "admin.settings.language.glossary.add": "اصطلاح شامل کریں",
   "admin.settings.language.glossary.addAction": "شامل کریں",
   "admin.settings.language.glossary.addTitle": "اصطلاح شامل کریں",
+  "admin.settings.language.glossary.changed": "اس فہرست میں کچھ بدل گیا ہے۔ اسے بند کریں اور دوبارہ کوشش کریں۔",
   "admin.settings.language.glossary.description": "ہر ترجمے میں استعمال ہوتی ہے۔",
   "admin.settings.language.glossary.editTerm": "{term} میں ترمیم کریں",
   "admin.settings.language.glossary.editTitle": "اصطلاح میں ترمیم کریں",

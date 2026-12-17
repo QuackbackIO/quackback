@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Προσθήκη όρου",
   "admin.settings.language.glossary.addAction": "Προσθήκη",
   "admin.settings.language.glossary.addTitle": "Προσθήκη όρου",
+  "admin.settings.language.glossary.changed": "Κάτι σε αυτή τη λίστα άλλαξε. Κλείστε το παράθυρο και δοκιμάστε ξανά.",
   "admin.settings.language.glossary.description": "Χρησιμοποιείται σε κάθε μετάφραση.",
   "admin.settings.language.glossary.editTerm": "Επεξεργασία όρου: {term}",
   "admin.settings.language.glossary.editTitle": "Επεξεργασία όρου",

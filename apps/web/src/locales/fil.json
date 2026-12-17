@@ -11419,6 +11419,7 @@
   "admin.settings.language.glossary.add": "Magdagdag ng termino",
   "admin.settings.language.glossary.addAction": "Idagdag",
   "admin.settings.language.glossary.addTitle": "Magdagdag ng termino",
+  "admin.settings.language.glossary.changed": "May nagbago sa listahang ito. Isara ito at subukan ulit.",
   "admin.settings.language.glossary.description": "Ginagamit sa bawat pagsasalin.",
   "admin.settings.language.glossary.editTerm": "I-edit ang {term}",
   "admin.settings.language.glossary.editTitle": "I-edit ang termino",

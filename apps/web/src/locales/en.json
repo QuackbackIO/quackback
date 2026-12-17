@@ -2671,6 +2671,7 @@
   "admin.settings.language.glossary.add": "Add term",
   "admin.settings.language.glossary.addAction": "Add",
   "admin.settings.language.glossary.addTitle": "Add a term",
+  "admin.settings.language.glossary.changed": "Something in this list has changed. Close this and try again.",
   "admin.settings.language.glossary.description": "Used in every translation.",
   "admin.settings.language.glossary.editTerm": "Edit {term}",
   "admin.settings.language.glossary.editTitle": "Edit term",

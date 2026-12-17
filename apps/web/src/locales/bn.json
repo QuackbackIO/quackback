@@ -11419,6 +11419,7 @@
   "admin.settings.language.glossary.add": "শব্দ যোগ করুন",
   "admin.settings.language.glossary.addAction": "যোগ করুন",
   "admin.settings.language.glossary.addTitle": "একটি শব্দ যোগ করুন",
+  "admin.settings.language.glossary.changed": "এই তালিকায় কিছু বদলে গেছে। এটি বন্ধ করে আবার চেষ্টা করুন।",
   "admin.settings.language.glossary.description": "প্রতিটি অনুবাদে ব্যবহৃত হয়।",
   "admin.settings.language.glossary.editTerm": "{term} সম্পাদনা করুন",
   "admin.settings.language.glossary.editTitle": "শব্দ সম্পাদনা করুন",

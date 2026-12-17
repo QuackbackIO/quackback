@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Adăugați un termen",
   "admin.settings.language.glossary.addAction": "Adăugați",
   "admin.settings.language.glossary.addTitle": "Adăugați un termen",
+  "admin.settings.language.glossary.changed": "Ceva din această listă s-a schimbat. Închideți fereastra și încercați din nou.",
   "admin.settings.language.glossary.description": "Se folosește în fiecare traducere.",
   "admin.settings.language.glossary.editTerm": "Editați {term}",
   "admin.settings.language.glossary.editTitle": "Editați termenul",
