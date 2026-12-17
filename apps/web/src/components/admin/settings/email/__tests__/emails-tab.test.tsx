@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
@@ -97,6 +97,12 @@ const switchOf = (name: string) => screen.getByRole('switch', { name })
 const preview = (name: string) =>
   fireEvent.click(screen.getByRole('button', { name: `Preview of ${name}` }))
 const listed = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+
+// Load the actual dialog modules before the first interaction. A cold transform
+// can otherwise use up findByRole's timeout before React can mount the dialog.
+beforeAll(async () => {
+  await Promise.all([import('../email-sheet'), import('../turn-off-dialog')])
+})
 
 beforeEach(() => {
   server = EMAIL_PURPOSES.map((p) => ({
