@@ -233,6 +233,34 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
     group: 'support',
     tickets: true,
   },
+  {
+    key: 'ticket-due-soon',
+    name: {
+      id: 'admin.settings.workspace.email.rows.ticketDueSoon',
+      defaultMessage: 'Ticket due soon',
+    },
+    when: {
+      id: 'admin.settings.workspace.email.rows.ticketDueSoonWhen',
+      defaultMessage: 'Within a day of its due date',
+    },
+    purposes: ['tickets.due_soon'],
+    group: 'support',
+    tickets: true,
+  },
+  {
+    key: 'ticket-overdue',
+    name: {
+      id: 'admin.settings.workspace.email.rows.ticketOverdue',
+      defaultMessage: 'Ticket overdue',
+    },
+    when: {
+      id: 'admin.settings.workspace.email.rows.ticketOverdueWhen',
+      defaultMessage: 'When it is still open past its due date',
+    },
+    purposes: ['tickets.overdue'],
+    group: 'support',
+    tickets: true,
+  },
 
   // Changelog
   {
