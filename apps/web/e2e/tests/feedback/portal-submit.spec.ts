@@ -5,7 +5,7 @@
  *
  * Journeys: FBP-S-01 FBP-S-02 FBP-S-03 FBP-S-04 FBP-S-05 FBP-S-06 FBP-S-07
  * FBP-S-08 FBP-S-09 FBP-S-10 FBP-S-11 FBP-S-12 FBP-S-13 FBP-S-14 FBP-S-16
- * FBP-S-21 FBP-S-22 FBP-S-24 FBP-S-25 FBP-S-26b FBP-S-28 FBP-S-28c FBP-S-28d
+ * FBP-S-21 FBP-S-22 FBP-S-24 FBP-S-25 FBP-S-26b FBP-S-28 FBP-S-28b FBP-S-28c FBP-S-28d
  */
 import type { Browser } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -52,6 +52,59 @@ const ANON_ON = { portal_config: { 'features.allowAnonymous': true } }
 const ANON_OFF = { portal_config: { 'features.allowAnonymous': false } }
 
 test.describe('portal submit', () => {
+  test(
+    'FBP-S-28b an anonymous retry of a saved post does not spend another slot',
+    { tag: ['@nightly', '@isolated'] },
+    async ({ browser, marker }) => {
+      test.skip(!ISOLATED, ISOLATED_SKIP)
+      await withSettings(ANON_ON, async () => {
+        const board = await createBoard(marker)
+        const ghost = await mintCustomer({ anonymous: true })
+        const who = await personContext(browser, ghost.userUuid, marker)
+        const ip = ipFor(marker, 'draft-limit')
+        const post = (attemptId: string, title: string) =>
+          fbFn<{ id: string }>(
+            who.request,
+            'publicPosts',
+            'createPublicPostFn',
+            { boardId: board.id, attemptId, title },
+            { ip }
+          )
+        try {
+          for (let i = 0; i < 3; i++) {
+            expect((await post(randomUUID(), marker + ' first ' + i)).error).toBeUndefined()
+          }
+          const fourth = randomUUID()
+          const saved = await post(fourth, marker + ' fourth')
+          expect(saved.value?.id).toBeTruthy()
+          expect((await post(fourth, marker + ' fourth')).value?.id).toBe(saved.value!.id)
+
+          const fifth = randomUUID()
+          const send = () => post(fifth, marker + ' fifth')
+          // Copies in flight together each spend a slot, so the one that lost
+          // the race may be refused. Only one post is written either way.
+          const [a, b] = await Promise.all([send(), send()])
+          const id = a.value?.id ?? b.value?.id
+          expect(id).toBeTruthy()
+          for (const copy of [a, b]) {
+            if (copy.value) expect(copy.value.id).toBe(id)
+            else expect(copy.error?.code).toBe('RATE_LIMITED')
+          }
+          const [{ n }] = await supportDb()`SELECT count(*)::int AS n FROM posts
+            WHERE board_id = ${board.uuid} AND title = ${marker + ' fifth'}`
+          expect(n).toBe(1)
+          expect((await send()).value?.id).toBe(id)
+
+          // Editing a draft with the same attempt ID is a different submission.
+          expect((await post(fifth, marker + ' edited')).error?.code).toBe('RATE_LIMITED')
+          expect((await post(randomUUID(), marker + ' sixth')).error?.code).toBe('RATE_LIMITED')
+        } finally {
+          await who.context.close()
+        }
+      })
+    }
+  )
+
   test(
     'FBP-S-28c racing and retrying an attached post returns the same files without taking the upload twice',
     { tag: '@nightly' },

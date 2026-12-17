@@ -402,7 +402,7 @@ describe('createPublicPostFn anonymous feature flag', () => {
     expect(live).toHaveProperty('pendingReview', false)
   })
 
-  it('hands a repeated draft the post it already saved, after charging the address as before', async () => {
+  it('returns the saved post on an identical retry without charging the address twice', async () => {
     mockRequireAuth.mockResolvedValue(ANON_AUTH)
     setupPostMocks({ features: { allowAnonymous: true } })
     const [workspace] = workspacePair()
@@ -419,7 +419,8 @@ describe('createPublicPostFn anonymous feature flag', () => {
       await send()
       const receipts = mockCreatePost.mock.calls.map(([, , options]) => options.receipt)
       expect(receipts).toEqual([{ remember: expect.any(Function) }, { savedId: MOCK_POST.id }])
-      expect(mockReserveAnonPostSlot).toHaveBeenCalledTimes(2)
+      expect(mockReserveAnonPostSlot).toHaveBeenCalledTimes(1)
+      expect(mockReserveAnonPostSlot).toHaveBeenCalledWith('203.0.113.5')
     } finally {
       await cleanupWorkspaces(workspace)
       await closeHarness()
