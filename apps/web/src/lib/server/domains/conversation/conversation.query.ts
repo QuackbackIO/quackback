@@ -63,6 +63,7 @@ import { nextSlaDue } from '@/lib/shared/conversation/sla'
 import type { SlaApplied } from '@/lib/server/domains/sla/sla.service'
 import { assistantPrincipalIdOnce } from '@/lib/server/messages/assistant-principal'
 import { hasLinkedCustomerTicketSql } from '@/lib/server/messages/pair-link'
+import { readThreadPage } from '@/lib/server/messages/thread-page'
 import { customerVisibleMessageSql } from '@/lib/server/messages/customer-audience'
 import { conversationFilter } from '@/lib/server/policy/conversations'
 import {
@@ -1089,9 +1090,12 @@ export interface MessagePage {
 export async function findBackfillCursor(
   conversationId: ConversationId,
   messageId: string
-): Promise<{ createdAt: Date; id: ConversationMessage['id'] } | null> {
+): Promise<{ createdAt: string; id: ConversationMessage['id'] } | null> {
   const [row] = await db
-    .select({ createdAt: conversationMessages.createdAt, id: conversationMessages.id })
+    .select({
+      createdAt: sql<string>`${conversationMessages.createdAt}::text`,
+      id: conversationMessages.id,
+    })
     .from(conversationMessages)
     .where(
       and(
@@ -1126,13 +1130,7 @@ export async function listMissedMessagesForBackfill(
         eq(conversationMessages.conversationId, conversationId),
         isNull(conversationMessages.deletedAt),
         opts.includeInternal ? undefined : customerVisibleMessageSql(),
-        or(
-          gt(conversationMessages.createdAt, cursor.createdAt),
-          and(
-            eq(conversationMessages.createdAt, cursor.createdAt),
-            gt(conversationMessages.id, cursor.id)
-          )
-        )
+        sql`(${conversationMessages.createdAt},${conversationMessages.id}) > (${cursor.createdAt}::timestamptz,${sql.param(cursor.id, conversationMessages.id)})`
       )
     )
     .orderBy(conversationMessages.createdAt, conversationMessages.id)
@@ -1149,12 +1147,8 @@ export async function listMissedMessagesForBackfill(
 }
 
 // ---------------------------------------------------------------------------
-// Convergence Phase 0 — pair thread (scratchpad/convergence-design.md,
-// mechanics appendix "Read (Phase 0)"). pair-thread.service.ts (tickets
-// domain) is the canonical ticket-side union loader; the two helpers below
-// are the conversation-side twins, kept schema-local here (the same
-// cross-table read idiom as inbox.query.ts's loadLinkedCustomerTicketSummaries)
-// so conversation.query keeps no import edge into the tickets domain.
+// A paired thread uses the shared reader only after resolving the linked
+// ticket with the viewer's own policy. Keep the lookup local to this domain.
 // ---------------------------------------------------------------------------
 
 /**
@@ -1186,37 +1180,6 @@ async function resolveVisiblePairTicketId(
 }
 
 /**
- * Resolve a message-id cursor to its (created_at, id) anchor WITHOUT scoping
- * to the conversation: with a linked pair, the oldest row of a merged page
- * (the next `before`) can be a legacy TICKET-parented row, which
- * findBackfillCursor's conversation scope would silently drop (restarting the
- * page at the newest). Either parent's id anchors both — the single-cursor
- * contract pair-thread.service's MERGE CONTRACT note documents.
- */
-async function findPairCursor(
-  messageId: string
-): Promise<{ createdAt: Date; id: ConversationMessage['id'] } | null> {
-  const [row] = await db
-    .select({ createdAt: conversationMessages.createdAt, id: conversationMessages.id })
-    .from(conversationMessages)
-    .where(eq(conversationMessages.id, messageId as ConversationMessage['id']))
-    .limit(1)
-  return row ?? null
-}
-
-/**
- * The pair merge contract's total order, newest-first — (created_at DESC, id
- * DESC), identical to pair-thread.service's comparator. Both parents are
- * conversation_messages rows (one id sequence space), so the JS string
- * tiebreak matches SQL's `id DESC`.
- */
-function compareMessagesNewestFirst(a: ConversationMessage, b: ConversationMessage): number {
-  const t = b.createdAt.getTime() - a.createdAt.getTime()
-  if (t !== 0) return t
-  return a.id > b.id ? -1 : a.id < b.id ? 1 : 0
-}
-
-/**
  * List messages in a conversation, newest-first internally for keyset
  * pagination, returned oldest-first for rendering. `before` is a message id
  * cursor (fetch messages older than it).
@@ -1226,8 +1189,8 @@ function compareMessagesNewestFirst(a: ConversationMessage, b: ConversationMessa
  * viewer may open the ticket — one shared
  * thread per pair (the agent conversation view of a pair; the ticket-side
  * twin is pair-thread.service.ts's loader, and the merge contract is the
- * same). The ticket parent's page is fetched with the same (created_at, id)
- * keyset against its own index and merged in code; the audience rule
+ * same). PostgreSQL orders both parents with the same (created_at, id)
+ * keyset and a separate index for each parent. The audience rule
  * (`includeInternal`) applies to both parents alike. The flag unset (every
  * visitor/grounding/realtime path) or no linked ticket degenerates to the
  * pre-convergence conversation-only read, byte-identical.
@@ -1254,75 +1217,14 @@ export async function listMessages(
     ? await resolveVisiblePairTicketId(conversationId, opts.linkedTicketViewer)
     : null
 
-  // Composite keyset cursor on (created_at, id): two messages can share a
-  // microsecond timestamp (e.g. same-transaction or concurrent sends), so a
-  // strict created_at comparison would silently skip same-timestamp siblings.
-  // With a linked pair the anchor can be a ticket-parented row, so it resolves
-  // unscoped (findPairCursor).
-  const cursor = opts?.before
-    ? linkedTicketId
-      ? await findPairCursor(opts.before)
-      : await findBackfillCursor(conversationId, opts.before)
-    : null
-
-  const rows = await db
-    .select()
-    .from(conversationMessages)
-    .where(
-      and(
-        eq(conversationMessages.conversationId, conversationId),
-        isNull(conversationMessages.deletedAt),
-        // Visitors never see internal rows or team-only notices; agents pass
-        // includeInternal.
-        opts?.includeInternal ? undefined : customerVisibleMessageSql(),
-        cursor
-          ? or(
-              lt(conversationMessages.createdAt, cursor.createdAt),
-              and(
-                eq(conversationMessages.createdAt, cursor.createdAt),
-                lt(conversationMessages.id, cursor.id)
-              )
-            )
-          : undefined
-      )
-    )
-    .orderBy(desc(conversationMessages.createdAt), desc(conversationMessages.id))
-    .limit(limit + 1)
-
-  // The pair union's second parent: the linked ticket's legacy rows, fetched
-  // with the same keyset/audience against the ticket-parent index, then merged
-  // in code (see the doc comment above).
-  const ticketRows = linkedTicketId
-    ? await db
-        .select()
-        .from(conversationMessages)
-        .where(
-          and(
-            eq(conversationMessages.ticketId, linkedTicketId),
-            isNull(conversationMessages.deletedAt),
-            opts?.includeInternal ? undefined : customerVisibleMessageSql(),
-            cursor
-              ? or(
-                  lt(conversationMessages.createdAt, cursor.createdAt),
-                  and(
-                    eq(conversationMessages.createdAt, cursor.createdAt),
-                    lt(conversationMessages.id, cursor.id)
-                  )
-                )
-              : undefined
-          )
-        )
-        .orderBy(desc(conversationMessages.createdAt), desc(conversationMessages.id))
-        .limit(limit + 1)
-    : []
-  const merged =
-    ticketRows.length > 0 ? [...rows, ...ticketRows].sort(compareMessagesNewestFirst) : rows
-
-  // Each parent was fetched with limit+1, so merged overflow is exactly "more
-  // rows exist" (the pair merge contract — cut rows re-emerge on the next
-  // page below the cursor anchor).
-  const hasMore = merged.length > limit
-  const page = hasMore ? merged.slice(0, limit) : merged
+  const { page, hasMore } = await readThreadPage(
+    { conversationId, ticketId: linkedTicketId },
+    {
+      before: opts?.before,
+      includeInternal: opts?.includeInternal ?? false,
+      limit,
+    }
+  )
   const [authors, assistantPrincipalId] = await Promise.all([
     loadAuthors(
       page.map((m) => m.principalId),
@@ -1336,7 +1238,6 @@ export async function listMessages(
     ),
     assistantPrincipalIdOnce(),
   ])
-  const ordered = [...page].reverse() // oldest-first for rendering
   // Stash the agent-only suggestion off each internal note's metadata while we
   // still have the raw rows, so the agent enrichment can attach it without a
   // second `SELECT metadata` round-trip. `toMessageDTO` forwards ordinary
@@ -1358,7 +1259,7 @@ export async function listMessages(
     if (translatedFrom) translatedFromPointers.set(m.id, translatedFrom)
   }
   return {
-    messages: ordered.map((m) =>
+    messages: page.map((m) =>
       // System events have a null principal and therefore no author.
       toMessageDTO(
         m,
@@ -1367,7 +1268,7 @@ export async function listMessages(
       )
     ),
     hasMore,
-    nextCursor: page.length > 0 ? page[page.length - 1].id : null,
+    nextCursor: page[0]?.id ?? null,
     postSuggestions,
     pendingActionPointers,
     translatedFromPointers,
