@@ -176,6 +176,8 @@ function makeRpc(existing: boolean) {
 
 async function renderThread({
   existing = false,
+  rpc = makeRpc(existing),
+  implicit = false,
   helpSearch,
   linkPreviews = false,
   initialDraft,
@@ -183,17 +185,18 @@ async function renderThread({
 }: {
   queryClient?: QueryClient
   existing?: boolean
+  rpc?: ReturnType<typeof makeRpc>
+  implicit?: boolean
   helpSearch?: (q: string) => Promise<Array<{ slug: string; title: string }>>
   linkPreviews?: boolean
   initialDraft?: string
 } = {}) {
-  const rpc = makeRpc(existing)
   render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={{}} onError={() => {}}>
         <VisitorSurfaceRpcProvider value={rpc as unknown as VisitorSurfaceRpc}>
           <VisitorConversationThread
-            conversationTarget={existing ? CONVERSATION_ID : 'new'}
+            conversationTarget={implicit ? undefined : existing ? CONVERSATION_ID : 'new'}
             uploadFile={async (file) => ({
               fileId: 'file_1',
               url: 'https://example.com/a.png',
@@ -232,6 +235,66 @@ describe('VisitorConversationThread composer', () => {
       )
     )
     await waitFor(() => expect(probe.editorValue).toBeUndefined())
+  })
+
+  it.each([false, true])(
+    'keeps a reply until the thread loads, including Enter (implicit %s)',
+    async (implicit) => {
+      const rpc = makeRpc(true)
+      const pending = Promise.withResolvers<void>()
+      const read = rpc.getMyConversation.getMockImplementation()!
+      rpc.getMyConversation.mockReturnValueOnce(pending.promise.then(read))
+      await renderThread({ existing: true, rpc, implicit })
+      type('', 'Hello')
+      expect(sendButton()).toBeDisabled()
+      await act(async () => probe.onSubmit!())
+      expect(rpc.sendConversationMessage).not.toHaveBeenCalled()
+      await act(async () => pending.resolve())
+      expect(sendButton()).toBeEnabled()
+      fireEvent.click(sendButton())
+      await waitFor(() => expect(rpc.sendConversationMessage).toHaveBeenCalledTimes(1))
+      expect(rpc.sendConversationMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ conversationId: CONVERSATION_ID, content: 'Hello' }),
+        })
+      )
+    }
+  )
+
+  it('preserves a draft across a failed read and retries the read before sending', async () => {
+    const rpc = makeRpc(true)
+    rpc.getMyConversation.mockRejectedValueOnce(new Error('offline'))
+    await renderThread({ existing: true, rpc })
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    type('', 'Hello')
+    expect(sendButton()).toBeDisabled()
+    await act(async () => probe.onSubmit!())
+    expect(rpc.sendConversationMessage).not.toHaveBeenCalled()
+    fireEvent.click(retry)
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    expect(rpc.getMyConversation).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    act(() => probe.onSubmit!())
+    await waitFor(() => expect(rpc.sendConversationMessage).toHaveBeenCalledTimes(1))
+    expect(rpc.sendConversationMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ conversationId: CONVERSATION_ID, content: 'Hello' }),
+      })
+    )
+  })
+
+  it('still starts a new thread before the greeting loads', async () => {
+    const rpc = makeRpc(false)
+    rpc.getMyConversation.mockReturnValueOnce(new Promise(() => {}))
+    await renderThread({ rpc })
+    type('', 'Hi')
+    fireEvent.click(sendButton())
+    await waitFor(() => expect(rpc.sendConversationMessage).toHaveBeenCalledTimes(1))
+    expect(rpc.sendConversationMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ conversationId: undefined, content: 'Hi' }),
+      })
+    )
   })
 
   it('does not re-render the thread per keystroke', async () => {
