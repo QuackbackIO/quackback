@@ -2,6 +2,7 @@
  * CLI: create an API key through the app's own service, with the options the
  * support API tests need, and print `{ key, id, principalId }`.
  *
+ * One options object returns one key. An array returns keys in input order.
  * Usage: bun support-api-key.ts '<json>'
  *   creatorEmail  teammate who creates the key (required)
  *   kind          'personal' (default) | 'workspace'
@@ -30,8 +31,7 @@ interface Args {
   name?: string
 }
 
-try {
-  const args = JSON.parse(process.argv[2] ?? '{}') as Args
+async function createKey(args: Args) {
   const kind = args.kind ?? 'personal'
   const [creator] = await db
     .select({ id: principal.id, role: principal.role })
@@ -70,13 +70,22 @@ try {
   if (fullAccess) {
     await db.update(apiKeys).set({ scopes: null }).where(eq(apiKeys.id, result.apiKey.id))
   }
-  process.stdout.write(
-    JSON.stringify({
-      key: result.plainTextKey,
-      id: result.apiKey.id,
-      principalId: result.apiKey.principalId,
-    })
-  )
+  return {
+    key: result.plainTextKey,
+    id: result.apiKey.id,
+    principalId: result.apiKey.principalId,
+  }
+}
+
+try {
+  const input = JSON.parse(process.argv[2] ?? '{}') as Args | Args[]
+  if (Array.isArray(input)) {
+    const keys = []
+    for (const args of input) keys.push(await createKey(args))
+    process.stdout.write(JSON.stringify(keys))
+  } else {
+    process.stdout.write(JSON.stringify(await createKey(input)))
+  }
   process.exit(0)
 } catch (err) {
   console.error(err instanceof Error ? err.message : String(err))
