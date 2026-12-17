@@ -314,6 +314,9 @@ function RunHistory({ workflowId }: { workflowId: string }) {
 
   const issues = runs.filter((run) => run.lastIssue)
   const filtered = showIssues && issues.length > 0
+  // Changing the filter selects the first run. Reset only the scroller so
+  // the selected row is visible and the filter button keeps keyboard focus.
+  const listKey = filtered ? 'issues' : 'all'
   const visible = filtered ? issues : runs
   const selected = visible.find((run) => run.id === choice) ?? visible[0]!
   const recent = intl.formatMessage({
@@ -346,7 +349,7 @@ function RunHistory({ workflowId }: { workflowId: string }) {
     return (
       <>
         {header}
-        <div className="min-h-0 flex-1 divide-y overflow-y-auto">
+        <div key={listKey} className="min-h-0 flex-1 divide-y overflow-y-auto">
           {visible.map((run) => {
             const expanded = run.id === selected.id && choice !== null
             return (
@@ -399,6 +402,7 @@ function RunHistory({ workflowId }: { workflowId: string }) {
       <div className="flex min-h-0 flex-col border-e">
         {header}
         <Tabs.List
+          key={listKey}
           aria-label={recent}
           activateOnFocus
           className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2"

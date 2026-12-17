@@ -776,6 +776,21 @@ test(
         await failed.click()
         await expect(open).toHaveCount(0)
         await failed.click()
+
+        // Filtering starts at the newest matching run, even if the previous
+        // timeline was scrolled to its last event on a small phone.
+        await admin.setViewportSize({ width: 320, height: 375 })
+        await sheet.getByRole('listitem').last().scrollIntoViewIfNeeded()
+        await filter.click()
+        await expect(open).toHaveAttribute('href', new RegExp(second))
+        const newest = sheet.getByRole('button', { name: /Done/ }).first()
+        await expect(newest).toBeInViewport({ ratio: 0.95 })
+        await sheet.getByRole('listitem').last().scrollIntoViewIfNeeded()
+        await filter.click()
+        await expect(failed).toBeInViewport({ ratio: 0.95 })
+        await expect(open).toHaveAttribute('href', new RegExp(first))
+
+        await admin.setViewportSize({ width: 390, height: 844 })
         await open.click()
         await expect(admin).toHaveURL(
           (url) => url.pathname === '/admin/inbox' && url.searchParams.get('i') === first
