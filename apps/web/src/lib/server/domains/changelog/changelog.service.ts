@@ -289,7 +289,7 @@ export async function updateChangelog(
     }
   )
   // The rest of the write runs inside: its failure deletes the copies made.
-  await promoted.run(async (parsed) => {
+  const notifiedAt = await promoted.run(async (parsed) => {
     if (bodySent) {
       const contentJson = await rehostExternalImages(parsed!, {
         contentType: 'changelog',
@@ -355,8 +355,14 @@ export async function updateChangelog(
 
     // The entry, its links and its labels change together: replacing the links
     // never leaves an entry with its old links deleted and the new ones unsaved.
-    await db.transaction(async (tx) => {
-      await tx.update(changelogEntries).set(updateData).where(eq(changelogEntries.id, id))
+    return db.transaction(async (tx) => {
+      // A scheduled publication can finish while we prepare the edit. Read
+      // its claim from the row we update, not the earlier snapshot.
+      const [saved] = await tx
+        .update(changelogEntries)
+        .set(updateData)
+        .where(eq(changelogEntries.id, id))
+        .returning({ notifiedAt: changelogEntries.notifiedAt })
 
       // Linked posts and labels are replaced in full when provided.
       if (input.linkedPostIds !== undefined) {
@@ -368,10 +374,12 @@ export async function updateChangelog(
       if (input.categoryIds !== undefined) {
         await setEntryCategories(id, input.categoryIds, tx)
       }
+      return saved?.notifiedAt
     })
   })
 
   // Handle event dispatch / scheduling when publish state changes
+  const now = new Date()
   if (input.publishState !== undefined) {
     const jobId = `changelog-publish--${id}`
     // The person publishing now, when known, so they are not told about their
@@ -392,7 +400,7 @@ export async function updateChangelog(
     } else if (input.publishState.type === 'scheduled') {
       const newPublishedAt = getPublishedAtFromState(input.publishState)
       if (newPublishedAt) {
-        const delayMs = newPublishedAt.getTime() - Date.now()
+        const delayMs = newPublishedAt.getTime() - now.getTime()
         if (delayMs > 0) {
           scheduleDispatch({
             jobId,
@@ -411,14 +419,18 @@ export async function updateChangelog(
   // Re-embed on a content/title edit. The publish-transition
   // paths above already re-embed via `notifyChangelogPublished`; this covers an
   // entry only on its first announcement, even for a silent publication.
-  // The editor also sends 'published' when editing a live entry.
+  // A live edit can send 'published' or, if the editor was open when the
+  // entry went live, the original schedule. No new job will run for a past date.
   const textSent =
     input.contentJson !== undefined || input.content !== undefined || input.title !== undefined
-  const wasLive = existing.publishedAt !== null && existing.publishedAt <= new Date()
+  const wasLive = existing.publishedAt !== null && existing.publishedAt <= now
   const newText =
     (updateData.title ?? existing.title) !== existing.title ||
     (updateData.content ?? existing.content) !== existing.content
-  const republished = input.publishState?.type === 'published' && existing.notifiedAt != null
+  const republished =
+    notifiedAt != null &&
+    (input.publishState?.type === 'published' ||
+      (input.publishState?.type === 'scheduled' && input.publishState.publishAt <= now))
   if ((input.publishState === undefined && textSent) || (republished && (newText || !wasLive))) {
     void embedChangelogEntryOnPublish(id)
   }
