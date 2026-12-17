@@ -8,6 +8,7 @@
  *
  *   note-mention   { conversationId, authorEmail, mentionEmail, text }
  *   agent-reply    { conversationId, authorEmail, text }   -> { messageId }
+ *   edit-reply-and-note { conversationId, authorEmail, marker } -> { replyId, noteId }
  *   edit           { messageId, authorEmail, text }
  *   delete         { messageId, actorEmail }
  *   csat           { conversationId, rating, comment? }    (as the visitor)
@@ -123,6 +124,26 @@ async function run(args: Args): Promise<unknown> {
         author.actor
       )
       return { messageId: (result as { message: { id: string } }).message.id }
+    }
+    case 'edit-reply-and-note': {
+      const { conversationId, authorEmail, marker } = args
+      const { messageId: replyId } = (await run({
+        op: 'agent-reply',
+        conversationId,
+        authorEmail,
+        text: `Before ${marker}`,
+      })) as { messageId: string }
+      const { messageId: noteId } = (await run({
+        op: 'note-mention',
+        conversationId,
+        authorEmail,
+        mentionEmail: authorEmail,
+        text: `Note before ${marker}`,
+      })) as { messageId: string | null }
+      if (!noteId) throw new Error('Expected a note to edit')
+      await run({ op: 'edit', messageId: noteId, authorEmail, text: `Note after ${marker}` })
+      await run({ op: 'edit', messageId: replyId, authorEmail, text: `After ${marker}` })
+      return { replyId, noteId }
     }
     case 'edit': {
       const author = await teammateActor(String(args.authorEmail))
