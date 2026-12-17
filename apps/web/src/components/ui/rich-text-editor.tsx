@@ -565,6 +565,51 @@ function editorDocument(
   return snapshot
 }
 
+// A parent may commit a render after later keystrokes. Only values read
+// from this editor and still awaiting their first render count as echoes.
+// An acknowledged edit retires older snapshots in either format, including
+// edits the parent skipped when it batched its updates.
+function editorEchoes() {
+  let revision = 0
+  let applied = 0
+  const json = new WeakMap<JSONContent, number>()
+  // Unlike JSON, strings cannot be weak keys. Limit retention for hosts
+  // that read markdown for validation or submission without rendering it.
+  const markdown = new Map<string, number>()
+
+  function reset() {
+    applied = revision
+    markdown.clear()
+  }
+
+  return {
+    reset,
+    begin: () => ++revision,
+    record(edit: number, value: JSONContent | string) {
+      if (edit <= applied) return
+      if (typeof value === 'string') {
+        markdown.delete(value)
+        markdown.set(value, edit)
+        if (markdown.size > 16) markdown.delete(markdown.keys().next().value!)
+      } else {
+        json.set(value, edit)
+      }
+    },
+    consume(value: JSONContent | string | undefined) {
+      const edit = typeof value === 'string' ? markdown.get(value) : value && json.get(value)
+      if (edit === undefined || edit <= applied) {
+        reset()
+        return false
+      }
+      applied = edit
+      for (const [text, version] of markdown) {
+        if (version <= applied) markdown.delete(text)
+      }
+      return true
+    },
+  }
+}
+
 export function seedMarkdownFallback(
   value: string | JSONContent | undefined | null,
   editor?: { getMarkdown?: () => string }
@@ -1612,21 +1657,8 @@ function RichTextEditorBase({
     ]
   )
 
-  // Stores the last JSON emitted by onUpdate so the value-sync useEffect can
-  // skip the redundant setContent when the value prop is the same object we
-  // just emitted. Using the object reference (not a boolean flag) avoids the
-  // edge case where a batched external reset (e.g. collapseForm → null) would
-  // be incorrectly skipped by a stale boolean flag.
-  const lastEmittedJsonRef = useRef<unknown>(null)
-  // Parallel guard for string-shaped callers (markdown). When the form's
-  // `value` is the markdown we just serialized, skip the sync so we don't
-  // bulldoze the user's typing — e.g. `# ` produces an empty heading whose
-  // markdown serialization is "", which without this guard would round-trip
-  // back through clearContent() and erase the heading they just created.
-  const lastEmittedMarkdownRef = useRef<string | null>(null)
-  // Last markdown that actually serialized. Distinct from the sync sentinel
-  // above, which is cleared after a controlled-value round trip; comment
-  // composers need this if a later getMarkdown() throw would otherwise emit ''.
+  const [echoes] = useState(editorEchoes)
+  // Comment composers need the last successful value when serialization fails.
   const lastSuccessfulMarkdownRef = useRef(seedMarkdownFallback(value))
   // The latest edit's document. Only its reads count as what the editor
   // emitted, for the guards above; a host reading an older document later (on
@@ -1654,21 +1686,16 @@ function RichTextEditorBase({
     },
     onUpdate: ({ editor }) => {
       if (!onDocumentChange) return
+      const edit = echoes.begin()
       const edited = editorDocument(editor, {
         markdownFallback: () => lastSuccessfulMarkdownRef.current,
         onSerialize: (format, serialized) => {
           if (latestDocumentRef.current !== edited) return
-          if (format === 'json') {
-            lastEmittedJsonRef.current = serialized
-          } else {
-            lastEmittedMarkdownRef.current = serialized as string
-            lastSuccessfulMarkdownRef.current = serialized as string
-          }
+          echoes.record(edit, serialized)
+          if (format === 'markdown') lastSuccessfulMarkdownRef.current = serialized as string
         },
       })
       latestDocumentRef.current = edited
-      lastEmittedJsonRef.current = null
-      lastEmittedMarkdownRef.current = null
       onDocumentChange(edited)
     },
     editorProps,
@@ -1682,16 +1709,21 @@ function RichTextEditorBase({
     () => ({
       focus: (position: 'start' | 'end' | number = 'end') =>
         withLiveEditor(editor, (live) => live.commands.focus(position)),
-      clear: () => withLiveEditor(editor, (live) => live.commands.clearContent()),
+      clear: () =>
+        withLiveEditor(editor, (live) => {
+          // Send clears in place. The host may restore the same saved JSON
+          // if delivery fails, even if it never rendered the original edit.
+          echoes.reset()
+          live.commands.clearContent()
+        }),
     }),
-    [editor]
+    [editor, echoes]
   )
 
   // The editor instance the value-sync below last ran for.
   const syncedEditorRef = useRef<Editor | null>(null)
 
   // Sync external value changes into the editor.
-  // Skipped when the value is the exact object/string we just emitted via onUpdate.
   useEffect(() => {
     if (!editor) return
 
@@ -1703,23 +1735,9 @@ function RichTextEditorBase({
     syncedEditorRef.current = editor
     if (firstSync && value === initialContentRef.current) return
 
-    if (value === lastEmittedJsonRef.current) {
-      lastEmittedJsonRef.current = null
-      return
-    }
-    lastEmittedJsonRef.current = null
+    if (echoes.consume(value)) return
 
     if (typeof value === 'string') {
-      // The string path is for markdown-shaped callers (react-hook-form
-      // tracking a markdown field). If the form's value matches the markdown
-      // we just emitted, the user is the source of truth - don't bulldoze
-      // their doc. This matters for transient states like an empty heading
-      // (`# ` then nothing typed yet) where the markdown serializes to "".
-      if (value === lastEmittedMarkdownRef.current) {
-        lastEmittedMarkdownRef.current = null
-        return
-      }
-      lastEmittedMarkdownRef.current = null
       if (value === '' && !editor.isEmpty) {
         editor.commands.clearContent()
       }
@@ -1738,7 +1756,7 @@ function RichTextEditorBase({
         editor.commands.setContent(value)
       }
     }
-  }, [value, editor])
+  }, [value, editor, echoes])
 
   // Update editable state. Editability is not a change to the document, so
   // it emits no update (which would reach the host as an onDocumentChange).
