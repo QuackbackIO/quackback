@@ -410,20 +410,20 @@ export async function updateChangelog(
 
   // Re-embed on a content/title edit. The publish-transition
   // paths above already re-embed via `notifyChangelogPublished`; this covers an
-  // edit to an ALREADY-published entry whose `publishState` didn't change (that
-  // helper isn't called then). The embed service no-ops for drafts/scheduled
-  // entries, so an unpublished edit stays unembedded. Fire-and-forget.
-  const contentChanged =
+  // entry only on its first announcement, even for a silent publication.
+  // The editor also sends 'published' when editing a live entry.
+  const textSent =
     input.contentJson !== undefined || input.content !== undefined || input.title !== undefined
-  if (contentChanged && input.publishState === undefined) {
-    void embedChangelogEntryOnPublish(id)
-  }
-  // New text, or going live (again: `notifyChangelogPublished` covers only the
-  // first time). Any other save only tries again the drafts that failed.
   const wasLive = existing.publishedAt !== null && existing.publishedAt <= new Date()
   const newText =
     (updateData.title ?? existing.title) !== existing.title ||
     (updateData.content ?? existing.content) !== existing.content
+  const republished = input.publishState?.type === 'published' && existing.notifiedAt != null
+  if ((input.publishState === undefined && textSent) || (republished && (newText || !wasLive))) {
+    void embedChangelogEntryOnPublish(id)
+  }
+
+  // For an unchanged live entry, retry only the translations that failed.
   void queueChangelogDrafts(id, { onlyFailed: wasLive && !newText })
 
   return getChangelogById(id)
