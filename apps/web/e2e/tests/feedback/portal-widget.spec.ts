@@ -6,7 +6,7 @@
  * api journeys run in the shared shards; the browser journeys need the widget
  * switched on (off on a fresh workspace) and run in product-isolated.
  *
- * Journeys: FBP-W-03 FBP-W-05 FBP-W-07 FBP-W-12 FBP-W-13
+ * Journeys: FBP-W-03 FBP-W-05 FBP-W-07 FBP-W-12 FBP-W-13 FBP-W-14
  */
 import type { FrameLocator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -229,6 +229,38 @@ test.describe('widget feedback', () => {
           } finally {
             hold.resolve()
           }
+        })
+      }
+    )
+
+    test(
+      'FBP-W-14 an identified customer can start a top-level comment on an open post',
+      { tag: ['@nightly', '@isolated'] },
+      async ({ page, marker }) => {
+        await withSettings(WIDGET_ON, async () => {
+          const word = wordFor(marker),
+            board = await createBoard(marker)
+          const target = await seedPost(board, { title: word + ' feedback' })
+          const { widget } = await identifiedWidget(page, marker)
+          await widget.getByRole('button', { name: 'Search posts' }).click()
+          await widget
+            .getByRole('searchbox', { name: 'Search popular posts' })
+            .or(widget.getByRole('textbox', { name: 'Search popular posts' }))
+            .fill(word)
+          await widget.getByText(target.title).click()
+          const form = widget.getByTestId('widget-comment-form-editor')
+          await expect(form).toBeVisible()
+          await form.click()
+          const editor = form.locator('.ProseMirror')
+          const text = marker + ' top level'
+          await editor.fill(text)
+          await editor.press('Control+Enter')
+          await expect(form).not.toContainText(text)
+          await expect(widget.getByText(text, { exact: true })).toHaveCount(1)
+          const rows =
+            await supportDb()`SELECT parent_id FROM post_comments WHERE post_id=${target.uuid} AND content=${text}`
+          expect(rows).toHaveLength(1)
+          expect(rows[0].parent_id).toBeNull()
         })
       }
     )
