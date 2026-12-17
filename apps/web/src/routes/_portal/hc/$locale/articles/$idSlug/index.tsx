@@ -252,6 +252,7 @@ function ArticleDetailPage() {
             </div>
 
             <HelpCenterArticleFeedback
+              key={article.id}
               articleId={article.id}
               supportHref={supportEnabled ? '/support/new' : null}
             />
