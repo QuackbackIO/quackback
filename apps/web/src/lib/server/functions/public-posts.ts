@@ -490,6 +490,7 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
     throw new Error('insufficient_permission:post.create')
   }
 
+  let anonymousAddress: string | undefined
   // Block anonymous users unless the workspace master switch allows
   // anonymous interaction. Per-board submit tiers are checked
   // downstream inside createPost via canCreatePost; this is the
@@ -503,13 +504,7 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
     }
     // Boards can take ideas without an account, so cap how many one address
     // can post in an hour, across every anonymous identity it mints.
-    const ip = clientIp()
-    if (!actor.testFeedback?.canSubmit && !(await reserveAnonPostSlot(ip))) {
-      throw new RateLimitError(
-        await anonPostRetryAfter(ip),
-        'Too many posts, please try again later'
-      )
-    }
+    if (!actor.testFeedback?.canSubmit) anonymousAddress = clientIp()
   } else if (!principalRecord) {
     throw new ForbiddenError('POST_CREATE_DENIED', 'You must be a member to submit feedback.')
   }
@@ -524,9 +519,21 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
   }
 
   const createOnce: typeof createPost = (input, writer, options) =>
-    withFeedbackReceipt('post', writer.principalId, data, (receipt) =>
-      createPost(input, writer, receipt ? { ...options, receipt } : options)
-    )
+    withFeedbackReceipt('post', writer.principalId, data, async (receipt) => {
+      // Reading a saved post still goes through createPost's access checks.
+      // Only a new write needs a slot, before any file or image processing.
+      if (
+        anonymousAddress !== undefined &&
+        !receipt?.savedId &&
+        !(await reserveAnonPostSlot(anonymousAddress))
+      ) {
+        throw new RateLimitError(
+          await anonPostRetryAfter(anonymousAddress),
+          'Too many posts, please try again later'
+        )
+      }
+      return createPost(input, writer, receipt ? { ...options, receipt } : options)
+    })
 
   // Create the post (events dispatched by service layer)
   // Visitors get the neutral line at the posts cap; the upgrade wording is for admins.
