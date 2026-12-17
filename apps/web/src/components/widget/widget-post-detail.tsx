@@ -58,9 +58,9 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
   const { upload: uploadMedia } = useWidgetMediaUpload()
   const {
     isIdentified,
-    hmacRequired,
     user,
     canPortalHandoff,
+    ensureSession,
     ensureSessionThen,
     emitEvent,
     sessionVersion,
@@ -127,38 +127,51 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
     async (
       content: string,
       contentJson: TiptapContent | null,
+      attemptId: string,
       parentId?: string,
       attachments?: Array<{ fileId: string }>
     ) => {
-      await ensureSessionThen(async () => {
-        const result = throwIfAttachmentRefusal(
-          throwIfPortalAccessRefusal(
-            await widgetCreateCommentFn({
-              data: {
-                postId,
-                content,
-                contentJson: contentJson ?? undefined,
-                parentId,
-                ...(attachments ? { attachments } : {}),
-              },
-              headers: getWidgetAuthHeaders(),
-            })
-          )
+      // A missing session must leave the draft available for retry.
+      if (!(await ensureSession()))
+        throw new Error(
+          intl.formatMessage({
+            id: 'widget.home.form.errorSession',
+            defaultMessage: 'Could not create session. Please try again.',
+          })
         )
-        emitEvent('comment:created', {
-          postId,
-          commentId: result.comment.id,
-          parentId: parentId ?? null,
-        })
-        queryClient.invalidateQueries({ queryKey: widgetQueryKeys.postDetail.all })
+      const result = throwIfAttachmentRefusal(
+        throwIfPortalAccessRefusal(
+          await widgetCreateCommentFn({
+            data: {
+              attemptId,
+              postId,
+              content,
+              contentJson: contentJson ?? undefined,
+              parentId,
+              ...(attachments ? { attachments } : {}),
+            },
+            headers: getWidgetAuthHeaders(),
+          })
+        )
+      )
+      emitEvent('comment:created', {
+        postId,
+        commentId: result.comment.id,
+        parentId: parentId ?? null,
       })
+      queryClient.invalidateQueries({ queryKey: widgetQueryKeys.postDetail.all })
     },
-    [ensureSessionThen, emitEvent, postId, queryClient]
+    [ensureSession, emitEvent, postId, queryClient, intl]
   )
 
   const handleSubmitReply = useCallback(
-    async (content: string, contentJson: TiptapContent | null, parentId: string) => {
-      await submitComment(content, contentJson, parentId)
+    async (
+      content: string,
+      contentJson: TiptapContent | null,
+      parentId: string,
+      attemptId: string
+    ) => {
+      await submitComment(content, contentJson, attemptId, parentId)
     },
     [submitComment]
   )
@@ -381,35 +394,31 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
             </p>
           )}
 
-          {/* Root comment form — unified: textarea + email (when anonymous) + single Post.
-              For an anonymous viewer the email field escalates them to a real user. */}
-          {!post.isCommentsLocked && !boardReadOnly && !commentNoAccess && !hmacRequired && (
+          {/* Verified identity and board permissions are separate. The
+              server decides who can start a comment, just as for replies. */}
+          {!post.isCommentsLocked && !boardReadOnly && canComment && (
             <WidgetCommentForm
               isIdentified={isIdentified}
               user={user}
-              onSubmit={(content, contentJson, attachments) =>
-                submitComment(content, contentJson, undefined, attachments)
+              onSubmit={(content, contentJson, attachments, attemptId) =>
+                submitComment(content, contentJson, attemptId, undefined, attachments)
               }
               onImageUpload={uploadMedia}
             />
           )}
 
-          {!post.isCommentsLocked &&
-            !boardReadOnly &&
-            !commentNoAccess &&
-            hmacRequired &&
-            !canComment && (
-              <button
-                type="button"
-                onClick={handleViewOnPortal}
-                className="text-xs text-primary-ink hover:underline transition-colors mb-3"
-              >
-                <FormattedMessage
-                  id="widget.postDetail.loginToComment"
-                  defaultMessage="Log in to join the conversation"
-                />
-              </button>
-            )}
+          {!post.isCommentsLocked && !boardReadOnly && !commentNoAccess && !canComment && (
+            <button
+              type="button"
+              onClick={handleViewOnPortal}
+              className="text-xs text-primary-ink hover:underline transition-colors mb-3"
+            >
+              <FormattedMessage
+                id="widget.postDetail.loginToComment"
+                defaultMessage="Log in to join the conversation"
+              />
+            </button>
+          )}
 
           {boardReadOnly && !post.isCommentsLocked && (
             <p className="text-xs text-muted-foreground/50 mb-3">
@@ -432,7 +441,7 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
           <WidgetCommentList
             comments={post.comments}
             pinnedCommentId={post.pinnedCommentId}
-            canComment={canComment && !post.isCommentsLocked}
+            canComment={canComment && !post.isCommentsLocked && !boardReadOnly}
             onSubmitComment={handleSubmitReply}
             onImageUpload={uploadMedia}
           />
