@@ -85,7 +85,15 @@ const revoke = (id: ApiKey['id']) => revokeMyApiKeyFn({ data: { id } })
 const rename = (id: ApiKey['id'], name: string) => renameMyApiKeyFn({ data: { id, name } })
 
 /** /settings/api-keys: the signed-in teammate's own personal keys. */
-export function PersonalApiKeys({ apiKeys, canCreate }: { apiKeys: ApiKey[]; canCreate: boolean }) {
+export function PersonalApiKeys({
+  apiKeys,
+  canCreate,
+  canGrantBilling = false,
+}: {
+  apiKeys: ApiKey[]
+  canCreate: boolean
+  canGrantBilling?: boolean
+}) {
   const intl = useIntl()
   const [createOpen, setCreateOpen] = useState(false)
   const [createOpened, setCreateOpened] = useState(false)
@@ -196,6 +204,7 @@ export function PersonalApiKeys({ apiKeys, canCreate }: { apiKeys: ApiKey[]; can
       {createOpened && (
         <Suspense fallback={null}>
           <CreatePersonalKeyDialog
+            canGrantBilling={canGrantBilling}
             open={createOpen}
             onOpenChange={setCreateOpen}
             onKeyCreated={reveal}

@@ -30,9 +30,10 @@ export async function loadDowngradePreview(input: {
   planId: PlanId
   overview: BillingProjectionOverview | null
   used: Record<string, number>
+  catalogue?: import('@/lib/server/control-plane/client').BillingCatalogue
 }): Promise<DowngradePreview> {
   const { fetchBillingCatalogue } = await import('@/lib/server/control-plane/client')
-  const catalogue = await fetchBillingCatalogue().catch(() => null)
+  const catalogue = input.catalogue ?? (await fetchBillingCatalogue().catch(() => null))
   const catalogueName = catalogue?.plans.find((plan) => plan.id === input.planId)?.name
   return {
     planId: input.planId,

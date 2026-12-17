@@ -4,8 +4,8 @@
  *
  * A key's authority is its owner's permission set INTERSECTED with the key's
  * stored scopes (the personal-access-token model). Keys created before scope
- * selection existed carry a NULL scopes column and keep full owner authority;
- * the admin UI labels them "Full access (legacy)".
+ * selection existed retain their original grants. Personal-only scopes such
+ * as billing always require a separate, explicit grant.
  *
  * Pure data and pure functions only — no server-side imports — so client
  * bundles (the key-creation UI) can consume the vocabulary directly.
@@ -29,7 +29,17 @@ export const API_KEY_SCOPES = [
   'write:settings',
 ] as const
 
-export type ApiKeyScope = (typeof API_KEY_SCOPES)[number]
+// No personal-only scope is implied by the default selection, legacy keys, a
+// workspace role or OAuth/MCP. Each must be explicitly delegated by a person.
+export const PERSONAL_KEY_SCOPES = [...API_KEY_SCOPES, 'read:billing', 'write:billing'] as const
+export function isPersonalScope(scope: string) {
+  return (
+    PERSONAL_KEY_SCOPES.some((candidate) => candidate === scope) &&
+    !API_KEY_SCOPES.some((candidate) => candidate === scope)
+  )
+}
+export type SharedKeyScope = (typeof API_KEY_SCOPES)[number]
+export type ApiKeyScope = (typeof PERSONAL_KEY_SCOPES)[number]
 
 /**
  * The minimal set for basic use, published as RFC 9728 `scopes_supported`.
@@ -133,7 +143,7 @@ function emptyDomainAccessLevels(): DomainAccessLevels {
 function writeSiblingOfRead(scope: string): ApiKeyScope | null {
   if (!scope.startsWith('read:')) return null
   const write = `write:${scope.slice(5)}`
-  return API_KEY_SCOPES.includes(write as ApiKeyScope) ? (write as ApiKeyScope) : null
+  return PERSONAL_KEY_SCOPES.includes(write as ApiKeyScope) ? (write as ApiKeyScope) : null
 }
 
 /**
@@ -146,9 +156,9 @@ export function expandWriteGrants(scopes: Iterable<string>): ApiKeyScope[] {
   for (const scope of [...held]) {
     if (!scope.startsWith('write:')) continue
     const read = `read:${scope.slice(6)}`
-    if (API_KEY_SCOPES.includes(read as ApiKeyScope)) held.add(read)
+    if (PERSONAL_KEY_SCOPES.includes(read as ApiKeyScope)) held.add(read)
   }
-  return orderScopes(held)
+  return PERSONAL_KEY_SCOPES.filter((scope) => held.has(scope))
 }
 
 /** Map stored / requested scopes onto picker levels. Write implies read in-UI. */
@@ -167,7 +177,7 @@ export function domainAccessLevels(scopes: Iterable<string>): DomainAccessLevels
 }
 
 /** Inverse of `domainAccessLevels` — `read_write` stores both halves. */
-export function scopesFromDomainLevels(levels: DomainAccessLevels): ApiKeyScope[] {
+export function scopesFromDomainLevels(levels: DomainAccessLevels): SharedKeyScope[] {
   const scopes: string[] = []
   for (const domain of ACCESS_DOMAINS) {
     const level = levels[domain.domain]
@@ -178,7 +188,7 @@ export function scopesFromDomainLevels(levels: DomainAccessLevels): ApiKeyScope[
     }
     if (level === 'write') scopes.push(domain.writeScope)
   }
-  return orderScopes(scopes)
+  return API_KEY_SCOPES.filter((scope) => scopes.includes(scope))
 }
 
 /**
@@ -198,7 +208,7 @@ export function summarizeDomainAccess(
   scopes: readonly ApiKeyScope[] | null | undefined,
   settingsSummary?: (level: DomainAccessLevel) => string
 ): string {
-  if (scopes == null) return 'Full access (legacy)'
+  if (scopes == null) return 'Legacy key (standard scopes only)'
   if (scopes.length === 0) return 'No API scopes'
   const levels = domainAccessLevels(scopes)
   const allOn = ACCESS_DOMAINS.every((domain) =>
@@ -206,7 +216,12 @@ export function summarizeDomainAccess(
       ? levels[domain.domain] === 'write'
       : levels[domain.domain] === 'read_write'
   )
-  if (allOn) return 'All scopes'
+  if (allOn) {
+    if (scopes.includes('write:billing')) return 'All scopes'
+    return scopes.includes('read:billing')
+      ? 'All standard scopes, Plan & billing (read)'
+      : 'All standard scopes'
+  }
   const parts: string[] = []
   for (const domain of ACCESS_DOMAINS) {
     const level = levels[domain.domain]
@@ -218,6 +233,8 @@ export function summarizeDomainAccess(
     else if (level === 'read_write') parts.push(`${domain.label} (read and write)`)
     else if (level === 'write') parts.push(`${domain.label} (write)`)
   }
+  if (scopes.includes('write:billing')) parts.push('Plan & billing (read and write)')
+  else if (scopes.includes('read:billing')) parts.push('Plan & billing (read)')
   return parts.join(', ')
 }
 
@@ -305,6 +322,7 @@ export function viewPermissionsForCategory(category: PermissionCategory): readon
 }
 
 export function scopeForPermission(permission: PermissionKey): ApiKeyScope {
+  if (permission === PERMISSIONS.BILLING_MANAGE) return 'write:billing'
   if (
     permission === PERMISSIONS.SETTINGS_MANAGE ||
     permission === PERMISSIONS.SETTINGS_BRANDING ||
@@ -327,8 +345,8 @@ export function scopeForPermission(permission: PermissionKey): ApiKeyScope {
 /**
  * Parse the stored `api_keys.scopes` column into the key's effective scope set.
  *
- * - NULL, or an empty stored array → `null`: a legacy full-authority key
- *   (created before scope selection existed). Callers treat null as all scopes.
+ * - NULL, or an empty stored array → `null`: a legacy key with all shared scopes
+ *   (created before scope selection existed). Personal scopes still require consent.
  * - A non-empty array → the vocabulary entries it contains. Entries outside the
  *   vocabulary (internal capability scopes such as `internal:tier-limits`)
  *   grant nothing on the general API, so a purely internal key resolves to `[]`
@@ -340,7 +358,8 @@ export function parseApiKeyScopes(raw: string | null): ApiKeyScope[] | null {
   const parsed = parseScopesJson(raw)
   if (parsed === null) return []
   if (parsed.length === 0) return null
-  return orderScopes(parsed.filter((s): s is string => typeof s === 'string'))
+  const held = new Set(parsed)
+  return PERSONAL_KEY_SCOPES.filter((scope) => held.has(scope))
 }
 
 /**
@@ -358,32 +377,37 @@ export function parseScopesJson(raw: string): unknown[] | null {
   }
 }
 
-/** The vocabulary entries present in `scopes`, deduped, in vocabulary order. */
-export function orderScopes(scopes: Iterable<string>): ApiKeyScope[] {
+/** The shared vocabulary entries used for MCP consent and step-up requests. */
+export function orderScopes(scopes: Iterable<string>): SharedKeyScope[] {
   const held = new Set(scopes)
   return API_KEY_SCOPES.filter((s) => held.has(s))
 }
 
 /**
- * Whether a key's scope set (null/undefined = legacy full authority) holds a
+ * Whether a key's scope set (legacy keys hold only the shared scopes) holds a
  * scope. Same-domain write includes read (`write:feedback` satisfies
  * `read:feedback`). `write:changelog` does not imply `read:feedback` — there
  * is no `read:changelog`. Read never implies write.
  */
 export function hasApiScope(scopes: readonly string[] | null | undefined, scope: string): boolean {
-  if (scopes == null) return true
+  if (scopes == null) return API_KEY_SCOPES.some((candidate) => candidate === scope)
   if (scopes.includes(scope)) return true
   const write = writeSiblingOfRead(scope)
   return write != null && scopes.includes(write)
 }
 
 /**
- * A key's effective scope set for MCP: its stored scopes, or the full
- * vocabulary for legacy keys with none stored (same rule hasApiScope applies
- * on the REST side).
+ * Only scopes shared with MCP may travel to its tools. A legacy key retains
+ * all its original scopes. Explicit personal-only grants stay REST-only.
  */
-export function effectiveScopes(stored: readonly ApiKeyScope[] | null | undefined): ApiKeyScope[] {
-  return stored == null ? [...API_KEY_SCOPES] : [...stored]
+export function effectiveScopes(
+  stored: readonly ApiKeyScope[] | null | undefined
+): SharedKeyScope[] {
+  return stored == null
+    ? [...API_KEY_SCOPES]
+    : stored.filter((scope): scope is SharedKeyScope =>
+        API_KEY_SCOPES.includes(scope as SharedKeyScope)
+      )
 }
 
 /** Filter a permission set to the permissions whose mapped scope is held. */

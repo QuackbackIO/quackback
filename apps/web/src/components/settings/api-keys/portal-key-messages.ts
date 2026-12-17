@@ -96,6 +96,11 @@ export const PORTAL_KEY_MESSAGES: KeyDialogMessages = defineMessages({
   },
 })
 
+export const billingLabel = defineMessage({
+  id: 'portal.settings.apiKeys.scope.billing',
+  defaultMessage: 'Plan & billing',
+})
+
 const scope = defineMessages({
   feedback: { id: 'portal.settings.apiKeys.scope.feedback', defaultMessage: 'Feedback' },
   feedbackDescription: {
@@ -144,9 +149,9 @@ const scope = defineMessages({
   }),
   summaryLegacy: {
     id: 'portal.settings.apiKeys.summary.legacy',
-    defaultMessage: 'Full access (legacy)',
+    defaultMessage: 'Legacy key (standard scopes only)',
   },
-  summaryAll: { id: 'portal.settings.apiKeys.summary.all', defaultMessage: 'All scopes' },
+  summaryAll: { id: 'portal.settings.apiKeys.summary.all', defaultMessage: 'All standard scopes' },
   summaryNone: { id: 'portal.settings.apiKeys.summary.none', defaultMessage: 'No API scopes' },
 })
 
@@ -190,18 +195,29 @@ export function summarizeScopes(
   const allOn = ACCESS_DOMAINS.every(
     (d) => levels[d.domain] === (d.kind === 'write_only' ? 'write' : 'read_write')
   )
-  if (allOn) return intl.formatMessage(scope.summaryAll)
+  const billing = scopes.includes('write:billing')
+    ? 'read_write'
+    : scopes.includes('read:billing')
+      ? 'read'
+      : null
   const levelMessage = {
     read: scope.summaryRead,
     read_write: scope.summaryReadWrite,
     write: scope.summaryWrite,
   } as const
-  return ACCESS_DOMAINS.flatMap((d) => {
-    const level = levels[d.domain]
-    if (level === 'off') return []
-    const domain = intl.formatMessage(scope[LABELS[d.domain]])
-    return [intl.formatMessage(levelMessage[level], { domain })]
-  }).join(', ')
+  const parts = allOn
+    ? [intl.formatMessage(scope.summaryAll)]
+    : ACCESS_DOMAINS.flatMap((d) => {
+        const level = levels[d.domain]
+        if (level === 'off') return []
+        const domain = intl.formatMessage(scope[LABELS[d.domain]])
+        return [intl.formatMessage(levelMessage[level], { domain })]
+      })
+  if (billing)
+    parts.push(
+      intl.formatMessage(levelMessage[billing], { domain: intl.formatMessage(billingLabel) })
+    )
+  return parts.join(', ')
 }
 
 /** Whether a key has passed its expiry: it no longer works and can only be revoked. */

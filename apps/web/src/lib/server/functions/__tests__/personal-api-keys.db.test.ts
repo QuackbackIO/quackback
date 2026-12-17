@@ -14,6 +14,7 @@ import { ALL_PERMISSIONS, SYSTEM_ROLES } from '@/lib/shared/permissions'
 const hoisted = vi.hoisted(() => ({
   requireAuth: vi.fn(),
   personalApiKeysEnabled: true,
+  commercial: true,
 }))
 
 vi.mock('@tanstack/react-start', () => ({
@@ -27,6 +28,12 @@ vi.mock('@tanstack/react-start', () => ({
 }))
 vi.mock('@/lib/server/functions/auth-helpers', () => ({
   requireAuth: (...args: unknown[]) => hoisted.requireAuth(...args),
+}))
+vi.mock('@/lib/server/domains/settings/cloud/cloud.service', () => ({
+  getCloudConfig: async () => ({
+    enabled: hoisted.commercial,
+    plan: hoisted.commercial ? 'free' : null,
+  }),
 }))
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   getDeveloperConfig: async () => ({
@@ -116,6 +123,7 @@ async function managerRoleId(): Promise<RoleId> {
 if (fixture.available) {
   beforeEach(() => {
     hoisted.personalApiKeysEnabled = true
+    hoisted.commercial = true
     return fixture.begin()
   })
   afterEach(() => fixture.rollback())
@@ -123,6 +131,34 @@ if (fixture.available) {
 }
 
 describe.skipIf(!fixture.available)('self-service personal keys', () => {
+  it('keeps the billing option off in a self-hosted workspace even for its owner', async () => {
+    hoisted.commercial = false
+    signInAs(await seedPerson('admin'), 'admin')
+    expect((await fetchMyApiKeysFn()).canGrantBilling).toBe(false)
+    await expect(
+      createMyApiKeyFn({ data: { name: 'Finance', scopes: ['write:billing'], expiry: '30d' } })
+    ).rejects.toThrow('Quackback Cloud')
+  })
+  it('only offers and grants billing to a teammate with live billing authority', async () => {
+    const owner = await seedPerson('admin')
+    signInAs(owner, 'admin', [])
+    expect((await fetchMyApiKeysFn()).canGrantBilling).toBe(false)
+    await expect(
+      createMyApiKeyFn({ data: { name: 'Denied', scopes: ['read:billing'], expiry: '90d' } })
+    ).rejects.toThrow('billing.manage')
+    signInAs(owner, 'admin')
+    expect((await fetchMyApiKeysFn()).canGrantBilling).toBe(true)
+    const result = await createMyApiKeyFn({
+      data: { name: 'Finance', scopes: ['write:billing'], expiry: '30d' },
+    })
+    expect(result.ok && result.apiKey.scopes).toEqual(['read:billing', 'write:billing'])
+    // A stale UI or a direct service caller cannot grant an unheld permission.
+    const teammate = await seedPerson('member')
+    await expect(
+      createApiKey({ name: 'Denied', scopes: ['write:billing'] }, teammate)
+    ).rejects.toThrow('billing.manage')
+  })
+
   it('creates a personal key for any teammate, whatever their permissions', async () => {
     const me = await seedPerson('member')
     signInAs(me, 'member', [])

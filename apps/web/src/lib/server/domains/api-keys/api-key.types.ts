@@ -26,7 +26,7 @@ export interface ApiKey {
   /**
    * Effective capability scopes, parsed from storage. Null means a legacy
    * full-authority key (created before scope selection); enforcement treats
-   * null as every scope.
+   * null as the original shared scopes. Personal billing is opt-in.
    */
   scopes: ApiKeyScope[] | null
 }
@@ -36,7 +36,7 @@ export interface CreateApiKeyInput {
   expiresAt?: Date | null
   /**
    * Scopes to grant the key. Required for a workspace key. A personal key
-   * without any is stored NULL, which holds every scope.
+   * without any is stored NULL, which holds the original shared scopes.
    */
   scopes?: readonly ApiKeyScope[] | null
   /** Defaults to 'personal'. */

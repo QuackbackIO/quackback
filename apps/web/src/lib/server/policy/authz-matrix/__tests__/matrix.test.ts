@@ -189,10 +189,31 @@ describe('API key scope enforcement (owner permissions ∩ key scopes)', () => {
   it('scoped reads admit a read-only key and refuse a key without the read scope', () => {
     const scopedReads = surfaces.filter((s) => s.authz.type === 'scoped_read')
     expect(scopedReads.length).toBeGreaterThan(0)
-    const chatOnly = { ...byId('scoped_api_key'), mcpScopes: new Set(['read:chat']) }
+    const chatOnly = { ...byId('scoped_api_key'), restScopes: new Set(['read:chat']) }
     for (const s of scopedReads) {
-      expect(evaluate(byId('scoped_api_key'), s), `${s.file}::${s.surface}`).toBe('allow')
+      if (s.authz.type !== 'scoped_read') continue
+      const expected = s.authz.scope === 'read:billing' ? 'deny' : 'allow'
+      expect(evaluate(byId('scoped_api_key'), s), `${s.file}::${s.surface}`).toBe(expected)
       expect(evaluate(chatOnly, s), `${s.file}::${s.surface}`).toBe('deny')
+    }
+  })
+
+  it('billing requires an explicit personal grant even for an owner', () => {
+    const billing = surfaces.filter((s) => s.file.startsWith('routes/api/v1/billing/'))
+    expect(billing).toHaveLength(7)
+    const owner = byId('full_api_key')
+    const reader = { ...owner, restScopes: new Set(['read:billing']) }
+    const writer = {
+      ...owner,
+      restScopes: new Set(['write:billing']),
+      permissions: resolveActorPermissions('admin'),
+    }
+    for (const route of billing) {
+      expect(evaluate(owner, route), route.file).toBe('deny')
+      expect(evaluate(reader, route), route.file).toBe(
+        route.authz.type === 'scoped_read' ? 'allow' : 'deny'
+      )
+      expect(evaluate(writer, route), route.file).toBe('allow')
     }
   })
 

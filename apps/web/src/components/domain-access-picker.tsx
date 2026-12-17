@@ -10,7 +10,7 @@ import {
 import { isChipWithinRequest } from '@/lib/shared/domain-access'
 import { cn } from '@/lib/shared/utils'
 
-function AccessChip({
+export function AccessChip({
   name,
   display,
   pressed,
