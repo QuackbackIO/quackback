@@ -22,6 +22,7 @@ export const publishStateSchema = z.discriminatedUnion('type', [
  * Create changelog input schema
  */
 export const createChangelogSchema = z.object({
+  attemptId: z.uuid().optional(),
   title: z.string().min(1).max(200),
   content: z.string().max(MAX_MARKDOWN_LENGTH, MARKDOWN_TOO_LONG),
   contentJson: tiptapContentSchema.nullable().optional(),

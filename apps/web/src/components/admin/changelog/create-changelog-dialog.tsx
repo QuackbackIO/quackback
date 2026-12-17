@@ -1,6 +1,7 @@
 import { errorText } from '@/lib/client/error-text'
 import { CHANGELOG_SAVE_LABELS } from './changelog-status-labels'
 import { FormattedMessage, useIntl } from 'react-intl'
+import { createId, toUuid } from '@quackback/ids'
 import { useState, useCallback, useRef } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { ModalFooter } from '@/components/shared/modal-footer'
@@ -53,6 +54,9 @@ export function CreateChangelogDialog({
   const [announceOnLauncher, setAnnounceOnLauncher] = useState(true)
   const launcherUpdates = useWorkspaceLauncherUpdates()
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false)
+  // A new dialog gets a new attempt. A network failure leaves this one
+  // available so retrying a committed save can recover the same entry.
+  const attemptId = useRef<string | undefined>(undefined)
   const createChangelogMutation = useCreateChangelog()
   const createMutationRef = useRef(createChangelogMutation)
   createMutationRef.current = createChangelogMutation
@@ -99,6 +103,7 @@ export function CreateChangelogDialog({
   }
 
   function resetFormState() {
+    attemptId.current = undefined
     form.reset()
     setContentJson(null)
     setLinkedPostIds([])
@@ -113,8 +118,10 @@ export function CreateChangelogDialog({
   }
 
   const handleSubmit = form.handleSubmit((data) => {
+    attemptId.current ??= toUuid(createId('changelog'))
     createChangelogMutation.mutate(
       {
+        attemptId: attemptId.current,
         title: data.title,
         content: data.content,
         contentJson: contentJson as TiptapContent | null,
