@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -13,6 +14,7 @@ import {
 import { useRouterState } from '@tanstack/react-router'
 import { useIntl } from 'react-intl'
 import { MagnifyingGlassIcon } from '@heroicons/react/24/outline'
+import { useHydrated } from '@/components/ui/use-hydrated'
 
 const SearchPaletteDialog = lazy(() =>
   import('./search-palette-dialog').then((module) => ({ default: module.SearchPaletteDialog }))
@@ -22,6 +24,28 @@ export const SearchPaletteContext = createContext<{ open: () => void } | null>(n
 
 // Inbox binds Ctrl+K to its own command bar.
 const INBOX_PATH = /^\/admin\/inbox(?:\/|$)/
+
+function takeShortcut(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.altKey || !(event.metaKey || event.ctrlKey)) return false
+  if (event.key.toLowerCase() !== 'k') return false
+  event.preventDefault()
+  return !event.repeat
+}
+
+// The admin bundle can be ready several frames before React commits the
+// server-rendered sidebar. Save a shortcut pressed in that gap for the provider.
+let pendingOpen = false
+function beforeHydration(event: KeyboardEvent) {
+  if (takeShortcut(event)) pendingOpen = !pendingOpen
+  else if (event.key === 'Escape') pendingOpen = false
+}
+if (
+  typeof window !== 'undefined' &&
+  !INBOX_PATH.test(window.location.pathname) &&
+  document.querySelector('[data-tour="search"]:disabled')
+) {
+  window.addEventListener('keydown', beforeHydration)
+}
 
 /**
  * Search lives on every admin page: the sidebar Search row and Ctrl+K (Cmd+K
@@ -34,18 +58,20 @@ export function SearchPaletteProvider({ children }: { children: ReactNode }) {
   const returnFocus = useRef<HTMLElement | null>(null)
   const onInbox = useRouterState({ select: (state) => INBOX_PATH.test(state.location.pathname) })
   const change = useCallback((next: boolean) => {
-    if (next && !openRef.current) returnFocus.current = document.activeElement as HTMLElement
+    if (next && !openRef.current) {
+      returnFocus.current = document.activeElement as HTMLElement
+      setMounted(true)
+    }
     openRef.current = next
-    if (next) setMounted(true)
     setOpen(next)
   }, [])
-  useEffect(() => {
+  // The first key can arrive in the frame the Search button hydrates.
+  useLayoutEffect(() => {
+    window.removeEventListener('keydown', beforeHydration)
+    if (pendingOpen && !onInbox) change(true)
+    pendingOpen = false
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || onInbox) return
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'k')
-        return
-      event.preventDefault()
-      change(!openRef.current)
+      if (!onInbox && takeShortcut(event)) change(!openRef.current)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -83,6 +109,7 @@ export function useSearchShortcutLabel() {
 
 /** The sidebar Search row. Only the sidebar row is the tour's search stop. */
 export function SearchTrigger({ className, tour = false }: { className?: string; tour?: boolean }) {
+  const hydrated = useHydrated()
   const intl = useIntl()
   const { open } = useSearchPalette()
   const shortcut = useSearchShortcutLabel()
@@ -90,6 +117,8 @@ export function SearchTrigger({ className, tour = false }: { className?: string;
   return (
     <button
       type="button"
+      disabled={!hydrated}
+      aria-haspopup="dialog"
       onClick={open}
       aria-label={label}
       aria-keyshortcuts="Control+K Meta+K"

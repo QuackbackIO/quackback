@@ -7,6 +7,26 @@ const FIRST_OPEN = { timeout: 15_000 }
 const searchRow = (page: Page) => page.getByRole('button', { name: 'Search', exact: true }).first()
 
 test.describe('search', () => {
+  test('the first shortcut can arrive while the search button is hydrating', async ({ page }) => {
+    await page.addInitScript(() => {
+      const shortcut = () => {
+        const row = document.querySelector('[data-tour="search"]')
+        if (!row || !Object.keys(row).some((key) => key.startsWith('__reactProps'))) {
+          requestAnimationFrame(shortcut)
+          return
+        }
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })
+        )
+      }
+      requestAnimationFrame(shortcut)
+    })
+    await page.goto('/admin')
+    await expect(page.getByRole('dialog').getByRole('combobox')).toBeFocused(FIRST_OPEN)
+    await page.keyboard.press('Escape')
+    await expect(searchRow(page)).toBeEnabled()
+  })
+
   test('searches and navigates', async ({ page }) => {
     await page.goto('/admin')
     const trigger = searchRow(page)
