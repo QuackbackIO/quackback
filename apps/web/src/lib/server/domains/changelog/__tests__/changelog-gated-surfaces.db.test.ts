@@ -123,6 +123,25 @@ describe.skipIf(!fixture.available)('changelog surfaces respect the changelog ga
   afterAll(fixture.close)
 
   describe('link embeds', () => {
+    it('preserves the chosen day on a backdated entry', async () => {
+      const id = createId('changelog') as ChangelogId
+      const displayDate = new Date('2025-11-15T12:00:00Z')
+      await testDb
+        .insert(changelogEntries)
+        .values({
+          id,
+          title: 'Release',
+          content: 'Update',
+          publishedAt: new Date('2025-11-18T12:00:00Z'),
+          displayDate,
+        })
+      expect(await getPublicChangelogMetaById(id, ANONYMOUS_ACTOR)).toMatchObject({
+        publishedAt: displayDate,
+        dateOnly: true,
+      })
+      expect(await getPublicChangelogMetaById(OPEN, ANONYMOUS_ACTOR)).not.toHaveProperty('dateOnly')
+    })
+
     it('show a gated entry to a member of its segment and to nobody else', async () => {
       expect(await getPublicChangelogMetaById(GATED, MEMBER)).toMatchObject({ id: GATED })
       expect(await getPublicChangelogMetaById(GATED, ANONYMOUS_ACTOR)).toBeNull()

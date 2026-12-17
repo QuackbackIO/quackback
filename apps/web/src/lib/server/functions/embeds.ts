@@ -52,7 +52,12 @@ type PostDetailInput = {
 type StatusInput = { id: PostStatusId; name: string; color: string }
 
 /** Minimal slice of a published changelog entry the changelog card needs. */
-type ChangelogInput = { id: string; title: string; publishedAt: Date | string | null }
+type ChangelogInput = {
+  id: string
+  title: string
+  publishedAt: Date | string | null
+  dateOnly?: boolean
+}
 
 /** Minimal slice of a published help-center article the article card needs. */
 type ArticleInput = {
@@ -171,6 +176,7 @@ export function projectChangelogPreview(
     entryId: entry.id,
     title: entry.title,
     publishedAt: toIsoStringOrNull(entry.publishedAt),
+    ...(entry.dateOnly && { dateOnly: true }),
     url: sectionUrl('changelog', `/changelog/${entry.id}`, links),
   }
 }

@@ -6,7 +6,7 @@ import { widgetChangelogListQuery } from './widget-changelog-query'
 import { useWidgetAuth } from './widget-auth-provider'
 import { contentLangProps } from '@/lib/shared/i18n'
 
-/** The entry's date, e.g. "Oct 1, 2026", in the reader's zone once hydrated. */
+/** Stored calendar overrides use UTC. Only publication times follow the reader's zone. */
 const ENTRY_DATE: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }
 
 interface WidgetChangelogTeaserProps {
@@ -51,7 +51,7 @@ export function WidgetChangelogTeaser({ onOpenEntry, onSeeAll }: WidgetChangelog
       >
         <LocalDate
           date={latest.publishedAt}
-          options={ENTRY_DATE}
+          options={latest.dateOnly ? { ...ENTRY_DATE, timeZone: 'UTC' } : ENTRY_DATE}
           className="text-[11px] font-medium text-muted-foreground/60 uppercase tracking-wide"
         />
         {/* The language only: direction stays with the page and the written-text rules. */}

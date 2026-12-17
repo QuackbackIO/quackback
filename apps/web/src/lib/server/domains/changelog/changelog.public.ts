@@ -44,6 +44,14 @@ import type { ChangelogTranslation } from './changelog-translations.service'
 
 const effectiveDisplayDate = sql<Date>`coalesce(${changelogEntries.displayDate}, ${changelogEntries.publishedAt})`
 
+/** Preserve the distinction between a chosen day and a publication instant. */
+function publicDate(
+  publishedAt: Date,
+  displayDate: Date | null
+): Pick<PublicChangelogEntry, 'publishedAt' | 'dateOnly'> {
+  return displayDate ? { publishedAt: displayDate, dateOnly: true } : { publishedAt }
+}
+
 /**
  * Predicates that make a changelog entry publicly visible: not soft-deleted
  * and published at or before `now`. Shared by every public read path so the
@@ -81,7 +89,7 @@ export function anonymousChangelogConditions(now: Date) {
 export async function getPublicChangelogMetaById(
   id: ChangelogId,
   actor: Actor
-): Promise<{ id: ChangelogId; title: string; publishedAt: Date } | null> {
+): Promise<Pick<PublicChangelogEntry, 'id' | 'title' | 'publishedAt' | 'dateOnly'> | null> {
   if (!(await isChangelogOpenTo(actor))) return null
   const now = new Date()
   const entry = await db.query.changelogEntries.findFirst({
@@ -96,7 +104,7 @@ export async function getPublicChangelogMetaById(
   return {
     id: entry.id as ChangelogId,
     title: entry.title,
-    publishedAt: entry.displayDate ?? entry.publishedAt,
+    ...publicDate(entry.publishedAt, entry.displayDate),
   }
 }
 
@@ -205,7 +213,7 @@ export async function getPublicChangelogById(
     contentJson: contentJsonForClient(text.contentJson),
     locale: text.locale,
     fellBack: text.fellBack,
-    publishedAt: entry.displayDate ?? entry.publishedAt,
+    ...publicDate(entry.publishedAt, entry.displayDate),
     featuredImageUrl: entry.featuredImageUrl
       ? resignStoredAssetUrl(entry.featuredImageUrl)
       : entry.featuredImageUrl,
@@ -355,7 +363,7 @@ export async function listPublicChangelogs(
         contentJson: contentJsonForClient(text.contentJson),
         locale: text.locale,
         fellBack: text.fellBack,
-        publishedAt: entry.displayDate ?? entry.publishedAt!,
+        ...publicDate(entry.publishedAt!, entry.displayDate),
         announceOnLauncher: entry.announceOnLauncher,
         featuredImageUrl: entry.featuredImageUrl
           ? resignStoredAssetUrl(entry.featuredImageUrl)

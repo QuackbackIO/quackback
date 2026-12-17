@@ -258,6 +258,7 @@ export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProp
               >
                 <ChangelogMetaRow
                   publishedAt={entry.publishedAt}
+                  dateOnly={entry.dateOnly}
                   categories={entry.categories}
                   isNew={isNew(entry.publishedAt)}
                   className="mb-1"
