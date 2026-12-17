@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  lazy,
+  Suspense,
+} from 'react'
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FormattedMessage, useIntl } from 'react-intl'
 import type { JSONContent } from '@tiptap/core'
@@ -93,6 +102,14 @@ const NO_HEADERS = (): Record<string, string> => ({})
 const ALWAYS_READY = async (): Promise<boolean> => true
 const NO_TEAM: TeamFace[] = []
 const EMPTY_MESSAGES: ConversationMessageDTO[] = []
+
+function latestTicketEvent(messages: readonly ConversationMessageDTO[]) {
+  return messages.findLast(
+    (message) =>
+      message.systemEvent?.kind === 'ticket_created' ||
+      message.systemEvent?.kind === 'ticket_status_changed'
+  )?.id
+}
 
 /**
  * Whether a send was refused because the conversation is closed and the
@@ -325,6 +342,20 @@ export function VisitorConversationThread({
   const firstName = firstNameOf(currentUser?.name)
 
   const [loading, setLoading] = useState(true)
+  // The skeleton belongs to the first load. Sending to an existing thread
+  // needs a confirmed destination on every session change and retry.
+  const [attempt, setAttempt] = useState(0)
+  const [settled, setSettled] = useState<{
+    sessionVersion: number | string
+    conversationTarget?: ConversationId | 'new'
+    attempt: number
+    failed: boolean
+  }>()
+  const readPending =
+    settled?.attempt !== attempt ||
+    settled.sessionVersion !== sessionVersion ||
+    settled.conversationTarget !== conversationTarget
+  const loadFailed = !readPending && settled.failed
   const [conversationId, setConversationId] = useState<ConversationId | null>(null)
   // The conversation the FIRST send created. A fresh visitor's first send
   // mints their anonymous session, which bumps sessionVersion and re-runs the
@@ -335,7 +366,7 @@ export function VisitorConversationThread({
   const [welcomeMessage, setWelcomeMessage] = useState<string | null>(null)
   const [offlineMessage, setOfflineMessage] = useState<string | null>(null)
   // The pair's ticket (converged Messages surface): set from the thread load,
-  // refreshed when a ticket system event lands on the stream. Null = no pair,
+  // refreshed from ticket events on the stream or in catch-up pages. Null = no pair,
   // no header card — a plain chat is completely untouched by ticket-ness.
   const [linkedTicket, setLinkedTicket] = useState<RequesterTicketDTO | null>(null)
   // How the viewer reaches the thread: their own, or a customer ticket shared
@@ -344,9 +375,12 @@ export function VisitorConversationThread({
   // theirs, not their own.
   const [viewerRole, setViewerRole] = useState<'owner' | 'participant'>('owner')
   const [viewerPrincipalId, setViewerPrincipalId] = useState<string | null>(null)
-  // Bumped when the viewer leaves a ticket shared with them: reloading the
-  // thread then finds it is no longer theirs and shows the greeting state.
-  const [reloadKey, setReloadKey] = useState(0)
+  // The ref belongs to one load of a thread. Reopening even the same thread
+  // gives it a new identity, so an old page or ticket response cannot win.
+  const ticketThread = useRef<{
+    conversationId: ConversationId
+    read?: { eventId: string }
+  } | null>(null)
   const [teamName, setTeamName] = useState<string | null>(null)
   // The messenger's usual reply time (header line + reply-time caption): the
   // thread load's value, else the surface's.
@@ -410,6 +444,7 @@ export function VisitorConversationThread({
   // Monotonic CSAT submit counter: a later submit (comment) bumps it so a stale
   // rating-request failure can't roll back state the visitor has moved past.
   const csatSubmitGenRef = useRef(0)
+  const ratingWriteRef = useRef<{ conversationId: ConversationId; pending: boolean } | null>(null)
 
   // The thread's message model lives in the query cache (written by the load
   // below + the reducer): messages, backfill cursor, the agent read watermark,
@@ -502,12 +537,23 @@ export function VisitorConversationThread({
     [addFiles]
   )
 
+  // A different thread reopens its stream and catches up automatically.
+  // A session refresh of the same thread leaves the stream open. Read the
+  // latest id here since a first send can finish during the reload.
+  const catchUpAfterReload = useEffectEvent(() => {
+    if (conversationId && ticketThread.current?.conversationId === conversationId) {
+      void refreshMessages()
+    }
+  })
+
   // Initial load — resumes an existing conversation for the current principal
   // (works without forcing a session: getMyConversationFn returns just the greeting when
   // there's no session yet). Re-keyed on sessionVersion so it reloads after
   // identify swaps the actor.
   useEffect(() => {
     let cancelled = false
+    const request =
+      conversationTarget === 'new' ? null : { sessionVersion, conversationTarget, attempt }
     void (async () => {
       try {
         // 'new' → null (blank greeting) until the first send creates a thread,
@@ -521,6 +567,7 @@ export function VisitorConversationThread({
           headers: getAuthHeaders(),
         })
         if (cancelled) return
+        if (request) setSettled({ ...request, failed: false })
         // A 'new'-target reload can race the first send (minting the anonymous
         // session bumps sessionVersion mid-send): if the send has created a
         // thread meanwhile, drop this stale greeting-only response instead of
@@ -538,6 +585,9 @@ export function VisitorConversationThread({
         setViewerRole(res.viewerRole === 'participant' ? 'participant' : 'owner')
         setViewerPrincipalId(res.viewerPrincipalId ?? null)
         const conv = res.conversation
+        // The server loads the ticket and messages in parallel. The first
+        // catch-up must still check the latest event in that initial page.
+        ticketThread.current = conv ? { conversationId: conv.id as ConversationId } : null
         if (conv) {
           // Snapshot the thread into the query cache; stream events and sends
           // apply on top of it through the events reducer.
@@ -552,23 +602,55 @@ export function VisitorConversationThread({
         }
         setConversationId((conv?.id as ConversationId | undefined) ?? null)
       } catch {
-        /* leave greeting-only state */
+        if (!cancelled && request) setSettled({ ...request, failed: true })
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled) {
+          setLoading(false)
+          catchUpAfterReload()
+        }
       }
     })()
     return () => {
       cancelled = true
+      // Discard in-flight responses now, but keep the displayed thread able
+      // to poll in case the next session load fails.
+      const previous = ticketThread.current
+      if (previous) ticketThread.current = { conversationId: previous.conversationId }
     }
     // getAuthHeaders is identity-stable per surface; sessionVersion is the reload key.
-  }, [sessionVersion, conversationTarget, reloadKey])
+  }, [sessionVersion, conversationTarget, attempt])
 
-  // Counts the live stream events a refetch's snapshot could undo (messages
-  // and the conversation's status), so a refetch can tell whether one landed
-  // while it was in flight. Typing and assistant-progress frames don't count:
-  // they arrive constantly while the assistant writes, and the snapshot
-  // carries nothing of theirs.
+  // Count both stream events and confirmed sends that a pending read
+  // could undo. A polling visitor never gets a stream echo of their send.
+  // Typing and assistant progress do not affect the snapshot.
   const streamEventCountRef = useRef(0)
+
+  // Both delivery paths can bring the same ticket change. Only read a
+  // new event once, and discard a response overtaken by a newer change or
+  // thread load. A failed read can be retried on the next catch-up.
+  const refreshLinkedTicket = useCallback(
+    (events: readonly ConversationMessageDTO[]) => {
+      const thread = ticketThread.current
+      if (!conversationId || thread?.conversationId !== conversationId) return
+      const eventId = latestTicketEvent(events)
+      if (!eventId || thread.read?.eventId === eventId) return
+      const read = { eventId }
+      thread.read = read
+      void rpc
+        .getConversationLinkedTicket({
+          data: { conversationId },
+          headers: getAuthHeaders(),
+        })
+        .then((ticket) => {
+          if (ticketThread.current === thread && thread.read === read)
+            setLinkedTicket(ticket ?? null)
+        })
+        .catch(() => {
+          if (thread.read === read) thread.read = undefined
+        })
+    },
+    [conversationId, getAuthHeaders, rpc]
+  )
 
   // Refetch the authoritative thread (messages, status and rating) to catch up
   // on anything the stream did not deliver: when it opens or reopens, on a
@@ -576,9 +658,12 @@ export function VisitorConversationThread({
   // event overtook is thrown away and read again, so it never undoes that
   // event (bounded, so a busy thread still settles on the stream).
   const refreshMessages = useCallback(async () => {
-    if (!conversationId) return
+    const thread = ticketThread.current
+    if (!conversationId || thread?.conversationId !== conversationId) return
     for (let attempt = 0; attempt < 3; attempt++) {
       const eventsBefore = streamEventCountRef.current
+      const ratingBefore = ratingWriteRef.current
+      const wasSaving = ratingBefore?.pending
       let page: Awaited<ReturnType<typeof rpc.listConversationMessages>>
       try {
         page = await rpc.listConversationMessages({
@@ -588,36 +673,35 @@ export function VisitorConversationThread({
       } catch {
         return /* keep the current thread */
       }
+      if (ticketThread.current !== thread) return
       if (streamEventCountRef.current !== eventsBefore) continue
+      refreshLinkedTicket(page.messages)
       queryClient.setQueryData(
         conversationKeys.visitorThread(conversationId),
-        (prev: VisitorThreadCache | undefined) => ({
-          agentLastReadAt: null,
-          visitorLastReadAt: null,
-          ...prev,
-          messages: page.messages,
-          hasMore: page.hasMore,
-          status: page.status ?? prev?.status ?? null,
-          csatRating: page.status ? (page.csatRating ?? null) : (prev?.csatRating ?? null),
-        })
+        (prev: VisitorThreadCache | undefined) => {
+          // A read overlapping a write can still say "unrated" after the visitor
+          // started typing. Keep the rating, but apply new messages and reopens.
+          const rating = ratingWriteRef.current
+          const keepRating =
+            page.status === 'closed' &&
+            page.csatRating == null &&
+            rating?.conversationId === conversationId &&
+            (wasSaving || rating !== ratingBefore)
+          return {
+            agentLastReadAt: null,
+            visitorLastReadAt: null,
+            ...prev,
+            messages: page.messages,
+            hasMore: page.hasMore,
+            status: page.status ?? prev?.status ?? null,
+            csatRating:
+              page.status && !keepRating ? (page.csatRating ?? null) : (prev?.csatRating ?? null),
+          }
+        }
       )
       return
     }
-  }, [conversationId, getAuthHeaders, queryClient])
-
-  // Re-read the pair's ticket when a ticket system event lands (creation,
-  // stage crossing) so the header card's chip/tracker track the thread's own
-  // narration. Fire-and-forget: a failed refresh keeps the current header.
-  const refreshLinkedTicket = useCallback(() => {
-    if (!conversationId) return
-    void rpc
-      .getConversationLinkedTicket({
-        data: { conversationId },
-        headers: getAuthHeaders(),
-      })
-      .then((ticket) => setLinkedTicket(ticket ?? null))
-      .catch(() => {})
-  }, [conversationId, getAuthHeaders])
+  }, [conversationId, getAuthHeaders, queryClient, refreshLinkedTicket])
 
   // Prepend an older page (keyset cursor = oldest loaded message id).
   const { loadingOlder, loadOlder } = useOlderMessages({
@@ -668,14 +752,8 @@ export function VisitorConversationThread({
         clearRemoteTyping()
         clearAssistantTurn() // the persisted reply replaces the live trace/stream
         onAgentActivity?.() // an agent is clearly here right now
-      } else if (
-        evt.kind === 'message' &&
-        (evt.message.systemEvent?.kind === 'ticket_created' ||
-          evt.message.systemEvent?.kind === 'ticket_status_changed')
-      ) {
-        // A ticket was created from (or changed on) this thread — the header
-        // card appears/updates in place, no navigation.
-        refreshLinkedTicket()
+      } else if (evt.kind === 'message') {
+        refreshLinkedTicket([evt.message])
       } else if (evt.kind === 'typing' && evt.side === 'agent') {
         onRemoteTyping()
         onAgentActivity?.()
@@ -708,6 +786,8 @@ export function VisitorConversationThread({
   // it as open so the rating prompt goes away instead of erroring.
   const markReopened = useCallback(() => {
     if (!conversationId) return
+    // An older thread read can still report the opposite status.
+    streamEventCountRef.current++
     queryClient.setQueryData(
       conversationKeys.visitorThread(conversationId),
       (prev: VisitorThreadCache | undefined) => (prev ? { ...prev, status: 'open' } : prev)
@@ -720,6 +800,8 @@ export function VisitorConversationThread({
     (rating: number) => {
       if (!conversationId) return
       const gen = ++csatSubmitGenRef.current
+      const write = { conversationId, pending: true }
+      ratingWriteRef.current = write
       const setRating = (value: number | null) =>
         queryClient.setQueryData(
           conversationKeys.visitorThread(conversationId),
@@ -748,6 +830,9 @@ export function VisitorConversationThread({
           markReopened()
         })
         .catch(rollBack)
+        .finally(() => {
+          write.pending = false
+        })
     },
     [conversationId, getAuthHeaders, queryClient, markReopened]
   )
@@ -792,6 +877,7 @@ export function VisitorConversationThread({
           markReopened()
           return 'refused'
         }
+        streamEventCountRef.current++
         queryClient.setQueryData(
           conversationKeys.visitorThread(conversationId),
           (prev: VisitorThreadCache | undefined) => appendSentVisitorMessage(prev, res)
@@ -942,7 +1028,11 @@ export function VisitorConversationThread({
   // during the initial load: assistant/email-reply state is unknown until the
   // thread arrives, and a hint that shows then vanishes reads as a glitch.
   const showOfflineHint =
-    !loading && !assistant && !available && (canEmailReply ? Boolean(offlineMessage) : true)
+    !loading &&
+    !loadFailed &&
+    !assistant &&
+    !available &&
+    (canEmailReply ? Boolean(offlineMessage) : true)
 
   // Phase C conversational block layer: every block's derived state, computed
   // ONCE per [messages, conversationStatus] change and threaded into rows,
@@ -959,7 +1049,7 @@ export function VisitorConversationThread({
   // messages stream in; getItemKey (message id) lets the virtualizer hold the
   // viewport when older history is prepended.
   const hasGreeting = !hasMoreOlder && !!welcomeMessage
-  const showEmpty = !loading && messages.length === 0 && !welcomeMessage
+  const showEmpty = !loading && !loadFailed && messages.length === 0 && !welcomeMessage
   const rows = useMemo(
     () =>
       buildConversationRows({
@@ -1046,6 +1136,10 @@ export function VisitorConversationThread({
     onMarked: onVisitorRead,
   })
 
+  // A missing id creates a conversation. Keep the draft editable until
+  // the read tells us which thread a reply belongs to.
+  const resolvingThread = conversationTarget !== 'new' && (readPending || loadFailed)
+
   const send = useCallback(async () => {
     const { text: typed, doc } = composerDraft.get()
     const text = typed.trim()
@@ -1054,6 +1148,7 @@ export function VisitorConversationThread({
     if (
       (!text && !docHasContentNode(doc) && !hasAttachments) ||
       sending ||
+      resolvingThread ||
       uploading ||
       composerLock.disabled
     ) {
@@ -1101,13 +1196,24 @@ export function VisitorConversationThread({
       })
       // Only a rating can be refused this way, and the composer never sends one.
       if ('ok' in res) throw new Error('The message was not sent')
+      // Clear the composer only on success — the resetSignal bump empties the editor.
+      clearComposer()
+      clearAttachments()
+      sendThrottle.clear()
+      setClosedRefusal(false)
       const isNewConversation = !conversationId
       const newId = res.conversation.id as ConversationId
+      // A completed send belongs to the thread it started on. A first
+      // send can also race a session reload that has already adopted its id.
+      const activeId = ticketThread.current?.conversationId ?? null
+      if (activeId !== conversationId && activeId !== newId) return
       createdConversationIdRef.current = newId
+      if (activeId !== newId) ticketThread.current = { conversationId: newId }
       setConversationId(newId)
       // The reducer initializes the cache on a first send, dedupes the append,
       // and adopts the server's status so a reply that reopens a closed thread
       // clears the "closed / reply to reopen" hint (and its CSAT prompt).
+      streamEventCountRef.current++
       queryClient.setQueryData(
         conversationKeys.visitorThread(newId),
         (prev: VisitorThreadCache | undefined) => appendSentVisitorMessage(prev, res)
@@ -1115,15 +1221,12 @@ export function VisitorConversationThread({
       if (isNewConversation) {
         onConversationStarted?.(newId)
       }
-      // Clear the composer only on success — the resetSignal bump empties the editor.
-      clearComposer()
-      clearAttachments()
-      sendThrottle.clear()
-      setClosedRefusal(false)
     } catch (error) {
       // Leave the composer content intact for a retry.
       sendThrottle.noteFailure(error)
       if (conversationId && isClosedConversationRefusal(error)) {
+        // An older thread read can still report the opposite status.
+        streamEventCountRef.current++
         // Replies to closed conversations are refused here: show the thread
         // as closed, with the notice that says to start a new one.
         setReopensOnReply(false)
@@ -1138,6 +1241,7 @@ export function VisitorConversationThread({
     }
   }, [
     composerDraft,
+    resolvingThread,
     clearComposer,
     sending,
     conversationId,
@@ -1484,7 +1588,10 @@ export function VisitorConversationThread({
         <TicketHeaderCard
           ticket={linkedTicket}
           getAuthHeaders={getAuthHeaders}
-          onLeft={() => setReloadKey((k) => k + 1)}
+          // Leaving a ticket shared with the viewer reloads the thread, which
+          // is then no longer theirs. As a fresh load it blocks sending until
+          // it settles, and offers a retry if it fails.
+          onLeft={() => setAttempt((value) => value + 1)}
         />
       )}
 
@@ -1586,6 +1693,22 @@ export function VisitorConversationThread({
               />
             </p>
           )}
+        </div>
+      )}
+
+      {loadFailed && (
+        <div role="alert" className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+          <FormattedMessage
+            id="widget.postDetail.error.somethingWrong"
+            defaultMessage="Something went wrong"
+          />
+          <button
+            type="button"
+            className="underline"
+            onClick={() => setAttempt((value) => value + 1)}
+          >
+            <FormattedMessage id="widget.tickets.blockCard.retry" defaultMessage="Try again" />
+          </button>
         </div>
       )}
 
@@ -1732,7 +1855,7 @@ export function VisitorConversationThread({
             <ComposerSendButton
               draft={composerDraft}
               hasAttachments={pendingAttachments.length > 0}
-              busy={sending || uploading || composerLock.disabled}
+              busy={sending || resolvingThread || uploading || composerLock.disabled}
               onSend={() => void send()}
               label={intl.formatMessage({
                 id: 'widget.messenger.send',

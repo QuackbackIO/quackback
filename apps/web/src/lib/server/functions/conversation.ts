@@ -9,7 +9,7 @@
  */
 import { z } from 'zod'
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
-import { isValidTypeId } from '@quackback/ids'
+import { InvalidTypeIdError, isValidTypeId } from '@quackback/ids'
 import type {
   ConversationId,
   ConversationMessageId,
@@ -178,6 +178,9 @@ const agentSendSchema = z.object({
   // teammate picks after a translated send is blocked (TRANSLATION_FAILED).
   // Bypasses translation entirely for this one send.
   skipTranslation: z.boolean().optional(),
+  // The composer's id for this send, repeated when it sends the same draft
+  // again after a failure, so a reply that was stored is not stored twice.
+  attemptId: z.uuid().optional(),
 })
 
 const translateConversationMessagesSchema = z.object({
@@ -593,7 +596,16 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
   // A specific thread (history row / ?c= deep link: their own, or a ticket
   // shared with them) or the active one (default: always their own).
   const active = target
-    ? await getConversationForCustomer(target as ConversationId, ctx.principal.id)
+    ? await getConversationForCustomer(target as ConversationId, ctx.principal.id).catch(
+        (error: unknown) => {
+          // A truncated link has the same greeting as an unknown id. A real
+          // read failure must still block sending until the retry succeeds.
+          if (error instanceof InvalidTypeIdError) {
+            return { conversation: null, isReadOnly: false, role: null }
+          }
+          throw error
+        }
+      )
     : { ...(await getActiveConversationForVisitor(ctx.principal.id)), role: 'owner' as const }
   const conversation = active.conversation
   const viewerRole = active.role === 'participant' ? 'participant' : 'owner'
@@ -1334,6 +1346,27 @@ export const sendAgentMessageFn = createServerFn({ method: 'POST' })
     )
     const { sendAgentMessage } =
       await import('@/lib/server/domains/conversation/conversation.service')
+    const agent = {
+      principalId: ctx.principal.id,
+      displayName: ctx.user.name,
+      avatarUrl: ctx.user.image,
+    }
+    // Keyed on what the teammate typed, and answered before translation: a
+    // retry of a stored reply must not pay for, or fail on, a second one.
+    let receiptKey: string | undefined
+    if (data.attemptId) {
+      const { replyReceiptKey } = await import('@/lib/server/domains/conversation/reply-receipt')
+      receiptKey = replyReceiptKey(ctx.principal.id, {
+        attemptId: data.attemptId,
+        threadId: data.conversationId,
+        content: data.content,
+        attachments: data.attachments,
+      })
+      const { findSentAgentReply } =
+        await import('@/lib/server/domains/conversation/conversation.service')
+      const sent = await findSentAgentReply(receiptKey, agent)
+      if (sent) return sent
+    }
 
     let content = data.content
     let contentJson = (data.contentJson ?? null) as
@@ -1366,15 +1399,12 @@ export const sendAgentMessageFn = createServerFn({ method: 'POST' })
     return await sendAgentMessage(
       data.conversationId as ConversationId,
       content,
-      {
-        principalId: ctx.principal.id,
-        displayName: ctx.user.name,
-        avatarUrl: ctx.user.image,
-      },
+      agent,
       actor,
       data.attachments as ConversationAttachment[] | undefined,
       contentJson,
-      translatedFrom ? { translatedFrom } : undefined
+      translatedFrom ? { translatedFrom } : undefined,
+      ...(receiptKey ? ([{ receiptKey }] as const) : [])
     )
   })
 

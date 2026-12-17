@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { useLayoutEffect } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
@@ -64,7 +65,7 @@ import { SearchPaletteProvider, SearchTrigger } from '../search-palette'
 // The dialog loads on first open; load it once up front so tests time behaviour, not transforms.
 await import('../search-palette-dialog')
 
-function mount() {
+function mount({ pressImmediately = false } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
@@ -73,6 +74,7 @@ function mount() {
           <SearchTrigger tour />
           <SearchTrigger />
         </SearchPaletteProvider>
+        {pressImmediately && <FirstShortcut />}
       </IntlProvider>
     </QueryClientProvider>
   )
@@ -128,12 +130,37 @@ it('opens the results page when Enter is pressed on a query', async () => {
   expect(state.navigations).toEqual(['/admin/search?q=refund%20policy'])
 })
 
+// A key pressed as soon as the hydrated Search button is painted.
+function FirstShortcut() {
+  useLayoutEffect(() => {
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })
+    )
+  }, [])
+  return null
+}
+
+it('handles the first shortcut when the search row becomes interactive', async () => {
+  mount({ pressImmediately: true })
+  await waitFor(() => expect(palette()).toBeInTheDocument())
+})
+
 it('toggles with Ctrl+K and opens from the Search row', async () => {
   mount()
   fireEvent.click(screen.getAllByRole('button', { name: 'Search' })[0]!)
   expect(await screen.findByRole('combobox', { name: 'Search Quackback' })).toBeTruthy()
   fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
   await waitFor(() => expect(palette()).toBeNull())
+})
+
+it('reopens without suspending after search has already loaded', async () => {
+  mount()
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+  await waitFor(() => expect(palette()).toBeInTheDocument())
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+  await waitFor(() => expect(palette()).toBeNull())
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+  expect(palette()).toBeInTheDocument()
 })
 
 it('leaves Ctrl+K to a handler that already took it, and to the Inbox command bar', async () => {

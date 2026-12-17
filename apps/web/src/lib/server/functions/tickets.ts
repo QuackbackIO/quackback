@@ -733,7 +733,13 @@ const sendTicketMessageSchema = z.object({
 })
 
 export const sendTicketMessageFn = createServerFn({ method: 'POST' })
-  .validator(sendTicketMessageSchema)
+  .validator(
+    sendTicketMessageSchema.extend({
+      // The composer's id for this send, repeated when it sends the same draft
+      // again after a failure, so a reply that was stored is not stored twice.
+      attemptId: z.uuid().optional(),
+    })
+  )
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_REPLY })
     const actor = await policyActorFromAuth(ctx)
@@ -745,6 +751,7 @@ export const sendTicketMessageFn = createServerFn({ method: 'POST' })
       contentJson: data.contentJson ?? null,
       attachments: data.attachments as ConversationAttachment[] | undefined,
       replyAll: data.replyAll,
+      attemptId: data.attemptId,
     })
   })
 

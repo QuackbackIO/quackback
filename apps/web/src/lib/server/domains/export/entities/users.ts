@@ -15,18 +15,25 @@ import type { EntityExporter } from '../types'
 
 export function createUsersExporter(): EntityExporter<PortalUserListItem> {
   let phase: 'users' | 'leads' | 'done' = 'users'
-  let page = 1
+  // The first leads request can be shorter than the next one. Page numbers
+  // would multiply by the *new* limit and skip the remaining leads between.
+  let phaseOffset = 0
 
   async function fetchPage(_offset: number, limit: number): Promise<PortalUserListItem[]> {
     const out: PortalUserListItem[] = []
     while (out.length < limit && phase !== 'done') {
-      const res = await listPortalUsers({ lifecycle: phase, page, limit: limit - out.length })
+      const res = await listPortalUsers({
+        lifecycle: phase,
+        offset: phaseOffset,
+        limit: limit - out.length,
+      })
       out.push(...res.items)
       if (res.hasMore) {
-        page++
+        if (!res.items.length) throw new Error('People export could not advance')
+        phaseOffset += res.items.length
       } else if (phase === 'users') {
         phase = 'leads'
-        page = 1
+        phaseOffset = 0
       } else {
         phase = 'done'
       }

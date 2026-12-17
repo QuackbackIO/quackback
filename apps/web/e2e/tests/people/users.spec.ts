@@ -287,11 +287,17 @@ test.describe('blocking', () => {
       expect(res.status(), await res.text()).toBe(200)
       await rest.dispose()
 
-      await waitForEmailLog(other.email, { direction: 'outbound' }, 30_000)
+      await waitForEmailLog(
+        other.email,
+        { direction: 'outbound', email_type: 'StatusChangeEmail', status: 'sent' },
+        30_000
+      )
       // The blocked person's delivery runs in the same fan-out; give it a
       // moment more before reading its absence.
       await new Promise((r) => setTimeout(r, 3_000))
-      expect(await emailLogFor(blocked.email)).toEqual([])
+      // The setup comment may already have notified the author before the block.
+      const deliveries = await emailLogFor(blocked.email)
+      expect(deliveries.filter((row) => row.email_type === 'StatusChangeEmail')).toEqual([])
     }
   )
 })

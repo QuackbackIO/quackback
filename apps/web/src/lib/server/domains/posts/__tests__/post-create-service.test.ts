@@ -191,6 +191,7 @@ describe('createPost author attribution', () => {
     const { createPost } = await import('../post.service')
 
     const overridePrincipal = 'principal_override' as unknown as PrincipalId
+    const afterInsert = vi.fn().mockResolvedValue(undefined)
     await createPost(
       {
         boardId: 'board_b' as unknown as BoardId,
@@ -198,14 +199,17 @@ describe('createPost author attribution', () => {
         content: 'Body',
         statusId: 'post_status_open' as unknown as PostStatusId,
       },
-      { principalId: overridePrincipal }
+      { principalId: overridePrincipal },
+      { afterInsert }
     )
 
     const postRow = insertedRows.posts[0] as { principalId: PrincipalId }
     const voteRow = insertedRows.post_votes[0] as { principalId: PrincipalId }
     expect(postRow.principalId).toBe(overridePrincipal)
     expect(voteRow.principalId).toBe(overridePrincipal)
-    expect(subscribeToPost).toHaveBeenCalledWith(overridePrincipal, 'post_new', 'author')
+    expect(subscribeToPost).toHaveBeenCalledWith(overridePrincipal, 'post_new', 'author', {
+      tx: afterInsert.mock.calls[0][0],
+    })
   })
 })
 
@@ -433,7 +437,9 @@ describe('createPost dispatch guard (moderation)', () => {
       }
     )
 
-    expect(subscribeToPost).toHaveBeenCalledWith(principalId, 'post_new', 'author')
+    expect(subscribeToPost).toHaveBeenCalledWith(principalId, 'post_new', 'author', {
+      tx: expect.anything(),
+    })
   })
 })
 

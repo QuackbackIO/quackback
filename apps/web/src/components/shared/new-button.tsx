@@ -1,6 +1,6 @@
 import { Children, cloneElement, isValidElement } from 'react'
 import { PlusIcon } from '@heroicons/react/16/solid'
-import { Button } from '@/components/ui/button'
+import { Button, ClientButton } from '@/components/ui/button'
 
 type NewButtonProps = Omit<React.ComponentProps<typeof Button>, 'size' | 'variant'> & {
   /** The thing being created; the label reads `New {noun}`. */
@@ -30,9 +30,9 @@ export function NewButton({ noun, children, asChild, ...props }: NewButtonProps)
     )
   }
   return (
-    <Button size="sm" {...props}>
+    <ClientButton size="sm" {...props}>
       <PlusIcon className="size-4" />
       {children ?? label}
-    </Button>
+    </ClientButton>
   )
 }
