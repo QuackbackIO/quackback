@@ -43,7 +43,7 @@ import {
 } from '@playwright/test'
 import { parseArgs } from 'node:util'
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { budgetVerdict, kb, updateTarget } from './transfer-size'
+import { budgetVerdict, checkedValue, kb, updateTarget } from './transfer-size'
 import { journeys, type Actor, type BrowserJourney, type DocumentJourney } from './journeys'
 import { BENCH_URL, signedInContext, startBenchServer } from './config'
 
@@ -522,7 +522,7 @@ function compare(
       ? { peak: peaks[metric]!, tolerance: budgets.tolerance[metric] }
       : undefined
     const verdict = budgetVerdict(metric, value, ceiling, allowed, varied)
-    rows.push({ metric, value, ceiling, allowed, verdict })
+    rows.push({ metric, value: checkedValue(value, varied), ceiling, allowed, verdict })
   }
   return rows
 }

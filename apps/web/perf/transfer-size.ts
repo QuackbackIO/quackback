@@ -12,11 +12,15 @@ interface RepeatedMeasurement {
   tolerance: number | undefined
 }
 
+// The first sample is kept in the results file. Check and report the
+// maximum so the order of the repeats cannot change a pass into a failure.
+export const checkedValue = (first: number, varied?: RepeatedMeasurement) => varied?.peak ?? first
+
 // Use the same rule for the lower-ceiling suggestion and --update. A
 // fluctuating metric is updated at its peak, or skipped without a tolerance.
 export function updateTarget(metric: string, value: number, varied?: RepeatedMeasurement) {
   if (varied && varied.tolerance === undefined) return null
-  return budgetValue(metric, varied ? varied.peak : value)
+  return budgetValue(metric, checkedValue(value, varied))
 }
 
 export function budgetVerdict(
@@ -26,7 +30,7 @@ export function budgetVerdict(
   allowed: number,
   varied?: RepeatedMeasurement
 ) {
-  if (value > allowed) return 'over'
+  if (checkedValue(value, varied) > allowed) return 'over'
   const target = updateTarget(metric, value, varied)
   return target !== null && target < ceiling ? 'under' : 'at'
 }

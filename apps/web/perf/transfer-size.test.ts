@@ -50,4 +50,28 @@ describe('transfer size budgets', () => {
     expect(kb(1024)).toBe(1)
     expect(budgetVerdict('jsKB', kb(1025), 1, 1)).toBe('over')
   })
+
+  it('fails a render overage regardless of which repeat went first', () => {
+    for (const first of [118, 141]) {
+      const varied = { peak: 141, tolerance: 0.1 }
+      expect(budgetVerdict('componentRenders', first, 116, 116 * 1.1, varied)).toBe('over')
+    }
+  })
+
+  it('compares all bytes of a later peak against the allowed size', () => {
+    const allowed = 399 * 1.02
+    const lastByte = Math.floor(allowed * 1024)
+    const first = kb(lastByte - 1)
+    const within = { peak: kb(lastByte), tolerance: 0.02 }
+    expect(budgetVerdict('jsKB', first, 399, allowed, within)).toBe('at')
+    expect(budgetVerdict('jsKB', first, 399, allowed, { ...within, peak: kb(lastByte + 1) })).toBe(
+      'over'
+    )
+  })
+
+  it('checks a late count overage even if --update skips the unstable metric', () => {
+    const varied = { peak: 8, tolerance: undefined }
+    expect(budgetVerdict('dbQueries', 7, 7, 7, varied)).toBe('over')
+    expect(updateTarget('dbQueries', 7, varied)).toBeNull()
+  })
 })
