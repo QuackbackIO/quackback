@@ -91,7 +91,10 @@ export interface UpdateChangelogInput {
  * Parameters for listing changelog entries
  */
 export interface ListChangelogParams {
+  /** Full-text search for the MCP search tool. */
   search?: string
+  /** Literal substring of title, body or author in the admin list. */
+  filterText?: string
   /** Filter by status */
   status?: 'draft' | 'scheduled' | 'published' | 'all'
   /** Cursor-based pagination */

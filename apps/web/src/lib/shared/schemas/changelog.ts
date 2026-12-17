@@ -76,6 +76,7 @@ export const updateChangelogSchema = z.object({
  * List changelogs params schema
  */
 export const listChangelogsSchema = z.object({
+  filterText: z.string().optional(),
   status: z.enum(['draft', 'scheduled', 'published', 'all']).optional(),
   cursor: z.string().optional(),
   limit: PageLimitSchema,

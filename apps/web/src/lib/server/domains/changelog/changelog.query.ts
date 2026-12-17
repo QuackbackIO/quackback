@@ -18,9 +18,11 @@ import {
   asc,
   desc,
   inArray,
+  ilike,
   sql,
 } from '@/lib/server/db'
 import type { BoardId, ChangelogId, PrincipalId, PostId, PostStatusId } from '@quackback/ids'
+import { escapeLike } from '@/lib/server/db/like'
 import { computeStatus } from './changelog.service'
 import { getCategoriesForEntries } from './changelog-category.service'
 import { contentJsonForClient } from '@/lib/server/content/storage-read-urls'
@@ -53,6 +55,28 @@ export async function listChangelogs(params: ListChangelogParams): Promise<Chang
   if (params.search?.trim()) {
     conditions.push(
       sql`to_tsvector('english', coalesce(${changelogEntries.title}, '') || ' ' || coalesce(${changelogEntries.content}, '')) @@ websearch_to_tsquery('english', ${params.search.trim()})`
+    )
+  }
+
+  // Filter before applying the page limit. The admin search accepts partial
+  // words, literal punctuation and author names, unlike full-text search.
+  if (params.filterText?.trim()) {
+    const pattern = `%${escapeLike(params.filterText.trim())}%`
+    // Look up the author by primary key. Searching all workspace members
+    // for every keystroke can be much more expensive than scanning the entries.
+    const authorName = sql`(
+      SELECT "author"."display_name" FROM ${principal} "author"
+      WHERE "author"."id" = ${changelogEntries.principalId}
+    )`
+    conditions.push(
+      or(
+        ilike(changelogEntries.title, pattern),
+        ilike(changelogEntries.content, pattern),
+        // The editor writes Markdown escapes for punctuation such as a
+        // literal underscore. Match the visible spelling as well as the raw text.
+        sql`regexp_replace(${changelogEntries.content}, ${String.raw`\\([[:punct:]])`}, ${String.raw`\1`}, 'g') ilike ${pattern}`,
+        ilike(authorName, pattern)
+      )!
     )
   }
 
