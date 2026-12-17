@@ -41,9 +41,7 @@ export async function previewImport(data: ImportInput): Promise<ImportPreview> {
   // be corrected once the source-id lookup below runs; stripped before return.
   const sample: (ImportPreview['sample'][number] & { sourceId: string | null })[] = []
 
-  // Source-id idempotence preview: rows carrying a source_id already linked
-  // to a post will UPDATE rather than create on commit.
-  const allSourceIds: string[] = []
+  const allSourceIds = new Set<string>()
   let totalRowsWithSourceId = 0
 
   for (let i = 0; i < rows.length; i += BATCH_SIZE) {
@@ -67,7 +65,7 @@ export async function previewImport(data: ImportInput): Promise<ImportPreview> {
       const authorKey = row.authorEmail ?? row.authorName ?? 'unknown'
       byAuthor[authorKey] = (byAuthor[authorKey] ?? 0) + 1
       if (row.sourceId) {
-        allSourceIds.push(row.sourceId)
+        allSourceIds.add(row.sourceId)
         totalRowsWithSourceId++
       }
     }
@@ -94,21 +92,23 @@ export async function previewImport(data: ImportInput): Promise<ImportPreview> {
   }
 
   const existingLinks =
-    allSourceIds.length > 0
+    allSourceIds.size > 0
       ? await db.query.postExternalLinks.findMany({
           where: and(
             eq(postExternalLinks.integrationType, IMPORT_LINK_TYPE),
-            inArray(postExternalLinks.externalId, allSourceIds)
+            inArray(postExternalLinks.externalId, [...allSourceIds])
           ),
         })
       : []
   const matchedSourceIds = new Set(existingLinks.map((l) => l.externalId))
 
-  const finalSample = sample.map(({ sourceId, ...rest }) => ({
-    ...rest,
-    action: (sourceId && matchedSourceIds.has(sourceId) ? 'update' : 'create') as
-      'create' | 'update',
-  }))
+  // Each previously unseen ID creates exactly one post, even beyond the sample.
+  const newSourceCount = allSourceIds.size - matchedSourceIds.size
+  const finalSample = sample.map(({ sourceId, ...rest }): ImportPreview['sample'][number] => {
+    const update = sourceId && matchedSourceIds.has(sourceId)
+    if (sourceId) matchedSourceIds.add(sourceId)
+    return { ...rest, action: update ? 'update' : 'create' }
+  })
 
   return {
     totalRows: data.totalRows,
@@ -120,9 +120,6 @@ export async function previewImport(data: ImportInput): Promise<ImportPreview> {
     },
     sample: finalSample,
     errors: errors.slice(0, MAX_ERRORS),
-    // Every source-id-bearing row past the sample cap still counts toward
-    // the summary total; matchedSourceIds only reflects rows we actually
-    // saw (bounded by totalRowsWithSourceId), which is the full CSV either way.
-    updatedCount: totalRowsWithSourceId > 0 ? matchedSourceIds.size : 0,
+    updatedCount: totalRowsWithSourceId - newSourceCount,
   }
 }

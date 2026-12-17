@@ -47,8 +47,8 @@ export async function assertImportWithinPlanLimits(
   const tagsToCreate = new Set<string>()
   const statusesToCreate = new Map<string, string>()
   const boardsToCreate = new Map<string, string>()
-  const sourceIds: string[] = []
-  let validCount = 0
+  const uniqueSourceIds = new Set<string>()
+  let withoutSourceId = 0
 
   for (let i = 0; i < rows.length; i += BATCH_SIZE) {
     const { validRows } = prepareRows(
@@ -60,8 +60,10 @@ export async function assertImportWithinPlanLimits(
       statusesToCreate,
       boardsToCreate
     )
-    validCount += validRows.length
-    for (const { row } of validRows) if (row.sourceId) sourceIds.push(row.sourceId)
+    for (const { row } of validRows) {
+      if (row.sourceId) uniqueSourceIds.add(row.sourceId)
+      else withoutSourceId++
+    }
   }
 
   if (limits.maxBoards !== null && boardsToCreate.size > 0) {
@@ -80,7 +82,9 @@ export async function assertImportWithinPlanLimits(
     }
   }
 
+  const validCount = withoutSourceId + uniqueSourceIds.size
   if (limits.maxPosts !== null && validCount > 0) {
+    const sourceIds = [...uniqueSourceIds]
     const linked =
       sourceIds.length > 0
         ? await db.query.postExternalLinks.findMany({
