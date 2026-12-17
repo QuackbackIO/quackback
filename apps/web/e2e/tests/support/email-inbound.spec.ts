@@ -12,6 +12,8 @@ import { generateId } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { pollFor, supportDb } from '../../support/db'
 import { supportEnv } from '../../support/env'
+import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
+import { isolatedSettingsBaseline, patchSettings } from '../../support/isolated-settings'
 import {
   conversationReplyAddress,
   inboundEvent,
@@ -190,15 +192,40 @@ test.describe('provider webhook transport', () => {
       expect(await conversationsForContact(customerEmail)).toEqual([])
     }
   )
+})
 
-  test.fixme(
-    'CUS-E-06 conversations disabled: webhook acks {status:disabled}, edge door 503',
-    { tag: '@nightly' },
-    async () => {
-      // Needs every visitor surface OFF for the whole workspace. The support
-      // suite shares one database per shard with the surfaces on, and settings
-      // are only ever turned on (README, shared-state rules), so this journey
-      // needs its own project or database before it can run here.
+test.describe('inbound mail with support disabled', () => {
+  const baseline = isolatedSettingsBaseline()
+  test.beforeEach(async () => {
+    test.skip(!ISOLATED, ISOLATED_SKIP)
+    await baseline.apply()
+  })
+  test.afterEach(async () => {
+    await baseline.restore()
+  })
+
+  test(
+    'CUS-E-06 conversations disabled: webhook acknowledges the event and the edge defers delivery',
+    { tag: ['@nightly', '@isolated'] },
+    async ({ request, customerEmail, marker }) => {
+      const mail = {
+        from: customerEmail,
+        to: supportInboxAddress(),
+        subject: 'Surfaces off ' + marker,
+        text: 'Still waiting ' + marker,
+      }
+      const edgeId = '<' + marker + '-edge@customers.example>'
+      await patchSettings({ feature_flags: { supportInbox: false, supportTickets: false } })
+      const hook = await sendColdMail(request, mail)
+      expect(hook).toMatchObject({ http: 200, status: 'disabled' })
+      const edge = await sendRawMime(request, rawMime({ ...mail, messageId: edgeId }), {
+        envelopeTo: mail.to,
+      })
+      expect(edge.status()).toBe(503)
+      expect(await edge.text()).toContain('No visitor surface is enabled')
+      expect(await findConversationForMessage(hook.messageId)).toBeNull()
+      expect(await findConversationForMessage(edgeId)).toBeNull()
+      expect(await principalsWithContact(customerEmail)).toEqual([])
     }
   )
 })
