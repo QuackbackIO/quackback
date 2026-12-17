@@ -1,6 +1,7 @@
 /**
  * Turning the GitHub inbox channel on or off is an integration setting, so it
  * writes an integration.updated audit row. A refused switch writes nothing.
+ * So does turning one repository's inbox on or off.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -31,25 +32,38 @@ const mocks = vi.hoisted(() => ({
   ensure: vi.fn(),
   disable: vi.fn(),
   denied: vi.fn(),
+  optIn: vi.fn(),
+  select: vi.fn(),
+  updateConfig: vi.fn(),
 }))
 
 vi.mock('@/lib/server/functions/auth-helpers', () => ({ requireAuth: mocks.requireAuth }))
 vi.mock('@/lib/server/audit/admin-change', () => ({ recordAdminChange: mocks.record }))
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
-  db: { query: { integrations: { findFirst: mocks.read } } },
+  db: {
+    query: { integrations: { findFirst: mocks.read } },
+    select: () => ({
+      from: () => ({ innerJoin: () => ({ where: () => ({ limit: mocks.select }) }) }),
+    }),
+  },
 }))
 vi.mock('@/lib/server/domains/channel-accounts/github-connection', () => ({
   ensureGitHubConnectionAccount: mocks.ensure,
   disableGitHubConnectionAccount: mocks.disable,
   syncGitHubWebhookEvents: vi.fn(),
   githubInboxEnableDeniedReason: mocks.denied,
+  optInDefaultGitHubRepository: mocks.optIn,
+}))
+vi.mock('@/lib/server/integrations/destinations', () => ({ ensureDestinations: vi.fn() }))
+vi.mock('@/lib/server/integrations/destination-admin', () => ({
+  updateDestinationConfig: mocks.updateConfig,
 }))
 vi.mock('@/lib/server/integrations/token-refresh', () => ({
   getValidAccessToken: vi.fn(async () => 'ACCESS-TOKEN-VALUE'),
 }))
 
-import { setGitHubInboxEnabledFn } from '../functions'
+import { setGitHubInboxEnabledFn, setGitHubRepositoryInboxFn } from '../functions'
 
 const AUTH = {
   user: { id: 'user_1', email: 'you@example.com' },
@@ -82,6 +96,42 @@ describe('setGitHubInboxEnabledFn audit row', () => {
       'Reconnect GitHub first.'
     )
     expect(mocks.ensure).not.toHaveBeenCalled()
+    expect(mocks.record).not.toHaveBeenCalled()
+  })
+})
+
+describe('setGitHubRepositoryInboxFn audit row', () => {
+  it.each([true, false])('records one repository set to %s', async (enabled) => {
+    mocks.select.mockResolvedValue([{ integrationType: 'github' }])
+    mocks.updateConfig.mockResolvedValue({
+      id: 'destination_1',
+      integrationId: 'integration_1',
+      externalId: 'acme/api',
+    })
+    await setGitHubRepositoryInboxFn({ data: { destinationId: 'destination_1', enabled } })
+    expect(mocks.updateConfig).toHaveBeenCalledWith('destination_1', {
+      inboundMode: enabled ? 'conversations' : 'off',
+    })
+    expect(mocks.record).toHaveBeenCalledTimes(1)
+    expect(mocks.record).toHaveBeenCalledWith(AUTH, {
+      event: 'integration.updated',
+      target: { type: 'integration', id: 'integration_1' },
+      metadata: {
+        integrationType: 'github',
+        destinationId: 'destination_1',
+        externalId: 'acme/api',
+        changed: ['inboxEnabled'],
+        inboxEnabled: enabled,
+      },
+    })
+  })
+
+  it('records nothing for a repository that is not GitHub', async () => {
+    mocks.select.mockResolvedValue([{ integrationType: 'gitlab' }])
+    await expect(
+      setGitHubRepositoryInboxFn({ data: { destinationId: 'destination_1', enabled: true } })
+    ).rejects.toThrow('Repository not found')
+    expect(mocks.updateConfig).not.toHaveBeenCalled()
     expect(mocks.record).not.toHaveBeenCalled()
   })
 })
