@@ -2429,6 +2429,7 @@
   "portal.settings.apiKeys.namePlaceholder": "напр., скрипт сортировки входящих",
   "portal.settings.apiKeys.access": "Доступ",
   "portal.settings.apiKeys.billingHint": "Доступ на запись позволяет менять подписку. Это может привести к списанию средств.",
+  "portal.settings.apiKeys.chooseScope": "Выберите хотя бы одно разрешение.",
   "portal.settings.apiKeys.accessHint": "Ключ может делать только то, что вы выберете. Чтение и запись включают просмотр в этой области.",
   "portal.settings.apiKeys.expires": "Истекает",
   "portal.settings.apiKeys.expiresOn": "Ключ перестанет работать {date}.",

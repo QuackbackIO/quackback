@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "hal. Inbox triage script",
   "portal.settings.apiKeys.access": "Access",
   "portal.settings.apiKeys.billingHint": "Maaaring baguhin ang subscription mo gamit ang access sa pagsulat at maaari kang masingil.",
+  "portal.settings.apiKeys.chooseScope": "Pumili ng kahit isang bagay na papayagan.",
   "portal.settings.apiKeys.accessHint": "Magagawa lang ng key ang pipiliin mo. Kasama sa read at write ang lookup sa area na iyon.",
   "portal.settings.apiKeys.expires": "Mag-e-expire",
   "portal.settings.apiKeys.expiresOn": "Hihinto sa paggana ang key sa {date}.",

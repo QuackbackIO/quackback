@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "Ví dụ: Script phân loại hộp thư đến",
   "portal.settings.apiKeys.access": "Quyền truy cập",
   "portal.settings.apiKeys.billingHint": "Quyền ghi cho phép thay đổi gói đăng ký và có thể làm phát sinh phí.",
+  "portal.settings.apiKeys.chooseScope": "Chọn ít nhất một quyền để cho phép.",
   "portal.settings.apiKeys.accessHint": "Khóa chỉ làm được những gì bạn chọn. Quyền đọc và ghi bao gồm cả tra cứu trong khu vực đó.",
   "portal.settings.apiKeys.expires": "Hết hạn",
   "portal.settings.apiKeys.expiresOn": "Khóa sẽ ngừng hoạt động vào {date}.",

@@ -589,6 +589,7 @@
   "portal.settings.apiKeys.namePlaceholder": "เช่น สคริปต์คัดแยกกล่องข้อความ",
   "portal.settings.apiKeys.access": "การเข้าถึง",
   "portal.settings.apiKeys.billingHint": "สิทธิ์ในการเขียนอนุญาตให้เปลี่ยนการสมัครใช้งานและอาจทำให้เกิดค่าใช้จ่าย",
+  "portal.settings.apiKeys.chooseScope": "เลือกสิ่งที่อนุญาตอย่างน้อยหนึ่งอย่าง",
   "portal.settings.apiKeys.accessHint": "คีย์ทำได้เฉพาะสิ่งที่คุณเลือก การอ่านและเขียนรวมถึงการค้นหาในส่วนนั้น",
   "portal.settings.apiKeys.expires": "หมดอายุ",
   "portal.settings.apiKeys.expiresOn": "คีย์จะหยุดทำงานในวันที่ {date}",

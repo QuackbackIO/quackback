@@ -2429,6 +2429,7 @@
   "portal.settings.apiKeys.namePlaceholder": "p. ej. Script de triaje de la bandeja",
   "portal.settings.apiKeys.access": "Acceso",
   "portal.settings.apiKeys.billingHint": "El acceso de escritura permite cambiar la suscripción y puede generar cargos.",
+  "portal.settings.apiKeys.chooseScope": "Elige al menos un permiso.",
   "portal.settings.apiKeys.accessHint": "La clave solo puede hacer lo que selecciones. Lectura y escritura incluye la consulta en esa área.",
   "portal.settings.apiKeys.expires": "Caduca",
   "portal.settings.apiKeys.expiresOn": "La clave dejará de funcionar el {date}.",

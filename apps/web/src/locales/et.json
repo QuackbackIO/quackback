@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "nt postkasti sortimise skript",
   "portal.settings.apiKeys.access": "Juurdepääs",
   "portal.settings.apiKeys.billingHint": "Kirjutusõigus võimaldab tellimust muuta ja sellega võivad kaasneda tasud.",
+  "portal.settings.apiKeys.chooseScope": "Vali vähemalt üks asi, mida lubada.",
   "portal.settings.apiKeys.accessHint": "Võti saab teha ainult seda, mille valid. Lugemis- ja kirjutamisõigus hõlmab ka selle ala otsingut.",
   "portal.settings.apiKeys.expires": "Aegub",
   "portal.settings.apiKeys.expiresOn": "Võti lakkab töötamast {date}.",

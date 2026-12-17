@@ -2429,6 +2429,7 @@
   "portal.settings.apiKeys.namePlaceholder": "np. skrypt do sortowania skrzynki",
   "portal.settings.apiKeys.access": "Dostęp",
   "portal.settings.apiKeys.billingHint": "Dostęp do zapisu pozwala zmienić subskrypcję, co może wiązać się z opłatami.",
+  "portal.settings.apiKeys.chooseScope": "Wybierz co najmniej jedno uprawnienie.",
   "portal.settings.apiKeys.accessHint": "Klucz może robić tylko to, co wybierzesz. Odczyt i zapis obejmuje wyszukiwanie w tym obszarze.",
   "portal.settings.apiKeys.expires": "Wygasa",
   "portal.settings.apiKeys.expiresOn": "Klucz przestanie działać {date}.",

@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "t.ex. Skript för sortering av inkorgen",
   "portal.settings.apiKeys.access": "Åtkomst",
   "portal.settings.apiKeys.billingHint": "Med skrivåtkomst kan du ändra abonnemanget, vilket kan medföra kostnader.",
+  "portal.settings.apiKeys.chooseScope": "Välj minst en sak att tillåta.",
   "portal.settings.apiKeys.accessHint": "Nyckeln kan bara göra det du väljer. Läsa och skriva inkluderar uppslag inom det området.",
   "portal.settings.apiKeys.expires": "Går ut",
   "portal.settings.apiKeys.expiresOn": "Nyckeln slutar fungera den {date}.",

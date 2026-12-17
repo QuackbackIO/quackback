@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "mis. Skrip triase kotak masuk",
   "portal.settings.apiKeys.access": "Akses",
   "portal.settings.apiKeys.billingHint": "Akses tulis memungkinkan perubahan langganan yang dapat menimbulkan biaya.",
+  "portal.settings.apiKeys.chooseScope": "Pilih minimal satu izin.",
   "portal.settings.apiKeys.accessHint": "Kunci hanya dapat melakukan apa yang Anda pilih. Baca dan tulis sudah mencakup pencarian di area tersebut.",
   "portal.settings.apiKeys.expires": "Kedaluwarsa",
   "portal.settings.apiKeys.expiresOn": "Kunci berhenti berfungsi pada {date}.",

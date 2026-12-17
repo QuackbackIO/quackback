@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "যেমন: ইনবক্স ট্রায়াজ স্ক্রিপ্ট",
   "portal.settings.apiKeys.access": "অ্যাক্সেস",
   "portal.settings.apiKeys.billingHint": "লেখার অনুমতি থাকলে সাবস্ক্রিপশন পরিবর্তন করা যায় এবং খরচ হতে পারে।",
+  "portal.settings.apiKeys.chooseScope": "অনুমতি দেওয়ার জন্য অন্তত একটি বিষয় বেছে নিন।",
   "portal.settings.apiKeys.accessHint": "আপনি যা বেছে নেবেন, কী শুধু সেটুকুই করতে পারবে। পড়া ও লেখার অনুমতিতে সেই অংশে খোঁজাও অন্তর্ভুক্ত।",
   "portal.settings.apiKeys.expires": "মেয়াদ শেষ হবে",
   "portal.settings.apiKeys.expiresOn": "{date}-এ কী-টি কাজ করা বন্ধ করবে।",

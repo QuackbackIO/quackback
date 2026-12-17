@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "ad es. Script di smistamento della inbox",
   "portal.settings.apiKeys.access": "Accesso",
   "portal.settings.apiKeys.billingHint": "L’accesso in scrittura consente di modificare l’abbonamento e può comportare addebiti.",
+  "portal.settings.apiKeys.chooseScope": "Scegli almeno un’autorizzazione da concedere.",
   "portal.settings.apiKeys.accessHint": "La chiave può fare solo ciò che selezioni. \"Lettura e scrittura\" include anche la consultazione in quell’area.",
   "portal.settings.apiKeys.expires": "Scadenza",
   "portal.settings.apiKeys.expiresOn": "La chiave smetterà di funzionare il {date}.",

@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "cth. Skrip triaj peti masuk",
   "portal.settings.apiKeys.access": "Akses",
   "portal.settings.apiKeys.billingHint": "Akses tulis membolehkan perubahan langganan anda dan boleh menyebabkan caj dikenakan.",
+  "portal.settings.apiKeys.chooseScope": "Pilih sekurang-kurangnya satu perkara untuk dibenarkan.",
   "portal.settings.apiKeys.accessHint": "Kunci ini hanya boleh melakukan apa yang anda pilih. Baca dan tulis termasuk carian dalam bahagian itu.",
   "portal.settings.apiKeys.expires": "Tamat tempoh",
   "portal.settings.apiKeys.expiresOn": "Kunci ini berhenti berfungsi pada {date}.",

@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "de ex. Script de triere pentru inbox",
   "portal.settings.apiKeys.access": "Acces",
   "portal.settings.apiKeys.billingHint": "Accesul la scriere permite modificarea abonamentului și poate genera costuri.",
+  "portal.settings.apiKeys.chooseScope": "Alegeți cel puțin o permisiune.",
   "portal.settings.apiKeys.accessHint": "Cheia poate face doar ce selectați. Accesul „Citire și scriere” include căutarea în zona respectivă.",
   "portal.settings.apiKeys.expires": "Expiră",
   "portal.settings.apiKeys.expiresOn": "Cheia nu va mai funcționa începând cu {date}.",

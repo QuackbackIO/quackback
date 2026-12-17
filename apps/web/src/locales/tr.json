@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "ör. Gelen kutusu sınıflandırma betiği",
   "portal.settings.apiKeys.access": "Erişim",
   "portal.settings.apiKeys.billingHint": "Yazma erişimi aboneliğinizi değiştirmeye olanak tanır ve ücret alınmasına yol açabilir.",
+  "portal.settings.apiKeys.chooseScope": "İzin verilecek en az bir şey seçin.",
   "portal.settings.apiKeys.accessHint": "Anahtar yalnızca seçtiğiniz işlemleri yapabilir. Okuma ve yazma, o alanda aramayı da kapsar.",
   "portal.settings.apiKeys.expires": "Sona erme",
   "portal.settings.apiKeys.expiresOn": "Anahtar {date} tarihinde çalışmayı durdurur.",

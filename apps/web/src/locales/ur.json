@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "مثلاً ان باکس ٹرائج اسکرپٹ",
   "portal.settings.apiKeys.access": "رسائی",
   "portal.settings.apiKeys.billingHint": "تحریر کی اجازت سے آپ کی سبسکرپشن تبدیل کی جا سکتی ہے اور فیس لگ سکتی ہے۔",
+  "portal.settings.apiKeys.chooseScope": "اجازت دینے کے لیے کم از کم ایک چیز چنیں۔",
   "portal.settings.apiKeys.accessHint": "کلید صرف وہی کر سکتی ہے جو آپ منتخب کریں۔ پڑھنے اور لکھنے میں اس حصے میں تلاش بھی شامل ہے۔",
   "portal.settings.apiKeys.expires": "میعاد",
   "portal.settings.apiKeys.expiresOn": "کلید {date} کو کام کرنا بند کر دے گی۔",

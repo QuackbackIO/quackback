@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "f.eks. Skript for sortering av innboksen",
   "portal.settings.apiKeys.access": "Tilgang",
   "portal.settings.apiKeys.billingHint": "Skrivetilgang gjør det mulig å endre abonnementet ditt, noe som kan medføre kostnader.",
+  "portal.settings.apiKeys.chooseScope": "Velg minst én ting å tillate.",
   "portal.settings.apiKeys.accessHint": "Nøkkelen kan bare gjøre det du velger. Les og skriv omfatter oppslag i det området.",
   "portal.settings.apiKeys.expires": "Utløper",
   "portal.settings.apiKeys.expiresOn": "Nøkkelen slutter å virke {date}.",

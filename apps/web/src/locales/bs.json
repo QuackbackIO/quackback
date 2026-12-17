@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "npr. skripta za razvrstavanje u sandučetu",
   "portal.settings.apiKeys.access": "Pristup",
   "portal.settings.apiKeys.billingHint": "Pristup za pisanje omogućava promjenu pretplate i može dovesti do dodatnih troškova.",
+  "portal.settings.apiKeys.chooseScope": "Odaberite barem jednu stvar koju dozvoljavate.",
   "portal.settings.apiKeys.accessHint": "Ključ može raditi samo ono što odaberete. Čitanje i pisanje uključuje pretraživanje u tom području.",
   "portal.settings.apiKeys.expires": "Ističe",
   "portal.settings.apiKeys.expiresOn": "Ključ prestaje raditi {date}.",

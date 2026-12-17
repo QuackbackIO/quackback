@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "जैसे इनबॉक्स ट्राइएज स्क्रिप्ट",
   "portal.settings.apiKeys.access": "ऐक्सेस",
   "portal.settings.apiKeys.billingHint": "लिखने की अनुमति से आपका सब्सक्रिप्शन बदला जा सकता है और शुल्क लग सकता है।",
+  "portal.settings.apiKeys.chooseScope": "अनुमति देने के लिए कम से कम एक चीज़ चुनें।",
   "portal.settings.apiKeys.accessHint": "कुंजी सिर्फ़ वही कर सकती है जो आप चुनते हैं। पढ़ने और लिखने में उस हिस्से में खोजना भी शामिल है।",
   "portal.settings.apiKeys.expires": "समय सीमा",
   "portal.settings.apiKeys.expiresOn": "कुंजी {date} को काम करना बंद कर देगी।",

@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "p. ex. Script de triatge de la safata",
   "portal.settings.apiKeys.access": "Accés",
   "portal.settings.apiKeys.billingHint": "L’accés d’escriptura permet canviar la subscripció i pot generar càrrecs.",
+  "portal.settings.apiKeys.chooseScope": "Tria almenys una cosa per permetre.",
   "portal.settings.apiKeys.accessHint": "La clau només pot fer el que seleccionis. Lectura i escriptura inclou la consulta en aquella àrea.",
   "portal.settings.apiKeys.expires": "Caducitat",
   "portal.settings.apiKeys.expiresOn": "La clau deixarà de funcionar el {date}.",

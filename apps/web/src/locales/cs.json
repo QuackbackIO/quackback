@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "např. Skript pro třídění schránky",
   "portal.settings.apiKeys.access": "Přístup",
   "portal.settings.apiKeys.billingHint": "Přístup pro zápis umožňuje změnit předplatné, což může vést k poplatkům.",
+  "portal.settings.apiKeys.chooseScope": "Vyberte alespoň jedno oprávnění, které chcete povolit.",
   "portal.settings.apiKeys.accessHint": "Klíč může dělat jen to, co vyberete. Čtení a zápis zahrnuje i vyhledávání v dané oblasti.",
   "portal.settings.apiKeys.expires": "Platnost do",
   "portal.settings.apiKeys.expiresOn": "Klíč přestane fungovat {date}.",

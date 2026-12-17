@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "esim. Postilaatikon lajitteluskripti",
   "portal.settings.apiKeys.access": "Käyttöoikeudet",
   "portal.settings.apiKeys.billingHint": "Kirjoitusoikeudella voi muuttaa tilausta, mistä voi aiheutua kuluja.",
+  "portal.settings.apiKeys.chooseScope": "Valitse vähintään yksi sallittava kohde.",
   "portal.settings.apiKeys.accessHint": "Avain voi tehdä vain sen, minkä valitset. Luku ja kirjoitus sisältää haun kyseisellä alueella.",
   "portal.settings.apiKeys.expires": "Vanhenee",
   "portal.settings.apiKeys.expiresOn": "Avain lakkaa toimimasta {date}.",

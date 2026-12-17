@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "p. ex., Script de triagem da caixa de entrada",
   "portal.settings.apiKeys.access": "Acesso",
   "portal.settings.apiKeys.billingHint": "O acesso de escrita permite alterar a sua subscrição e pode gerar encargos.",
+  "portal.settings.apiKeys.chooseScope": "Escolha pelo menos uma permissão.",
   "portal.settings.apiKeys.accessHint": "A chave só pode fazer o que selecionar. «Leitura e escrita» inclui a consulta nessa área.",
   "portal.settings.apiKeys.expires": "Expira",
   "portal.settings.apiKeys.expiresOn": "A chave deixa de funcionar a {date}.",

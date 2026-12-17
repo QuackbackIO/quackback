@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "напр. Скрипт за сортиране на входящите",
   "portal.settings.apiKeys.access": "Достъп",
   "portal.settings.apiKeys.billingHint": "Достъпът за запис позволява промяна на абонамента и може да доведе до такси.",
+  "portal.settings.apiKeys.chooseScope": "Изберете поне едно разрешение.",
   "portal.settings.apiKeys.accessHint": "Ключът може да прави само това, което изберете. Четенето и записът включват търсене в съответната област.",
   "portal.settings.apiKeys.expires": "Изтича",
   "portal.settings.apiKeys.expiresOn": "Ключът спира да работи на {date}.",

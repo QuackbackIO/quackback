@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "piem., iesūtnes šķirošanas skripts",
   "portal.settings.apiKeys.access": "Piekļuve",
   "portal.settings.apiKeys.billingHint": "Rakstīšanas piekļuve ļauj mainīt abonementu, un par to var tikt piemērota maksa.",
+  "portal.settings.apiKeys.chooseScope": "Izvēlieties vismaz vienu atļauju.",
   "portal.settings.apiKeys.accessHint": "Atslēga var darīt tikai to, ko izvēlaties. Lasīšana un rakstīšana ietver arī uzmeklēšanu attiecīgajā jomā.",
   "portal.settings.apiKeys.expires": "Derīga līdz",
   "portal.settings.apiKeys.expiresOn": "Atslēga pārstās darboties: {date}.",

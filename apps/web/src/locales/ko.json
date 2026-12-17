@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "예: 받은 편지함 분류 스크립트",
   "portal.settings.apiKeys.access": "액세스 권한",
   "portal.settings.apiKeys.billingHint": "쓰기 권한으로 구독을 변경할 수 있으며 요금이 발생할 수 있습니다.",
+  "portal.settings.apiKeys.chooseScope": "허용할 항목을 하나 이상 선택해 주세요.",
   "portal.settings.apiKeys.accessHint": "키는 선택한 작업만 할 수 있어요. 읽기 및 쓰기에는 해당 영역의 조회도 포함돼요.",
   "portal.settings.apiKeys.expires": "만료",
   "portal.settings.apiKeys.expiresOn": "이 키는 {date}부터 작동하지 않아요.",

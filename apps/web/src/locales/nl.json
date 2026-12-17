@@ -2429,6 +2429,7 @@
   "portal.settings.apiKeys.namePlaceholder": "bijv. Inbox-triagescript",
   "portal.settings.apiKeys.access": "Toegang",
   "portal.settings.apiKeys.billingHint": "Met schrijfrechten kan het abonnement worden gewijzigd. Dit kan kosten met zich meebrengen.",
+  "portal.settings.apiKeys.chooseScope": "Kies minstens één ding om toe te staan.",
   "portal.settings.apiKeys.accessHint": "De sleutel kan alleen wat je selecteert. Lezen en schrijven omvat opzoeken in dat gebied.",
   "portal.settings.apiKeys.expires": "Verloopt",
   "portal.settings.apiKeys.expiresOn": "De sleutel werkt niet meer vanaf {date}.",

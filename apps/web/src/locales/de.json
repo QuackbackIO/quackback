@@ -2429,6 +2429,7 @@
   "portal.settings.apiKeys.namePlaceholder": "z. B. Inbox-Triage-Skript",
   "portal.settings.apiKeys.access": "Zugriff",
   "portal.settings.apiKeys.billingHint": "Mit Schreibzugriff kann das Abonnement geändert werden. Dabei können Kosten entstehen.",
+  "portal.settings.apiKeys.chooseScope": "Wähle mindestens eine Berechtigung aus.",
   "portal.settings.apiKeys.accessHint": "Der Schlüssel darf nur das, was du auswählst. Lesen und Schreiben schließt die Suche in diesem Bereich ein.",
   "portal.settings.apiKeys.expires": "Läuft ab",
   "portal.settings.apiKeys.expiresOn": "Der Schlüssel funktioniert bis zum {date}.",

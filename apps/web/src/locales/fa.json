@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "مثلاً اسکریپت دسته‌بندی صندوق ورودی",
   "portal.settings.apiKeys.access": "دسترسی",
   "portal.settings.apiKeys.billingHint": "دسترسی نوشتن امکان تغییر اشتراک را می‌دهد و ممکن است هزینه‌ای در پی داشته باشد.",
+  "portal.settings.apiKeys.chooseScope": "دست‌کم یک مورد را برای اجازه دادن انتخاب کنید.",
   "portal.settings.apiKeys.accessHint": "کلید فقط کارهایی را انجام می‌دهد که انتخاب می‌کنید. «خواندن و نوشتن» شامل جست‌وجو در همان بخش هم می‌شود.",
   "portal.settings.apiKeys.expires": "انقضا",
   "portal.settings.apiKeys.expiresOn": "این کلید در {date} از کار می‌افتد.",

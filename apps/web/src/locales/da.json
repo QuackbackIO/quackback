@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "f.eks. Script til sortering af indbakken",
   "portal.settings.apiKeys.access": "Adgang",
   "portal.settings.apiKeys.billingHint": "Skriveadgang giver mulighed for at ændre dit abonnement, hvilket kan medføre udgifter.",
+  "portal.settings.apiKeys.chooseScope": "Vælg mindst én ting at tillade.",
   "portal.settings.apiKeys.accessHint": "Nøglen kan kun gøre det, du vælger. Læse og skrive omfatter også søgning i det område.",
   "portal.settings.apiKeys.expires": "Udløber",
   "portal.settings.apiKeys.expiresOn": "Nøglen holder op med at virke den {date}.",

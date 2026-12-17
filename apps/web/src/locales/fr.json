@@ -2429,6 +2429,7 @@
   "portal.settings.apiKeys.namePlaceholder": "p. ex. Script de tri de la boîte de réception",
   "portal.settings.apiKeys.access": "Accès",
   "portal.settings.apiKeys.billingHint": "L’accès en écriture permet de modifier votre abonnement et peut entraîner des frais.",
+  "portal.settings.apiKeys.chooseScope": "Choisissez au moins une autorisation.",
   "portal.settings.apiKeys.accessHint": "La clé ne peut faire que ce que vous sélectionnez. Lecture et écriture inclut la consultation dans ce domaine.",
   "portal.settings.apiKeys.expires": "Expire",
   "portal.settings.apiKeys.expiresOn": "La clé cesse de fonctionner le {date}.",

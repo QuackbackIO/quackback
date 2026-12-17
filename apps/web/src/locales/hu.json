@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "pl. Postafiók-előszűrő szkript",
   "portal.settings.apiKeys.access": "Hozzáférés",
   "portal.settings.apiKeys.billingHint": "Az írási hozzáférés lehetővé teszi az előfizetés módosítását, ami díjakkal járhat.",
+  "portal.settings.apiKeys.chooseScope": "Válassz legalább egy dolgot, amit engedélyezel.",
   "portal.settings.apiKeys.accessHint": "A kulcs csak azt teheti, amit kiválasztasz. Az olvasás és írás az adott területen a keresést is magában foglalja.",
   "portal.settings.apiKeys.expires": "Lejárat",
   "portal.settings.apiKeys.expiresOn": "A kulcs ekkor megszűnik működni: {date}.",

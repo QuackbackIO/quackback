@@ -2469,6 +2469,7 @@
   "portal.settings.apiKeys.namePlaceholder": "e.g. Inbox triage script",
   "portal.settings.apiKeys.access": "Access",
   "portal.settings.apiKeys.billingHint": "Write access can change your subscription and incur charges.",
+  "portal.settings.apiKeys.chooseScope": "Choose at least one thing to allow.",
   "portal.settings.apiKeys.accessHint": "The key can only do what you select. Read and write includes lookup in that area.",
   "portal.settings.apiKeys.expires": "Expires",
   "portal.settings.apiKeys.expiresOn": "The key stops working on {date}.",

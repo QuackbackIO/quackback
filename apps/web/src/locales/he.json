@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "לדוגמה: סקריפט למיון הדואר הנכנס",
   "portal.settings.apiKeys.access": "גישה",
   "portal.settings.apiKeys.billingHint": "הרשאת כתיבה מאפשרת לשנות את המינוי ועלולה לגרור חיובים.",
+  "portal.settings.apiKeys.chooseScope": "בחרו לפחות הרשאה אחת.",
   "portal.settings.apiKeys.accessHint": "המפתח יכול לבצע רק את מה שתבחרו. קריאה וכתיבה כוללות גם חיפוש באותו אזור.",
   "portal.settings.apiKeys.expires": "תפוגה",
   "portal.settings.apiKeys.expiresOn": "המפתח יפסיק לפעול ב-{date}.",

@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "нпр. Скрипта за тријажу пријемног сандучета",
   "portal.settings.apiKeys.access": "Приступ",
   "portal.settings.apiKeys.billingHint": "Приступ за писање омогућава промену претплате и може довести до додатних трошкова.",
+  "portal.settings.apiKeys.chooseScope": "Изаберите бар једну ствар коју дозвољавате.",
   "portal.settings.apiKeys.accessHint": "Кључ може да ради само оно што изаберете. Читање и писање обухвата и проналажење у тој области.",
   "portal.settings.apiKeys.expires": "Истиче",
   "portal.settings.apiKeys.expiresOn": "Кључ престаје да ради {date}.",

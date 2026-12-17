@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "masalan, Kiruvchi xabarlarni saralash skripti",
   "portal.settings.apiKeys.access": "Ruxsat",
   "portal.settings.apiKeys.billingHint": "Yozish huquqi obunani oʻzgartirish imkonini beradi va toʻlov olinishiga sabab boʻlishi mumkin.",
+  "portal.settings.apiKeys.chooseScope": "Ruxsat berish uchun kamida bitta narsani tanlang.",
   "portal.settings.apiKeys.accessHint": "Kalit faqat siz tanlagan amallarni bajara oladi. Oʻqish va yozish shu sohadagi qidiruvni ham oʻz ichiga oladi.",
   "portal.settings.apiKeys.expires": "Amal qilish muddati",
   "portal.settings.apiKeys.expiresOn": "Kalit {date} kuni ishlashdan toʻxtaydi.",

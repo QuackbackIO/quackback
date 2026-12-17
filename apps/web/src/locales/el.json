@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "π.χ. Σενάριο διαλογής Εισερχομένων",
   "portal.settings.apiKeys.access": "Πρόσβαση",
   "portal.settings.apiKeys.billingHint": "Η πρόσβαση εγγραφής επιτρέπει αλλαγές στη συνδρομή σας που μπορεί να επιφέρουν χρεώσεις.",
+  "portal.settings.apiKeys.chooseScope": "Επιλέξτε τουλάχιστον ένα πράγμα που θα επιτρέψετε.",
   "portal.settings.apiKeys.accessHint": "Το κλειδί μπορεί να κάνει μόνο ό,τι επιλέξετε. Η ανάγνωση και εγγραφή περιλαμβάνει την αναζήτηση στην αντίστοιχη ενότητα.",
   "portal.settings.apiKeys.expires": "Λήξη",
   "portal.settings.apiKeys.expiresOn": "Το κλειδί σταματά να λειτουργεί στις {date}.",

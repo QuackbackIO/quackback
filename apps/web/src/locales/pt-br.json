@@ -2429,6 +2429,7 @@
   "portal.settings.apiKeys.namePlaceholder": "ex.: script de triagem da caixa de entrada",
   "portal.settings.apiKeys.access": "Acesso",
   "portal.settings.apiKeys.billingHint": "O acesso de gravação permite alterar sua assinatura e pode gerar cobranças.",
+  "portal.settings.apiKeys.chooseScope": "Escolha pelo menos uma permissão.",
   "portal.settings.apiKeys.accessHint": "A chave só pode fazer o que você selecionar. Leitura e escrita inclui consulta nessa área.",
   "portal.settings.apiKeys.expires": "Expira",
   "portal.settings.apiKeys.expiresOn": "A chave para de funcionar em {date}.",

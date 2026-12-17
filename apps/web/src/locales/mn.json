@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "ж.нь: Ирсэн хайрцгийг эрэмбэлэн ангилах скрипт",
   "portal.settings.apiKeys.access": "Хандах эрх",
   "portal.settings.apiKeys.billingHint": "Бичих эрхээр захиалгаа өөрчлөх боломжтой бөгөөд төлбөр гарч болзошгүй.",
+  "portal.settings.apiKeys.chooseScope": "Зөвшөөрөх дор хаяж нэг зүйл сонгоно уу.",
   "portal.settings.apiKeys.accessHint": "Түлхүүр зөвхөн таны сонгосон үйлдлийг хийнэ. Унших, бичих эрх нь тухайн хэсэгт хайлт хийхийг багтаана.",
   "portal.settings.apiKeys.expires": "Хугацаа дуусах",
   "portal.settings.apiKeys.expiresOn": "Түлхүүр {date} өдөр ажиллахаа болино.",

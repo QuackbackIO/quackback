@@ -2429,6 +2429,7 @@
   "portal.settings.apiKeys.namePlaceholder": "مثال: سكربت فرز البريد الوارد",
   "portal.settings.apiKeys.access": "الوصول",
   "portal.settings.apiKeys.billingHint": "يتيح إذن الكتابة تغيير اشتراكك وقد تترتب عليه رسوم.",
+  "portal.settings.apiKeys.chooseScope": "اختر صلاحية واحدة على الأقل.",
   "portal.settings.apiKeys.accessHint": "يمكن للمفتاح فعل ما تحدده فقط. القراءة والكتابة تشمل البحث في ذلك المجال.",
   "portal.settings.apiKeys.expires": "تاريخ الانتهاء",
   "portal.settings.apiKeys.expiresOn": "يتوقف المفتاح عن العمل في {date}.",

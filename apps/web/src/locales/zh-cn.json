@@ -2429,6 +2429,7 @@
   "portal.settings.apiKeys.namePlaceholder": "例如 收件箱分类脚本",
   "portal.settings.apiKeys.access": "访问权限",
   "portal.settings.apiKeys.billingHint": "写入权限允许更改订阅，可能会产生费用。",
+  "portal.settings.apiKeys.chooseScope": "请至少选择一项允许的内容。",
   "portal.settings.apiKeys.accessHint": "密钥只能执行你所选的操作。读写权限包括该范围内的查询。",
   "portal.settings.apiKeys.expires": "过期时间",
   "portal.settings.apiKeys.expiresOn": "密钥将于 {date} 失效。",

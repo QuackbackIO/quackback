@@ -50,6 +50,10 @@ const m = defineMessages({
     id: 'portal.settings.apiKeys.billingHint',
     defaultMessage: 'Write access can change your subscription and incur charges.',
   },
+  chooseScope: {
+    id: 'portal.settings.apiKeys.chooseScope',
+    defaultMessage: 'Choose at least one thing to allow.',
+  },
   accessHint: {
     id: 'portal.settings.apiKeys.accessHint',
     defaultMessage:
@@ -180,7 +184,12 @@ export function CreatePersonalKeyDialog({
               />
             </div>
             <div className="space-y-2">
-              <Label>{intl.formatMessage(m.access)}</Label>
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <Label>{intl.formatMessage(m.access)}</Label>
+                <span role="status" className="text-xs text-muted-foreground">
+                  {scopes.length === 0 ? intl.formatMessage(m.chooseScope) : null}
+                </span>
+              </div>
               <div className="overflow-hidden rounded-lg border border-border/50">
                 <DomainAccessPicker
                   levels={levels}

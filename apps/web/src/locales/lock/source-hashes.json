@@ -2469,6 +2469,7 @@
   "portal.settings.apiKeys.namePlaceholder": "9d726b8a",
   "portal.settings.apiKeys.access": "ec5ba0ab",
   "portal.settings.apiKeys.billingHint": "4705c20a",
+  "portal.settings.apiKeys.chooseScope": "482d0ab4",
   "portal.settings.apiKeys.accessHint": "c752a8d7",
   "portal.settings.apiKeys.expires": "f6725f3a",
   "portal.settings.apiKeys.expiresOn": "3fc34aec",

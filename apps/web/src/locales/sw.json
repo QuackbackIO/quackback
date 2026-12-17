@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "k.m. Hati ya kupanga kikasha",
   "portal.settings.apiKeys.access": "Ufikiaji",
   "portal.settings.apiKeys.billingHint": "Ruhusa ya kuandika inawezesha kubadilisha usajili wako na inaweza kusababisha utozwe ada.",
+  "portal.settings.apiKeys.chooseScope": "Chagua angalau kitu kimoja cha kuruhusu.",
   "portal.settings.apiKeys.accessHint": "Ufunguo unaweza kufanya ulichochagua pekee. Kusoma na kuandika kunajumuisha kutafuta katika eneo hilo.",
   "portal.settings.apiKeys.expires": "Muda wa kuisha",
   "portal.settings.apiKeys.expiresOn": "Ufunguo utaacha kufanya kazi tarehe {date}.",

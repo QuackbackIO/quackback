@@ -2429,6 +2429,7 @@
   "portal.settings.apiKeys.namePlaceholder": "例如 收件匣分類腳本",
   "portal.settings.apiKeys.access": "存取權限",
   "portal.settings.apiKeys.billingHint": "寫入權限可用來變更訂閱，可能會產生費用。",
+  "portal.settings.apiKeys.chooseScope": "請至少選擇一項允許的內容。",
   "portal.settings.apiKeys.accessHint": "金鑰只能執行你所選的操作。讀寫權限包含該範圍內的查詢。",
   "portal.settings.apiKeys.expires": "到期時間",
   "portal.settings.apiKeys.expiresOn": "金鑰將於 {date} 失效。",

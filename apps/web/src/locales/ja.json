@@ -2421,6 +2421,7 @@
   "portal.settings.apiKeys.namePlaceholder": "例：受信トレイの振り分けスクリプト",
   "portal.settings.apiKeys.access": "アクセス権",
   "portal.settings.apiKeys.billingHint": "書き込み権限があると契約内容を変更でき、料金が発生する場合があります。",
+  "portal.settings.apiKeys.chooseScope": "許可する項目を1つ以上選択してください。",
   "portal.settings.apiKeys.accessHint": "キーは選択した操作だけを実行できます。「読み取りと書き込み」には、その領域での検索も含まれます。",
   "portal.settings.apiKeys.expires": "有効期限",
   "portal.settings.apiKeys.expiresOn": "このキーは{date}に無効になります。",
