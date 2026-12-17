@@ -3,8 +3,9 @@
  * the server for this database. Each fault touches just the run or job that
  * belongs to this test. A fresh process has to recover using PostgreSQL.
  */
-import { fromUuid } from '@quackback/ids'
+import { fromUuid, toUuid } from '@quackback/ids'
 import {
+  conversationRow,
   doc,
   fireWaitJobsNow,
   markerChain,
@@ -141,13 +142,13 @@ async function waitForJob(jobId: string, status = 'succeeded') {
   )
 }
 
-async function visitorDispatch(conversation: string) {
+async function visitorDispatch(conversation: string, n = 1) {
   return pollFor('visitor dispatch to finish', async () => {
     const [row] = await supportDb()`SELECT job_id FROM job_queue
       WHERE queue = 'workflow-dispatch' AND status = 'succeeded'
         AND payload->'event'->'data'->'message'->>'conversationId' = ${conversation}
         AND payload->'event'->'data'->'message'->>'senderType' = 'visitor'
-      ORDER BY created_at DESC LIMIT 1`
+      ORDER BY created_at, id OFFSET ${n - 1} LIMIT 1`
     return row?.job_id as string | undefined
   })
 }
@@ -489,4 +490,360 @@ test('a crash between actions releases the stale run without replaying the visib
   } finally {
     await sql`DELETE FROM conversation_tags WHERE id = ${tag.id}`
   }
+})
+
+/** Reconstruct the persisted state of a lost acknowledgement. The worker has
+ * executed the job but died before recording success. Only while stopped. */
+async function loseAcknowledgement(jobId: string) {
+  const updated = await supportDb()`UPDATE job_queue
+    SET status = 'running', lease_token = gen_random_uuid(),
+        locked_until = now() - interval '1 minute', finished_at = NULL
+    WHERE job_id = ${jobId} AND status = 'succeeded' AND attempts = 1
+    RETURNING job_id`
+  expect(updated).toHaveLength(1)
+}
+
+test('redelivering a completed dispatch does not send its message twice', async ({
+  page,
+  marker,
+  request,
+}) => {
+  const opening = `Check ${marker}`
+  const graph = markerChain(marker, [reply('receipt', 'We received your request')])
+  await withWorkflows([workflow(marker, graph)], async ([id]) => {
+    const conversation = await widgetStartConversation(page, opening)
+    const run = await waitForRun(conversation, id, 'done')
+    const dispatch = await visitorDispatch(conversation)
+    await app.crash()
+    await loseAcknowledgement(dispatch)
+    await app.start(request)
+    expect((await waitForJob(dispatch)).attempts).toBe(2)
+    expect(await transcript(conversation)).toEqual([opening, 'We received your request'])
+    await expectCompletedOnce(conversation, id, run.id)
+  })
+})
+
+test('redelivering a parked dispatch does not interrupt and restart its own run', async ({
+  page,
+  marker,
+  request,
+}) => {
+  const opening = `Check ${marker}`
+  const graph = markerChain(marker, [
+    reply('receipt', 'We received your request'),
+    timer('later'),
+    reply('update', 'Ready'),
+  ])
+  await withWorkflows([workflow(marker, graph)], async ([id]) => {
+    const conversation = await widgetStartConversation(page, opening)
+    const run = await parkedAt(conversation, id)
+    const dispatch = await visitorDispatch(conversation)
+    await app.crash()
+    await loseAcknowledgement(dispatch)
+    await app.start(request)
+    expect((await waitForJob(dispatch)).attempts).toBe(2)
+    expect(await runsFor(conversation, id)).toMatchObject([{ id: run.id, state: 'waiting' }])
+    expect(await fireWaitJobsNow(run.id)).toBe(1)
+    await expectCompletedOnce(conversation, id, run.id)
+    expect(await transcript(conversation)).toEqual([opening, 'We received your request', 'Ready'])
+  })
+})
+
+test('an older dispatch retry cannot cancel a later visitor request in the same thread', async ({
+  page,
+  marker,
+  request,
+}) => {
+  const graph = markerChain(marker, [
+    reply('receipt', 'Thank you'),
+    timer('delay'),
+    reply('follow', 'Here to help'),
+  ])
+  await withWorkflows([workflow(marker, graph)], async ([id]) => {
+    const opening = 'First ' + marker
+    const second = 'I need a different change ' + marker
+    const conversation = await widgetStartConversation(page, opening)
+    const first = await parkedAt(conversation, id)
+    const original = await visitorDispatch(conversation)
+    await widgetSend(page, second)
+    await visitorDispatch(conversation, 2)
+    const [previous, current] = await runsFor(conversation, id)
+    expect(previous).toMatchObject({ id: first.id, state: 'interrupted' })
+    expect(current.state).toBe('waiting')
+
+    await app.crash()
+    await loseAcknowledgement(original)
+    await app.start(request)
+    expect((await waitForJob(original)).attempts).toBe(2)
+    expect(await runsFor(conversation, id)).toMatchObject([
+      { id: previous.id, state: 'interrupted' },
+      { id: current.id, state: 'waiting' },
+    ])
+    expect(await fireWaitJobsNow(current.id)).toBe(1)
+    await waitForRun(conversation, id, 'done')
+    expect(await transcript(conversation)).toEqual([
+      opening,
+      'Thank you',
+      second,
+      'Thank you',
+      'Here to help',
+    ])
+  })
+})
+
+test('a retried button answer preserves the timer reached by that answer', async ({
+  page,
+  marker,
+  request,
+}) => {
+  const graph = markerChain(
+    marker,
+    [
+      {
+        id: 'ask',
+        type: 'reply_buttons',
+        body: doc('Remind you?'),
+        options: [
+          { key: 'yes', label: 'Yes' },
+          { key: 'no', label: 'No' },
+        ],
+        allowTyping: false,
+      },
+      timer('later'),
+      reply('remind', 'Reminder'),
+      reply('cancel', 'Cancelled'),
+    ],
+    [
+      { from: 'ask', to: 'later', branch: 'yes' },
+      { from: 'ask', to: 'cancel', branch: 'no' },
+      { from: 'later', to: 'remind' },
+    ]
+  )
+  await withWorkflows([workflow(marker, graph)], async ([id]) => {
+    const conversation = await widgetStartConversation(page, marker)
+    await visitorDispatch(conversation)
+    await page.getByRole('button', { name: 'Yes', exact: true }).click()
+    const run = await parkedAt(conversation, id, 2)
+    const answered = await visitorDispatch(conversation, 2)
+    await app.crash()
+    await loseAcknowledgement(answered)
+    await app.start(request)
+    expect((await waitForJob(answered)).attempts).toBe(2)
+    expect(await runsFor(conversation, id)).toMatchObject([
+      { id: run.id, state: 'waiting', cursor: run.cursor },
+    ])
+    expect(await fireWaitJobsNow(run.id)).toBe(1)
+    await expectCompletedOnce(conversation, id, run.id)
+    expect(await transcript(conversation)).toEqual([
+      marker,
+      'Remind you?\n[Yes] [No]',
+      'Yes',
+      'Reminder',
+    ])
+  })
+})
+
+function backgroundNote(marker: string, text: string): WorkflowSpec {
+  const graph = markerChain(marker, [
+    { id: 'note', type: 'action', action: { type: 'add_note', body: text } },
+  ])
+  return { ...workflow(text + ' ' + marker, graph), class: 'background' }
+}
+
+test('a dispatch retry remembers the chosen customer workflow and each background sibling', async ({
+  page,
+  marker,
+  request,
+}) => {
+  const customer = {
+    ...workflow(marker, markerChain(marker, [reply('one', 'Original route')])),
+    sortOrder: 1,
+  }
+  const fallback = {
+    ...workflow('Other ' + marker, markerChain(marker, [reply('other', 'New route')])),
+    sortOrder: 2,
+  }
+  await withWorkflows(
+    [customer, fallback, backgroundNote(marker, 'Billing'), backgroundNote(marker, 'VIP')],
+    async ([first, second, billing, vip]) => {
+      const conversation = await widgetStartConversation(page, marker)
+      const dispatch = await visitorDispatch(conversation)
+      const original = await waitForRun(conversation, first, 'done')
+      await app.crash()
+      await supportDb()`UPDATE workflows SET sort_order = 3 WHERE id = ${original.workflow_id}`
+      await loseAcknowledgement(dispatch)
+      await app.start(request)
+      expect((await waitForJob(dispatch)).attempts).toBe(2)
+      expect(await transcript(conversation)).toEqual([marker, 'Original route'])
+      expect(await runsFor(conversation, second)).toHaveLength(0)
+      for (const id of [first, billing, vip])
+        expect(await runsFor(conversation, id)).toMatchObject([{ state: 'done' }])
+      expect(
+        (await messagesOf(conversation))
+          .filter((m) => m.is_internal)
+          .map((m) => m.content)
+          .sort()
+      ).toEqual(['Billing', 'VIP'])
+    }
+  )
+})
+
+for (const stopBefore of ['customer', 'background'] as const) {
+  test(`a real crash before the ${stopBefore} run starts only retries unfinished work`, async ({
+    page,
+    marker,
+    request,
+  }) => {
+    const sql = supportDb()
+    const customer = workflow(
+      marker,
+      markerChain(marker, [
+        { id: 'p', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+        reply('receipt', 'Received'),
+      ])
+    )
+    // The customer run changes priority before the note starts. Both rules
+    // matched the original message when the conversation had no priority.
+    const followUp = {
+      ...backgroundNote(marker, 'Follow up'),
+      graph: markerChain(marker, [
+        {
+          id: 'original',
+          type: 'condition',
+          condition: { field: 'conversation.priority', op: 'eq', value: 'none' },
+        },
+        { id: 'n', type: 'action', action: { type: 'add_note', body: 'Follow up' } },
+      ]),
+    }
+    await withWorkflows([customer, followUp], async ([first, second]) => {
+      const target = stopBefore === 'customer' ? first : second
+      const { conversation, job } = await sql.begin(async (tx) => {
+        // The new run references the workflow. Hold that foreign key until
+        // the original worker is gone, so the run insert cannot commit.
+        const workflowUuid = toUuid(target as `workflow_${string}`)
+        await tx`SELECT id FROM workflows WHERE id = ${workflowUuid} FOR UPDATE`
+        const conversation = await widgetStartConversation(page, marker)
+        if (stopBefore === 'background') await waitForRun(conversation, first, 'done')
+        const job = await pollFor('visitor dispatch in flight', async () => {
+          const [row] = await sql`SELECT job_id FROM job_queue WHERE queue='workflow-dispatch'
+            AND status='running' AND payload->'event'->'data'->'message'->>'conversationId'=${conversation}
+            AND payload->'event'->'data'->'message'->>'senderType'='visitor'`
+          return row?.job_id as string | undefined
+        })
+        await app.crash()
+        return { conversation, job }
+      })
+      expect(await runsFor(conversation, target)).toHaveLength(0)
+      expect(await transcript(conversation)).toEqual(
+        stopBefore === 'customer' ? [marker] : [marker, 'Received']
+      )
+      expect((await conversationRow(conversation)).priority).toEqual(
+        stopBefore === 'customer' ? 'none' : 'high'
+      )
+      const expired = await sql`UPDATE job_queue SET locked_until=now()-interval '1 minute'
+        WHERE job_id=${job} AND status='running' RETURNING id`
+      expect(expired).toHaveLength(1)
+      await app.start(request)
+      expect((await waitForJob(job)).attempts).toBe(2)
+      expect(await transcript(conversation)).toEqual([marker, 'Received'])
+      expect(
+        (await messagesOf(conversation)).filter((m) => m.is_internal && m.content === 'Follow up')
+      ).toHaveLength(1)
+      for (const id of [first, second])
+        expect(await runsFor(conversation, id)).toMatchObject([{ state: 'done' }])
+    })
+  })
+}
+
+test('a dispatch retry does not enroll a workflow published after the original run', async ({
+  page,
+  marker,
+  request,
+}) => {
+  const graph = markerChain(marker, [reply('receipt', 'Received')])
+  await withWorkflows([workflow(marker, graph)], async ([first]) => {
+    const conversation = await widgetStartConversation(page, marker)
+    const dispatch = await visitorDispatch(conversation)
+    const original = await waitForRun(conversation, first, 'done')
+    await app.crash()
+    await withWorkflows([backgroundNote(marker, 'New rule')], async ([late]) => {
+      await loseAcknowledgement(dispatch)
+      await app.start(request)
+      expect((await waitForJob(dispatch)).attempts).toBe(2)
+      expect(await runsFor(conversation, late)).toHaveLength(0)
+      await expectCompletedOnce(conversation, first, original.id)
+      await widgetSend(page, 'Another request ' + marker)
+      await visitorDispatch(conversation, 2)
+      expect(await runsFor(conversation, late)).toMatchObject([{ state: 'done' }])
+    })
+  })
+})
+
+test('a dispatch retry cannot match a rule using changes made by the same event', async ({
+  page,
+  marker,
+  request,
+}) => {
+  const raise = {
+    ...backgroundNote(marker, 'Raise priority'),
+    graph: markerChain(marker, [
+      { id: 'p', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+    ]),
+  }
+  const notify = {
+    ...backgroundNote(marker, 'Escalate'),
+    graph: markerChain(marker, [
+      {
+        id: 'priority',
+        type: 'condition',
+        condition: { field: 'conversation.priority', op: 'eq', value: 'high' },
+      },
+      { id: 'note', type: 'action', action: { type: 'add_note', body: 'Escalate' } },
+    ]),
+  }
+  await withWorkflows([raise, notify], async ([first, second]) => {
+    const conversation = await widgetStartConversation(page, marker)
+    const dispatch = await visitorDispatch(conversation)
+    const original = await waitForRun(conversation, first, 'done')
+    expect((await conversationRow(conversation)).priority).toBe('high')
+    expect(await runsFor(conversation, second)).toHaveLength(0)
+    await app.crash()
+    await loseAcknowledgement(dispatch)
+    await app.start(request)
+    expect((await waitForJob(dispatch)).attempts).toBe(2)
+    await expectCompletedOnce(conversation, first, original.id)
+    expect(await runsFor(conversation, second)).toHaveLength(0)
+    // A genuinely new event does see the new priority.
+    await widgetSend(page, 'Another request ' + marker)
+    await visitorDispatch(conversation, 2)
+    expect(await runsFor(conversation, second)).toMatchObject([{ state: 'done' }])
+  })
+})
+
+test('a dispatch with no matching workflows stays finished when a rule goes live', async ({
+  page,
+  marker,
+  request,
+}) => {
+  const draft = { ...workflow(marker, markerChain(marker, [reply('new', 'Welcome')])), live: false }
+  // The event hook skips workspaces with no live workflows at all.
+  // Activate an unrelated trigger, leaving message.created empty.
+  const other = {
+    ...backgroundNote('Unrelated ' + marker, 'Private'),
+    triggerType: 'conversation.created',
+  }
+  await withWorkflows([draft, other], async ([id]) => {
+    const conversation = await widgetStartConversation(page, marker)
+    const job = await visitorDispatch(conversation)
+    expect(await runsFor(conversation, id)).toHaveLength(0)
+    await app.crash()
+    setWorkflowStatus(id, 'live')
+    await loseAcknowledgement(job)
+    await app.start(request)
+    expect((await waitForJob(job)).attempts).toBe(2)
+    expect(await transcript(conversation)).toEqual([marker])
+    await widgetSend(page, 'Follow up ' + marker)
+    await visitorDispatch(conversation, 2)
+    expect(await transcript(conversation)).toEqual([marker, 'Follow up ' + marker, 'Welcome'])
+  })
 })

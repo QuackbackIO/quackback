@@ -55,6 +55,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
   }
 })
 
+import { DispatchProgress } from '../workflow-dispatch-progress'
 import { dispatchWorkflowsForEvent } from '../event-trigger'
 
 const order: string[] = []
@@ -86,6 +87,31 @@ beforeEach(() => {
 const base = { id: 'evt', timestamp: '2026-01-05T10:00:00Z', actor: { type: 'user' as const } }
 
 describe('dispatchWorkflowsForEvent', () => {
+  it('finishes a partial interrupt without claiming the next question or cancelling the answered run', async () => {
+    const progress = new DispatchProgress({
+      id: '1',
+      leaseToken: 'two',
+      payload: { progress: { wait: 'workflow_run_answered' } },
+    })
+    await dispatchWorkflowsForEvent(
+      {
+        ...base,
+        type: 'message.created',
+        data: {
+          message: { conversationId: 'conversation_1', senderType: 'visitor', content: 'Yes' },
+        },
+      } as unknown as EventData,
+      progress
+    )
+    expect(findWaitingCustomerFacingRun).not.toHaveBeenCalled()
+    expect(resumeWorkflowRun).not.toHaveBeenCalled()
+    expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+      excludeRunId: 'workflow_run_answered',
+      progress,
+    })
+    expect(order).toEqual(['interrupt', 'dispatch'])
+  })
+
   it('interrupts pending waits before dispatching on a message (reply)', async () => {
     await dispatchWorkflowsForEvent({
       ...base,

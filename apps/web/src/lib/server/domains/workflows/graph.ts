@@ -191,8 +191,13 @@ function successorId(graph: WorkflowGraph, nodeId: string, branch?: string): str
 export function walkWorkflow(
   graph: WorkflowGraph,
   ctx: ConditionContext,
-  startNodeId?: string
+  startNodeId?: string,
+  decide?: (evaluate: () => boolean) => boolean
 ): WalkResult {
+  // A redelivered background rule can replay just the gate and branch
+  // outcomes from its original walk, without retaining customer attributes.
+  const matches = (condition: WorkflowCondition) =>
+    decide ? decide(() => evaluateCondition(condition, ctx)) : evaluateCondition(condition, ctx)
   const actions: WorkflowAction[] = []
   const visited = new Set<string>()
   let node = startNode(graph, startNodeId)
@@ -221,12 +226,12 @@ export function walkWorkflow(
         break
       case 'condition':
         // A gate: continue only if it holds, else the path halts.
-        if (!evaluateCondition(node.condition, ctx)) return { actions, status: 'halted' }
+        if (!matches(node.condition)) return { actions, status: 'halted' }
         nextId = successorId(graph, node.id)
         break
       case 'branch': {
         // First matching branch wins; none matching halts the path.
-        const match = node.branches.find((b) => evaluateCondition(b.condition, ctx))
+        const match = node.branches.find((b) => matches(b.condition))
         if (!match) return { actions, status: 'halted' }
         nextId = successorId(graph, node.id, match.key)
         break

@@ -5,7 +5,8 @@ import { createServer } from 'node:net'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, type APIRequestContext } from '@playwright/test'
-import { ensureStorageBucket, setFeatureFlag, setSupportSurfaces } from '../utils/db-helpers'
+import { ensureStorageBucket } from '../utils/db-helpers'
+import { isolatedSettingsBaseline } from './isolated-settings'
 import { SUPPORT_RUN_DIR, supportEnv } from './env'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -14,6 +15,7 @@ const env = supportEnv()
 /** Dedicated local production server. Only ever signal our own child. */
 export class RecoveryApp {
   private child?: ChildProcess
+  private readonly baseline = isolatedSettingsBaseline()
 
   async setup() {
     const db = new URL(env.databaseUrl)
@@ -31,9 +33,10 @@ export class RecoveryApp {
     await once(probe, 'listening')
     await new Promise<void>((done) => probe.close(() => done()))
 
-    setSupportSurfaces(true)
-    setFeatureFlag('supportTickets', true)
     ensureStorageBucket()
+    // A preceding isolated AI test can leave automatic replies enabled.
+    // Exercise just the workflows and restore the prior settings afterward.
+    await this.baseline.apply()
     mkdirSync(SUPPORT_RUN_DIR, { recursive: true })
     process.on('exit', this.cleanup)
   }
@@ -92,7 +95,11 @@ export class RecoveryApp {
   }
 
   async teardown() {
-    process.off('exit', this.cleanup)
-    if (this.child) await this.crash()
+    try {
+      if (this.child) await this.crash()
+    } finally {
+      process.off('exit', this.cleanup)
+      await this.baseline.restore()
+    }
   }
 }

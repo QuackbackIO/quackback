@@ -21,6 +21,7 @@ import {
   sql,
   workflowRuns,
   conversations,
+  type Transaction,
   type Workflow,
   type WorkflowRun,
   type WorkflowRunState,
@@ -39,6 +40,7 @@ import { getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
 import { resolveWorkflowVariables } from './workflow-variables'
 import { resolveCustomerLanguage, workflowMessagesTranslate } from './workflow-translation-language'
+import type { DispatchProgress } from './workflow-dispatch-progress'
 import { logRunEvent } from './workflow-run-events'
 import { AUTOMATION_PERMISSIONS } from './workflow-actor-permissions'
 import { ensureAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
@@ -129,7 +131,51 @@ export async function settleRunning(
   return settled ?? null
 }
 
+/** Resolve the first segment against the event snapshot, before any sibling acts. */
+export function planWorkflow(
+  workflow: Workflow,
+  ctx: ConditionContext,
+  progress?: DispatchProgress
+): WalkResult | null {
+  const plan = walkWorkflow(
+    readGraph(workflow.graph),
+    ctx,
+    undefined,
+    progress?.decideFor(workflow.id)
+  )
+  return plan.actions.length || plan.status === 'waiting' ? plan : null
+}
+
+/** Resolve variables, sender and translation once for all blocks in a segment. */
+async function prepareBlocks(
+  plan: WalkResult,
+  workflow: Workflow,
+  conversationId: ConversationId,
+  autoTranslate: boolean
+): Promise<ResolvedBlockDeps | undefined> {
+  if (!plan.actions.some((a) => a.type === 'send_block')) return undefined
+  const [variables, assistant, language] = await Promise.all([
+    resolveWorkflowVariables(conversationId),
+    ensureAssistantPrincipal(),
+    autoTranslate ? resolveCustomerLanguage(conversationId) : null,
+  ])
+  return {
+    variables,
+    assistant,
+    translation: language?.translate
+      ? {
+          workflowId: workflow.id,
+          sourceLocale: language.mainLanguage,
+          targetLocale: language.locale,
+        }
+      : null,
+  }
+}
+
 export interface RunWorkflowOptions {
+  progress?: DispatchProgress
+  /** A background plan prepared from this workflow and the same context. */
+  plan?: WalkResult
   conversationId: ConversationId
   /** The person the run acts on, for per-person frequency caps. */
   subjectPrincipalId?: PrincipalId | null
@@ -176,14 +222,14 @@ export async function runWorkflow(
 ): Promise<WorkflowRun | null> {
   // Paused after the plan limits grace: no run starts, by trigger or by hand.
   if (await isFeaturePaused('workflows')) return null
-  const graph = readGraph(workflow.graph)
-  const plan = walkWorkflow(graph, ctx)
-  if (plan.actions.length === 0 && plan.status !== 'waiting') {
-    return null
-  }
+  const plan = opts.plan ?? planWorkflow(workflow, ctx)
+  if (!plan) return null
 
   // Read before the run's transaction, which holds the only pooled connection.
   const autoTranslate = await workflowMessagesTranslate()
+  // A failed lookup has sent nothing. Leave the job free to retry, without
+  // consuming a frequency-cap slot or the customer's exclusive run.
+  const blocks = await prepareBlocks(plan, workflow, opts.conversationId, autoTranslate)
   const subjectPrincipalId = opts.subjectPrincipalId ?? null
   const gateOnFrequencyCap = subjectPrincipalId !== null && hasFrequencyCap(workflow)
 
@@ -216,6 +262,7 @@ export async function runWorkflow(
         .returning()
       // Same transaction as the run insert (see doc comment above) — not a
       // separate call after commit.
+      await opts.progress?.recordStart(tx, workflow)
       await logRunEvent(inserted.id, workflow.id, subjectPrincipalId, 'started', tx)
       return inserted
     })
@@ -229,8 +276,21 @@ export async function runWorkflow(
   }
   if (!run) return null // frequency cap denied on the authoritative re-check
 
-  return applyPlanAndSettle(run, workflow, plan, opts.conversationId, subjectPrincipalId, ctx)
+  return applyPlanAndSettle(
+    run,
+    workflow,
+    plan,
+    opts.conversationId,
+    subjectPrincipalId,
+    ctx,
+    { started: false },
+    blocks
+  )
 }
+
+// Shared by all continuations of a single claim, including an immediately
+// declined assistant handoff and an already answered rating.
+type EffectState = { started: boolean }
 
 /**
  * Run the actions of a walk plan (best-effort) then settle the run: on a wait,
@@ -263,13 +323,42 @@ function applyPlanAndSettle(
   plan: WalkResult,
   conversationId: ConversationId,
   subjectPrincipalId: PrincipalId | null,
-  ctx: ConditionContext
+  ctx: ConditionContext,
+  effects: EffectState,
+  blocks?: ResolvedBlockDeps
 ): Promise<WorkflowRun | null> {
   // A run's actions are the workflow's changes, attributed to it by name, not
   // to whatever request or job happened to start or resume it.
-  return runWithAuditAttribution(workflowAttribution(workflow), () =>
-    runPlanAndSettle(run, workflow, plan, conversationId, subjectPrincipalId, ctx)
-  )
+  return runWithAuditAttribution(workflowAttribution(workflow), async () => {
+    try {
+      return await runPlanAndSettle(
+        run,
+        workflow,
+        plan,
+        conversationId,
+        subjectPrincipalId,
+        ctx,
+        effects,
+        blocks
+      )
+    } catch (err) {
+      if (!effects.started) throw err
+      log.error(
+        { err, workflowId: workflow.id, runId: run.id },
+        'Workflow failed after an action may have committed'
+      )
+      // Only end this claim. A newer wait may have committed before an
+      // error writing the timeline or scheduling its timer.
+      const interrupted = await settleRunning(
+        run.id,
+        { state: 'interrupted', endedAt: new Date() },
+        run.cursor
+      )
+      if (!interrupted) throw err
+      await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'resume_failed_after_side_effects')
+      return interrupted
+    }
+  })
 }
 
 async function runPlanAndSettle(
@@ -278,7 +367,9 @@ async function runPlanAndSettle(
   plan: WalkResult,
   conversationId: ConversationId,
   subjectPrincipalId: PrincipalId | null,
-  ctx: ConditionContext
+  ctx: ConditionContext,
+  effects: EffectState,
+  blocks?: ResolvedBlockDeps
 ): Promise<WorkflowRun | null> {
   const actor = workflowActor()
   // Set only when a send_block action posts a message — the one block kind
@@ -289,53 +380,11 @@ async function runPlanAndSettle(
   // The interactive block the plan would park on posted nothing (a declined
   // csat ask): nothing will ever answer it.
   let parkedBlockSkipped = false
-  // Once a non-idempotent action starts, a later failure must interrupt the
-  // run instead of reverting to its old cursor and replaying customer-visible
-  // work. Set before execution because an action may commit and then throw.
-  let sideEffectExecutedOnce = false
 
-  // Per-plan resolution (SF8 perf fix), mirroring the resolve-once
-  // ConditionContext pattern the walk itself already uses: a plan with N
-  // chained send_block actions (message, then buttons, ...) previously paid
-  // ~3N queries (ensureAssistantPrincipal + resolveWorkflowVariables's own
-  // two reads, all re-run per action inside sendBlock). Resolved at most once
-  // when the plan has a send_block to feed; a plan with none pays nothing
-  // extra, same as before. A failure here
-  // propagates uncaught, same policy as resolveConditionContext's own reads:
-  // by the time a plan exists, this conversation is known to exist (the walk
-  // itself already required it), so a failure resolving these is a genuine
-  // error, not a normal "nothing to send".
-  let deps: ResolvedBlockDeps | undefined
   const autoTranslate = readCursor(run).autoTranslate === true
-  async function ensureDeps(): Promise<ResolvedBlockDeps> {
-    if (!deps) {
-      const [variables, assistant, customerLanguage] = await Promise.all([
-        resolveWorkflowVariables(conversationId),
-        ensureAssistantPrincipal(),
-        // The customer's language once per plan, only for a translating run.
-        autoTranslate ? resolveCustomerLanguage(conversationId) : null,
-      ])
-      deps = {
-        variables,
-        assistant,
-        translation: customerLanguage?.translate
-          ? {
-              workflowId: workflow.id,
-              sourceLocale: customerLanguage.mainLanguage,
-              targetLocale: customerLanguage.locale,
-            }
-          : null,
-      }
-    }
-    return deps
-  }
-
-  try {
-    const resolvedBlockDeps: ResolvedBlockDeps | undefined = plan.actions.some(
-      (a) => a.type === 'send_block'
-    )
-      ? await ensureDeps()
-      : undefined
+  if (plan.actions.length) {
+    const resolvedBlockDeps =
+      blocks ?? (await prepareBlocks(plan, workflow, conversationId, autoTranslate))
     for (const action of plan.actions) {
       try {
         if (
@@ -347,7 +396,8 @@ async function runPlanAndSettle(
             'let_assistant_answer',
           ].includes(action.type)
         ) {
-          sideEffectExecutedOnce = true
+          // Mark before the call, which may commit and then throw.
+          effects.started = true
         }
         const actionActor =
           action.type === 'record_csat'
@@ -372,30 +422,9 @@ async function runPlanAndSettle(
       } catch (err) {
         log.error({ err, action: action.type, workflowId: workflow.id }, 'workflow action failed')
         await logRunEvent(run.id, workflow.id, subjectPrincipalId, `action_failed:${action.type}`)
-        if (sideEffectExecutedOnce) {
-          await logRunEvent(
-            run.id,
-            workflow.id,
-            subjectPrincipalId,
-            'resume_failed_after_side_effects'
-          )
-          const interrupted = await settleRunning(run.id, {
-            state: 'interrupted',
-            endedAt: new Date(),
-          })
-          return interrupted ?? (await currentRun(run.id))
-        }
+        if (effects.started) throw err
       }
     }
-  } catch (err) {
-    if (!sideEffectExecutedOnce) throw err
-    log.error(
-      { err, workflowId: workflow.id, runId: run.id },
-      'workflow resume failed after a side effect may have committed; stopping the run instead of risking a replay'
-    )
-    await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'resume_failed_after_side_effects')
-    const interrupted = await settleRunning(run.id, { state: 'interrupted', endedAt: new Date() })
-    return interrupted ?? (await currentRun(run.id))
   }
 
   if (
@@ -405,14 +434,22 @@ async function runPlanAndSettle(
     plan.resumeNodeId
   ) {
     const next = walkWorkflow(
-      readGraph(workflow.graph),
+      readGraph(run.graph ?? workflow.graph),
       { ...ctx, assistantOutcome: 'escalated' },
       plan.resumeNodeId
     )
-    return runPlanAndSettle(run, workflow, next, conversationId, subjectPrincipalId, {
-      ...ctx,
-      assistantOutcome: 'escalated',
-    })
+    return runPlanAndSettle(
+      run,
+      workflow,
+      next,
+      conversationId,
+      subjectPrincipalId,
+      {
+        ...ctx,
+        assistantOutcome: 'escalated',
+      },
+      effects
+    )
   }
 
   // A skipped ask posted nothing. A csat step on a closed conversation was
@@ -427,9 +464,18 @@ async function runPlanAndSettle(
     await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'block_skipped')
     const rating = plan.blockKind === 'csat' ? await readRatingOnFile(conversationId) : null
     if (rating?.closed && rating.answer) {
-      return continueWithRating(run, workflow, plan, conversationId, subjectPrincipalId, ctx, {
-        ...rating.answer,
-      })
+      return continueWithRating(
+        run,
+        workflow,
+        plan,
+        conversationId,
+        subjectPrincipalId,
+        ctx,
+        {
+          ...rating.answer,
+        },
+        effects
+      )
     }
     if (!rating?.closed) {
       const done = await settleRunning(run.id, { state: 'done', endedAt: new Date() })
@@ -573,11 +619,20 @@ function continueWithRating(
   conversationId: ConversationId,
   subjectPrincipalId: PrincipalId | null,
   ctx: ConditionContext,
-  answer: Extract<BlockAnswer, { kind: 'csat' }>
+  answer: Extract<BlockAnswer, { kind: 'csat' }>,
+  effects: EffectState
 ): Promise<WorkflowRun | null> {
   const answered: ConditionContext = { ...ctx, blockAnswer: answer }
   const next = walkWorkflow(readGraph(run.graph ?? workflow.graph), answered, plan.resumeNodeId!)
-  return runPlanAndSettle(run, workflow, next, conversationId, subjectPrincipalId, answered)
+  return runPlanAndSettle(
+    run,
+    workflow,
+    next,
+    conversationId,
+    subjectPrincipalId,
+    answered,
+    effects
+  )
 }
 
 /**
@@ -594,7 +649,12 @@ function continueWithRating(
  */
 export async function resumeRunWaitingOnRating(
   conversationId: ConversationId,
-  rating: { rating: number; comment?: string | null; submittedAt: Date }
+  rating: {
+    rating: number
+    comment?: string | null
+    submittedAt: Date
+    progress?: DispatchProgress
+  }
 ): Promise<WorkflowRun | null> {
   const run = await findWaitingCustomerFacingRun(conversationId)
   if (!run) return null
@@ -611,6 +671,7 @@ export async function resumeRunWaitingOnRating(
       ...(rating.comment ? { comment: rating.comment } : {}),
     },
     expectedWaitSeq: cursor.waitSeq,
+    progress: rating.progress,
   })
 }
 
@@ -650,14 +711,10 @@ async function settleTerminal(
  * triggering message is not available post-wait, so a post-wait message
  * condition sees none.
  *
- * Any throw after the claim reverts it (guarded, so a concurrent interrupt
- * still wins) and rethrows: without the revert, the retry's claim would match
- * zero rows (state is already 'running') and silently no-op, stranding the run
- * until the sweeper interrupts it — losing its post-wait actions. This same
- * atomic claim is what makes a blockAnswer resume retry-safe (Phase C, slice
- * C-1): a BullMQ-style retry, or event-trigger.ts racing a second matching
- * reply, both see the run already 'running' and no-op here exactly like a
- * timer-wait retry does.
+ * Before a non-idempotent action starts, a failed claim may return to the
+ * exact wait it came from. Once an action could have committed, keep that
+ * claim closed even when the database cannot record the interruption. The
+ * stale-run sweep can release the slot without replaying a customer reply.
  *
  * `opts.blockAnswer` (Phase C, slice C-1): threaded into the resume's
  * ConditionContext ONLY — never persisted — so the walker resuming an
@@ -674,6 +731,7 @@ export async function resumeWorkflowRun(
     assistantOutcome?: AssistantOutcome
     /** null matches only a legacy wait with no sequence. */
     expectedWaitSeq?: number | null
+    progress?: DispatchProgress
   }
 ): Promise<WorkflowRun | null> {
   const kind: WaitKind = opts?.blockAnswer
@@ -691,16 +749,19 @@ export async function resumeWorkflowRun(
   } else if (opts?.expectedWaitSeq !== undefined) {
     claimFilters.push(sql`(${workflowRuns.cursor}->>'waitSeq')::int = ${opts.expectedWaitSeq}`)
   }
-  const [claimed] = await db
-    .update(workflowRuns)
-    .set({
-      state: 'running',
-      cursor: sql`coalesce(${workflowRuns.cursor}, '{}'::jsonb) || jsonb_build_object('resumedAt', ${new Date().toISOString()}::text)`,
-    })
-    .where(and(...claimFilters))
-    .returning()
+  const claim = (executor: typeof db | Transaction) =>
+    executor
+      .update(workflowRuns)
+      .set({
+        state: 'running',
+        cursor: sql`coalesce(${workflowRuns.cursor}, '{}'::jsonb) || jsonb_build_object('resumedAt', ${new Date().toISOString()}::text)`,
+      })
+      .where(and(...claimFilters))
+      .returning()
+  const [claimed] = await (opts?.progress ? opts.progress.transition(runId, claim) : claim(db))
   if (!claimed) return null // already claimed / interrupted / handled
 
+  const effects = { started: false }
   try {
     const resumeNodeId = readCursor(claimed).resumeNodeId ?? null
     if (!resumeNodeId) {
@@ -741,13 +802,24 @@ export async function resumeWorkflowRun(
       plan,
       claimed.conversationId,
       claimed.subjectPrincipalId,
-      ctx
+      ctx,
+      effects
     )
   } catch (err) {
-    await db
-      .update(workflowRuns)
-      .set({ state: 'waiting' })
-      .where(and(eq(workflowRuns.id, runId), eq(workflowRuns.state, 'running')))
+    if (effects.started) throw err
+    const release = (executor: typeof db | Transaction) =>
+      executor
+        .update(workflowRuns)
+        .set({ state: 'waiting' })
+        .where(
+          and(
+            eq(workflowRuns.id, runId),
+            eq(workflowRuns.state, 'running'),
+            eq(workflowRuns.cursor, claimed.cursor)
+          )
+        )
+        .returning({ id: workflowRuns.id })
+    await (opts?.progress ? opts.progress.transition(null, release) : release(db))
     throw err
   }
 }
@@ -782,7 +854,11 @@ export async function resumeWorkflowRun(
  */
 export async function interruptWaitingRuns(
   conversationId: ConversationId,
-  opts?: { excludeRunId?: WorkflowRun['id']; excludeWaitKind?: WaitKind }
+  opts?: {
+    excludeRunId?: WorkflowRun['id']
+    excludeWaitKind?: WaitKind
+    progress?: DispatchProgress
+  }
 ): Promise<number> {
   const filters = [
     eq(workflowRuns.conversationId, conversationId),
@@ -794,10 +870,14 @@ export async function interruptWaitingRuns(
       sql`coalesce(${workflowRuns.cursor}->>'waitKind', 'timer') <> ${opts.excludeWaitKind}`
     )
   }
-  const interrupted = await db
-    .update(workflowRuns)
-    .set({ state: 'interrupted', endedAt: new Date() })
-    .where(and(...filters))
-    .returning({ id: workflowRuns.id })
+  const interrupt = (executor: typeof db | Transaction) =>
+    executor
+      .update(workflowRuns)
+      .set({ state: 'interrupted', endedAt: new Date() })
+      .where(and(...filters))
+      .returning({ id: workflowRuns.id })
+  const interrupted = await (opts?.progress
+    ? opts.progress.transition('handled', interrupt)
+    : interrupt(db))
   return interrupted.length
 }

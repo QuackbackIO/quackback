@@ -12,7 +12,7 @@ const { listLiveWorkflowsForTrigger, resolveConditionContext, runWorkflow } = vi
 }))
 vi.mock('../workflow.service', () => ({ listLiveWorkflowsForTrigger, getWorkflow: vi.fn() }))
 vi.mock('../condition.context', () => ({ resolveConditionContext }))
-vi.mock('../workflow.engine', () => ({ runWorkflow }))
+vi.mock('../workflow.engine', () => ({ runWorkflow, planWorkflow: () => ({}) }))
 vi.mock('../dispatcher.guards', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../dispatcher.guards')>()),
   frequencyCapAllows: vi.fn(async () => true),
