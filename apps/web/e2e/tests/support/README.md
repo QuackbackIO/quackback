@@ -42,6 +42,32 @@ The app server never reads the repo-root `.env`, so a local run cannot send
 real mail or spend AI credit. Its log is `e2e/.auth/support/app.log`. A
 running server is never reused unless you set `PLAYWRIGHT_REUSE_SERVER=1`.
 
+## Workflow recovery
+
+After the build and database steps above, run the recovery suite by itself
+from `apps/web`. Use a disposable loopback database with a `test` or `e2e`
+segment in its name. Stop other local app processes that use that database.
+
+```sh
+bun run test:e2e:workflows
+```
+
+The single Playwright worker owns the production app. It sends real widget
+messages, kills only the process it launched, then starts a fresh process
+against the same Postgres database. The tests advance their own timer and
+lease deadlines in SQL. Database row locks let a test stop the worker between
+an action and its acknowledgement without relying on sleeps.
+
+Checks cover graph snapshots, replies and branches, concurrent deliveries,
+lost timers, expired leases, pauses, and recovery after a partial action.
+When a reply may have committed, the stale run is interrupted to avoid a
+second reply. This suite exercises app crashes with Postgres still running.
+
+GitHub Actions runs `*.recovery.ts` in `support-isolated` before the other
+isolated specs. The normal support and serial projects pick up `*.spec.ts`
+and never share an app process with recovery. Check `e2e/.auth/support/app.log`
+and the failure trace when a run fails.
+
 ## Writing a test
 
 ```ts

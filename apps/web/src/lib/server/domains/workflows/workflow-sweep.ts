@@ -129,7 +129,7 @@ export async function sweepStaleRunningRuns(now: Date): Promise<number> {
     const basis = Math.max(run.startedAt.getTime(), waitFireTimeMs(run, cursor), resumedAtMs)
     if (now.getTime() - basis <= STALE_RUNNING_MS) continue // active recently, still live
 
-    const settled = await settleRunning(run.id, { state: 'interrupted', endedAt: now })
+    const settled = await settleRunning(run.id, { state: 'interrupted', endedAt: now }, run.cursor)
     if (!settled) continue // already moved on between the select and this update
     await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_stale')
     swept++
@@ -146,7 +146,7 @@ export async function sweepStaleRunningRuns(now: Date): Promise<number> {
  * wait is not yet due is simply caught on the first tick after it becomes due,
  * so a resume is late by at most one sweep interval.
  *
- * For each due run, the BullMQ job id the engine would have scheduled under is
+ * For each due run, the job key the engine would have scheduled under is
  * reconstructed (workflowWaitJobId from the cursor's waitSeq; nullish for a
  * legacy run keys by run id alone) and looked up. A live job means the timer
  * just hasn't been processed yet — skip. A missing job gets a fresh timer for
@@ -182,23 +182,12 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
     const cursor = readCursor(run)
     const waitKey = workflowWaitJobId(run.id, cursor.waitSeq)
     const job = await getWorkflowWaitJob(waitKey)
-    if (job) {
-      if (!job.terminal) continue
-      // A terminal job is retained by the queue's retention window (7 days), so
-      // it still occupies its dedupe key, and enqueueing that key again is a
-      // no-op — scheduleWorkflowResume below reuses the same waitSeq-keyed key,
-      // so it would silently never write, leaving the run parked until the
-      // stale row ages out. Remove it first to free the key for the resume.
-      await removeWorkflowWaitJob(waitKey)
-    }
+    if (job && !job.terminal) continue
 
     const remainingSeconds = Math.max(0, waitFireTimeMs(run, cursor) - now.getTime()) / 1000
     const waitSeq = cursor.waitSeq ?? 1
-    await scheduleWorkflowResume(run.id, remainingSeconds, waitSeq)
-
-    // Guarded refresh: the run may have been claimed or interrupted since the
-    // select, and that state change must not be overwritten.
     const refreshed: WaitCursor = {
+      waitKind: 'timer',
       resumeNodeId: cursor.resumeNodeId ?? null,
       waitSeconds: remainingSeconds,
       waitSeq,
@@ -206,13 +195,29 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
       // A translating run keeps translating after its wait is rescheduled.
       ...(cursor.autoTranslate ? { autoTranslate: true } : {}),
     }
-    await db
-      .update(workflowRuns)
-      .set({ cursor: refreshed as unknown as Record<string, unknown> })
-      .where(and(eq(workflowRuns.id, run.id), eq(workflowRuns.state, 'waiting')))
+    // Lock this exact park before making a replacement job visible. A
+    // worker may already have advanced to the next wait on the same run.
+    const repaired = await db.transaction(async (tx) => {
+      const [parked] = await tx
+        .update(workflowRuns)
+        .set({ cursor: refreshed as unknown as Record<string, unknown> })
+        .where(
+          and(
+            eq(workflowRuns.id, run.id),
+            eq(workflowRuns.state, 'waiting'),
+            eq(workflowRuns.cursor, run.cursor)
+          )
+        )
+        .returning({ id: workflowRuns.id })
+      if (!parked) return false
 
-    await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_rescheduled')
-    rescheduled++
+      // A retained terminal row still occupies the dedupe key.
+      if (job) await removeWorkflowWaitJob(waitKey, tx)
+      await scheduleWorkflowResume(run.id, remainingSeconds, waitSeq, tx)
+      await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_rescheduled', tx)
+      return true
+    })
+    if (repaired) rescheduled++
   }
   return rescheduled
 }
@@ -368,7 +373,13 @@ export async function sweepExpiredInputWaits(now: Date): Promise<number> {
     const [settled] = await db
       .update(workflowRuns)
       .set({ state: 'interrupted', endedAt: now })
-      .where(and(eq(workflowRuns.id, run.id), eq(workflowRuns.state, 'waiting')))
+      .where(
+        and(
+          eq(workflowRuns.id, run.id),
+          eq(workflowRuns.state, 'waiting'),
+          eq(workflowRuns.cursor, run.cursor)
+        )
+      )
       .returning()
     if (!settled) continue // raced by a resume/interrupt between the select and here
     await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_expired')
@@ -400,7 +411,10 @@ export async function sweepExpiredAssistantWaits(now: Date): Promise<number> {
   const { resumeWorkflowRun } = await import('./workflow.engine')
   let swept = 0
   for (const run of candidates) {
-    const resumed = await resumeWorkflowRun(run.id, { assistantOutcome: 'escalated' })
+    const resumed = await resumeWorkflowRun(run.id, {
+      assistantOutcome: 'escalated',
+      expectedWaitSeq: readCursor(run).waitSeq,
+    })
     if (!resumed) continue
     await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'swept_assistant_expired')
     swept++
