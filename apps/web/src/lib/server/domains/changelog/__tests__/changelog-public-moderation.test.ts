@@ -181,6 +181,7 @@ describe('getPublicChangelogById — effective display date', () => {
 
     const result = await getPublicChangelogById('cl_1' as ChangelogId)
     expect(result.publishedAt).toEqual(displayOverride)
+    expect(result.dateOnly).toBe(true)
   })
 })
 

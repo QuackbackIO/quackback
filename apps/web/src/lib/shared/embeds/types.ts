@@ -45,6 +45,7 @@ export interface EmbedChangelogPreview {
   entryId: string
   title: string
   publishedAt: string | null
+  dateOnly?: boolean
   /** Absolute portal URL for the changelog entry — see {@link EmbedPostPreview.url}. */
   url: string
 }

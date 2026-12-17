@@ -17,6 +17,7 @@ export interface WhatsNewEntry {
   title: string
   content: string
   publishedAt: string
+  dateOnly?: boolean
 }
 
 export interface WhatsNewPayload {
@@ -57,6 +58,7 @@ export function buildWhatsNew(
       excerpt: excerptAtWord(contentPreview(entry.content), EXCERPT_LENGTH),
       publishedAt: entry.publishedAt,
       date: intl.formatDate(entry.publishedAt, {
+        ...(entry.dateOnly && { timeZone: 'UTC' }),
         month: 'short',
         day: 'numeric',
         year: 'numeric',

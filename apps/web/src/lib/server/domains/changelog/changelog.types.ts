@@ -188,6 +188,8 @@ export interface PublicChangelogEntry {
   content: string
   contentJson: TiptapContent | null
   publishedAt: Date
+  /** A stored display override names a calendar day in UTC. */
+  dateOnly?: boolean
   /** Hero image URL rendered at the top of the public entry detail page */
   featuredImageUrl: string | null
   linkedPosts: PublicChangelogLinkedPost[]

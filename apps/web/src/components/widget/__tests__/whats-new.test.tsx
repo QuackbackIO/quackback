@@ -1,13 +1,18 @@
 // @vitest-environment happy-dom
 import type { ReactNode } from 'react'
 import { renderHook } from '@testing-library/react'
-import { IntlProvider } from 'react-intl'
+import { createIntl, IntlProvider } from 'react-intl'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { sendToHost } = vi.hoisted(() => ({ sendToHost: vi.fn() }))
 vi.mock('@/lib/client/widget-bridge', () => ({ sendToHost }))
 
-import { excerptAtWord, useWhatsNewAnnouncement, type WhatsNewEntry } from '../whats-new'
+import {
+  buildWhatsNew,
+  excerptAtWord,
+  useWhatsNewAnnouncement,
+  type WhatsNewEntry,
+} from '../whats-new'
 import { newestUnreadChangelog } from '../changelog-unread'
 import de from '@/locales/de.json'
 
@@ -17,6 +22,13 @@ const entry: WhatsNewEntry = {
   content: '<p>Search now answers in <strong>half the time</strong> across every board.</p>',
   publishedAt: '2026-11-20T10:00:00.000Z',
 }
+
+it('sends the chosen day to the launcher and localises actual publish times', () => {
+  const intl = createIntl({ locale: 'en-US', timeZone: 'Pacific/Kiritimati' })
+  const sameTime = { ...entry, publishedAt: '2026-11-15T12:00:00.000Z' }
+  expect(buildWhatsNew(intl, 1, sameTime).entry.date).toBe('Nov 16, 2026')
+  expect(buildWhatsNew(intl, 1, { ...sameTime, dateOnly: true }).entry.date).toBe('Nov 15, 2026')
+})
 
 function wrapper(locale: string, messages?: Record<string, string>) {
   return ({ children }: { children: ReactNode }) => (
