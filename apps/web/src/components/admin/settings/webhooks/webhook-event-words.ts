@@ -214,6 +214,58 @@ const LABELS = defineMessages({
     id: 'admin.settings.developers.webhookEvents.ticketExternalStatusChanged.label',
     defaultMessage: 'Linked Issue Status Changed',
   },
+  'ticket.due_changed': {
+    id: 'admin.settings.developers.webhookEvents.ticketDueChanged.label',
+    defaultMessage: 'Ticket Due Date Changed',
+  },
+  'ticket.due_soon': {
+    id: 'admin.settings.developers.webhookEvents.ticketDueSoon.label',
+    defaultMessage: 'Ticket Due Soon',
+  },
+  'ticket.overdue': {
+    id: 'admin.settings.developers.webhookEvents.ticketOverdue.label',
+    defaultMessage: 'Ticket Overdue',
+  },
+  'ticket.subscriber_added': {
+    id: 'admin.settings.developers.webhookEvents.ticketSubscriberAdded.label',
+    defaultMessage: 'Ticket Watcher Added',
+  },
+  'ticket.subscriber_removed': {
+    id: 'admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label',
+    defaultMessage: 'Ticket Watcher Removed',
+  },
+  'post.subscriber_added': {
+    id: 'admin.settings.developers.webhookEvents.postSubscriberAdded.label',
+    defaultMessage: 'Post Subscriber Added',
+  },
+  'post.subscriber_removed': {
+    id: 'admin.settings.developers.webhookEvents.postSubscriberRemoved.label',
+    defaultMessage: 'Post Subscriber Removed',
+  },
+  'ticket.updated': {
+    id: 'admin.settings.developers.webhookEvents.ticketUpdated.label',
+    defaultMessage: 'Ticket Updated',
+  },
+  'ticket.priority_changed': {
+    id: 'admin.settings.developers.webhookEvents.ticketPriorityChanged.label',
+    defaultMessage: 'Ticket Priority Changed',
+  },
+  'ticket.reply_updated': {
+    id: 'admin.settings.developers.webhookEvents.ticketReplyUpdated.label',
+    defaultMessage: 'Ticket Reply Edited',
+  },
+  'ticket.reply_deleted': {
+    id: 'admin.settings.developers.webhookEvents.ticketReplyDeleted.label',
+    defaultMessage: 'Ticket Reply Deleted',
+  },
+  'ticket.attachment_added': {
+    id: 'admin.settings.developers.webhookEvents.ticketAttachmentAdded.label',
+    defaultMessage: 'Ticket Reply File Added',
+  },
+  'ticket.attachment_removed': {
+    id: 'admin.settings.developers.webhookEvents.ticketAttachmentRemoved.label',
+    defaultMessage: 'Ticket Reply File Removed',
+  },
 })
 
 /** An event's name, or its id for one the page has no words for. */
