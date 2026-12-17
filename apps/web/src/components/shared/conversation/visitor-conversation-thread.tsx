@@ -424,6 +424,7 @@ export function VisitorConversationThread({
   // Monotonic CSAT submit counter: a later submit (comment) bumps it so a stale
   // rating-request failure can't roll back state the visitor has moved past.
   const csatSubmitGenRef = useRef(0)
+  const ratingWriteRef = useRef<{ conversationId: ConversationId; pending: boolean } | null>(null)
 
   // The thread's message model lives in the query cache (written by the load
   // below + the reducer): messages, backfill cursor, the agent read watermark,
@@ -638,6 +639,8 @@ export function VisitorConversationThread({
     if (!conversationId || thread?.conversationId !== conversationId) return
     for (let attempt = 0; attempt < 3; attempt++) {
       const eventsBefore = streamEventCountRef.current
+      const ratingBefore = ratingWriteRef.current
+      const wasSaving = ratingBefore?.pending
       let page: Awaited<ReturnType<typeof rpc.listConversationMessages>>
       try {
         page = await rpc.listConversationMessages({
@@ -652,15 +655,26 @@ export function VisitorConversationThread({
       refreshLinkedTicket(page.messages)
       queryClient.setQueryData(
         conversationKeys.visitorThread(conversationId),
-        (prev: VisitorThreadCache | undefined) => ({
-          agentLastReadAt: null,
-          visitorLastReadAt: null,
-          ...prev,
-          messages: page.messages,
-          hasMore: page.hasMore,
-          status: page.status ?? prev?.status ?? null,
-          csatRating: page.status ? (page.csatRating ?? null) : (prev?.csatRating ?? null),
-        })
+        (prev: VisitorThreadCache | undefined) => {
+          // A read overlapping a write can still say "unrated" after the visitor
+          // started typing. Keep the rating, but apply new messages and reopens.
+          const rating = ratingWriteRef.current
+          const keepRating =
+            page.status === 'closed' &&
+            page.csatRating == null &&
+            rating?.conversationId === conversationId &&
+            (wasSaving || rating !== ratingBefore)
+          return {
+            agentLastReadAt: null,
+            visitorLastReadAt: null,
+            ...prev,
+            messages: page.messages,
+            hasMore: page.hasMore,
+            status: page.status ?? prev?.status ?? null,
+            csatRating:
+              page.status && !keepRating ? (page.csatRating ?? null) : (prev?.csatRating ?? null),
+          }
+        }
       )
       return
     }
@@ -761,6 +775,8 @@ export function VisitorConversationThread({
     (rating: number) => {
       if (!conversationId) return
       const gen = ++csatSubmitGenRef.current
+      const write = { conversationId, pending: true }
+      ratingWriteRef.current = write
       const setRating = (value: number | null) =>
         queryClient.setQueryData(
           conversationKeys.visitorThread(conversationId),
@@ -789,6 +805,9 @@ export function VisitorConversationThread({
           markReopened()
         })
         .catch(rollBack)
+        .finally(() => {
+          write.pending = false
+        })
     },
     [conversationId, getAuthHeaders, queryClient, markReopened]
   )
