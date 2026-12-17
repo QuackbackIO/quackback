@@ -5,13 +5,13 @@
  * are counted where they happen: the document's toJSON, the DOM serializer
  * behind HTML and the markdown manager.
  */
-import { useState } from 'react'
+import { createRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DOMSerializer, Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { Editor, JSONContent } from '@tiptap/react'
-import { RichTextEditor, type EditorDocument } from '../rich-text-editor'
+import { RichTextEditor, type EditorDocument, type RichTextEditorHandle } from '../rich-text-editor'
 
 afterEach(() => {
   cleanup()
@@ -121,6 +121,133 @@ describe('RichTextEditor onDocumentChange', () => {
     })
 
     expect(editor.getJSON().content?.[0]).toEqual(paragraph(' ').content[0])
+  })
+
+  it('keeps typing that overtakes a parent render while an attachment finishes', async () => {
+    const sent: JSONContent[] = []
+    const change = (document: EditorDocument) => sent.push(document.json())
+    const { container, rerender } = render(<RichTextEditor value="" onDocumentChange={change} />)
+    const { editor, dom } = await mountedEditor(container)
+    const counts = countSerializations(editor)
+    act(() => {
+      editor.chain().insertContent('Here it is ').toggleBold().insertContent('b').run()
+    })
+    // The host already read its draft for a render. More text arrives before
+    // React commits that render and the value synchronisation effect runs.
+    const captured = sent.at(-1)!
+    act(() => {
+      editor.commands.insertContent('old')
+    })
+    const newest = sent.at(-1)!
+    const selection = editor.state.selection.from
+    const before = counts().json
+    rerender(<RichTextEditor value={captured} onDocumentChange={change} />)
+    expect(dom.textContent).toBe('Here it is bold')
+    expect(dom.querySelector('strong')?.textContent).toBe('bold')
+    expect(editor.state.selection.from).toBe(selection)
+    expect(counts().json).toBe(before)
+    rerender(<RichTextEditor value={newest} onDocumentChange={change} />)
+    expect(counts().json).toBe(before)
+    expect(sent).toHaveLength(2)
+
+    // An actual replacement or reset from the host still takes effect.
+    rerender(<RichTextEditor value={captured} onDocumentChange={change} />)
+    expect(dom.textContent).toBe('Here it is b')
+    rerender(<RichTextEditor value="" onDocumentChange={change} />)
+    expect(editor.isEmpty).toBe(true)
+  })
+
+  it.each(['value', 'handle'])('restores a saved document after a %s reset without an earlier echo', async (via) => {
+    const ref = createRef<RichTextEditorHandle>()
+    const edits: EditorDocument[] = []
+    const change = (document: EditorDocument) => edits.push(document)
+    const renderEditor = (value: string | JSONContent) => (
+      <RichTextEditor value={value} onDocumentChange={change} editorRef={ref} />
+    )
+    const { container, rerender } = render(renderEditor('start'))
+    const { editor, dom } = await mountedEditor(container)
+    act(() => {
+      editor.commands.setContent(paragraph('restore me'))
+    })
+    // A host can keep the document and read it only to submit. If the request
+    // fails, handing that same JSON back after a reset is an intentional restore.
+    const saved = edits.at(-1)!.json()
+    if (via === 'value') rerender(renderEditor(''))
+    else act(() => { ref.current!.clear() })
+    expect(editor.isEmpty).toBe(true)
+    rerender(renderEditor(saved))
+    expect(dom.textContent).toBe('restore me')
+  })
+
+  it('keeps the next keystroke when a markdown parent echoes a delayed deletion', async () => {
+    const edits: string[] = []
+    const change = (document: EditorDocument) => edits.push(document.markdown())
+    const view = (value: string) => <RichTextEditor value={value} onDocumentChange={change} />
+    const { container, rerender } = render(view('old'))
+    const { editor, dom } = await mountedEditor(container)
+    act(() => {
+      editor.commands.clearContent()
+    })
+    expect(edits.at(-1)).toBe('')
+    act(() => {
+      editor.commands.insertContent('n')
+    })
+    rerender(view(''))
+    expect(dom.textContent).toBe('n')
+    rerender(view('n'))
+    rerender(view(''))
+    expect(editor.isEmpty).toBe(true)
+  })
+
+  it('honors a reset after a host reads both formats and echoes the latest JSON', async () => {
+    const edits: JSONContent[] = []
+    function change(document: EditorDocument) {
+      edits.push(document.json())
+      document.markdown()
+    }
+    const view = (value: string | JSONContent) => <RichTextEditor value={value} onDocumentChange={change} />
+    const { container, rerender } = render(view('old'))
+    const { editor } = await mountedEditor(container)
+    act(() => {
+      editor.commands.clearContent()
+      editor.commands.insertContent('n')
+    })
+    rerender(view(edits.at(-1)!))
+    rerender(view(''))
+    expect(editor.isEmpty).toBe(true)
+  })
+
+  it('keeps typing across two delayed markdown renders in order', async () => {
+    const edits: string[] = []
+    const change = (document: EditorDocument) => edits.push(document.markdown())
+    const view = (value: string) => <RichTextEditor value={value} onDocumentChange={change} />
+    const { container, rerender } = render(view('old'))
+    const { editor, dom } = await mountedEditor(container)
+    act(() => {
+      editor.commands.setContent(paragraph('oldx'))
+      editor.commands.clearContent()
+      editor.commands.insertContent('n')
+    })
+    expect(edits).toEqual(['oldx', '', 'n'])
+    rerender(view('oldx'))
+    rerender(view(''))
+    expect(dom.textContent).toBe('n')
+  })
+
+  it('allows a host to restore an earlier edit after batching JSON updates', async () => {
+    const edits: JSONContent[] = []
+    const change = (document: EditorDocument) => edits.push(document.json())
+    const view = (value: string | JSONContent) => <RichTextEditor value={value} onDocumentChange={change} />
+    const { container, rerender } = render(view(''))
+    const { editor, dom } = await mountedEditor(container)
+    act(() => {
+      editor.commands.insertContent('a')
+      editor.commands.insertContent('b')
+    })
+    rerender(view(edits[1]!))
+    expect(dom.textContent).toBe('ab')
+    rerender(view(edits[0]!))
+    expect(dom.textContent).toBe('a')
   })
 
   it('does not re-read the JSON its host feeds back as the value', async () => {
