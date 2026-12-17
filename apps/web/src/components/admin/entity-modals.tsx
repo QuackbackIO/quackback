@@ -12,6 +12,7 @@ import { useIntl } from 'react-intl'
 import type { ArticleId, ChangelogId, PostId } from '@quackback/ids'
 import { useUrlModal } from '@/lib/client/hooks/use-url-modal'
 import { UrlModalShell } from '@/components/shared/url-modal-shell'
+import { FileViewerProvider } from '@/components/shared/files/file-viewer-context'
 import { AreaMessages } from '@/components/shared/area-messages'
 import type { CurrentUser } from '@/lib/shared/types'
 
@@ -55,12 +56,15 @@ export function PostModal({
     >
       {validatedId && (
         <AreaMessages area="adminProduct">
-          <PostModalContent
-            postId={validatedId}
-            currentUser={currentUser}
-            onNavigateToPost={navigateTo}
-            onClose={close}
-          />
+          {/* Scope pending previews to this post, outside the page outlet. */}
+          <FileViewerProvider ownerId={validatedId}>
+            <PostModalContent
+              postId={validatedId}
+              currentUser={currentUser}
+              onNavigateToPost={navigateTo}
+              onClose={close}
+            />
+          </FileViewerProvider>
         </AreaMessages>
       )}
     </UrlModalShell>
