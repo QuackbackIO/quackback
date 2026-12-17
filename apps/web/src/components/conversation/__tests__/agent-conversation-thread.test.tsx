@@ -1131,6 +1131,7 @@ describe('AgentConversationThread — composer focus handle', () => {
     const note = screen.getByTestId('editor')
     expect(note).toHaveAttribute('placeholder', 'Add an internal note for your team…')
     expect(document.activeElement).toBe(note)
+    expect(screen.getByRole('button', { name: 'Add note' })).toHaveTextContent('Add note')
   })
 
   it('the note editor checks mentions against the open conversation; the reply editor does not', async () => {
@@ -1227,6 +1228,7 @@ describe('AgentConversationThread — composer focus handle', () => {
     const editor = screen.getByTestId('editor')
     expect(editor).toHaveAttribute('placeholder', 'Add an internal note for your team…')
     expect(document.activeElement).toBe(editor)
+    expect(screen.getByRole('button', { name: 'Add note' })).toHaveTextContent('Add note')
   })
 
   it('openMacros() opens the macro picker on the open conversation', async () => {
