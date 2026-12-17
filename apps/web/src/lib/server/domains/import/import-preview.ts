@@ -112,6 +112,7 @@ export async function previewImport(data: ImportInput): Promise<ImportPreview> {
 
   return {
     totalRows: data.totalRows,
+    skipped: errors.length,
     counts: { byBoard, byStatus, byAuthor },
     creates: {
       boards: [...boardsToCreate.values()],
