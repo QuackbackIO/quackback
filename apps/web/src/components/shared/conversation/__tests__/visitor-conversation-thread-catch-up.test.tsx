@@ -20,7 +20,24 @@ vi.mock('../ticket-header-card', () => ({
   ),
 }))
 vi.mock('@/components/ui/rich-text-editor', () => ({
-  RichTextEditor: () => <div data-testid="editor" />,
+  RichTextEditor: ({
+    onDocumentChange,
+  }: {
+    onDocumentChange: (doc: { json(): unknown }) => void
+  }) => (
+    <input
+      data-testid="editor"
+      onChange={(event) => {
+        const text = event.target.value
+        onDocumentChange({
+          json: () => ({
+            type: 'doc',
+            content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+          }),
+        })
+      }}
+    />
+  ),
 }))
 vi.mock('@/components/conversation/thread', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/conversation/thread')>()
@@ -393,6 +410,26 @@ describe('VisitorConversationThread catches up when the stream first opens', () 
     expect(rpc.listConversationMessages).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps the thread closed when a reply refusal overtakes an open read', async () => {
+    let answer!: (page: Page) => void
+    const rpc = makeRpc(() => new Promise<Page>((resolve) => (answer = resolve)))
+    rpc.sendConversationMessage.mockRejectedValueOnce(
+      Object.assign(new Error('Closed'), { code: 'CONVERSATION_CLOSED' })
+    )
+    const stream = await renderThread(rpc)
+    fireEvent.change(await screen.findByTestId('editor'), { target: { value: 'Hello' } })
+    act(() => stream.onopen?.())
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    const notice = 'This conversation is closed. Start a new one to message us.'
+    expect(await screen.findByRole('alert')).toHaveTextContent(notice)
+
+    const page = { messages: [message], hasMore: true }
+    rpc.listConversationMessages.mockResolvedValue({ ...page, status: 'closed' })
+    await act(async () => answer({ ...page, status: 'open' }))
+    await screen.findByText('Load older')
+    expect(screen.getByRole('alert')).toHaveTextContent(notice)
+  })
+
   it('does not let an older refetch undo a stream event that landed while it was in flight', async () => {
     let answer: (page: Page) => void = () => {}
     const pages: Page[] = []
@@ -458,7 +495,7 @@ describe('A satisfaction rating during thread catch-up', () => {
 
   async function closedThread() {
     let read!: (page: Page) => void
-    let save!: (result: { ok: true }) => void
+    let save!: (result: { ok: true } | { ok: false; code: 'CSAT_CONVERSATION_OPEN' }) => void
     let fail!: (error: Error) => void
     const rpc = makeRpc(() => new Promise<Page>((resolve) => (read = resolve)))
     rpc.submitCsat.mockImplementationOnce(
@@ -482,6 +519,7 @@ describe('A satisfaction rating during thread catch-up', () => {
       rate: () => fireEvent.click(great),
       answer: (page: Page) => act(async () => read(page)),
       saved: () => act(async () => save({ ok: true })),
+      refused: () => act(async () => save({ ok: false, code: 'CSAT_CONVERSATION_OPEN' })),
       failed: () => act(async () => fail(new Error('rating failed'))),
     }
   }
@@ -532,6 +570,25 @@ describe('A satisfaction rating during thread catch-up', () => {
     await screen.findByRole('textbox', { name: 'Add a comment (optional)' })
     await thread.failed()
     expect(await screen.findByRole('button', { name: 'Great' })).toBeInTheDocument()
+  })
+
+  it('keeps the thread open when a rating refusal overtakes a closed read', async () => {
+    const thread = await closedThread()
+    thread.startRead()
+    thread.rate()
+    await screen.findByRole('textbox', { name: 'Add a comment (optional)' })
+    await thread.refused()
+    await waitFor(() => expect(screen.queryByText(CLOSED_HINT)).toBeNull())
+
+    thread.rpc.listConversationMessages.mockResolvedValue({
+      ...closed,
+      status: 'open',
+      hasMore: true,
+    })
+    await thread.answer({ ...closed, hasMore: true })
+    await screen.findByText('Load older')
+    expect(screen.queryByRole('button', { name: 'Great' })).toBeNull()
+    expect(screen.queryByText(CLOSED_HINT)).toBeNull()
   })
 
   it('still accepts a reopen while a rating is in flight', async () => {
