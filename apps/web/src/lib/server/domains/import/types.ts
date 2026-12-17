@@ -106,6 +106,8 @@ export interface ImportPreview {
   }
   /** Capped sample of resolved rows for display */
   sample: ImportPreviewRow[]
+  /** Number of invalid rows across the whole file, including errors beyond the detail cap. */
+  skipped: number
   /** Per-row validation errors (capped) */
   errors: ImportRowError[]
   /** Count of rows that would UPDATE an existing post via source-id match */
