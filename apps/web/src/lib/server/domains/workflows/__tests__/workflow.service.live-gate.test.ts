@@ -98,47 +98,53 @@ afterEach(() => {
 })
 
 describe('hasAnyLiveWorkflow caching', () => {
-  it('is false with no live workflow, and a second call within the TTL is served from cache (no re-query)', async () => {
-    liveRowQueue = [[]]
+  it('does not drop the first message after a different process publishes the first workflow', async () => {
+    liveRowQueue = [[], [{ id: workflowId }]]
     expect(await hasAnyLiveWorkflow()).toBe(false)
+    // Publishing in the web process cannot invalidate a worker's memory.
+    expect(await hasAnyLiveWorkflow()).toBe(true)
+    expect(gateQueryCount.n).toBe(2)
+  })
+
+  it('caches a live workflow within the TTL, avoiding a second query', async () => {
+    liveRowQueue = [[{ id: workflowId }]]
+    expect(await hasAnyLiveWorkflow()).toBe(true)
     expect(gateQueryCount.n).toBe(1)
 
-    expect(await hasAnyLiveWorkflow()).toBe(false)
+    expect(await hasAnyLiveWorkflow()).toBe(true)
     expect(gateQueryCount.n).toBe(1) // cached — the queue was not consulted again
   })
 
   it('invalidateHasLiveWorkflowCache makes the next call re-query and pick up the fresh value', async () => {
-    liveRowQueue = [[]]
-    expect(await hasAnyLiveWorkflow()).toBe(false)
-
-    invalidateHasLiveWorkflowCache()
     liveRowQueue = [[{ id: workflowId }]]
     expect(await hasAnyLiveWorkflow()).toBe(true)
+
+    invalidateHasLiveWorkflowCache()
+    liveRowQueue = [[]]
+    expect(await hasAnyLiveWorkflow()).toBe(false)
     expect(gateQueryCount.n).toBe(2)
   })
 
   it('re-queries once the TTL has elapsed (no invalidation needed)', async () => {
     vi.useFakeTimers()
-    liveRowQueue = [[]]
-    expect(await hasAnyLiveWorkflow()).toBe(false)
+    liveRowQueue = [[{ id: workflowId }]]
+    expect(await hasAnyLiveWorkflow()).toBe(true)
     expect(gateQueryCount.n).toBe(1)
 
     vi.advanceTimersByTime(29_000)
-    expect(await hasAnyLiveWorkflow()).toBe(false)
+    expect(await hasAnyLiveWorkflow()).toBe(true)
     expect(gateQueryCount.n).toBe(1) // still inside the 30s TTL
 
     vi.advanceTimersByTime(2_000) // 31s total — past the TTL
-    liveRowQueue = [[{ id: workflowId }]]
-    expect(await hasAnyLiveWorkflow()).toBe(true)
+    liveRowQueue = [[]]
+    expect(await hasAnyLiveWorkflow()).toBe(false)
     expect(gateQueryCount.n).toBe(2)
   })
 })
 
 describe('hasAnyLiveWorkflow invalidation by liveness-changing mutations', () => {
-  // Each case: cache a false answer, run the mutation, then verify the very
-  // next read re-queries (sees the queued true) instead of returning the
-  // 30s-stale cached false — which is exactly what makes a workflow going
-  // live visible to the events/process.ts gate immediately.
+  // A local mutation invalidates the positive cache immediately, even
+  // when it is the last workflow being paused or deleted.
   const mutations: [string, () => Promise<unknown>][] = [
     ['createWorkflow', () => createWorkflow({ name: 'W', class: 'background', triggerType: 'x' })],
     ['updateWorkflow', () => updateWorkflow(workflowId, { name: 'W2' })],
@@ -147,8 +153,8 @@ describe('hasAnyLiveWorkflow invalidation by liveness-changing mutations', () =>
   ]
 
   it.each(mutations)('%s invalidates the cached answer', async (_name, mutate) => {
-    liveRowQueue = [[]]
-    expect(await hasAnyLiveWorkflow()).toBe(false) // cached
+    liveRowQueue = [[{ id: workflowId }]]
+    expect(await hasAnyLiveWorkflow()).toBe(true) // cached
     expect(gateQueryCount.n).toBe(1)
 
     await mutate()
@@ -158,8 +164,8 @@ describe('hasAnyLiveWorkflow invalidation by liveness-changing mutations', () =>
     // count AFTER the mutation rather than asserting an absolute value.
     const afterMutate = gateQueryCount.n
 
-    liveRowQueue = [[{ id: workflowId }]]
-    expect(await hasAnyLiveWorkflow()).toBe(true)
+    liveRowQueue = [[]]
+    expect(await hasAnyLiveWorkflow()).toBe(false)
     expect(gateQueryCount.n).toBe(afterMutate + 1) // the mutation cleared the cache
   })
 })

@@ -253,6 +253,11 @@ export const isRtlForced = (() => {
   }
 })()
 
+async function importMessages(locale: SupportedLocale) {
+  const messages = await import(`../../locales/${locale}.json`)
+  return messages.default as Record<string, string>
+}
+
 const messageCache = new Map<SupportedLocale, Promise<Record<string, string>>>()
 
 /**
@@ -266,8 +271,7 @@ export function loadMessages(locale: SupportedLocale): Promise<Record<string, st
 
   const promise = (async () => {
     try {
-      const messages = await import(`../../locales/${locale}.json`)
-      return messages.default as Record<string, string>
+      return await importMessages(locale)
     } catch {
       // Locale catalog missing/unparseable — degrade to English rather than crash.
       const fallback = await import('../../locales/en.json')
@@ -575,9 +579,12 @@ export async function seedAdminAreas(
   return { areaMessages: await loadAreaMessages(locale, ...areas) }
 }
 
-/** The file viewer's strings in a locale. */
+/**
+ * Import the viewer's locale directly. The page cache can hold an English
+ * fallback after an outage. Let the next preview try the real catalog again.
+ */
 export async function loadViewerMessages(locale: SupportedLocale): Promise<Record<string, string>> {
-  const all = await loadMessages(locale)
+  const all = await importMessages(locale)
   const subset: Record<string, string> = {}
   for (const [key, value] of Object.entries(all)) {
     if (isViewerMessage(key)) subset[key] = value

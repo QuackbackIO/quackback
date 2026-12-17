@@ -11,6 +11,7 @@
  */
 import type { APIRequestContext, Page, Playwright } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import { linksIn, type MailpitMessage } from '../../support/mailpit'
 import { sink } from '../../support/webhook-sink-client'
 import {
@@ -71,7 +72,9 @@ async function rateFrom(page: Page, path: string) {
   // A fresh load each time, as opening the link from the email again would be.
   await page.goto('about:blank')
   await page.goto(path)
-  await page.getByRole('button', { name: /^(Send|Update) rating$/ }).click()
+  const sendButton = page.getByRole('button', { name: /^(Send|Update) rating$/ })
+  await waitForHydration(sendButton)
+  await sendButton.click()
   await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
 }
 
@@ -132,7 +135,9 @@ test.describe('a changed rating', () => {
         // for the rating on file opens on the thank-you, so choose it again.
         await page.goto('about:blank')
         await page.goto(links[0])
-        await page.getByRole('button', { name: 'Change your rating' }).click()
+        const changeButton = page.getByRole('button', { name: 'Change your rating' })
+        await waitForHydration(changeButton)
+        await changeButton.click()
         await page.getByRole('radio', { name: WORDS[0], exact: true }).check({ force: true })
         await page.getByRole('button', { name: 'Update rating' }).click()
         await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()

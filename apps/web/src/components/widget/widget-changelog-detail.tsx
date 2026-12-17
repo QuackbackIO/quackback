@@ -82,7 +82,12 @@ export function WidgetChangelogDetail({ entryId }: WidgetChangelogDetailProps) {
         <div className="mx-auto w-full max-w-2xl px-4 py-3">
           {/* Same meta strip as the list card, so the push doesn't reshuffle
               date and chips around the title. */}
-          <ChangelogMetaRow publishedAt={entry.publishedAt} categories={entry.categories} long />
+          <ChangelogMetaRow
+            publishedAt={entry.publishedAt}
+            dateOnly={entry.dateOnly}
+            categories={entry.categories}
+            long
+          />
           {entry.fellBack && (
             <ChangelogFallbackNotice className="my-2 px-3 py-2 text-xs">
               <FormattedMessage

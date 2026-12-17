@@ -53,7 +53,14 @@ import { checkInlineFiles, promoteInlineFiles } from '@/lib/server/domains/files
 import { subscribeToPost } from '@/lib/server/domains/subscriptions/subscription.service'
 import type { CreatePostInput, UpdatePostInput, CreatePostResult } from './post.types'
 import { createActivity } from '@/lib/server/domains/activity/activity.service'
-import { canCreatePost, ANONYMOUS_ACTOR, isTeamActor, type Actor } from '@/lib/server/policy'
+import type { FeedbackReceipt } from '@/lib/server/feedback-receipt'
+import {
+  canViewPost,
+  canCreatePost,
+  ANONYMOUS_ACTOR,
+  isTeamActor,
+  type Actor,
+} from '@/lib/server/policy'
 import { contentHoldReason } from '@/lib/server/content/content-holds'
 import { getPortalConfig } from '@/lib/server/domains/settings/settings.service'
 import { startOfUtcMonth } from '@/lib/shared/utils/date'
@@ -136,6 +143,7 @@ export async function createPost(
     actor?: Actor
   },
   options?: {
+    receipt?: FeedbackReceipt<PostId>
     /** Establish a reference atomically, before any post.created events. */
     afterInsert?: (tx: Transaction, postId: PostId) => Promise<void>
     skipDispatch?: boolean
@@ -188,7 +196,7 @@ export async function createPost(
   // A test customer's idea is test data: it never counts toward a plan limit.
   const testIdea = await isTestCustomer(author.principalId)
   const limits = await getTierLimits()
-  if (!testIdea)
+  if (!testIdea && !options?.receipt?.savedId)
     await enforceCountLimit({
       limit: limits.maxPosts,
       name: 'maxPosts',
@@ -238,6 +246,30 @@ export async function createPost(
   if (!board) {
     throw new NotFoundError('BOARD_NOT_FOUND', `Board with ID ${input.boardId} not found`)
   }
+  const createActor = author.actor?.testFeedback
+    ? await resolveTestFeedbackActor(author.actor)
+    : (author.actor ?? ANONYMOUS_ACTOR)
+  // A retry reads an existing post. Apply visibility and ownership checks
+  // before returning it, even if the board no longer takes new posts or
+  // its required fields have changed since the original save.
+  if (options?.receipt?.savedId) {
+    const saved = await db.query.posts.findFirst({
+      where: and(
+        eq(posts.id, options.receipt.savedId),
+        eq(posts.boardId, board.id),
+        eq(posts.principalId, author.principalId),
+        isNull(posts.deletedAt)
+      ),
+    })
+    if (
+      !saved ||
+      !canViewPost(createActor, { ...saved, authorIsTest: testIdea }, { access: board.access })
+        .allowed
+    )
+      throw new NotFoundError('POST_NOT_FOUND', 'Post not found')
+    return { ...saved, boardSlug: board.slug }
+  }
+
   await assertBoardOpen(board.id, board.readOnly ?? false)
 
   // Validate submitted custom-field answers against the board's declared
@@ -259,9 +291,6 @@ export async function createPost(
   // requireApproval category land in 'pending' instead of 'published'.
   // Team always bypasses.
   const portalConfig = await getPortalConfig()
-  const createActor = author.actor?.testFeedback
-    ? await resolveTestFeedbackActor(author.actor)
-    : (author.actor ?? ANONYMOUS_ACTOR)
   const createDecision = canCreatePost(
     createActor,
     { access: board.access },
@@ -404,7 +433,15 @@ export async function createPost(
           principalId: author.principalId,
         })
 
+        await options?.receipt?.remember?.(tx, newPost.id)
         await options?.afterInsert?.(tx, newPost.id)
+
+        // Include held posts so the author can follow the thread after approval.
+        // A failed subscription must roll back the post before the caller retries.
+        if (!options?.skipDispatch) {
+          await subscribeToPost(author.principalId, newPost.id, 'author', { tx })
+        }
+
         if (!preparedAttachments) return newPost
         await options?.confirmAttachments?.(tx)
         const attachments = await attachFilesToPost(tx, preparedAttachments, newPost.id)
@@ -450,12 +487,6 @@ export async function createPost(
   await queuePostLanguageNaming(post.id)
 
   if (!options?.skipDispatch) {
-    // Auto-subscribe the author to their own post. Runs even when held for
-    // moderation, so once approved the author follows the thread. The
-    // approval or rejection notice itself reaches the author directly from
-    // the post.approved / post.rejected events (moderation.service.ts).
-    await subscribeToPost(author.principalId, post.id, 'author')
-
     createActivity({
       postId: post.id,
       principalId: author.principalId,

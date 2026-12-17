@@ -98,7 +98,9 @@ const idsKey = (attachments: ReadonlyArray<{ fileId?: string }> | null | undefin
  */
 export function useAttachFiles(initial?: ConversationAttachment[] | null) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const [picked, setPicked] = useState<PickedFiles | null>(null)
+  // null until the first pick. Keep the tray mounted when the queue drains.
+  const [pending, setPending] = useState<PickedFiles[] | null>(null)
+  const nextSeq = useRef(0)
   const [state, setState] = useState<OwnerAttachmentsState | null>(null)
   const [refusal, setRefusal] = useState<AttachmentRefusalCode | null>(null)
   const [generation, setGeneration] = useState(0)
@@ -110,7 +112,7 @@ export function useAttachFiles(initial?: ConversationAttachment[] | null) {
   const [openedOn, setOpenedOn] = useState(initialKey)
   if (openedOn !== initialKey) {
     setOpenedOn(initialKey)
-    if (!state?.changed && picked === null) {
+    if (!state?.changed && pending === null) {
       setState(null)
       setGeneration((g) => g + 1)
     }
@@ -125,10 +127,17 @@ export function useAttachFiles(initial?: ConversationAttachment[] | null) {
     e.target.value = ''
     if (files.length === 0) return
     setRefusal(null)
-    setPicked((prev) => ({ files, seq: (prev?.seq ?? 0) + 1 }))
+    const pick = { files, seq: ++nextSeq.current }
+    setPending((prev) => [...(prev ?? []), pick])
+  }, [])
+  const onTrayChange = useCallback((next: OwnerAttachmentsState, stagedSeq?: number) => {
+    setState(next)
+    if (stagedSeq) {
+      setPending((prev) => (prev?.[0]?.seq === stagedSeq ? prev.slice(1) : prev))
+    }
   }, [])
   const reset = useCallback(() => {
-    setPicked(null)
+    setPending(null)
     setState(null)
     setRefusal(null)
     setGeneration((g) => g + 1)
@@ -138,24 +147,21 @@ export function useAttachFiles(initial?: ConversationAttachment[] | null) {
     inputRef,
     open,
     onInputChange,
-    picked,
+    picked: pending?.[0] ?? null,
     state,
-    setState,
+    onTrayChange,
     refusal,
     setRefusal,
     reset,
     /** A key for the field: a reset mounts a fresh one. */
     fieldKey: generation,
     /** The field is loaded once a file is picked, or for an edit with files. */
-    showField: picked !== null || (initial?.length ?? 0) > 0,
+    showField: pending !== null || (initial?.length ?? 0) > 0,
     /**
      * Hold the submit: a picked file waits on the tray to load, or is
      * uploading, or failed and must be retried or removed.
      */
-    holdSubmit:
-      (picked !== null && state === null) ||
-      (state?.uploading ?? false) ||
-      (state?.hasErrors ?? false),
+    holdSubmit: !!pending?.length || (state?.uploading ?? false) || (state?.hasErrors ?? false),
     /**
      * The files to send, once the set differs from the one the composer
      * opened with: a create's files, or an edit's whole set (so a removed file
@@ -188,7 +194,7 @@ export function AttachFilesField({
         key={control.fieldKey}
         initial={initial}
         picked={control.picked}
-        onChange={control.setState}
+        onChange={control.onTrayChange}
         refusal={control.refusal}
         onDiscard={control.reset}
         className={className}

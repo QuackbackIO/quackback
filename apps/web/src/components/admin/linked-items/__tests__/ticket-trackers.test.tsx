@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderInEnglish } from '@/test/english-intl'
 import type { TicketId } from '@quackback/ids'
@@ -52,6 +52,12 @@ vi.mock('@/lib/client/queries/inbox', () => ({
     }),
   },
 }))
+// A cold import can otherwise consume the role query's timeout while the
+// tracker list or its dialog is still suspended.
+beforeAll(async () => {
+  await Promise.all([import('../linked-items'), import('../linked-item-dialog')])
+})
+
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()

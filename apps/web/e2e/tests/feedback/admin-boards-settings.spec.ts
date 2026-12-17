@@ -4,7 +4,7 @@
  *
  * Journeys: FBA-T-01 FBA-T-02 FBA-T-04 FBA-T-05 FBA-T-06 FBA-T-07 FBA-T-08
  * FBA-T-09 FBA-T-10 FBA-T-11 FBA-T-12
- * Skipped: FBA-T-03 (plan board cap; see the test)
+ * FBA-T-03 runs with the plan billing fixture in platform/plan-limits.serial.spec.ts.
  */
 import { readFileSync } from 'node:fs'
 import { fromUuid } from '@quackback/ids'
@@ -472,16 +472,5 @@ test(
     await admin.goto('/admin/settings/boards')
     await expect(admin.getByText('Updates to people who follow a post.')).toBeVisible()
     await expect(admin.getByText(/Sent from/i).first()).toBeVisible()
-  }
-)
-
-test(
-  'FBA-T-03 at the plan board cap New board is disabled and the server refuses a create',
-  { tag: '@nightly' },
-  async () => {
-    test.skip(
-      true,
-      'needs a plan with a board cap; the self-hosted build has no plan limits to switch on safely'
-    )
   }
 )
