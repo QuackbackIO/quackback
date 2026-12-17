@@ -1,4 +1,5 @@
 import { useReducer, useEffect } from 'react'
+import { useHydrated } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDownTrayIcon } from '@heroicons/react/24/outline'
 import { Badge } from '@/components/ui/badge'
@@ -33,6 +34,33 @@ const STATUS_VARIANT: Record<
 
 function isExpired(run: ExportRunListItem): boolean {
   return run.expiresAt != null && new Date(run.expiresAt).getTime() < Date.now()
+}
+
+function ExportExpiry({ expiresAt }: { expiresAt: string }) {
+  const intl = useIntl()
+  const hydrated = useHydrated()
+  const expiry = new Date(expiresAt)
+  if (!Number.isFinite(expiry.getTime())) return null
+
+  // Even the same zone can be spelled differently by the server and the
+  // browser (GMT vs GMT+0). Keep a readable UTC value until hydration.
+  const date = hydrated
+    ? intl.formatDate(expiry, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      })
+    : `${expiry.toISOString().slice(0, 16).replace('T', ' ')} UTC`
+
+  return (
+    <FormattedMessage
+      id="admin.settings.imports.archive.until"
+      defaultMessage="Available until {date}"
+      values={{ date }}
+    />
+  )
 }
 
 export function ExportHistoryList() {
@@ -183,19 +211,7 @@ export function ExportHistoryList() {
                     </Button>
                     {run.expiresAt && (
                       <div className="text-xs text-muted-foreground">
-                        <FormattedMessage
-                          id="admin.settings.imports.archive.until"
-                          defaultMessage="Available until {date}"
-                          values={{
-                            date: intl.formatDate(run.expiresAt, {
-                              month: 'short',
-                              day: 'numeric',
-                              hour: 'numeric',
-                              minute: '2-digit',
-                              timeZoneName: 'short',
-                            }),
-                          }}
-                        />
+                        <ExportExpiry expiresAt={run.expiresAt} />
                       </div>
                     )}
                   </>
