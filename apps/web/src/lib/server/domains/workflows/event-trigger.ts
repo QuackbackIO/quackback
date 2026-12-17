@@ -424,7 +424,10 @@ async function tryResumeInputWait(event: MessageCreatedEvent): Promise<ResumeAtt
   const blockReply = await readMessageBlockReply(event.data.message.id as ConversationMessageId)
   if (!blockReply || blockReply.inReplyToMessageId !== cursor.blockMessageId) return null
 
-  const resumed = await resumeWorkflowRun(run.id, { blockAnswer: toBlockAnswer(blockReply) })
+  const resumed = await resumeWorkflowRun(run.id, {
+    blockAnswer: toBlockAnswer(blockReply),
+    expectedWaitSeq: cursor.waitSeq,
+  })
   // Funnel (the per-workflow sent -> engaged -> completed rollup,
   // workflow-reporting.ts): the customer answered a parked block — a
   // `block_engaged` event, logged only on an actual claim (a raced/no-op
@@ -462,7 +465,10 @@ async function tryResumeAssistantWait(
   const cursor = readCursor(run)
   if (cursor.waitKind !== 'assistant') return null
 
-  const resumed = await resumeWorkflowRun(run.id, { assistantOutcome: outcome })
+  const resumed = await resumeWorkflowRun(run.id, {
+    assistantOutcome: outcome,
+    expectedWaitSeq: cursor.waitSeq,
+  })
   // Funnel: only 'escalated' (assistant.handed_off — Quackback AI escalating mid-
   // conversation, driven by the customer's own turn) is a CUSTOMER-driven
   // engagement signal. 'resolved' (a close — dispatchWorkflowsForEvent's

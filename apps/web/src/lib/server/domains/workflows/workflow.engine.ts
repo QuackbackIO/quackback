@@ -111,12 +111,20 @@ async function currentRun(runId: WorkflowRun['id']): Promise<WorkflowRun | null>
  */
 export async function settleRunning(
   runId: WorkflowRun['id'],
-  patch: { state: WorkflowRunState; endedAt?: Date; cursor?: Record<string, unknown> }
+  patch: { state: WorkflowRunState; endedAt?: Date; cursor?: Record<string, unknown> },
+  expectedCursor?: WorkflowRun['cursor']
 ): Promise<WorkflowRun | null> {
   const [settled] = await db
     .update(workflowRuns)
     .set(patch)
-    .where(and(eq(workflowRuns.id, runId), eq(workflowRuns.state, 'running')))
+    .where(
+      and(
+        eq(workflowRuns.id, runId),
+        eq(workflowRuns.state, 'running'),
+        // An old sweep must not interrupt a newer claim of the same run.
+        expectedCursor && eq(workflowRuns.cursor, expectedCursor)
+      )
+    )
     .returning()
   return settled ?? null
 }
@@ -656,20 +664,31 @@ async function settleTerminal(
  * interactive block node (graph.ts) can route/write the customer's answer.
  * `opts.assistantOutcome` (Phase C, slice C-6) is the same idea for a
  * `let_assistant_answer` park: threaded into the ConditionContext ONLY so the
- * walker can pick the escalated-vs-default edge. Only event-trigger.ts's
- * resume-vs-interrupt checks ever pass either; a timer-fired resume (the wait
- * worker) calls this with no opts, exactly as before.
+ * walker can pick the escalated-vs-default edge. The claim must match both
+ * the kind of answer and the specific park observed by the caller.
  */
 export async function resumeWorkflowRun(
   runId: WorkflowRun['id'],
   opts?: {
     blockAnswer?: BlockAnswer
     assistantOutcome?: AssistantOutcome
-    expectedWaitSeq?: number
+    /** null matches only a legacy wait with no sequence. */
+    expectedWaitSeq?: number | null
   }
 ): Promise<WorkflowRun | null> {
-  const claimFilters = [eq(workflowRuns.id, runId), eq(workflowRuns.state, 'waiting')]
-  if (opts?.expectedWaitSeq !== undefined) {
+  const kind: WaitKind = opts?.blockAnswer
+    ? 'input'
+    : opts?.assistantOutcome
+      ? 'assistant'
+      : 'timer'
+  const claimFilters = [
+    eq(workflowRuns.id, runId),
+    eq(workflowRuns.state, 'waiting'),
+    sql`coalesce(${workflowRuns.cursor}->>'waitKind', 'timer') = ${kind}`,
+  ]
+  if (opts?.expectedWaitSeq === null) {
+    claimFilters.push(sql`${workflowRuns.cursor}->>'waitSeq' IS NULL`)
+  } else if (opts?.expectedWaitSeq !== undefined) {
     claimFilters.push(sql`(${workflowRuns.cursor}->>'waitSeq')::int = ${opts.expectedWaitSeq}`)
   }
   const [claimed] = await db
