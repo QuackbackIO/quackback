@@ -513,6 +513,11 @@ describe('the signed wire contract', () => {
     // as long as it names, which turns one wrongly-clocked signer into a
     // standing replay window. With no nonce in the signed material, this bound
     // is the only replay defence there is.
+    // Only the clock is frozen (as in the shared-vector test, faking timers too
+    // would stall the body stream). Unfrozen, a second ticking over between here
+    // and the handler's read shrinks a one-second margin to nothing. The
+    // afterEach restores real timers.
+    vi.useFakeTimers({ toFake: ['Date'] })
     const future = Math.floor(Date.now() / 1000) + INBOUND_REPLAY_TOLERANCE_SECONDS + 1
 
     const res = await post(inboundRequest({ timestamp: future }))
