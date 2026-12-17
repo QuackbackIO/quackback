@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Terim ekle",
   "admin.settings.language.glossary.addAction": "Ekle",
   "admin.settings.language.glossary.addTitle": "Terim ekle",
+  "admin.settings.language.glossary.changed": "Bu listede bir şey değişti. Bunu kapatıp tekrar deneyin.",
   "admin.settings.language.glossary.description": "Her çeviride kullanılır.",
   "admin.settings.language.glossary.editTerm": "Düzenle: {term}",
   "admin.settings.language.glossary.editTitle": "Terimi düzenle",

@@ -11419,6 +11419,7 @@
   "admin.settings.language.glossary.add": "शब्द जोड़ें",
   "admin.settings.language.glossary.addAction": "जोड़ें",
   "admin.settings.language.glossary.addTitle": "शब्द जोड़ें",
+  "admin.settings.language.glossary.changed": "इस सूची में कुछ बदल गया है। इसे बंद करके फिर से कोशिश करें।",
   "admin.settings.language.glossary.description": "हर अनुवाद में इस्तेमाल होती है।",
   "admin.settings.language.glossary.editTerm": "{term} बदलें",
   "admin.settings.language.glossary.editTitle": "शब्द बदलें",

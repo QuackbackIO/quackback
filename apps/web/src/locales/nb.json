@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Legg til begrep",
   "admin.settings.language.glossary.addAction": "Legg til",
   "admin.settings.language.glossary.addTitle": "Legg til et begrep",
+  "admin.settings.language.glossary.changed": "Noe i denne listen er endret. Lukk dette og prøv igjen.",
   "admin.settings.language.glossary.description": "Brukes i alle oversettelser.",
   "admin.settings.language.glossary.editTerm": "Rediger {term}",
   "admin.settings.language.glossary.editTitle": "Rediger begrep",

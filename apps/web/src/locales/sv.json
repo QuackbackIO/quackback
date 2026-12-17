@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Lägg till term",
   "admin.settings.language.glossary.addAction": "Lägg till",
   "admin.settings.language.glossary.addTitle": "Lägg till en term",
+  "admin.settings.language.glossary.changed": "Något i listan har ändrats. Stäng och försök igen.",
   "admin.settings.language.glossary.description": "Används i varje översättning.",
   "admin.settings.language.glossary.editTerm": "Redigera {term}",
   "admin.settings.language.glossary.editTitle": "Redigera term",

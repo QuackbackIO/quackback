@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Kifejezés hozzáadása",
   "admin.settings.language.glossary.addAction": "Hozzáadás",
   "admin.settings.language.glossary.addTitle": "Kifejezés hozzáadása",
+  "admin.settings.language.glossary.changed": "Valami megváltozott ebben a listában. Zárd be, és próbáld újra.",
   "admin.settings.language.glossary.description": "Minden fordításban használjuk.",
   "admin.settings.language.glossary.editTerm": "Szerkesztés: {term}",
   "admin.settings.language.glossary.editTitle": "Kifejezés szerkesztése",

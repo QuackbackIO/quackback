@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Нэр томьёо нэмэх",
   "admin.settings.language.glossary.addAction": "Нэмэх",
   "admin.settings.language.glossary.addTitle": "Нэр томьёо нэмэх",
+  "admin.settings.language.glossary.changed": "Энэ жагсаалтад ямар нэг зүйл өөрчлөгдсөн. Үүнийг хаагаад дахин оролдоно уу.",
   "admin.settings.language.glossary.description": "Бүх орчуулгад ашиглана.",
   "admin.settings.language.glossary.editTerm": "Засах: {term}",
   "admin.settings.language.glossary.editTitle": "Нэр томьёог засах",

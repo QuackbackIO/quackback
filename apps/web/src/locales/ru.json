@@ -2631,6 +2631,7 @@
   "admin.settings.language.glossary.add": "Добавить термин",
   "admin.settings.language.glossary.addAction": "Добавить",
   "admin.settings.language.glossary.addTitle": "Добавить термин",
+  "admin.settings.language.glossary.changed": "В этом списке что-то изменилось. Закройте это окно и попробуйте ещё раз.",
   "admin.settings.language.glossary.description": "Используется во всех переводах.",
   "admin.settings.language.glossary.editTerm": "Изменить {term}",
   "admin.settings.language.glossary.editTitle": "Изменить термин",

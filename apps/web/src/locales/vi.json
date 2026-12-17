@@ -11419,6 +11419,7 @@
   "admin.settings.language.glossary.add": "Thêm thuật ngữ",
   "admin.settings.language.glossary.addAction": "Thêm",
   "admin.settings.language.glossary.addTitle": "Thêm thuật ngữ",
+  "admin.settings.language.glossary.changed": "Đã có thay đổi trong danh sách này. Hãy đóng lại và thử lại.",
   "admin.settings.language.glossary.description": "Dùng trong mọi bản dịch.",
   "admin.settings.language.glossary.editTerm": "Chỉnh sửa {term}",
   "admin.settings.language.glossary.editTitle": "Chỉnh sửa thuật ngữ",

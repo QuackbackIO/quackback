@@ -86,6 +86,7 @@ export function GlossaryCard({ view }: { view: LanguageSettingsView }) {
               replaces: editing === 'new' ? undefined : editing.term,
             })
             if (result === 'saved') setEditing(null)
+            return result
           }}
         />
       )}

@@ -11419,6 +11419,7 @@
   "admin.settings.language.glossary.add": "용어 추가",
   "admin.settings.language.glossary.addAction": "추가",
   "admin.settings.language.glossary.addTitle": "용어 추가",
+  "admin.settings.language.glossary.changed": "이 목록에서 변경된 항목이 있어요. 창을 닫고 다시 시도해 주세요.",
   "admin.settings.language.glossary.description": "모든 번역에 사용돼요.",
   "admin.settings.language.glossary.editTerm": "{term} 편집",
   "admin.settings.language.glossary.editTitle": "용어 편집",

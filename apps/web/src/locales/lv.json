@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Pievienot terminu",
   "admin.settings.language.glossary.addAction": "Pievienot",
   "admin.settings.language.glossary.addTitle": "Pievienot terminu",
+  "admin.settings.language.glossary.changed": "Šajā sarakstā kaut kas ir mainījies. Aizveriet šo logu un mēģiniet vēlreiz.",
   "admin.settings.language.glossary.description": "Tiek izmantots katrā tulkojumā.",
   "admin.settings.language.glossary.editTerm": "Rediģēt: {term}",
   "admin.settings.language.glossary.editTitle": "Rediģēt terminu",

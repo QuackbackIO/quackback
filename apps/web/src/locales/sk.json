@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Pridať pojem",
   "admin.settings.language.glossary.addAction": "Pridať",
   "admin.settings.language.glossary.addTitle": "Pridať pojem",
+  "admin.settings.language.glossary.changed": "Niečo v tomto zozname sa zmenilo. Zatvorte toto okno a skúste to znova.",
   "admin.settings.language.glossary.description": "Používa sa v každom preklade.",
   "admin.settings.language.glossary.editTerm": "Upraviť: {term}",
   "admin.settings.language.glossary.editTitle": "Upraviť pojem",

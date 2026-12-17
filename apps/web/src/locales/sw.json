@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Ongeza istilahi",
   "admin.settings.language.glossary.addAction": "Ongeza",
   "admin.settings.language.glossary.addTitle": "Ongeza istilahi",
+  "admin.settings.language.glossary.changed": "Kuna kitu kimebadilika kwenye orodha hii. Funga dirisha hili na ujaribu tena.",
   "admin.settings.language.glossary.description": "Hutumika katika kila tafsiri.",
   "admin.settings.language.glossary.editTerm": "Hariri {term}",
   "admin.settings.language.glossary.editTitle": "Hariri istilahi",

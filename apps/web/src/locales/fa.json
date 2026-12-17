@@ -11419,6 +11419,7 @@
   "admin.settings.language.glossary.add": "افزودن اصطلاح",
   "admin.settings.language.glossary.addAction": "افزودن",
   "admin.settings.language.glossary.addTitle": "افزودن اصطلاح",
+  "admin.settings.language.glossary.changed": "چیزی در این فهرست تغییر کرده است. این پنجره را ببندید و دوباره امتحان کنید.",
   "admin.settings.language.glossary.description": "در همه ترجمه‌ها به کار می‌رود.",
   "admin.settings.language.glossary.editTerm": "ویرایش {term}",
   "admin.settings.language.glossary.editTitle": "ویرایش اصطلاح",

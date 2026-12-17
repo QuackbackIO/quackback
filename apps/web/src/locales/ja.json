@@ -11419,6 +11419,7 @@
   "admin.settings.language.glossary.add": "用語を追加",
   "admin.settings.language.glossary.addAction": "追加",
   "admin.settings.language.glossary.addTitle": "用語を追加",
+  "admin.settings.language.glossary.changed": "この一覧の内容が変更されました。閉じてからもう一度お試しください。",
   "admin.settings.language.glossary.description": "すべての翻訳で使用されます。",
   "admin.settings.language.glossary.editTerm": "{term}を編集",
   "admin.settings.language.glossary.editTitle": "用語を編集",

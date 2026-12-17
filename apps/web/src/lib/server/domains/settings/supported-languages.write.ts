@@ -72,9 +72,18 @@ export function addSupportedLanguage(language: SupportedLocale): Promise<void> {
 export async function saveGlossaryTerm(
   term: GlossaryTerm,
   replaces?: string
-): Promise<'saved' | 'repeated'> {
-  let result: 'saved' | 'repeated' = 'saved'
+): Promise<'saved' | 'repeated' | 'missing'> {
+  let result: 'saved' | 'repeated' | 'missing' = 'saved'
   await changeGlossary((terms) => {
+    // Check the original under the settings lock. An edit of a term that
+    // was removed or renamed must not turn into an addition.
+    if (
+      replaces !== undefined &&
+      !terms.some((t) => t.term.toLowerCase() === replaces.toLowerCase())
+    ) {
+      result = 'missing'
+      return undefined
+    }
     if (isTermTaken(terms, term, replaces)) {
       result = 'repeated'
       return terms
@@ -95,7 +104,9 @@ export function removeGlossaryTerm(term: string): Promise<void> {
   return changeGlossary((terms) => withoutGlossaryTerm(terms, term))
 }
 
-function changeGlossary(change: (terms: GlossaryTerm[]) => GlossaryTerm[]): Promise<void> {
+function changeGlossary(
+  change: (terms: GlossaryTerm[]) => GlossaryTerm[] | undefined
+): Promise<void> {
   return updateLanguages((_, row) => ({
     glossary: change(glossaryTerms(parseHelpCenterConfig(row).autoTranslate)),
   }))

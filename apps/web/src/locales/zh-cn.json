@@ -2631,6 +2631,7 @@
   "admin.settings.language.glossary.add": "添加术语",
   "admin.settings.language.glossary.addAction": "添加",
   "admin.settings.language.glossary.addTitle": "添加术语",
+  "admin.settings.language.glossary.changed": "此列表中有内容发生了变化。请关闭后重试。",
   "admin.settings.language.glossary.description": "用于所有翻译。",
   "admin.settings.language.glossary.editTerm": "编辑 {term}",
   "admin.settings.language.glossary.editTitle": "编辑术语",

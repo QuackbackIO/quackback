@@ -2631,6 +2631,7 @@
   "admin.settings.language.glossary.add": "Додати термін",
   "admin.settings.language.glossary.addAction": "Додати",
   "admin.settings.language.glossary.addTitle": "Додати термін",
+  "admin.settings.language.glossary.changed": "У цьому списку щось змінилося. Закрийте це вікно й спробуйте ще раз.",
   "admin.settings.language.glossary.description": "Використовується в кожному перекладі.",
   "admin.settings.language.glossary.editTerm": "Редагувати: {term}",
   "admin.settings.language.glossary.editTitle": "Редагувати термін",

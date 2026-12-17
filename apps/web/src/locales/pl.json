@@ -2631,6 +2631,7 @@
   "admin.settings.language.glossary.add": "Dodaj termin",
   "admin.settings.language.glossary.addAction": "Dodaj",
   "admin.settings.language.glossary.addTitle": "Dodaj termin",
+  "admin.settings.language.glossary.changed": "Coś zmieniło się na tej liście. Zamknij to okno i spróbuj ponownie.",
   "admin.settings.language.glossary.description": "Używane w każdym tłumaczeniu.",
   "admin.settings.language.glossary.editTerm": "Edytuj: {term}",
   "admin.settings.language.glossary.editTitle": "Edytuj termin",

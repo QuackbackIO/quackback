@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Lisää termi",
   "admin.settings.language.glossary.addAction": "Lisää",
   "admin.settings.language.glossary.addTitle": "Lisää termi",
+  "admin.settings.language.glossary.changed": "Jokin tässä luettelossa on muuttunut. Sulje tämä ja yritä uudelleen.",
   "admin.settings.language.glossary.description": "Käytetään jokaisessa käännöksessä.",
   "admin.settings.language.glossary.editTerm": "Muokkaa {term}",
   "admin.settings.language.glossary.editTitle": "Muokkaa termiä",

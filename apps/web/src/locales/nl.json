@@ -2631,6 +2631,7 @@
   "admin.settings.language.glossary.add": "Term toevoegen",
   "admin.settings.language.glossary.addAction": "Toevoegen",
   "admin.settings.language.glossary.addTitle": "Een term toevoegen",
+  "admin.settings.language.glossary.changed": "Er is iets veranderd in deze lijst. Sluit dit venster en probeer het opnieuw.",
   "admin.settings.language.glossary.description": "Wordt in elke vertaling gebruikt.",
   "admin.settings.language.glossary.editTerm": "{term} bewerken",
   "admin.settings.language.glossary.editTitle": "Term bewerken",

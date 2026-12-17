@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Pridėti terminą",
   "admin.settings.language.glossary.addAction": "Pridėti",
   "admin.settings.language.glossary.addTitle": "Pridėti terminą",
+  "admin.settings.language.glossary.changed": "Kažkas šiame sąraše pasikeitė. Uždarykite ir bandykite dar kartą.",
   "admin.settings.language.glossary.description": "Naudojamas kiekviename vertime.",
   "admin.settings.language.glossary.editTerm": "Redaguoti „{term}“",
   "admin.settings.language.glossary.editTitle": "Redaguoti terminą",

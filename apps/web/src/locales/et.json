@@ -11415,6 +11415,7 @@
   "admin.settings.language.glossary.add": "Lisa termin",
   "admin.settings.language.glossary.addAction": "Lisa",
   "admin.settings.language.glossary.addTitle": "Lisa termin",
+  "admin.settings.language.glossary.changed": "Midagi selles loendis on muutunud. Sulge see aken ja proovi uuesti.",
   "admin.settings.language.glossary.description": "Kasutatakse igas tõlkes.",
   "admin.settings.language.glossary.editTerm": "Muuda: {term}",
   "admin.settings.language.glossary.editTitle": "Muuda terminit",
