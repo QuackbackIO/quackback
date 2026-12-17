@@ -3195,7 +3195,7 @@ export async function getStatusSubscriberTargets(
       .select({ body: statusIncidentUpdates.body })
       .from(statusIncidentUpdates)
       .where(eqOp(statusIncidentUpdates.incidentId, incident.id as never))
-      .orderBy(ascOp(statusIncidentUpdates.createdAt))
+      .orderBy(ascOp(statusIncidentUpdates.createdAt), ascOp(statusIncidentUpdates.id))
       .limit(1)
     body = firstUpdate?.body ?? ''
   }
