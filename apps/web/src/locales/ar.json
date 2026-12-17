@@ -145,6 +145,7 @@
   "common.confirm": "تأكيد",
   "common.copyToClipboard": "نسخ إلى الحافظة",
   "common.opensInNewTab": "(يفتح في علامة تبويب جديدة)",
+  "files.previewFailed": "لا يمكن معاينة هذا الملف",
   "files.viewer.failureUnsupported": "لا تتوفر معاينة لهذا النوع من الملفات",
   "files.viewer.failureCorrupt": "لا يمكن معاينة هذا الملف",
   "files.viewer.failureTooLarge": "كبير جدًا لعرض معاينة",

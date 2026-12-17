@@ -145,6 +145,7 @@
   "common.confirm": "Confirmar",
   "common.copyToClipboard": "Copiar para a área de transferência",
   "common.opensInNewTab": "(abre em uma nova guia)",
+  "files.previewFailed": "Não é possível pré-visualizar este arquivo",
   "files.viewer.failureUnsupported": "Sem pré-visualização para este tipo de arquivo",
   "files.viewer.failureCorrupt": "Não é possível pré-visualizar este arquivo",
   "files.viewer.failureTooLarge": "Muito grande para pré-visualizar",

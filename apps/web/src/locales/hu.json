@@ -139,6 +139,7 @@
   "common.confirm": "Megerősítés",
   "common.copyToClipboard": "Másolás a vágólapra",
   "common.opensInNewTab": "(új lapon nyílik meg)",
+  "files.previewFailed": "Ez a fájl nem tekinthető meg előnézetben",
   "files.viewer.failureUnsupported": "Ehhez a fájltípushoz nincs előnézet",
   "files.viewer.failureCorrupt": "Ez a fájl nem tekinthető meg előnézetben",
   "files.viewer.failureTooLarge": "Túl nagy az előnézethez",

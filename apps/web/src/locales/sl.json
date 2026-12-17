@@ -139,6 +139,7 @@
   "common.confirm": "Potrdi",
   "common.copyToClipboard": "Kopiraj v odložišče",
   "common.opensInNewTab": "(odpre se v novem zavihku)",
+  "files.previewFailed": "Predogled te datoteke ni mogoč",
   "files.viewer.failureUnsupported": "Za to vrsto datoteke ni predogleda",
   "files.viewer.failureCorrupt": "Predogled te datoteke ni mogoč",
   "files.viewer.failureTooLarge": "Prevelika za predogled",

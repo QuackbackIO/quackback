@@ -139,6 +139,7 @@
   "common.confirm": "Onayla",
   "common.copyToClipboard": "Panoya kopyala",
   "common.opensInNewTab": "(yeni sekmede açılır)",
+  "files.previewFailed": "Bu dosya önizlenemiyor",
   "files.viewer.failureUnsupported": "Bu dosya türü için önizleme yok",
   "files.viewer.failureCorrupt": "Bu dosya önizlenemiyor",
   "files.viewer.failureTooLarge": "Önizleme için çok büyük",

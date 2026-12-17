@@ -139,6 +139,7 @@
   "common.confirm": "Потвърждаване",
   "common.copyToClipboard": "Копиране в клипборда",
   "common.opensInNewTab": "(отваря се в нов раздел)",
+  "files.previewFailed": "Този файл не може да бъде визуализиран",
   "files.viewer.failureUnsupported": "Няма визуализация за този тип файл",
   "files.viewer.failureCorrupt": "Този файл не може да бъде визуализиран",
   "files.viewer.failureTooLarge": "Твърде голям за визуализация",

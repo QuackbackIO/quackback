@@ -139,6 +139,7 @@
   "common.confirm": "Xác nhận",
   "common.copyToClipboard": "Sao chép vào bộ nhớ tạm",
   "common.opensInNewTab": "(mở trong tab mới)",
+  "files.previewFailed": "Không thể xem trước tệp này",
   "files.viewer.failureUnsupported": "Không hỗ trợ xem trước loại tệp này",
   "files.viewer.failureCorrupt": "Không thể xem trước tệp này",
   "files.viewer.failureTooLarge": "Quá lớn để xem trước",

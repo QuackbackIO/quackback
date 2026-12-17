@@ -145,6 +145,7 @@
   "common.confirm": "确认",
   "common.copyToClipboard": "复制到剪贴板",
   "common.opensInNewTab": "（在新标签页中打开）",
+  "files.previewFailed": "无法预览此文件",
   "files.viewer.failureUnsupported": "此文件类型不支持预览",
   "files.viewer.failureCorrupt": "无法预览此文件",
   "files.viewer.failureTooLarge": "文件过大，无法预览",

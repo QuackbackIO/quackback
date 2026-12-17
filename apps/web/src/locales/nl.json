@@ -145,6 +145,7 @@
   "common.confirm": "Bevestigen",
   "common.copyToClipboard": "Naar klembord kopiëren",
   "common.opensInNewTab": "(opent in een nieuw tabblad)",
+  "files.previewFailed": "Dit bestand kan niet worden weergegeven",
   "files.viewer.failureUnsupported": "Geen voorbeeld voor dit bestandstype",
   "files.viewer.failureCorrupt": "Dit bestand kan niet worden weergegeven",
   "files.viewer.failureTooLarge": "Te groot voor een voorbeeld",

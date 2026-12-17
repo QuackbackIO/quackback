@@ -139,6 +139,7 @@
   "common.confirm": "Потврди",
   "common.copyToClipboard": "Копирај у оставу",
   "common.opensInNewTab": "(отвара се у новој картици)",
+  "files.previewFailed": "Ова датотека не може да се прегледа",
   "files.viewer.failureUnsupported": "Нема прегледа за овај тип датотеке",
   "files.viewer.failureCorrupt": "Ова датотека не може да се прегледа",
   "files.viewer.failureTooLarge": "Превелико за преглед",

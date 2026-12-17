@@ -139,6 +139,7 @@
   "common.confirm": "पुष्टि करें",
   "common.copyToClipboard": "क्लिपबोर्ड पर कॉपी करें",
   "common.opensInNewTab": "(नए टैब में खुलता है)",
+  "files.previewFailed": "इस फ़ाइल का प्रीव्यू नहीं दिखाया जा सकता",
   "files.viewer.failureUnsupported": "इस तरह की फ़ाइल का प्रीव्यू नहीं है",
   "files.viewer.failureCorrupt": "इस फ़ाइल का प्रीव्यू नहीं दिखाया जा सकता",
   "files.viewer.failureTooLarge": "प्रीव्यू के लिए बहुत बड़ी है",

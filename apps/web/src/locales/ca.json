@@ -139,6 +139,7 @@
   "common.confirm": "Confirma",
   "common.copyToClipboard": "Copia al porta-retalls",
   "common.opensInNewTab": "(s’obre en una pestanya nova)",
+  "files.previewFailed": "No es pot previsualitzar aquest fitxer",
   "files.viewer.failureUnsupported": "No hi ha previsualització per a aquest tipus de fitxer",
   "files.viewer.failureCorrupt": "No es pot previsualitzar aquest fitxer",
   "files.viewer.failureTooLarge": "És massa gran per previsualitzar-lo",

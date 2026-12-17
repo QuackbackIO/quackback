@@ -139,6 +139,7 @@
   "common.confirm": "확인",
   "common.copyToClipboard": "클립보드에 복사",
   "common.opensInNewTab": "(새 탭에서 열림)",
+  "files.previewFailed": "이 파일은 미리 볼 수 없어요",
   "files.viewer.failureUnsupported": "이 파일 형식은 미리 보기를 지원하지 않아요",
   "files.viewer.failureCorrupt": "이 파일은 미리 볼 수 없어요",
   "files.viewer.failureTooLarge": "너무 커서 미리 볼 수 없어요",

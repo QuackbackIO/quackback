@@ -145,6 +145,7 @@
   "common.confirm": "eebdd24a",
   "common.copyToClipboard": "b749e205",
   "common.opensInNewTab": "1d183356",
+  "files.previewFailed": "cefde599",
   "files.viewer.failureUnsupported": "df2634de",
   "files.viewer.failureCorrupt": "cefde599",
   "files.viewer.failureTooLarge": "72f273ca",

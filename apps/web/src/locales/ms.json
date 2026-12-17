@@ -139,6 +139,7 @@
   "common.confirm": "Sahkan",
   "common.copyToClipboard": "Salin ke papan keratan",
   "common.opensInNewTab": "(dibuka dalam tab baharu)",
+  "files.previewFailed": "Fail ini tidak boleh dipratonton",
   "files.viewer.failureUnsupported": "Tiada pratonton untuk jenis fail ini",
   "files.viewer.failureCorrupt": "Fail ini tidak boleh dipratonton",
   "files.viewer.failureTooLarge": "Terlalu besar untuk dipratonton",

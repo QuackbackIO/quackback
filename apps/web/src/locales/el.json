@@ -139,6 +139,7 @@
   "common.confirm": "Επιβεβαίωση",
   "common.copyToClipboard": "Αντιγραφή στο πρόχειρο",
   "common.opensInNewTab": "(ανοίγει σε νέα καρτέλα)",
+  "files.previewFailed": "Δεν είναι δυνατή η προεπισκόπηση αυτού του αρχείου",
   "files.viewer.failureUnsupported": "Δεν υπάρχει προεπισκόπηση για αυτόν τον τύπο αρχείου",
   "files.viewer.failureCorrupt": "Δεν είναι δυνατή η προεπισκόπηση αυτού του αρχείου",
   "files.viewer.failureTooLarge": "Πολύ μεγάλο για προεπισκόπηση",

@@ -139,6 +139,7 @@
   "common.confirm": "Potvrdi",
   "common.copyToClipboard": "Kopiraj u međuspremnik",
   "common.opensInNewTab": "(otvara se u novoj kartici)",
+  "files.previewFailed": "Ova se datoteka ne može pretpregledati",
   "files.viewer.failureUnsupported": "Pretpregled nije dostupan za ovu vrstu datoteke",
   "files.viewer.failureCorrupt": "Ova se datoteka ne može pretpregledati",
   "files.viewer.failureTooLarge": "Prevelika za pretpregled",

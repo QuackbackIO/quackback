@@ -32,7 +32,7 @@ import type { InboxItemRef } from '@/lib/shared/inbox/items'
 import type { TicketDTO } from '@/lib/server/domains/tickets'
 import { conversationPanelQueries } from '@/lib/client/queries/conversation-panels'
 import { FileRow } from '@/components/shared/files/file-card'
-import { useFileViewer } from '@/components/shared/files/file-viewer-context'
+import { useFileViewer } from '@/components/shared/files/use-file-viewer'
 import { toViewerFile } from '@/components/shared/files/types'
 
 import { useCopilotTabGate } from '@/lib/client/hooks/use-copilot-tab-gate'

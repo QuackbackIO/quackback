@@ -15,7 +15,7 @@ vi.mock('@/components/ui/rich-text-editor', () => ({
 vi.mock('../similar-posts-section', () => ({ SimilarPostsSection: () => null }))
 vi.mock('../post-actions-menu', () => ({ PostActionsMenu: () => null }))
 vi.mock('@/components/public/post-content', () => ({ PostContent: () => null }))
-vi.mock('@/components/shared/files/file-viewer-context', () => ({
+vi.mock('@/components/shared/files/use-file-viewer', () => ({
   useFileViewer: () => ({ open: vi.fn() }),
 }))
 vi.mock('@/lib/client/hooks/use-file-upload', () => {
