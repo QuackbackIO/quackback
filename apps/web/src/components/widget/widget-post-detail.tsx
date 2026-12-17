@@ -58,7 +58,6 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
   const { upload: uploadMedia } = useWidgetMediaUpload()
   const {
     isIdentified,
-    hmacRequired,
     user,
     canPortalHandoff,
     ensureSessionThen,
@@ -381,9 +380,9 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
             </p>
           )}
 
-          {/* Root comment form — unified: textarea + email (when anonymous) + single Post.
-              For an anonymous viewer the email field escalates them to a real user. */}
-          {!post.isCommentsLocked && !boardReadOnly && !commentNoAccess && !hmacRequired && (
+          {/* Verified identity and board permissions are separate. The
+              server decides who can start a comment, just as for replies. */}
+          {!post.isCommentsLocked && !boardReadOnly && canComment && (
             <WidgetCommentForm
               isIdentified={isIdentified}
               user={user}
@@ -394,22 +393,18 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
             />
           )}
 
-          {!post.isCommentsLocked &&
-            !boardReadOnly &&
-            !commentNoAccess &&
-            hmacRequired &&
-            !canComment && (
-              <button
-                type="button"
-                onClick={handleViewOnPortal}
-                className="text-xs text-primary-ink hover:underline transition-colors mb-3"
-              >
-                <FormattedMessage
-                  id="widget.postDetail.loginToComment"
-                  defaultMessage="Log in to join the conversation"
-                />
-              </button>
-            )}
+          {!post.isCommentsLocked && !boardReadOnly && !commentNoAccess && !canComment && (
+            <button
+              type="button"
+              onClick={handleViewOnPortal}
+              className="text-xs text-primary-ink hover:underline transition-colors mb-3"
+            >
+              <FormattedMessage
+                id="widget.postDetail.loginToComment"
+                defaultMessage="Log in to join the conversation"
+              />
+            </button>
+          )}
 
           {boardReadOnly && !post.isCommentsLocked && (
             <p className="text-xs text-muted-foreground/50 mb-3">
@@ -432,7 +427,7 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
           <WidgetCommentList
             comments={post.comments}
             pinnedCommentId={post.pinnedCommentId}
-            canComment={canComment && !post.isCommentsLocked}
+            canComment={canComment && !post.isCommentsLocked && !boardReadOnly}
             onSubmitComment={handleSubmitReply}
             onImageUpload={uploadMedia}
           />
