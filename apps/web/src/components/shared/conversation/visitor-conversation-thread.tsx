@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  lazy,
+  Suspense,
+} from 'react'
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FormattedMessage, useIntl } from 'react-intl'
 import type { JSONContent } from '@tiptap/core'
@@ -93,6 +102,14 @@ const NO_HEADERS = (): Record<string, string> => ({})
 const ALWAYS_READY = async (): Promise<boolean> => true
 const NO_TEAM: TeamFace[] = []
 const EMPTY_MESSAGES: ConversationMessageDTO[] = []
+
+function latestTicketEvent(messages: readonly ConversationMessageDTO[]) {
+  return messages.findLast(
+    (message) =>
+      message.systemEvent?.kind === 'ticket_created' ||
+      message.systemEvent?.kind === 'ticket_status_changed'
+  )?.id
+}
 
 /**
  * Whether a send was refused because the conversation is closed and the
@@ -335,9 +352,15 @@ export function VisitorConversationThread({
   const [welcomeMessage, setWelcomeMessage] = useState<string | null>(null)
   const [offlineMessage, setOfflineMessage] = useState<string | null>(null)
   // The pair's ticket (converged Messages surface): set from the thread load,
-  // refreshed when a ticket system event lands on the stream. Null = no pair,
+  // refreshed from ticket events on the stream or in catch-up pages. Null = no pair,
   // no header card — a plain chat is completely untouched by ticket-ness.
   const [linkedTicket, setLinkedTicket] = useState<RequesterTicketDTO | null>(null)
+  // The ref belongs to one load of a thread. Reopening even the same thread
+  // gives it a new identity, so an old page or ticket response cannot win.
+  const ticketThread = useRef<{
+    conversationId: ConversationId
+    read?: { eventId: string }
+  } | null>(null)
   const [teamName, setTeamName] = useState<string | null>(null)
   // The messenger's usual reply time (header line + reply-time caption): the
   // thread load's value, else the surface's.
@@ -493,6 +516,15 @@ export function VisitorConversationThread({
     [addFiles]
   )
 
+  // A different thread reopens its stream and catches up automatically.
+  // A session refresh of the same thread leaves the stream open. Read the
+  // latest id here since a first send can finish during the reload.
+  const catchUpAfterReload = useEffectEvent(() => {
+    if (conversationId && ticketThread.current?.conversationId === conversationId) {
+      void refreshMessages()
+    }
+  })
+
   // Initial load — resumes an existing conversation for the current principal
   // (works without forcing a session: getMyConversationFn returns just the greeting when
   // there's no session yet). Re-keyed on sessionVersion so it reloads after
@@ -527,6 +559,9 @@ export function VisitorConversationThread({
         setReopensOnReply(res.reopensOnReply !== false)
         setLinkedTicket(res.linkedTicket ?? null)
         const conv = res.conversation
+        // The server loads the ticket and messages in parallel. The first
+        // catch-up must still check the latest event in that initial page.
+        ticketThread.current = conv ? { conversationId: conv.id as ConversationId } : null
         if (conv) {
           // Snapshot the thread into the query cache; stream events and sends
           // apply on top of it through the events reducer.
@@ -543,11 +578,18 @@ export function VisitorConversationThread({
       } catch {
         /* leave greeting-only state */
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled) {
+          setLoading(false)
+          catchUpAfterReload()
+        }
       }
     })()
     return () => {
       cancelled = true
+      // Discard in-flight responses now, but keep the displayed thread able
+      // to poll in case the next session load fails.
+      const previous = ticketThread.current
+      if (previous) ticketThread.current = { conversationId: previous.conversationId }
     }
     // getAuthHeaders is identity-stable per surface; sessionVersion is the reload key.
   }, [sessionVersion, conversationTarget])
@@ -559,13 +601,41 @@ export function VisitorConversationThread({
   // carries nothing of theirs.
   const streamEventCountRef = useRef(0)
 
+  // Both delivery paths can bring the same ticket change. Only read a
+  // new event once, and discard a response overtaken by a newer change or
+  // thread load. A failed read can be retried on the next catch-up.
+  const refreshLinkedTicket = useCallback(
+    (events: readonly ConversationMessageDTO[]) => {
+      const thread = ticketThread.current
+      if (!conversationId || thread?.conversationId !== conversationId) return
+      const eventId = latestTicketEvent(events)
+      if (!eventId || thread.read?.eventId === eventId) return
+      const read = { eventId }
+      thread.read = read
+      void rpc
+        .getConversationLinkedTicket({
+          data: { conversationId },
+          headers: getAuthHeaders(),
+        })
+        .then((ticket) => {
+          if (ticketThread.current === thread && thread.read === read)
+            setLinkedTicket(ticket ?? null)
+        })
+        .catch(() => {
+          if (thread.read === read) thread.read = undefined
+        })
+    },
+    [conversationId, getAuthHeaders, rpc]
+  )
+
   // Refetch the authoritative thread (messages, status and rating) to catch up
   // on anything the stream did not deliver: when it opens or reopens, on a
   // poll, or when a hidden message is shown again. A refetch that a stream
   // event overtook is thrown away and read again, so it never undoes that
   // event (bounded, so a busy thread still settles on the stream).
   const refreshMessages = useCallback(async () => {
-    if (!conversationId) return
+    const thread = ticketThread.current
+    if (!conversationId || thread?.conversationId !== conversationId) return
     for (let attempt = 0; attempt < 3; attempt++) {
       const eventsBefore = streamEventCountRef.current
       let page: Awaited<ReturnType<typeof rpc.listConversationMessages>>
@@ -577,7 +647,9 @@ export function VisitorConversationThread({
       } catch {
         return /* keep the current thread */
       }
+      if (ticketThread.current !== thread) return
       if (streamEventCountRef.current !== eventsBefore) continue
+      refreshLinkedTicket(page.messages)
       queryClient.setQueryData(
         conversationKeys.visitorThread(conversationId),
         (prev: VisitorThreadCache | undefined) => ({
@@ -592,21 +664,7 @@ export function VisitorConversationThread({
       )
       return
     }
-  }, [conversationId, getAuthHeaders, queryClient])
-
-  // Re-read the pair's ticket when a ticket system event lands (creation,
-  // stage crossing) so the header card's chip/tracker track the thread's own
-  // narration. Fire-and-forget: a failed refresh keeps the current header.
-  const refreshLinkedTicket = useCallback(() => {
-    if (!conversationId) return
-    void rpc
-      .getConversationLinkedTicket({
-        data: { conversationId },
-        headers: getAuthHeaders(),
-      })
-      .then((ticket) => setLinkedTicket(ticket ?? null))
-      .catch(() => {})
-  }, [conversationId, getAuthHeaders])
+  }, [conversationId, getAuthHeaders, queryClient, refreshLinkedTicket])
 
   // Prepend an older page (keyset cursor = oldest loaded message id).
   const { loadingOlder, loadOlder } = useOlderMessages({
@@ -657,14 +715,8 @@ export function VisitorConversationThread({
         clearRemoteTyping()
         clearAssistantTurn() // the persisted reply replaces the live trace/stream
         onAgentActivity?.() // an agent is clearly here right now
-      } else if (
-        evt.kind === 'message' &&
-        (evt.message.systemEvent?.kind === 'ticket_created' ||
-          evt.message.systemEvent?.kind === 'ticket_status_changed')
-      ) {
-        // A ticket was created from (or changed on) this thread — the header
-        // card appears/updates in place, no navigation.
-        refreshLinkedTicket()
+      } else if (evt.kind === 'message') {
+        refreshLinkedTicket([evt.message])
       } else if (evt.kind === 'typing' && evt.side === 'agent') {
         onRemoteTyping()
         onAgentActivity?.()
@@ -1086,9 +1138,19 @@ export function VisitorConversationThread({
       })
       // Only a rating can be refused this way, and the composer never sends one.
       if ('ok' in res) throw new Error('The message was not sent')
+      // Clear the composer only on success — the resetSignal bump empties the editor.
+      clearComposer()
+      clearAttachments()
+      sendThrottle.clear()
+      setClosedRefusal(false)
       const isNewConversation = !conversationId
       const newId = res.conversation.id as ConversationId
+      // A completed send belongs to the thread it started on. A first
+      // send can also race a session reload that has already adopted its id.
+      const activeId = ticketThread.current?.conversationId ?? null
+      if (activeId !== conversationId && activeId !== newId) return
       createdConversationIdRef.current = newId
+      if (activeId !== newId) ticketThread.current = { conversationId: newId }
       setConversationId(newId)
       // The reducer initializes the cache on a first send, dedupes the append,
       // and adopts the server's status so a reply that reopens a closed thread
@@ -1100,11 +1162,6 @@ export function VisitorConversationThread({
       if (isNewConversation) {
         onConversationStarted?.(newId)
       }
-      // Clear the composer only on success — the resetSignal bump empties the editor.
-      clearComposer()
-      clearAttachments()
-      sendThrottle.clear()
-      setClosedRefusal(false)
     } catch (error) {
       // Leave the composer content intact for a retry.
       sendThrottle.noteFailure(error)

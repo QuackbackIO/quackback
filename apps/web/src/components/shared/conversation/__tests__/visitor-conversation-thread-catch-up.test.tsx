@@ -9,11 +9,16 @@
  * Real thread, real stream hook; only the EventSource and the RPCs are fakes.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
 import type { ConversationId } from '@quackback/ids'
 
+vi.mock('../ticket-header-card', () => ({
+  TicketHeaderCard: ({ ticket }: { ticket: { label: string } }) => (
+    <div data-testid="ticket-label">{ticket.label}</div>
+  ),
+}))
 vi.mock('@/components/ui/rich-text-editor', () => ({
   RichTextEditor: () => <div data-testid="editor" />,
 }))
@@ -92,38 +97,50 @@ const message = {
 
 type Page = { messages: unknown[]; hasMore: boolean; status?: string; csatRating?: number | null }
 
+function initialThread() {
+  return {
+    welcomeMessage: null,
+    offlineMessage: null,
+    teamName: 'Team',
+    assistant: null,
+    canEmailVisitor: false,
+    linkedTicket: null as { label: string } | null,
+    reopensOnReply: true,
+    // Loaded while still open.
+    conversation: { id: CONVERSATION_ID, status: 'open', csatRating: null },
+    messages: [message] as unknown[],
+    hasMore: false,
+  }
+}
+
 function makeRpc(listConversationMessages: () => Promise<Page>) {
   return {
-    getMyConversation: vi.fn(async () => ({
-      welcomeMessage: null,
-      offlineMessage: null,
-      teamName: 'Team',
-      assistant: null,
-      canEmailVisitor: false,
-      linkedTicket: null,
-      reopensOnReply: true,
-      // Loaded while still open.
-      conversation: { id: CONVERSATION_ID, status: 'open', csatRating: null },
-      messages: [message],
-      hasMore: false,
-    })),
+    getMyConversation: vi.fn(async () => initialThread()),
     listConversationMessages: vi.fn(listConversationMessages),
     mintConversationStreamToken: vi.fn(async () => ({ token: 'stream-token' })),
     sendConversationMessage: vi.fn(),
     sendConversationTyping: vi.fn(async () => ({})),
     submitCsat: vi.fn(),
     markConversationRead: vi.fn(async () => ({})),
-    getConversationLinkedTicket: vi.fn(async () => null),
+    getConversationLinkedTicket: vi.fn(async (): Promise<{ label: string } | null> => null),
   }
 }
 
-async function renderThread(rpc: ReturnType<typeof makeRpc>) {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+function thread(
+  rpc: ReturnType<typeof makeRpc>,
+  client: QueryClient,
+  id: ConversationId,
+  sessionVersion = 0,
+  initialDraft?: string
+) {
+  return (
+    <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={{}} onError={() => {}}>
         <VisitorSurfaceRpcProvider value={rpc as unknown as VisitorSurfaceRpc}>
           <VisitorConversationThread
-            conversationTarget={CONVERSATION_ID}
+            conversationTarget={id}
+            sessionVersion={sessionVersion}
+            initialDraft={initialDraft}
             uploadFile={async () => {
               throw new Error('no uploads here')
             }}
@@ -133,11 +150,197 @@ async function renderThread(rpc: ReturnType<typeof makeRpc>) {
       </IntlProvider>
     </QueryClientProvider>
   )
+}
+
+async function renderThread(rpc: ReturnType<typeof makeRpc>) {
+  render(thread(rpc, new QueryClient(), CONVERSATION_ID))
   await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
   return FakeEventSource.instances[0]
 }
 
 describe('VisitorConversationThread catches up when the stream first opens', () => {
+  const stageMessage = (id: string, stageLabel: string) => ({
+    ...message,
+    id,
+    senderType: 'system',
+    content: '',
+    systemEvent: { kind: 'ticket_status_changed', stageLabel },
+  })
+
+  it('reads the header when the stage change arrived in a catch-up page and only once for the same change', async () => {
+    const update = stageMessage('progress', 'In progress')
+    const rpc = makeRpc(async () => ({ messages: [message, update], hasMore: false }))
+    rpc.getConversationLinkedTicket.mockResolvedValue({ label: 'In progress' })
+    const stream = await renderThread(rpc)
+    act(() => stream.onopen?.())
+    expect(await screen.findByTestId('ticket-label')).toHaveTextContent('In progress')
+    act(() => stream.onopen?.())
+    await waitFor(() => expect(rpc.listConversationMessages).toHaveBeenCalledTimes(2))
+    expect(rpc.getConversationLinkedTicket).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks a stage the initial messages contain when the parallel header read missed it', async () => {
+    const update = stageMessage('progress', 'In progress')
+    const rpc = makeRpc(async () => ({ messages: [message, update], hasMore: false }))
+    rpc.getMyConversation.mockResolvedValueOnce({
+      ...initialThread(),
+      linkedTicket: { label: 'Received' },
+      messages: [message, update],
+    })
+    rpc.getConversationLinkedTicket.mockResolvedValue({ label: 'In progress' })
+    const stream = await renderThread(rpc)
+    expect(screen.getByTestId('ticket-label')).toHaveTextContent('Received')
+    act(() => stream.onopen?.())
+    await waitFor(() => expect(screen.getByTestId('ticket-label')).toHaveTextContent('In progress'))
+  })
+
+  it('discards a slow catch-up page from the previous thread before it reads a ticket', async () => {
+    let answer: (page: Page) => void = () => {}
+    const rpc = makeRpc(() => new Promise<Page>((resolve) => (answer = resolve)))
+    const otherId = 'conversation_01h00000000000000000000001' as ConversationId
+    const client = new QueryClient()
+    const view = render(thread(rpc, client, CONVERSATION_ID))
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+    act(() => FakeEventSource.instances[0].onopen?.())
+    await waitFor(() => expect(rpc.listConversationMessages).toHaveBeenCalledTimes(1))
+
+    const original = initialThread()
+    rpc.getMyConversation.mockResolvedValueOnce({
+      ...original,
+      conversation: { ...original.conversation, id: otherId },
+      messages: [{ ...message, conversationId: otherId }],
+      linkedTicket: { label: 'Second ticket' },
+    })
+    rpc.getConversationLinkedTicket.mockResolvedValue({ label: 'First ticket' })
+    view.rerender(thread(rpc, client, otherId))
+    expect(await screen.findByText('Second ticket')).toBeInTheDocument()
+    await act(async () =>
+      answer({ messages: [message, stageMessage('a', 'First ticket')], hasMore: false })
+    )
+    expect(screen.getByTestId('ticket-label')).toHaveTextContent('Second ticket')
+    expect(rpc.getConversationLinkedTicket).not.toHaveBeenCalled()
+  })
+
+  it('keeps the new thread connected when a send on the previous thread settles late', async () => {
+    const rpc = makeRpc(async () => ({ messages: [], hasMore: false, status: 'closed' }))
+    const client = new QueryClient()
+    const pending = Promise.withResolvers<unknown>()
+    rpc.sendConversationMessage.mockReturnValueOnce(pending.promise)
+    const view = render(thread(rpc, client, CONVERSATION_ID, 0, 'Still there?'))
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(rpc.sendConversationMessage).toHaveBeenCalledTimes(1))
+
+    const otherId = 'conversation_01h00000000000000000000001' as ConversationId
+    const original = initialThread()
+    rpc.getMyConversation.mockResolvedValueOnce({
+      ...original,
+      conversation: { ...original.conversation, id: otherId },
+      messages: [{ ...message, conversationId: otherId }],
+      linkedTicket: { label: 'Second ticket' },
+    })
+    view.rerender(thread(rpc, client, otherId))
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(2))
+    await act(async () =>
+      pending.resolve({
+        conversation: original.conversation,
+        message: { ...message, id: 'late', content: 'Still there?' },
+      })
+    )
+    expect(FakeEventSource.instances).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+    act(() => FakeEventSource.instances[1].onopen?.())
+    expect(await screen.findByText(CLOSED_HINT)).toBeInTheDocument()
+    expect(screen.getByTestId('ticket-label')).toHaveTextContent('Second ticket')
+  })
+
+  it('catches up a ticket event that raced a successful session reload on the same thread', async () => {
+    const update = stageMessage('progress', 'In progress')
+    const rpc = makeRpc(async () => ({ messages: [message, update], hasMore: false }))
+    const client = new QueryClient()
+    const view = render(thread(rpc, client, CONVERSATION_ID))
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+    const reload = Promise.withResolvers<ReturnType<typeof initialThread>>()
+    rpc.getMyConversation.mockReturnValueOnce(reload.promise)
+    const delayed = Promise.withResolvers<{ label: string }>()
+    rpc.getConversationLinkedTicket
+      .mockReturnValueOnce(delayed.promise)
+      .mockResolvedValue({ label: 'Resolved' })
+    view.rerender(thread(rpc, client, CONVERSATION_ID, 1))
+    await waitFor(() => expect(rpc.getMyConversation).toHaveBeenCalledTimes(2))
+    act(() =>
+      FakeEventSource.instances[0].emit('message', {
+        kind: 'message',
+        conversationId: CONVERSATION_ID,
+        message: update,
+      })
+    )
+    expect(rpc.getConversationLinkedTicket).toHaveBeenCalledTimes(1)
+    await act(async () =>
+      reload.resolve({ ...initialThread(), linkedTicket: { label: 'Received' } })
+    )
+    await waitFor(() => expect(screen.getByTestId('ticket-label')).toHaveTextContent('Resolved'))
+    await act(async () => delayed.resolve({ label: 'In progress' }))
+    expect(screen.getByTestId('ticket-label')).toHaveTextContent('Resolved')
+    expect(FakeEventSource.instances).toHaveLength(1)
+  })
+
+  it('keeps catching up the open thread when the session reload fails', async () => {
+    const update = stageMessage('progress', 'In progress')
+    const rpc = makeRpc(async () => ({
+      messages: [message, update],
+      hasMore: false,
+      status: 'closed',
+    }))
+    const client = new QueryClient()
+    const view = render(thread(rpc, client, CONVERSATION_ID))
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+    rpc.getMyConversation.mockRejectedValueOnce(new Error('offline'))
+    rpc.getConversationLinkedTicket.mockResolvedValue({ label: 'In progress' })
+    view.rerender(thread(rpc, client, CONVERSATION_ID, 1))
+    await waitFor(() => expect(rpc.getMyConversation).toHaveBeenCalledTimes(2))
+    act(() => FakeEventSource.instances.at(-1)?.onopen?.())
+    expect(await screen.findByText(CLOSED_HINT)).toBeInTheDocument()
+    expect(await screen.findByTestId('ticket-label')).toHaveTextContent('In progress')
+  })
+
+  it('retries a missed stage after a failed header read on the next catch-up', async () => {
+    const update = stageMessage('progress', 'In progress')
+    const rpc = makeRpc(async () => ({ messages: [message, update], hasMore: false }))
+    rpc.getConversationLinkedTicket
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ label: 'In progress' })
+    const stream = await renderThread(rpc)
+    act(() => stream.onopen?.())
+    await waitFor(() => expect(rpc.getConversationLinkedTicket).toHaveBeenCalledTimes(1))
+    act(() => stream.onopen?.())
+    expect(await screen.findByTestId('ticket-label')).toHaveTextContent('In progress')
+    expect(rpc.getConversationLinkedTicket).toHaveBeenCalledTimes(2)
+  })
+
+  it('never lets a late ticket read move the header back to an older stage', async () => {
+    const older = Promise.withResolvers<{ label: string }>()
+    const rpc = makeRpc(async () => ({ messages: [message], hasMore: false }))
+    rpc.getConversationLinkedTicket
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValue({ label: 'Resolved' })
+    const stream = await renderThread(rpc)
+    const send = (id: string, stage: string) =>
+      act(() =>
+        stream.emit('message', {
+          kind: 'message',
+          conversationId: CONVERSATION_ID,
+          message: stageMessage(id, stage),
+        })
+      )
+    send('progress', 'In progress')
+    await waitFor(() => expect(rpc.getConversationLinkedTicket).toHaveBeenCalledTimes(1))
+    send('resolved', 'Resolved')
+    expect(await screen.findByTestId('ticket-label')).toHaveTextContent('Resolved')
+    await act(async () => older.resolve({ label: 'In progress' }))
+    expect(screen.getByTestId('ticket-label')).toHaveTextContent('Resolved')
+  })
+
   it('shows a close that happened before the stream opened', async () => {
     // The server's view by the time the stream opens: closed.
     const rpc = makeRpc(async () => ({ messages: [message], hasMore: false, status: 'closed' }))
