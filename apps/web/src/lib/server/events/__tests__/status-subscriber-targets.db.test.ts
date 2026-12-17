@@ -256,6 +256,22 @@ describe.skipIf(!fixture.available)('status incident emails (execution-level)', 
     expect(notified).not.toContain(P_PICKER)
   })
 
+  it('uses the opening message for publication mail when two updates have the same timestamp', async () => {
+    const ids = [createId('status_update'), createId('status_update')].sort()
+    const first = ids[0]!
+    const next = ids[1]!
+    const createdAt = new Date()
+    // Insert in reverse order so a timestamp tie cannot rely on physical row order.
+    await testDb.insert(statusIncidentUpdates).values([
+      { id: next, incidentId: INCIDENT, status: 'identified', body: 'Later message', createdAt },
+      { id: first, incidentId: INCIDENT, status: 'investigating', body: 'Opening message', createdAt },
+    ])
+    const targets = await getStatusSubscriberTargets(incidentCreated, context)
+    const emails = targets.filter((target) => target.type === 'email')
+    expect(emails.length).toBeGreaterThan(0)
+    for (const email of emails) expect(email.config).toMatchObject({ body: 'Opening message' })
+  })
+
   it('tells no one while the status page is unpublished', async () => {
     statusSettings.enabled = false
     expect(await getStatusSubscriberTargets(incidentCreated, context)).toEqual([])
