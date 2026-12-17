@@ -2,7 +2,7 @@
  * The Analytics page: who may open it and read its data, and the section in
  * the URL.
  *
- * Journeys: INT-AN-01, INT-AN-02.
+ * Journeys: INT-AN-01, INT-AN-02, INT-AN-04.
  */
 import { test, expect } from '../../support/fixtures'
 import { callServerFn } from '../../support/server-fns'
@@ -61,3 +61,33 @@ test(
     await expect(section('Feedback')).not.toHaveAttribute('data-active', 'true')
   }
 )
+
+for (const width of [390, 1440]) {
+  test(
+    `INT-AN-04 at ${width}px section switching becomes available with the client`,
+    { tag: '@nightly' },
+    async ({ asPerson }) => {
+      const admin = await asPerson('admin')
+      await admin.setViewportSize({ width, height: 850 })
+      const release = Promise.withResolvers<void>()
+      await admin.route(/\/assets\/.*\.js(?:\?|$)/, async (route) => {
+        await release.promise
+        return route.continue()
+      })
+      const item =
+        width < 1024
+          ? admin.getByRole('combobox', { name: 'Section' })
+          : admin.locator('[data-side-pane]').getByRole('button', { name: 'Overview' })
+      try {
+        await admin.goto('/admin/analytics?section=feedback', { waitUntil: 'commit' })
+        await expect(item).toBeVisible()
+        expect(await item.isDisabled()).toBe(true)
+      } finally {
+        release.resolve()
+      }
+      await item.click()
+      if (width < 1024) await admin.getByRole('option', { name: 'Overview' }).click()
+      await expect(admin).toHaveURL(/section=overview/)
+    }
+  )
+}
