@@ -308,12 +308,10 @@ async function run(args: Args): Promise<unknown> {
 
 try {
   const out = await run(JSON.parse(process.argv[2] ?? '{}') as Args)
-  // Several services emit their events fire-and-forget (void promise): let
-  // those outbox writes land before the process exits.
-  await new Promise((r) => setTimeout(r, 1_500))
+  // Let Bun finish any pending outbox writes. The caller waits for
+  // process exit, so a slow event is still part of this operation.
   // Marked, since the app's logger may write to stdout too.
   process.stdout.write(`\n__RESULT__${JSON.stringify(out ?? {})}\n`)
-  process.exit(0)
 } catch (err) {
   console.error(err instanceof Error ? (err.stack ?? err.message) : String(err))
   process.exit(1)

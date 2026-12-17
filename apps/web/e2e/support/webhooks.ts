@@ -149,7 +149,10 @@ export function hookOp<T = Record<string, unknown>>(args: Record<string, unknown
       {
         encoding: 'utf-8',
         cwd: resolve(here, '../..'),
-        env: { ...process.env, LOG_LEVEL: 'error' },
+        // The child exits naturally once its work is done. Retire idle
+        // connections promptly, without cutting off an active query.
+        env: { ...process.env, LOG_LEVEL: 'error', DB_IDLE_TIMEOUT: '1' },
+        timeout: 30_000,
       }
     )
     const line = out.split('\n').find((l) => l.startsWith('__RESULT__'))
