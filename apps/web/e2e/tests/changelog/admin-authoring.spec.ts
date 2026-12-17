@@ -471,6 +471,43 @@ test(
 )
 
 test(
+  'CHG-A-16b a committed deletion disappears when its response is lost',
+  { tag: '@nightly' },
+  async ({ asPerson, playwright, marker }) => {
+    const api = await personApi(playwright, 'admin')
+    const entry = await createEntry(api, { title: marker + ' targeted', state: 'draft' })
+    const sibling = await createEntry(api, { title: marker + ' untouched', state: 'draft' })
+    await api.dispose()
+    const admin = await asPerson('admin')
+    await admin.goto('/admin/changelog')
+    const row = listRow(admin, entry.title)
+    await row.hover()
+    await row.getByRole('button').last().click()
+    await admin.getByRole('menuitem', { name: 'Delete' }).click()
+    const dialog = admin.getByRole('alertdialog', { name: 'Delete changelog entry?' })
+    await expect(dialog).toBeVisible()
+    let attempts = 0
+    const deleteId = serverFnId('deleteChangelogFn')
+    await admin.route(
+      (url) => url.pathname.endsWith('/' + deleteId),
+      async (route) => {
+        expect(route.request().postData()).toContain(entry.id)
+        attempts++
+        const response = await route.fetch({ maxRetries: 0 })
+        expect(response.status()).toBe(200)
+        await route.abort('failed')
+      }
+    )
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect.poll(async () => (await entryRow(entry.id)).deleted_at).not.toBeNull()
+    expect((await entryRow(sibling.id)).deleted_at).toBeNull()
+    await expect(row).toHaveCount(0)
+    await expect(listRow(admin, sibling.title)).toBeVisible()
+    expect(attempts).toBe(1)
+  }
+)
+
+test(
   'CHG-A-18 a display date is what the portal shows; the admin row says "Showing as"',
   { tag: '@core' },
   async ({ asPerson, page, playwright, marker }) => {
