@@ -16,7 +16,7 @@
  * The run row was always the real queue entry here — it carries the status the
  * UI polls — so the job row holds only the id needed to find it again.
  */
-import { enqueueJob, type ClaimedJob } from '@/lib/server/jobs/job-queue'
+import { enqueueJob, type ClaimedJob, type JobSqlExecutor } from '@/lib/server/jobs/job-queue'
 import { runImportCommitJob } from './import-run-processor'
 import { logger } from '@/lib/server/logger'
 import type { ImportCommitJobData } from './import-run-processor'
@@ -27,9 +27,13 @@ const log = logger.child({ component: 'import-queue' })
 export const IMPORT_QUEUE = 'import'
 
 /** Enqueue a commit job. Returns once the row is committed (not once it runs). */
-export async function enqueueImportCommitJob(data: ImportCommitJobData): Promise<void> {
+export async function enqueueImportCommitJob(
+  data: ImportCommitJobData,
+  executor?: JobSqlExecutor
+): Promise<void> {
   await enqueueJob({
     queue: IMPORT_QUEUE,
+    executor,
     payload: { ...data },
     // Stated here as well as on the definition. The definition is what the
     // scheduler and the claim read; this is what a reader of the import path

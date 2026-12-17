@@ -38,6 +38,31 @@ describe('ConfirmDialog', () => {
     })
   })
 
+  it('ignores Escape during an async confirmation and allows it after failure', async () => {
+    const request = Promise.withResolvers<void>()
+    const onOpenChange = vi.fn()
+    render(
+      <ConfirmDialog
+        open
+        onOpenChange={onOpenChange}
+        title="Delete entry?"
+        confirmLabel="Delete"
+        onConfirm={() => request.promise}
+      />
+    )
+    const confirm = screen.getByRole('button', { name: 'Delete' })
+    const dialog = screen.getByRole('alertdialog')
+    fireEvent.click(confirm)
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(confirm).toBeDisabled()
+
+    request.reject(new Error('offline'))
+    await waitFor(() => expect(confirm).not.toBeDisabled())
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+
   it('does not reject when the async confirm fails', async () => {
     const onConfirm = vi.fn(() => Promise.reject(new Error('nope')))
 

@@ -119,6 +119,11 @@ const NO_ANSWER = /failed to fetch|networkerror|load failed|fetch failed|network
 const REPLACED_BY_UPDATE =
   /dynamically imported module|importing a module script failed|unable to preload css/i
 
+// A new document can pick up the current asset URLs if this build has gone away.
+export function isModuleLoadError(message: string): boolean {
+  return REPLACED_BY_UPDATE.test(message) || message === STALE_BUILD_MESSAGE
+}
+
 function messageOf(error: unknown): string {
   if (typeof error === 'string') return error
   if (error !== null && typeof error === 'object' && 'message' in error) {
@@ -206,7 +211,7 @@ export function describeError(
   }
 
   // The server, or the browser, saying this page was built before an update.
-  if (REPLACED_BY_UPDATE.test(message) || message === STALE_BUILD_MESSAGE) {
+  if (isModuleLoadError(message)) {
     if (!audience.team) return quiet
     return {
       title: words.updatedTitle,

@@ -574,6 +574,41 @@ describe('dispatchWorkflowsForEvent', () => {
       )
     })
 
+    it('an automated spam close takes the escalated branch without recording customer engagement', async () => {
+      findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)
+      resumeWorkflowRun.mockResolvedValue({
+        id: assistantWaitingRun.id,
+        workflowId: 'workflow_abc',
+        subjectPrincipalId: 'principal_visitor',
+        state: 'running',
+      })
+      // close-if-spam uses a bounded service actor with no principal.
+      await dispatchWorkflowsForEvent({
+        ...base,
+        actor: { type: 'service' },
+        type: 'conversation.status_changed',
+        data: {
+          conversation: {
+            id: 'conversation_1',
+            status: 'closed',
+            channel: 'messenger',
+            priority: 'none',
+          },
+          previousStatus: 'open',
+          newStatus: 'closed',
+        },
+      })
+
+      expect(resumeWorkflowRun).toHaveBeenCalledExactlyOnceWith(assistantWaitingRun.id, {
+        assistantOutcome: 'escalated',
+      })
+      expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        excludeRunId: assistantWaitingRun.id,
+      })
+      expect(order).toEqual(['interrupt', 'dispatch'])
+      expect(logRunEvent).not.toHaveBeenCalled()
+    })
+
     it('a close resumes the parked assistant-wait down the default edge INSTEAD of interrupting it, but still interrupts every other waiting run, and does NOT log the funnel event', async () => {
       findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)
       // A close still claims/resumes the run (resumed is truthy) — the point
