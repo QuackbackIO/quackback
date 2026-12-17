@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Референтен номер",
   "common.errorPage.copyReference": "Копиране на референтния номер",
   "common.errorPage.tryAgain": "Опитайте отново",
+  "common.errorPage.reload": "Презареждане",
+  "common.errorPage.reloadDescription": "Презаредете, за да продължите работа.",
   "common.errorPage.goHome": "Към началната страница",
   "portal.header.auth.accountMenu": "Отваряне на менюто на акаунта",
   "portal.feedback.header.titleLabel": "Заглавие",

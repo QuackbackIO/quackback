@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Референца",
   "common.errorPage.copyReference": "Копирај референцу",
   "common.errorPage.tryAgain": "Покушајте поново",
+  "common.errorPage.reload": "Поново учитај",
+  "common.errorPage.reloadDescription": "Поново учитајте страницу да бисте наставили рад.",
   "common.errorPage.goHome": "Иди на почетну",
   "portal.header.auth.accountMenu": "Отвори мени налога",
   "portal.feedback.header.titleLabel": "Наслов предлога",

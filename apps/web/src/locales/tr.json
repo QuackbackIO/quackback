@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Referans",
   "common.errorPage.copyReference": "Referansı kopyala",
   "common.errorPage.tryAgain": "Tekrar dene",
+  "common.errorPage.reload": "Yenile",
+  "common.errorPage.reloadDescription": "Çalışmaya devam etmek için sayfayı yenileyin.",
   "common.errorPage.goHome": "Ana sayfaya git",
   "portal.header.auth.accountMenu": "Hesap menüsünü aç",
   "portal.feedback.header.titleLabel": "Geri bildirim başlığı",

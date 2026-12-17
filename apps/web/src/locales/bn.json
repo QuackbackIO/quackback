@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "রেফারেন্স",
   "common.errorPage.copyReference": "রেফারেন্স কপি করুন",
   "common.errorPage.tryAgain": "আবার চেষ্টা করুন",
+  "common.errorPage.reload": "রিলোড করুন",
+  "common.errorPage.reloadDescription": "কাজ চালিয়ে যেতে রিলোড করুন।",
   "common.errorPage.goHome": "হোমে যান",
   "portal.header.auth.accountMenu": "অ্যাকাউন্ট মেনু খুলুন",
   "portal.feedback.header.titleLabel": "ফিডব্যাকের শিরোনাম",

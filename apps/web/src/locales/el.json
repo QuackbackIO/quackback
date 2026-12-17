@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Κωδικός αναφοράς",
   "common.errorPage.copyReference": "Αντιγραφή κωδικού αναφοράς",
   "common.errorPage.tryAgain": "Δοκιμάστε ξανά",
+  "common.errorPage.reload": "Ανανέωση",
+  "common.errorPage.reloadDescription": "Ανανεώστε τη σελίδα για να συνεχίσετε.",
   "common.errorPage.goHome": "Μετάβαση στην αρχική",
   "portal.header.auth.accountMenu": "Άνοιγμα μενού λογαριασμού",
   "portal.feedback.header.titleLabel": "Τίτλος feedback",

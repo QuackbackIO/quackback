@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Rujukan",
   "common.errorPage.copyReference": "Salin rujukan",
   "common.errorPage.tryAgain": "Cuba lagi",
+  "common.errorPage.reload": "Muat semula",
+  "common.errorPage.reloadDescription": "Muat semula untuk terus bekerja.",
   "common.errorPage.goHome": "Ke laman utama",
   "portal.header.auth.accountMenu": "Buka menu akaun",
   "portal.feedback.header.titleLabel": "Tajuk maklum balas",

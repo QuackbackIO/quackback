@@ -2277,6 +2277,8 @@
   "common.errorPage.reference": "Код помилки",
   "common.errorPage.copyReference": "Скопіювати код",
   "common.errorPage.tryAgain": "Спробувати ще раз",
+  "common.errorPage.reload": "Перезавантажити",
+  "common.errorPage.reloadDescription": "Перезавантажте сторінку, щоб продовжити роботу.",
   "common.errorPage.goHome": "На головну",
   "portal.header.auth.accountMenu": "Відкрити меню акаунта",
   "portal.feedback.header.titleLabel": "Заголовок відгуку",

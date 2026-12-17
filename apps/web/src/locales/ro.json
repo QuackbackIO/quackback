@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Referință",
   "common.errorPage.copyReference": "Copiați referința",
   "common.errorPage.tryAgain": "Încercați din nou",
+  "common.errorPage.reload": "Reîncărcați",
+  "common.errorPage.reloadDescription": "Reîncărcați pagina pentru a continua să lucrați.",
   "common.errorPage.goHome": "Pagina principală",
   "portal.header.auth.accountMenu": "Deschideți meniul contului",
   "portal.feedback.header.titleLabel": "Titlul feedbackului",

@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Atsauces kods",
   "common.errorPage.copyReference": "Kopēt atsauces kodu",
   "common.errorPage.tryAgain": "Mēģināt vēlreiz",
+  "common.errorPage.reload": "Pārlādēt",
+  "common.errorPage.reloadDescription": "Pārlādējiet lapu, lai turpinātu darbu.",
   "common.errorPage.goHome": "Uz sākumu",
   "portal.header.auth.accountMenu": "Atvērt konta izvēlni",
   "portal.feedback.header.titleLabel": "Ieraksta virsraksts",

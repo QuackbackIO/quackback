@@ -2277,6 +2277,8 @@
   "common.errorPage.reference": "Numer referencyjny",
   "common.errorPage.copyReference": "Kopiuj numer referencyjny",
   "common.errorPage.tryAgain": "Spróbuj ponownie",
+  "common.errorPage.reload": "Odśwież",
+  "common.errorPage.reloadDescription": "Odśwież, aby dalej pracować.",
   "common.errorPage.goHome": "Przejdź do strony głównej",
   "portal.header.auth.accountMenu": "Otwórz menu konta",
   "portal.feedback.header.titleLabel": "Tytuł zgłoszenia",

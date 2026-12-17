@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Identifikatorius",
   "common.errorPage.copyReference": "Kopijuoti identifikatorių",
   "common.errorPage.tryAgain": "Bandyti dar kartą",
+  "common.errorPage.reload": "Įkelti iš naujo",
+  "common.errorPage.reloadDescription": "Įkelkite puslapį iš naujo, kad galėtumėte dirbti toliau.",
   "common.errorPage.goHome": "Į pradžią",
   "portal.header.auth.accountMenu": "Atidaryti paskyros meniu",
   "portal.feedback.header.titleLabel": "Atsiliepimo pavadinimas",

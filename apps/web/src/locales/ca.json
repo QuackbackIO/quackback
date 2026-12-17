@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Referència",
   "common.errorPage.copyReference": "Copia la referència",
   "common.errorPage.tryAgain": "Torna-ho a provar",
+  "common.errorPage.reload": "Torna a carregar",
+  "common.errorPage.reloadDescription": "Torna a carregar la pàgina per continuar treballant.",
   "common.errorPage.goHome": "Ves a l’inici",
   "portal.header.auth.accountMenu": "Obre el menú del compte",
   "portal.feedback.header.titleLabel": "Títol",

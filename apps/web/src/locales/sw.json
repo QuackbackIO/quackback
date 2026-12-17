@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Namba ya kumbukumbu",
   "common.errorPage.copyReference": "Nakili namba ya kumbukumbu",
   "common.errorPage.tryAgain": "Jaribu tena",
+  "common.errorPage.reload": "Pakia upya",
+  "common.errorPage.reloadDescription": "Pakia upya ili kuendelea kufanya kazi.",
   "common.errorPage.goHome": "Nenda mwanzo",
   "portal.header.auth.accountMenu": "Fungua menyu ya akaunti",
   "portal.feedback.header.titleLabel": "Kichwa cha mrejesho",

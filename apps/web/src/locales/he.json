@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "מספר אסמכתה",
   "common.errorPage.copyReference": "העתקת מספר האסמכתה",
   "common.errorPage.tryAgain": "ניסיון נוסף",
+  "common.errorPage.reload": "טעינה מחדש",
+  "common.errorPage.reloadDescription": "טענו מחדש כדי להמשיך לעבוד.",
   "common.errorPage.goHome": "מעבר לדף הבית",
   "portal.header.auth.accountMenu": "פתיחת תפריט החשבון",
   "portal.feedback.header.titleLabel": "כותרת המשוב",

@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Riferimento",
   "common.errorPage.copyReference": "Copia riferimento",
   "common.errorPage.tryAgain": "Riprova",
+  "common.errorPage.reload": "Ricarica",
+  "common.errorPage.reloadDescription": "Ricarica per continuare a lavorare.",
   "common.errorPage.goHome": "Vai alla Home",
   "portal.header.auth.accountMenu": "Apri il menu dell’account",
   "portal.feedback.header.titleLabel": "Titolo del feedback",

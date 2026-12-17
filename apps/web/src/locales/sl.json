@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Sklic",
   "common.errorPage.copyReference": "Kopiraj sklic",
   "common.errorPage.tryAgain": "Poskusi znova",
+  "common.errorPage.reload": "Znova naloži",
+  "common.errorPage.reloadDescription": "Za nadaljevanje dela znova naložite stran.",
   "common.errorPage.goHome": "Na domačo stran",
   "portal.header.auth.accountMenu": "Odpri meni računa",
   "portal.feedback.header.titleLabel": "Naslov prispevka",

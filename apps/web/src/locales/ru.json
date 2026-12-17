@@ -2277,6 +2277,8 @@
   "common.errorPage.reference": "Код ошибки",
   "common.errorPage.copyReference": "Скопировать код",
   "common.errorPage.tryAgain": "Попробовать снова",
+  "common.errorPage.reload": "Перезагрузить",
+  "common.errorPage.reloadDescription": "Перезагрузите страницу, чтобы продолжить работу.",
   "common.errorPage.goHome": "На главную",
   "portal.header.auth.accountMenu": "Открыть меню аккаунта",
   "portal.feedback.header.titleLabel": "Заголовок предложения",

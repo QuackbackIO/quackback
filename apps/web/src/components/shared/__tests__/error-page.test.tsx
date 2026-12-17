@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, afterEach, vi } from 'vitest'
-import { act, render, screen, cleanup } from '@testing-library/react'
+import { act, render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { ENTITLEMENTS } from '@/lib/server/domains/settings'
 import { PLAN_FEATURE_NAMES } from '../plan-refusal-copy'
 import pl from '@/locales/pl.json'
-import { withoutPageScopedMessages } from '@/lib/shared/i18n'
+import { loadPortalMessages, withoutPageScopedMessages } from '@/lib/shared/i18n'
 import { DocumentLocaleContext } from '../document-locale-context'
 
 import {
@@ -86,6 +86,62 @@ describe('the paused-seat page', () => {
 
 describe('DefaultErrorPage', () => {
   afterEach(() => cleanup())
+
+  it.each([
+    'Failed to fetch dynamically imported module: /assets/user-detail-abc.js',
+    'Importing a module script failed.',
+    'Unable to preload CSS for /assets/analytics.css',
+  ])('offers explicit reload for a missing asset and keeps its path off screen (%s)', (message) => {
+    const reset = vi.fn()
+    render(<DefaultErrorPage error={new TypeError(message)} reset={reset} />)
+    expect(screen.queryByText(/assets\//)).toBeNull()
+    expect(screen.getByText('Reload to keep working.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeEnabled()
+    expect(screen.getAllByRole('button')[0]).toHaveAccessibleName('Reload')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(reset).toHaveBeenCalledOnce()
+  })
+
+  it('reloads once without resetting the same stale route', () => {
+    const reset = vi.fn()
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+    try {
+      render(
+        <DefaultErrorPage
+          error={new TypeError('Importing a module script failed.')}
+          reset={reset}
+        />
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
+      expect(reload).toHaveBeenCalledOnce()
+      expect(reset).not.toHaveBeenCalled()
+    } finally {
+      reload.mockRestore()
+    }
+  })
+
+  it('translates Reload with the portal catalog and the page-specific strings', async () => {
+    const seed = await loadPortalMessages('pl')
+    render(
+      <DocumentLocaleContext.Provider value="pl">
+        <IntlProvider locale="pl" defaultLocale="en" messages={seed} onError={() => {}}>
+          <DefaultErrorPage error={new TypeError('Importing a module script failed.')} />
+        </IntlProvider>
+      </DocumentLocaleContext.Provider>
+    )
+    expect(
+      await screen.findByRole('button', { name: pl['common.errorPage.reload'] }, { timeout: 5000 })
+    ).toBeEnabled()
+    expect(screen.getByText(pl['common.errorPage.reloadDescription'])).toBeInTheDocument()
+  })
+
+  it('retries an ordinary error in place without offering a reload', () => {
+    const reset = vi.fn()
+    render(<DefaultErrorPage error={new TypeError('Failed to fetch')} reset={reset} />)
+    expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(reset).toHaveBeenCalledOnce()
+  })
 
   it('shows a friendly permission notice for authorization errors', () => {
     render(<DefaultErrorPage error={new Error('Access denied: Requires [admin], got member')} />)

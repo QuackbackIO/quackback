@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Hivatkozási kód",
   "common.errorPage.copyReference": "Hivatkozási kód másolása",
   "common.errorPage.tryAgain": "Próbáld újra",
+  "common.errorPage.reload": "Újratöltés",
+  "common.errorPage.reloadDescription": "A munka folytatásához töltsd újra az oldalt.",
   "common.errorPage.goHome": "Kezdőlap",
   "portal.header.auth.accountMenu": "Fiókmenü megnyitása",
   "portal.feedback.header.titleLabel": "A visszajelzés címe",

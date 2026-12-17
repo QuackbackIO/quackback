@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Лавлах дугаар",
   "common.errorPage.copyReference": "Лавлах дугаарыг хуулах",
   "common.errorPage.tryAgain": "Дахин оролдох",
+  "common.errorPage.reload": "Дахин ачаалах",
+  "common.errorPage.reloadDescription": "Үргэлжлүүлэн ажиллахын тулд дахин ачаална уу.",
   "common.errorPage.goHome": "Нүүр хуудас руу очих",
   "portal.header.auth.accountMenu": "Бүртгэлийн цэс нээх",
   "portal.feedback.header.titleLabel": "Саналын гарчиг",

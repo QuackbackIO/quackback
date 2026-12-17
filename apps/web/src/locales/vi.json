@@ -2269,6 +2269,8 @@
   "common.errorPage.reference": "Mã tham chiếu",
   "common.errorPage.copyReference": "Sao chép mã tham chiếu",
   "common.errorPage.tryAgain": "Thử lại",
+  "common.errorPage.reload": "Tải lại",
+  "common.errorPage.reloadDescription": "Tải lại để tiếp tục làm việc.",
   "common.errorPage.goHome": "Về trang chủ",
   "portal.header.auth.accountMenu": "Mở menu tài khoản",
   "portal.feedback.header.titleLabel": "Tiêu đề góp ý",
