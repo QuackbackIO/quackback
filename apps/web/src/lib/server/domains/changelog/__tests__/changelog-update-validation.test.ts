@@ -26,6 +26,7 @@ vi.mock('../changelog-embedding.service', () => ({
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { changelogEntries, eq, principal, user } from '@/lib/server/db'
+import { dispatchChangelogPublished } from '@/lib/server/events/dispatch'
 import { createChangelog, updateChangelog } from '../changelog.service'
 import { embedChangelogEntryOnPublish } from '../changelog-embedding.service'
 
@@ -54,12 +55,12 @@ async function seedEntry(): Promise<ChangelogId> {
   return entry.id
 }
 
-async function storedContent(id: ChangelogId): Promise<string> {
+async function storedEntry(id: ChangelogId) {
   const [row] = await testDb
-    .select({ content: changelogEntries.content })
+    .select({ content: changelogEntries.content, notifiedAt: changelogEntries.notifiedAt })
     .from(changelogEntries)
     .where(eq(changelogEntries.id, id))
-  return row.content
+  return row
 }
 
 describe.skipIf(!fixture.available)('changelog update validation (real DB)', () => {
@@ -81,7 +82,7 @@ describe.skipIf(!fixture.available)('changelog update validation (real DB)', () 
 
     await updateChangelog(id, { content: 'A new body' })
 
-    expect(await storedContent(id)).toBe('A new body')
+    expect((await storedEntry(id)).content).toBe('A new body')
   })
   it('CHG-A-33 update refuses an empty body like create does', async () => {
     const id = await seedEntry()
@@ -90,7 +91,54 @@ describe.skipIf(!fixture.available)('changelog update validation (real DB)', () 
       code: 'VALIDATION_ERROR',
       message: 'Content is required',
     })
-    expect(await storedContent(id)).toBe('The original body')
+    expect((await storedEntry(id)).content).toBe('The original body')
+  })
+
+  it.each([
+    { title: 'A new title', content: 'The original body' },
+    { title: 'Release', content: 'A new body' },
+  ])(
+    'refreshes search without announcing a published edit again ($title, $content)',
+    async (text) => {
+      const id = await seedEntry()
+      const published = { type: 'published', publishAt: new Date('2025-06-01T12:00:00Z') } as const
+      vi.mocked(embedChangelogEntryOnPublish).mockClear()
+      vi.mocked(dispatchChangelogPublished).mockClear()
+      await updateChangelog(id, { publishState: published })
+      await vi.waitFor(() => expect(dispatchChangelogPublished).toHaveBeenCalledOnce())
+      expect(embedChangelogEntryOnPublish).toHaveBeenCalledExactlyOnceWith(id)
+
+      const { notifiedAt } = await storedEntry(id)
+      expect(notifiedAt).not.toBeNull()
+
+      // The editor includes the publication date even when it hasn't changed.
+      await updateChangelog(id, { ...text, publishState: published })
+      expect(await storedEntry(id)).toEqual({ content: text.content, notifiedAt })
+      expect(embedChangelogEntryOnPublish).toHaveBeenCalledTimes(2)
+
+      await updateChangelog(id, { ...text, publishState: published, announceOnLauncher: true })
+      expect((await storedEntry(id)).notifiedAt).toEqual(notifiedAt)
+      expect(embedChangelogEntryOnPublish).toHaveBeenCalledTimes(2)
+      expect(dispatchChangelogPublished).toHaveBeenCalledOnce()
+    }
+  )
+
+  it('indexes a silently published entry again after edits made as a draft', async () => {
+    const id = await seedEntry()
+    const publish = { publishState: { type: 'published' }, notify: false } as const
+    vi.mocked(embedChangelogEntryOnPublish).mockClear()
+    vi.mocked(dispatchChangelogPublished).mockClear()
+    await updateChangelog(id, publish)
+    await vi.waitFor(() => expect(embedChangelogEntryOnPublish).toHaveBeenCalledExactlyOnceWith(id))
+
+    const { notifiedAt } = await storedEntry(id)
+    expect(notifiedAt).not.toBeNull()
+    await updateChangelog(id, { publishState: { type: 'draft' }, content: 'Revised as a draft' })
+    expect(embedChangelogEntryOnPublish).toHaveBeenCalledTimes(1)
+    await updateChangelog(id, publish)
+    expect(await storedEntry(id)).toEqual({ content: 'Revised as a draft', notifiedAt })
+    expect(embedChangelogEntryOnPublish).toHaveBeenCalledTimes(2)
+    expect(dispatchChangelogPublished).not.toHaveBeenCalled()
   })
 
   it('CHG-A-45 an edit to the title or body re-embeds the entry; other edits do not', async () => {
