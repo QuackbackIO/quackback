@@ -3,7 +3,7 @@
  * small per-mount result cache and in-flight abort. Shared by the widget
  * Help tab and the /hc hero search.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { frameRequestCredentials } from '@/lib/client/widget-frame'
 
 export interface KbSearchArticle {
@@ -42,78 +42,78 @@ export function useKbSearch({
 }): { results: KbSearchArticle[]; isSearching: boolean } {
   const [results, setResults] = useState<KbSearchArticle[]>([])
   const [isSearching, setIsSearching] = useState(false)
-  const abortRef = useRef<AbortController | null>(null)
   const cacheRef = useRef(new Map<string, KbSearchArticle[]>())
   // Latest callback without retriggering the debounce effect.
   const onResultsRef = useRef(onResults)
   onResultsRef.current = onResults
   const getHeadersRef = useRef(getHeaders)
   getHeadersRef.current = getHeaders
-  const sessionVersionRef = useRef(sessionVersion)
-  sessionVersionRef.current = sessionVersion
-
-  const doSearch = useCallback(
-    async (q: string, loc: string | undefined, version: number | undefined) => {
-      if (!q.trim()) {
-        setResults([])
-        return
-      }
-
-      const cacheKey = `${version ?? ''}:${loc ?? ''}:${q}`
-      const cached = cacheRef.current.get(cacheKey)
-      if (cached) {
-        setResults(cached)
-        onResultsRef.current?.(cached)
-        return
-      }
-
-      if (cacheRef.current.size >= CACHE_SIZE) {
-        const firstKey = cacheRef.current.keys().next().value!
-        cacheRef.current.delete(firstKey)
-      }
-
-      abortRef.current?.abort()
-      const controller = new AbortController()
-      abortRef.current = controller
-
-      setIsSearching(true)
-      try {
-        const params = new URLSearchParams({ q, limit: String(limit) })
-        if (loc) params.set('locale', loc)
-        const res = await fetch(`/api/widget/kb-search?${params.toString()}`, {
-          signal: controller.signal,
-          headers: getHeadersRef.current?.(),
-          // In a widget frame without the portal session, no cookies.
-          credentials: frameRequestCredentials(),
-        })
-        if (!res.ok) return
-        if (version !== sessionVersionRef.current) return
-        const data = await res.json()
-        const articles: KbSearchArticle[] = data.data?.articles ?? []
-        cacheRef.current.set(cacheKey, articles)
-        setResults(articles)
-        onResultsRef.current?.(articles)
-      } catch (e) {
-        if (e instanceof DOMException && e.name === 'AbortError') return
-      } finally {
-        setIsSearching(false)
-      }
-    },
-    [limit]
-  )
 
   useEffect(() => {
-    abortRef.current?.abort()
-    abortRef.current = null
     cacheRef.current.clear()
     setResults([])
     setIsSearching(false)
   }, [sessionVersion])
 
   useEffect(() => {
-    const timer = setTimeout(() => void doSearch(query, locale, sessionVersion), DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-  }, [query, locale, sessionVersion, doSearch])
+    if (!query.trim()) {
+      setResults([])
+      setIsSearching(false)
+      return
+    }
+
+    // The debounce and the request belong to the same lookup. A clear or a
+    // cache hit must retire the previous request even though neither fetches.
+    const controller = new AbortController()
+    const { signal } = controller
+
+    async function search() {
+      const key = JSON.stringify([sessionVersion, locale, limit, query])
+      const cache = cacheRef.current
+      const cached = cache.get(key)
+      if (cached) {
+        setResults(cached)
+        setIsSearching(false)
+        onResultsRef.current?.(cached)
+        return
+      }
+
+      setIsSearching(true)
+      try {
+        const params = new URLSearchParams({ q: query, limit: String(limit) })
+        if (locale) params.set('locale', locale)
+        const res = await fetch(`/api/widget/kb-search?${params.toString()}`, {
+          signal,
+          headers: getHeadersRef.current?.(),
+          // In a widget frame without the portal session, no cookies.
+          credentials: frameRequestCredentials(),
+        })
+        if (signal.aborted) return
+        if (!res.ok) {
+          setResults([])
+          return
+        }
+        const data = await res.json()
+        if (signal.aborted) return
+
+        const articles: KbSearchArticle[] = data.data?.articles ?? []
+        if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value!)
+        cache.set(key, articles)
+        setResults(articles)
+        onResultsRef.current?.(articles)
+      } catch {
+        if (!signal.aborted) setResults([])
+      } finally {
+        if (!signal.aborted) setIsSearching(false)
+      }
+    }
+
+    const timer = setTimeout(() => void search(), DEBOUNCE_MS)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [query, locale, sessionVersion, limit])
 
   return { results, isSearching }
 }
