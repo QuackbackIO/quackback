@@ -214,6 +214,42 @@ const LABELS = defineMessages({
     id: 'admin.settings.developers.webhookEvents.ticketExternalStatusChanged.label',
     defaultMessage: 'Linked Issue Status Changed',
   },
+  'ticket.due_changed': {
+    id: 'admin.settings.developers.webhookEvents.ticketDueChanged.label',
+    defaultMessage: 'Ticket Due Date Changed',
+  },
+  'ticket.due_soon': {
+    id: 'admin.settings.developers.webhookEvents.ticketDueSoon.label',
+    defaultMessage: 'Ticket Due Soon',
+  },
+  'ticket.overdue': {
+    id: 'admin.settings.developers.webhookEvents.ticketOverdue.label',
+    defaultMessage: 'Ticket Overdue',
+  },
+  'ticket.subscriber_added': {
+    id: 'admin.settings.developers.webhookEvents.ticketSubscriberAdded.label',
+    defaultMessage: 'Ticket Watcher Added',
+  },
+  'ticket.subscriber_removed': {
+    id: 'admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label',
+    defaultMessage: 'Ticket Watcher Removed',
+  },
+  'post.subscriber_added': {
+    id: 'admin.settings.developers.webhookEvents.postSubscriberAdded.label',
+    defaultMessage: 'Post Subscriber Added',
+  },
+  'post.subscriber_removed': {
+    id: 'admin.settings.developers.webhookEvents.postSubscriberRemoved.label',
+    defaultMessage: 'Post Subscriber Removed',
+  },
+  'ticket.updated': {
+    id: 'admin.settings.developers.webhookEvents.ticketUpdated.label',
+    defaultMessage: 'Ticket Updated',
+  },
+  'ticket.priority_changed': {
+    id: 'admin.settings.developers.webhookEvents.ticketPriorityChanged.label',
+    defaultMessage: 'Ticket Priority Changed',
+  },
 })
 
 /** An event's name, or its id for one the page has no words for. */
