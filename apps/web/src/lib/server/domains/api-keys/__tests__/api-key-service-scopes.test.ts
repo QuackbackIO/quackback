@@ -62,6 +62,10 @@ vi.mock('@/lib/server/domains/principals/principal.factory', () => ({
   syncPrincipalProfileById: vi.fn(),
 }))
 
+vi.mock('@/lib/server/policy/permissions', () => ({
+  permissionsForPrincipal: async () => new Set(),
+}))
+
 const { createApiKey } = await import('../api-key.service')
 const { ValidationError } = await import('@/lib/shared/errors')
 
@@ -69,7 +73,7 @@ const CREATOR = 'principal_creator' as PrincipalId
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mockFindFirst.mockResolvedValue({ role: 'admin' })
+  mockFindFirst.mockResolvedValue({ role: 'admin', type: 'user', blockedAt: null })
 })
 
 describe('createApiKey scopes', () => {

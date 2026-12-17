@@ -867,7 +867,13 @@ export const ssoVerifiedDomain = pgTable(
  */
 export type ServiceMetadata =
   | { kind: 'integration'; integrationType: string; integrationId?: string }
-  | { kind: 'api_key'; apiKeyId: string }
+  | {
+      kind: 'api_key'
+      apiKeyId: string
+      /** Personal keys created before these fields use their original role preset. */
+      issuedRole?: 'admin' | 'member'
+      permissionsAtIssue?: string[]
+    }
 
 /**
  * Principal table - Unified identity for all actor types

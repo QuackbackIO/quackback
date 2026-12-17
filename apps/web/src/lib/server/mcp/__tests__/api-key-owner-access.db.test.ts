@@ -186,6 +186,29 @@ describe.skipIf(!fixture.available)(
       )
     })
 
+    it('keeps issued custom grants through promotion on the request and MCP actors', async () => {
+      const creator = await seedTeammate('member')
+      const manager = await seedTeammate('admin')
+      const granter = { granterPermissions: ALL_PERMISSIONS, granterRole: 'admin' as const }
+      const granted = [PERMISSIONS.SETTINGS_MANAGE]
+      await updateMemberRole(creator, 'member', manager, null, undefined, {
+        ...granter,
+        assignRoleId: await seedCustomRole(granted),
+      })
+      const { plainTextKey } = await createApiKey(
+        { name: 'Settings client', scopes: ['write:settings'] },
+        creator
+      )
+      const check = async () => {
+        const auth = await authFor(plainTextKey)
+        expect(auth.permissions).toEqual(new Set(granted))
+        expect((await resolveMcpActor(auth, 'read:settings')).permissions).toEqual(new Set(granted))
+      }
+      await check()
+      await updateMemberRole(creator, 'admin', manager, null, undefined, granter)
+      await check()
+    })
+
     it('refuses a permission missing from the creator custom role on every MCP path', async () => {
       const { creator, manager, token } = await seedAdminKey()
       const narrow = await seedCustomRole([PERMISSIONS.POST_VIEW_PRIVATE])
