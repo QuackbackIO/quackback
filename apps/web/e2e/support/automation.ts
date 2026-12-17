@@ -100,17 +100,11 @@ export interface WorkflowSpec {
   live?: boolean
 }
 
-/**
- * Create a workflow (validated like the builder's save). When nothing was
- * live before, the app may hold a cached "no live workflow" for 30 s, so wait
- * that out once (callers raise their timeout; the sentinel keeps it rare).
- */
+/** Create a workflow through the service with the builder's graph validation. */
 export async function createWorkflow(spec: WorkflowSpec): Promise<string> {
   const out = JSON.parse(runScript('create-support-workflow.ts', [JSON.stringify(spec)])) as {
     id: string
-    coldCache: boolean
   }
-  if (out.coldCache) await new Promise((r) => setTimeout(r, 31_000))
   return out.id
 }
 
