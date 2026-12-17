@@ -32,6 +32,10 @@ const PendingPostSchema = z.object({
 const PendingCommentSchema = z.object({
   id: TypeIdSchema.meta({ example: 'post_comment_01h455vb4pex5vsknk084sn02q' }),
   content: z.string().meta({ example: 'Great idea, +1' }),
+  contentJson: z
+    .record(z.string(), z.unknown())
+    .nullable()
+    .meta({ description: 'Rich text content as TipTap JSON' }),
   createdAt: TimestampSchema,
   postId: TypeIdSchema.meta({ example: 'post_01h455vb4pex5vsknk084sn02q' }),
   postTitle: z.string().meta({ example: 'Add dark mode' }),

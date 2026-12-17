@@ -4,7 +4,7 @@ import type { Role } from '@/lib/shared/roles'
 import Papa from 'papaparse'
 import type { ImportInput } from '@/lib/server/domains/import/types'
 import { REQUIRED_HEADERS } from '@/lib/shared/schemas/import'
-import { isValidTypeId, type BoardId } from '@quackback/ids'
+import { createId, isValidTypeId, type BoardId } from '@quackback/ids'
 import { contentLengthExceeds } from '@/lib/server/utils/read-body'
 import { logger } from '@/lib/server/logger'
 import { internalRouteErrorResponse } from '@/lib/server/domains/api/responses'
@@ -36,8 +36,6 @@ export async function handleImportPost(request: Request): Promise<Response> {
   const { permissionsForPrincipal } = await import('@/lib/server/policy/permissions')
   const { PERMISSIONS } = await import('@/lib/shared/permissions')
   const { previewImport } = await import('@/lib/server/domains/import/import-preview')
-  const { createImportRun } = await import('@/lib/server/domains/import/import-run.service')
-  const { enqueueImportCommitJob } = await import('@/lib/server/domains/import/import-queue')
   const { getBoardById, listBoards } = await import('@/lib/server/domains/boards/board.service')
 
   try {
@@ -177,18 +175,18 @@ export async function handleImportPost(request: Request): Promise<Response> {
     if (mode === 'dry_run') {
       log.info({ total_rows: totalRows }, 'previewing import rows')
       const preview = await previewImport(importData)
-      return Response.json(preview)
+      return Response.json({ ...preview, targetBoardId, attemptId: createId('import_run') })
     }
 
     log.info({ total_rows: totalRows }, 'queuing import rows')
 
-    const run = await createImportRun({
-      source: 'csv',
-      fileName: file.name,
-      initiatedByPrincipalId: validation.principal.id,
-    })
-
-    await enqueueImportCommitJob({ runId: run.id, source: 'csv', input: importData })
+    const { commitCsv } = await import('@/lib/server/domains/import/commit-csv')
+    const attempt = formData.get('attemptId')
+    const run = await commitCsv(
+      importData,
+      file.name,
+      typeof attempt === 'string' && isValidTypeId(attempt, 'import_run') ? attempt : undefined
+    )
 
     log.info({ run_id: run.id }, 'csv import enqueued')
     return Response.json({ runId: run.id, status: run.status, totalRows }, { status: 202 })

@@ -165,6 +165,91 @@ test.describe('inbox composer', () => {
   )
 
   test(
+    'INB-34b retrying a failed file preview leaves the conversation and unsent reply intact',
+    { tag: '@core' },
+    async ({ teammate, seed, marker }) => {
+      const { page } = await teammate()
+      const conversation = await seed()
+      await openConversation(page, conversation.id, conversation.messages[0])
+      const name = `sample-${marker}.txt`
+      const content = `File contents for ${marker}`
+      await page
+        .locator('input[type="file"]')
+        .first()
+        .setInputFiles({
+          name,
+          mimeType: 'text/plain',
+          buffer: Buffer.from(content),
+        })
+      await expect(page.getByText(name).first()).toBeVisible()
+      await sendFromComposer(page, `Here is the file ${marker}`, 'reply')
+      // Until send finishes, the tray also has an Open button for this
+      // file. That button disappears when the sent message takes its place.
+      const opener = page
+        .locator('[data-message-id]')
+        .filter({ hasText: `Here is the file ${marker}` })
+        .getByRole('button', { name: new RegExp(`^Open ${name}`) })
+      await expect(opener).toBeVisible()
+      const draft = `Still typing ${marker}`
+      await composer(page).fill(draft)
+      const errors: Error[] = []
+      page.on('pageerror', (error) => errors.push(error))
+      let available = false
+      let requests = 0
+      let release!: () => void
+      const hold = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      await page.route(/\/assets\/file-viewer-[^/]+\.js$/, async (route) => {
+        requests++
+        if (requests === 2) await hold
+        return available ? route.continue() : route.fulfill({ status: 520, body: '' })
+      })
+
+      await opener.click()
+      const dialog = page.getByRole('dialog').filter({ hasText: name })
+      const retry = dialog.getByRole('button', { name: 'Retry' })
+      await expect(retry).toBeVisible()
+      expect(requests).toBe(1)
+      await expect(dialog).not.toContainText('/assets/')
+      try {
+        await retry.focus()
+        await page.keyboard.press('Enter')
+        await expect.poll(() => requests).toBe(2)
+        await expect(retry).toBeDisabled()
+        await expect(retry).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(opener).toBeFocused()
+      } finally {
+        release()
+      }
+      await expect(dialog).toBeHidden()
+      await expect(composer(page)).toContainText(draft)
+      await opener.click()
+      await expect(retry).toBeVisible()
+      await retry.focus()
+      await page.keyboard.press('Enter')
+      await expect.poll(() => requests).toBe(4)
+      await expect(retry).toBeEnabled()
+      await expect(retry).toBeFocused()
+      await expect(dialog.getByRole('alert')).toBeVisible()
+      available = true
+      await page.keyboard.press('Enter')
+      await expect(dialog).toContainText(content)
+      expect(requests).toBe(5)
+      await page.keyboard.press('Escape')
+      await expect(opener).toBeFocused()
+      await expect(composer(page)).toContainText(draft)
+      expect(errors).toEqual([])
+      expect(
+        (await messagesOf(conversation.uuid)).some((message) => message.content === draft)
+      ).toBe(false)
+    }
+  )
+
+  test(
     'INB-39 an internal note shows to teammates and never reaches the visitor',
     {
       tag: '@core',
