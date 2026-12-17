@@ -258,6 +258,11 @@ test(
     await expect(page.getByRole('link', { name: `${marker} window` })).toBeVisible()
     await expect(row).toContainText('Scheduled')
     await expect(row).toContainText(`${marker} plan`)
+    // The date must stay compact even when the description spans several lines.
+    const tile = row.locator('..').locator(':scope > div').first()
+    await expect(tile).toBeVisible()
+    const { width, height } = await tile.evaluate((el) => el.getBoundingClientRect().toJSON())
+    expect(height).toBeLessThanOrEqual(width)
     await expect(serviceRowOn(page, `${marker} Maint`)).toContainText('Operational')
 
     await must(admin, 'startStatusMaintenanceNowFn', { id: w.id })
