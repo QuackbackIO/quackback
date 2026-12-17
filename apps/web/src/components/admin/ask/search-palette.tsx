@@ -1,7 +1,5 @@
 import {
   createContext,
-  lazy,
-  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -12,12 +10,14 @@ import {
   type ReactNode,
 } from 'react'
 import { useRouterState } from '@tanstack/react-router'
-import { useIntl } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { MagnifyingGlassIcon } from '@heroicons/react/24/outline'
+import { lazyWithPreload } from '@/lib/client/lazy-with-preload'
 import { useHydrated } from '@/components/ui/use-hydrated'
+import { createDialogLoader, LazyAdminDialog } from '../lazy-admin-dialog'
 
-const SearchPaletteDialog = lazy(() =>
-  import('./search-palette-dialog').then((module) => ({ default: module.SearchPaletteDialog }))
+const loadPalette = createDialogLoader(() =>
+  lazyWithPreload(() => import('./search-palette-dialog'), 'SearchPaletteDialog')
 )
 
 export const SearchPaletteContext = createContext<{ open: () => void } | null>(null)
@@ -53,14 +53,14 @@ if (
  */
 export function SearchPaletteProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
-  const [mounted, setMounted] = useState(false)
+  const [session, setSession] = useState(0)
   const openRef = useRef(false)
   const returnFocus = useRef<HTMLElement | null>(null)
   const onInbox = useRouterState({ select: (state) => INBOX_PATH.test(state.location.pathname) })
   const change = useCallback((next: boolean) => {
     if (next && !openRef.current) {
       returnFocus.current = document.activeElement as HTMLElement
-      setMounted(true)
+      setSession((current) => current + 1)
     }
     openRef.current = next
     setOpen(next)
@@ -80,10 +80,20 @@ export function SearchPaletteProvider({ children }: { children: ReactNode }) {
   return (
     <SearchPaletteContext.Provider value={value}>
       {children}
-      {mounted && (
-        <Suspense fallback={null}>
-          <SearchPaletteDialog open={open} onOpenChange={change} returnFocus={returnFocus} />
-        </Suspense>
+      {session > 0 && (
+        <LazyAdminDialog
+          key={session}
+          load={loadPalette}
+          open={open}
+          openRef={openRef}
+          onOpenChange={change}
+          returnFocus={returnFocus}
+          title={<FormattedMessage id="ask.search.row" defaultMessage="Search" />}
+        >
+          {(SearchPaletteDialog) => (
+            <SearchPaletteDialog open={open} onOpenChange={change} returnFocus={returnFocus} />
+          )}
+        </LazyAdminDialog>
       )}
     </SearchPaletteContext.Provider>
   )

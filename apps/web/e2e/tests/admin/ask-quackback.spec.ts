@@ -3,6 +3,7 @@ import { waitForHydration } from '../../utils/helpers'
 
 // The first open loads the dialog and its strings, which a cold dev server compiles.
 const FIRST_OPEN = { timeout: 15_000 }
+const paletteScript = /\/search-palette-dialog(?:-[^/]+\.js|\.tsx)(?:\?|$)/
 
 const searchRow = (page: Page) => page.getByRole('button', { name: 'Search', exact: true }).first()
 
@@ -24,6 +25,76 @@ test.describe('search', () => {
     await page.goto('/admin')
     await expect(page.getByRole('dialog').getByRole('combobox')).toBeFocused(FIRST_OPEN)
     await page.keyboard.press('Escape')
+    await expect(searchRow(page)).toBeEnabled()
+  })
+
+  test('a delayed palette gives immediate feedback and Escape cancels the open', async ({
+    page,
+  }) => {
+    const gate = Promise.withResolvers<void>()
+    await page.route(paletteScript, async (route) => {
+      await gate.promise
+      return route.continue()
+    })
+    await page.goto('/admin')
+    const button = searchRow(page)
+    await button.click()
+    const dialog = page.getByRole('dialog')
+    try {
+      await expect(dialog.getByRole('status')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+      await expect(button).toBeFocused()
+      await page.keyboard.press('Control+k')
+      await expect(dialog.getByRole('status')).toBeVisible()
+      await page.keyboard.press('Control+k')
+      await expect(dialog).toBeHidden()
+      await expect(button).toBeFocused()
+    } finally {
+      gate.resolve()
+    }
+    await page.keyboard.press('Control+k')
+    await expect(dialog.getByRole('combobox')).toBeFocused(FIRST_OPEN)
+  })
+
+  test('failed search download retries without replacing the page', async ({ page }) => {
+    let requests = 0
+    await page.route(paletteScript, (route) => {
+      if (++requests === 1) return route.fulfill({ status: 503, body: 'Unavailable' })
+      return route.continue()
+    })
+    await page.goto('/admin/feedback')
+    const button = searchRow(page)
+    await waitForHydration(button)
+    await page.evaluate(() => (document.body.dataset.firstPage = 'yes'))
+    await page.keyboard.press('Control+k')
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'Retry' }).click({ timeout: 5000 })
+    await expect(dialog.getByRole('combobox')).toBeFocused(FIRST_OPEN)
+    await expect(page.locator('body')).toHaveAttribute('data-first-page', 'yes')
+    expect(requests).toBe(2)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await page.keyboard.press('Control+k')
+    await expect(dialog.getByRole('combobox')).toBeFocused()
+    expect(requests).toBe(2)
+  })
+
+  test('a missing search asset offers a reload without navigating automatically', async ({
+    page,
+  }) => {
+    await page.route(paletteScript, (route) => route.fulfill({ status: 404, body: 'Missing' }))
+    await page.goto('/admin')
+    const button = searchRow(page)
+    await waitForHydration(button)
+    await page.evaluate(() => (document.body.dataset.firstPage = 'yes'))
+    await button.click()
+    const dialog = page.getByRole('dialog')
+    const reload = dialog.getByRole('button', { name: 'Reload' })
+    await expect(reload).toBeVisible()
+    await expect(page.locator('body')).toHaveAttribute('data-first-page', 'yes')
+    await reload.click()
+    await expect(page.locator('body')).not.toHaveAttribute('data-first-page', 'yes')
     await expect(searchRow(page)).toBeEnabled()
   })
 
