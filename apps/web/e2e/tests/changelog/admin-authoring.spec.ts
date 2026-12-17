@@ -3,7 +3,7 @@
  * edit modal (status, labels, linked posts, notify options), delete, and who
  * may open the page.
  *
- * Journeys: CHG-A-01, CHG-A-02, CHG-A-04, CHG-A-12, CHG-A-13, CHG-A-14,
+ * Journeys: CHG-A-01, CHG-A-02, CHG-A-02d, CHG-A-04, CHG-A-12, CHG-A-13, CHG-A-14,
  * CHG-A-16, CHG-A-18, CHG-A-21, CHG-A-24, CHG-A-28, CHG-A-29,
  * CHG-A-36, CHG-A-39, CHG-A-41, CHG-A-42.
  *
@@ -240,6 +240,45 @@ test(
     expect(await announcementEvents(id)).toBe(0)
     await page.goto(`/changelog/${id}`)
     await expect(page.getByText('Changelog entry not found')).toBeVisible()
+  }
+)
+
+test(
+  'CHG-A-02d overlapping saves and a retry after a lost response make one entry',
+  { tag: '@nightly' },
+  async ({ asPerson, marker }) => {
+    const admin = await asPerson('admin')
+    const dialog = await openCreate(admin)
+    const title = marker + ' saved once'
+    const body = marker + ' first attempt'
+    await fill(dialog, title, body)
+    const save = dialog.getByRole('button', { name: 'Save draft', exact: true })
+    let saves = 0
+    await admin.route('**/_serverFn/**', async (route) => {
+      if (!route.request().postData()?.includes(marker) || saves++) return route.continue()
+      // Two identical requests reached the server and the browser saw neither response.
+      const replies = await Promise.all([route.fetch(), route.fetch()])
+      expect(replies.map((res) => res.status())).toEqual([200, 200])
+      await route.abort('failed')
+    })
+
+    await Promise.all([
+      admin.waitForEvent('requestfailed', (request) =>
+        request.url().includes('/_serverFn/') && !!request.postData()?.includes(marker)
+      ),
+      save.click(),
+    ])
+    await expect(save).toBeEnabled()
+    await expect(dialog.locator('[contenteditable="true"]')).toContainText(body)
+    await save.click()
+    await expect(dialog).toBeHidden()
+    expect(saves).toBe(2)
+    await admin.reload()
+    const rows = await supportDb()`SELECT id, content FROM changelog_entries WHERE title = ${title}`
+    for (const row of rows) trackEntry(fromUuid('changelog', row.id))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.content).toContain(body)
+    await expect(listRow(admin, title)).toHaveCount(1)
   }
 )
 

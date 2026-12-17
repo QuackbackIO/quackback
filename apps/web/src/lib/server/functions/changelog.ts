@@ -64,6 +64,7 @@ export const createChangelogFn = createServerFn({ method: 'POST' })
 
     const entry = await createChangelog(
       {
+        ...(data.attemptId && { attemptId: data.attemptId }),
         title: data.title,
         content: data.content,
         contentJson: data.contentJson

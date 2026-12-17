@@ -29,6 +29,7 @@ export interface ChangelogCategorySummary {
  * Input for creating a new changelog entry
  */
 export interface CreateChangelogInput {
+  attemptId?: string
   title: string
   content: string
   contentJson?: TiptapContent | null
