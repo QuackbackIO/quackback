@@ -678,18 +678,18 @@ test.describe('Post List - Filter Result Verification', () => {
   test('board filter: all visible post links belong to the selected board', async ({ page }) => {
     // Navigate directly with the features board filter
     await page.goto('/?board=features')
-    await page.waitForLoadState('networkidle')
-    await page.waitForTimeout(500)
+    const postCards = page.locator('[data-post-id]')
+    const emptyState = page.getByText(/^No posts (?:match your filters|yet)\./)
+    await expect(postCards.first().or(emptyState)).toBeVisible({ timeout: 15000 })
 
-    // Skip if the features board has no posts in this environment
-    const postLinks = page.locator('a[data-post-id]')
-    const count = await postLinks.count()
-    test.skip(count === 0, 'No posts found for features board')
+    const count = await postCards.count()
+    test.skip(count === 0 && (await emptyState.isVisible()), 'No posts found for features board')
+    expect(count).toBeGreaterThan(0)
 
-    // Every post link href should include /b/features/posts/
+    // The card owns the post ID. Its title links to the post.
     for (let i = 0; i < count; i++) {
-      const href = await postLinks.nth(i).getAttribute('href')
-      expect(href).toMatch(/\/b\/features\/posts\//)
+      const titleLink = postCards.nth(i).getByRole('heading').getByRole('link')
+      await expect(titleLink).toHaveAttribute('href', /^\/b\/features\/posts\/[^/?#]+/)
     }
   })
 
