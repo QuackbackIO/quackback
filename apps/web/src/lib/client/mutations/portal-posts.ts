@@ -151,21 +151,45 @@ export function useVoteMutation(options?: { getAuthHeaders?: () => Record<string
       return { previousLists, previousVotedPosts, previousDetail, postId }
     },
     onError: (_err, _postId, context) => {
-      // Rollback all caches on error
-      if (context?.previousLists) {
-        for (const [queryKey, data] of context.previousLists) {
-          if (data) {
-            queryClient.setQueryData(queryKey, data)
-          }
-        }
+      if (!context) return
+      const { postId, previousLists, previousDetail } = context
+      const wasVoted = context.previousVotedPosts?.has(postId) ?? false
+      const delta = wasVoted ? -1 : 1
+
+      // Roll back only this vote. Other posts, edits and refetched counts
+      // may have changed while the request was in flight.
+      function restore<T extends { voteCount: number }>(current: T, before: number): T {
+        return current.voteCount === before + delta ? { ...current, voteCount: before } : current
       }
-      if (context?.previousVotedPosts !== undefined) {
-        queryClient.setQueryData(votedPostsKeys.byWorkspace(), context.previousVotedPosts)
+
+      for (const [key, list] of previousLists) {
+        const before = list?.pages.flatMap((page) => page.items).find((item) => item.id === postId)
+        if (!before) continue
+        queryClient.setQueryData<InfiniteData<PublicPostListResult>>(
+          key,
+          (old) =>
+            old && {
+              ...old,
+              pages: old.pages.map((page) => ({
+                ...page,
+                items: page.items.map((item) =>
+                  item.id === postId ? restore(item, before.voteCount) : item
+                ),
+              })),
+            }
+        )
       }
-      if (context?.previousDetail && context?.postId) {
-        queryClient.setQueryData(
-          portalDetailQueries.postDetail(context.postId).queryKey,
-          context.previousDetail
+      queryClient.setQueryData<Set<string>>(votedPostsKeys.byWorkspace(), (current) => {
+        if (!current || current.has(postId) === wasVoted) return current
+        const next = new Set(current)
+        if (wasVoted) next.add(postId)
+        else next.delete(postId)
+        return next
+      })
+      if (previousDetail) {
+        queryClient.setQueryData<PublicPostDetailView>(
+          portalDetailQueries.postDetail(postId).queryKey,
+          (old) => old && restore(old, previousDetail.voteCount)
         )
       }
     },

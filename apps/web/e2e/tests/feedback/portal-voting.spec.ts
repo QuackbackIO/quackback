@@ -80,6 +80,59 @@ test.describe('portal voting', () => {
   )
 
   test(
+    'FBP-V-01b a delayed refusal cannot undo a successful vote on another post',
+    { tag: '@core' },
+    async ({ browser, marker }) => {
+      const board = await createBoard(marker)
+      const a = await seedPost(board, {
+        title: `${marker} Keep the first vote waiting`,
+        voteCount: 0,
+      })
+      const b = await seedPost(board, { title: `${marker} Accept the second vote`, voteCount: 0 })
+      const cass = await portalCustomer(browser, marker)
+      const page = cass.page
+      await page.goto(`/?board=${board.slug}`)
+      const first = cardFor(page, a.title).getByTestId('vote-button')
+      const second = cardFor(page, b.title).getByTestId('vote-button')
+      await expect(first).toHaveAttribute('aria-pressed', 'false')
+      await expect(second).toHaveAttribute('aria-pressed', 'false')
+      await waitForHydration(page)
+      let release!: () => void
+      const paused = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      let seen = 0
+      await page.route('**/_serverFn/**', async (route) => {
+        if (!route.request().postData()?.includes(a.id)) return route.continue()
+        seen++
+        await paused
+        await route.fulfill({ status: 503, body: 'Unavailable' })
+      })
+      try {
+        await first.click()
+        await expect.poll(() => seen).toBe(1)
+        await expect(first).toHaveAttribute('aria-pressed', 'true')
+        await second.click()
+        await expect.poll(() => votesOf(b.uuid)).toEqual([cass.principalUuid])
+        await expect(second).toBeEnabled()
+        await expect(second).toHaveAttribute('aria-pressed', 'true')
+        release()
+        await expect(first).toHaveAttribute('aria-pressed', 'false')
+        await expect(cardFor(page, a.title).getByTestId('vote-count')).toHaveText('0')
+        await expect(second).toHaveAttribute('aria-pressed', 'true', { timeout: 2500 })
+        await expect(cardFor(page, b.title).getByTestId('vote-count')).toHaveText('1')
+        expect(await votesOf(a.uuid)).toEqual([])
+        expect(await votesOf(b.uuid)).toEqual([cass.principalUuid])
+        await page.reload()
+        await expect(first).toHaveAttribute('aria-pressed', 'false')
+        await expect(second).toHaveAttribute('aria-pressed', 'true')
+      } finally {
+        release()
+      }
+    }
+  )
+
+  test(
     'FBP-V-02 the detail sidebar votes and unvotes, and the feed agrees',
     { tag: '@core' },
     async ({ browser, marker }) => {
