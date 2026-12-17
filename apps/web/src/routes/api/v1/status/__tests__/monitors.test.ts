@@ -179,18 +179,36 @@ describe('POST /status/monitors', () => {
 })
 
 describe('PATCH /status/monitors/:id', () => {
-  it('pauses, and edits settings in the same call', async () => {
+  it('pauses and edits settings in the same call', async () => {
+    domain.update.mockResolvedValueOnce(monitor({ publicName: 'API', pausedAt: new Date() }))
     const res = await patchStatusComponentHandler({
       request: req(`status/monitors/${ID}`, 'PATCH', { paused: true, publicName: 'API' }),
       id: ID,
       noun: 'monitor',
     })
     expect(res.status).toBe(200)
+    expect((await res.json()).data).toMatchObject({ paused: true, publicName: 'API' })
     expect(domain.update).toHaveBeenCalledWith(
       ID,
-      expect.objectContaining({ monitor: { publicName: 'API' }, source: 'api' })
+      expect.objectContaining({ monitor: { publicName: 'API' }, paused: true, source: 'api' })
     )
-    expect(domain.pause).toHaveBeenCalledWith(ID, true, 'api')
+    expect(domain.pause).not.toHaveBeenCalled()
+  })
+
+  it('checks a pause and a status together even without a details edit', async () => {
+    const { ValidationError } = await import('@/lib/shared/errors')
+    domain.update.mockRejectedValueOnce(new ValidationError('VALIDATION_ERROR', 'Cannot pause'))
+    const res = await patchStatusComponentHandler({
+      request: req(`status/monitors/${ID}`, 'PATCH', { paused: true, status: 'partial_outage' }),
+      id: ID,
+      noun: 'monitor',
+    })
+    expect(res.status).toBe(400)
+    expect(domain.update).toHaveBeenCalledWith(
+      ID,
+      expect.objectContaining({ manualStatus: 'partial_outage', paused: true })
+    )
+    expect(domain.pause).not.toHaveBeenCalled()
   })
 
   it('a pause alone leaves the details untouched', async () => {

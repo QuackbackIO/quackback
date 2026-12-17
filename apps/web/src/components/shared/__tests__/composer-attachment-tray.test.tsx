@@ -6,7 +6,7 @@ import { ComposerAttachmentTray } from '../composer-attachment-tray'
 import type { ComposerAttachmentItem } from '@/lib/client/hooks/use-conversation-composer-attachments'
 
 const open = vi.fn()
-vi.mock('@/components/shared/files/file-viewer-context', () => ({
+vi.mock('@/components/shared/files/use-file-viewer', () => ({
   useFileViewer: () => ({ open }),
 }))
 

@@ -45,6 +45,8 @@ import { embedChangelogEntryOnPublish } from './changelog-embedding.service'
 import { queueChangelogDrafts } from './changelog-upkeep'
 import { logger } from '@/lib/server/logger'
 import { nextTextRevision } from '@/lib/server/translation/text-revision'
+import { createHash } from 'node:crypto'
+import { kvGet, kvSetNx } from '@/lib/server/kv/pg-kv'
 import { getMainLanguage } from '@/lib/server/domains/settings/settings.service'
 
 import { isSameDay } from 'date-fns'
@@ -74,6 +76,37 @@ const log = logger.child({ component: 'changelog' })
 export async function createChangelog(
   input: CreateChangelogInput,
   author: { principalId: PrincipalId; name: string }
+): Promise<ChangelogEntryWithDetails> {
+  if (!input.attemptId) return saveNewEntry(input, author)
+
+  // Re-read the entry before processing any staged uploads. A successful
+  // save can consume the originals before the browser receives its answer.
+  // The author stays outside the digest: it is an id, not a secret.
+  const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex')
+  const key = `changelog:create:${author.principalId}:${digest}`
+  const previous = await kvGet<ChangelogId>(key)
+  if (previous) return getChangelogById(previous)
+
+  // Two overlapping requests can both miss the read. Claim the attempt in
+  // the entry transaction. Losing the race rolls back the second insert and
+  // lets promoted.run discard its copies before we return the winning row.
+  const duplicate = new Error('Changelog entry already created')
+  try {
+    return await saveNewEntry(input, author, async (tx, id) => {
+      if (!(await kvSetNx(key, id, 24 * 60 * 60, { executor: tx }))) throw duplicate
+    })
+  } catch (error) {
+    if (error !== duplicate) throw error
+    const saved = await kvGet<ChangelogId>(key)
+    if (!saved) throw error
+    return getChangelogById(saved)
+  }
+}
+
+async function saveNewEntry(
+  input: CreateChangelogInput,
+  author: { principalId: PrincipalId; name: string },
+  claim?: (tx: Transaction, id: ChangelogId) => Promise<void>
 ): Promise<ChangelogEntryWithDetails> {
   // Validate input
   const title = input.title?.trim()
@@ -153,6 +186,7 @@ export async function createChangelog(
         })
         .returning()
 
+      if (claim) await claim(tx, created.id)
       if (input.linkedPostIds && input.linkedPostIds.length > 0) {
         await linkPostsToChangelog(tx, created.id, input.linkedPostIds)
       }

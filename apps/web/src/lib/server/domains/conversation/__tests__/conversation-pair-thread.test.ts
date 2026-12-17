@@ -6,7 +6,7 @@
  * per pair, merged on the same (created_at, id) keyset contract as
  * pair-thread.service.ts's ticket-side loader. Covers the merged ordering,
  * the audience rule across both parents, keyset paging whose cursor anchor is
- * a TICKET-parented row (findPairCursor), and the degenerate no-link case.
+ * a TICKET-parented row, and the degenerate no-link case.
  * Runs inside the db-test-fixture rollback tx.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
@@ -36,13 +36,17 @@ import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixt
 import {
   conversations,
   conversationMessages,
+  eq,
+  or,
+  sql,
   principal,
   ticketConversations,
   tickets,
   ticketStatuses,
   user,
 } from '@/lib/server/db'
-import { listMessages } from '../conversation.query'
+import { listMessages, listMissedMessagesForBackfill } from '../conversation.query'
+import { listPairThreadMessages } from '../../tickets/pair-thread.service'
 import type { Actor } from '@/lib/server/policy/types'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 
@@ -127,6 +131,88 @@ describe.skipIf(!fixture.available)(
     afterEach(fixture.rollback)
     afterAll(fixture.close)
 
+    it('walks both sides of a thread with ties and sub-millisecond messages exactly once', async () => {
+      const { conversationId, ticketId } = await seedConversationWithLinkedTicket()
+      // Reverse the time order relative to insertion. Groups of three share
+      // an exact instant, and all rows fall within the same millisecond.
+      await testDb.insert(conversationMessages).values(
+        Array.from({ length: 83 }, (_, i) => ({
+          ...(i % 2 ? { ticketId } : { conversationId }),
+          senderType: 'system' as const,
+          content: 'Item ' + i,
+          createdAt: sql`timestamptz '2026-07-01T00:00:00Z' + ${100 - Math.floor(i / 3)} * interval '1 microsecond'`,
+        }))
+      )
+      const rows = await testDb
+        .select({ id: conversationMessages.id, parent: conversationMessages.conversationId })
+        .from(conversationMessages)
+        .where(
+          or(
+            eq(conversationMessages.conversationId, conversationId),
+            eq(conversationMessages.ticketId, ticketId)
+          )
+        )
+        .orderBy(conversationMessages.createdAt, conversationMessages.id)
+      const ids = rows.map((r) => r.id)
+      const conversationOnly = rows.filter((r) => r.parent === conversationId).map((r) => r.id)
+      const linked = { includeInternal: true, linkedTicketViewer: VIEW_ALL }
+      for (const [options, expected] of [
+        [linked, ids],
+        [{ includeInternal: true }, conversationOnly],
+      ] as const) {
+        const walked: ConversationMessageId[] = []
+        let before: string | undefined
+        for (let i = 0; i < 20; i++) {
+          const page = await listMessages(conversationId, { ...options, before, limit: 11 })
+          expect(page.nextCursor).toBe(page.messages[0].id)
+          walked.unshift(...page.messages.map((m) => m.id))
+          if (!page.hasMore) break
+          before = page.nextCursor!
+        }
+        expect(walked).toEqual(expected)
+      }
+      const ticketsRead: ConversationMessageId[] = []
+      for (let i = 0; i < 5; i++) {
+        const page = await listPairThreadMessages(ticketId, {
+          includeInternal: true,
+          before: ticketsRead[0],
+        })
+        ticketsRead.unshift(...page.messages.map((m) => m.id))
+        if (!page.hasMore) break
+      }
+      expect(ticketsRead).toEqual(ids)
+      const entire = await listPairThreadMessages(ticketId, { includeInternal: true, all: true })
+      expect(entire.messages.map((m) => m.id)).toEqual(ids)
+      const missed = await listMissedMessagesForBackfill(conversationId, conversationOnly[7], {
+        includeInternal: true,
+      })
+      expect(missed.map((m) => m.id)).toEqual(conversationOnly.slice(8))
+    })
+
+    it('keeps an in-thread cursor after deletion and ignores an unrelated anchor', async () => {
+      const { conversationId } = await seedConversationWithLinkedTicket()
+      const outside = await seedConversationWithLinkedTicket()
+      const next = seedClock()
+      const stranger = await post({ conversationId: outside.conversationId }, 'On another thread', {
+        at: next(),
+      })
+      const first = await post({ conversationId }, 'First', { at: next() })
+      const anchor = await post({ conversationId }, 'Deleted after loading', { at: next() })
+      const last = await post({ conversationId }, 'Last', { at: next() })
+      await testDb
+        .update(conversationMessages)
+        .set({ deletedAt: next() })
+        .where(eq(conversationMessages.id, anchor))
+      const load = (before: string) =>
+        listMessages(conversationId, {
+          includeInternal: true,
+          before,
+          linkedTicketViewer: VIEW_ALL,
+        })
+      expect((await load(stranger)).messages.map((m) => m.id)).toEqual([first, last])
+      expect((await load(anchor)).messages.map((m) => m.id)).toEqual([first])
+    })
+
     it('renders the legacy ticket rows inline, merged in (createdAt, id) order', async () => {
       const next = seedClock()
       const author = await seedPrincipal()
@@ -210,7 +296,7 @@ describe.skipIf(!fixture.available)(
 
       // 35 messages, odd indices ticket-parented; page size is 30, so the
       // oldest row of page 1 is a legacy ticket row — the anchor the next
-      // `before` must resolve unscoped (findPairCursor).
+      // `before` can resolve through either parent.
       const posted: ConversationMessageId[] = []
       for (let i = 0; i < 35; i++) {
         const parent = i % 2 === 1 ? { ticketId } : { conversationId }

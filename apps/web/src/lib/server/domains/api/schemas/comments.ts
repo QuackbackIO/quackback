@@ -30,6 +30,10 @@ const ReactionCountSchema = z.object({
   hasReacted: z
     .boolean()
     .meta({ description: 'Whether the authenticated user has reacted with this emoji' }),
+  reactors: z.array(z.string()).optional().meta({
+    description:
+      'A limited list of display labels, which can be anonymous. Use count for the total.',
+  }),
 })
 
 // Comment list item schema (GET /posts/:id/comments) - threaded with replies

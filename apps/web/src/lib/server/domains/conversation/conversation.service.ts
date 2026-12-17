@@ -124,6 +124,7 @@ import {
   authorFromInput,
   resolveAuthor,
   resolveAuthorAudiences,
+  enrichMessageForAgent,
 } from './conversation.query'
 import {
   emitConversationCreated,
@@ -152,6 +153,7 @@ import type {
   SendAgentMessageResult,
 } from './conversation.types'
 import { logger } from '@/lib/server/logger'
+import { ReplyAlreadySentError, claimReply, sentReplyId } from './reply-receipt'
 import { activeTestOwnerOf, notTestPrincipal, testOwnerOf } from '@/lib/server/test-data'
 
 const log = logger.child({ component: 'conversation' })
@@ -903,6 +905,49 @@ export interface SendAgentMessageOptions extends SystemCascadeOptions {
   /** A shared card (a post or ticket embed), not a reply, so it signals
    *  nothing on the ticket. */
   card?: boolean
+  /** The composer's receipt for this send attempt (`replyReceiptKey`). A
+   *  second send with the same key stores nothing and tells nobody: it returns
+   *  the first send's message, marked `alreadySent`. */
+  receiptKey?: string
+}
+
+/**
+ * What an earlier send of this attempt stored, as the sender's inbox reads it
+ * now. Null when no send of the attempt has committed. A caller passing a
+ * `receiptKey` to `sendAgentMessage` asks this first, after its own visibility
+ * check and before any costly work (translating the reply); `sendAgentMessage`
+ * relies on its claim and reads the receipt only when that claim is lost.
+ */
+export async function findSentAgentReply(
+  receiptKey: string,
+  agent: ConversationAuthorInput
+): Promise<SendAgentMessageResult | null> {
+  const messageId = await sentReplyId(receiptKey)
+  if (!messageId) return null
+  const [row] = await db
+    .select({ message: conversationMessages, conversation: conversations })
+    .from(conversationMessages)
+    .innerJoin(conversations, eq(conversations.id, conversationMessages.conversationId))
+    .where(eq(conversationMessages.id, messageId))
+    .limit(1)
+  if (!row) return null
+  const [authored, conversation] = await Promise.all([
+    resolveAuthorAudiences(agent),
+    conversationToDTO(row.conversation, 'agent'),
+  ])
+  const message = await enrichMessageForAgent(
+    toMessageDTO(row.message, authored.supportAuthor),
+    agent.principalId
+  )
+  return {
+    conversation,
+    message: {
+      ...message,
+      translatedFrom: row.message.metadata?.translatedFrom ?? null,
+      channelDelivery: row.message.metadata?.channelDelivery ?? null,
+    },
+    alreadySent: true,
+  }
 }
 
 /**
@@ -930,6 +975,11 @@ export async function sendAgentMessage(
   // written, so the reply neither lands nor claims it.
   if (!opts?.systemCascade) await assertConversationVisible(conversationId, actor)
 
+  // Every caller with a receipt has already read it (before translating, or
+  // on the ticket side), so a retry that gets here is an overlapping send: the
+  // claim in the transaction below stops it without a second read here.
+  const receiptKey = opts?.receiptKey
+
   const attachments = await resolveAttachments(rawAttachments, {
     principalId: agent.principalId,
     canAttachAnyFile: true,
@@ -950,7 +1000,7 @@ export async function sendAgentMessage(
     attachments.length > 0 || !!fallbackLabel
   )
 
-  const txResult = await db.transaction(async (tx) => {
+  const sendTx = db.transaction(async (tx) => {
     const [existing] = await tx
       .select()
       .from(conversations)
@@ -987,6 +1037,9 @@ export async function sendAgentMessage(
         metadata: Object.keys(metadata).length > 0 ? metadata : null,
       })
       .returning()
+    // An overlapping send of the same attempt committed first: this one stops
+    // here and its insert rolls back.
+    if (receiptKey) await claimReply(receiptKey, message!.id, tx)
     await linkFilesToMessage(tx, attachments, message!.id)
 
     const agentNextStatus = applyAgentReopenStatus(
@@ -1028,6 +1081,15 @@ export async function sendAgentMessage(
       claimed: currentOwner === null && owner !== existing.assignedAgentPrincipalId,
     }
   })
+  const txResult = await sendTx.catch(async (error: unknown) => {
+    if (!receiptKey || !(error instanceof ReplyAlreadySentError)) throw error
+    return null
+  })
+  if (!txResult) {
+    const sent = await findSentAgentReply(receiptKey!, agent)
+    if (!sent) throw new ConflictError('REPLY_ALREADY_SENT', 'This reply was already sent')
+    return sent
+  }
 
   const authored = await resolveAuthorAudiences(agent)
   // Inbox sees the account name. The visitor channel keeps the public name,
