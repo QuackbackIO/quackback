@@ -219,6 +219,41 @@ test.describe('what the requester sees', () => {
   )
 
   test(
+    'TKT-66b a stage change before the stream opens updates the ticket card and thread together',
+    { tag: '@core' },
+    async ({ playwright, baseURL, browser, marker, customerEmail }) => {
+      const api = await ticketApi(playwright, baseURL)
+      const { customer, ticket, conversationId } = await pairedCustomerTicket(
+        api,
+        customerEmail,
+        'Delayed connection ' + marker
+      )
+      const page = await signedInAs(browser, customer.userId)
+      const release = Promise.withResolvers<void>()
+      let attempts = 0
+      await page.route('**/api/chat/stream?**', async (route) => {
+        if (new URL(route.request().url()).searchParams.get('conversationId') === conversationId) {
+          attempts++
+          await release.promise
+        }
+        await route.continue()
+      })
+      const progress = page.getByRole('list', { name: 'Ticket progress' })
+      const current = progress.locator('li[aria-current="step"]')
+      try {
+        await openRequesterThread(page, conversationId)
+        await expect(current).toHaveText('Received')
+        await expect.poll(() => attempts).toBeGreaterThan(0)
+        await setStatus(api, ticket.id, 'Investigating')
+      } finally {
+        release.resolve()
+      }
+      await expect(page.getByText('Status updated to In progress')).toBeVisible({ timeout: 15_000 })
+      await expect(current).toHaveText('In progress')
+    }
+  )
+
+  test(
     "TKT-79 the requester's thread never shows internal notes from the ticket or its conversation",
     { tag: '@core' },
     async ({ playwright, baseURL, browser, asPerson, marker, customerEmail }) => {
