@@ -69,12 +69,14 @@ import {
 } from '@heroicons/react/24/outline'
 import { LanguageIcon } from '@heroicons/react/16/solid'
 import { toast } from 'sonner'
-import type {
-  ConversationId,
-  ConversationMessageId,
-  PrincipalId,
-  TicketId,
-  TicketStatusId,
+import {
+  createId,
+  toUuid,
+  type ConversationId,
+  type ConversationMessageId,
+  type PrincipalId,
+  type TicketId,
+  type TicketStatusId,
 } from '@quackback/ids'
 import {
   sendAgentMessageFn,
@@ -1137,6 +1139,11 @@ export function AgentConversationThread({
     if (notifyChanged) onChanged()
   }
 
+  // The id of the reply being sent, kept until a send is confirmed. A send
+  // that fails puts the draft back, and sending it again repeats the id, so a
+  // reply the server did store is not stored, or emailed, a second time.
+  const replyAttemptId = useRef<string | undefined>(undefined)
+
   const sendMutation = useMutation({
     // Keyed by conversation so the inbox can hold this send's own echo until
     // the response lands (thread-echo.ts). A ticket send has no key.
@@ -1151,6 +1158,8 @@ export function AgentConversationThread({
       // TRANSLATION_FAILED error — bypasses translation for this one send.
       // Conversation-only; the ticket send path never throws these errors.
       skipTranslation?: boolean
+      // This send's id, the same on a retry (see replyAttemptId).
+      attemptId?: string
       // PP-6: restores the composer to the exact draft snapshotted at send time.
       // The composer clears optimistically on mutate; on any failure this puts
       // the typed reply back so a failed send never loses the draft. Not sent to
@@ -1166,6 +1175,7 @@ export function AgentConversationThread({
               attachments: vars.attachments,
               // A tracker's only reply is Reply all.
               ...(isTracker ? { replyAll: true } : {}),
+              attemptId: vars.attemptId,
             },
           })
         : sendAgentMessageFn({
@@ -1175,9 +1185,12 @@ export function AgentConversationThread({
               contentJson: vars.contentJson,
               attachments: vars.attachments,
               skipTranslation: vars.skipTranslation,
+              attemptId: vars.attemptId,
             },
           }),
-    onSuccess: (res) => {
+    onSuccess: (res, vars) => {
+      // Confirmed: the next reply is a new one, even with the same words.
+      if (replyAttemptId.current === vars.attemptId) replyAttemptId.current = undefined
       clearAttachments()
       // Our own send always lands at the bottom (followOnAppend only follows
       // when already at end); the layout effect scrolls once the row exists.
@@ -2052,11 +2065,13 @@ export function AgentConversationThread({
       // focus back once the new instance commits.
       requestAnimationFrame(() => activeEditorRef.current?.focus('end'))
     }
+    if (!useNote) replyAttemptId.current ??= toUuid(createId('conversation_message'))
     mutation.mutate({
       content: draft.markdown.trim(),
       contentJson: empty ? null : draft.json,
       attachments: hasAttachments ? pendingAttachments : undefined,
       restoreDraft,
+      ...(useNote ? {} : { attemptId: replyAttemptId.current }),
     })
     // Clear in place (no key bump): remounting would destroy the focused node
     // and drop focus to <body>. The view clears imperatively, the draft mirrors
