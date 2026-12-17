@@ -6,6 +6,7 @@ import { isProductEnabled, type FeatureFlags } from '@/lib/shared/types/settings
 import { analyticsQueries, periodRange, type AnalyticsPeriod } from '@/lib/client/queries/analytics'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { useHydrated } from '@/components/ui/use-hydrated'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -134,6 +135,16 @@ const CAPTIONS = {
   },
 } satisfies Record<string, MessageDescriptor>
 
+// Only the fieldset has to render again when the server-rendered controls
+// become interactive. Keep the charts, menus and data subscriptions stable.
+function AnalyticsControls({ children }: { children: ReactNode }) {
+  return (
+    <fieldset className="contents" disabled={!useHydrated()}>
+      <div className="flex h-full bg-background">{children}</div>
+    </fieldset>
+  )
+}
+
 export function AnalyticsPage() {
   const settings = useWorkspaceSettings()
   const intl = useIntl()
@@ -179,7 +190,7 @@ export function AnalyticsPage() {
   })
 
   return (
-    <div className="flex h-full bg-background">
+    <AnalyticsControls>
       {/* Left sidebar */}
       <aside
         data-side-pane=""
@@ -203,6 +214,8 @@ export function AnalyticsPage() {
                   <button
                     key={key}
                     type="button"
+
+                    aria-current={active ? 'page' : undefined}
                     onClick={() => setSection(key)}
                     data-active={active || undefined}
                     className={cn(
@@ -704,6 +717,6 @@ export function AnalyticsPage() {
           </div>
         </ScrollArea>
       </div>
-    </div>
+    </AnalyticsControls>
   )
 }
