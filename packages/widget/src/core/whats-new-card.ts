@@ -162,7 +162,9 @@ export function createWhatsNewCard(opts: WhatsNewCardOptions): WhatsNewCardHandl
     lineHeight: '1',
     cursor: 'pointer',
   })
-  top.append(pill, spacer, dismiss)
+  top.appendChild(pill)
+  top.appendChild(spacer)
+  top.appendChild(dismiss)
 
   const title = document.createElement('div')
   Object.assign(title.style, {
@@ -205,9 +207,13 @@ export function createWhatsNewCard(opts: WhatsNewCardOptions): WhatsNewCardHandl
   })
   const date = document.createElement('time')
   Object.assign(date.style, { color: '#6b7280', fontSize: '12px', whiteSpace: 'nowrap' })
-  foot.append(action, date)
+  foot.appendChild(action)
+  foot.appendChild(date)
 
-  card.append(top, title, excerpt, foot)
+  card.appendChild(top)
+  card.appendChild(title)
+  card.appendChild(excerpt)
+  card.appendChild(foot)
   opts.mount.appendChild(card)
 
   function setScheme(scheme: CardScheme): void {
