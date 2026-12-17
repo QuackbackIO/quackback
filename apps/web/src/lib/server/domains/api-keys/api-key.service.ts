@@ -11,6 +11,7 @@ import { apiKeyCreated, apiKeyDeleted, apiKeyUpdated } from '@/lib/server/events
 import type { PrincipalId } from '@quackback/ids'
 import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { isAdmin, isTeamMember, type Role } from '@/lib/shared/roles'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import { permissionsForPrincipal } from '@/lib/server/policy/permissions'
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import { createServicePrincipal } from '@/lib/server/domains/principals/principal.service'
@@ -21,6 +22,7 @@ import {
 } from '@/lib/server/domains/principals/principal.factory'
 import {
   API_KEY_SCOPES,
+  PERSONAL_KEY_SCOPES,
   EMPTY_SCOPES_MESSAGE,
   expandWriteGrants,
   parseApiKeyScopes,
@@ -102,7 +104,7 @@ function toApiKey(row: ApiKeyRow): ApiKey {
 /**
  * Validate + normalize the scopes for a new key. A workspace key always names
  * its scopes. A personal key created without any is stored NULL, the
- * full-authority form that keys from before scope selection carry. A provided
+ * legacy form that covers only the original shared scopes. A provided
  * list must be non-empty and drawn from the vocabulary; write implies the
  * sibling read, then the set is stored in vocabulary order.
  */
@@ -116,7 +118,8 @@ function normalizeScopesInput(
     }
     return null
   }
-  const unknown = scopes.filter((s) => !API_KEY_SCOPES.includes(s))
+  const allowed: readonly string[] = kind === 'personal' ? PERSONAL_KEY_SCOPES : API_KEY_SCOPES
+  const unknown = scopes.filter((s) => !allowed.includes(s))
   if (unknown.length > 0) {
     throw new ValidationError('VALIDATION_ERROR', `Unknown API key scope(s): ${unknown.join(', ')}`)
   }
@@ -217,6 +220,12 @@ export async function createApiKey(
     permissionsAtIssue = [
       ...(await permissionsForPrincipal(createdById, creator.role as Role)),
     ].sort()
+    if (
+      input.scopes?.some((scope) => scope.endsWith(':billing')) &&
+      !permissionsAtIssue.includes(PERMISSIONS.BILLING_MANAGE)
+    ) {
+      throw new ForbiddenError('FORBIDDEN', 'Billing access requires billing.manage')
+    }
   }
   const role =
     workspaceRole?.legacyRole ??

@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react'
 import { defineMessage, defineMessages, useIntl, type MessageValue } from 'react-intl'
 import { useRouter } from '@tanstack/react-router'
-import { DomainAccessPicker } from '@/components/domain-access-picker'
+import { AccessChip, DomainAccessPicker } from '@/components/domain-access-picker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/dialog'
 import { createMyApiKeyFn } from '@/lib/server/functions/personal-api-keys'
 import {
-  API_KEY_SCOPES,
+  type ApiKeyScope,
   domainAccessLevels,
   scopesFromDomainLevels,
   type DomainAccessLevels,
@@ -32,7 +32,7 @@ import {
 } from '@/lib/shared/api-key-refusal'
 import type { ApiKey } from '@/lib/shared/types'
 import { refusalText } from '@/components/admin/settings/api-keys/key-messages'
-import { PORTAL_KEY_MESSAGES, portalScopeWords } from './portal-key-messages'
+import { billingLabel, PORTAL_KEY_MESSAGES, portalScopeWords } from './portal-key-messages'
 
 const m = defineMessages({
   title: { id: 'portal.settings.apiKeys.createTitle', defaultMessage: 'Create API key' },
@@ -46,6 +46,10 @@ const m = defineMessages({
     defaultMessage: 'e.g. Inbox triage script',
   },
   access: { id: 'portal.settings.apiKeys.access', defaultMessage: 'Access' },
+  billingHint: {
+    id: 'portal.settings.apiKeys.billingHint',
+    defaultMessage: 'Write access can change your subscription and incur charges.',
+  },
   accessHint: {
     id: 'portal.settings.apiKeys.accessHint',
     defaultMessage:
@@ -84,7 +88,7 @@ const EXPIRY_LABELS = {
 } as const
 
 function defaultLevels(): DomainAccessLevels {
-  return domainAccessLevels(API_KEY_SCOPES)
+  return domainAccessLevels([])
 }
 
 /** Make a personal key that acts as the signed-in teammate. */
@@ -92,7 +96,9 @@ export function CreatePersonalKeyDialog({
   open,
   onOpenChange,
   onKeyCreated,
+  canGrantBilling = false,
 }: {
+  canGrantBilling?: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
   onKeyCreated: (key: ApiKey, plainTextKey: string) => void
@@ -106,13 +112,19 @@ export function CreatePersonalKeyDialog({
   const [expiry, setExpiry] = useState<PersonalKeyExpiry>(DEFAULT_PERSONAL_KEY_EXPIRY)
   const [error, setError] = useState<string | null>(null)
 
-  const scopes = scopesFromDomainLevels(levels)
+  const [billing, setBilling] = useState<'read' | 'readWrite' | null>(null)
+  const words = portalScopeWords(intl)
+  const billingName = intl.formatMessage(billingLabel)
+  const scopes: ApiKeyScope[] = scopesFromDomainLevels(levels)
+  if (canGrantBilling && billing)
+    scopes.push(billing === 'readWrite' ? 'write:billing' : 'read:billing')
   const busy = saving || isPending
   const expiresAt = personalKeyExpiresAt(expiry)
 
   const reset = () => {
     setName('')
     setLevels(defaultLevels())
+    setBilling(null)
     setExpiry(DEFAULT_PERSONAL_KEY_EXPIRY)
     setError(null)
   }
@@ -147,7 +159,7 @@ export function CreatePersonalKeyDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{intl.formatMessage(m.title)}</DialogTitle>
           <DialogDescription>{intl.formatMessage(m.actsAsYou)}</DialogDescription>
@@ -174,8 +186,31 @@ export function CreatePersonalKeyDialog({
                   levels={levels}
                   onChange={setLevels}
                   disabled={busy}
-                  words={portalScopeWords(intl)}
+                  flagHighImpact
+                  words={words}
                 />
+                {canGrantBilling && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/30 px-4 py-3">
+                    <div className="min-w-0 flex-1 basis-44">
+                      <div className="text-sm font-medium">{billingName}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {intl.formatMessage(m.billingHint)}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(['read', 'readWrite'] as const).map((level) => (
+                        <AccessChip
+                          key={level}
+                          name={words.chipName(billingName, words[level])}
+                          display={words[level]}
+                          pressed={billing === level}
+                          onPressedChange={() => setBilling(billing === level ? null : level)}
+                          disabled={busy}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
               <p className="text-xs text-muted-foreground">{intl.formatMessage(m.accessHint)}</p>
             </div>

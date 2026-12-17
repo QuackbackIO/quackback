@@ -23,6 +23,7 @@ import type { PrincipalId } from '@quackback/ids'
 import { isAdmin, type Role } from '@/lib/shared/roles'
 import {
   hasApiScope,
+  isPersonalScope,
   scopeForPermission,
   type ApiKeyScope,
 } from '@/lib/server/domains/api-keys/api-key-scopes'
@@ -244,19 +245,19 @@ export function assertApiPermissions(
  * read that answers everyone but shows more to keys that hold the permission.
  */
 export function apiKeyHolds(auth: ApiAuthContext, permission: PermissionKey): boolean {
-  return (
-    auth.permissions.has(permission) &&
-    hasApiScope(auth.apiKey.scopes, scopeForPermission(permission))
-  )
+  return auth.permissions.has(permission) && apiScopeHeld(auth, scopeForPermission(permission))
 }
 
-/**
- * Assert a key holds a scope, for a read whose rows are authorized one by one
- * rather than by a single permission. Legacy keys (NULL scopes) hold every
- * scope.
- */
+/** Only a personal key acting for its creator may use an opt-in personal scope. */
+export function apiScopeHeld(auth: ApiAuthContext, scope: ApiKeyScope) {
+  if (isPersonalScope(scope) && (auth.apiKey.kind !== 'personal' || !auth.scopePrincipalId))
+    return false
+  return hasApiScope(auth.apiKey.scopes, scope)
+}
+
+/** Assert a scope where individual rows authorize access separately. */
 export function assertApiScope(auth: ApiAuthContext, scope: ApiKeyScope): void {
-  if (!hasApiScope(auth.apiKey.scopes, scope)) {
+  if (!apiScopeHeld(auth, scope)) {
     throw new ForbiddenError('FORBIDDEN', `This API key is missing the '${scope}' scope`)
   }
 }
@@ -301,12 +302,11 @@ export function assertApiWriteAccess(auth: ApiAuthContext, anyOf: readonly Permi
 /**
  * Enforce the key-scope half of the authority intersection: a scoped key must
  * hold the scope its permission maps to (see `scopeForPermission` for the
- * shared permission-to-scope table). Legacy keys (NULL scopes) pass everything
- * their owner's permissions allow.
+ * shared permission-to-scope table). Legacy keys keep the original shared scopes.
  */
 function assertKeyScopeFor(auth: ApiAuthContext, permission: PermissionKey): void {
   const required = scopeForPermission(permission)
-  if (!hasApiScope(auth.apiKey.scopes, required)) {
+  if (!apiScopeHeld(auth, required)) {
     throw new ForbiddenError(
       'FORBIDDEN',
       `This API key is missing the '${required}' scope required by '${permission}'`

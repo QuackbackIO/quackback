@@ -12,7 +12,8 @@ import { createServerFn } from '@tanstack/react-start'
 import type { PrincipalId } from '@quackback/ids'
 import { requireAuth } from './auth-helpers'
 import { isTeamMember } from '@/lib/shared/roles'
-import { API_KEY_SCOPES, EMPTY_SCOPES_MESSAGE } from '@/lib/shared/api-key-scopes'
+import { PERMISSIONS } from '@/lib/shared/permissions'
+import { PERSONAL_KEY_SCOPES, EMPTY_SCOPES_MESSAGE } from '@/lib/shared/api-key-scopes'
 import {
   PERSONAL_KEY_EXPIRY_CHOICES,
   personalKeyExpiresAt,
@@ -30,7 +31,7 @@ const NOT_A_TEAMMATE = 'Access denied: Not a team member'
 
 const createSchema = z.object({
   name: z.string().min(1, 'Name is required').max(255, 'Name must be 255 characters or less'),
-  scopes: z.array(z.enum(API_KEY_SCOPES)).min(1, EMPTY_SCOPES_MESSAGE),
+  scopes: z.array(z.enum(PERSONAL_KEY_SCOPES)).min(1, EMPTY_SCOPES_MESSAGE),
   expiry: z.enum(PERSONAL_KEY_EXPIRY_CHOICES),
 })
 
@@ -48,6 +49,13 @@ async function personalKeysAllowed(): Promise<boolean> {
   return (await getDeveloperConfig()).personalApiKeysEnabled
 }
 
+async function canGrantBilling(permissions: readonly string[] | undefined) {
+  if (!permissions?.includes(PERMISSIONS.BILLING_MANAGE)) return false
+  const { getCloudConfig } = await import('@/lib/server/domains/settings/cloud/cloud.service')
+  const cloud = await getCloudConfig()
+  return cloud.enabled && !!cloud.plan
+}
+
 function refusalOr(error: unknown): ApiKeyRefusal {
   const refusal = toApiKeyRefusal(error)
   if (!refusal) throw error
@@ -60,11 +68,16 @@ export const fetchMyApiKeysFn = createServerFn({ method: 'GET' }).handler(async 
   const auth = await requireAuth()
   if (!isTeamMember(auth.principal.role)) throw new ForbiddenError('FORBIDDEN', NOT_A_TEAMMATE)
   const { listPersonalApiKeys } = await import('@/lib/server/domains/api-keys/api-key.service')
-  const [keys, canCreate] = await Promise.all([
+  const [keys, canCreate, billing] = await Promise.all([
     listPersonalApiKeys(auth.principal.id),
     personalKeysAllowed(),
+    canGrantBilling(auth.permissions),
   ])
-  return { keys, canCreate }
+  return {
+    keys,
+    canCreate,
+    canGrantBilling: billing,
+  }
 })
 
 /** Make a personal key that acts as me. The full key is returned only this once. */
@@ -73,6 +86,15 @@ export const createMyApiKeyFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const auth = await requireAuth()
     if (!isTeamMember(auth.principal.role)) throw new ForbiddenError('FORBIDDEN', NOT_A_TEAMMATE)
+    if (
+      data.scopes.some((scope) => scope.endsWith(':billing')) &&
+      !(await canGrantBilling(auth.permissions))
+    ) {
+      throw new ForbiddenError(
+        'FORBIDDEN',
+        'Billing access requires billing.manage and Quackback Cloud'
+      )
+    }
     if (!(await personalKeysAllowed())) {
       log.info('personal api key refused: policy off')
       return {

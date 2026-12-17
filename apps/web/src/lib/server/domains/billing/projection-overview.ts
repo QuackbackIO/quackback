@@ -81,7 +81,9 @@ export function trialPlanIdForOverview(input: {
   return null
 }
 
-export async function getBillingProjectionOverview(): Promise<BillingProjectionOverview | null> {
+export async function getBillingProjectionOverview(
+  catalogueOverride?: BillingCatalogue
+): Promise<BillingProjectionOverview | null> {
   const cloud = await getCloudConfig()
   if (!cloud.enabled || !cloud.plan) return null
 
@@ -95,7 +97,7 @@ export async function getBillingProjectionOverview(): Promise<BillingProjectionO
     getTierLimits(),
     countSeatUsage(),
     aiTokensInWindow(aiWindow.start, aiWindow.end),
-    loadCatalogue(),
+    catalogueOverride ?? loadCatalogue(),
   ])
 
   const includedCents = catalogueAiIncludedCents(catalogue, cloud.plan)

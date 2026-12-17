@@ -131,12 +131,39 @@ describe('CreatePersonalKeyDialog', () => {
     const onKeyCreated = vi.fn()
     wrap(<CreatePersonalKeyDialog open onOpenChange={vi.fn()} onKeyCreated={onKeyCreated} />)
     expect(screen.getAllByText('Keys act as you. They can see and do what you can.').length).toBe(1)
+    expect(screen.queryByRole('button', { name: /Plan & billing/ })).not.toBeInTheDocument()
     expect(screen.getByRole('radio', { name: '90 days' })).toHaveAttribute('aria-checked', 'true')
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Laptop' } })
+    expect(screen.getByRole('button', { name: 'Create key' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback: Read' }))
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
 
     await waitFor(() => expect(onKeyCreated).toHaveBeenCalled())
     expect(createMine.mock.calls[0][0].data).toMatchObject({ name: 'Laptop', expiry: '90d' })
+  })
+
+  it.each([
+    ['Plan & billing: Read and write', 'write:billing'],
+    ['Plan & billing: Read', 'read:billing'],
+  ])('can select only %s without implicit grants', async (label, scope) => {
+    createMine.mockResolvedValue({ ok: true, apiKey: key(), plainTextKey: 'qb_secret' })
+    const onKeyCreated = vi.fn()
+    wrap(
+      <CreatePersonalKeyDialog
+        open
+        canGrantBilling
+        onOpenChange={vi.fn()}
+        onKeyCreated={onKeyCreated}
+      />
+    )
+    expect(
+      screen.getByText('Write access can change your subscription and incur charges.')
+    ).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Single scope' } })
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    await waitFor(() => expect(onKeyCreated).toHaveBeenCalled())
+    expect(createMine.mock.calls[0][0].data.scopes).toEqual([scope])
   })
 
   it('offers 30 days, 1 year and No expiry', async () => {
@@ -147,6 +174,8 @@ describe('CreatePersonalKeyDialog', () => {
       expect(screen.getByRole('radio', { name: label })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('radio', { name: 'No expiry' }))
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'CI' } })
+    expect(screen.getByRole('button', { name: 'Create key' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback: Read' }))
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
     await waitFor(() => expect(onKeyCreated).toHaveBeenCalled())
     expect(createMine.mock.calls[0][0].data.expiry).toBe('never')
@@ -179,6 +208,8 @@ describe('CreatePersonalKeyDialog', () => {
     const onKeyCreated = vi.fn()
     wrap(<CreatePersonalKeyDialog open onOpenChange={vi.fn()} onKeyCreated={onKeyCreated} />)
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'CI' } })
+    expect(screen.getByRole('button', { name: 'Create key' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback: Read' }))
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('turned off new personal keys')
     expect(onKeyCreated).not.toHaveBeenCalled()
