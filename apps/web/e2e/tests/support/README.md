@@ -52,15 +52,23 @@ segment in its name. Stop other local app processes that use that database.
 bun run test:e2e:workflows
 ```
 
-The single Playwright worker owns the production app. It sends real widget
-messages, kills only the process it launched, then starts a fresh process
-against the same Postgres database. The tests advance their own timer and
-lease deadlines in SQL. Database row locks let a test stop the worker between
-an action and its acknowledgement without relying on sleeps.
+The single Playwright worker owns the production app. It applies the
+isolated widget settings so an AI agent left on by a previous test cannot
+answer these messages. Teardown restores the previous settings. The worker
+sends real widget messages, kills only the process it launched, then starts
+a fresh process against the same Postgres database.
+
+The tests advance their own timer and lease deadlines in SQL. Database row
+locks let a test stop the worker between an action and its acknowledgement
+without relying on sleeps.
 
 Checks cover graph snapshots, replies and branches, concurrent deliveries,
 lost timers, expired leases, pauses, and recovery after a partial action.
-When a reply may have committed, the stale run is interrupted to avoid a
+The dispatch cases also replay a job after its worker has committed the
+effects. They reconstruct a lost acknowledgement while the app is stopped
+and kill the app during a separate set of in-flight dispatches. A retry can
+start a missing background rule without re-sending the customer's receipt.
+Once a reply may have committed, a failed run is interrupted to avoid a
 second reply. This suite exercises app crashes with Postgres still running.
 
 GitHub Actions runs `*.recovery.ts` in `support-isolated` before the other

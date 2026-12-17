@@ -7,6 +7,7 @@
  * while the workflow_runs / workflow_run_events writes stay real. Runs inside the
  * fixture rollback.
  */
+import { randomUUID } from 'node:crypto'
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import {
   createId,
@@ -31,6 +32,7 @@ import {
 import type { ConditionContext } from '../condition.evaluator'
 import type { WorkflowGraph } from '../graph'
 import { makeConditionContext } from './workflow-test-utils'
+import { claimedDispatch } from './dispatch-fixture'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -103,6 +105,7 @@ import {
   softDeleteWorkflow,
 } from '../workflow.service'
 import {
+  planWorkflow,
   runWorkflow,
   resumeWorkflowRun,
   interruptWaitingRuns,
@@ -168,6 +171,135 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('rolls back a stale worker’s run and timeline when another worker owns the lease', async () => {
+    const read = await claimedDispatch()
+    const conversationId = await seedConversation()
+    const wf = await createWorkflow({
+      name: 'Close',
+      class: 'background',
+      triggerType: 'conversation.created',
+      graph: {
+        nodes: [
+          { id: 't', type: 'trigger' },
+          { id: 'act', type: 'action', action: { type: 'close' } },
+        ],
+        edges: [{ from: 't', to: 'act' }],
+      },
+    })
+
+    await expect(
+      runWorkflow(wf, ctx(), { conversationId, progress: await read(randomUUID()) })
+    ).rejects.toThrow('lease lost')
+    expect(
+      await testDb.select().from(workflowRuns).where(eq(workflowRuns.workflowId, wf.id))
+    ).toEqual([])
+    expect(
+      await testDb.select().from(workflowRunEvents).where(eq(workflowRunEvents.workflowId, wf.id))
+    ).toEqual([])
+    expect(applyAction).not.toHaveBeenCalled()
+    const retry = await read()
+    expect(retry.pending([wf])).toEqual([wf])
+    const run = await runWorkflow(wf, ctx(), { conversationId, progress: retry })
+    expect(run?.state).toBe('done')
+    expect(applyAction).toHaveBeenCalledTimes(1)
+    expect((await read()).pending([wf])).toEqual([])
+  })
+
+  it('keeps a rolled-back background start eligible when a sibling commits later', async () => {
+    const read = await claimedDispatch()
+    const progress = await read()
+    const rule = (name: string) =>
+      createWorkflow({
+        name,
+        class: 'background',
+        triggerType: 'conversation.created',
+        graph: {
+          nodes: [
+            { id: 't', type: 'trigger' },
+            { id: 'act', type: 'action', action: { type: 'close' } },
+          ],
+          edges: [{ from: 't', to: 'act' }],
+        },
+      })
+    const first = await rule('First')
+    const second = await rule('Second')
+    progress.selectBackground([first, second])
+    await expect(
+      testDb.transaction(async (tx) => {
+        await progress.recordStart(tx, first)
+        throw new Error('timeline unavailable')
+      })
+    ).rejects.toThrow('timeline unavailable')
+    await testDb.transaction((tx) => progress.recordStart(tx, second))
+    expect((await read()).pending([first, second])).toEqual([first])
+  })
+
+  it('replays the original branch only for the same revision and keeps customer text out of the receipt', async () => {
+    const read = await claimedDispatch()
+    const progress = await read()
+    const sibling = await createWorkflow({
+      name: 'Notify the right team',
+      class: 'background',
+      triggerType: 'conversation.created',
+      graph: {
+        nodes: [
+          { id: 't', type: 'trigger' },
+          {
+            id: 'b',
+            type: 'branch',
+            branches: [
+              {
+                key: 'urgent',
+                condition: { field: 'conversation.priority', op: 'eq', value: 'urgent' },
+              },
+              {
+                key: 'normal',
+                condition: { field: 'conversation.priority', op: 'eq', value: 'none' },
+              },
+            ],
+          },
+          { id: 'call', type: 'action', action: { type: 'add_note', body: 'Call the customer' } },
+          { id: 'log', type: 'action', action: { type: 'add_note', body: 'Schedule a check-in' } },
+        ],
+        edges: [
+          { from: 't', to: 'b' },
+          { from: 'b', to: 'call', branch: 'urgent' },
+          { from: 'b', to: 'log', branch: 'normal' },
+        ],
+      },
+    })
+    const first = await createWorkflow({
+      name: 'Escalate',
+      class: 'background',
+      triggerType: 'conversation.created',
+      graph: {
+        nodes: [
+          { id: 't', type: 'trigger' },
+          { id: 'p', type: 'action', action: { type: 'set_priority', priority: 'urgent' } },
+        ],
+        edges: [{ from: 't', to: 'p' }],
+      },
+    })
+    const before = planWorkflow(sibling, ctx(), progress)
+    expect(before?.actions).toEqual([{ type: 'add_note', body: 'Schedule a check-in' }])
+    progress.selectBackground([first, sibling])
+    await testDb.transaction((tx) => progress.recordStart(tx, first))
+
+    const retry = await read()
+    expect(retry.previous.remaining).toEqual({
+      [sibling.id]: { revision: sibling.updatedAt.getTime(), choices: [false, true] },
+    })
+    const edited = { ...sibling, updatedAt: new Date(sibling.updatedAt.getTime() + 1) }
+    expect(retry.pending([first, edited])).toEqual([])
+    expect(retry.pending([first, sibling])).toEqual([sibling])
+    const changed = ctx()
+    changed.conversation.priority = 'urgent'
+    expect(planWorkflow(sibling, changed, retry)).toEqual(before)
+    expect(planWorkflow(sibling, changed)?.actions).toEqual([
+      { type: 'add_note', body: 'Call the customer' },
+    ])
+  })
 
   it('runs each planned action in order and records a completed run + timeline', async () => {
     const conversationId = await seedConversation()
@@ -1327,6 +1459,67 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       } as WorkflowGraph
     }
 
+    it('can start on retry when preparing the first customer message fails', async () => {
+      const conversationId = await seedConversation()
+      const wf = await createWorkflow({
+        name: 'Send welcome',
+        class: 'customer_facing',
+        triggerType: 'conversation.created',
+        graph: buttonsGraph(),
+      })
+      const read = await claimedDispatch()
+      const first = await read()
+      first.pending([wf])
+      vi.mocked(resolveWorkflowVariables).mockRejectedValueOnce(new Error('cannot load greeting'))
+      await expect(runWorkflow(wf, ctx(), { conversationId, progress: first })).rejects.toThrow(
+        'cannot load greeting'
+      )
+      expect(applyAction).not.toHaveBeenCalled()
+      const retry = await read()
+      expect(retry.pending([wf])).toEqual([wf])
+      expect(
+        await testDb.select().from(workflowRuns).where(eq(workflowRuns.workflowId, wf.id))
+      ).toEqual([])
+      applyAction.mockResolvedValueOnce({
+        label: 'sent question',
+        blockMessageId: 'conversation_message_welcome',
+      })
+      expect((await runWorkflow(wf, ctx(), { conversationId, progress: retry }))?.state).toBe(
+        'waiting'
+      )
+      expect(applyAction).toHaveBeenCalledTimes(1)
+      expect((await read()).pending([wf])).toEqual([])
+    })
+
+    it('does not replay a sent question if reading settings fails before the input wait is saved', async () => {
+      const conversationId = await seedConversation()
+      const graph = buttonsGraph()
+      graph.nodes.push({ id: 'w', type: 'wait', seconds: 60 })
+      graph.edges = [{ from: 't', to: 'w' }, { from: 'w', to: 'b' }, ...graph.edges.slice(1)]
+      const wf = await createWorkflow({
+        name: 'Ask after a delay',
+        class: 'customer_facing',
+        triggerType: 'conversation.created',
+        graph,
+      })
+      await setWorkflowStatus(wf.id, 'live')
+      const waiting = await runWorkflow(wf, ctx(), { conversationId })
+      expect(waiting?.state).toBe('waiting')
+      applyAction.mockResolvedValueOnce({
+        label: 'sent buttons block',
+        blockMessageId: 'conversation_message_block1',
+      })
+      getWorkflowAbandonedAutoCloseSettings.mockRejectedValueOnce(new Error('read failed'))
+      expect((await resumeWorkflowRun(waiting!.id))?.state).toBe('interrupted')
+      expect(await resumeWorkflowRun(waiting!.id)).toBeNull()
+      expect(applyAction).toHaveBeenCalledTimes(1)
+      const events = await testDb
+        .select()
+        .from(workflowRunEvents)
+        .where(eq(workflowRunEvents.runId, waiting!.id))
+      expect(events.map((e) => e.kind)).toContain('resume_failed_after_side_effects')
+    })
+
     it('parks at an interactive block with an InputWaitCursor and schedules NO durable timer', async () => {
       applyAction.mockResolvedValueOnce({
         label: 'sent buttons block',
@@ -1407,6 +1600,37 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       // 15 minutes after park time, park time bounded by [before, after].
       expect(expiresAtMs).toBeGreaterThanOrEqual(before + 15 * 60_000)
       expect(expiresAtMs).toBeLessThanOrEqual(after + 15 * 60_000)
+    })
+
+    it('releases a failed answer and its checkpoint together so the retry can resume', async () => {
+      const read = await claimedDispatch()
+      applyAction.mockResolvedValueOnce({
+        label: 'sent buttons',
+        blockMessageId: 'conversation_message_question',
+      })
+      const conversationId = await seedConversation()
+      const wf = await createWorkflow({
+        name: 'Ask yes/no',
+        class: 'customer_facing',
+        triggerType: 'conversation.created',
+        graph: buttonsGraph(),
+      })
+      await setWorkflowStatus(wf.id, 'live')
+      const waiting = await runWorkflow(wf, ctx(), { conversationId })
+      const answer = {
+        blockAnswer: { kind: 'buttons' as const, buttonKey: 'yes' },
+        expectedWaitSeq: 1,
+      }
+      vi.mocked(resolveConditionContext).mockRejectedValueOnce(new Error('context unavailable'))
+
+      await expect(
+        resumeWorkflowRun(waiting!.id, { ...answer, progress: await read() })
+      ).rejects.toThrow('context unavailable')
+      const retry = await read()
+      expect(retry.previous.wait).toBeNull()
+      const done = await resumeWorkflowRun(waiting!.id, { ...answer, progress: retry })
+      expect(done?.state).toBe('done')
+      expect((await read()).previous.wait).toBe(waiting!.id)
     })
 
     it('resumes at the interactive node itself with a matching blockAnswer and routes by buttonKey', async () => {
