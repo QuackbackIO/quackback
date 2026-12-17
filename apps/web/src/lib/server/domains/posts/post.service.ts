@@ -48,7 +48,7 @@ import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { isTeamMember } from '@/lib/shared/roles'
 import { recordAuditEvent } from '@/lib/server/audit/log'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
-import { rehostExternalImages } from '@/lib/server/content/rehost-images'
+import { discardRehostedImages, rehostExternalImages } from '@/lib/server/content/rehost-images'
 import { checkInlineFiles, promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { subscribeToPost } from '@/lib/server/domains/subscriptions/subscription.service'
 import type { CreatePostInput, UpdatePostInput, CreatePostResult } from './post.types'
@@ -338,10 +338,12 @@ export async function createPost(
   })
   // The rest of the write runs inside: a refusal from here on (an attachment,
   // the board recheck) deletes the copies the promotion made.
-  const post = await promoted.run(async (parsedContentJson) => {
+  const uploadedKeys: string[] = []
+  const saving = promoted.run(async (parsedContentJson) => {
     const contentJson = await rehostExternalImages(parsedContentJson, {
       contentType: 'post',
       principalId: author.principalId,
+      uploadedKeys,
     })
 
     // Files are checked and copied last of all, once nothing else can refuse the
@@ -442,16 +444,25 @@ export async function createPost(
           await subscribeToPost(author.principalId, newPost.id, 'author', { tx })
         }
 
-        if (!preparedAttachments) return newPost
-        await options?.confirmAttachments?.(tx)
-        const attachments = await attachFilesToPost(tx, preparedAttachments, newPost.id)
-        return { ...newPost, attachments }
+        let attachments
+        if (preparedAttachments) {
+          await options?.confirmAttachments?.(tx)
+          attachments = await attachFilesToPost(tx, preparedAttachments, newPost.id)
+        }
+        // Once this callback returns, COMMIT can succeed even if its reply is
+        // lost. Never delete an image that a committed post might reference.
+        uploadedKeys.length = 0
+        return attachments ? { ...newPost, attachments } : newPost
       })
       .catch(async (err) => {
         // The copies made for this post belong to nothing now.
         await preparedAttachments?.discard()
         throw err
       })
+  })
+  const post = await saving.catch(async (error) => {
+    if (uploadedKeys.length) await discardRehostedImages(uploadedKeys)
+    throw error
   })
 
   if (moderationState === 'pending') {

@@ -75,21 +75,22 @@ test.describe('portal submit', () => {
             expect((await post(randomUUID(), marker + ' first ' + i)).error).toBeUndefined()
           }
           const fourth = randomUUID()
-          const saved = await post(fourth, marker + ' fourth')
+          const [saved, copy] = await Promise.all([
+            post(fourth, marker + ' fourth'),
+            post(fourth, marker + ' fourth'),
+          ])
+          expect(copy.value?.id).toBe(saved.value?.id)
           expect(saved.value?.id).toBeTruthy()
           expect((await post(fourth, marker + ' fourth')).value?.id).toBe(saved.value!.id)
 
           const fifth = randomUUID()
           const send = () => post(fifth, marker + ' fifth')
-          // Copies in flight together each spend a slot, so the one that lost
-          // the race may be refused. Only one post is written either way.
+          // Even when both copies start before the save, only the winner
+          // spends the last slot and both requests confirm the same post.
           const [a, b] = await Promise.all([send(), send()])
-          const id = a.value?.id ?? b.value?.id
+          const id = a.value?.id
           expect(id).toBeTruthy()
-          for (const copy of [a, b]) {
-            if (copy.value) expect(copy.value.id).toBe(id)
-            else expect(copy.error?.code).toBe('RATE_LIMITED')
-          }
+          expect(b.value?.id).toBe(id)
           const [{ n }] = await supportDb()`SELECT count(*)::int AS n FROM posts
             WHERE board_id = ${board.uuid} AND title = ${marker + ' fifth'}`
           expect(n).toBe(1)
