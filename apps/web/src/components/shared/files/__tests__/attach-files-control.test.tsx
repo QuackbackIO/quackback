@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Profiler } from 'react'
 import { IntlProvider } from 'react-intl'
 import type { UploadedFile } from '@/lib/shared/conversation/types'
 
@@ -129,6 +130,39 @@ describe('attaching files in a post or comment composer', () => {
     await screen.findByText('a.txt')
     await waitFor(() => expect(latest.state).toMatchObject({ changed: false }))
     expect(latest.attachments).toBeUndefined()
+  })
+
+  it('never offers to remove files while an edit opens or refreshes', async () => {
+    const a = { fileId: 'file_a', url: '/a', name: 'a.txt', contentType: 'text/plain', size: 1 }
+    const b = { fileId: 'file_b', url: '/b', name: 'b.txt', contentType: 'text/plain', size: 1 }
+    // Inspect each committed render. The final state alone misses a brief empty replacement.
+    const replacements: Control['attachments'][] = []
+    const edit = (files: (typeof a)[]) => (
+      <Profiler
+        id="edit"
+        onRender={() => {
+          if (!latest.holdSubmit && latest.attachments !== undefined) {
+            replacements.push(latest.attachments)
+          }
+        }}
+      >
+        <Composer initial={files} />
+      </Profiler>
+    )
+    const view = render(edit([a]))
+    await screen.findByText('a.txt')
+    await waitFor(() => expect(latest.state?.changed).toBe(false))
+    expect.soft(replacements).toEqual([])
+
+    replacements.length = 0
+    view.rerender(edit([b]))
+    await screen.findByText('b.txt')
+    await waitFor(() => expect(latest.state?.attachments).toEqual([{ fileId: 'file_b' }]))
+    expect(replacements).toEqual([])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove b.txt' }))
+    await waitFor(() => expect(latest.attachments).toEqual([]))
+    expect(replacements).toContainEqual([])
   })
 
   it('opens on the files the post has now when they change on the server, unless edited', async () => {
