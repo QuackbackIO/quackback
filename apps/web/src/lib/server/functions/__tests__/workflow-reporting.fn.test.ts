@@ -122,6 +122,7 @@ describe('workflowRunsFn', () => {
         startedAt: new Date('2026-01-05T10:00:00Z'),
         endedAt: new Date('2026-01-05T10:05:00Z'),
         conversationId: 'conversation_1',
+        lastIssue: 'action_failed:add_note',
       },
       {
         id: 'workflow_run_2',
@@ -129,6 +130,7 @@ describe('workflowRunsFn', () => {
         startedAt: new Date('2026-01-05T11:00:00Z'),
         endedAt: null,
         conversationId: null,
+        lastIssue: null,
       },
     ])
 
@@ -141,6 +143,7 @@ describe('workflowRunsFn', () => {
         startedAt: '2026-01-05T10:00:00.000Z',
         endedAt: '2026-01-05T10:05:00.000Z',
         conversationId: 'conversation_1',
+        lastIssue: 'action_failed:add_note',
       },
       {
         id: 'workflow_run_2',
@@ -148,6 +151,7 @@ describe('workflowRunsFn', () => {
         startedAt: '2026-01-05T11:00:00.000Z',
         endedAt: null,
         conversationId: null,
+        lastIssue: null,
       },
     ])
   })

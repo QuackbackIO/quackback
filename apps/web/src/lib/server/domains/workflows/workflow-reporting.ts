@@ -70,16 +70,7 @@ export async function workflowEffectiveness(
   // filtering on the event's own `at` would silently exclude a late
   // block_engaged from a run that started inside the window.
   //
-  // Query-plan choice: workflow_runs.started_at is already indexed
-  // (workflow_runs_started_at_idx, used by the query above), so the planner
-  // narrows to this window's runs FIRST and joins onto workflow_run_events by
-  // run id — cheaper than a plan anchored on workflow_run_events, which has
-  // no index on run_id or kind at all (only the (workflow_id,
-  // subject_principal_id, at) cap_idx, built for the frequency-cap accounting
-  // query and of no help for a cross-workflow scan keyed on kind/at). Either
-  // plan pays one scan of workflow_run_events; anchoring on workflow_runs
-  // means that scan is a hash/merge join probe against an already-narrow set
-  // of run ids instead of a scan that then has to look started_at up per row.
+  // Filter by the indexed run start time, then match events on run_id.
   const funnelRows = await db
     .select({
       workflowId: workflowRuns.workflowId,
@@ -138,6 +129,8 @@ export interface WorkflowRunSummary {
   startedAt: Date
   endedAt: Date | null
   conversationId: ConversationId | null
+  /** Last failure or uncertain stop, even if the run later completed. */
+  lastIssue: string | null
 }
 
 /** A workflow's most recent runs, newest first, for the manager list's
@@ -153,10 +146,20 @@ export async function listWorkflowRuns(
       startedAt: workflowRuns.startedAt,
       endedAt: workflowRuns.endedAt,
       conversationId: workflowRuns.conversationId,
+      // A customer reply can interrupt a healthy run. Only show a warning
+      // for a recorded problem. Use the run_id index for the capped list
+      // and fetch the full timeline only when a run is selected.
+      lastIssue: sql<string | null>`(
+        select e.kind from workflow_run_events e
+        where e.run_id = workflow_runs.id
+          and (e.kind in ('swept_stale', 'resume_failed_after_side_effects')
+            or starts_with(e.kind, 'action_failed:'))
+        order by e.at desc, e.id desc limit 1
+      )`,
     })
     .from(workflowRuns)
     .where(eq(workflowRuns.workflowId, workflowId))
-    .orderBy(desc(workflowRuns.startedAt))
+    .orderBy(desc(workflowRuns.startedAt), desc(workflowRuns.id))
     .limit(limit)
 }
 
