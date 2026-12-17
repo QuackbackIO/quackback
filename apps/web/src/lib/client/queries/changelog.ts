@@ -26,7 +26,7 @@ const STALE_TIME_MEDIUM = 60 * 1000
 export const changelogKeys = {
   all: ['changelogs'] as const,
   lists: () => [...changelogKeys.all, 'list'] as const,
-  list: (filters: { status?: string; sort?: string }) =>
+  list: (filters: { status?: string; sort?: string; search?: string }) =>
     [...changelogKeys.lists(), filters] as const,
   details: () => [...changelogKeys.all, 'detail'] as const,
   detail: (id: ChangelogId) => [...changelogKeys.details(), id] as const,
@@ -76,6 +76,7 @@ export const changelogSettingsQueries = {
  */
 export const changelogQueries = {
   list: (params: {
+    search?: string
     status?: 'draft' | 'scheduled' | 'published' | 'all'
     sort?: 'newest' | 'oldest'
   }) =>
@@ -86,6 +87,7 @@ export const changelogQueries = {
           data: {
             status: params.status,
             sort: params.sort,
+            filterText: params.search,
             cursor: pageParam,
             limit: 20,
           },

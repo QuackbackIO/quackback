@@ -63,7 +63,7 @@ const filesHoisted = vi.hoisted(() => ({
 vi.mock('@/lib/server/functions/conversation-files', () => ({
   listConversationFilesFn: filesHoisted.listConversationFilesFn,
 }))
-vi.mock('@/components/shared/files/file-viewer-context', () => ({
+vi.mock('@/components/shared/files/use-file-viewer', () => ({
   useFileViewer: () => ({ open: filesHoisted.openViewer }),
 }))
 const watchHoisted = vi.hoisted(() => ({ getTicketWatchStatusFn: vi.fn() }))
