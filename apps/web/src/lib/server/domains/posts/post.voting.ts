@@ -97,44 +97,37 @@ async function emitPostVotedEvent(
 }
 
 /**
- * Toggle vote on a post
- *
- * If the user has already voted, removes the vote.
- * If the user hasn't voted, adds a vote.
- *
- * Uses atomic SQL to prevent race conditions and ensure vote count integrity.
- * Only authenticated users can vote (principal_id is required).
- *
- * @param postId - Post ID to vote on
- * @param principalId - Principal ID of the voter (required)
- * @returns Result containing vote status and new count, or an error
- */
-/**
  * The vote toggle's answer for a blocked person (blocking.ts), or null for
  * anyone else. A blocked person may take back a vote they gave, since that is
  * leaving rather than taking part; with no vote to take back, the `BLOCKED`
- * refusal stands. Asked before the toggle by every caller acting in the
+ * refusal stands. An explicit request to add a vote never withdraws one. Asked before the toggle by every caller acting in the
  * person's own name (portal, widget, MCP).
  *
  * @throws ForbiddenError (`BLOCKED`) when the person is blocked and has no vote here
  */
 export async function blockedVoteToggle(
   postId: PostId,
-  principalId: PrincipalId
+  principalId: PrincipalId,
+  desiredVoted?: boolean
 ): Promise<VoteResult | null> {
   const { assertNotBlocked } = await import('@/lib/server/domains/principals/blocking')
   try {
     await assertNotBlocked(principalId)
     return null
   } catch (refusal) {
-    if (!(refusal instanceof ForbiddenError)) throw refusal
+    if (!(refusal instanceof ForbiddenError) || desiredVoted === true) throw refusal
     const taken = await removeVote(postId, principalId).catch(() => null)
     if (!taken?.removed) throw refusal
     return { voted: false, voteCount: taken.voteCount }
   }
 }
 
-export async function voteOnPost(postId: PostId, principalId: PrincipalId): Promise<VoteResult> {
+/** Explicit choices are idempotent. Callers that omit the choice still toggle. */
+export async function voteOnPost(
+  postId: PostId,
+  principalId: PrincipalId,
+  desiredVoted?: boolean
+): Promise<VoteResult> {
   const open = await planOpenBoardsSql()
   const postUuid = toUuid(postId)
   const principalUuid = toUuid(principalId)
@@ -176,6 +169,7 @@ export async function voteOnPost(postId: PostId, principalId: PrincipalId): Prom
     deleted AS (
       DELETE FROM ${postVotes}
       WHERE id IN (SELECT id FROM existing)
+        AND ${desiredVoted !== true}
         AND EXISTS (SELECT 1 FROM post_check)
         AND EXISTS (SELECT 1 FROM board_check)
       RETURNING id
@@ -184,6 +178,7 @@ export async function voteOnPost(postId: PostId, principalId: PrincipalId): Prom
       INSERT INTO ${postVotes} (id, post_id, principal_id, updated_at)
       SELECT ${voteId}::uuid, (SELECT id FROM post_check), ${principalUuid}::uuid, NOW()
       WHERE NOT EXISTS (SELECT 1 FROM existing)
+        AND ${desiredVoted !== false}
         AND EXISTS (SELECT 1 FROM post_check)
         AND EXISTS (SELECT 1 FROM board_check)
         AND NOT COALESCE((SELECT closed FROM board_closed), false)
@@ -222,7 +217,7 @@ export async function voteOnPost(postId: PostId, principalId: PrincipalId): Prom
       EXISTS(SELECT 1 FROM inserted) as newly_voted,
       COALESCE((SELECT vote_count FROM updated_post), (SELECT vote_count FROM post_check), 0) as vote_count,
       (SELECT id FROM post_check) as resolved_post_id,
-      (COALESCE((SELECT closed FROM board_closed), false) AND NOT EXISTS (SELECT 1 FROM existing)) as blocked
+      (COALESCE((SELECT closed FROM board_closed), false) AND ${desiredVoted !== false} AND NOT EXISTS (SELECT 1 FROM existing)) as blocked
   `)
 
   type VoteResultRow = {
@@ -248,15 +243,15 @@ export async function voteOnPost(postId: PostId, principalId: PrincipalId): Prom
   // take their own back, as removeVote allows.
   if (row.blocked) throw new BoardReadOnlyError()
 
-  // newly_voted = true means we inserted a vote (user now has vote)
-  // newly_voted = false means we deleted a vote (user no longer has vote)
-  const voted = row.newly_voted
+  // A repeated request for the current state changes nothing. Only a
+  // real insertion creates a subscription or announces a new vote.
+  const voted = desiredVoted ?? row.newly_voted
   const voteCount = row.vote_count ?? 0
   const eventPostId = resolveVotedPostId(row.resolved_post_id, postId)
 
   // post.voted fires only on the insert half of the toggle — an unvote is
   // not a "vote cast" and must not notify subscribed endpoints.
-  if (voted) {
+  if (row.newly_voted) {
     await emitPostVotedEvent(eventPostId, principalId, voteCount)
   }
 

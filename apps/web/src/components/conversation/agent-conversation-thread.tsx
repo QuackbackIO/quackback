@@ -47,7 +47,7 @@ import { canDeleteAgentMessage, canEditAgentMessage } from '@/components/convers
 import {
   PaperAirplaneIcon,
   PaperClipIcon,
-  PencilSquareIcon,
+  LockClosedIcon,
   ChevronLeftIcon,
   ChevronDownIcon,
   EllipsisHorizontalIcon,
@@ -69,12 +69,14 @@ import {
 } from '@heroicons/react/24/outline'
 import { LanguageIcon } from '@heroicons/react/16/solid'
 import { toast } from 'sonner'
-import type {
-  ConversationId,
-  ConversationMessageId,
-  PrincipalId,
-  TicketId,
-  TicketStatusId,
+import {
+  createId,
+  toUuid,
+  type ConversationId,
+  type ConversationMessageId,
+  type PrincipalId,
+  type TicketId,
+  type TicketStatusId,
 } from '@quackback/ids'
 import {
   sendAgentMessageFn,
@@ -1137,6 +1139,11 @@ export function AgentConversationThread({
     if (notifyChanged) onChanged()
   }
 
+  // The id of the reply being sent, kept until a send is confirmed. A send
+  // that fails puts the draft back, and sending it again repeats the id, so a
+  // reply the server did store is not stored, or emailed, a second time.
+  const replyAttemptId = useRef<string | undefined>(undefined)
+
   const sendMutation = useMutation({
     // Keyed by conversation so the inbox can hold this send's own echo until
     // the response lands (thread-echo.ts). A ticket send has no key.
@@ -1151,6 +1158,8 @@ export function AgentConversationThread({
       // TRANSLATION_FAILED error — bypasses translation for this one send.
       // Conversation-only; the ticket send path never throws these errors.
       skipTranslation?: boolean
+      // This send's id, the same on a retry (see replyAttemptId).
+      attemptId?: string
       // PP-6: restores the composer to the exact draft snapshotted at send time.
       // The composer clears optimistically on mutate; on any failure this puts
       // the typed reply back so a failed send never loses the draft. Not sent to
@@ -1166,6 +1175,7 @@ export function AgentConversationThread({
               attachments: vars.attachments,
               // A tracker's only reply is Reply all.
               ...(isTracker ? { replyAll: true } : {}),
+              attemptId: vars.attemptId,
             },
           })
         : sendAgentMessageFn({
@@ -1175,9 +1185,12 @@ export function AgentConversationThread({
               contentJson: vars.contentJson,
               attachments: vars.attachments,
               skipTranslation: vars.skipTranslation,
+              attemptId: vars.attemptId,
             },
           }),
-    onSuccess: (res) => {
+    onSuccess: (res, vars) => {
+      // Confirmed: the next reply is a new one, even with the same words.
+      if (replyAttemptId.current === vars.attemptId) replyAttemptId.current = undefined
       clearAttachments()
       // Our own send always lands at the bottom (followOnAppend only follows
       // when already at end); the layout effect scrolls once the row exists.
@@ -2052,11 +2065,13 @@ export function AgentConversationThread({
       // focus back once the new instance commits.
       requestAnimationFrame(() => activeEditorRef.current?.focus('end'))
     }
+    if (!useNote) replyAttemptId.current ??= toUuid(createId('conversation_message'))
     mutation.mutate({
       content: draft.markdown.trim(),
       contentJson: empty ? null : draft.json,
       attachments: hasAttachments ? pendingAttachments : undefined,
       restoreDraft,
+      ...(useNote ? {} : { attemptId: replyAttemptId.current }),
     })
     // Clear in place (no key bump): remounting would destroy the focused node
     // and drop focus to <body>. The view clears imperatively, the draft mirrors
@@ -2108,6 +2123,10 @@ export function AgentConversationThread({
   const setComposerMode = useStableCallback((mode: string) => switchNoteMode(mode === 'note'))
 
   const activeMode: ComposerMode = noteMode || !capabilities.reply ? 'note' : 'reply'
+  const addNoteLabel = intl.formatMessage({
+    id: 'admin.inbox.agentConversationThread.addNote',
+    defaultMessage: 'Add note',
+  })
   // Re-renders the thread only when the active draft turns empty or not.
   const activeDraftEmpty = useComposerDraftValue(drafts, activeMode, isEmptyDraft)
   const activePending =
@@ -2743,7 +2762,12 @@ export function AgentConversationThread({
             {linkPreviewsEnabled && (
               <ComposerLinkPreviews drafts={drafts} mode={noteMode ? 'note' : 'reply'} />
             )}
-            <div className="flex flex-wrap items-center gap-0.5 pt-1">
+            <div
+              className={cn(
+                'flex flex-wrap items-center gap-0.5 pt-1',
+                activeMode === 'note' && '@container/note-tools'
+              )}
+            >
               {/* Attach is available in reply and note mode, for both kinds.
                   A tracker's Reply all carries text only. */}
               {!replyAllMode && (
@@ -2822,26 +2846,27 @@ export function AgentConversationThread({
                 onClick={onSend}
                 disabled={sendDisabled}
                 className={cn(
-                  'flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md text-primary-foreground disabled:opacity-40 transition-opacity',
-                  noteMode || !capabilities.reply ? 'bg-amber-500 text-white' : 'bg-primary',
-                  replyFirst && !noteMode && capabilities.reply
-                    ? 'rounded-full px-4 text-[13px] font-medium'
-                    : 'w-8'
+                  'flex shrink-0 items-center justify-center gap-1.5 rounded-md',
+                  activeMode === 'note'
+                    ? 'ms-auto min-h-8 max-w-full bg-amber-300 px-2.5 py-1 text-xs font-medium text-amber-950 transition-colors enabled:hover:bg-amber-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800 disabled:bg-amber-200/55 disabled:text-amber-900/80 dark:enabled:hover:bg-amber-200 dark:focus-visible:outline-amber-200 dark:disabled:bg-amber-200/15 dark:disabled:text-amber-100/70 @max-[21rem]/note-tools:max-w-[max(7rem,calc(100%-8rem))] @max-[18rem]/note-tools:gap-1 @max-[18rem]/note-tools:px-2'
+                    : 'h-8 bg-primary text-primary-foreground transition-opacity disabled:opacity-40',
+                  activeMode === 'reply' &&
+                    (replyFirst ? 'rounded-full px-4 text-[13px] font-medium' : 'w-8')
                 )}
                 aria-label={
-                  noteMode || !capabilities.reply
-                    ? intl.formatMessage({
-                        id: 'admin.inbox.agentConversationThread.addNote',
-                        defaultMessage: 'Add note',
-                      })
+                  activeMode === 'note'
+                    ? addNoteLabel
                     : intl.formatMessage({
                         id: 'admin.inbox.agentConversationThread.sendReply',
                         defaultMessage: 'Send reply',
                       })
                 }
               >
-                {noteMode || !capabilities.reply ? (
-                  <PencilSquareIcon className="h-4 w-4" />
+                {activeMode === 'note' ? (
+                  <>
+                    <LockClosedIcon aria-hidden className="size-4 shrink-0" strokeWidth={2} />
+                    <span className="[overflow-wrap:anywhere]">{addNoteLabel}</span>
+                  </>
                 ) : replyFirst ? (
                   intl.formatMessage({
                     id: 'admin.inbox.agentConversationThread.send',

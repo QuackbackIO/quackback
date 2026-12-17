@@ -8,6 +8,7 @@
  *
  *   note-mention   { conversationId, authorEmail, mentionEmail, text }
  *   agent-reply    { conversationId, authorEmail, text }   -> { messageId }
+ *   edit-reply-and-note { conversationId, authorEmail, marker } -> { replyId, noteId }
  *   edit           { messageId, authorEmail, text }
  *   delete         { messageId, actorEmail }
  *   csat           { conversationId, rating, comment? }    (as the visitor)
@@ -15,17 +16,13 @@
  *   archive-attribute { key }
  *   sla-conversation { conversationId, firstResponseSecs?, nextResponseSecs?,
  *                    timeToCloseSecs?, appliedMinutesAgo }  -> { policyId }
+ *   sla-conversations { items: Array<one sla-conversation input> }
  *   sla-ticket     { ticketId, timeToResolveSecs, appliedMinutesAgo } -> { policyId }
  *   stream-token   { principalId, scope }                  -> { token }
- *   workflow-create { input: WorkflowInput, live?: boolean } -> { id, coldCache }
+ *   workflow-create { input: WorkflowInput, live?: boolean } -> { id }
  *   workflow-delete { id }
- *
- * workflow-create keeps one never-matching live "sentinel" workflow so the
- * app's 30 s "is any workflow live?" cache never holds a stale `false` across
- * a workflow going live from this out-of-process script; `coldCache: true`
- * means nothing was live before, so the caller waits 31 s once.
  */
-import { and, db, eq, isNull, principal, user, workflows } from '@/lib/server/db'
+import { db, eq, principal, user } from '@/lib/server/db'
 import type {
   ConversationId,
   ConversationMessageId,
@@ -85,34 +82,6 @@ async function teammateActor(
   }
 }
 
-const SENTINEL_NAME = 'E2E sentinel (never matches)'
-
-async function ensureSentinel(): Promise<boolean> {
-  const { createWorkflow, setWorkflowStatus } =
-    await import('@/lib/server/domains/workflows/workflow.service')
-  const live = await db
-    .select({ id: workflows.id })
-    .from(workflows)
-    .where(and(eq(workflows.status, 'live'), isNull(workflows.deletedAt)))
-    .limit(1)
-  const [sentinel] = await db
-    .select({ id: workflows.id })
-    .from(workflows)
-    .where(and(eq(workflows.name, SENTINEL_NAME), isNull(workflows.deletedAt)))
-    .limit(1)
-  if (!sentinel) {
-    const row = await createWorkflow({
-      name: SENTINEL_NAME,
-      class: 'background',
-      triggerType: 'page.visited',
-      triggerSettings: { pagePath: '/__e2e-sentinel-never-visited' },
-      graph: { nodes: [{ id: 't', type: 'trigger' }], edges: [] },
-    })
-    await setWorkflowStatus(row.id, 'live')
-  }
-  return live.length === 0
-}
-
 type Args = Record<string, unknown> & { op: string }
 
 async function run(args: Args): Promise<unknown> {
@@ -155,6 +124,26 @@ async function run(args: Args): Promise<unknown> {
         author.actor
       )
       return { messageId: (result as { message: { id: string } }).message.id }
+    }
+    case 'edit-reply-and-note': {
+      const { conversationId, authorEmail, marker } = args
+      const { messageId: replyId } = (await run({
+        op: 'agent-reply',
+        conversationId,
+        authorEmail,
+        text: `Before ${marker}`,
+      })) as { messageId: string }
+      const { messageId: noteId } = (await run({
+        op: 'note-mention',
+        conversationId,
+        authorEmail,
+        mentionEmail: authorEmail,
+        text: `Note before ${marker}`,
+      })) as { messageId: string | null }
+      if (!noteId) throw new Error('Expected a note to edit')
+      await run({ op: 'edit', messageId: noteId, authorEmail, text: `Note after ${marker}` })
+      await run({ op: 'edit', messageId: replyId, authorEmail, text: `After ${marker}` })
+      return { replyId, noteId }
     }
     case 'edit': {
       const author = await teammateActor(String(args.authorEmail))
@@ -230,6 +219,15 @@ async function run(args: Args): Promise<unknown> {
       if (found) await svc.archiveConversationAttribute(found.id)
       return { ok: true }
     }
+    case 'sla-conversations': {
+      // Apply in order in a single worker. Each step still goes through the
+      // same services, including the sweep watermark for backdated clocks.
+      const results = []
+      for (const input of args.items as Record<string, unknown>[]) {
+        results.push(await run({ ...input, op: 'sla-conversation' }))
+      }
+      return results
+    }
     case 'sla-conversation': {
       const { createSlaPolicy } = await import('@/lib/server/domains/sla/sla-policy.service')
       const { applySlaToConversation } = await import('@/lib/server/domains/sla/sla.service')
@@ -281,10 +279,9 @@ async function run(args: Args): Promise<unknown> {
         await import('@/lib/server/domains/workflows/workflow.schemas')
       const input = args.input as Parameters<typeof createWorkflow>[0]
       if (input.graph) workflowGraphSchema.parse(input.graph)
-      const coldCache = await ensureSentinel()
       const row = await createWorkflow(input)
       if (args.live) await setWorkflowStatus(row.id, 'live')
-      return { id: row.id, coldCache }
+      return { id: row.id }
     }
     case 'workflow-delete': {
       const { softDeleteWorkflow } = await import('@/lib/server/domains/workflows/workflow.service')
@@ -298,12 +295,10 @@ async function run(args: Args): Promise<unknown> {
 
 try {
   const out = await run(JSON.parse(process.argv[2] ?? '{}') as Args)
-  // Several services emit their events fire-and-forget (void promise): let
-  // those outbox writes land before the process exits.
-  await new Promise((r) => setTimeout(r, 1_500))
+  // Let Bun finish any pending outbox writes. The caller waits for
+  // process exit, so a slow event is still part of this operation.
   // Marked, since the app's logger may write to stdout too.
   process.stdout.write(`\n__RESULT__${JSON.stringify(out ?? {})}\n`)
-  process.exit(0)
 } catch (err) {
   console.error(err instanceof Error ? (err.stack ?? err.message) : String(err))
   process.exit(1)

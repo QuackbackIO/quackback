@@ -391,6 +391,10 @@ const MOCK_MEMBER_RECORD = {
   },
 }
 
+// Load the handler after its mocks are initialized. Otherwise whichever test runs
+// first spends its request timeout importing the entire MCP tool registry.
+await import('../handler')
+
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 function jsonRpcRequest(method: string, params?: Record<string, unknown>, id?: number) {

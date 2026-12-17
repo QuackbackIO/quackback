@@ -614,7 +614,8 @@ describe.skipIf(!fixture.available)('merge preview and merge suggestions (real D
 
     const preview = await previewMergedPost(canonical, duplicate, shared)
     expect(preview.post.voteCount).toBe(2)
-    expect(preview.post.commentCount).toBe(3)
+    // A stale stored count must not make the preview promise an extra reply.
+    expect(preview.post.commentCount).toBe(2)
     expect(preview.post.hasVoted).toBe(true)
     expect(preview.duplicatePostTitle).toBe('Absorb')
     expect(preview.post.comments.map((c) => c.content)).toEqual(['On the canonical'])
@@ -624,6 +625,31 @@ describe.skipIf(!fixture.available)('merge preview and merge suggestions (real D
     const [can] = await testDb.select().from(posts).where(eq(posts.id, canonical))
     expect(dup.canonicalPostId).toBeNull()
     expect(can.voteCount).toBe(1)
+  })
+
+  it('a second merge preview agrees with the committed vote and public comment totals', async () => {
+    const principalId = await seedPrincipal('One')
+    const other = await seedPrincipal('Two')
+    const boardId = await seedBoard()
+    const [canonical, first, next] = await Promise.all(
+      ['Keep', 'First', 'Next'].map((title) => seedPost({ title, principalId, boardId }))
+    )
+    await seedVote(first, other)
+    await seedVote(canonical, principalId)
+    await seedVote(next, principalId)
+    await seedComment(first, principalId, 'First public comment')
+    await seedComment(first, principalId, 'Private', { isPrivate: true })
+    await seedComment(next, other, 'Pending', { moderationState: 'pending' })
+    await seedComment(next, principalId, 'Next public comment')
+    await mergePost(first, canonical, principalId)
+    const preview = await previewMergedPost(canonical, next, principalId)
+    expect(preview.post).toMatchObject({ voteCount: 2, commentCount: 2 })
+    await mergePost(next, canonical, principalId)
+    const [row] = await testDb.select().from(posts).where(eq(posts.id, canonical))
+    expect(row).toMatchObject({
+      voteCount: preview.post.voteCount,
+      commentCount: preview.post.commentCount,
+    })
   })
 
   it('FBA-M-15 accepting a suggestion dismisses every other pending one on either post', async () => {

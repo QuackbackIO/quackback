@@ -84,6 +84,20 @@ async function customerVote() {
   })
 }
 
+it('honours a repeated vote or withdrawal exactly once, including counts, subscriptions and events', async () => {
+  for (const voted of [true, true, false, false]) {
+    const voteCount = voted ? 2 : 1
+    expect(await voteOnPost(postId, ordinary, voted)).toEqual({ voted, voteCount })
+    expect(await count()).toBe(voteCount)
+    expect(dispatchPostVoted).toHaveBeenCalledTimes(1)
+  }
+  const subs = await testDb
+    .select()
+    .from(postSubscriptions)
+    .where(eq(postSubscriptions.postId, postId))
+  expect(subs).toHaveLength(1)
+})
+
 it('lets a test customer toggle a real idea without changing its count or dispatching a vote event', async () => {
   expect(await voteOnPost(postId, customer)).toEqual({ voted: true, voteCount: 1 })
   expect(await customerVote()).toBeDefined()

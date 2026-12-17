@@ -5,7 +5,7 @@
  *
  * Journeys: FBP-C-01, FBP-C-02, FBP-C-03, FBP-C-04, FBP-C-05, FBP-C-06,
  * FBP-C-07, FBP-C-08, FBP-C-09, FBP-C-11, FBP-C-12, FBP-C-13, FBP-C-16,
- * FBP-C-21, FBP-C-22, FBP-C-23
+ * FBP-C-21, FBP-C-22, FBP-C-23, FBP-C-28, FBP-C-29, FBP-C-30
  */
 import { generateId } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
@@ -28,6 +28,8 @@ import {
   portalCustomer,
   postPath,
   postRow,
+  randomUUID,
+  uuid,
   restPost,
   seedComment,
   seedPost,
@@ -60,6 +62,146 @@ function renderedCommentIds(page: import('@playwright/test').Page): Promise<stri
 }
 
 test.describe('portal comments', () => {
+  test(
+    'FBP-C-28 a retry after a lost confirmation leaves one comment and counts it once',
+    { tag: '@nightly' },
+    async ({ browser, marker }) => {
+      const board = await createBoard(marker)
+      const post = await seedPost(board, { title: marker + ' retry' })
+      const cass = await portalCustomer(browser, marker)
+      const { page } = cass
+      const text = marker + ' count me once'
+      let attempts = 0
+      try {
+        await page.goto(postPath(post))
+        await page.route('**/_serverFn/**', async (route) => {
+          if (!route.request().postData()?.includes(text) || ++attempts > 1) return route.continue()
+          const saved = await route.fetch({ maxRetries: 0 })
+          expect(saved.ok()).toBe(true)
+          await route.abort('failed')
+        })
+        await writeComment(page, text)
+        const row = await waitForComment(post.uuid, text)
+        const form = page.getByTestId('comment-form-editor').first()
+        const submit = page.getByRole('button', { name: 'Comment', exact: true }).last()
+        await expect(submit).toBeEnabled()
+        await expect(form).toContainText(text)
+        await submit.click()
+        await expect(form).not.toContainText(text)
+        expect(attempts).toBe(2)
+        const rows = await supportDb()`SELECT id FROM post_comments WHERE post_id = ${post.uuid}`
+        expect(rows).toEqual([{ id: row.id }])
+        await page.reload()
+        await expect(commentEl(page, row.typeId)).toContainText(text)
+        await expect(page.getByRole('heading', { name: '1 Comment', exact: true })).toBeVisible()
+      } finally {
+        await cass.context.close()
+      }
+    }
+  )
+
+  test(
+    'FBP-C-29 identical comment attempts commit once and a saved comment still requires access',
+    { tag: '@nightly' },
+    async ({ browser, marker }) => {
+      const board = await createBoard(marker)
+      const target = await seedPost(board, { title: marker + ' comment race' })
+      const first = await portalCustomer(browser, marker)
+      const other = await portalCustomer(browser, marker)
+      try {
+        const data = { attemptId: randomUUID(), postId: target.id, content: marker + ' once' }
+        const add = async (who = first, input = data) => {
+          const result = await fbFn<{ comment: { id: string } }>(
+            who.request,
+            'comments',
+            'createCommentFn',
+            input
+          )
+          expect(result.error).toBeUndefined()
+          return result.value!.comment.id
+        }
+        const [original, second, third] = await Promise.all([add(), add(), add()])
+        expect(second).toBe(original)
+        expect(third).toBe(original)
+        expect(await add()).toBe(original)
+        expect((await postRow(target.uuid)).comment_count).toBe(1)
+        const different = await add(other)
+        const edited = await add(first, { ...data, content: marker + ' edited' })
+        const fresh = await add(first, { ...data, attemptId: randomUUID() })
+        expect(new Set([original, different, edited, fresh]).size).toBe(4)
+        expect((await postRow(target.uuid)).comment_count).toBe(4)
+
+        await supportDb()`UPDATE post_comments SET deleted_at=now() WHERE id=${uuid(original)}`
+        const retry = await fbFn(first.request, 'comments', 'createCommentFn', data)
+        expect(retry.error).toBeDefined()
+        expect(retry.value).toBeUndefined()
+        const rows = await supportDb()`SELECT id FROM post_comments WHERE post_id=${target.uuid}`
+        expect(rows).toHaveLength(4)
+      } finally {
+        await first.context.close()
+        await other.context.close()
+      }
+    }
+  )
+
+  test(
+    'FBP-C-30 racing and retrying an attached comment returns the same files without taking the upload twice',
+    { tag: '@nightly' },
+    async ({ browser, marker }) => {
+      const board = await createBoard(marker)
+      const target = await seedPost(board, { title: marker + ' attachments' })
+      const who = await portalCustomer(browser, marker)
+      try {
+        const name = marker + '.txt'
+        const upload = await who.request.post(
+          '/api/portal/files?name=' + encodeURIComponent(name),
+          {
+            data: Buffer.from('Feedback ' + marker),
+            headers: { 'content-type': 'text/plain' },
+          }
+        )
+        expect(upload.ok(), await upload.text()).toBe(true)
+        const { fileId } = await upload.json()
+        expect(fileId).toBeTruthy()
+        const data = {
+          postId: target.id,
+          content: marker + ' attached',
+          attemptId: randomUUID(),
+          attachments: [{ fileId }],
+        }
+        const add = () =>
+          fbFn<{ comment: { id: string; attachments: { name: string; url: string }[] } }>(
+            who.request,
+            'comments',
+            'createCommentFn',
+            data
+          )
+        const [first, concurrent] = await Promise.all([add(), add()])
+        expect(first.error).toBeUndefined()
+        expect(first.value).toHaveProperty('comment.id')
+        expect(first.value?.comment.attachments).toMatchObject([
+          { fileId, name, url: expect.any(String) },
+        ])
+        const url = first.value!.comment.attachments[0]!.url
+        // The preview worker can add a text excerpt between responses.
+        // Check the stable file identity, link and bytes on the winner.
+        const again = await add()
+        for (const response of [concurrent, again]) {
+          expect(response.error).toBeUndefined()
+          expect(response.value).toHaveProperty('comment.id', first.value!.comment.id)
+          expect(response.value?.comment.attachments).toMatchObject([{ fileId, name, url }])
+        }
+        const download = await who.request.get(url)
+        expect(download.ok()).toBe(true)
+        expect(await download.text()).toBe('Feedback ' + marker)
+        const rows = await supportDb()`SELECT id FROM post_comments WHERE post_id=${target.uuid}`
+        expect(rows).toHaveLength(1)
+      } finally {
+        await who.context.close()
+      }
+    }
+  )
+
   test(
     'FBP-C-01 a signed-in customer comments: row, count, subscription, top of the thread, comment.created',
     { tag: '@smoke' },

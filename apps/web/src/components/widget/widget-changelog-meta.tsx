@@ -7,12 +7,14 @@ import { cn } from '@/lib/shared/utils'
  */
 export function ChangelogMetaRow({
   publishedAt,
+  dateOnly,
   categories,
   isNew = false,
   long = false,
   className,
 }: {
   publishedAt: string
+  dateOnly?: boolean
   categories: readonly { id: string; name: string; color: string }[]
   isNew?: boolean
   /** Long month name (entry view) vs. short (list card). */
@@ -27,6 +29,7 @@ export function ChangelogMetaRow({
       >
         <FormattedDate
           value={publishedAt}
+          {...(dateOnly && { timeZone: 'UTC' })}
           month={long ? 'long' : 'short'}
           day="numeric"
           year="numeric"

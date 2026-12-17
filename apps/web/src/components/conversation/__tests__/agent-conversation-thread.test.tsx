@@ -1133,6 +1133,7 @@ describe('AgentConversationThread — composer focus handle', () => {
     const note = screen.getByTestId('editor')
     expect(note).toHaveAttribute('placeholder', 'Add an internal note for your team…')
     expect(document.activeElement).toBe(note)
+    expect(screen.getByRole('button', { name: 'Add note' })).toHaveTextContent('Add note')
   })
 
   it('the note editor checks mentions against the open conversation; the reply editor does not', async () => {
@@ -1229,6 +1230,7 @@ describe('AgentConversationThread — composer focus handle', () => {
     const editor = screen.getByTestId('editor')
     expect(editor).toHaveAttribute('placeholder', 'Add an internal note for your team…')
     expect(document.activeElement).toBe(editor)
+    expect(screen.getByRole('button', { name: 'Add note' })).toHaveTextContent('Add note')
   })
 
   it('openMacros() opens the macro picker on the open conversation', async () => {
@@ -1573,5 +1575,36 @@ describe('AgentConversationThread composer typing', () => {
       data: { content: 'Hello there', contentJson: doc('Hello there') },
     })
     expect(screen.getByRole('button', { name: 'Send reply' })).toBeDisabled()
+  })
+
+  it('repeats the attempt id when a failed reply is sent again, and renews it after a success', async () => {
+    const { sendAgentMessageFn } = await import('@/lib/server/functions/conversation')
+    const send = vi.mocked(sendAgentMessageFn)
+    send.mockReset()
+    // The reply was stored, but the answer never arrived.
+    send.mockRejectedValueOnce(new Error('Failed to fetch'))
+    send.mockResolvedValue({} as never)
+    renderThread({ kind: 'conversation', id: 'conversation_1' })
+    await screen.findByTestId('inbox-detail-panel')
+    const attemptOf = (call: number) =>
+      (send.mock.calls[call]![0] as { data: { attemptId?: string } }).data.attemptId
+
+    type('', 'Hello there')
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+    await waitFor(() => expect(toastSpy.error).toHaveBeenCalledWith('Failed to send message'))
+    // The draft is back in the composer: Send sends it again.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send reply' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    expect(send.mock.calls[1]![0]).toMatchObject({ data: { content: 'Hello there' } })
+    expect(attemptOf(0)).toMatch(/^[0-9a-f-]{36}$/)
+    expect(attemptOf(1)).toBe(attemptOf(0))
+
+    // The same words sent after a confirmed send are a new reply.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send reply' })).toBeDisabled())
+    type('', 'Hello there')
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+    expect(attemptOf(2)).not.toBe(attemptOf(0))
   })
 })
