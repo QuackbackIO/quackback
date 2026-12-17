@@ -257,6 +257,43 @@ test(
 )
 
 test(
+  'STA-X-05b a rejected monitor edit leaves its original details and check intact',
+  { tag: '@core' },
+  async ({ playwright, people, marker }) => {
+    const api = await keyApi(playwright, people, 'admin')
+    const name = `${marker} Backup`
+    const svc = await createService(admin, name)
+    const path = `/api/v1/status/monitors/${svc.id}`
+    const heartbeat = { checkType: 'heartbeat', intervalSeconds: 60, graceSeconds: 60 }
+    const read = async () => (await expectJson<Wire>(await api.get(path), 200)).data
+    try {
+      await expectJson(await api.patch(path, { data: { name: 'Renamed', paused: true } }), 400)
+      expect(await read()).toMatchObject({ name, checkType: 'manual', paused: false })
+
+      const conflict = await expectJson<Wire>(
+        await api.patch(path, { data: { ...heartbeat, status: 'partial_outage' } }),
+        409
+      )
+      expect(conflict.error.code).toBe('MONITOR_CONTROLLED')
+      expect(await read()).toMatchObject({ name, checkType: 'manual', status: 'operational' })
+
+      const changed = await expectJson<Wire>(
+        await api.patch(path, { data: { ...heartbeat, paused: true } }),
+        200
+      )
+      expect(changed.data).toMatchObject({ checkType: 'heartbeat', paused: true })
+      expect(changed.data.pingUrl).toBeTruthy()
+      await expectJson(await api.patch(path, { data: { checkType: 'manual', paused: false } }), 400)
+      const saved = await read()
+      expect(saved).toMatchObject({ name, checkType: 'heartbeat', paused: true })
+      expect(saved.pingUrl).toBeUndefined()
+    } finally {
+      await must(admin, 'deleteStatusComponentFn', { id: svc.id })
+    }
+  }
+)
+
+test(
   'STA-X-06 incident list paging answers bad limits and cursors cleanly',
   {
     tag: '@nightly',
