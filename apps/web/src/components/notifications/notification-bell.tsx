@@ -1,14 +1,78 @@
 'use client'
 
 import { railControlClass } from '@/components/admin/rail-item'
-import { useState, useEffect, useRef } from 'react'
+import {
+  lazy,
+  Suspense,
+  useState,
+  useEffect,
+  useRef,
+  type ComponentType,
+  type PropsWithChildren,
+} from 'react'
+import { ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 import { BellIcon } from '@heroicons/react/24/solid'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useUnreadCount } from '@/lib/client/hooks/use-notifications-queries'
-import { NotificationDropdown } from './notification-dropdown'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Spinner } from '@/components/shared/spinner'
 import { cn } from '@/lib/shared/utils'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
+
+// Keep the shared scrollbar with the shell. Moving it across the lazy
+// boundary splits an extra scrollbar bundle out of the widget's select.
+function ListViewport({ children }: PropsWithChildren) {
+  return (
+    <div className="max-h-72 overflow-hidden">
+      <ScrollArea className="max-h-72">{children}</ScrollArea>
+    </div>
+  )
+}
+
+// The badge is part of the shell, but the list and its actions are only
+// needed once someone opens the popover.
+function loadList() {
+  return lazy<
+    ComponentType<{ onClose: () => void; onRetry: () => void; Viewport: typeof ListViewport }>
+  >(async () => {
+    try {
+      return { default: (await import('./notification-dropdown')).NotificationDropdown }
+    } catch (error) {
+      console.warn('Could not load the notification list', error)
+      return { default: ListUnavailable }
+    }
+  })
+}
+
+function ListUnavailable({ onRetry }: { onRetry: () => void }) {
+  const intl = useOptionalIntl()
+  return (
+    <div className="flex h-48 flex-col items-center justify-center gap-3">
+      <ExclamationTriangleIcon className="size-8 text-muted-foreground/50" aria-hidden="true" />
+      <p role="alert" className="text-sm text-muted-foreground">
+        {intl.formatMessage({
+          id: 'portal.notifications.error.title',
+          defaultMessage: 'Failed to load',
+        })}
+      </p>
+      <button type="button" className="text-sm underline" onClick={onRetry}>
+        {intl.formatMessage({ id: 'portal.notifications.error.retry', defaultMessage: 'Retry' })}
+      </button>
+      <a
+        className="text-sm underline"
+        href={
+          window.location.pathname.startsWith('/admin') ? '/admin/notifications' : '/notifications'
+        }
+      >
+        {intl.formatMessage({
+          id: 'portal.notifications.dropdown.viewAll',
+          defaultMessage: 'View all',
+        })}
+      </a>
+    </div>
+  )
+}
 
 interface NotificationBellProps {
   className?: string
@@ -32,6 +96,9 @@ export function NotificationBell({
     defaultMessage: 'Notifications',
   })
   const [open, setOpen] = useState(false)
+  // The popover unmounts after dismissal. Retain the resolved list on the
+  // bell so reopening it does not flash a second loading state.
+  const [List, setList] = useState(loadList)
   const { data: unreadCount = 0 } = useUnreadCount()
   const [shouldPulse, setShouldPulse] = useState(false)
   const prevCountRef = useRef(unreadCount)
@@ -108,7 +175,29 @@ export function NotificationBell({
         sideOffset={8}
         className="w-76 p-0"
       >
-        <NotificationDropdown onClose={() => setOpen(false)} />
+        <Suspense
+          fallback={
+            <div
+              className="flex h-48 items-center justify-center"
+              role="status"
+              data-slot="notification-list-loading"
+            >
+              <Spinner />
+              <span className="sr-only">
+                {intl.formatMessage({
+                  id: 'ui.searchableInput.loading',
+                  defaultMessage: 'Loading…',
+                })}
+              </span>
+            </div>
+          }
+        >
+          <List
+            Viewport={ListViewport}
+            onClose={() => setOpen(false)}
+            onRetry={() => setList(loadList())}
+          />
+        </Suspense>
       </PopoverContent>
     </Popover>
   )

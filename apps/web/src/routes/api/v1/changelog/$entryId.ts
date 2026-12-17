@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
-import { withApiKeyAuth } from '@/lib/server/domains/api/auth'
+import { apiKeyHolds, withApiKeyAuth } from '@/lib/server/domains/api/auth'
 import {
   successResponse,
   noContentResponse,
@@ -131,7 +131,11 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId')({
             { principalId: authResult.principalId }
           )
 
-          return successResponse(formatChangelogResponse(updated))
+          // A changelog write scope alone does not grant access to draft translations.
+          const translations = apiKeyHolds(authResult, PERMISSIONS.CHANGELOG_VIEW_DRAFT)
+            ? await listChangelogTranslationSummaries(entryId)
+            : []
+          return successResponse(formatChangelogResponse(updated, { translations }))
         } catch (error) {
           return handleDomainError(error)
         }
