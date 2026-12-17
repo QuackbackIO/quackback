@@ -14,6 +14,7 @@
  */
 import type { APIRequestContext } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
+import { waitForHydration } from '../../utils/helpers'
 import { conversationReplyAddress } from '../../support/inbound-email'
 import { linksIn, type MailpitMessage } from '../../support/mailpit'
 import {
@@ -263,7 +264,9 @@ test.describe('one rating ask per close', () => {
 
         const two = new URL(linksIn(ask).filter((h) => h.includes('/csat?token='))[1])
         await page.goto(two.pathname + two.search)
-        await page.getByRole('button', { name: 'Send rating' }).click()
+        const sendButton = page.getByRole('button', { name: 'Send rating' })
+        await waitForHydration(sendButton)
+        await sendButton.click()
         await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
         await waitForConversation(thread.row.id, 'rated', (r) => r.csat_rating === 2)
 
