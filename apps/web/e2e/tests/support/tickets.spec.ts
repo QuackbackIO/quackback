@@ -1225,28 +1225,19 @@ test.describe('tickets: the inbox list', () => {
       await expect(listRows(admin, marker)).toHaveCount(3, { timeout: 20_000 })
       const bar = bulkBar(admin)
 
-      await selectRows(
-        admin,
-        picked.map((t) => t.title)
-      )
+      await selectRows(admin, picked)
       await bar.getByRole('button', { name: 'Assign' }).click()
       await admin.getByRole('menuitem', { name: 'Ben Agent' }).click()
       await expect(admin.getByText('Assigned 2 items')).toBeVisible({ timeout: 15_000 })
 
       await expect(bar).toHaveCount(0)
-      await selectRows(
-        admin,
-        picked.map((t) => t.title)
-      )
+      await selectRows(admin, picked)
       await bar.getByRole('button', { name: 'Priority' }).click()
       await admin.getByRole('menuitem', { name: 'High' }).click()
       await expect(admin.getByText('Updated 2 items')).toBeVisible({ timeout: 15_000 })
 
       await expect(bar).toHaveCount(0)
-      await selectRows(
-        admin,
-        picked.map((t) => t.title)
-      )
+      await selectRows(admin, picked)
       await bar.getByRole('button', { name: 'Close', exact: true }).click()
       await expect(admin.getByText('Closed 2 items')).toBeVisible({ timeout: 15_000 })
 
