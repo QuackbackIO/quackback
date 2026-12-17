@@ -3,6 +3,7 @@
  * the server for this database. Each fault touches just the run or job that
  * belongs to this test. A fresh process has to recover using PostgreSQL.
  */
+import type { APIRequestContext } from '@playwright/test'
 import { fromUuid, toUuid } from '@quackback/ids'
 import {
   conversationRow,
@@ -25,6 +26,7 @@ import { pollFor, supportDb } from '../../support/db'
 import { expect, test } from '../../support/fixtures'
 import { RecoveryApp } from '../../support/recovery-app'
 import { runSweep } from '../../support/sweeps'
+import { sink } from '../../support/webhook-sink-client'
 
 const app = new RecoveryApp()
 test.beforeAll(() => app.setup())
@@ -583,6 +585,35 @@ for (const loss of ['missing', 'failed', 'succeeded'] as const) {
   })
 }
 
+/** Recover a worker killed after claiming a timer and starting an effect.
+ * Advance only this job's lease and this run's stale deadline. */
+async function recoverStalledTimer(
+  request: APIRequestContext,
+  conversation: string,
+  workflowId: string,
+  runId: string,
+  dedupeKey: string
+) {
+  const sql = supportDb()
+  const expired = await sql`UPDATE job_queue SET locked_until = now() - interval '1 minute'
+    WHERE queue = 'workflow-wait' AND dedupe_key = ${dedupeKey} AND status = 'running' RETURNING job_id`
+  expect(expired).toHaveLength(1)
+  await app.start(request)
+  expect((await waitForJob(expired[0].job_id)).attempts).toBe(2)
+  await runSweep(request, 'workflow-sweep')
+  expect(await runsFor(conversation, workflowId)).toMatchObject([{ id: runId, state: 'running' }])
+
+  await sql`UPDATE workflow_runs SET started_at = now() - interval '3 hours',
+    cursor = cursor || jsonb_build_object('resumedAt', now() - interval '20 minutes',
+                                        'waitStartedAt',now() - interval '3 hours')
+    WHERE id = ${runId}`
+  await runSweep(request, 'workflow-sweep')
+  expect(await runsFor(conversation, workflowId)).toMatchObject([
+    { id: runId, state: 'interrupted' },
+  ])
+  expect(await runEventKinds(runId)).toContain('swept_stale')
+}
+
 test('a crash between actions releases the stale run without replaying the visible reply', async ({
   page,
   marker,
@@ -617,20 +648,7 @@ test('a crash between actions releases the stale run without replaying the visib
           .toEqual([marker, 'Received'])
         await app.crash()
       })
-      const [expired] = await sql`UPDATE job_queue SET locked_until = now() - interval '1 minute'
-        WHERE queue = 'workflow-wait' AND dedupe_key = ${job.dedupe_key} AND status = 'running' RETURNING job_id`
-      await app.start(request)
-      expect((await waitForJob(expired.job_id)).attempts).toBe(2)
-      await runSweep(request, 'workflow-sweep')
-      expect(await runsFor(conversation, id)).toMatchObject([{ id: run.id, state: 'running' }])
-      // Only this run is stale. Let the production sweep release its slot.
-      await sql`UPDATE workflow_runs SET started_at = now() - interval '3 hours',
-        cursor = cursor || jsonb_build_object('resumedAt', now() - interval '20 minutes',
-                                            'waitStartedAt',now() - interval '3 hours')
-        WHERE id = ${run.id}`
-      await runSweep(request, 'workflow-sweep')
-      expect(await runsFor(conversation, id)).toMatchObject([{ id: run.id, state: 'interrupted' }])
-      expect(await runEventKinds(run.id)).toContain('swept_stale')
+      await recoverStalledTimer(request, conversation, id, run.id, job.dedupe_key)
       expect(await transcript(conversation)).toEqual([marker, 'Received'])
     })
   } finally {
@@ -647,6 +665,97 @@ async function loseAcknowledgement(jobId: string) {
     WHERE job_id = ${jobId} AND status = 'succeeded' AND attempts = 1
     RETURNING job_id`
   expect(updated).toHaveLength(1)
+}
+
+function bookingWorkflow(marker: string) {
+  return workflow(
+    marker,
+    markerChain(marker, [
+      timer('delay'),
+      { id: 'notify', type: 'action', action: { type: 'send_webhook', url: sink.url(marker) } },
+      reply('confirmed', 'Your booking is confirmed'),
+    ])
+  )
+}
+
+test('a crash while waiting for a webhook response leaves the booking unconfirmed', async ({
+  page,
+  marker,
+  request,
+}) => {
+  await sink.respondWith(marker, 'hold')
+  try {
+    await withWorkflows([bookingWorkflow(marker)], async ([id]) => {
+      const conversation = await widgetStartConversation(page, marker)
+      const run = await parkedAt(conversation, id)
+      await visitorDispatch(conversation)
+      const [job] = await waitJobsOf(run.id)
+      expect(await fireWaitJobsNow(run.id)).toBe(1)
+
+      // The receiver has the full request, but the worker has no answer.
+      const [delivery] = await sink.waitForDeliveries(marker)
+      await app.crash()
+      expect(delivery.status).toBeNull()
+      await sink.respondWith(marker, null)
+      await recoverStalledTimer(request, conversation, id, run.id, job.dedupe_key)
+      expect(await sink.deliveries(marker)).toHaveLength(1)
+      expect(await transcript(conversation)).toEqual([marker])
+    })
+  } finally {
+    await sink.respondWith(marker, null)
+  }
+})
+
+for (const status of [200, 503]) {
+  test(`a webhook returning ${status} after a timer is not sent again on job redelivery`, async ({
+    page,
+    marker,
+    request,
+  }) => {
+    await sink.respondWith(marker, status)
+    try {
+      await withWorkflows([bookingWorkflow(marker)], async ([id]) => {
+        const conversation = await widgetStartConversation(page, marker)
+        const run = await parkedAt(conversation, id)
+        await visitorDispatch(conversation)
+        const runId = fromUuid('workflow_run', run.id)
+        const [job] = await supportDb()`SELECT job_id FROM job_queue WHERE queue = 'workflow-wait'
+          AND payload->>'runId' = ${runId}`
+        expect(await fireWaitJobsNow(run.id)).toBe(1)
+        await waitForJob(job.job_id)
+        const [delivery] = await sink.waitForDeliveries(marker)
+        expect(delivery.status).toBe(status)
+        expect(delivery.headers['idempotency-key']).toBe(`workflow:${runId}:notify`)
+
+        // The receiver is healthy again when the lease expires. A second call
+        // could repeat a booking even if the first response was an error.
+        await app.crash()
+        await sink.respondWith(marker, null)
+        await loseAcknowledgement(job.job_id)
+        await app.start(request)
+        expect((await waitForJob(job.job_id)).attempts).toBe(2)
+        expect(await sink.deliveries(marker)).toHaveLength(1)
+
+        if (status === 200) {
+          await expectCompletedOnce(conversation, id, run.id)
+          expect(await transcript(conversation)).toEqual([marker, 'Your booking is confirmed'])
+        } else {
+          expect(await runsFor(conversation, id)).toMatchObject([
+            { id: run.id, state: 'interrupted' },
+          ])
+          expect(await runEventKinds(run.id)).toEqual(
+            expect.arrayContaining([
+              'action_failed:send_webhook',
+              'resume_failed_after_side_effects',
+            ])
+          )
+          expect(await transcript(conversation)).toEqual([marker])
+        }
+      })
+    } finally {
+      await sink.respondWith(marker, null)
+    }
+  })
 }
 
 test('redelivering a completed dispatch does not send its message twice', async ({

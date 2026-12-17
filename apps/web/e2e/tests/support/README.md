@@ -72,7 +72,13 @@ effects. They reconstruct a lost acknowledgement while the app is stopped
 and kill the app during a separate set of in-flight dispatches. A retry can
 start a missing background rule without re-sending the customer's receipt.
 Once a reply may have committed, a failed run is interrupted to avoid a
-second reply. This suite exercises app crashes with Postgres still running.
+second reply.
+
+Webhook cases send a booking request to the local HTTPS sink. The sink can
+return success, return an error, or keep the connection open while the app
+is killed. After restart, the tests count received requests and check what
+the visitor actually saw. A failed or uncertain booking gets no confirmation.
+These cases exercise app crashes with Postgres still running.
 
 GitHub Actions runs `*.recovery.ts` in `support-isolated` before the other
 isolated specs. The normal support and serial projects pick up `*.spec.ts`
