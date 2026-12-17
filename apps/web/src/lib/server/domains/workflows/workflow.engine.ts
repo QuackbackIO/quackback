@@ -439,7 +439,7 @@ async function runPlanAndSettle(
     const next = walkWorkflow(
       readGraph(run.graph ?? workflow.graph),
       { ...ctx, assistantOutcome: 'escalated' },
-      plan.resumeNodeId
+      plan
     )
     return runPlanAndSettle(
       run,
@@ -522,6 +522,7 @@ async function runPlanAndSettle(
         ? {
             waitKind: 'input',
             resumeNodeId: plan.resumeNodeId!,
+            visitedNodeIds: plan.visitedNodeIds,
             blockMessageId: blockMessageId ?? '',
             blockKind: plan.blockKind!,
             allowTypingInterrupt: plan.allowTypingInterrupt ?? false,
@@ -535,6 +536,7 @@ async function runPlanAndSettle(
         : {
             waitKind: 'assistant',
             resumeNodeId: plan.resumeNodeId!,
+            visitedNodeIds: plan.visitedNodeIds,
             waitSeconds: 0,
             waitSeq,
             waitStartedAt: new Date().toISOString(),
@@ -570,6 +572,7 @@ async function runPlanAndSettle(
     const cursor: WaitCursor = {
       waitKind: 'timer',
       resumeNodeId: plan.resumeNodeId ?? null,
+      visitedNodeIds: plan.visitedNodeIds,
       waitSeconds,
       waitSeq,
       waitStartedAt: new Date().toISOString(),
@@ -626,7 +629,7 @@ function continueWithRating(
   effects: EffectState
 ): Promise<WorkflowRun | null> {
   const answered: ConditionContext = { ...ctx, blockAnswer: answer }
-  const next = walkWorkflow(readGraph(run.graph ?? workflow.graph), answered, plan.resumeNodeId!)
+  const next = walkWorkflow(readGraph(run.graph ?? workflow.graph), answered, plan)
   return runPlanAndSettle(
     run,
     workflow,
@@ -710,7 +713,7 @@ async function prepareResume(
   if (!ctx) return 'interrupted' as const
 
   // Edits apply to new runs. This visitor continues on the original graph.
-  const plan = walkWorkflow(readGraph(run.graph), ctx, cursor.resumeNodeId)
+  const plan = walkWorkflow(readGraph(run.graph), ctx, cursor)
   const blocks = await prepareBlocks(
     plan,
     workflow,

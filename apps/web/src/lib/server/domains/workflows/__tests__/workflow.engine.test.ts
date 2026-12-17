@@ -1923,6 +1923,46 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       } as WorkflowGraph
     }
 
+    it.each([false, true])(
+      'does not repeat a step after an assistant handoff (immediate: %s)',
+      async (immediate) => {
+        const graph = assistantGraph()
+        graph.nodes.push({ id: 'before', type: 'action', action: { type: 'close' } })
+        graph.edges[0] = { from: 't', to: 'before' }
+        graph.edges.push({ from: 'before', to: 'la' }, { from: 'a_escalated', to: 'before' })
+        const conversationId = await seedConversation()
+        const wf = await createWorkflow({
+          name: 'Route the escalation',
+          class: 'customer_facing',
+          triggerType: 'conversation.created',
+          graph,
+        })
+        await setWorkflowStatus(wf.id, 'live')
+        applyAction.mockResolvedValueOnce({ label: 'closed' }).mockResolvedValueOnce({
+          label: 'assistant',
+          assistantDeclined: immediate,
+        })
+        const run = await runWorkflow(wf, ctx(), { conversationId })
+        if (!immediate) {
+          expect(run?.cursor).toMatchObject({
+            waitKind: 'assistant',
+            visitedNodeIds: ['t', 'before'],
+          })
+          await resumeWorkflowRun(run!.id, { assistantOutcome: 'escalated', expectedWaitSeq: 1 })
+        }
+        expect(applyAction.mock.calls.map(([action]) => action.type)).toEqual([
+          'close',
+          'let_assistant_answer',
+          'set_priority',
+        ])
+        const [settled] = await testDb
+          .select()
+          .from(workflowRuns)
+          .where(eq(workflowRuns.id, run!.id))
+        expect(settled.state).toBe('done')
+      }
+    )
+
     it('parks with an assistant WaitCursor and schedules NO durable timer', async () => {
       applyAction.mockResolvedValueOnce({ label: 'handed to assistant' })
       const conversationId = await seedConversation()

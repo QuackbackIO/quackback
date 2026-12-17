@@ -58,6 +58,8 @@ export interface WaitCursor {
   resumeNodeId: string | null
   waitSeconds: number
   waitSeq: number
+  /** Completed steps in the run's pinned graph. Absent on legacy waits. */
+  visitedNodeIds?: string[]
   waitStartedAt: string
   /** When the wait worker claimed the run back to running — merged in at claim
    *  time, not written at park time. The sweeper prefers it over the wait's

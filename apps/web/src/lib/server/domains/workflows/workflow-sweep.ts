@@ -189,6 +189,9 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
     const refreshed: WaitCursor = {
       waitKind: 'timer',
       resumeNodeId: cursor.resumeNodeId ?? null,
+      // The steps this run already finished, so the resume cannot repeat
+      // them. A legacy cursor without a history stays without one.
+      ...(Array.isArray(cursor.visitedNodeIds) ? { visitedNodeIds: cursor.visitedNodeIds } : {}),
       waitSeconds: remainingSeconds,
       waitSeq,
       waitStartedAt: now.toISOString(),
