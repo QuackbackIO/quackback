@@ -9,6 +9,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { fromUuid, toUuid } from '@quackback/ids'
+import { waitForHydration } from '../utils/helpers'
 import { pollFor, supportDb } from './db'
 import { createWorkflow } from './webhooks'
 
@@ -114,17 +115,27 @@ export function bulkBar(page: Page): Locator {
 }
 
 /**
- * Select the rows whose text contains each of `texts`: open the row and press
+ * Select each ticket by its title, wait for it to open and press
  * `x`. A live list update can reset the selection mid-way, so start over until
  * the whole set sticks.
  */
-export async function selectRows(page: Page, texts: string[]): Promise<void> {
+export async function selectRows(
+  page: Page,
+  tickets: { id: string; title: string }[]
+): Promise<void> {
   await expect(async () => {
     const clear = bulkBar(page).getByRole('button', { name: 'Clear selection' })
     if (await clear.isVisible()) await clear.click()
-    for (const [i, text] of texts.entries()) {
-      await listRows(page, text).getByRole('button').first().click()
-      await expect(page.getByText(text).last()).toBeVisible({ timeout: 3_000 })
+    for (const [i, ticket] of tickets.entries()) {
+      const row = listRows(page, ticket.title).getByRole('button').first()
+      await waitForHydration(row)
+      await row.click()
+      // The title is already visible in the list. The shortcut targets
+      // the ticket in the URL, which can still be the previous one.
+      await expect(page).toHaveURL((url) => url.searchParams.get('i') === ticket.id, {
+        timeout: 3_000,
+      })
+      await expect(page.getByText(ticket.title).last()).toBeVisible({ timeout: 3_000 })
       await page.getByRole('heading', { level: 2 }).first().click()
       await page.keyboard.press('x')
       await expect(bulkBar(page).getByText(`${i + 1} selected`)).toBeVisible({ timeout: 3_000 })
@@ -207,21 +218,8 @@ export async function postTicketEmbed(
             ${supportDb().json(doc as never)}, false, NOW())`
 }
 
-/**
- * Create a live workflow and wait until the app's cached "is any workflow
- * live?" answer (30 s) cannot predate the shared sentinel workflow. Another
- * worker may have just created the sentinel, in which case `createWorkflow`
- * reports a warm cache although the app may still hold a stale `false`.
- */
 export async function createLiveWorkflow(
   input: Record<string, unknown>
 ): Promise<{ id: string; cleanup: () => void }> {
-  const flow = await createWorkflow(input)
-  const [sentinel] = await supportDb()<{ age_ms: number }[]>`
-    SELECT (EXTRACT(EPOCH FROM (NOW() - created_at)) * 1000)::int AS age_ms FROM workflows
-    WHERE name = 'E2E sentinel (never matches)' AND deleted_at IS NULL
-    ORDER BY created_at LIMIT 1`
-  const wait = sentinel ? 31_000 - sentinel.age_ms : 0
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait))
-  return flow
+  return createWorkflow(input)
 }

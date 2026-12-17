@@ -14,8 +14,7 @@ import {
   CHANGELOG_SEEN_EVENT,
 } from './changelog-unread'
 import { seenScope } from './seen-scope'
-
-type UnreadEntry = { id: string; title: string; content: string; publishedAt: string }
+import type { WhatsNewEntry as UnreadEntry } from './whats-new'
 
 /**
  * Unread changelog count for the visitor and the newest unread entry, plus
