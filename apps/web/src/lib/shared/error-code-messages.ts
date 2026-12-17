@@ -301,6 +301,14 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.integrationNotFound',
     defaultMessage: 'Integration not found',
   },
+  DESTINATION_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.destinationNotFound',
+    defaultMessage: 'Repository not found',
+  },
+  GITHUB_USER_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.githubUserNotFound',
+    defaultMessage: 'GitHub has no user @{login}',
+  },
   INTEGRATION_NOT_ACTIVE: {
     id: 'admin.shell.errorNotice.code.integrationNotActive',
     defaultMessage: 'Integration must be active',
@@ -477,6 +485,7 @@ export const ERROR_CODE_VALUE_NAMES = [
   'host',
   'organization',
   'repository',
+  'login',
 ] as const
 
 export type ErrorCode = keyof typeof ERROR_CODE_MESSAGES
