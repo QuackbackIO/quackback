@@ -32,9 +32,13 @@ import type { Page } from '@playwright/test'
 /** Type a comment into the modal's composer and submit it with `button`. */
 async function writeComment(page: Page, text: string, button: string | RegExp = 'Comment') {
   const dialog = page.getByRole('dialog')
-  // The composer is a stand-in until pressed; the press mounts the editor focused.
-  await dialog.getByRole('textbox', { name: 'Write a comment...' }).click()
-  await expect(page.locator('[contenteditable="true"]:focus')).toBeVisible()
+  // Pointer entry can replace the empty textbox before the click lands.
+  const field = dialog.getByTestId('comment-form-editor')
+  const placeholder = field.getByRole('textbox', { name: 'Write a comment...' })
+  const editor = field.locator('.ProseMirror[contenteditable="true"]')
+  await placeholder.or(editor).click()
+  await expect(editor).toBeVisible()
+  await expect(editor).toBeFocused()
   await page.keyboard.type(text)
   await dialog.getByRole('button', { name: button, exact: typeof button === 'string' }).click()
 }
