@@ -127,6 +127,7 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
     async (
       content: string,
       contentJson: TiptapContent | null,
+      attemptId: string,
       parentId?: string,
       attachments?: Array<{ fileId: string }>
     ) => {
@@ -142,6 +143,7 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
         throwIfPortalAccessRefusal(
           await widgetCreateCommentFn({
             data: {
+              attemptId,
               postId,
               content,
               contentJson: contentJson ?? undefined,
@@ -163,8 +165,13 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
   )
 
   const handleSubmitReply = useCallback(
-    async (content: string, contentJson: TiptapContent | null, parentId: string) => {
-      await submitComment(content, contentJson, parentId)
+    async (
+      content: string,
+      contentJson: TiptapContent | null,
+      parentId: string,
+      attemptId: string
+    ) => {
+      await submitComment(content, contentJson, attemptId, parentId)
     },
     [submitComment]
   )
@@ -393,8 +400,8 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
             <WidgetCommentForm
               isIdentified={isIdentified}
               user={user}
-              onSubmit={(content, contentJson, attachments) =>
-                submitComment(content, contentJson, undefined, attachments)
+              onSubmit={(content, contentJson, attachments, attemptId) =>
+                submitComment(content, contentJson, attemptId, undefined, attachments)
               }
               onImageUpload={uploadMedia}
             />

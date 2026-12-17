@@ -1,3 +1,4 @@
+import { createId, toUuid } from '@quackback/ids'
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -46,7 +47,8 @@ interface WidgetCommentListProps {
   onSubmitComment?: (
     content: string,
     contentJson: TiptapContent | null,
-    parentId: string
+    parentId: string,
+    attemptId: string
   ) => Promise<void>
   onImageUpload?: (file: File) => Promise<string>
 }
@@ -102,7 +104,8 @@ interface WidgetCommentItemProps {
   onSubmitComment?: (
     content: string,
     contentJson: TiptapContent | null,
-    parentId: string
+    parentId: string,
+    attemptId: string
   ) => Promise<void>
   onImageUpload?: (file: File) => Promise<string>
 }
@@ -121,6 +124,7 @@ function WidgetCommentItem({
   const [isCollapsed, setIsCollapsed] = useState(false)
   const [showReplyForm, setShowReplyForm] = useState(false)
   const [replyText, setReplyText] = useState('')
+  const attemptId = useRef<string | undefined>(undefined)
   const replyJsonRef = useRef<TiptapContent | null>(null)
   const [replyResetKey, setReplyResetKey] = useState(0)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -136,6 +140,7 @@ function WidgetCommentItem({
     if (!showReplyForm) return
     // Reset the editor each time the reply form opens so a previously
     // typed-but-cancelled draft doesn't leak into the next reply.
+    attemptId.current = undefined
     setReplyText('')
     replyJsonRef.current = null
     setReplyResetKey((k) => k + 1)
@@ -184,7 +189,13 @@ function WidgetCommentItem({
     if (!content || isSubmitting || !onSubmitComment) return
     setIsSubmitting(true)
     try {
-      await onSubmitComment(content, replyJsonRef.current, comment.id)
+      await onSubmitComment(
+        content,
+        replyJsonRef.current,
+        comment.id,
+        (attemptId.current ??= toUuid(createId('post_comment')))
+      )
+      attemptId.current = undefined
       setReplyText('')
       replyJsonRef.current = null
       setReplyResetKey((k) => k + 1)

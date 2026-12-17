@@ -6,7 +6,7 @@
  * api journeys run in the shared shards; the browser journeys need the widget
  * switched on (off on a fresh workspace) and run in product-isolated.
  *
- * Journeys: FBP-W-03 FBP-W-05 FBP-W-07 FBP-W-12 FBP-W-13 FBP-W-14 FBP-W-15
+ * Journeys: FBP-W-03 FBP-W-05 FBP-W-07 FBP-W-12 FBP-W-13 FBP-W-14 FBP-W-15 FBP-W-16
  */
 import type { FrameLocator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -316,6 +316,67 @@ test.describe('widget feedback', () => {
         )
       }
     )
+
+    for (const reply of [false, true]) {
+      test(
+        `FBP-W-16${reply ? 'b' : 'a'} an identified customer can ${reply ? 'reply' : 'start a comment'} and recover from a lost response`,
+        { tag: ['@nightly', '@isolated'] },
+        async ({ page, marker }) => {
+          await withSettings(WIDGET_ON, async () => {
+            const word = wordFor(marker),
+              board = await createBoard(marker)
+            const target = await seedPost(board, { title: word + ' feedback' })
+            if (reply) {
+              const previous = await widgetCustomer(marker, 'previous')
+              await seedComment(target, {
+                content: 'A comment to reply to',
+                principalUuid: previous.principalUuid,
+              })
+            }
+            const { widget } = await identifiedWidget(page, marker)
+            await widget.getByRole('button', { name: 'Search posts' }).click()
+            await widget
+              .getByRole('searchbox', { name: 'Search popular posts' })
+              .or(widget.getByRole('textbox', { name: 'Search popular posts' }))
+              .fill(word)
+            await widget.getByText(target.title).click()
+            if (reply)
+              await widget.getByRole('button', { name: 'Reply', exact: true }).first().click()
+            const form = widget
+              .getByTestId(reply ? 'widget-reply-editor' : 'widget-comment-form-editor')
+              .first()
+            await expect(form).toBeVisible()
+            const editor = form.locator('.ProseMirror')
+            await form.click()
+            await editor.click()
+            const text = marker + ' keep this once'
+            await editor.pressSequentially(text)
+            let tries = 0
+            await page.route('**/_serverFn/**', async (route) => {
+              if (!route.request().postData()?.includes(text) || ++tries > 1)
+                return route.continue()
+              const saved = await route.fetch({ maxRetries: 0 })
+              expect(saved.ok()).toBe(true)
+              await route.abort('failed')
+            })
+            await editor.press('Control+Enter')
+            await expect.poll(() => tries).toBe(1)
+            await expect(editor).toContainText(text)
+            const composer = form.locator('..')
+            const retry = composer.getByRole('button', { name: 'Post', exact: true })
+            await expect(retry).toBeEnabled()
+            await retry.click()
+            await expect.poll(() => tries).toBe(2)
+            await expect(form).not.toContainText(text)
+            await expect(widget.getByText(text, { exact: true })).toHaveCount(1)
+            const rows =
+              await supportDb()`SELECT parent_id FROM post_comments WHERE post_id=${target.uuid} AND content=${text}`
+            expect(rows).toHaveLength(1)
+            expect(rows[0].parent_id !== null).toBe(reply)
+          })
+        }
+      )
+    }
 
     test(
       'FBP-W-05 an identified customer votes and submits a post from the widget',
