@@ -158,7 +158,7 @@ function ViewerSession({
   }, [popup, onClosed])
 
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={popup ? <PendingPreview onCancel={onClosed} /> : null}>
       <SessionViewer
         {...props}
         popup={popup}
@@ -170,6 +170,22 @@ function ViewerSession({
       />
     </Suspense>
   )
+}
+
+// Before the first download settles there is no viewer dialog to receive
+// Escape. Cancel this open instead of letting the parent discard its draft.
+function PendingPreview({ onCancel }: { onCancel: () => void }) {
+  useLayoutEffect(() => {
+    function cancel(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      onCancel()
+    }
+    window.addEventListener('keydown', cancel, true)
+    return () => window.removeEventListener('keydown', cancel, true)
+  }, [onCancel])
+  return null
 }
 
 function SessionViewer({
