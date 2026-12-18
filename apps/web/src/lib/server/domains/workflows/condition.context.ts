@@ -215,6 +215,7 @@ export async function resolveConditionContext(
     .select({
       status: conversations.status,
       channel: conversations.channel,
+      inboundAddress: conversations.inboundAddress,
       priority: conversations.priority,
       waitingSince: conversations.waitingSince,
       csatRating: conversations.csatRating,
@@ -252,6 +253,7 @@ export async function resolveConditionContext(
     conversation: {
       status: conv.status,
       channel: conv.channel,
+      inboundAddress: conv.inboundAddress ?? null,
       priority: conv.priority,
       waitingMinutes,
       tagIds: tags.map((t) => t.id),

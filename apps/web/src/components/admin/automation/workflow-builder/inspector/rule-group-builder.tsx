@@ -27,6 +27,7 @@
  * Conversation attribute / User attribute / Company attribute registries)
  * via workflow-graph.ts's STATIC_CONDITION_FIELD_GROUPS.
  */
+import { InboundAddressPicker } from './inbound-address-picker'
 import { useRef, useState, type ComponentProps } from 'react'
 import { useIntl } from 'react-intl'
 import { RULE_MESSAGES as R } from './messages'
@@ -533,12 +534,24 @@ function RuleRow({
           })}
         </p>
       )}
-      <div className="flex items-center gap-1.5">
+      <div
+        className={cn(
+          'flex gap-1.5',
+          rule.field === 'conversation.inbound_address' ? 'flex-col items-stretch' : 'items-center'
+        )}
+      >
         <Select value={rule.op} onValueChange={(op) => setOp(op as ConditionOperator)}>
           <SelectTrigger
             size="sm"
             aria-label={intl.formatMessage(M.fieldDetails)}
-            className={cn('min-w-0', needsValue ? 'max-w-[46%] shrink-0' : 'flex-1')}
+            className={cn(
+              'min-w-0',
+              rule.field === 'conversation.inbound_address'
+                ? 'w-full'
+                : needsValue
+                  ? 'max-w-[46%] shrink-0'
+                  : 'flex-1'
+            )}
           >
             <SelectValue />
           </SelectTrigger>
@@ -607,6 +620,8 @@ function RuleValueEditor({
   )
   const set = (value: string) => onChange({ ...rule, value })
 
+  if (rule.field === 'conversation.inbound_address')
+    return <InboundAddressPicker value={rule.value} onChange={set} />
   if (meta.kind === 'choice') {
     return (
       <Select value={rule.value} onValueChange={set}>

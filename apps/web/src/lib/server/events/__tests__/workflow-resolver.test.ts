@@ -17,6 +17,7 @@ vi.mock('@/lib/server/domains/workflows/workflow-dispatch-queue', () => ({
 
 import { createId } from '@quackback/ids'
 import { workflowTriggerResolver } from '../resolvers/workflow.resolver'
+import { webhookEventData } from '../hook-utils'
 import { workflowHook } from '../handlers/workflow'
 import type { DomainEvent } from '../envelope'
 import type { EventData } from '../types'
@@ -63,6 +64,21 @@ describe('workflow trigger resolver + hook (WO-8e)', () => {
     const res = await workflowHook.run(legacy, {}, {})
     expect(res.success).toBe(true)
     expect(h.enqueueWorkflowDispatch).toHaveBeenCalledWith(legacy)
+  })
+
+  it('keeps the fallback job when the last workflow is paused before the relay runs', async () => {
+    const data = { conversation: { id: 'conversation_1' }, routeAfterWorkflows: true }
+    h.eventToWorkflowTrigger.mockReturnValue({ triggerType: 'conversation.created' })
+    h.hasAnyLiveWorkflow.mockResolvedValue(false)
+    const targets = await workflowTriggerResolver.resolve({
+      ...evt('conversation.created'),
+      payload: data,
+    })
+    expect(targets).toEqual([{ type: 'workflow', target: {}, config: {} }])
+    const event = { ...legacy, data } as unknown as EventData
+    expect(webhookEventData(event)).toEqual({ conversation: data.conversation })
+    await workflowHook.run(event, {}, {})
+    expect(h.enqueueWorkflowDispatch).toHaveBeenCalledWith(event)
   })
 
   it('hook no-ops (no enqueue) when the event maps to no trigger', async () => {

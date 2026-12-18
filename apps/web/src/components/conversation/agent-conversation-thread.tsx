@@ -186,6 +186,7 @@ import {
   TicketAssigneeControl,
   TicketPriorityControl,
 } from '@/components/admin/inbox/ticket-controls'
+import { routingMessages as R } from '@/components/admin/inbox/routing-messages'
 import { InboxDetailPanel } from '@/components/admin/inbox/inbox-detail-panel'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { CreateTicketDialog } from '@/components/admin/inbox/create-ticket-dialog'
@@ -2689,7 +2690,7 @@ export function AgentConversationThread({
                 switcher and force note mode (styled as today's note mode,
                 per §2.5). */}
             {capabilities.reply && (
-              <div className="mb-1.5 flex items-center gap-2">
+              <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <ComposerModeMenu
                   drafts={drafts}
                   recipient={
@@ -2701,6 +2702,23 @@ export function AgentConversationThread({
                     trackerReplyAll ? COMPOSER_WORDS.replyAll : COMPOSER_WORDS.reply
                   )}
                 />
+                {!isTicket && !noteMode && convThread?.email && (
+                  <span
+                    className="min-w-0 max-w-full truncate text-xs text-muted-foreground"
+                    title={convThread.email.replyFrom ?? undefined}
+                  >
+                    {convThread.email.replyFrom ? (
+                      <>
+                        {intl.formatMessage(R.iReplyFrom)}{' '}
+                        <bdi dir="ltr" className="select-all">
+                          {convThread.email.replyFrom}
+                        </bdi>
+                      </>
+                    ) : (
+                      intl.formatMessage(R.iUnavailable)
+                    )}
+                  </span>
+                )}
                 {replyAllMode && trackerHiddenCount > 0 && (
                   <span className="text-xs text-muted-foreground">
                     {intl.formatMessage(
@@ -2791,7 +2809,7 @@ export function AgentConversationThread({
             <div
               className={cn(
                 'flex flex-wrap items-center gap-0.5 pt-1',
-                activeMode === 'note' && '@container/note-tools'
+                activeMode === 'note' ? '@container/note-tools' : '@container/reply-tools'
               )}
             >
               {/* Attach is available in reply and note mode, for both kinds.
@@ -2875,7 +2893,7 @@ export function AgentConversationThread({
                   'flex shrink-0 items-center justify-center gap-1.5 rounded-md',
                   activeMode === 'note'
                     ? 'ms-auto min-h-8 max-w-full bg-amber-300 px-2.5 py-1 text-xs font-medium text-amber-950 transition-colors enabled:hover:bg-amber-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800 disabled:bg-amber-200/55 disabled:text-amber-900/80 dark:enabled:hover:bg-amber-200 dark:focus-visible:outline-amber-200 dark:disabled:bg-amber-200/15 dark:disabled:text-amber-100/70 @max-[21rem]/note-tools:max-w-[max(7rem,calc(100%-8rem))] @max-[18rem]/note-tools:gap-1 @max-[18rem]/note-tools:px-2'
-                    : 'h-8 bg-primary text-primary-foreground transition-opacity disabled:opacity-40',
+                    : 'ms-auto h-8 bg-primary text-primary-foreground transition-opacity disabled:opacity-40',
                   activeMode === 'reply' &&
                     (replyFirst ? 'rounded-full px-4 text-[13px] font-medium' : 'w-8')
                 )}
@@ -3016,6 +3034,7 @@ export function AgentConversationThread({
         <InboxDetailPanel
           item={item}
           conversation={conversation}
+          receivedAt={isTicket ? undefined : convThread?.email?.receivedAt}
           ticket={panelTicket}
           pairHidden={pairHidden}
           onChanged={refreshThread}
@@ -3034,6 +3053,7 @@ export function AgentConversationThread({
           onOpenChange={setDetailsSheetOpen}
           item={item}
           conversation={conversation}
+          receivedAt={isTicket ? undefined : convThread?.email?.receivedAt}
           ticket={panelTicket}
           pairHidden={pairHidden}
           onChanged={refreshThread}

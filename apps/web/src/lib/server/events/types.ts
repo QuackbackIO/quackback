@@ -475,6 +475,8 @@ export interface EventMessageData {
 }
 
 export interface ConversationCreatedPayload {
+  /** Internal handoff to the durable workflow job. Never part of the public webhook. */
+  routeAfterWorkflows?: true
   conversation: EventConversationData
 }
 export interface ConversationStatusChangedPayload {

@@ -2,19 +2,23 @@ import type { IntlShape } from 'react-intl'
 import {
   branchPathName,
   conditionSummary,
+  createStep,
+  NEEDS_SETUP_TEAM,
   conditionNeedsSetup,
   resolveConditionField,
   isConditionField,
   type BranchPath,
   type EntityLabels,
   type TreeStep,
+  type WorkflowTree,
 } from '../workflow-graph'
+import { routingMessages as R } from './routing-messages'
 import { CARD_MESSAGES } from './step-content'
 import { editorMessages as M } from './editor-messages'
 
 export type Split = Extract<TreeStep, { kind: 'branch' }>
 
-export function appendPath(step: Split, intl: IntlShape, otherwise = false) {
+export function appendPath(step: Split, intl: IntlShape, otherwise = false, tree?: WorkflowTree) {
   const paths = step.paths.slice()
   const hasFallback = paths.at(-1)?.otherwise
   const keys = new Set(paths.map((p) => p.key))
@@ -26,6 +30,16 @@ export function appendPath(step: Split, intl: IntlShape, otherwise = false) {
     condition: {},
     steps: [],
     ...(otherwise ? { otherwise: true } : {}),
+  }
+  // Carry the shape of a routing split into its new path. Never silently
+  // reuse an address or team that belonged to a different product.
+  if (tree && commonField(step) === 'conversation.inbound_address') {
+    if (!otherwise) path.condition = { field: 'conversation.inbound_address', op: 'eq', value: '' }
+    if (paths.every(assignedTeam)) {
+      const action = createStep(tree, 'action', intl, 'assign_team')
+      if (action.kind === 'action')
+        path.steps.push({ ...action, action: { type: 'assign_team', teamId: NEEDS_SETUP_TEAM } })
+    }
   }
   paths.splice(paths.length - (hasFallback ? 1 : 0), 0, path)
   return { next: { ...step, paths }, key: path.key }
@@ -59,12 +73,18 @@ export function describeSplit(intl: IntlShape, step: Split, labels: EntityLabels
       ticketTypes
     )
   return {
-    title: meta ? intl.formatMessage(M.by, { field: meta.label }) : intl.formatMessage(M.split),
+    title:
+      field === 'conversation.inbound_address'
+        ? intl.formatMessage(R.splitAddress)
+        : meta
+          ? intl.formatMessage(M.by, { field: meta.label })
+          : intl.formatMessage(M.split),
     hint: intl.formatMessage(M.ordered),
     paths: step.paths.map((path) => {
       if (path.otherwise) return intl.formatMessage(M.otherwise)
       const c = path.condition
-      if (conditionNeedsSetup(c)) return intl.formatMessage(M.configure)
+      if (conditionNeedsSetup(c))
+        return intl.formatMessage(field === 'conversation.inbound_address' ? R.choose : M.configure)
       if (meta && 'field' in c) {
         const value = String(c.value)
         if (meta.kind === 'boolean')

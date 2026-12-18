@@ -11,7 +11,7 @@
  * load instead of being carried forward uneditable.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, renderHook } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { EnglishIntl } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
@@ -37,6 +37,11 @@ vi.mock('@/lib/client/queries/conversation-attributes', () => ({
   conversationAttributeQueries: {
     live: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => [] }),
   },
+}))
+
+const recipients = vi.fn<() => Promise<{ address: string }[]>>()
+vi.mock('@/lib/client/queries/channel-accounts', () => ({
+  workflowRecipientsQuery: () => ({ queryKey: ['test', 'recipients'], queryFn: recipients }),
 }))
 
 const mutate = vi.fn()
@@ -186,6 +191,28 @@ describe('editing and publishing', () => {
     ],
     edges: [{ from: 'start', to: 'assign' }],
   }
+  it.each([true, false])(
+    'waits for connected addresses before reporting a setup issue (connected %s)',
+    async (connected) => {
+      const address = 'studio@folio.example'
+      recipients.mockResolvedValueOnce(connected ? [{ address }] : [])
+      const workflow = fixtureWorkflow({
+        graph,
+        triggerSettings: {
+          channels: ['email'],
+          audience: { field: 'conversation.inbound_address', op: 'eq', value: address },
+        },
+      })
+      const { result } = renderBuilder(workflow)
+      expect(result.current.checkingRecipients).toBe(true)
+      expect(result.current.canGoLive).toBe(false)
+      expect(result.current.issues.count).toBe(0)
+      await waitFor(() => expect(result.current.checkingRecipients).toBe(false))
+      expect(result.current.canGoLive).toBe(connected)
+      expect(result.current.issues.count).toBe(connected ? 0 : 1)
+    }
+  )
+
   it('only saves a valid draft once typing stops, then waits for that revision before going live', () => {
     vi.useFakeTimers()
     const draft = fixtureWorkflow({ graph })

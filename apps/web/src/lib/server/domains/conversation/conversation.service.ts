@@ -1568,10 +1568,12 @@ export async function restoreConversationFromSpam(
       status: 'open',
       resolvedAt: null,
       ...SPAM_MARKER_CLEARED,
+      ...(existing.inboundRoutingHeld ? { inboundRoutingHeld: false, waitingSince: now } : {}),
       updatedAt: now,
     })
-    .where(eq(conversations.id, conversationId))
+    .where(and(eq(conversations.id, conversationId), eq(conversations.endReason, 'spam')))
     .returning()
+  if (!updated) throw new ValidationError('VALIDATION_ERROR', 'Conversation is not marked as spam')
   // Team-only marker: the customer already saw the thread end; the restore is
   // an inbox-hygiene event, not a customer-facing lifecycle change.
   await emitSystemMessage(conversationId, 'Conversation restored from spam', undefined, {
@@ -1580,6 +1582,39 @@ export async function restoreConversationFromSpam(
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
   void emitConversationStatusChanged(actor, updated, existing.status)
+  if (
+    existing.inboundRoutingHeld &&
+    updated.inboundAddress &&
+    !updated.assignedTeamId &&
+    !updated.assignedAgentPrincipalId
+  ) {
+    // Only a first release can consume this flag. Do not replay webhooks,
+    // autoresponders or arbitrary actions on previously quarantined content.
+    try {
+      const { dispatchWorkflowTrigger } = await import('../workflows/dispatcher')
+      await dispatchWorkflowTrigger(
+        {
+          triggerType: 'conversation.created',
+          conversationId,
+          actorType: actor.principalType,
+          subjectPrincipalId: updated.visitorPrincipalId,
+          message: null,
+        },
+        { releasedEmail: true }
+      )
+      await routeUnassignedEmail(conversationId)
+    } catch (err) {
+      log.warn({ err, conversationId }, 'Could not assign released email')
+      return dto
+    }
+    // Routing can move the conversation out of the restoring agent's scope.
+    // In that case return only the restore they just performed.
+    const visible = await assertConversationVisible(conversationId, actor).catch((err) => {
+      if (err instanceof NotFoundError) return null
+      throw err
+    })
+    if (visible) return conversationToDTO(visible, 'agent')
+  }
   return dto
 }
 
@@ -1854,6 +1889,26 @@ export async function publishConversationStarted(
   )
 }
 
+/** A team with manual distribution intentionally has no individual owner.
+ * Reload after the workflow run, including on retry, before using the
+ * workspace fallback. The update below repeats the check against races. */
+export async function routeUnassignedEmail(id: ConversationId): Promise<void> {
+  const [conversation] = await db
+    .select()
+    .from(conversations)
+    .where(eq(conversations.id, id))
+    .limit(1)
+  if (
+    !conversation ||
+    conversation.channel !== 'email' ||
+    conversation.status !== 'open' ||
+    conversation.assignedTeamId ||
+    conversation.assignedAgentPrincipalId
+  )
+    return
+  await routeUnassignedConversation(conversation)
+}
+
 /** Best-effort auto-assign for any channel's new-conversation path. */
 export async function routeUnassignedConversation(
   conversation: Conversation
@@ -1890,6 +1945,9 @@ async function assignRoutedConversation(
     .where(
       and(
         eq(conversations.id, conversation.id),
+        conversation.channel === 'email' && !conversation.assignedTeamId
+          ? and(isNull(conversations.assignedTeamId), eq(conversations.status, 'open'))
+          : undefined,
         hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId)
       )
     )
@@ -1975,13 +2033,18 @@ export async function assignTeam(
   teamId: TeamId | null,
   actor: Actor,
   attribution?: SystemNoticeAttribution,
-  opts?: SystemCascadeOptions
+  opts?: SystemCascadeOptions & { onlyIfUnassigned?: boolean }
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
   const existing = await loadConversationForWrite(conversationId, actor, opts)
   // Re-selecting the current team (or clearing an already-clear one) is a
   // no-op — it does not re-distribute to a member or repeat the system message.
+  if (
+    opts?.onlyIfUnassigned &&
+    (existing.status !== 'open' || existing.assignedTeamId || existing.assignedAgentPrincipalId)
+  )
+    return existing
   if ((existing.assignedTeamId ?? null) === teamId) return existing
 
   // Validate the target (throws NotFound if missing/deleted) and pick a member
@@ -2009,8 +2072,20 @@ export async function assignTeam(
       ...(wake ? { status: 'open' as const, snoozedUntil: null } : {}),
       updatedAt: new Date(),
     })
-    .where(eq(conversations.id, conversationId))
+    .where(
+      and(
+        eq(conversations.id, conversationId),
+        opts?.onlyIfUnassigned
+          ? and(
+              isNull(conversations.assignedAgentPrincipalId),
+              isNull(conversations.assignedTeamId),
+              eq(conversations.status, 'open')
+            )
+          : undefined
+      )
+    )
     .returning()
+  if (!updated) return loadConversationForWrite(conversationId, actor, opts)
 
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto, conversationScopeOf(existing))

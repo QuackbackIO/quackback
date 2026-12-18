@@ -6,6 +6,7 @@
  * needs-setup sentinels or empty option values — never as a bare literal
  * that looks live. See `assertTemplateRefsAreSentinels`.
  */
+import { routingMessages as R } from './workflow-builder/routing-messages'
 import type { ComponentType, SVGProps } from 'react'
 import { workflowMessages as M } from './workflow-messages'
 import type { MessageDescriptor } from 'react-intl'
@@ -21,11 +22,13 @@ import {
   TicketIcon,
   XCircleIcon,
 } from '@heroicons/react/24/outline'
+import { EnvelopeIcon } from '@heroicons/react/24/solid'
 import {
   countSetupIssues,
   graphToTree,
   isNeedsSetupRef,
   NEEDS_SETUP_PREFIX,
+  NEEDS_SETUP_TEAM,
   TRIGGER_MESSAGES,
   type BlockBody,
   type GraphAction,
@@ -72,7 +75,6 @@ export interface WorkflowTemplate {
   payload: WorkflowTemplatePayload
 }
 
-const NEEDS_SETUP_TEAM = `${NEEDS_SETUP_PREFIX}team`
 const NEEDS_SETUP_POLICY = `${NEEDS_SETUP_PREFIX}sla-policy`
 const NEEDS_SETUP_TAG = `${NEEDS_SETUP_PREFIX}tag`
 const NEEDS_SETUP_ATTRIBUTE = `${NEEDS_SETUP_PREFIX}attribute`
@@ -111,6 +113,25 @@ export function assignmentGraph(
 }
 
 export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
+  {
+    id: 'route-by-inbound-address',
+    title: R.template,
+    benefit: R.benefit,
+    categories: ['routing'],
+    icon: EnvelopeIcon,
+    payload: {
+      name: R.template.defaultMessage,
+      class: 'background',
+      triggerType: 'conversation.created',
+      triggerSettings: { channels: ['email'] },
+      graph: assignmentGraph([
+        {
+          key: 'address_1',
+          condition: { field: 'conversation.inbound_address', op: 'eq', value: '' },
+        },
+      ]),
+    },
+  },
   {
     id: 'route-by-channel',
     title: M.byChannel,

@@ -191,6 +191,8 @@ export interface BlockTranslationTarget {
  *  only need these two, plus the run id a block-sending action stamps onto
  *  its posted message. */
 export interface WorkflowContext {
+  /** A newly arrived email must never displace a teammate's later triage. */
+  initialTeamAssignment?: boolean
   conversationId: ConversationId
   actor: Actor
   /** The workflow run applying this action, when there is one (never set for
@@ -623,15 +625,18 @@ export async function applyAction(
         writeOpts
       )
       return label('assigned')
-    case 'assign_team':
-      await conversationService.assignTeam(
+    case 'assign_team': {
+      const result = await conversationService.assignTeam(
         conversationId,
         action.teamId,
         actor,
         attribution,
-        writeOpts
+        ctx.initialTeamAssignment ? { ...writeOpts, onlyIfUnassigned: true } : writeOpts
       )
-      return label('assigned to team')
+      // A first assignment that found the conversation already owned changed
+      // nothing, and must not say it did.
+      return label(result.assignedTeamId === action.teamId ? 'assigned to team' : null)
+    }
     case 'add_tag':
       await tagService.attachTag(conversationId, action.tagId)
       return label('tagged')

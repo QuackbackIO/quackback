@@ -20,6 +20,7 @@ import { WorkflowBuilderTopBar, SaveState } from './top-bar'
 import { WorkflowBuilderCanvas } from './canvas'
 import { JsonPanel } from './json-panel'
 import { InspectorPanel } from './inspector/inspector-panel'
+import { routingMessages as R } from './routing-messages'
 import { useWorkflowBuilder } from './use-workflow-builder'
 import { VersionHistorySheet } from './version-history-sheet'
 import type { FrequencyCap, GraphCondition, SendWindow } from '../workflow-graph'
@@ -107,7 +108,7 @@ function WorkflowBuilderShell({ workflow }: { workflow: WorkflowDTO }) {
   }
   const addPath = (split: Split, otherwise = false) => {
     if (otherwise && split.paths.some((p) => p.otherwise)) return
-    const { next, key } = appendPath(split, intl, otherwise)
+    const { next, key } = appendPath(split, intl, otherwise, tree ?? undefined)
     b.updateStep(split.id, () => next)
     select(split.id, key)
   }
@@ -233,12 +234,14 @@ function WorkflowBuilderShell({ workflow }: { workflow: WorkflowDTO }) {
         onFix={fix}
         onViewRuns={() => setRunsOpen(true)}
       />
-      {showIssue && !b.canGoLive && (
+      {showIssue && !b.canGoLive && !b.checkingRecipients && (
         <button type="button" className="wf-issue" onClick={fix}>
           <CircleAlert size={16} />
           <span>
             {issuePath && !b.issues.blocking && <>{issuePath} · </>}
-            {b.issues.blocking || (issue ? t(issue) : b.empty ? t(M.noSteps) : t(M.resolve))}
+            {b.recipientError
+              ? t(R.addressesError)
+              : b.issues.blocking || (issue ? t(issue) : b.empty ? t(M.noSteps) : t(M.resolve))}
           </span>
           <strong>{t(M.fix)}</strong>
         </button>

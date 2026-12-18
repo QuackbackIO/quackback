@@ -427,13 +427,20 @@ export async function dispatchChangelogPublished(
 
 export async function dispatchConversationCreated(
   actor: EventActor,
-  conversation: EventConversationData
+  conversation: EventConversationData,
+  routeAfterWorkflows = false
 ): Promise<void> {
-  await dispatchEvent({
-    ...eventEnvelope(actor),
-    type: 'conversation.created',
-    data: { conversation },
-  })
+  await dispatchEvent(
+    {
+      ...eventEnvelope(actor),
+      type: 'conversation.created',
+      data: {
+        conversation,
+        ...(routeAfterWorkflows ? { routeAfterWorkflows: true as const } : {}),
+      },
+    },
+    { rethrow: routeAfterWorkflows }
+  )
 }
 
 export async function dispatchConversationStatusChanged(
