@@ -8,6 +8,7 @@ import {
 } from '@tiptap/react'
 import type { IntlShape } from 'react-intl'
 import { useMediaInserts } from './use-media-inserts'
+import { createMediaPasteTargets } from './media-paste-targets'
 import { ENGLISH_INTL, useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { BubbleMenu, type BubbleMenuProps } from '@tiptap/react/menus'
 import { redoDepth, undoDepth } from '@tiptap/pm/history'
@@ -1574,6 +1575,7 @@ function RichTextEditorBase({
   dir,
 }: RichTextEditorProps) {
   const startMediaInsert = useMediaInserts(onMediaPendingChange)
+  const [pasteTargets] = useState(createMediaPasteTargets)
   const intl = useOptionalIntl()
   const placeholder = placeholderProp ?? intl.formatMessage(M.placeholder)
   // One extension per item, kept while the item is open, so the extensions
@@ -1658,6 +1660,7 @@ function RichTextEditorBase({
         (features.images && onImageUpload) || (features.videos && onVideoUpload)
           ? handleMediaPaste(
               intl,
+              pasteTargets,
               features.images ? onImageUpload : undefined,
               features.videos ? onVideoUpload : undefined,
               startMediaInsert
@@ -1675,6 +1678,7 @@ function RichTextEditorBase({
       onImageUpload,
       onVideoUpload,
       startMediaInsert,
+      pasteTargets,
       borderless,
       minHeight,
       intl,
@@ -1708,6 +1712,7 @@ function RichTextEditorBase({
     content: initialContentRef.current,
     autofocus,
     editable: !disabled,
+    onTransaction: pasteTargets.onTransaction,
     onCreate: ({ editor }) => {
       lastSuccessfulMarkdownRef.current = seedMarkdownFallback(initialContentRef.current, editor)
     },
@@ -1741,10 +1746,11 @@ function RichTextEditorBase({
           // Send clears in place. The host may restore the same saved JSON
           // if delivery fails, even if it never rendered the original edit.
           echoes.reset()
+          pasteTargets.clear()
           live.commands.clearContent()
         }),
     }),
-    [editor, echoes]
+    [editor, echoes, pasteTargets]
   )
 
   // The editor instance the value-sync below last ran for.
@@ -1766,12 +1772,14 @@ function RichTextEditorBase({
 
     if (typeof value === 'string') {
       if (value === '' && !editor.isEmpty) {
+        pasteTargets.clear()
         editor.commands.clearContent()
       }
       return
     }
 
     if (value === undefined) {
+      pasteTargets.clear()
       if (!editor.isEmpty) editor.commands.clearContent()
       return
     }
@@ -1780,10 +1788,11 @@ function RichTextEditorBase({
       const currentContent = JSON.stringify(editor.getJSON())
       const newContent = JSON.stringify(value)
       if (currentContent !== newContent) {
+        pasteTargets.clear()
         editor.commands.setContent(value)
       }
     }
-  }, [value, editor, echoes])
+  }, [value, editor, echoes, pasteTargets])
 
   // Update editable state. Editability is not a change to the document, so
   // it emits no update (which would reach the host as an onDocumentChange).
@@ -2217,6 +2226,7 @@ function handleMediaDrop(
  */
 function handleMediaPaste(
   intl: IntlShape,
+  pasteTargets: ReturnType<typeof createMediaPasteTargets>,
   onImageUpload?: (file: File) => Promise<string>,
   onVideoUpload?: (file: File) => Promise<string>,
   startMediaInsert?: () => () => void
@@ -2242,6 +2252,7 @@ function handleMediaPaste(
       const upload = isVideo ? onVideoUpload : onImageUpload
       if (!upload) return
 
+      const target = pasteTargets.capture(view)
       const finish = startMediaInsert?.()
       upload(file)
         .then(async (src) => {
@@ -2257,10 +2268,7 @@ function handleMediaPaste(
               }
             : await resizableImageInsertAttrs(src, file)
           const node = nodeType?.create(attrs)
-          if (node) {
-            const transaction = view.state.tr.replaceSelectionWith(node)
-            view.dispatch(transaction)
-          }
+          if (node) target.insert(node)
         })
         .catch((err) => {
           console.error('[RichTextEditor] Media paste upload failed:', err)
@@ -2268,7 +2276,10 @@ function handleMediaPaste(
             toast.error(intl.formatMessage(isVideo ? M.videoUploadFailed : M.imageUploadFailed))
           )
         })
-        .finally(finish)
+        .finally(() => {
+          target.release()
+          finish?.()
+        })
     })
 
     return true
