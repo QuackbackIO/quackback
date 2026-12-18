@@ -1,20 +1,5 @@
-/**
- * The conversation message bubbles, one per audience:
- *
- *  - AgentMessageBubble: the admin thread — same chat-bubble idiom as the
- *    messenger (avatar beside a bubble, attribution below), plus the
- *    agent-only affordances (reactions, flag/mark-unread/delete hover
- *    toolbar, track-as-feedback) arriving as props; absent props hide them.
- *    Internal notes keep 'self' geometry with an amber fill instead of the
- *    brand one.
- *  - VisitorMessageBubble: the messenger bubble — muted on the left for the
- *    team and assistant with an attribution line below, brand-colored on the
- *    right for the visitor.
- *
- * `bubbleClasses`/`bubbleContentTextClass` below are the shared surface
- * tokens both bubbles render from (UNIFIED-INBOX-SPEC.md §2.6) — geometry
- * and fill live in one place so the two idioms cannot drift apart.
- */
+/** The agent thread adds internal notes, delivery status and team actions
+ * to the shared bubble layout. Customer surfaces import visitor-message-bubble. */
 import type { IntlShape } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { memo, useCallback, useRef, useState } from 'react'
@@ -46,7 +31,6 @@ import { generateEmailContentHTML } from '@/lib/shared/email-content-html'
 import { EmbedHydration } from '@/components/shared/embed-hydration'
 import { MessageMarkdown } from '@/components/shared/conversation/message-markdown'
 import { PlainTextMessage } from '@/components/shared/conversation/plain-text-message'
-import type { EmbedOpenMode } from '@/components/shared/quackback-embed-card'
 import { LinkPreviews } from '@/components/shared/link-preview-card'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -61,12 +45,7 @@ import { REACTION_EMOJIS, CSAT_FACES } from '@/lib/shared/db-types'
 import { cn } from '@/lib/shared/utils'
 import type { TiptapContent, WorkflowBlockPayload } from '@/lib/shared/db-types'
 import type { ConversationMessageId } from '@quackback/ids'
-import type {
-  AgentConversationMessageDTO,
-  ChannelDelivery,
-  ConversationAttachment,
-  ConversationMessageCitation,
-} from '@/lib/shared/conversation/types'
+import type { AgentConversationMessageDTO, ChannelDelivery } from '@/lib/shared/conversation/types'
 import { getChannelDescriptor } from '@/lib/shared/channels'
 import type { MessageTranslationDisplay } from '@/lib/shared/conversation/translation'
 import type { BlockState } from '@/components/shared/conversation/conversation-rows'
@@ -84,6 +63,15 @@ import {
 import { isEmptyTiptapDoc } from '@/lib/shared/utils/is-empty-tiptap-doc'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import { AdminSystemNotice } from './admin-system-notice'
+import {
+  type BubbleSide,
+  bubbleClasses,
+  bubbleContentTextClass,
+  EditedMark,
+  hasBubbleBody,
+  isPlainTextEmail,
+  visibleRichBody,
+} from './message-bubble-parts'
 
 /** A message's time of day, e.g. "3:04 PM". */
 const TIME_LABEL: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' }
@@ -112,15 +100,6 @@ function EditedAt({ iso }: { iso: string }) {
         { time: formatDate(iso, TIME_LABEL) }
       )}
     />
-  )
-}
-
-/** Small grey "(edited)" beside the timestamp, the same mark Slack uses. */
-function EditedMark({ label, title }: { label: string; title?: string }) {
-  return (
-    <span className="text-muted-foreground/50" title={title}>
-      {label}
-    </span>
   )
 }
 
@@ -267,89 +246,6 @@ function AgentBlockSummary({ block, state }: { block: WorkflowBlockPayload; stat
   }
 }
 
-/** 'self' = the thread's own side (visitor in the messenger; agent/assistant
- *  outbound in the admin thread) — brand-primary fill, right-aligned. 'peer'
- *  = the other party — neutral muted fill, left-aligned. */
-export type BubbleSide = 'self' | 'peer'
-
-/**
- * The chat-bubble surface: geometry (max-width, radius, padding) is identical
- * for every side, only the fill + text color vary. Both `AgentMessageBubble`
- * and `VisitorMessageBubble` call this so admin and messenger bubbles cannot
- * drift apart. An internal note keeps 'self' geometry (it renders on the
- * agent's side of the admin thread) but swaps the fill for the amber tint
- * that has marked notes since the flat-row era — readable in both themes at
- * this opacity, same as the flag/note tints this replaces.
- *
- * `opts.agentSelf` scopes the softer fill to the admin thread's own side
- * (human replies and Quackback AI's replies alike) so a full workday of reading it
- * isn't spent against the saturated brand-primary yellow — human replies get
- * a soft blue, `opts.assistant` (Quackback AI's own replies) get a soft purple so
- * the two are visually distinct at a glance. Deliberately opt-in:
- * `VisitorMessageBubble` never passes it, so the customer-facing
- * widget/portal keeps the brand-primary bubble for the visitor's own
- * messages.
- */
-export function bubbleClasses(
-  side: BubbleSide,
-  opts: { note?: boolean; agentSelf?: boolean; assistant?: boolean } = {}
-): string {
-  if (opts.note) {
-    return 'max-w-[85%] rounded-2xl border border-amber-400/25 bg-amber-400/10 px-3.5 py-2.5 text-foreground'
-  }
-  if (side === 'self' && opts.agentSelf) {
-    return opts.assistant
-      ? 'max-w-[85%] rounded-2xl bg-purple-500/15 px-3.5 py-2.5 text-foreground dark:bg-purple-500/20'
-      : 'max-w-[85%] rounded-2xl bg-blue-500/15 px-3.5 py-2.5 text-foreground dark:bg-blue-500/20'
-  }
-  return cn(
-    'max-w-[85%] rounded-2xl px-3.5 py-2.5',
-    side === 'self' ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'
-  )
-}
-
-/** Rich (TipTap) content's text color has to match the bubble's fill — on the
- *  brand-primary bubble it needs `text-primary-foreground` so prose text
- *  isn't near-invisible; everywhere else it's the standard body tone. */
-export function bubbleContentTextClass(
-  side: BubbleSide,
-  opts: { note?: boolean; agentSelf?: boolean } = {}
-): string {
-  const color =
-    side === 'self' && !opts.note && !opts.agentSelf
-      ? 'text-primary-foreground'
-      : 'text-foreground/90'
-  return cn(
-    color,
-    '[&_p]:text-inherit [&_a]:text-inherit! [&_strong]:text-inherit [&_em]:text-inherit [&_code]:text-inherit [&_pre]:text-inherit [&_blockquote]:text-inherit [&_h1]:text-inherit [&_h2]:text-inherit [&_h3]:text-inherit [&_h4]:text-inherit [&_h5]:text-inherit [&_h6]:text-inherit [&_table]:text-inherit [&_thead]:text-inherit [&_th]:text-inherit [&_td]:text-inherit [&_li::marker]:text-inherit',
-    '[&_code]:bg-foreground/5 [&_pre]:bg-foreground/5'
-  )
-}
-
-/**
- * The rich body worth rendering: null when the doc is absent or carries nothing
- * visible (a composer sends an empty paragraph with an attachment-only message).
- */
-function visibleRichBody(contentJson: TiptapContent | null | undefined): TiptapContent | null {
-  return contentJson && !isEmptyTiptapDoc(contentJson) ? contentJson : null
-}
-
-/** An email that came with no HTML part is stored as its text alone. That text
- *  is what the sender typed, not Markdown, so it is shown character for
- *  character; an email with a rich body renders from its document instead. */
-function isPlainTextEmail(viaEmail: boolean | undefined, richBody: TiptapContent | null): boolean {
-  return !!viaEmail && richBody === null
-}
-
-/**
- * Whether a message has a body for its bubble. One that carries only
- * attachments has none: its attachments render on their own, with no empty
- * bubble above them.
- */
-function hasBubbleBody(content: string, richBody: TiptapContent | null): boolean {
-  return richBody !== null || content.trim().length > 0
-}
-
 /** A thin "New" divider rendered immediately above the first unread message. */
 export function UnreadDivider() {
   const intl = useOptionalIntl()
@@ -441,47 +337,6 @@ interface AgentMessageBubbleProps {
   issueThread?: boolean
   /** Retry a failed GitHub (thread-channel) send. */
   onRetryChannelDelivery?: (messageId: ConversationMessageId) => void
-}
-
-interface VisitorMessageBubbleProps {
-  content: string
-  /** Rich TipTap doc (inline images / post embeds). When present it renders in
-   *  place of the plain-text `content`; messages without it keep the text path. */
-  contentJson?: TiptapContent | null
-  /** The message arrived by email. One with no rich document is plain text and
-   *  is shown as typed instead of being read as Markdown. */
-  viaEmail?: boolean
-  /** 'peer' = agent/assistant (left, muted bubble + attribution below);
-   *  'self' = the visitor (right, brand bubble). */
-  side?: 'peer' | 'self'
-  authorName?: string
-  /** Attribution label for the visitor's OWN ('self') messages — e.g. a
-   *  localized "You". When set (with or without `time`), the self side gets a
-   *  right-aligned "You · time" line mirroring the peer side; omit it to keep
-   *  the self bubble bare (the live-messenger default). */
-  selfLabel?: string
-  /** Marks the author as the AI assistant in the attribution line. */
-  isAssistant?: boolean
-  attachments?: ConversationAttachment[]
-  /** The message's id and raw ISO send time — only read when `attachments`
-   *  is non-empty, to build the file viewer's whole-conversation gallery
-   *  context (`sentAt` is distinct from the already-localized `time` label
-   *  below, which the attribution line renders). */
-  messageId?: string
-  sentAt?: string
-  /** KB sources for an AI reply. When present, a collapsed sources trace renders
-   *  above the bubble and inline [n] markers in `content` become citation dots. */
-  citations?: ConversationMessageCitation[]
-  time?: string
-  /** Localized "(edited)" mark for a message whose body was edited; omitted
-   *  when it never was. */
-  editedLabel?: string
-  linkPreviews?: boolean
-  getAuthHeaders?: () => Record<string, string>
-  embedOpenMode?: EmbedOpenMode
-  /** Narrow surfaces (the widget): attachment cards render as compact rows.
-   *  The wide portal support page leaves this at its default. */
-  compact?: boolean
 }
 
 function MessageEditForm({
@@ -1136,147 +991,3 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
     </div>
   )
 })
-
-/**
- * A single visitor-facing message: a rounded bubble — muted on the left for the
- * team and assistant with a small attribution line below ("Name · time", or
- * "✨ Name AI · time" for the assistant), brand-colored on the right for the
- * visitor — matching the modern messenger bubble language. Lone-emoji messages
- * render large without a bubble.
- */
-export function VisitorMessageBubble({
-  content,
-  contentJson,
-  viaEmail = false,
-  side = 'peer',
-  authorName,
-  selfLabel,
-  isAssistant = false,
-  attachments,
-  messageId,
-  sentAt,
-  citations,
-  time,
-  editedLabel,
-  linkPreviews = false,
-  getAuthHeaders,
-  embedOpenMode = 'newTab',
-  compact = false,
-}: VisitorMessageBubbleProps) {
-  const self = side === 'self'
-  const jumbo = isJumboEmojiMessage(content, contentJson)
-  const richBody = visibleRichBody(contentJson)
-  // An attachment-only message shows its attachments with no empty bubble.
-  const hasBody = hasBubbleBody(content, richBody)
-  // Quackback AI's turns render as Markdown, with
-  // inline citation dots + a sources trace only when the answer was grounded.
-  const isAiReply = !self && isAssistant
-  const cited = isAiReply && citations && citations.length > 0 ? citations : null
-  return (
-    <div
-      // The scroll/flash target for "jump to message" deep-links, matching
-      // the admin thread's AgentMessageBubble root.
-      data-message-id={messageId}
-      className={self ? 'flex flex-col items-end' : 'flex flex-col items-start'}
-    >
-      {cited && <AssistantSourcesTrace citations={cited} />}
-      {hasBody && (
-        <div className={cn('written', jumbo ? 'max-w-[85%]' : bubbleClasses(side))}>
-          {jumbo ? (
-            // A lone-emoji message renders large (no bubble chrome).
-            <div className={JUMBO_EMOJI_CLASS}>{content}</div>
-          ) : richBody ? (
-            // Rich message (inline images / post embeds): hydrate embed cards into
-            // the static rendered HTML, matching the changelog/inbox surfaces. The
-            // widget's iframe origin may differ from the portal's, so an embedded
-            // post opens its absolute URL in a new tab there.
-            <EmbedHydration openMode={embedOpenMode} getAuthHeaders={getAuthHeaders}>
-              <RichTextContent
-                content={richBody}
-                toHtml={generateEmailContentHTML}
-                className={cn('text-sm leading-relaxed', bubbleContentTextClass(side))}
-              />
-            </EmbedHydration>
-          ) : (
-            content &&
-            (isAiReply ? (
-              <AssistantAnswer text={content} citations={cited ?? []} />
-            ) : isPlainTextEmail(viaEmail, richBody) ? (
-              <PlainTextMessage text={content} />
-            ) : (
-              <MessageMarkdown text={content} />
-            ))
-          )}
-          {linkPreviews && (
-            <LinkPreviews
-              content={content}
-              contentJson={contentJson}
-              getAuthHeaders={getAuthHeaders}
-            />
-          )}
-        </div>
-      )}
-
-      {/* Attachments render BELOW the bubble fill, not inside it — same rule
-          as the admin thread's AgentMessageBubble, so a file card reads the
-          same on the visitor's own gold bubble as on a peer's grey one. */}
-      {attachments && attachments.length > 0 && (
-        <AttachmentList
-          attachments={attachments}
-          context={{ senderName: authorName, sentAt, messageId }}
-          compact={compact}
-          align={self ? 'end' : 'start'}
-        />
-      )}
-
-      {/* Attribution below the bubble. Peer (team/assistant) shows name · time;
-          the assistant's name gets a subtle sparkle + "AI" suffix as one
-          cohesive label (skipped when the name already ends in "AI": "Acme AI",
-          "Acme ai", "AcmeAI"). Self (the visitor) shows "You · time" only when
-          a `selfLabel` is supplied (ticket surfaces opt in; the live messenger
-          leaves its own bubbles bare). */}
-      {!self && (authorName || time) && (
-        <div className="mt-1 px-1">
-          <p className="flex items-center gap-1 text-[11px] text-muted-foreground/70">
-            {isAssistant && <SparklesIcon className="h-3 w-3 shrink-0" aria-hidden />}
-            <span className="written">
-              {authorName}
-              {isAssistant && !/(?:\b[Aa][Ii]|[a-z]AI)$/.test(authorName ?? '') ? ' AI' : ''}
-            </span>
-            {time && (
-              <>
-                {' · '}
-                {time}
-              </>
-            )}
-            {editedLabel && (
-              <>
-                {' '}
-                <EditedMark label={editedLabel} />
-              </>
-            )}
-          </p>
-        </div>
-      )}
-      {self && selfLabel && (
-        <div className="mt-1 px-1">
-          <p className="text-[11px] text-muted-foreground/70">
-            {selfLabel}
-            {time && (
-              <>
-                {' · '}
-                {time}
-              </>
-            )}
-            {editedLabel && (
-              <>
-                {' '}
-                <EditedMark label={editedLabel} />
-              </>
-            )}
-          </p>
-        </div>
-      )}
-    </div>
-  )
-}

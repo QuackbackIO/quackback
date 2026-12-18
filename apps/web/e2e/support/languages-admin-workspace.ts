@@ -36,6 +36,9 @@ export const AUDIT_RECORDS = [
   /\b[a-z]+(?:[._][a-z]+)+\b/g,
   /\b[a-z_]+_[0-9a-z]{26}\b/g,
   /support e2e (personal|workspace) key \d+/g,
+  // INB-93's personal key records the teammate as Kim + the last six
+  // characters of the test marker (base36 timestamp, worker and retry).
+  /\bKim (?=[a-z0-9-]{6}\b)[a-z0-9]+-\d{2,4}\b/g,
 ]
 
 /**
@@ -60,6 +63,9 @@ export const WORKSPACE_DATA = [
   /_quackback|quackback-domain-verification=[0-9a-f]+/g,
   // Identity provider domains other specs make, on a domain only tests use.
   /[\w.-]+\.e2e-sso\.com/g,
+  // Match a generated teammate address before the marker rule splits it
+  // into a prefix such as "ticket-writer-" and an orphaned "@team.example".
+  /\b[a-z0-9-]+-e2e-[a-z0-9-]+@team\.example\b/g,
   // People and clients other specs make, named after their test, with the one
   // trailing word a recorded name has been seen with ("e2e-lang-api-2-... settings").
   /\be2e-[a-z0-9-]+(?: settings)?/g,

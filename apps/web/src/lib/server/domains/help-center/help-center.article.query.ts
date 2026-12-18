@@ -342,6 +342,14 @@ const publicCategoryArticleColumns = {
   authorIsApiKey: AUTHOR_IS_API_KEY.as('author_is_api_key'),
 }
 
+// A view updates the article row. Keep tied neighbours stable across reads
+// and use the same order to choose which articles fit in a collection.
+const categoryArticleOrder = sql`
+  ${helpCenterArticles.position} ASC,
+  ${helpCenterArticles.publishedAt} ASC,
+  ${helpCenterArticles.urlId} ASC
+`
+
 export async function listPublicArticlesForCategory(
   categoryId: string,
   viewer: Actor = ANONYMOUS_ACTOR
@@ -362,7 +370,7 @@ export async function listPublicArticlesForCategory(
         ...helpCenterVisibilityConditions('public', viewer)
       )
     )
-    .orderBy(asc(helpCenterArticles.position), asc(helpCenterArticles.publishedAt))
+    .orderBy(categoryArticleOrder)
 
   return withPublicArticleAuthors(
     rows.map(
@@ -393,7 +401,7 @@ export type PublicCategoryArticle = Awaited<
  * Batched multi-category variant of {@link listPublicArticlesForCategory}:
  * loads the published, publicly-visible articles for every given category in a
  * single query and returns them grouped by category id, each list ordered as
- * the category page expects (position asc, published_at asc) and capped at
+ * the category page expects (position, publish time, then public ID) and capped at
  * {@link CATEGORY_ARTICLES_CAP}. Collapses the previous one-RPC-per-subcategory
  * waterfall on the help-center category page.
  */
@@ -413,7 +421,7 @@ export async function listPublicArticlesForCategories(
       ...publicCategoryArticleColumns,
       rn: sql<number>`ROW_NUMBER() OVER (
         PARTITION BY ${helpCenterArticles.categoryId}
-        ORDER BY ${helpCenterArticles.position} ASC, ${helpCenterArticles.publishedAt} ASC
+        ORDER BY ${categoryArticleOrder}
       )`.as('rn'),
     })
     .from(helpCenterArticles)
@@ -450,7 +458,7 @@ export async function listPublicArticlesForCategories(
     })
     .from(ranked)
     .where(sql`${ranked.rn} <= ${CATEGORY_ARTICLES_CAP}`)
-    .orderBy(asc(ranked.categoryId), asc(ranked.position), asc(ranked.publishedAt))
+    .orderBy(asc(ranked.categoryId), asc(ranked.rn))
 
   const shown = await withPublicArticleAuthors(
     rows.map(({ authorAvatarKey, authorUserImage, authorUserImageKey, ...article }) => ({

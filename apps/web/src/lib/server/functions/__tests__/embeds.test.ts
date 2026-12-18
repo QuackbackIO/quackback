@@ -122,6 +122,15 @@ describe('projectChangelogPreview', () => {
       url: 'https://feedback.example.com/changelog/changelog_01ktjwt5tyf6br9mwcz1vskk44',
     })
   })
+  it('carries a calendar override through to the card', () => {
+    const publishedAt = new Date('2026-01-02T12:00:00Z')
+    expect(
+      projectChangelogPreview({ id: 'changelog_x', title: 't', publishedAt, dateOnly: true }, BASE)
+    ).toMatchObject({
+      publishedAt: publishedAt.toISOString(),
+      dateOnly: true,
+    })
+  })
   it('tolerates a null publishedAt', () => {
     expect(
       projectChangelogPreview({ id: 'changelog_x', title: 't', publishedAt: null }, BASE)

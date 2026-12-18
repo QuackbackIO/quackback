@@ -45,6 +45,7 @@ export function ChangelogFormFields({
           <FormItem className="!flex min-h-0 flex-1 flex-col">
             <FormControl>
               <RichTextEditor
+                parentHandlesModEnter
                 value={contentJson || ''}
                 onDocumentChange={onContentChange}
                 placeholder={intl.formatMessage({

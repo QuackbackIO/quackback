@@ -1,6 +1,6 @@
 import { useRouter, useHydrated, Link } from '@tanstack/react-router'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useState, useTransition, useMemo, type ReactNode } from 'react'
+import { useState, useTransition, useMemo, useCallback, useRef, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useTheme } from 'next-themes'
 import {
@@ -23,7 +23,10 @@ import {
   type WidgetConnectionStatus,
 } from '@/components/admin/settings/widget/widget-connection-row'
 import { HomeCardsList } from '@/components/admin/settings/widget/home-cards-list'
-import { WidgetPreview } from '@/components/admin/settings/widget/widget-preview'
+import {
+  WidgetPreview,
+  type PreviewPalette,
+} from '@/components/admin/settings/widget/widget-preview'
 import { LauncherCard } from '@/components/admin/settings/widget/launcher-card'
 import {
   buildPreviewScene,
@@ -95,6 +98,14 @@ export function WidgetSettingsPage() {
   const [launcherLabel, setLauncherLabel] = useState(config.launcherLabel ?? '')
   const [launcherGreeting, setLauncherGreeting] = useState(config.launcherGreeting ?? '')
   const [homeDraft, setHomeDraft] = useState<WidgetHomeConfig>(config.home ?? {})
+  const homeControls = useRef<HTMLDivElement>(null)
+  // Update only the samples. The admin buttons and selection rings keep
+  // their own theme, and loading the iframe does not repaint every form.
+  const showPalette = useCallback(({ primary, background }: PreviewPalette) => {
+    const style = homeControls.current?.style
+    style?.setProperty('--widget-hero-primary', primary)
+    style?.setProperty('--widget-hero-background', background)
+  }, [])
   const [replyAlerts, setReplyAlerts] = useState<ReplyAlerts>(
     config.messenger?.replyAlerts ?? 'preview'
   )
@@ -171,7 +182,12 @@ export function WidgetSettingsPage() {
 
           <VisitorTrackingCard config={config} />
 
-          <div onFocus={openPreview} onPointerDownCapture={openPreview}>
+          <div
+            ref={homeControls}
+            className="[--widget-hero-primary:var(--primary)] [--widget-hero-background:var(--background)]"
+            onFocus={openPreview}
+            onPointerDownCapture={openPreview}
+          >
             <HomeCustomizationCard
               home={homeDraft}
               heroImageUrl={config.home?.heroImageUrl ?? null}
@@ -185,6 +201,7 @@ export function WidgetSettingsPage() {
         </div>
 
         <WidgetPreviewColumn
+          onPalette={showPalette}
           position={position}
           label={launcherLabel.trim() || undefined}
           greeting={launcherGreeting.trim()}
@@ -210,6 +227,7 @@ export function WidgetSettingsPage() {
  * than every settings card beside it.
  */
 export function WidgetPreviewColumn({
+  onPalette,
   position,
   label,
   greeting,
@@ -222,6 +240,7 @@ export function WidgetPreviewColumn({
   updates,
   teamName,
 }: {
+  onPalette?: (palette: PreviewPalette) => void
   position: 'bottom-right' | 'bottom-left'
   label?: string
   greeting: string
@@ -313,6 +332,7 @@ export function WidgetPreviewColumn({
       <div className="flex-1 min-h-0">
         {hydrated && (
           <WidgetPreview
+            onPalette={onPalette}
             position={position}
             label={label}
             scene={scene}
@@ -865,11 +885,13 @@ function TabRow({
 function HeroColorSwatch({
   label,
   value,
+  inherited,
   disabled,
   onChange,
 }: {
   label: string
   value?: string
+  inherited: string
   disabled?: boolean
   onChange: (color: string) => void
 }) {
@@ -885,9 +907,9 @@ function HeroColorSwatch({
           <span
             className={cn(
               'size-4 rounded-full border',
-              isCustom ? 'border-border/50' : 'border-dashed border-muted-foreground/50 bg-primary'
+              isCustom ? 'border-border/50' : 'border-dashed border-muted-foreground/50'
             )}
-            style={isCustom ? { backgroundColor: value } : undefined}
+            style={{ backgroundColor: value || inherited }}
             aria-hidden
           />
           {label}
@@ -921,6 +943,13 @@ function HomeCustomizationCard({
 
   const isBusy = saving || isPending || uploadHero.isPending || deleteHero.isPending
   const cards = home.cards?.length ? home.cards : DEFAULT_WIDGET_HOME_CARDS
+  const primary = 'var(--widget-hero-primary)'
+  // The widget falls back to From when To is absent. An explicit empty
+  // string resets that endpoint to the brand colour.
+  const gradient = {
+    from: home.gradient?.from || primary,
+    to: (home.gradient?.to ?? home.gradient?.from) || primary,
+  }
 
   async function handleHeroFile(file: File | undefined) {
     if (!file) return
@@ -1090,12 +1119,12 @@ function HomeCustomizationCard({
                       )
                     ) : (
                       <span
-                        className="h-10 w-full rounded-md border border-border/40 bg-background"
+                        className="h-10 w-full rounded-md border border-border/40 bg-(--widget-hero-background)"
                         style={
                           heroBackdropStyle({
                             headerStyle: tile.id,
                             pattern: home.pattern,
-                            gradient: home.gradient,
+                            gradient,
                           }) ?? undefined
                         }
                         aria-hidden
@@ -1138,12 +1167,12 @@ function HomeCustomizationCard({
                         )}
                       >
                         <span
-                          className="h-8 w-full rounded-md bg-background"
+                          className="h-8 w-full rounded-md bg-(--widget-hero-background)"
                           style={
                             heroBackdropStyle({
                               headerStyle: 'pattern',
                               pattern: preset.id,
-                              gradient: home.gradient,
+                              gradient,
                             }) ?? undefined
                           }
                           aria-hidden
@@ -1177,6 +1206,7 @@ function HomeCustomizationCard({
                       defaultMessage: 'From',
                     })}
                     value={home.gradient?.from}
+                    inherited={gradient.from}
                     disabled={isBusy}
                     onChange={(color) => commit({ gradient: { ...home.gradient, from: color } })}
                   />
@@ -1186,6 +1216,7 @@ function HomeCustomizationCard({
                       defaultMessage: 'To',
                     })}
                     value={home.gradient?.to}
+                    inherited={gradient.to}
                     disabled={isBusy}
                     onChange={(color) => commit({ gradient: { ...home.gradient, to: color } })}
                   />

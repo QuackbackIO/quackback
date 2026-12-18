@@ -13,6 +13,9 @@ import type { BuilderSelection } from '../types'
 import type { TriggerSettingsDraft } from '../use-workflow-builder'
 import { ActionEditor } from './action-editor'
 import { BranchEditor } from './branch-editor'
+import { editorMessages as M } from '../editor-messages'
+import type { Split } from '../paths'
+import type { StepLocation } from '../../workflow-graph'
 import { CollectDataEditor } from './collect-data-editor'
 import { CollectReplyEditor } from './collect-reply-editor'
 import { ConditionEditor } from './condition-editor'
@@ -88,6 +91,9 @@ export function InspectorPanel({
   workflowClass,
   onChangeClass,
   onInsert,
+  onSelect,
+  onAddPath,
+  onSelectInsertion,
   onUpdateStep,
 }: {
   mode: 'visual' | 'json'
@@ -101,6 +107,9 @@ export function InspectorPanel({
   workflowClass: WorkflowClassValue
   onChangeClass: (v: WorkflowClassValue) => void
   onInsert: (kind: TreeStep['kind'], actionType?: ActionType) => void
+  onSelect: (id: string, pathKey?: string) => void
+  onAddPath: (step: Split, otherwise?: boolean) => void
+  onSelectInsertion: (location: StepLocation, index: number) => void
   onUpdateStep: (updater: (step: TreeStep) => TreeStep) => void
 }) {
   const intl = useIntl()
@@ -117,7 +126,13 @@ export function InspectorPanel({
           title={t(I.addStep)}
           subtitle={describeInsertionContext(intl, tree, selection.location, selection.index)}
         />
-        <StepPalette onInsert={onInsert} workflowClass={workflowClass} triggerType={triggerType} />
+        <StepPalette
+          onInsert={onInsert}
+          workflowClass={
+            triggerSettings.automaticClass === true ? 'customer_facing' : workflowClass
+          }
+          triggerType={triggerType}
+        />
       </div>
     )
   }
@@ -162,6 +177,7 @@ export function InspectorPanel({
         />
         <div className="p-3">
           <ConditionEditor
+            triggerType={triggerType}
             subject={t(I.continueWhen)}
             condition={step.condition}
             onChange={(condition) =>
@@ -179,11 +195,20 @@ export function InspectorPanel({
         <InspectorHeader
           icon={ShareIcon}
           tint={GATE_TINT}
-          title={t(I.branch)}
+          title={selection.pathKey ? t(M.editPath) : t(M.split)}
           subtitle={t(I.firstMatch)}
         />
         <div className="p-3">
-          <BranchEditor step={step} onChange={(next) => onUpdateStep(() => next)} />
+          <BranchEditor
+            step={step}
+            triggerType={triggerType}
+            location={found.location}
+            pathKey={selection.pathKey}
+            onSelect={onSelect}
+            onAddPath={onAddPath}
+            onInsert={onSelectInsertion}
+            onChange={(next) => onUpdateStep(() => next)}
+          />
         </div>
       </div>
     )
@@ -292,12 +317,12 @@ function InspectorHeader({
   subtitle: string
 }) {
   return (
-    <div className="sticky top-0 z-10 flex items-center gap-2.5 border-b border-border/50 bg-background px-3 py-3">
+    <div className="wf-inspector-heading sticky top-0 z-10 flex items-center gap-2.5 border-b border-border/50 bg-background px-3 py-3">
       <span className={`flex size-8 shrink-0 items-center justify-center rounded-md ${tint}`}>
         <Icon className="size-4" />
       </span>
       <div className="min-w-0">
-        <div className="truncate text-sm font-semibold">{title}</div>
+        <h2 className="text-sm font-semibold">{title}</h2>
         <div className="truncate text-xs text-muted-foreground">{subtitle}</div>
       </div>
     </div>

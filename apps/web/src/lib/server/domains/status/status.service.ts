@@ -1170,7 +1170,7 @@ export async function getStatusIncidentById(
 
   const updates = await db.query.statusIncidentUpdates.findMany({
     where: eq(statusIncidentUpdates.incidentId, id),
-    orderBy: [asc(statusIncidentUpdates.createdAt)],
+    orderBy: [asc(statusIncidentUpdates.createdAt), asc(statusIncidentUpdates.id)],
   })
 
   return {
@@ -1247,16 +1247,16 @@ export async function listStatusIncidents(
     if (order !== 'newest') throw new Error('listStatusIncidents pages only newest first')
     const cursorRow = await db.query.statusIncidents.findFirst({
       where: eq(statusIncidents.id, cursor as StatusIncidentId),
-      columns: { createdAt: true },
+      columns: { id: true },
+      // A JS Date drops microseconds and can skip the rest of a batch.
+      extras: { cursorTime: sql<string>`${statusIncidents.createdAt}::text`.as('cursor_time') },
     })
     if (cursorRow) {
+      const boundary = sql`${cursorRow.cursorTime}::timestamptz`
       conditions.push(
         or(
-          lt(statusIncidents.createdAt, cursorRow.createdAt),
-          and(
-            eq(statusIncidents.createdAt, cursorRow.createdAt),
-            lt(statusIncidents.id, cursor as StatusIncidentId)
-          )
+          lt(statusIncidents.createdAt, boundary),
+          and(eq(statusIncidents.createdAt, boundary), lt(statusIncidents.id, cursorRow.id))
         )!
       )
     }

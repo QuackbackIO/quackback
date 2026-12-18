@@ -4,7 +4,7 @@
  * keeps to itself never reaches the widget.
  */
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
-import type { APIRequestContext, Page } from '@playwright/test'
+import type { APIRequestContext, FrameLocator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { expectNoNewA11yViolations } from '../../support/a11y'
 import { pollFor, supportDb } from '../../support/db'
@@ -37,6 +37,14 @@ import {
   widgetTab,
 } from '../../support/widget-portal'
 
+async function sendAndExpectMessage(widget: FrameLocator, text: string) {
+  await visitorType(widget, text)
+  // The stream can show the message while the send response is still pending.
+  // Wait for the editor to clear so only the message in the thread can match.
+  await expect(composer(widget)).toHaveText('', { timeout: 15_000 })
+  await expect(widget.getByText(text)).toBeVisible({ timeout: 15_000 })
+}
+
 test.describe('widget chat: the core loop', () => {
   test(
     'CUS-W-12 a first message starts an open, unassigned messenger conversation the inbox shows',
@@ -50,8 +58,7 @@ test.describe('widget chat: the core loop', () => {
       await widget.getByRole('button', { name: /Ask a question/ }).click()
       await expect(composer(widget)).toBeVisible({ timeout: 15_000 })
       const text = `${marker} first message`
-      await visitorType(widget, text)
-      await expect(widget.getByText(text)).toBeVisible({ timeout: 15_000 })
+      await sendAndExpectMessage(widget, text)
 
       const row = await conversationWithMessage(text)
       expect(row.channel).toBe('messenger')
@@ -350,10 +357,7 @@ test.describe('widget chat: the live thread', () => {
       await expect(admin.getByText(opening).first()).toBeVisible({ timeout: 15_000 })
 
       const followUp = `${marker} follow-up`
-      await visitorType(widget, followUp)
-      // Sent: the composer is empty again, so the text left is the bubble's.
-      await expect(composer(widget)).not.toContainText(followUp, { timeout: 15_000 })
-      await expect(widget.getByText(followUp)).toBeVisible({ timeout: 15_000 })
+      await sendAndExpectMessage(widget, followUp)
       // Live in the teammate's open thread, no reload.
       await expect(admin.getByText(followUp).first()).toBeVisible({ timeout: 15_000 })
 
@@ -382,8 +386,7 @@ test.describe('widget chat: the live thread', () => {
       await expect(widget.getByText('How was your conversation?')).toBeVisible()
 
       const reply = `${marker} one more thing`
-      await visitorType(widget, reply)
-      await expect(widget.getByText(reply)).toBeVisible({ timeout: 15_000 })
+      await sendAndExpectMessage(widget, reply)
       await expect(hint).toHaveCount(0, { timeout: 15_000 })
       await expect(widget.getByText('How was your conversation?')).toHaveCount(0)
 
@@ -443,8 +446,7 @@ test.describe('widget chat: the live thread', () => {
 
       await admin.close()
       const newer = `${marker} hello?`
-      await visitorType(widget, newer)
-      await expect(widget.getByText(newer)).toBeVisible({ timeout: 15_000 })
+      await sendAndExpectMessage(widget, newer)
       await expect(widget.getByText('Seen', { exact: true })).toHaveCount(0)
     }
   )

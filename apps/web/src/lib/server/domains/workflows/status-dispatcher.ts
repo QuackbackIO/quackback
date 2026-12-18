@@ -17,6 +17,7 @@
  *   impact) are read once per dispatch, from the team's view (hidden monitors
  *   included).
  */
+import type { DispatchProgress } from './workflow-dispatch-progress'
 import type {
   StatusComponentGroupId,
   StatusComponentId,
@@ -165,7 +166,8 @@ export function statusSteps(graph: unknown): StatusStep[] {
 export async function runStatusWorkflow(
   workflow: Workflow,
   trigger: StatusTrigger,
-  facts: StatusFacts
+  facts: StatusFacts,
+  progress?: DispatchProgress
 ): Promise<WorkflowRun | null> {
   const steps = statusSteps(workflow.graph)
   if (steps.length === 0) return null
@@ -182,6 +184,7 @@ export async function runStatusWorkflow(
         graph: workflow.graph,
       })
       .returning()
+    await progress?.recordStart(tx, workflow)
     await logRunEvent(inserted.id, workflow.id, null, 'started', tx)
     return inserted
   })
@@ -216,25 +219,30 @@ export async function runStatusWorkflow(
 }
 
 /**
- * Run every live status workflow the trigger matches. A failing workflow is
- * logged and the others still run: this is called from the workflow dispatch
- * job, and a retry would run the ones that already ran a second time.
+ * Run matching status workflows independently. A queued dispatch waits for
+ * all siblings before reporting a failure so it can retry unfinished work.
  */
-export async function dispatchStatusWorkflows(trigger: StatusTrigger): Promise<void> {
-  const live = await listLiveWorkflowsForTrigger(trigger.triggerType)
+export async function dispatchStatusWorkflows(
+  trigger: StatusTrigger,
+  progress?: DispatchProgress
+): Promise<void> {
+  const candidates = await listLiveWorkflowsForTrigger(trigger.triggerType)
+  const live = progress?.pending(candidates) ?? candidates
   if (live.length === 0) return
   // Paused after the plan limits grace, as for every workflow.
   if (await isFeaturePaused('workflows')) return
   const facts = await resolveStatusFacts(trigger)
   if (!facts) return
 
+  const matches = live.filter((wf) => wf.class === 'background' && statusFilterAllows(wf, facts))
+  progress?.selectBackground(matches)
+  let failure: unknown
   await Promise.all(
-    live.map(async (workflow) => {
+    matches.map(async (workflow) => {
       try {
-        if (workflow.class !== 'background') return
-        if (!statusFilterAllows(workflow, facts)) return
-        await runStatusWorkflow(workflow, trigger, facts)
+        await runStatusWorkflow(workflow, trigger, facts, progress)
       } catch (err) {
+        failure ??= err
         log.error(
           { err, workflowId: workflow.id, triggerType: trigger.triggerType },
           'status workflow run failed; continuing with the others'
@@ -242,4 +250,5 @@ export async function dispatchStatusWorkflows(trigger: StatusTrigger): Promise<v
       }
     })
   )
+  if (progress && failure) throw failure
 }

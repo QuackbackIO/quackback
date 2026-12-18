@@ -52,6 +52,32 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
     expect((await getWorkflow(wf.id))?.id).toBe(wf.id)
   })
 
+  it('rejects delayed saves and stale status changes in the same draft or after publication', async () => {
+    const draft = await createWorkflow({
+      name: 'Route mail',
+      class: 'background',
+      triggerType: 'conversation.created',
+    })
+    const original = { status: draft.status, updatedAt: draft.updatedAt.toISOString() }
+    const edited = await updateWorkflow(draft.id, { name: 'Mail triage', revision: original })
+    await expect(
+      updateWorkflow(draft.id, { name: 'Old tab', revision: original })
+    ).rejects.toMatchObject({ code: 'REVISION_MISMATCH' })
+    await expect(setWorkflowStatus(draft.id, 'live', original)).rejects.toMatchObject({
+      code: 'REVISION_MISMATCH',
+    })
+    const current = { status: edited.status, updatedAt: edited.updatedAt.toISOString() }
+    const published = await setWorkflowStatus(draft.id, 'live', current)
+    await expect(
+      updateWorkflow(draft.id, { name: 'Delayed autosave', revision: current })
+    ).rejects.toMatchObject({ code: 'REVISION_MISMATCH' })
+    expect(await getWorkflow(draft.id)).toMatchObject({
+      status: 'live',
+      name: 'Mail triage',
+      updatedAt: published.updatedAt,
+    })
+  })
+
   it('updates the graph + settings and transitions lifecycle', async () => {
     const wf = await createWorkflow({
       name: 'Greet',

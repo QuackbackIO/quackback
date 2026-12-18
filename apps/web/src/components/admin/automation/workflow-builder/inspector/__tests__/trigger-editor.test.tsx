@@ -105,9 +105,9 @@ function sendWindowSelect(): HTMLSelectElement {
   return label.parentElement!.querySelector('select') as HTMLSelectElement
 }
 
-/** The <select> under the "When this happens" field label — drives triggerType. */
+/** The <select> under the "When" field label — drives triggerType. */
 function triggerTypeSelect(): HTMLSelectElement {
-  const label = screen.getByText('When this happens')
+  const label = screen.getByText('When')
   return label.parentElement!.querySelector('select') as HTMLSelectElement
 }
 
@@ -164,6 +164,13 @@ describe('TriggerEditor — Audience', () => {
     )
 
     fireEvent.click(screen.getByText('Add rule'))
+    expect(latestSettings?.audience).toBeUndefined()
+    fireEvent.change(
+      Array.from(document.querySelectorAll('select')).find((s) =>
+        s.querySelector('[value="conversation.status"]')
+      )!,
+      { target: { value: 'conversation.status' } }
+    )
     expect(latestSettings?.audience).toEqual({
       field: 'conversation.status',
       op: 'eq',

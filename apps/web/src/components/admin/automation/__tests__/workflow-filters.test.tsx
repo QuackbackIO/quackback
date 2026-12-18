@@ -8,8 +8,8 @@ import { WorkflowFilters } from '../workflow-filters'
 afterEach(cleanup)
 
 const STATUSES = [
-  { id: 'draft', label: 'Draft' },
-  { id: 'live', label: 'Live' },
+  { id: 'draft', label: 'Draft', count: 2 },
+  { id: 'live', label: 'Live', count: 1 },
 ]
 const TYPES = [
   { id: 'customer_facing', label: 'Customer-facing' },
@@ -40,10 +40,10 @@ describe('WorkflowFilters', () => {
     expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull()
   })
 
-  it('applies a status picked from the Filter menu', async () => {
+  it('shows counts and applies a status in one click', async () => {
     const { onStatus } = setup()
-    await userEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Live' }))
+    expect(screen.getByRole('button', { name: 'All 3' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByRole('button', { name: 'Live 1' }))
     expect(onStatus).toHaveBeenCalledWith('live')
   })
 
@@ -54,10 +54,10 @@ describe('WorkflowFilters', () => {
     expect(onType).toHaveBeenCalledWith('background')
   })
 
-  it('shows an active filter as a chip that clears itself', async () => {
+  it('shows active status and lets All clear the filter', async () => {
     const { onStatus } = setup({ status: 'live' })
-    expect(screen.getByText('Live')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: /Remove Status Live filter/ }))
+    expect(screen.getByRole('button', { name: 'Live 1' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByRole('button', { name: 'All 3' }))
     expect(onStatus).toHaveBeenCalledWith(null)
   })
 })

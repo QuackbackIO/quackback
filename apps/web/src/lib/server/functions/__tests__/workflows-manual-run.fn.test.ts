@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Workflow } from '@/lib/server/db'
-import type { ConditionContext } from '@/lib/server/domains/workflows/condition.evaluator'
+import type { ConditionContext } from '@/lib/shared/workflows/condition.evaluator'
 
 vi.mock('@tanstack/react-start', () => ({
   createServerFn: () => {
