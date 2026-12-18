@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderToString } from 'react-dom/server'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -165,6 +166,25 @@ describe('SettingsListRow', () => {
 })
 
 describe('RowActions', () => {
+  it('enables the first menu click only after the trigger is hydrated', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    const actions = <RowActions label="Key" items={[{ label: 'Revoke', onSelect }]} />
+    const container = document.createElement('div')
+    container.innerHTML = renderToString(actions)
+    expect(container.querySelector('button')).toBeDisabled()
+
+    const onRecoverableError = vi.fn()
+    document.body.append(container)
+    render(actions, { container, hydrate: true, onRecoverableError })
+    expect(onRecoverableError).not.toHaveBeenCalled()
+    const trigger = screen.getByRole('button', { name: 'Actions for Key' })
+    expect(trigger).toBeEnabled()
+    await user.click(trigger)
+    await user.click(await screen.findByRole('menuitem', { name: 'Revoke' }))
+    expect(onSelect).toHaveBeenCalledTimes(1)
+  })
+
   it('labels the trigger and runs onSelect for the chosen item', async () => {
     const user = userEvent.setup()
     const onEdit = vi.fn()

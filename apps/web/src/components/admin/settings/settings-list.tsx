@@ -1,3 +1,4 @@
+import { useHydrated } from '@/components/ui/use-hydrated'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import type { ComponentType, ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
@@ -60,9 +61,12 @@ interface RowActionItem {
 export function RowActions({ label, items }: { label?: string; items: RowActionItem[] }) {
   // Settings lists render outside an IntlProvider in some tests and tools.
   const intl = useOptionalIntl()
+  // Server-rendered menus look ready before their first click can be handled.
+  const hydrated = useHydrated()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
+        disabled={!hydrated}
         render={
           <Button
             variant="ghost"
