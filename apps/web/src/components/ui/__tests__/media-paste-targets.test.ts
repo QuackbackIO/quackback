@@ -29,6 +29,45 @@ describe('pasting media while editing a draft', () => {
   })
   afterEach(() => testEditor.editor.destroy())
 
+  it('follows a drop point through deletions without replacing selected text', () => {
+    const { editor, targets, image, content } = testEditor
+    editor.commands.setTextSelection({ from: 7, to: 13 })
+    const pending = targets.capture(editor.view, 21)
+    editor.commands.deleteRange({ from: 1, to: 7 })
+    pending.insert(image('/drop.png'))
+    pending.release()
+    expect(content()).toEqual(['target keep me', '/drop.png'])
+  })
+
+  it.each(['<strong>Docs</strong>', '<a href="https://example.com/docs">Docs</a>'])(
+    'does not apply formatting to a file dropped on the caret inside %s',
+    (html) => {
+      const { editor, targets, image } = testEditor
+      editor.commands.setContent(`<p>${html}</p>`)
+      editor.commands.setTextSelection(3)
+      expect(editor.state.doc.nodeAt(3)?.marks).toHaveLength(1)
+      const pending = targets.capture(editor.view, 3)
+      pending.insert(image('/drop.png'))
+      pending.release()
+      const dropped = editor.state.doc.nodeAt(3)
+      expect(dropped?.attrs.src).toBe('/drop.png')
+      expect(dropped?.marks).toHaveLength(0)
+      expect(editor.state.doc.textContent).toBe('Docs')
+    }
+  )
+
+  it('keeps two dropped files in order when the second finishes first', () => {
+    const { editor, targets, image, content } = testEditor
+    const first = targets.capture(editor.view, 7)
+    const second = targets.capture(editor.view, 7)
+    editor.commands.insertContentAt(1, 'Before ')
+    second.insert(image('/two.png'))
+    second.release()
+    first.insert(image('/one.png'))
+    first.release()
+    expect(content()).toEqual(['Before Start ', '/one.png', '/two.png', 'target keep me'])
+  })
+
   it('maps the paste past earlier edits without consuming a newer selection', () => {
     const { editor, paste, image, content } = testEditor
     editor.commands.setTextSelection(7)

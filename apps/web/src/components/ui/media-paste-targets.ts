@@ -39,9 +39,10 @@ export function createMediaPasteTargets() {
       for (const tr of appendedTransactions) map(tr)
     },
 
-    capture(view: EditorView) {
+    // Drops start at a point under the pointer, regardless of the current selection.
+    capture(view: EditorView, position?: number) {
       const { selection, doc } = view.state
-      const range = { from: selection.from, to: selection.to }
+      const range = { from: position ?? selection.from, to: position ?? selection.to }
       const original = doc.slice(range.from, range.to)
       active.add(range)
 
@@ -53,7 +54,12 @@ export function createMediaPasteTargets() {
           // Replacing the original selection is safe only if that content is still there.
           const end = state.doc.slice(from, to).eq(original) ? to : from
           const tr = state.tr
-          if (state.selection.from === from && state.selection.to === end) {
+          // Drops insert an unmarked node even when the pointer lands on the caret.
+          if (
+            position === undefined &&
+            state.selection.from === from &&
+            state.selection.to === end
+          ) {
             tr.replaceSelectionWith(node)
           } else {
             tr.replaceRangeWith(from, end, node)

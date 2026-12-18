@@ -1660,6 +1660,7 @@ function RichTextEditorBase({
         (features.images && onImageUpload) || (features.videos && onVideoUpload)
           ? handleMediaDrop(
               intl,
+              pasteTargets,
               features.images ? onImageUpload : undefined,
               features.videos ? onVideoUpload : undefined,
               startMediaInsert
@@ -2165,6 +2166,7 @@ export function resolveEditorMediaKind(
  */
 function handleMediaDrop(
   intl: IntlShape,
+  targets: ReturnType<typeof createMediaPasteTargets>,
   onImageUpload?: (file: File) => Promise<string>,
   onVideoUpload?: (file: File) => Promise<string>,
   startMediaInsert?: () => () => void
@@ -2199,6 +2201,7 @@ function handleMediaDrop(
       const isVideo = kind === 'video'
       const upload = isVideo ? onVideoUpload : onImageUpload
       if (!upload) return
+      const target = coordinates && targets.capture(view, coordinates.pos)
       const finish = startMediaInsert?.()
       upload(file)
         .then(async (src) => {
@@ -2213,10 +2216,7 @@ function handleMediaDrop(
               }
             : await resizableImageInsertAttrs(src, file)
           const node = nodeType?.create(attrs)
-          if (node && coordinates) {
-            const transaction = view.state.tr.insert(coordinates.pos, node)
-            view.dispatch(transaction)
-          }
+          if (node) target?.insert(node)
         })
         .catch((err) => {
           console.error('[RichTextEditor] Media drop upload failed:', err)
@@ -2224,7 +2224,10 @@ function handleMediaDrop(
             toast.error(intl.formatMessage(isVideo ? M.videoUploadFailed : M.imageUploadFailed))
           )
         })
-        .finally(finish)
+        .finally(() => {
+          target?.release()
+          finish?.()
+        })
     })
 
     return true
