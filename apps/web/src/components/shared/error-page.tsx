@@ -1,5 +1,6 @@
 import { lazy, Suspense, useContext, useState } from 'react'
 import { IntlContext, useIntl, type MessageDescriptor } from 'react-intl'
+import { useRouter } from '@tanstack/react-router'
 import {
   ErrorPageBrandContext,
   type WorkspaceBrand,
@@ -214,6 +215,7 @@ const SeatPausedPage = lazy(() => import('./seat-paused-page'))
 const EntitlementRequiredPage = lazy(() => import('./plan-refusal-page'))
 
 export function DefaultErrorPage({ error, reset, fullPage = true }: ErrorPageProps) {
+  const router = useRouter({ warn: false })
   if (isSeatPausedError(error)) {
     return (
       <Suspense fallback={null}>
@@ -238,6 +240,18 @@ export function DefaultErrorPage({ error, reset, fullPage = true }: ErrorPagePro
   const reference = errorReferenceOf(error)
   const missingModule = isModuleLoadError(errorMessage(error))
   const message = reference || missingModule || import.meta.env.PROD ? '' : errorMessage(error)
+
+  async function tryAgain() {
+    if (missingModule && router) {
+      // A failed lazy route keeps throwing the same error until its preload runs
+      // again. Retry the active chunks before resetting the error boundary.
+      await Promise.allSettled(
+        router.state.matches.map(({ routeId }) => router.loadRouteChunk(router.routesById[routeId]))
+      )
+    }
+    reset?.()
+  }
+
   return (
     <FriendlyShell fullPage={fullPage}>
       <ErrorPageCopy>
@@ -280,7 +294,7 @@ export function DefaultErrorPage({ error, reset, fullPage = true }: ErrorPagePro
               {/* A fresh page recovers a stale build. A route that recreates
                   its lazy imports can also retry a temporary outage in place. */}
               {reset && (
-                <Button onClick={reset} variant={missingModule ? 'outline' : 'default'}>
+                <Button onClick={tryAgain} variant={missingModule ? 'outline' : 'default'}>
                   {copy({ id: 'common.errorPage.tryAgain', defaultMessage: 'Try again' })}
                 </Button>
               )}
