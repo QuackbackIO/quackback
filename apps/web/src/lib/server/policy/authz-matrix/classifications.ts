@@ -34,6 +34,8 @@ export type SurfaceIntent =
   | 'END_USER'
   /** Bare `withApiKeyAuth(req)`: any valid API key, no permission; public-tier data. */
   | 'PUBLIC_DATA'
+  /** A key may inspect only its own identity and capabilities. */
+  | 'KEY_IDENTITY'
   /** The MCP handler's bare `withApiKeyAuth(req)`: a valid key enters; per-tool scopes authorize. */
   | 'MCP_ENTRY'
   /** Bare `withApiKeyAuth(req)` followed by `assertApiScope` / `assertApiReadAccess`: the key must hold a read scope and, when listed, its creator one of `resolvesToAny`. Used where the matching permission's verb is not a read, so a permission gate would demand the write scope. */
@@ -114,6 +116,14 @@ const SETTINGS_REGISTRY_PERMISSIONS = [
 ]
 
 export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
+  'routes/api/v1/me.ts::GET': {
+    intent: 'KEY_IDENTITY',
+    why: 'Only the calling key’s workspace and actor IDs, scopes and capabilities. Internal-only grants are refused.',
+  },
+  'routes/api/v1/me.permissions.ts::GET': {
+    intent: 'KEY_IDENTITY',
+    why: 'Only the calling key’s effective permissions. Internal-only grants are refused.',
+  },
   // Personal API keys: any teammate manages their own keys. A personal key acts
   // as its creator, so it can never hold more than they do.
   'lib/server/functions/personal-api-keys.ts::fetchMyApiKeysFn': END_USER(

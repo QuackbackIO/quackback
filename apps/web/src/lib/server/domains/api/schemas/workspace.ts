@@ -8,6 +8,7 @@
 import 'zod-openapi'
 import { z } from 'zod'
 import { registerPath, TypeIdSchema } from '../openapi'
+import { errorResponses } from './errors'
 import { TimestampSchema } from './common'
 
 // Either cookie name, depending on whether the deployment serves HTTPS.
@@ -208,6 +209,66 @@ registerPath('/setup', {
         'SETUP_ALREADY_COMPLETE'
       ),
       429: setupError('Too many requests', 'RATE_LIMITED'),
+    },
+  },
+})
+
+registerPath('/me', {
+  get: {
+    tags: ['Workspace'],
+    summary: 'Identify the current API key and workspace',
+    description:
+      'Available to a verified key. The principal is the key actor. scopePrincipalId identifies the teammate whose row visibility applies, when present. Null scopes denote a legacy key. Capabilities describe authority only. Feature flags, row access and locks still apply.',
+    responses: {
+      ...errorResponses(401, 403, 404, 429),
+      200: {
+        description: 'Authenticated workspace and key authority',
+        content: {
+          'application/json': {
+            schema: z.object({
+              data: z.object({
+                workspaceId: TypeIdSchema,
+                principalId: TypeIdSchema,
+                scopePrincipalId: TypeIdSchema.nullable(),
+                keyKind: z.enum(['personal', 'workspace']),
+                scopes: z.array(z.string()).nullable(),
+                capabilities: z.record(z.string(), z.boolean()),
+              }),
+            }),
+          },
+        },
+      },
+    },
+  },
+})
+
+registerPath('/me/permissions', {
+  get: {
+    tags: ['Workspace'],
+    summary: 'Inspect the current key’s effective permissions',
+    description:
+      'Each row explains the permission and its default REST scope. A route can require additional permissions, scopes or access to a particular record.',
+    responses: {
+      ...errorResponses(401, 403, 429),
+      200: {
+        description: 'Permissions of this authenticated key',
+        content: {
+          'application/json': {
+            schema: z.object({
+              data: z.array(
+                z.object({
+                  permission: z.string(),
+                  category: z.string(),
+                  scope: z.string(),
+                  permissionHeld: z.boolean(),
+                  scopeHeld: z.boolean(),
+                  allowed: z.boolean(),
+                })
+              ),
+            }),
+          },
+        },
+      },
     },
   },
 })
