@@ -395,7 +395,7 @@ export function PortalHeader({
 
 const navItemClass = (isActive: boolean) =>
   cn(
-    'portal-nav__item shrink-0 whitespace-nowrap px-2.5 py-2 text-sm font-medium transition-colors [border-radius:calc(var(--radius)*0.8)]',
+    'portal-nav__item px-2.5 py-2 text-sm font-medium transition-colors [border-radius:calc(var(--radius)*0.8)]',
     isActive
       ? 'portal-nav__item--active bg-[var(--nav-active-background)] text-[var(--nav-active-foreground)]'
       : 'text-[var(--nav-inactive-color)] hover:text-[var(--nav-active-foreground)] hover:bg-[var(--nav-active-background)]/50'
@@ -419,7 +419,7 @@ function Navigation({
   return (
     <nav
       data-qb-edit="nav"
-      className="portal-nav flex items-center gap-1 whitespace-nowrap md:flex-wrap md:whitespace-normal"
+      className="portal-nav flex items-center gap-1 whitespace-nowrap md:flex-wrap"
     >
       {navItems.map((item) => {
         if (item.kind === 'link') {
