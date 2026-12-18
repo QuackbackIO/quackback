@@ -175,6 +175,13 @@ vi.mock('@/lib/server/db', () => {
   }
 })
 
+// Reporter snapshot (user attributes copied onto a new conversation): empty
+// unless a test sets it.
+const snapshotMock = vi.hoisted(() => ({
+  loadConversationSnapshot: vi.fn(async (): Promise<Record<string, unknown>> => ({})),
+}))
+vi.mock('@/lib/server/domains/users/reporter-snapshot', () => snapshotMock)
+
 import { sendVisitorMessage } from '../conversation.service'
 import {
   publishConversationMessage as publishConversationMessageFn,
@@ -340,6 +347,60 @@ describe('sendVisitorMessage first-message conversation creation', () => {
     const [actor, , previousAgentPrincipalId] = emit.emitConversationAssigned.mock.calls[0]
     expect(actor).toMatchObject({ principalId: null, principalType: 'service' })
     expect(previousAgentPrincipalId).toBeNull()
+  })
+})
+
+describe('sendVisitorMessage reporter snapshot', () => {
+  const SNAPSHOT = {
+    ipc_station: { v: 'PC-07', src: 'workflow', at: '2026-11-30T03:00:00.000Z' },
+  }
+
+  it("writes the reporter's snapshot into a new conversation's custom attributes", async () => {
+    snapshotMock.loadConversationSnapshot.mockResolvedValueOnce(SNAPSHOT)
+
+    await sendVisitorMessage({ content: 'Hello there' }, { principalId: visitor }, visitorActor)
+
+    expect(snapshotMock.loadConversationSnapshot).toHaveBeenCalledWith(visitor)
+    expect(insertedConversations[0]).toMatchObject({ customAttributes: SNAPSHOT })
+  })
+
+  it('never snapshots onto an existing conversation', async () => {
+    existingConversation = {
+      id: 'conversation_existing',
+      visitorPrincipalId: visitor,
+      assignedAgentPrincipalId: 'principal_agent',
+      status: 'open',
+      channel: 'messenger',
+      subject: 'Hello there',
+      visitorEmail: null,
+      waitingSince: null,
+      resolvedAt: null,
+      lastMessageAt: new Date(),
+      createdAt: new Date(),
+      updatedAt: null,
+    }
+
+    await sendVisitorMessage(
+      { conversationId: 'conversation_existing' as ConversationId, content: 'One more thing' },
+      { principalId: visitor },
+      visitorActor
+    )
+
+    expect(snapshotMock.loadConversationSnapshot).not.toHaveBeenCalled()
+    expect(updatedConversations.some((u) => 'customAttributes' in u)).toBe(false)
+  })
+
+  it('still starts the conversation when the snapshot cannot load', async () => {
+    snapshotMock.loadConversationSnapshot.mockRejectedValueOnce(new Error('db down'))
+
+    const result = await sendVisitorMessage(
+      { content: 'Hello there' },
+      { principalId: visitor },
+      visitorActor
+    )
+
+    expect(result.created).toBe(true)
+    expect(insertedConversations[0]).not.toHaveProperty('customAttributes')
   })
 })
 

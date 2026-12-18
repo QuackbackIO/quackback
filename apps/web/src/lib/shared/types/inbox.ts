@@ -99,6 +99,8 @@ export interface PostDetails {
     canonicalPostBoardSlug: string
     mergedAt: Date | string
   } | null
+  /** Where the author was when posting (reporter snapshot; admin only). */
+  reporterSnapshot?: Record<string, string> | null
 }
 
 export interface MergedPostItem {
