@@ -3,6 +3,7 @@
  */
 
 import { z } from 'zod'
+import { withFeedbackReceipt } from '@/lib/server/feedback-receipt'
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
 import {
   type PostId,
@@ -46,10 +47,9 @@ import {
   withVisitorPostCapCopy,
 } from '@/lib/server/domains/plan-limits/plan-limits.board-guard'
 import {
-  anonPostRetryAfter,
   anonVoteRetryAfter,
   checkAnonVoteRateLimit,
-  reserveAnonPostSlot,
+  prepareAnonPostCharge,
 } from '@/lib/server/utils/anon-rate-limit'
 import { getClientIp } from '@/lib/server/domains/api/rate-limit'
 import { getPostPermissions } from '@/lib/server/domains/posts/post.permissions'
@@ -379,7 +379,11 @@ export const runToggleVote = createServerOnlyFn(async function runToggleVote(
 ): Promise<{ voted: boolean; voteCount: number }> {
   log.debug({ post_id: data.postId }, 'toggle vote')
   // A blocked person may only take back a vote they gave.
-  const blockedAnswer = await blockedVoteToggle(data.postId as PostId, ctx.principal.id)
+  const blockedAnswer = await blockedVoteToggle(
+    data.postId as PostId,
+    ctx.principal.id,
+    data.desiredVoted
+  )
   if (blockedAnswer) return blockedAnswer
   // Per-post audience gate: portal-access alone is not enough — an
   // authenticated caller could still vote on a team-only / segment-
@@ -416,7 +420,7 @@ export const runToggleVote = createServerOnlyFn(async function runToggleVote(
     }
   }
 
-  const result = await voteOnPost(data.postId as PostId, ctx.principal.id)
+  const result = await voteOnPost(data.postId as PostId, ctx.principal.id, data.desiredVoted)
   log.debug(
     { voted: result.voted, count: result.voteCount, principal_type: ctx.principal.type },
     'toggle vote results'
@@ -485,6 +489,7 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
     throw new Error('insufficient_permission:post.create')
   }
 
+  let anonymousAddress: string | undefined
   // Block anonymous users unless the workspace master switch allows
   // anonymous interaction. Per-board submit tiers are checked
   // downstream inside createPost via canCreatePost; this is the
@@ -498,13 +503,7 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
     }
     // Boards can take ideas without an account, so cap how many one address
     // can post in an hour, across every anonymous identity it mints.
-    const ip = clientIp()
-    if (!actor.testFeedback?.canSubmit && !(await reserveAnonPostSlot(ip))) {
-      throw new RateLimitError(
-        await anonPostRetryAfter(ip),
-        'Too many posts, please try again later'
-      )
-    }
+    if (!actor.testFeedback?.canSubmit) anonymousAddress = clientIp()
   } else if (!principalRecord) {
     throw new ForbiddenError('POST_CREATE_DENIED', 'You must be a member to submit feedback.')
   }
@@ -518,11 +517,29 @@ export const runCreatePublicPost = createServerOnlyFn(async function runCreatePu
     actor,
   }
 
+  const createOnce: typeof createPost = (input, writer, options) =>
+    withFeedbackReceipt('post', writer.principalId, data, async (receipt) => {
+      const request = receipt ? { ...options, receipt } : options
+      if (anonymousAddress === undefined || receipt?.savedId) {
+        return createPost(input, writer, request)
+      }
+
+      const charge = await prepareAnonPostCharge(anonymousAddress)
+      return createPost(input, writer, {
+        ...request,
+        async afterInsert(tx, id) {
+          // The receipt race has been decided. The charge rolls back with the post.
+          await charge(tx)
+          await options?.afterInsert?.(tx, id)
+        },
+      })
+    })
+
   // Create the post (events dispatched by service layer)
   // Visitors get the neutral line at the posts cap; the upgrade wording is for admins.
   const created = await withAttachmentRefusals(() =>
     withVisitorPostCapCopy(() =>
-      createPost(
+      createOnce(
         {
           boardId,
           title,

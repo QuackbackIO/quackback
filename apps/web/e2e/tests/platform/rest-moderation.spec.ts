@@ -73,6 +73,12 @@ test.describe('REST moderation queue', () => {
           'postTitle',
         ].sort()
       )
+      const spec = await expectJson(await api.get('/api/v1/openapi/json'), 200)
+      const response = spec.paths['/moderation/pending'].get.responses['200']
+      const schema = response.content['application/json'].schema.properties.data
+      const pendingComment = schema.properties.comments.items
+      expect(Object.keys(pendingComment.properties).sort()).toEqual(Object.keys(held).sort())
+      expect(pendingComment.required).toContain('contentJson')
       expect(held).toMatchObject({
         content: `Held ${marker}`,
         postId: host.id,

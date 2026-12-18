@@ -71,15 +71,38 @@ export function addSupportedLanguage(language: SupportedLocale): Promise<void> {
  */
 export async function saveGlossaryTerm(
   term: GlossaryTerm,
-  replaces?: string
-): Promise<'saved' | 'repeated'> {
-  let result: 'saved' | 'repeated' = 'saved'
+  replaces?: string,
+  changedLanguages?: readonly SupportedLocale[]
+): Promise<'saved' | 'repeated' | 'missing'> {
+  let result: 'saved' | 'repeated' | 'missing' = 'saved'
   await changeGlossary((terms) => {
+    // Check the original under the settings lock. An edit of a term that
+    // was removed or renamed must not turn into an addition.
+    const current =
+      replaces === undefined
+        ? undefined
+        : terms.find((t) => t.term.toLowerCase() === replaces.toLowerCase())
+    if (replaces !== undefined && !current) {
+      result = 'missing'
+      return undefined
+    }
     if (isTermTaken(terms, term, replaces)) {
       result = 'repeated'
       return terms
     }
-    const glossary = withGlossaryTerm(terms, term, replaces)
+    // Apply only edits from this dialog to the latest values. Older tabs
+    // without a list of changed languages still send a full replacement.
+    let next = term
+    if (current && changedLanguages) {
+      const translations = { ...current.translations }
+      for (const language of changedLanguages) {
+        const value = term.translations[language]
+        if (value === undefined) delete translations[language]
+        else translations[language] = value
+      }
+      next = { term: term.term === replaces ? current.term : term.term, translations }
+    }
+    const glossary = withGlossaryTerm(terms, next, replaces)
     if (glossary.length > Math.max(terms.length, MAX_GLOSSARY_TERMS)) {
       throw new ValidationError(
         'GLOSSARY_FULL',
@@ -95,7 +118,9 @@ export function removeGlossaryTerm(term: string): Promise<void> {
   return changeGlossary((terms) => withoutGlossaryTerm(terms, term))
 }
 
-function changeGlossary(change: (terms: GlossaryTerm[]) => GlossaryTerm[]): Promise<void> {
+function changeGlossary(
+  change: (terms: GlossaryTerm[]) => GlossaryTerm[] | undefined
+): Promise<void> {
   return updateLanguages((_, row) => ({
     glossary: change(glossaryTerms(parseHelpCenterConfig(row).autoTranslate)),
   }))

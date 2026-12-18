@@ -40,9 +40,12 @@ import {
 } from '@/lib/server/db'
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import { searchTickets } from '../ticket-search.service'
+import { listTickets } from '../ticket.service'
 import { sendTicketMessage, addTicketNote } from '../ticket-message.service'
 
+const statements: string[] = []
 const fixture = await createDbTestFixture({
+  logger: { logQuery: (query) => statements.push(query) },
   probe: async (db) => {
     await db.select({ id: tickets.id }).from(tickets).limit(0)
     await db.select({ id: settings.id }).from(settings).limit(0)
@@ -179,6 +182,20 @@ describe.skipIf(!fixture.available)('searchTickets (real DB, rolled back)', () =
     expect(top.snippet).toMatch(/<mark>/)
   })
 
+  it('ranks and gets snippets together, falling back to the title for title-only hits', async () => {
+    const w = await seedWorld()
+    statements.length = 0
+    const results = await searchTickets(requesterActor(w.me), {
+      query: 'payment OR checkout',
+      audience: 'requester',
+    })
+    expect(results.find((r) => r.ticket.id === w.mineTitled)?.snippet).toBe('Payment declined')
+    expect(results.find((r) => r.ticket.id === w.mineMsg)?.snippet).toContain(
+      '<mark>checkout</mark>'
+    )
+    expect(statements.filter((q) => q.includes('websearch_to_tsquery'))).toHaveLength(1)
+  })
+
   it('an empty query returns nothing', async () => {
     const w = await seedWorld()
     expect(await searchTickets(w.agent, { query: '   ', audience: 'agent' })).toEqual([])
@@ -211,7 +228,103 @@ describe.skipIf(!fixture.available)('searchTickets (real DB, rolled back)', () =
         isInternal: true,
       },
     ])
+    return conversationId
   }
+
+  it('counts a title and both message parents once, ranked by the strongest visible hit', async () => {
+    const w = await seedWorld()
+    const conversationId = await seedLinkedConversation(w)
+    await testDb.update(tickets).set({ title: 'Lapwing' }).where(eq(tickets.id, w.mineMsg))
+    await testDb
+      .update(tickets)
+      .set({ title: 'Lapwing lapwing' })
+      .where(eq(tickets.id, w.mineTitled))
+    await testDb.insert(conversationMessages).values([
+      {
+        ticketId: w.mineMsg,
+        senderType: 'agent',
+        content: 'Lapwing delivery',
+      },
+      {
+        conversationId,
+        senderType: 'agent',
+        content: 'Lapwing lapwing lapwing lapwing escalation',
+        isInternal: true,
+      },
+    ])
+
+    const agent = await searchTickets(w.agent, { query: 'lapwing', audience: 'agent', limit: 2 })
+    expect(agent.map((r) => r.ticket.id)).toEqual([w.mineMsg, w.mineTitled])
+    expect(agent[0].snippet).toContain('escalation')
+
+    const customer = await searchTickets(requesterActor(w.me), {
+      query: 'lapwing',
+      audience: 'requester',
+      limit: 2,
+    })
+    expect(customer.map((r) => r.ticket.id)).toEqual([w.mineTitled, w.mineMsg])
+    expect(customer[1].snippet).toContain('delivery')
+
+    const page = await listTickets({ search: 'lapwing', limit: 2 }, w.agent)
+    expect(page.tickets.map((t) => t.id).sort()).toEqual([w.mineMsg, w.mineTitled].sort())
+    expect(page.hasMore).toBe(false)
+  })
+
+  it('keeps deleted messages and back-office context links out of both search paths', async () => {
+    const w = await seedWorld()
+    const conversationId = await seedLinkedConversation(w)
+    await testDb.insert(ticketConversations).values({
+      conversationId,
+      ticketId: w.myInternal,
+      ticketType: 'back_office',
+    })
+    await testDb.insert(conversationMessages).values([
+      { ticketId: w.theirs, senderType: 'agent', content: 'zanzibar', deletedAt: new Date() },
+      { conversationId, senderType: 'agent', content: 'tamarind', deletedAt: new Date() },
+    ])
+
+    for (const query of ['zanzibar', 'tamarind']) {
+      const expected = query === 'zanzibar' ? [w.mineMsg] : []
+      const ranked = await searchTickets(w.agent, { query, audience: 'agent' })
+      expect(ranked.map((r) => r.ticket.id)).toEqual(expected)
+      const page = await listTickets({ search: query }, w.agent)
+      expect(page.tickets.map((t) => t.id)).toEqual(expected)
+    }
+
+    // The unified inbox lists the linked ticket as a conversation. A
+    // back-office context link still allows that ticket's own notes.
+    await testDb.insert(conversationMessages).values({
+      ticketId: w.myInternal,
+      senderType: 'agent',
+      content: 'zanzibar',
+      isInternal: true,
+    })
+    const inbox = await listTickets(
+      { search: 'zanzibar', excludeConversationLinked: true },
+      w.agent
+    )
+    expect(inbox.tickets.map((t) => t.id)).toEqual([w.myInternal])
+  })
+
+  it('applies the agent’s ticket scope before limiting the matches', async () => {
+    const w = await seedWorld()
+    const scoped = { ...w.agent, permissions: new Set([PERMISSIONS.TICKET_VIEW]) }
+    await testDb
+      .update(tickets)
+      .set({ assigneePrincipalId: w.agent.principalId })
+      .where(eq(tickets.id, w.myInternal))
+    await testDb.insert(conversationMessages).values({
+      ticketId: w.theirs,
+      senderType: 'agent',
+      content: 'payment payment payment',
+    })
+
+    const ranked = await searchTickets(scoped, { query: 'payment', audience: 'agent', limit: 1 })
+    expect(ranked.map((r) => r.ticket.id)).toEqual([w.myInternal])
+    const page = await listTickets({ search: 'payment', limit: 1 }, scoped)
+    expect(page.tickets.map((t) => t.id)).toEqual([w.myInternal])
+    expect(page.hasMore).toBe(false)
+  })
 
   it('finds a ticket by a LINKED CONVERSATION message (pair union), per audience', async () => {
     const w = await seedWorld()

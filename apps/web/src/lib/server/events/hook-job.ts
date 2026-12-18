@@ -31,6 +31,7 @@ import { isRetryableError } from './hook-utils'
 // execute its target's top level under whichever workspace reached it first
 // (`jobs/JOBS.md` §9); `__tests__/handler-imports.test.ts` enforces it.
 import { db, webhooks, eq, sql } from '@/lib/server/db'
+import { embedChangelogEntryOnPublish } from '@/lib/server/domains/changelog/changelog-embedding.service'
 import { queueChangelogDrafts } from '@/lib/server/domains/changelog/changelog-upkeep'
 import { notifyChangelogPublished } from '@/lib/server/domains/changelog/changelog.service'
 import {
@@ -211,6 +212,8 @@ async function handleDelayedChangelogPublish(hookConfig: Record<string, unknown>
   // but is live again.
   if (await notifyChangelogPublished(id, actor, notify)) return
   await queueChangelogDrafts(id)
+  // A scheduled edit can change the text without another announcement.
+  void embedChangelogEntryOnPublish(id, { scheduledRepublish: true })
 }
 
 /**

@@ -29,7 +29,7 @@ import {
 import type { ChangelogId, PrincipalId, PostId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { markdownToTiptapJson, projectContentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
-import { rehostExternalImages } from '@/lib/server/content/rehost-images'
+import { discardRehostedImages, rehostExternalImages } from '@/lib/server/content/rehost-images'
 import { promoteInlineFiles } from '@/lib/server/domains/files/files.inline'
 import { contentJsonForClient } from '@/lib/server/content/storage-read-urls'
 import { resignStoredAssetUrl } from '@/lib/server/storage/s3'
@@ -45,6 +45,8 @@ import { embedChangelogEntryOnPublish } from './changelog-embedding.service'
 import { queueChangelogDrafts } from './changelog-upkeep'
 import { logger } from '@/lib/server/logger'
 import { nextTextRevision } from '@/lib/server/translation/text-revision'
+import { createHash } from 'node:crypto'
+import { kvGet, kvSetNx } from '@/lib/server/kv/pg-kv'
 import { getMainLanguage } from '@/lib/server/domains/settings/settings.service'
 
 import { isSameDay } from 'date-fns'
@@ -74,6 +76,37 @@ const log = logger.child({ component: 'changelog' })
 export async function createChangelog(
   input: CreateChangelogInput,
   author: { principalId: PrincipalId; name: string }
+): Promise<ChangelogEntryWithDetails> {
+  if (!input.attemptId) return saveNewEntry(input, author)
+
+  // Re-read the entry before processing any staged uploads. A successful
+  // save can consume the originals before the browser receives its answer.
+  // The author stays outside the digest: it is an id, not a secret.
+  const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex')
+  const key = `changelog:create:${author.principalId}:${digest}`
+  const previous = await kvGet<ChangelogId>(key)
+  if (previous) return getChangelogById(previous)
+
+  // Two overlapping requests can both miss the read. Claim the attempt in
+  // the entry transaction. Losing the race rolls back the second insert and
+  // lets promoted.run discard its copies before we return the winning row.
+  const duplicate = new Error('Changelog entry already created')
+  try {
+    return await saveNewEntry(input, author, async (tx, id) => {
+      if (!(await kvSetNx(key, id, 24 * 60 * 60, { executor: tx }))) throw duplicate
+    })
+  } catch (error) {
+    if (error !== duplicate) throw error
+    const saved = await kvGet<ChangelogId>(key)
+    if (!saved) throw error
+    return getChangelogById(saved)
+  }
+}
+
+async function saveNewEntry(
+  input: CreateChangelogInput,
+  author: { principalId: PrincipalId; name: string },
+  claim?: (tx: Transaction, id: ChangelogId) => Promise<void>
 ): Promise<ChangelogEntryWithDetails> {
   // Validate input
   const title = input.title?.trim()
@@ -122,10 +155,12 @@ export async function createChangelog(
     }
   )
   // The rest of the write runs inside: its failure deletes the copies made.
-  const entry = await promoted.run(async (parsedContentJson) => {
+  const uploadedKeys: string[] = []
+  const saving = promoted.run(async (parsedContentJson) => {
     const contentJson = await rehostExternalImages(parsedContentJson, {
       contentType: 'changelog',
       principalId: author.principalId,
+      uploadedKeys,
     })
 
     // The language the entry is written in, read before the transaction: a
@@ -153,14 +188,21 @@ export async function createChangelog(
         })
         .returning()
 
+      if (claim) await claim(tx, created.id)
       if (input.linkedPostIds && input.linkedPostIds.length > 0) {
         await linkPostsToChangelog(tx, created.id, input.linkedPostIds)
       }
       if (input.categoryIds && input.categoryIds.length > 0) {
         await setEntryCategories(created.id, input.categoryIds, tx)
       }
+      // COMMIT may succeed even if its reply is lost. Keep those images.
+      uploadedKeys.length = 0
       return created
     })
+  })
+  const entry = await saving.catch(async (error) => {
+    if (uploadedKeys.length) await discardRehostedImages(uploadedKeys)
+    throw error
   })
 
   // Dispatch event or schedule delayed job based on publish state. `notify`
@@ -247,7 +289,7 @@ export async function updateChangelog(
     }
   )
   // The rest of the write runs inside: its failure deletes the copies made.
-  await promoted.run(async (parsed) => {
+  const notifiedAt = await promoted.run(async (parsed) => {
     if (bodySent) {
       const contentJson = await rehostExternalImages(parsed!, {
         contentType: 'changelog',
@@ -313,8 +355,14 @@ export async function updateChangelog(
 
     // The entry, its links and its labels change together: replacing the links
     // never leaves an entry with its old links deleted and the new ones unsaved.
-    await db.transaction(async (tx) => {
-      await tx.update(changelogEntries).set(updateData).where(eq(changelogEntries.id, id))
+    return db.transaction(async (tx) => {
+      // A scheduled publication can finish while we prepare the edit. Read
+      // its claim from the row we update, not the earlier snapshot.
+      const [saved] = await tx
+        .update(changelogEntries)
+        .set(updateData)
+        .where(eq(changelogEntries.id, id))
+        .returning({ notifiedAt: changelogEntries.notifiedAt })
 
       // Linked posts and labels are replaced in full when provided.
       if (input.linkedPostIds !== undefined) {
@@ -326,10 +374,12 @@ export async function updateChangelog(
       if (input.categoryIds !== undefined) {
         await setEntryCategories(id, input.categoryIds, tx)
       }
+      return saved?.notifiedAt
     })
   })
 
   // Handle event dispatch / scheduling when publish state changes
+  const now = new Date()
   if (input.publishState !== undefined) {
     const jobId = `changelog-publish--${id}`
     // The person publishing now, when known, so they are not told about their
@@ -350,7 +400,7 @@ export async function updateChangelog(
     } else if (input.publishState.type === 'scheduled') {
       const newPublishedAt = getPublishedAtFromState(input.publishState)
       if (newPublishedAt) {
-        const delayMs = newPublishedAt.getTime() - Date.now()
+        const delayMs = newPublishedAt.getTime() - now.getTime()
         if (delayMs > 0) {
           scheduleDispatch({
             jobId,
@@ -368,20 +418,24 @@ export async function updateChangelog(
 
   // Re-embed on a content/title edit. The publish-transition
   // paths above already re-embed via `notifyChangelogPublished`; this covers an
-  // edit to an ALREADY-published entry whose `publishState` didn't change (that
-  // helper isn't called then). The embed service no-ops for drafts/scheduled
-  // entries, so an unpublished edit stays unembedded. Fire-and-forget.
-  const contentChanged =
+  // entry only on its first announcement, even for a silent publication.
+  // A live edit can send 'published' or, if the editor was open when the
+  // entry went live, the original schedule. No new job will run for a past date.
+  const textSent =
     input.contentJson !== undefined || input.content !== undefined || input.title !== undefined
-  if (contentChanged && input.publishState === undefined) {
-    void embedChangelogEntryOnPublish(id)
-  }
-  // New text, or going live (again: `notifyChangelogPublished` covers only the
-  // first time). Any other save only tries again the drafts that failed.
-  const wasLive = existing.publishedAt !== null && existing.publishedAt <= new Date()
+  const wasLive = existing.publishedAt !== null && existing.publishedAt <= now
   const newText =
     (updateData.title ?? existing.title) !== existing.title ||
     (updateData.content ?? existing.content) !== existing.content
+  const republished =
+    notifiedAt != null &&
+    (input.publishState?.type === 'published' ||
+      (input.publishState?.type === 'scheduled' && input.publishState.publishAt <= now))
+  if ((input.publishState === undefined && textSent) || (republished && (newText || !wasLive))) {
+    void embedChangelogEntryOnPublish(id)
+  }
+
+  // For an unchanged live entry, retry only the translations that failed.
   void queueChangelogDrafts(id, { onlyFailed: wasLive && !newText })
 
   return getChangelogById(id)

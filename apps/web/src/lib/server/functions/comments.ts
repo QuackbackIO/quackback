@@ -3,6 +3,7 @@
  */
 
 import { z } from 'zod'
+import { withFeedbackReceipt } from '@/lib/server/feedback-receipt'
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import { type PostCommentId, type PostId, type PostStatusId, type UserId } from '@quackback/ids'
@@ -104,33 +105,36 @@ export const runCreateComment = createServerOnlyFn(async function runCreateComme
   const actor = await policyActorFromAuth(auth)
 
   const created = await withAttachmentRefusals(() =>
-    createComment(
-      {
-        postId: data.postId as PostId,
-        content: data.content,
-        contentJson: (data.contentJson ?? undefined) as
-          import('@/lib/shared/db-types').TiptapContent | undefined,
-        parentId: data.parentId as PostCommentId | undefined,
-        statusId: data.statusId as PostStatusId | undefined,
-        isPrivate: data.isPrivate,
-        attachments: data.attachments,
-      },
-      {
-        principalId: auth.principal.id,
-        userId: auth.user.id as UserId,
-        name: auth.user.name,
-        email: auth.user.email,
-        role: auth.principal.role,
-      },
-      actor,
-      {
-        headers: getRequestHeaders(),
-        // A teammate's status change from the comment form is one change: its
-        // followers get one email and one notice, carrying the comment.
-        ...(data.statusId
-          ? { statusChange: { notifySubscribers: data.notifySubscribers ?? true } }
-          : {}),
-      }
+    withFeedbackReceipt('comment', auth.principal.id, data, (receipt) =>
+      createComment(
+        {
+          postId: data.postId as PostId,
+          content: data.content,
+          contentJson: (data.contentJson ?? undefined) as
+            import('@/lib/shared/db-types').TiptapContent | undefined,
+          parentId: data.parentId as PostCommentId | undefined,
+          statusId: data.statusId as PostStatusId | undefined,
+          isPrivate: data.isPrivate,
+          attachments: data.attachments,
+        },
+        {
+          principalId: auth.principal.id,
+          userId: auth.user.id as UserId,
+          name: auth.user.name,
+          email: auth.user.email,
+          role: auth.principal.role,
+        },
+        actor,
+        {
+          headers: getRequestHeaders(),
+          ...(receipt && { receipt }),
+          // A teammate's status change from the comment form is one change: its
+          // followers get one email and one notice, carrying the comment.
+          ...(data.statusId
+            ? { statusChange: { notifySubscribers: data.notifySubscribers ?? true } }
+            : {}),
+        }
+      )
     )
   )
   if (isAttachmentRefusal(created)) return created

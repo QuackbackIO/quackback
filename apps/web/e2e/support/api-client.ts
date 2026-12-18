@@ -70,6 +70,11 @@ export function createKey(opts: KeyOptions): CreatedKey {
   return JSON.parse(runScript('support-api-key.ts', [JSON.stringify(opts)])) as CreatedKey
 }
 
+/** Create a test's keys in order, loading the app service once for all of them. */
+export function createKeys(opts: KeyOptions[]): CreatedKey[] {
+  return JSON.parse(runScript('support-api-key.ts', [JSON.stringify(opts)])) as CreatedKey[]
+}
+
 export interface Teammate {
   email: string
   userId: string

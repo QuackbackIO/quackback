@@ -15,6 +15,7 @@ import {
   enqueueJob,
   findJobByDedupeKey,
   type ClaimedJob,
+  type JobSqlExecutor,
 } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
 import type { WorkflowRun, WorkflowBlockKind } from '@/lib/server/db'
@@ -57,6 +58,8 @@ export interface WaitCursor {
   resumeNodeId: string | null
   waitSeconds: number
   waitSeq: number
+  /** Completed steps in the run's pinned graph. Absent on legacy waits. */
+  visitedNodeIds?: string[]
   waitStartedAt: string
   /** When the wait worker claimed the run back to running — merged in at claim
    *  time, not written at park time. The sweeper prefers it over the wait's
@@ -140,10 +143,12 @@ export function workflowWaitJobId(runId: string, waitSeq: number | null | undefi
 export async function scheduleWorkflowResume(
   runId: string,
   waitSeconds: number,
-  waitSeq: number
+  waitSeq: number,
+  executor?: JobSqlExecutor
 ): Promise<void> {
   const delayMs = Math.max(0, waitSeconds) * 1000
   await enqueueJob({
+    executor,
     queue: WORKFLOW_WAIT_QUEUE,
     payload: { runId, waitSeq },
     dedupeKey: workflowWaitJobId(runId, waitSeq),
@@ -172,8 +177,11 @@ export async function getWorkflowWaitJob(dedupeKey: string): Promise<WorkflowWai
 }
 
 /** Free a dedupe key held by a terminal wait job, so a fresh one can be written. */
-export async function removeWorkflowWaitJob(dedupeKey: string): Promise<void> {
-  await cancelJob(WORKFLOW_WAIT_QUEUE, dedupeKey)
+export async function removeWorkflowWaitJob(
+  dedupeKey: string,
+  executor: JobSqlExecutor
+): Promise<void> {
+  await cancelJob(WORKFLOW_WAIT_QUEUE, dedupeKey, { executor, terminalOnly: true })
 }
 
 /** Resume one parked run. */
@@ -184,6 +192,7 @@ export async function runWorkflowWait(job: ClaimedJob): Promise<void> {
     return
   }
   await resumeWorkflowRun(runId as Parameters<typeof resumeWorkflowRun>[0], {
-    expectedWaitSeq: waitSeq as number,
+    // A pre-sequence job can only belong to a pre-sequence cursor.
+    expectedWaitSeq: waitSeq ?? null,
   })
 }

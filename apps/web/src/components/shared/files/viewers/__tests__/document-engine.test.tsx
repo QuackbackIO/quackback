@@ -14,7 +14,7 @@ import { withLayoutSize } from './layout-size'
 
 function render(node: React.ReactNode) {
   return rtlRender(
-    <IntlProvider locale="en-US" messages={{}}>
+    <IntlProvider locale="en" messages={{}}>
       {node}
     </IntlProvider>
   )

@@ -141,9 +141,8 @@ beforeEach(() => {
   mockCacheGet.mockResolvedValue(null)
   mockCacheSet.mockResolvedValue(undefined)
   // Default: no integration mappings, no webhooks
-  mockCacheGet
-    .mockResolvedValueOnce([]) // INTEGRATION_MAPPINGS
-    .mockResolvedValueOnce([]) // ACTIVE_WEBHOOKS
+  mockCacheGet.mockResolvedValueOnce([]) // INTEGRATION_MAPPINGS
+  mockFindMany.mockResolvedValue([])
 })
 
 /**

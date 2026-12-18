@@ -60,10 +60,7 @@ import {
   loadMemberChoices,
   loadSendingDomainChoices,
   loadStatusComponentChoices,
-  type BoardChoice,
-  type MemberChoice,
-  type SendingDomainChoice,
-  type StatusComponentChoice,
+  type PlanLimitsSnapshot,
   modelConfigured,
 } from './plan-limits.loaders'
 
@@ -77,17 +74,9 @@ const INPUTS_KEY = CACHE_KEYS.PLAN_LIMITS_INPUTS
 /** The plan limits state as every caller sees it. See {@link PlanLimitsView}. */
 export type PlanLimits = PlanLimitsView & Pick<PlanLimitsEmailState, 'emailsSent'>
 
-/** Cached inputs. Each part is loaded the first time something needs it. */
-export interface PlanLimitsSnapshot {
-  usage?: Record<string, number>
-  configured?: Partial<Record<PlanFeatureKey, number>>
-  boards?: BoardChoice[]
-  members?: MemberChoice[]
-  statusComponents?: StatusComponentChoice[]
-  sendingDomains?: SendingDomainChoice[]
-}
+export type { PlanLimitsSnapshot } from './plan-limits.loaders'
 
-type SnapshotPart = keyof PlanLimitsSnapshot
+type SnapshotPart = Exclude<keyof PlanLimitsSnapshot, 'memberWindow'>
 
 interface Context {
   sources: PlanLimitsSources | null
@@ -176,7 +165,7 @@ async function loadPart(
       return { boards: await loadBoardChoices() }
     case 'members': {
       const graceEnd = stored ? new Date(stored.graceEndsAt) : null
-      return { members: await loadMemberChoices(graceEnd) }
+      return { members: await loadMemberChoices(graceEnd, stored?.seatActivityOrder !== undefined) }
     }
     case 'statusComponents':
       return { statusComponents: await loadStatusComponentChoices() }
@@ -189,13 +178,19 @@ async function loadPart(
 async function snapshotWith(
   parts: readonly SnapshotPart[],
   sources: PlanLimitsSources | null,
-  stored: PlanLimitsState | null
+  stored: PlanLimitsState | null,
+  memberWindow?: string,
+  cached?: PlanLimitsSnapshot
 ): Promise<PlanLimitsSnapshot> {
-  const snapshot = await readSnapshot()
-  const missing = parts.filter((part) => snapshot[part] === undefined)
+  const snapshot = cached ?? (await readSnapshot())
+  const missing = parts.filter(
+    (part) =>
+      snapshot[part] === undefined || (part === 'members' && snapshot.memberWindow !== memberWindow)
+  )
   if (missing.length === 0) return snapshot
   const loaded = await Promise.all(missing.map((part) => loadPart(part, sources, stored)))
   const merged: PlanLimitsSnapshot = Object.assign({}, snapshot, ...loaded)
+  if (missing.includes('members')) merged.memberWindow = memberWindow
   await cacheSet(INPUTS_KEY, merged, INPUTS_TTL_SECONDS)
   rememberPerRequest(INPUTS_KEY, merged)
   return merged
@@ -266,9 +261,17 @@ async function evaluateNow(options: EvaluateOptions): Promise<Evaluation> {
   const needed = result.view.issues
     .map((issue) => CANDIDATE_PART[issue.key])
     .filter((part): part is SnapshotPart => part !== undefined)
-  if (needed.some((part) => snapshot[part] === undefined)) {
-    snapshot = await snapshotWith(needed, context.sources, context.inputs.stored)
-    result = computePlanLimits(toInputs(snapshot), now)
+  // Never rank with a list read during grace or under another deadline or policy.
+  // Reuse the fresh list even if persisting the first ranking fails.
+  if (needed.length) {
+    const { view, nextState } = result
+    const withSso = nextState?.seatActivityOrder !== undefined
+    const period = [view.graceEndsAt, view.phase, withSso].join(':')
+    const full = await snapshotWith(needed, context.sources, nextState, period, snapshot)
+    if (full !== snapshot) {
+      snapshot = full
+      result = computePlanLimits(toInputs(snapshot), now)
+    }
   }
 
   if (result.changed && options.persist) {
@@ -277,11 +280,12 @@ async function evaluateNow(options: EvaluateOptions): Promise<Evaluation> {
       // Another process wrote first: its state stands. Recompute from it.
       const fresh = parsePlanLimitsState(await readPlanLimitsStateFresh())
       result = computePlanLimits({ ...toInputs(snapshot), stored: fresh }, now)
-    } else if (result.nextState && result.view.phase === 'grace') {
-      // This process won the write of a changed, non-empty state, which is only
-      // ever a new grace (an unchanged state is never written, and a reader that
-      // merely adopts the stored one lost the write): tell the billing managers
-      // now, not at the next hourly slot. The send runs outside the evaluation,
+    } else if (
+      result.view.phase === 'grace' &&
+      result.nextState?.limitsKey !== context.inputs.stored?.limitsKey
+    ) {
+      // Only a new grace triggers mail. Adding seats to the current grace
+      // must not trigger it again. The send runs outside the evaluation,
       // so the plan limits it reads are real answers, not the guard's.
       const view = result.view
       evaluating.exit(() => {

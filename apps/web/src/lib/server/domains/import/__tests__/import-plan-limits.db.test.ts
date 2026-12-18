@@ -183,6 +183,25 @@ describe.skipIf(!fixture.available)('import plan caps', () => {
     expect(result.imported).toBe(1)
   })
 
+  it('counts a repeated new source ID once and each row without an ID separately', async () => {
+    const boardId = await seedBoard()
+    const sourceId = `src-${suffix()}`
+    const rows = [
+      { title: 'first', sourceId },
+      { title: 'again', sourceId },
+      { title: 'no ID' },
+      { title: 'no ID' },
+    ]
+    const current = await count(posts)
+    vi.mocked(getTierLimits).mockResolvedValue({ ...OSS_TIER_LIMITS, maxPosts: current + 2 })
+    await expect(runImport(boardId, rows)).rejects.toBeInstanceOf(TierLimitError)
+    expect(await count(posts)).toBe(current)
+
+    vi.mocked(getTierLimits).mockResolvedValue({ ...OSS_TIER_LIMITS, maxPosts: current + 3 })
+    expect(await runImport(boardId, rows)).toMatchObject({ imported: 3, updated: 1 })
+    expect(await count(posts)).toBe(current + 3)
+  })
+
   it('does not count rows that update a previously imported post', async () => {
     const boardId = await seedBoard()
     const sourceId = `src-${suffix()}`

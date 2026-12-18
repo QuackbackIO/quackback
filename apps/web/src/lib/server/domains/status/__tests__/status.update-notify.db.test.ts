@@ -17,7 +17,9 @@ vi.mock('@/lib/server/events/scheduler', () => ({
   cancelScheduledDispatch: vi.fn().mockResolvedValue(undefined),
 }))
 
-import { createIncident, postIncidentUpdate } from '../status.service'
+import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
+import { getPublicStatusIncident, listActiveStatusIncidents } from '../status.public'
+import { createIncident, getStatusIncidentById, postIncidentUpdate } from '../status.service'
 import {
   HOUR,
   author,
@@ -157,6 +159,33 @@ describe('notify subscribers on an update (Postgres)', () => {
     await post(past.id, 'resolved', true)
     expect((await laterUpdates(past.id))[0].notifiedAt).toBeNull()
     expect((await updateEvents(past.id)).map((e) => e.notifySubscribers)).toEqual([false])
+  })
+
+  it('keeps simultaneous updates in posting order on every timeline', async () => {
+    const { id } = await publish()
+    await post(id, 'identified', true)
+    await post(id, 'monitoring')
+
+    // A timestamp alone must not let the last row written to disk win.
+    // Rewrite the rows in reverse order with exactly the same timestamp.
+    const at = new Date()
+    for (const status of ['monitoring', 'identified', 'investigating'] as const) {
+      await testDb
+        .update(statusIncidentUpdates)
+        .set({ createdAt: at })
+        .where(
+          and(eq(statusIncidentUpdates.incidentId, id), eq(statusIncidentUpdates.status, status))
+        )
+    }
+
+    const admin = await getStatusIncidentById(id)
+    const detail = await getPublicStatusIncident(ANONYMOUS_ACTOR, id)
+    const list = await listActiveStatusIncidents(ANONYMOUS_ACTOR)
+    for (const item of [admin, detail, list.find((incident) => incident.id === id)]) {
+      expect
+        .soft(item?.updates.map((update) => update.status))
+        .toEqual(['investigating', 'identified', 'monitoring'])
+    }
   })
 
   it('shows which updates were emailed on the incident', async () => {

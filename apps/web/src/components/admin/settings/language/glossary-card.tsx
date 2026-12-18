@@ -5,6 +5,7 @@ import { PencilIcon, XMarkIcon } from '@heroicons/react/24/solid'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { Button } from '@/components/ui/button'
+import { SUPPORTED_LOCALES, type SupportedLocale } from '@/lib/shared/i18n'
 import {
   removeGlossaryTermFn,
   saveGlossaryTermFn,
@@ -22,8 +23,9 @@ export function GlossaryCard({ view }: { view: LanguageSettingsView }) {
   const intl = useIntl()
   // The term being edited, or 'new'.
   const [editing, setEditing] = useState<GlossaryTerm | 'new' | null>(null)
-  const save = useSaveLanguages((data: { term: GlossaryTerm; replaces?: string }) =>
-    saveGlossaryTermFn({ data })
+  const save = useSaveLanguages(
+    (data: { term: GlossaryTerm; replaces?: string; changedLanguages?: SupportedLocale[] }) =>
+      saveGlossaryTermFn({ data })
   )
   const remove = useSaveLanguages((term: string) => removeGlossaryTermFn({ data: { term } }))
   const { glossary } = view
@@ -84,8 +86,15 @@ export function GlossaryCard({ view }: { view: LanguageSettingsView }) {
             const { result } = await save.mutateAsync({
               term: next,
               replaces: editing === 'new' ? undefined : editing.term,
+              changedLanguages:
+                editing === 'new'
+                  ? undefined
+                  : SUPPORTED_LOCALES.filter(
+                      (language) => next.translations[language] !== editing.translations[language]
+                    ),
             })
             if (result === 'saved') setEditing(null)
+            return result
           }}
         />
       )}
