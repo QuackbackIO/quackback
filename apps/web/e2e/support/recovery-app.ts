@@ -15,7 +15,12 @@ const env = supportEnv()
 /** Dedicated local production server. Only ever signal our own child. */
 export class RecoveryApp {
   private child?: ChildProcess
+  private readonly manualWorkflowSweep: boolean
   private readonly baseline = isolatedSettingsBaseline()
+
+  constructor(options?: { manualWorkflowSweep?: boolean }) {
+    this.manualWorkflowSweep = options?.manualWorkflowSweep ?? false
+  }
 
   async setup() {
     const db = new URL(env.databaseUrl)
@@ -48,6 +53,11 @@ export class RecoveryApp {
       this.checkRunning()
       return
     }
+    const paused = []
+    if (opts?.pauseDispatch) paused.push('workflow-dispatch')
+    // Explicit sweep tests own the clock. A scheduled pass in the same
+    // minute would consume the crossing before the test advances time.
+    if (this.manualWorkflowSweep) paused.push('workflow-sweep')
     const log = openSync(resolve(SUPPORT_RUN_DIR, 'app.log'), 'a')
     try {
       this.child = spawn('bun', ['--no-env-file', resolve(root, '.output/server/index.mjs')], {
@@ -56,7 +66,7 @@ export class RecoveryApp {
           PATH: process.env.PATH,
           HOME: process.env.HOME,
           ...env.app,
-          ...(opts?.pauseDispatch ? { QUACKBACK_DISABLED_JOBS: 'workflow-dispatch' } : {}),
+          ...(paused.length ? { QUACKBACK_DISABLED_JOBS: paused.join(',') } : {}),
           JOB_REAP_INTERVAL_MS: '500',
           JOB_POLL_INTERVAL_MS: '100',
         },
@@ -70,7 +80,14 @@ export class RecoveryApp {
       .poll(
         async () => {
           this.checkRunning()
-          const ready = await request.get('/api/health/ready', { timeout: 2_000 }).catch(() => null)
+          // A browser journey can outlast the health probe’s keep-alive.
+          // Never reuse that idle socket for a non-idempotent sweep request.
+          const ready = await request
+            .get('/api/health/ready', {
+              timeout: 2_000,
+              headers: { Connection: 'close' },
+            })
+            .catch(() => null)
           return ready?.status()
         },
         { timeout: 30_000, message: 'production server to become ready' }

@@ -454,13 +454,22 @@ export async function replyInInbox(
   conversationId: string,
   text: string
 ): Promise<void> {
+  await submitInboxReply(page, conversationId, text)
+  await expect(page.getByText(text).first()).toBeVisible({ timeout: 10_000 })
+}
+
+/** Recovery tests verify the committed turn before killing the app. */
+export async function submitInboxReply(
+  page: Page,
+  conversationId: string,
+  text: string
+): Promise<void> {
   await openInboxThread(page, conversationId)
   const composer = page.locator('.ProseMirror[contenteditable="true"]').last()
   await expect(composer).toBeVisible({ timeout: 15_000 })
   await composer.click()
   await composer.fill(text)
   await page.getByRole('button', { name: 'Send reply' }).click()
-  await expect(page.getByText(text).first()).toBeVisible({ timeout: 10_000 })
 }
 
 // ---------------------------------------------------------------------------

@@ -37,6 +37,7 @@ import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.se
 import { runWithAuditAttribution, workflowAttribution } from '@/lib/server/audit/attribution'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { routesIncomingEmail } from './email-routing'
+import { silenceSkipReason } from './workflow-silence'
 import { applyAction, type ResolvedBlockDeps } from './action.executor'
 import { walkWorkflow, type WorkflowGraph, type WalkResult } from '@/lib/shared/workflows/graph'
 import type {
@@ -169,6 +170,7 @@ async function prepareBlocks(
 export interface RunWorkflowOptions {
   /** Set by automatic dispatch only. A manual run has no opening event. */
   fromConversationCreated?: boolean
+  silenceSinceAt?: string
   progress?: DispatchProgress
   /** A background plan prepared from this workflow and the same context. */
   plan?: WalkResult
@@ -235,6 +237,19 @@ export async function runWorkflow(
     // lost race here rolls back just this insert, not a surrounding transaction
     // (a caught unique violation would otherwise abort an enclosing one).
     run = await db.transaction(async (tx) => {
+      if (opts.silenceSinceAt !== undefined) {
+        const reason = await silenceSkipReason(
+          tx,
+          workflow,
+          opts.conversationId,
+          opts.silenceSinceAt
+        )
+        if (reason) {
+          await opts.progress?.skipTarget(tx, workflow.id, reason)
+          log.info({ workflowId: workflow.id, reason }, 'Skipped silence trigger')
+          return null
+        }
+      }
       if (gateOnFrequencyCap && subjectPrincipalId) {
         if (!(await claimFrequencyCapSlot(tx, workflow, subjectPrincipalId))) return null
       }

@@ -55,8 +55,7 @@ const SWEEPS: Record<string, SweepEntry> = {
     run: async (at) => {
       const { runWorkflowSweepAt } =
         await import('@/lib/server/domains/workflows/workflow-sweep-queue')
-      await runWorkflowSweepAt(at)
-      return {}
+      return { silence: await runWorkflowSweepAt(at) }
     },
   },
   'workflow-wait': {

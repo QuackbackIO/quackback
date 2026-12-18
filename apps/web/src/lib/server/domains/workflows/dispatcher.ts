@@ -241,6 +241,8 @@ export interface DispatchWorkflowTriggerOpts {
    * qualifies.
    */
   targetWorkflowId?: WorkflowId
+  /** The original silence, even if the same customer has since gone quiet again. */
+  silenceSinceAt?: string
   progress?: DispatchProgress
 }
 
@@ -339,6 +341,7 @@ export async function dispatchWorkflowTrigger(
       conversationId: trigger.conversationId,
       ...(trigger.triggerType === 'conversation.created' ? { fromConversationCreated: true } : {}),
       subjectPrincipalId: subject,
+      ...(opts?.silenceSinceAt !== undefined ? { silenceSinceAt: opts.silenceSinceAt } : {}),
       progress,
       plan: background.get(wf),
     })
