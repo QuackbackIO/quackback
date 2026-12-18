@@ -446,6 +446,7 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
           )}
 
           <WidgetCommentList
+            postId={postId}
             comments={post.comments}
             pinnedCommentId={post.pinnedCommentId}
             canComment={canComment && !post.isCommentsLocked && !boardReadOnly}

@@ -41,6 +41,7 @@ const PostAttachments = lazy(() =>
 const MAX_WIDGET_DEPTH = 2
 
 interface WidgetCommentListProps {
+  postId: string
   comments: PublicCommentView[]
   pinnedCommentId: string | null
   canComment?: boolean
@@ -54,6 +55,7 @@ interface WidgetCommentListProps {
 }
 
 export function WidgetCommentList({
+  postId,
   comments,
   pinnedCommentId,
   canComment = false,
@@ -84,6 +86,7 @@ export function WidgetCommentList({
       {sortedComments.map((comment) => (
         <WidgetCommentItem
           key={comment.id}
+          postId={postId}
           comment={comment}
           pinnedCommentId={pinnedCommentId}
           depth={0}
@@ -97,6 +100,7 @@ export function WidgetCommentList({
 }
 
 interface WidgetCommentItemProps {
+  postId: string
   comment: PublicCommentView
   pinnedCommentId: string | null
   depth: number
@@ -111,6 +115,7 @@ interface WidgetCommentItemProps {
 }
 
 function WidgetCommentItem({
+  postId,
   comment,
   pinnedCommentId,
   depth,
@@ -170,12 +175,16 @@ function WidgetCommentItem({
         )
         setReactions(result.reactions)
       })
-      // Minting re-keyed the post-detail query, and that refetch raced this
-      // mutation: if it read before the reaction committed, the sync effect
-      // above would overwrite the result with stale server state. Refetch so
-      // the detail cache reflects the committed reaction.
-      if (getSessionVersion() !== versionBefore) {
-        void queryClient.invalidateQueries({ queryKey: widgetQueryKeys.postDetail.all })
+      const queryKey = [...widgetQueryKeys.postDetail.all, postId]
+      if (getSessionVersion() !== versionBefore || queryClient.isFetching({ queryKey })) {
+        // A first reaction can start a read before the write commits. A
+        // second toggle can race that read too. Invalidation reuses pending
+        // reads without cached data, so cancel them before refreshing.
+        await queryClient.cancelQueries({
+          queryKey,
+          predicate: (query) => query.state.data === undefined,
+        })
+        void queryClient.invalidateQueries({ queryKey })
       }
     } catch (error) {
       console.error('Failed to update reaction:', error)
@@ -262,6 +271,7 @@ function WidgetCommentItem({
               {comment.replies.map((reply) => (
                 <WidgetCommentItem
                   key={reply.id}
+                  postId={postId}
                   comment={reply}
                   pinnedCommentId={pinnedCommentId}
                   depth={depth + 1}
@@ -493,6 +503,7 @@ function WidgetCommentItem({
             {comment.replies.map((reply) => (
               <WidgetCommentItem
                 key={reply.id}
+                postId={postId}
                 comment={reply}
                 pinnedCommentId={pinnedCommentId}
                 depth={depth + 1}
