@@ -2757,6 +2757,8 @@ export async function isPairedWithCustomerTicket(conversationId: ConversationId)
 
 interface AppendAssistantReplyOpts {
   waiting: boolean
+  /** A queued workflow advances past the reply in this same transaction. */
+  onInserted?: (tx: Transaction, messageId: ConversationMessageId) => Promise<void>
   onlyIf?: (tx: Transaction) => Promise<boolean>
   citations?: ConversationMessageCitation[]
   contentJson?: TiptapContent | null
@@ -2853,6 +2855,7 @@ export async function appendAssistantReply(
       })
       .where(eq(conversations.id, conversationId))
       .returning()
+    await opts.onInserted?.(tx, message.id)
     return { conversation: updated, message }
   })
   if (!txResult) return null

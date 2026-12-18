@@ -1,0 +1,123 @@
+/**
+ * A dispatch receipt answers "which rules have started?". This checkpoint
+ * answers "which action of this particular run is next?". Keep the selected
+ * path only while running. Never re-evaluate it against the run's own writes.
+ */
+import { randomUUID } from 'node:crypto'
+import { and, db, eq, sql, workflowRuns, type Transaction, type WorkflowRun } from '@/lib/server/db'
+import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
+import type { WalkResult } from '@/lib/shared/workflows/graph'
+import type { WorkflowAction } from './action.executor'
+
+interface Checkpoint {
+  jobId: string
+  token: string
+  // Status workflow actions are a straight line in the pinned graph.
+  plan?: WalkResult
+  next: number
+  inFlight?: WorkflowAction['type'] | null
+  effectsStarted?: boolean
+  assistantDeclined?: boolean
+  parkedBlockSkipped?: boolean
+}
+
+export function startCheckpoint(jobId?: string, plan?: WalkResult) {
+  if (!jobId) return {}
+  return { checkpoint: { jobId, token: randomUUID(), plan, next: 0 } satisfies Checkpoint }
+}
+
+export function checkpoint(run: WorkflowRun): Checkpoint | undefined {
+  return run.cursor.checkpoint as Checkpoint | undefined
+}
+
+// The token changes on every checkpoint and takeover. Compare just the
+// token for those runs, avoiding a round trip of the entire action plan.
+export function runningClaim(run: WorkflowRun) {
+  const saved = checkpoint(run)
+  return and(
+    eq(workflowRuns.id, run.id),
+    eq(workflowRuns.state, 'running'),
+    saved
+      ? sql`${workflowRuns.cursor} #>> '{checkpoint,token}' = ${saved.token}`
+      : eq(workflowRuns.cursor, run.cursor)
+  )
+}
+
+type Update = Partial<Omit<Checkpoint, 'jobId' | 'token'>>
+
+async function advance(run: WorkflowRun, update: Update, executor: typeof db | Transaction = db) {
+  const previous = checkpoint(run)
+  if (!previous) return true
+  const patch = { ...update, token: randomUUID() }
+  const [saved] = await executor
+    .update(workflowRuns)
+    .set({
+      cursor: sql`jsonb_set(${workflowRuns.cursor}, '{checkpoint}',
+        (${workflowRuns.cursor}->'checkpoint') || ${JSON.stringify(patch)}::jsonb)`,
+    })
+    .where(runningClaim(run))
+    .returning({ id: workflowRuns.id })
+  if (!saved) return false
+  run.cursor = { ...run.cursor, checkpoint: { ...previous, ...patch } }
+  return true
+}
+
+/** Only retry actions whose effects are atomic with this checkpoint or
+ * idempotent. A request in flight cannot safely be assumed to have failed. */
+export async function beginAction(run: WorkflowRun, action: WorkflowAction) {
+  if (checkpoint(run) && !['send_block', 'add_tag', 'remove_tag'].includes(action.type)) {
+    return advance(run, { inFlight: action.type })
+  }
+  const [row] = await db
+    .select({ id: workflowRuns.id })
+    .from(workflowRuns)
+    .where(runningClaim(run))
+    .limit(1)
+  return !!row
+}
+
+export function finishAction(
+  run: WorkflowRun,
+  index: number,
+  result: Update = {},
+  tx?: Transaction
+) {
+  return advance(run, { ...result, next: index + 1, inFlight: null }, tx)
+}
+
+// A declined handoff or a rating already on file continues without a new job.
+export function continuePlan(run: WorkflowRun, plan: WalkResult) {
+  return advance(run, {
+    plan,
+    next: 0,
+    assistantDeclined: false,
+    parkedBlockSkipped: false,
+  })
+}
+
+export function ownsJob(job: Pick<ClaimedJob, 'id' | 'leaseToken'>) {
+  return sql`exists (select 1 from job_queue where id = ${job.id} and status = 'running' and lease_token = ${job.leaseToken})`
+}
+
+/** Only the new lease of the original job can take over its own unfinished
+ * segment. A later wait, a different dispatch or a terminal state wins. */
+export async function reclaimCheckpoint(
+  job: Pick<ClaimedJob, 'id' | 'leaseToken'>,
+  runId: WorkflowRun['id']
+) {
+  const [run] = await db
+    .update(workflowRuns)
+    .set({
+      cursor: sql`jsonb_set(${workflowRuns.cursor}, '{checkpoint,token}', to_jsonb(${randomUUID()}::text))`,
+    })
+    .where(
+      and(
+        eq(workflowRuns.id, runId),
+        eq(workflowRuns.state, 'running'),
+        sql`${workflowRuns.cursor} #>> '{checkpoint,jobId}' = ${job.id}`,
+        ownsJob(job)
+      )
+    )
+    .returning()
+  return run ?? null
+}

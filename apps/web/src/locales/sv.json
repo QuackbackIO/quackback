@@ -4891,6 +4891,7 @@
   "admin.automation.runs.event.blockSkipped": "Ingen fråga om betyg",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "Stoppad (fel efter sidoeffekter)",
   "admin.automation.runs.event.actionFailed": "Åtgärden misslyckades: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · Okänt resultat",
   "admin.automation.runs.openConversation": "Öppna konversationen",
   "admin.automation.runs.runHistory": "Körningshistorik",
   "admin.automation.runs.loading": "Läser in…",

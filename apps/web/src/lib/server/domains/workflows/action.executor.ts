@@ -90,6 +90,7 @@ import type {
   WorkflowBlockAttributeOption,
   Principal,
   TranslatedFromMetadata,
+  Transaction,
 } from '@/lib/server/db'
 import {
   db,
@@ -219,6 +220,7 @@ export interface WorkflowContext {
    *  sendBlock falls back to resolving lazily itself in that case, exactly
    *  as it always has. */
   resolvedBlockDeps?: ResolvedBlockDeps
+  onBlockInserted?: (tx: Transaction, messageId: ConversationMessageId) => Promise<void>
   /** Set only by a macro run (`applyMacroActions`), which checked the item
    *  once at its start: the conversation writers then skip their per-item
    *  check, so a later action still applies after an earlier one moved the
@@ -436,7 +438,8 @@ async function sendBlock(
   runId: string,
   nodeId: string,
   block: BlockSendSpec,
-  resolvedDeps?: ResolvedBlockDeps
+  resolvedDeps?: ResolvedBlockDeps,
+  onInserted?: WorkflowContext['onBlockInserted']
 ): Promise<ConversationMessageId | null> {
   // Cheap early decline before any setup. The locked check inside the post
   // stays the guard against two asks racing.
@@ -513,6 +516,7 @@ async function sendBlock(
     avatarUrl: assistantConfig.config.identity.avatarUrl,
   }
   const blockOpts = {
+    ...(onInserted ? { onInserted } : {}),
     // Our own turn just spoke; nobody is "waiting on us" until the customer
     // replies again (which sets waitingSince through the ordinary visitor
     // send path) — same as Quackback AI's normal (non-handover) answer.
@@ -740,7 +744,8 @@ export async function applyAction(
         ctx.runId,
         action.nodeId,
         action.block,
-        ctx.resolvedBlockDeps
+        ctx.resolvedBlockDeps,
+        ctx.onBlockInserted
       )
       // A csat ask on a conversation already asked or rated, or still open,
       // posts nothing: skip, and tell the engine not to park on it.
@@ -750,16 +755,9 @@ export async function applyAction(
           blockSkipped: true,
         }
       }
-      // Funnel: one `block_sent` event per successful post — never suffixed
-      // with the block kind (keeps cardinality low; the funnel counts
-      // distinct runs, not kinds). Macros never reach this branch (ctx.runId
-      // is required above), so this is engine-only, exactly like send_block
-      // itself. workflowId is threaded onto ctx by the engine alongside
-      // runId (see WorkflowContext's doc), so this needs no run-row read to
-      // recover it; guarded on both being present, and best-effort like
-      // every other reporting-ledger write in this module — a failure here
-      // must never fail the block send that already succeeded.
-      if (ctx.runId && ctx.workflowId) {
+      // Queued sends record this event alongside the message. Manual
+      // sends have already committed, so reporting here stays best-effort.
+      if (ctx.runId && ctx.workflowId && !ctx.onBlockInserted) {
         try {
           await logRunEvent(ctx.runId, ctx.workflowId, ctx.subjectPrincipalId ?? null, 'block_sent')
         } catch (err) {

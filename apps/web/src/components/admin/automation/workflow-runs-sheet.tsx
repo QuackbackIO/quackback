@@ -107,12 +107,23 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
 export function humanizeRunEventKind(intl: IntlShape, kind: string): string {
   const known = EVENT_KIND_LABELS[kind]
   if (known) return intl.formatMessage(known)
-  if (kind.startsWith('action_failed:')) {
-    const actionType = kind.slice('action_failed:'.length)
+  const uncertain = kind.startsWith('action_outcome_unknown:')
+  if (uncertain || kind.startsWith('action_failed:')) {
+    const actionType = kind.slice(kind.indexOf(':') + 1)
     const message = (ACTION_MESSAGES as Partial<Record<string, MessageDescriptor>>)[actionType]
+    const action = message ? intl.formatMessage(message) : actionType
+    if (uncertain) {
+      return intl.formatMessage(
+        {
+          id: 'admin.automation.runs.event.actionUnconfirmed',
+          defaultMessage: '{action} · Outcome unknown',
+        },
+        { action }
+      )
+    }
     return intl.formatMessage(
       { id: 'admin.automation.runs.event.actionFailed', defaultMessage: 'Action failed: {action}' },
-      { action: message ? intl.formatMessage(message) : actionType }
+      { action }
     )
   }
   return kind

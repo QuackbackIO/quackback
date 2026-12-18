@@ -105,6 +105,12 @@ describe('humanizeRunEventKind', () => {
     )
   })
 
+  it('distinguishes an unconfirmed request from a known failure', () => {
+    expect(humanizeRunEventKind(ENGLISH, 'action_outcome_unknown:send_webhook')).toBe(
+      'Send webhook · Outcome unknown'
+    )
+  })
+
   it('falls back to the raw type for an unknown action_failed:<type>', () => {
     expect(humanizeRunEventKind(ENGLISH, 'action_failed:some_removed_action')).toBe(
       'Action failed: some_removed_action'

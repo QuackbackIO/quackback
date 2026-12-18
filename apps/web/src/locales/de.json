@@ -4974,6 +4974,7 @@
   "admin.automation.runs.event.blockSkipped": "Keine Bewertung angefragt",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "Angehalten (Fehler nach Nebenwirkungen)",
   "admin.automation.runs.event.actionFailed": "Aktion fehlgeschlagen: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · Ergebnis unbekannt",
   "admin.automation.runs.openConversation": "Unterhaltung öffnen",
   "admin.automation.runs.runHistory": "Durchlaufverlauf",
   "admin.automation.runs.loading": "Wird geladen …",

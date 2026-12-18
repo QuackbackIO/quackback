@@ -4891,6 +4891,7 @@
   "admin.automation.runs.event.blockSkipped": "O hodnocení se nežádalo",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "Zastaveno (chyba po vedlejších účincích)",
   "admin.automation.runs.event.actionFailed": "Akce selhala: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · Výsledek není znám",
   "admin.automation.runs.openConversation": "Otevřít konverzaci",
   "admin.automation.runs.runHistory": "Historie běhů",
   "admin.automation.runs.loading": "Načítání…",

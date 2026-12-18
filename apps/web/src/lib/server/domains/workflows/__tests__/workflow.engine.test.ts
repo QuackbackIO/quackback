@@ -32,7 +32,14 @@ import {
 import type { ConditionContext } from '@/lib/shared/workflows/condition.evaluator'
 import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 import { makeConditionContext } from './workflow-test-utils'
+import type { WorkflowContext } from '../action.executor'
 import { claimedDispatch } from './dispatch-fixture'
+import {
+  beginAction,
+  finishAction,
+  reclaimCheckpoint,
+  startCheckpoint,
+} from '../workflow-checkpoint'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -204,6 +211,44 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
     expect(run?.state).toBe('done')
     expect(applyAction).toHaveBeenCalledTimes(1)
     expect((await read()).pending([wf])).toEqual([])
+  })
+
+  it('only the current lease of the original dispatch can take over a checkpoint', async () => {
+    const read = await claimedDispatch()
+    const id = (await read()).jobId
+    const flow = await createWorkflow({
+      name: 'After takeover',
+      class: 'background',
+      triggerType: 'conversation.created',
+      graph: {
+        nodes: [
+          { id: 't', type: 'trigger' },
+          { id: 'last', type: 'action', action: { type: 'close' } },
+        ],
+        edges: [{ from: 't', to: 'last' }],
+      },
+    })
+    const [original] = await testDb
+      .insert(workflowRuns)
+      .values({
+        workflowId: flow.id,
+        conversationId: await seedConversation(),
+        cursor: startCheckpoint(id),
+      })
+      .returning()
+    const leaseToken = randomUUID()
+    const other = await claimedDispatch()
+    const otherId = (await other()).jobId
+    await testDb.execute(
+      sql`UPDATE job_queue SET lease_token=${leaseToken} WHERE id IN (${id}, ${otherId})`
+    )
+    expect(await reclaimCheckpoint({ id, leaseToken: randomUUID() }, original.id)).toBeNull()
+    expect(await reclaimCheckpoint({ id: otherId, leaseToken }, original.id)).toBeNull()
+    const resumed = await reclaimCheckpoint({ id, leaseToken }, original.id)
+    expect(resumed?.id).toBe(original.id)
+    expect(await beginAction(original, { type: 'close' })).toBe(false)
+    expect(await finishAction(original, 0)).toBe(false)
+    expect(await finishAction(resumed!, 0)).toBe(true)
   })
 
   it('keeps a rolled-back background start eligible when a sibling commits later', async () => {
@@ -1557,9 +1602,11 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       expect(
         await testDb.select().from(workflowRuns).where(eq(workflowRuns.workflowId, wf.id))
       ).toEqual([])
-      applyAction.mockResolvedValueOnce({
-        label: 'sent question',
-        blockMessageId: 'conversation_message_welcome',
+      applyAction.mockImplementationOnce(async (_action, context: WorkflowContext) => {
+        const blockMessageId = createId('conversation_message')
+        if (!context.onBlockInserted) throw new Error('Missing queued message receipt')
+        await testDb.transaction((tx) => context.onBlockInserted!(tx, blockMessageId))
+        return { label: 'sent question', blockMessageId }
       })
       expect((await runWorkflow(wf, ctx(), { conversationId, progress: retry }))?.state).toBe(
         'waiting'

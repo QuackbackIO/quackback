@@ -4891,6 +4891,7 @@
   "admin.automation.runs.event.blockSkipped": "Оцена није затражена",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "Заустављено (грешка после споредних ефеката)",
   "admin.automation.runs.event.actionFailed": "Радња није успела: {action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · Исход није познат",
   "admin.automation.runs.openConversation": "Отвори разговор",
   "admin.automation.runs.runHistory": "Историја покретања",
   "admin.automation.runs.loading": "Учитавање…",

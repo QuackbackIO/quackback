@@ -17,13 +17,14 @@ import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 type WaitProgress = WorkflowRunId | 'handled' | null
 type Match = { revision: number; choices?: boolean[] }
 type Progress = {
+  runs?: WorkflowRunId[]
   wait?: WaitProgress
   remaining?: Record<WorkflowId, Match>
 }
 
 export class DispatchProgress {
   readonly previous: Progress
-  private readonly id: string
+  readonly jobId: string
   private readonly lease: string
   private initialBackground = '{}'
   private readonly choices = new Map<WorkflowId, boolean[]>()
@@ -31,7 +32,7 @@ export class DispatchProgress {
   private needsReceipt = false
 
   constructor(job: Pick<ClaimedJob, 'id' | 'leaseToken' | 'payload'>) {
-    this.id = job.id
+    this.jobId = job.id
     this.lease = job.leaseToken
     this.previous = (job.payload.progress ?? {}) as Progress
   }
@@ -92,14 +93,16 @@ export class DispatchProgress {
     this.initialBackground = JSON.stringify(original)
   }
 
-  async recordStart(tx: Transaction, workflow: Workflow): Promise<void> {
+  async recordStart(tx: Transaction, workflow: Workflow, runId?: WorkflowRunId): Promise<void> {
     // The first committed start fixes the candidate set. Later transactions
     // subtract their own ID from the persisted list under the same row lock.
     await this.record(
       tx,
       sql`jsonb_build_object('wait', 'handled', 'remaining',
       coalesce(payload->'progress'->'remaining', ${this.initialBackground}::jsonb)
-      - ${workflow.id}::text)`
+      - ${workflow.id}::text,
+      'runs', coalesce(payload->'progress'->'runs', '[]'::jsonb)
+        || ${JSON.stringify(runId ? [runId] : [])}::jsonb)`
     )
     this.needsReceipt = false
     this.background.delete(workflow.id)
@@ -119,7 +122,7 @@ export class DispatchProgress {
       UPDATE job_queue
       SET payload = jsonb_set(payload, '{progress}',
         coalesce(payload->'progress', '{}'::jsonb) || ${patch})
-      WHERE id = ${this.id} AND queue = 'workflow-dispatch'
+      WHERE id = ${this.jobId} AND queue = 'workflow-dispatch'
         AND status = 'running' AND lease_token = ${this.lease}
       RETURNING id
     `)

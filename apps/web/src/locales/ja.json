@@ -4888,6 +4888,7 @@
   "admin.automation.runs.event.blockSkipped": "評価を依頼しませんでした",
   "admin.automation.runs.event.resumeFailedAfterSideEffects": "停止（一部の処理の実行後にエラー）",
   "admin.automation.runs.event.actionFailed": "アクションが失敗しました：{action}",
+  "admin.automation.runs.event.actionUnconfirmed": "{action} · 結果不明",
   "admin.automation.runs.openConversation": "会話を開く",
   "admin.automation.runs.runHistory": "実行履歴",
   "admin.automation.runs.loading": "読み込み中…",
