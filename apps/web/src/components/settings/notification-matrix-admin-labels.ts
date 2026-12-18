@@ -66,6 +66,26 @@ export const ADMIN_TYPE_LABELS: Partial<
       defaultMessage: 'A ticket is assigned to you or your team',
     },
   },
+  ticket_due_soon: {
+    label: {
+      id: 'portal.settings.notifications.type.ticketDueSoon.label',
+      defaultMessage: 'Ticket due soon',
+    },
+    description: {
+      id: 'portal.settings.notifications.type.ticketDueSoon.description',
+      defaultMessage: 'A ticket assigned to you or your team is due within 24 hours',
+    },
+  },
+  ticket_overdue: {
+    label: {
+      id: 'portal.settings.notifications.type.ticketOverdue.label',
+      defaultMessage: 'Ticket overdue',
+    },
+    description: {
+      id: 'portal.settings.notifications.type.ticketOverdue.description',
+      defaultMessage: 'A ticket assigned to you or your team is past its due date',
+    },
+  },
   ticket_note_added: {
     label: {
       id: 'portal.settings.notifications.type.ticketNoteAdded.label',
