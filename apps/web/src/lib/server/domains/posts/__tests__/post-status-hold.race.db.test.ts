@@ -62,7 +62,16 @@ vi.mock('@/lib/server/events/hook-context', async (importOriginal) => ({
 }))
 
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
-import { boards, postStatuses, posts, principal, user, eq } from '@/lib/server/db'
+import {
+  boards,
+  postStatuses,
+  posts,
+  postVotes,
+  principal,
+  user,
+  eq,
+  inArray,
+} from '@/lib/server/db'
 import { createComment } from '@/lib/server/domains/comments/comment.service'
 import { voteOnPost } from '../post.voting'
 import type { Actor } from '@/lib/server/policy/types'
@@ -167,7 +176,7 @@ async function seed() {
     principalId,
   })
   made.posts.push(postId)
-  return { postId, ids, by: { principalId, userId } }
+  return { postId, boardId, ids, by: { principalId, userId } }
 }
 
 describe.skipIf(!available)('held notices under racing status changes', () => {
@@ -236,5 +245,51 @@ describe.skipIf(!available)('held notices under racing status changes', () => {
         WHERE starts_with(dedupe_key, ${`${teamComment.value.comment.id}:notification:`})`
       expect(bells).toHaveLength(1)
     }
+  })
+})
+
+describe.skipIf(!available)('concurrent votes on merged posts', () => {
+  it('counts every toggle by the same person through either link to a merged post', async () => {
+    const db = race.db as typeof import('@/lib/server/db').db
+    const { postId, boardId, ids, by } = await seed()
+    const other = createId('post')
+    await db.insert(posts).values({
+      id: other,
+      boardId,
+      title: 'Merged',
+      content: 'x',
+      statusId: ids[0],
+      principalId: by.principalId,
+      canonicalPostId: postId,
+    })
+    made.posts.unshift(other)
+    const { principalId } = await seedPerson('user', 'voter')
+    const links = [postId, other, postId, other, postId, other]
+    const vote = (desired?: boolean) =>
+      Promise.all(links.map((id) => voteOnPost(id, principalId, desired)))
+    async function checkVotes(count: number) {
+      const rows = await db
+        .select({ id: postVotes.postId })
+        .from(postVotes)
+        .where(inArray(postVotes.postId, [postId, other]))
+      expect(rows).toEqual(count ? [{ id: postId }] : [])
+      const [post] = await db
+        .select({ count: posts.voteCount })
+        .from(posts)
+        .where(eq(posts.id, postId))
+      expect(post.count).toBe(count)
+    }
+
+    // Each pair of toggles adds and removes the same vote. Six explicit
+    // requests for the same choice should leave that choice in place.
+    for (let round = 0; round < 3; round++) {
+      const results = await vote()
+      expect(results.filter((result) => result.voted)).toHaveLength(3)
+      await checkVotes(0)
+    }
+    await vote(true)
+    await checkVotes(1)
+    await vote(false)
+    await checkVotes(0)
   })
 })

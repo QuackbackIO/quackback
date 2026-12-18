@@ -4,6 +4,7 @@
  * Handles vote operations for posts with atomic SQL to prevent race conditions.
  */
 
+import type { SQL } from 'drizzle-orm'
 import {
   db,
   posts,
@@ -31,6 +32,25 @@ import {
 } from '@/lib/server/domains/plan-limits/plan-limits.board-guard'
 
 const log = logger.child({ component: 'post-voting' })
+
+// A toggle decides whether to insert or delete from the vote it sees. Concurrent
+// toggles can both make the same decision, even with a unique index on votes.
+// Serialize changes for one voter on one merged thread. Other voters can still
+// work in parallel. The write must be a separate statement so READ COMMITTED
+// takes a fresh snapshot after any wait for the previous transaction.
+async function writeVote(postUuid: string, principalUuid: string, mutation: SQL) {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`
+      SELECT pg_advisory_xact_lock(hashtextextended(
+        'quackback:vote:' || COALESCE(p.canonical_post_id, p.id)::text ||
+        ':' || ${principalUuid}::uuid::text, 0
+      ))
+      FROM ${posts} p
+      WHERE p.id = ${postUuid}::uuid
+    `)
+    return tx.execute(mutation)
+  })
+}
 
 function resolveVotedPostId(resolvedUuid: string | null | undefined, fallback: PostId): PostId {
   if (!resolvedUuid) return fallback
@@ -135,13 +155,7 @@ export async function voteOnPost(
   const subscriptionId = toUuid(createId('post_subscription'))
 
   // Single atomic CTE: validate post/board, toggle vote, update count, auto-subscribe
-  // Reduces 5-6 sequential queries to 1
-  const result = await db.execute<{
-    post_exists: boolean
-    board_exists: boolean
-    newly_voted: boolean
-    vote_count: number
-  }>(sql`
+  const mutation = sql`
     WITH post_check AS (
       SELECT c.id, c.board_id, c.vote_count
       FROM ${posts} p
@@ -218,7 +232,8 @@ export async function voteOnPost(
       COALESCE((SELECT vote_count FROM updated_post), (SELECT vote_count FROM post_check), 0) as vote_count,
       (SELECT id FROM post_check) as resolved_post_id,
       (COALESCE((SELECT closed FROM board_closed), false) AND ${desiredVoted !== false} AND NOT EXISTS (SELECT 1 FROM existing)) as blocked
-  `)
+  `
+  const result = await writeVote(postUuid, principalUuid, mutation)
 
   type VoteResultRow = {
     post_exists: boolean
@@ -289,7 +304,7 @@ export async function addVoteOnBehalf(
   const createdAtSql = createdAt ? sql`${createdAt.toISOString()}::timestamptz` : sql`NOW()`
 
   // Single atomic CTE: validate post/board/voter, insert vote (never delete), update count, auto-subscribe
-  const result = await db.execute(sql`
+  const mutation = sql`
     WITH post_check AS (
       SELECT c.id, c.board_id, c.vote_count
       FROM ${posts} p
@@ -350,7 +365,8 @@ export async function addVoteOnBehalf(
       EXISTS(SELECT 1 FROM inserted) as newly_voted,
       COALESCE((SELECT vote_count FROM updated_post), (SELECT vote_count FROM post_check), 0) as vote_count,
       COALESCE((SELECT closed FROM board_closed), false) as blocked
-  `)
+  `
+  const result = await writeVote(postUuid, principalUuid, mutation)
 
   type VoteResultRow = {
     post_exists: boolean
@@ -397,12 +413,7 @@ export async function removeVote(
   const postUuid = toUuid(postId)
   const principalUuid = toUuid(principalId)
 
-  const result = await db.execute<{
-    post_exists: boolean
-    board_exists: boolean
-    deleted: boolean
-    vote_count: number
-  }>(sql`
+  const mutation = sql`
     WITH post_check AS (
       SELECT c.id, c.board_id, c.vote_count
       FROM ${posts} p
@@ -437,7 +448,8 @@ export async function removeVote(
       EXISTS(SELECT 1 FROM board_check) as board_exists,
       EXISTS(SELECT 1 FROM deleted) as deleted,
       COALESCE((SELECT vote_count FROM updated_post), (SELECT vote_count FROM post_check), 0) as vote_count
-  `)
+  `
+  const result = await writeVote(postUuid, principalUuid, mutation)
 
   type RemoveVoteRow = {
     post_exists: boolean
