@@ -217,6 +217,73 @@ describe.skipIf(!fixture.available)('API key authority follows its creator (real
     )
   })
 
+  it('retains a custom role’s original grants and applies subsequent removals', async () => {
+    const creator = await seedTeammate('member')
+    const manager = await seedTeammate('admin')
+    const granted = [PERMISSIONS.WORKFLOW_MANAGE, PERMISSIONS.SLA_MANAGE]
+    const granter = { granterPermissions: ALL_PERMISSIONS, granterRole: 'admin' as const }
+    const setRole = async (permissions: PermissionKey[]) =>
+      updateMemberRole(creator, 'member', manager, null, undefined, {
+        ...granter,
+        assignRoleId: await seedCustomRole(permissions),
+      })
+    await setRole(granted)
+    const { plainTextKey } = await createApiKey(
+      { name: 'Support lead', scopes: ['write:chat'] },
+      creator
+    )
+    const send = (permission: PermissionKey) => withApiKeyAuth(bearer(plainTextKey), { permission })
+    for (const p of granted) expect((await send(p)).permissions).toEqual(new Set(granted))
+    await expect(send(PERMISSIONS.CONVERSATION_REPLY)).rejects.toThrow(ForbiddenError)
+
+    await updateMemberRole(creator, 'admin', manager, null, undefined, granter)
+    const promoted = await send(PERMISSIONS.SLA_MANAGE)
+    expect(promoted.role).toBe('member')
+    expect(promoted.permissions).toEqual(new Set(granted))
+    await expect(send(PERMISSIONS.CONVERSATION_REPLY)).rejects.toThrow(ForbiddenError)
+
+    await setRole([PERMISSIONS.SLA_MANAGE])
+    await expect(send(PERMISSIONS.WORKFLOW_MANAGE)).rejects.toThrow(ForbiddenError)
+    expect((await send(PERMISSIONS.SLA_MANAGE)).permissions).toEqual(
+      new Set([PERMISSIONS.SLA_MANAGE])
+    )
+  })
+
+  it('preserves a zero-grant role when its owner gains permissions', async () => {
+    const creator = await seedTeammate('member')
+    const manager = await seedTeammate('admin')
+    const granter = { granterPermissions: ALL_PERMISSIONS, granterRole: 'admin' as const }
+    await updateMemberRole(creator, 'member', manager, null, undefined, {
+      ...granter,
+      assignRoleId: await seedCustomRole([]),
+    })
+    const { plainTextKey } = await createApiKey({ name: 'No grants' }, creator)
+    await updateMemberRole(creator, 'admin', manager, null, undefined, granter)
+    expect((await withApiKeyAuth(bearer(plainTextKey))).permissions.size).toBe(0)
+  })
+
+  it('keeps the preset for older keys and refuses a partial or mismatched grant record', async () => {
+    const { apiKey, token } = await seedAdminKey()
+    const legacy = { kind: 'api_key' as const, apiKeyId: apiKey.id }
+    const write = async (fields: {
+      apiKeyId?: string
+      issuedRole?: 'admin' | 'member'
+      permissionsAtIssue?: string[]
+    }) => {
+      await testDb
+        .update(principal)
+        .set({ serviceMetadata: { ...legacy, ...fields } })
+        .where(eq(principal.id, apiKey.principalId))
+      return requireApiKey(bearer(token))
+    }
+    expect((await write({}))?.permissions.has(PERMISSIONS.POST_CREATE)).toBe(true)
+    expect(await write({ issuedRole: 'admin' })).toBeNull()
+    expect(await write({ permissionsAtIssue: [] })).toBeNull()
+    expect(
+      await write({ apiKeyId: 'other', issuedRole: 'admin', permissionsAtIssue: ALL_PERMISSIONS })
+    ).toBeNull()
+  })
+
   it('caps a member-made key at the member preset after its creator is promoted', async () => {
     const creator = await seedTeammate('member')
     const manager = await seedTeammate('admin')

@@ -6,7 +6,7 @@
  * changes it. Revoking it demotes that principal, which ends it.
  *
  * A personal key acts for the teammate who created it, so its authority is the
- * intersection of the key's own role preset and that person's current
+ * intersection of its original grants and that person's current
  * permission set, resolved exactly as a signed-in session resolves it (custom
  * roles included). Key scopes narrow it further at each gate. A key whose
  * creator is gone, is no longer on the team, is blocked or holds a paused seat
@@ -39,7 +39,7 @@ export interface ApiKeyAuthority {
   owner: ApiKeyPrincipal | null
   /** The key's role, capped at its creator's current role. */
   role: Role
-  /** The key's role preset intersected with its creator's current permissions. */
+  /** The key's original grants intersected with its creator's current permissions. */
   permissions: ReadonlySet<PermissionKey>
   /**
    * The teammate whose row scope the key's requests follow: the creator, for a
@@ -53,6 +53,37 @@ const ROLE_RANK: Record<Role, number> = { user: 0, member: 1, admin: 2 }
 
 function lowerRole(a: Role, b: Role): Role {
   return ROLE_RANK[a] <= ROLE_RANK[b] ? a : b
+}
+
+/** The principal stores the original grants for newly issued personal keys.
+ * Keys issued before this was recorded keep the role preset as their ceiling.
+ * Treat a partial snapshot as invalid, never as a legacy key. */
+function grantsAtIssue(row: ApiKeyPrincipal, keyId: string) {
+  const role = row.role as Role
+  const metadata = row.serviceMetadata
+  if (
+    metadata?.kind !== 'api_key' ||
+    (metadata.permissionsAtIssue === undefined && metadata.issuedRole === undefined)
+  ) {
+    return { role, permissions: resolveActorPermissions(role) }
+  }
+  const { permissionsAtIssue, issuedRole } = metadata
+  if (
+    row.type !== 'service' ||
+    metadata.apiKeyId !== keyId ||
+    !Array.isArray(permissionsAtIssue) ||
+    !permissionsAtIssue.every((p) => typeof p === 'string') ||
+    (issuedRole !== 'member' && issuedRole !== 'admin')
+  )
+    return null
+
+  // Even a direct change to the service principal can only narrow a key.
+  const ceiling = lowerRole(issuedRole, role)
+  const preset = resolveActorPermissions(ceiling)
+  const permissions = new Set(
+    permissionsAtIssue.filter((p) => ceiling === issuedRole || preset.has(p as PermissionKey))
+  )
+  return { role: ceiling, permissions }
 }
 
 /** A creator vouches for their keys only while they are an unblocked human teammate. */
@@ -99,16 +130,16 @@ export async function resolveApiKeyAuthority(
   if (await isPausedTeamSeat(owner)) return null
 
   const keyPrincipal = rows.find((row) => row.id === key.principalId) ?? null
-  const keyRole = (keyPrincipal?.role as Role | undefined) ?? 'user'
-
+  if (!keyPrincipal || !isTeamMember(keyPrincipal.role)) return null
+  const issued = grantsAtIssue(keyPrincipal, key.id)
+  if (!issued) return null
   const ownerRole = owner.role as Role
-  const preset = resolveActorPermissions(keyRole)
   const held = await permissionsForPrincipal(owner.id, ownerRole)
   return {
     principal: keyPrincipal,
     owner,
-    role: lowerRole(keyRole, ownerRole),
-    permissions: new Set([...held].filter((permission) => preset.has(permission))),
+    role: lowerRole(issued.role, ownerRole),
+    permissions: new Set([...held].filter((permission) => issued.permissions.has(permission))),
     scopePrincipalId: owner.id,
   }
 }

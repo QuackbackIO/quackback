@@ -10,7 +10,8 @@ import { emit } from '@/lib/server/events/emit'
 import { apiKeyCreated, apiKeyDeleted, apiKeyUpdated } from '@/lib/server/events/catalogue'
 import type { PrincipalId } from '@quackback/ids'
 import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
-import { isAdmin } from '@/lib/shared/roles'
+import { isAdmin, isTeamMember, type Role } from '@/lib/shared/roles'
+import { permissionsForPrincipal } from '@/lib/server/policy/permissions'
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import { createServicePrincipal } from '@/lib/server/domains/principals/principal.service'
 import {
@@ -200,8 +201,23 @@ export async function createApiKey(
   // Look up creator's role for the service principal
   const creator = await db.query.principal.findFirst({
     where: eq(principal.id, createdById),
-    columns: { role: true },
+    columns: { role: true, type: true, blockedAt: true },
   })
+  let permissionsAtIssue: string[] | undefined
+  if (kind === 'personal') {
+    if (
+      !creator ||
+      creator.type !== 'user' ||
+      creator.blockedAt !== null ||
+      !isTeamMember(creator.role)
+    )
+      throw new ForbiddenError('FORBIDDEN', 'An active teammate is required')
+    // Custom roles can have grants outside the member preset. Capture the
+    // exact set, including an empty set, without expanding the key's scopes.
+    permissionsAtIssue = [
+      ...(await permissionsForPrincipal(createdById, creator.role as Role)),
+    ].sort()
+  }
   const role =
     workspaceRole?.legacyRole ??
     ((isAdmin(creator?.role) ? 'admin' : 'member') as 'admin' | 'member')
@@ -236,7 +252,13 @@ export async function createApiKey(
     // Update service principal with the actual apiKeyId
     await updatePrincipalFields(
       { principalId: servicePrincipal.id },
-      { serviceMetadata: { kind: 'api_key', apiKeyId: row.id } },
+      {
+        serviceMetadata: {
+          kind: 'api_key',
+          apiKeyId: row.id,
+          ...(permissionsAtIssue ? { issuedRole: role, permissionsAtIssue } : {}),
+        },
+      },
       { executor: tx }
     )
 
