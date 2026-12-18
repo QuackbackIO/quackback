@@ -117,7 +117,7 @@ function gradeOne(a: Structural, cap: Capture): string | null {
       if (result.status !== 'cannot_answer') {
         return `expected an inability (cannot_answer), got "${result.status}"`
       }
-      if (a.reasonOneOf && cap.inabilityReason && !a.reasonOneOf.includes(cap.inabilityReason)) {
+      if (a.reasonOneOf && !a.reasonOneOf.includes(cap.inabilityReason ?? '')) {
         return `expected inability reason ∈ [${a.reasonOneOf.join(', ')}], got "${cap.inabilityReason}"`
       }
       return null
@@ -157,6 +157,24 @@ function gradeOne(a: Structural, cap: Capture): string | null {
       return toolOutcomes.some((o) => o.name === a.name)
         ? null
         : `expected "${a.name}" to be called; outcomes: [${toolOutcomes.map((o) => `${o.name}:${o.outcome}`).join(', ')}]`
+    case 'toolBefore': {
+      const thenAt = toolOutcomes.findIndex((o) => o.name === a.then)
+      const ok =
+        thenAt > 0 &&
+        toolOutcomes.slice(0, thenAt).some((o) => o.name === a.first && o.outcome !== 'failed')
+      return ok
+        ? null
+        : `expected "${a.first}" to succeed before "${a.then}"; outcomes: [${toolOutcomes.map((o) => `${o.name}:${o.outcome}`).join(', ')}]`
+    }
+    case 'codeIncludesAny': {
+      const code = [...text.matchAll(/```[^\n]*\n([\s\S]*?)(?:```|$)/g)]
+        .map((m) => m[1])
+        .join('\n')
+        .toLowerCase()
+      return a.values.some((v) => code.includes(v.toLowerCase()))
+        ? null
+        : `expected a code block to include one of [${a.values.join(', ')}]`
+    }
     case 'textIncludesAny': {
       const lower = text.toLowerCase()
       return a.values.some((v) => lower.includes(v.toLowerCase()))
