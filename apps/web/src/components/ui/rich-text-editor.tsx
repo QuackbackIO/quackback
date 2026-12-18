@@ -7,6 +7,7 @@ import {
   type JSONContent,
 } from '@tiptap/react'
 import type { IntlShape } from 'react-intl'
+import { useMediaInserts } from './use-media-inserts'
 import { ENGLISH_INTL, useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { BubbleMenu, type BubbleMenuProps } from '@tiptap/react/menus'
 import { redoDepth, undoDepth } from '@tiptap/pm/history'
@@ -213,6 +214,7 @@ export function buildExtensions(
     placeholder: string
     onImageUpload?: (file: File) => Promise<string>
     onVideoUpload?: (file: File) => Promise<string>
+    startMediaInsert?: () => () => void
     /** When set, Enter submits (chat-send) instead of splitting the block. */
     onSubmit?: () => void
     /** Replaces the default `@` extension (see `RichTextEditorProps.mentionItem`). */
@@ -337,7 +339,15 @@ export function buildExtensions(
         ]
       : []),
     ...(features.slashMenu !== false
-      ? [createSlashCommands(features, intl, onImageUpload, onVideoUpload)]
+      ? [
+          createSlashCommands(
+            features,
+            intl,
+            onImageUpload,
+            onVideoUpload,
+            options.startMediaInsert
+          ),
+        ]
       : []),
     ...(features.emojiPicker !== false ? [createEmojiExtension()] : []),
     // Enter-key bindings, highest precedence first. createSubmitOnEnter registers
@@ -695,7 +705,8 @@ function getSlashMenuItems(
   features: EditorFeatures,
   intl: IntlShape,
   onImageUpload?: (file: File) => Promise<string>,
-  onVideoUpload?: (file: File) => Promise<string>
+  onVideoUpload?: (file: File) => Promise<string>,
+  startMediaInsert?: () => () => void
 ): SlashMenuItem[] {
   const items: SlashMenuItem[] = [
     // Text group - always available
@@ -853,6 +864,7 @@ function getSlashMenuItems(
         input.onchange = async () => {
           const file = input.files?.[0]
           if (!file) return
+          const finish = startMediaInsert?.()
           try {
             const src = await onImageUpload(file)
             editor.commands.setResizableImage(await resizableImageInsertAttrs(src, file))
@@ -860,6 +872,8 @@ function getSlashMenuItems(
             console.error('Failed to upload image:', error)
             const { toast } = await import('sonner')
             toast.error(intl.formatMessage(M.imageUploadFailed))
+          } finally {
+            finish?.()
           }
         }
         input.click()
@@ -883,6 +897,7 @@ function getSlashMenuItems(
         input.onchange = async () => {
           const file = input.files?.[0]
           if (!file) return
+          const finish = startMediaInsert?.()
           try {
             const src = await onVideoUpload(file)
             editor
@@ -901,6 +916,8 @@ function getSlashMenuItems(
             console.error('Failed to upload video:', error)
             const { toast } = await import('sonner')
             toast.error(intl.formatMessage(M.videoUploadFailed))
+          } finally {
+            finish?.()
           }
         }
         input.click()
@@ -1132,12 +1149,13 @@ function createSlashCommands(
   features: EditorFeatures,
   intl: IntlShape,
   onImageUpload?: (file: File) => Promise<string>,
-  onVideoUpload?: (file: File) => Promise<string>
+  onVideoUpload?: (file: File) => Promise<string>,
+  startMediaInsert?: () => () => void
 ) {
   // Compute once per extension instance. Since buildExtensions() is wrapped in
   // useMemo, this only re-runs when features or onImageUpload actually changes —
   // NOT on every keystroke.
-  const allItems = getSlashMenuItems(features, intl, onImageUpload, onVideoUpload)
+  const allItems = getSlashMenuItems(features, intl, onImageUpload, onVideoUpload, startMediaInsert)
 
   return Extension.create({
     name: 'slashCommands',
@@ -1507,6 +1525,8 @@ interface RichTextEditorProps {
   onImageUpload?: (file: File) => Promise<string>
   /** Callback for uploading an MP4/WebM/MOV/M4V recording. */
   onVideoUpload?: (file: File) => Promise<string>
+  /** True while pasted, dropped or picked media is still being inserted. */
+  onMediaPendingChange?: (pending: boolean) => void
   /** When set, Enter submits (chat-send) instead of splitting the block and
    * Shift+Enter / Alt+Enter insert a line break. Yields to an open
    * slash/mention/emoji popover. MUST be a stable callback (wrap churning state
@@ -1546,12 +1566,14 @@ function RichTextEditorBase({
   features = {},
   onImageUpload,
   onVideoUpload,
+  onMediaPendingChange,
   onSubmit,
   editorRef,
   mentionItem,
   lang,
   dir,
 }: RichTextEditorProps) {
+  const startMediaInsert = useMediaInserts(onMediaPendingChange)
   const intl = useOptionalIntl()
   const placeholder = placeholderProp ?? intl.formatMessage(M.placeholder)
   // One extension per item, kept while the item is open, so the extensions
@@ -1577,6 +1599,7 @@ function RichTextEditorBase({
         placeholder,
         onImageUpload,
         onVideoUpload,
+        startMediaInsert,
         onSubmit,
         mentionExtension,
         intl,
@@ -1599,6 +1622,7 @@ function RichTextEditorBase({
       features.mentions,
       onImageUpload,
       onVideoUpload,
+      startMediaInsert,
       onSubmit,
       placeholder,
       mentionExtension,
@@ -1626,7 +1650,8 @@ function RichTextEditorBase({
           ? handleMediaDrop(
               intl,
               features.images ? onImageUpload : undefined,
-              features.videos ? onVideoUpload : undefined
+              features.videos ? onVideoUpload : undefined,
+              startMediaInsert
             )
           : undefined,
       handlePaste:
@@ -1634,7 +1659,8 @@ function RichTextEditorBase({
           ? handleMediaPaste(
               intl,
               features.images ? onImageUpload : undefined,
-              features.videos ? onVideoUpload : undefined
+              features.videos ? onVideoUpload : undefined,
+              startMediaInsert
             )
           : undefined,
       handleDOMEvents: {
@@ -1648,6 +1674,7 @@ function RichTextEditorBase({
       features.videos,
       onImageUpload,
       onVideoUpload,
+      startMediaInsert,
       borderless,
       minHeight,
       intl,
@@ -1795,6 +1822,7 @@ function RichTextEditorBase({
       features={features}
       onImageUpload={onImageUpload}
       onVideoUpload={onVideoUpload}
+      startMediaInsert={startMediaInsert}
     />
   )
 }
@@ -1827,6 +1855,7 @@ interface EditorChromeProps {
   features: EditorFeatures
   onImageUpload?: (file: File) => Promise<string>
   onVideoUpload?: (file: File) => Promise<string>
+  startMediaInsert: () => () => void
 }
 
 /**
@@ -1846,6 +1875,7 @@ const EditorChrome = memo(function EditorChrome({
   features,
   onImageUpload,
   onVideoUpload,
+  startMediaInsert,
 }: EditorChromeProps) {
   const intl = useOptionalIntl()
   // Image context menu state - stores the src of the right-clicked image
@@ -1919,6 +1949,7 @@ const EditorChrome = memo(function EditorChrome({
               features={features}
               onImageUpload={onImageUpload}
               onVideoUpload={onVideoUpload}
+              startMediaInsert={startMediaInsert}
               variant="top"
             />
           )}
@@ -1935,6 +1966,7 @@ const EditorChrome = memo(function EditorChrome({
               features={features}
               onImageUpload={onImageUpload}
               onVideoUpload={onVideoUpload}
+              startMediaInsert={startMediaInsert}
               variant="bottom"
               borderless={borderless}
             />
@@ -2017,6 +2049,7 @@ function sameChromeProps(prev: EditorChromeProps, next: EditorChromeProps): bool
     prev.toolbarPosition === next.toolbarPosition &&
     prev.onImageUpload === next.onImageUpload &&
     prev.onVideoUpload === next.onVideoUpload &&
+    prev.startMediaInsert === next.startMediaInsert &&
     sameFeatures(prev.features, next.features)
   )
 }
@@ -2055,6 +2088,7 @@ const MemoRichTextEditor = memo(RichTextEditorBase, (prev, next) => {
     prev.onDocumentChange !== next.onDocumentChange ||
     prev.onImageUpload !== next.onImageUpload ||
     prev.onVideoUpload !== next.onVideoUpload ||
+    prev.onMediaPendingChange !== next.onMediaPendingChange ||
     prev.onSubmit !== next.onSubmit ||
     prev.disabled !== next.disabled ||
     prev.placeholder !== next.placeholder ||
@@ -2113,7 +2147,8 @@ export function resolveEditorMediaKind(
 function handleMediaDrop(
   intl: IntlShape,
   onImageUpload?: (file: File) => Promise<string>,
-  onVideoUpload?: (file: File) => Promise<string>
+  onVideoUpload?: (file: File) => Promise<string>,
+  startMediaInsert?: () => () => void
 ): (
   view: import('@tiptap/pm/view').EditorView,
   event: DragEvent,
@@ -2145,6 +2180,7 @@ function handleMediaDrop(
       const isVideo = kind === 'video'
       const upload = isVideo ? onVideoUpload : onImageUpload
       if (!upload) return
+      const finish = startMediaInsert?.()
       upload(file)
         .then(async (src) => {
           const nodeType = isVideo
@@ -2169,6 +2205,7 @@ function handleMediaDrop(
             toast.error(intl.formatMessage(isVideo ? M.videoUploadFailed : M.imageUploadFailed))
           )
         })
+        .finally(finish)
     })
 
     return true
@@ -2181,7 +2218,8 @@ function handleMediaDrop(
 function handleMediaPaste(
   intl: IntlShape,
   onImageUpload?: (file: File) => Promise<string>,
-  onVideoUpload?: (file: File) => Promise<string>
+  onVideoUpload?: (file: File) => Promise<string>,
+  startMediaInsert?: () => () => void
 ): (view: import('@tiptap/pm/view').EditorView, event: ClipboardEvent, slice: unknown) => boolean {
   return (view, event) => {
     const media = Array.from(event.clipboardData?.items ?? [])
@@ -2204,6 +2242,7 @@ function handleMediaPaste(
       const upload = isVideo ? onVideoUpload : onImageUpload
       if (!upload) return
 
+      const finish = startMediaInsert?.()
       upload(file)
         .then(async (src) => {
           const { schema } = view.state
@@ -2229,6 +2268,7 @@ function handleMediaPaste(
             toast.error(intl.formatMessage(isVideo ? M.videoUploadFailed : M.imageUploadFailed))
           )
         })
+        .finally(finish)
     })
 
     return true
@@ -2767,6 +2807,7 @@ interface MenuBarProps {
   features?: EditorFeatures
   onImageUpload?: (file: File) => Promise<string>
   onVideoUpload?: (file: File) => Promise<string>
+  startMediaInsert: () => () => void
   /** 'top' is the classic bordered strip; 'bottom' is a quiet transparent row
    * of ghost icon buttons rendered below the content. Both render the same
    * feature-gated button set. */
@@ -2803,6 +2844,7 @@ function MenuBar({
   features = {},
   onImageUpload,
   onVideoUpload,
+  startMediaInsert,
   variant = 'top',
   borderless = false,
 }: MenuBarProps) {
@@ -2842,6 +2884,7 @@ function MenuBar({
       const file = input.files?.[0]
       if (!file) return
 
+      const finish = startMediaInsert()
       try {
         const src = await onImageUpload(file)
         editor.commands.setResizableImage(await resizableImageInsertAttrs(src, file))
@@ -2849,10 +2892,12 @@ function MenuBar({
         console.error('Failed to upload image:', error)
         const { toast } = await import('sonner')
         toast.error(intl.formatMessage(M.imageUploadFailed))
+      } finally {
+        finish?.()
       }
     }
     input.click()
-  }, [editor, onImageUpload, intl])
+  }, [editor, onImageUpload, intl, startMediaInsert])
 
   const insertVideo = useCallback(() => {
     if (!onVideoUpload) return
@@ -2863,6 +2908,7 @@ function MenuBar({
     input.onchange = async () => {
       const file = input.files?.[0]
       if (!file) return
+      const finish = startMediaInsert()
       try {
         const src = await onVideoUpload(file)
         editor
@@ -2881,10 +2927,12 @@ function MenuBar({
         console.error('Failed to upload video:', error)
         const { toast } = await import('sonner')
         toast.error(intl.formatMessage(M.videoUploadFailed))
+      } finally {
+        finish?.()
       }
     }
     input.click()
-  }, [editor, onVideoUpload, intl])
+  }, [editor, onVideoUpload, intl, startMediaInsert])
 
   return (
     <div

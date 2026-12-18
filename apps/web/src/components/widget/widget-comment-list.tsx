@@ -133,6 +133,7 @@ function WidgetCommentItem({
   const replyJsonRef = useRef<TiptapContent | null>(null)
   const [replyResetKey, setReplyResetKey] = useState(0)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [mediaPending, setMediaPending] = useState(false)
   const [reactions, setReactions] = useState<CommentReactionCount[]>(comment.reactions)
   const [reactionPending, setReactionPending] = useState(false)
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
@@ -195,7 +196,7 @@ function WidgetCommentItem({
 
   async function handleSubmitReply() {
     const content = replyText.trim()
-    if (!content || isSubmitting || !onSubmitComment) return
+    if (!content || isSubmitting || mediaPending || !onSubmitComment) return
     setIsSubmitting(true)
     try {
       await onSubmitComment(
@@ -446,6 +447,7 @@ function WidgetCommentItem({
                   features={COMMENT_EDITOR_FEATURES}
                   onImageUpload={onImageUpload}
                   onVideoUpload={onImageUpload}
+                  onMediaPendingChange={setMediaPending}
                   disabled={isSubmitting}
                   placeholder={intl.formatMessage(
                     {
@@ -475,7 +477,7 @@ function WidgetCommentItem({
                 <button
                   type="button"
                   onClick={handleSubmitReply}
-                  disabled={isSubmitting || !replyText.trim()}
+                  disabled={isSubmitting || mediaPending || !replyText.trim()}
                   className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
                 >
                   {isSubmitting ? (
