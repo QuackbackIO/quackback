@@ -1,5 +1,9 @@
 import { useState, useEffect, useRef } from 'react'
 
+/** The Zendesk app framework SDK; the document policy names its origin too. */
+export const ZAF_SDK_URL =
+  'https://static.zdassets.com/zendesk_app_framework_sdk/2.0/zaf_sdk.min.js'
+
 export interface TicketContext {
   id: string
   subject: string
@@ -135,7 +139,7 @@ function loadZafSdk(): Promise<void> {
     }
 
     const script = document.createElement('script')
-    script.src = 'https://static.zdassets.com/zendesk_app_framework_sdk/2.0/zaf_sdk.min.js'
+    script.src = ZAF_SDK_URL
     script.onload = () => resolve()
     script.onerror = () => reject(new Error('Failed to load ZAF SDK'))
     document.head.appendChild(script)

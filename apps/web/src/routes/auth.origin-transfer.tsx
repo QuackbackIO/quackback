@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
 import { createServerOnlyFn } from '@tanstack/react-start'
 import { getRequestHeaders, setResponseHeader } from '@tanstack/react-start/server'
 import { z } from 'zod'
@@ -57,11 +57,12 @@ function OriginTransferPage() {
 }
 
 function OriginTransferContinue({ to }: { to: string }) {
+  const nonce = useRouter({ warn: false })?.options.ssr?.nonce
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-4">
       <meta httpEquiv="refresh" content={`0;url=${encodeURI(to)}`} />
       <p className="text-sm text-muted-foreground">Continuing on this address…</p>
-      <script dangerouslySetInnerHTML={{ __html: locationReplaceScript(to) }} />
+      <script nonce={nonce} dangerouslySetInnerHTML={{ __html: locationReplaceScript(to) }} />
     </main>
   )
 }

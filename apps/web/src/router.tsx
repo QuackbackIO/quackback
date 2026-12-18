@@ -8,6 +8,7 @@ import { RoutePendingComponent } from '@/components/shared/route-pending'
 import { expireRouteContextOnInvalidate } from '@/lib/client/route-context-memo'
 import { createAutosaveMutationCache } from '@/lib/client/autosave'
 import { sectionHomeRewrite } from '@/lib/shared/section-home-rewrite'
+import { documentCspNonce } from '@/lib/shared/csp-nonce'
 
 // The small client helpers that lazily loaded chunks share. Reachable from
 // here, they join the entry chunk's static closure (see the `$initial` group
@@ -43,6 +44,14 @@ export function getRouter() {
     defaultNotFoundComponent: NotFoundPage,
     // `/` on a portal section's own hostname shows that section's home.
     rewrite: sectionHomeRewrite,
+    // The nonce on a server-rendered document's inline scripts. Read lazily:
+    // the request's nonce is minted when a document first asks for it, so a
+    // response that renders no document has none (see csp-nonce.ts).
+    ssr: {
+      get nonce() {
+        return documentCspNonce()
+      },
+    },
   })
 
   setupRouterSsrQueryIntegration({

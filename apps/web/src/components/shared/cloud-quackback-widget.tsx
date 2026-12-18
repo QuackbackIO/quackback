@@ -5,7 +5,8 @@ import { useIntl } from 'react-intl'
 import { isSyntheticAnonEmail } from '@/lib/shared/anonymous-email'
 import { useCloudEnabled, useSessionContext } from '@/lib/client/hooks/use-root-context'
 
-const INSTANCE_URL = 'https://feedback.quackback.io'
+/** The hosted instance the widget loads from; the document policy names it too. */
+export const INSTANCE_URL = 'https://feedback.quackback.io'
 const SDK_URL = `${INSTANCE_URL}/api/widget/sdk.js`
 
 function installStub() {
